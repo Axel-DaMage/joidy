@@ -792,6 +792,8 @@ def get_watch_state(db: Session | None, account: EmailAccount | None = None) -> 
     if account is not None:
         state = account.watch_state
         return state if isinstance(state, dict) and state else None
+    if db is None:
+        return None
     raw = ConfigRepository(db).get(_WATCH_STATE_KEY)
     if not raw:
         return None

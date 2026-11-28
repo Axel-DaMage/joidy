@@ -13,7 +13,7 @@ through ``services.oauth_tokens`` (#1530); this module keeps only the
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from config import settings
 from models.google_token import GoogleToken
@@ -98,7 +98,7 @@ async def refresh_access_token(refresh_token: str) -> dict[str, Any] | None:
         async with http_client(timeout=30.0) as client:
             r = await client.post(GOOGLE_TOKEN_URL, data=payload)
             r.raise_for_status()
-            return r.json()
+            return cast(dict[str, Any], r.json())
     except Exception as e:
         logger.error("[google] Token refresh failed: %s", e)
         return None
