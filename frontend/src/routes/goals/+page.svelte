@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { appHeaderTabs } from '$lib/stores/appHeader';
   import { page } from '$app/state';
-  import { goto, replaceState } from '$app/navigation';
+  import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
   import Plus from 'lucide-svelte/icons/plus';
   import Check from 'lucide-svelte/icons/check';
@@ -735,6 +735,12 @@
 
     })();
 
+    // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
+    // consume a direct-load deep-link here (same caveat as routes/notes).
+    // Runs after the pref restore above so the URL param wins over the
+    // persisted tab.
+    consumeDeepLinkParams(page.url);
+
     return () => {
       clearInterval(todayTimer);
       document.removeEventListener('visibilitychange', onVisible);
@@ -1003,30 +1009,60 @@
 
   // Deep-link support: /goals?tab=inbox (used by Quick Capture toasts, #1200)
   // and /goals?tab=planning&date=YYYY-MM-DD (used by the /calendar quick-nav,
-  // #1668). The params are consumed once so manual navigation isn't overridden.
-  $effect(() => {
-    const tabParam = page.url.searchParams.get('tab');
-    const dateParam = page.url.searchParams.get('date');
+  // #1668). `tab` is persistent — it stays in the URL so reloads and shared
+  // links restore the section; `date` is single-use and is stripped once
+  // consumed so manual navigation isn't overridden.
+  //
+  // Kit 3 pitfall behind a Firefox crash loop: a shallow `replaceState`
+  // updates `page.state`/`page.shallow` but NOT `page.url`. The old `$effect`
+  // read `page.url` and passed `page.state` to replaceState — every call
+  // mutated `page.state` (always a fresh object), re-invalidating the effect
+  // while `page.url` still showed `?date=`: a self-triggering loop of
+  // selectPlanningDay → replaceState until Firefox's History API rate limit
+  // threw `SecurityError: The operation is insecure` as unhandled rejections.
+  // Consumed imperatively instead: `afterNavigate` covers in-app navigations
+  // (Kit skips navigation callbacks for `replaceState`/`pushState` callers,
+  // so our own cleanup can't re-trigger it) and `onMount` covers the initial
+  // 'enter' navigation, which Kit 3 never dispatches to afterNavigate — the
+  // same caveat documented in routes/notes/+page.svelte.
+
+  // Dedupes the two entry points: on SPA arrival both onMount and
+  // afterNavigate observe the same target URL (`page.url` keeps `?date=`
+  // because shallow replaceState never rewrites it). A deep-link with a
+  // different query has a new href and is still consumed; re-navigating to
+  // the same URL is a no-op.
+  let lastDeepLinkHref: string | null = null;
+
+  function consumeDeepLinkParams(
+    url: Pick<URL, 'href'> & { searchParams: Pick<URLSearchParams, 'get'> }
+  ): void {
+    if (url.href === lastDeepLinkHref) return;
+    const tabParam = url.searchParams.get('tab');
+    const dateParam = url.searchParams.get('date');
     if (tabParam === 'analytics') {
+      // Analytics moved to its own page (#1499) — redirect legacy links.
+      lastDeepLinkHref = url.href;
       void goto(resolve('/analytics'), { replaceState: true });
       return;
     }
-    let handled = false;
-    if (tabParam && (VALID_TABS as readonly string[]).includes(tabParam)) {
-      currentTab = tabParam as typeof currentTab;
-      handled = true;
-    }
-    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
-      selectPlanningDay(dateParam);
-      handled = true;
-    }
-    if (handled) {
-      const clean = new URL(page.url.href);
-      clean.searchParams.delete('tab');
+    const validTab = tabParam !== null && (VALID_TABS as readonly string[]).includes(tabParam);
+    const validDate = dateParam !== null && ISO_DAY.test(dateParam);
+    if (!validTab && !validDate) return;
+    lastDeepLinkHref = url.href;
+    if (validTab) currentTab = tabParam as typeof currentTab;
+    if (validDate && dateParam) selectPlanningDay(dateParam);
+    if (dateParam !== null) {
+      const clean = new URL(url.href);
       clean.searchParams.delete('date');
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- page.url.pathname already includes the base path; resolve() would prepend it twice
-      replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state);
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
+      void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
+        logger.error(e)
+      );
     }
+  }
+
+  afterNavigate((nav) => {
+    if (nav.to?.url) consumeDeepLinkParams(nav.to.url);
   });
 
   $effect(() => {
