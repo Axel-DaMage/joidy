@@ -284,6 +284,18 @@ verify_version() {
         vfail "frontend/package-lock.json: expected 2 own version fields '$VERSION_CLEAN', found $n"
     fi
 
+    # No unexpanded ${...} placeholder may survive anywhere in the lockfile.
+    # #1693: a single-quoted sed on main wrote the literal text
+    # "${VERSION_CLEAN}" into the version fields and the release shipped it.
+    # The field check above catches a placeholder in the name->version pair;
+    # this catches one anywhere else in the file.
+    n="$(grep -cF '${' frontend/package-lock.json || true)"
+    if [ "$n" = "0" ]; then
+        vok "frontend/package-lock.json free of \${...} placeholders"
+    else
+        vfail "frontend/package-lock.json: $n line(s) with unexpanded \${...} placeholder(s) survived"
+    fi
+
     # pyproject.toml — every top-level `version = "..."` must be the release
     # version (there must be at least one, i.e. [project] version exists).
     pcount="$(grep -cE '^version = "' pyproject.toml 2>/dev/null || true)"
