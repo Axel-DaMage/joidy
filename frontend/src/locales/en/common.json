@@ -1139,7 +1139,16 @@
     "deleteFolderMessage": "Delete folder \"{name}\" and all its notes?",
     "deleteFolder": "Delete",
     "resizePanel": "Resize panel",
-    "treeLabel": "Notes tree"
+    "treeLabel": "Notes tree",
+    "noResults": "No results.",
+    "emptyNotes": "No notes."
+  },
+  "treeContextMenu": {
+    "newNoteHere": "New note here",
+    "rename": "Rename",
+    "move": "Move to...",
+    "delete": "Delete",
+    "deleteFolder": "Delete folder"
   },
   "goalDetail": {
     "loading": "Loading...",
@@ -1470,7 +1479,36 @@
     "searchLabel": "Search commands",
     "noResults": "No results found",
     "resultsLabel": "Results",
-    "resultCount": "{count} results"
+    "resultCount": "{count} results",
+    "untitled": "Untitled",
+    "groups": {
+      "navigation": "Navigation",
+      "actions": "Actions",
+      "tags": "Tags",
+      "notes": "Notes"
+    },
+    "items": {
+      "goDashboard": "Go to Dashboard",
+      "goNotes": "Go to Notes",
+      "goGoals": "Go to Goals",
+      "goAnalytics": "Go to Analytics",
+      "goGraph": "Go to Graph",
+      "goSkills": "Go to Skills",
+      "goStreaks": "Go to Streaks",
+      "goAi": "Go to AI",
+      "goCalendar": "Go to Calendar",
+      "goStrava": "Go to Strava",
+      "goOffline": "Go to Offline",
+      "settings": "Settings",
+      "createNote": "Create note",
+      "createGoal": "Create goal",
+      "createStreak": "Create streak",
+      "startPomodoro": "Start Pomodoro",
+      "toggleTheme": "Toggle theme",
+      "toggleDevMode": "Toggle dev mode",
+      "exportNotes": "Export notes",
+      "exportHint": "Export"
+    }
   },
   "topicClusters": {
     "analyzing": "Analyzing...",
@@ -1491,7 +1529,15 @@
     "editStreak": "Edit streak",
     "editStreakName": "Edit streak: {name}",
     "deleteStreak": "Delete streak",
-    "deleteStreakName": "Delete streak: {name}"
+    "deleteStreakName": "Delete streak: {name}",
+    "archivedCount": "{count} archived",
+    "todayProgress": "{done}/{total} today",
+    "showActive": "Back to active",
+    "showArchived": "View archived",
+    "showActiveLabel": "Back to active streaks",
+    "showArchivedLabel": "View archived streaks",
+    "emptyMessage": "No streaks yet. Create one to get started!",
+    "emptyAction": "Create a new one"
   },
   "streakHeatmap": {
     "week": "Week",
@@ -1589,7 +1635,15 @@
     "openTimers": "Open timers",
     "openCalendar": "Open calendar",
     "openTasks": "Open current tasks",
-    "openStreaks": "Open streaks"
+    "openStreaks": "Open streaks",
+    "noteCreated": "New note created: \"{title}\"",
+    "noteUpdated": "Note updated: \"{title}\"",
+    "xpGained": "+{xp} XP!",
+    "streakReached": "{days}-day streak! 🔥",
+    "pendingStreaksToday": "You have {count} pending streaks today!",
+    "unexpectedError": "Unexpected error: {message}",
+    "globalError": "Global error",
+    "rejectedPromise": "Rejected promise"
   },
   "ai": {
     "title": "Artificial Intelligence",

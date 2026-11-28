@@ -25,31 +25,78 @@
     action: () => void;
   }
 
+  // `type`/`title`/`hint` hold i18n keys; they are resolved through $t inside
+  // the filteredItems $derived so labels re-translate on locale change (#1272).
   const navCommands: Command[] = [
-    { type: 'Navegación', title: 'Ir a Dashboard', icon: 'Home', action: () => goto('/') },
-    { type: 'Navegación', title: 'Ir a Notas', icon: 'BookOpen', action: () => goto('/notes') },
-    { type: 'Navegación', title: 'Ir a Goals', icon: 'Target', action: () => goto('/goals') },
     {
-      type: 'Navegación',
-      title: 'Ir a Analítica',
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goDashboard',
+      icon: 'Home',
+      action: () => goto('/'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goNotes',
+      icon: 'BookOpen',
+      action: () => goto('/notes'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goGoals',
+      icon: 'Target',
+      action: () => goto('/goals'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goAnalytics',
       icon: 'ChartColumn',
       action: () => goto('/analytics'),
     },
-    { type: 'Navegación', title: 'Ir a Grafo', icon: 'Network', action: () => goto('/graph') },
-    { type: 'Navegación', title: 'Ir a Skills', icon: 'Zap', action: () => goto('/skills') },
-    { type: 'Navegación', title: 'Ir a Rachas', icon: 'Flame', action: () => goto('/streaks') },
-    { type: 'Navegación', title: 'Ir a IA', icon: 'Brain', action: () => goto('/ai') },
     {
-      type: 'Navegación',
-      title: 'Ir a Calendario',
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goGraph',
+      icon: 'Network',
+      action: () => goto('/graph'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goSkills',
+      icon: 'Zap',
+      action: () => goto('/skills'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goStreaks',
+      icon: 'Flame',
+      action: () => goto('/streaks'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goAi',
+      icon: 'Brain',
+      action: () => goto('/ai'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goCalendar',
       icon: 'Calendar',
       action: () => goto('/calendar'),
     },
-    { type: 'Navegación', title: 'Ir a Strava', icon: 'Activity', action: () => goto('/strava') },
-    { type: 'Navegación', title: 'Ir a Offline', icon: 'CloudOff', action: () => goto('/offline') },
     {
-      type: 'Navegación',
-      title: 'Ajustes',
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goStrava',
+      icon: 'Activity',
+      action: () => goto('/strava'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goOffline',
+      icon: 'CloudOff',
+      action: () => goto('/offline'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.settings',
       icon: 'Settings',
       action: () => window.dispatchEvent(new CustomEvent('joidy:open-settings')),
     },
@@ -57,16 +104,16 @@
 
   const actionCommands: Command[] = [
     {
-      type: 'Acciones',
-      title: 'Crear nota',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.createNote',
       icon: 'Plus',
       action: () => {
         goto('/notes?new=1');
       },
     },
     {
-      type: 'Acciones',
-      title: 'Crear goal',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.createGoal',
       icon: 'Target',
       action: () => {
         goto('/goals');
@@ -75,8 +122,8 @@
       },
     },
     {
-      type: 'Acciones',
-      title: 'Crear racha',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.createStreak',
       icon: 'Flame',
       action: () => {
         goto('/streaks');
@@ -85,34 +132,34 @@
       },
     },
     {
-      type: 'Acciones',
-      title: 'Iniciar Pomodoro',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.startPomodoro',
       icon: 'Timer',
       action: () => {
         window.dispatchEvent(new CustomEvent('joidy:start-pomodoro'));
       },
     },
     {
-      type: 'Acciones',
-      title: 'Toggle tema',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.toggleTheme',
       icon: 'SunMoon',
       action: () => {
         themeMode.toggle();
       },
     },
     {
-      type: 'Acciones',
-      title: 'Toggle dev mode',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.toggleDevMode',
       icon: 'Terminal',
       action: () => {
         devMode.toggle();
       },
     },
     {
-      type: 'Acciones',
-      title: 'Exportar notas',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.exportNotes',
       icon: 'Download',
-      hint: 'Exportar',
+      hint: 'commandPalette.items.exportHint',
       action: () => {
         goto('/notes?export=1');
         // intentional: must fire after navigation even if the palette unmounts
@@ -173,7 +220,7 @@
         .filter((tag) => !tagQuery || fuzzyMatch(tag, tagQuery))
         .slice(0, 20)
         .map((tag) => ({
-          type: 'Etiquetas',
+          type: $t('commandPalette.groups.tags'),
           title: `#${tag}`,
           icon: 'Hash',
           hint: tag,
@@ -183,7 +230,14 @@
 
     const items: Command[] = [];
 
-    const allCommands = [...navCommands, ...actionCommands];
+    // Command defs store i18n keys — resolve them here so search/sort/grouping
+    // operate on the localized strings (#1272).
+    const allCommands = [...navCommands, ...actionCommands].map((c) => ({
+      ...c,
+      type: $t(c.type),
+      title: $t(c.title),
+      hint: c.hint ? $t(c.hint) : undefined,
+    }));
     const matchingCommands = allCommands
       .filter((c) => fuzzyMatch(c.title, q))
       .map((c) => ({ ...c, _score: fuzzyScore(c.title, q) }))
@@ -201,8 +255,8 @@
         .filter((n) => fuzzyMatch(n.title, q) || fuzzyMatch(n.content, q))
         .slice(0, 10)
         .map((n) => ({
-          type: 'Notas',
-          title: n.title || 'Sin título',
+          type: $t('commandPalette.groups.notes'),
+          title: n.title || $t('commandPalette.untitled'),
           icon: 'FileText',
           hint: n.tags.length ? `#${n.tags[0]}` : undefined,
           action: () => goto(`/notes?id=${n.id}`),

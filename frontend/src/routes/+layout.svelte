@@ -358,7 +358,7 @@
         );
       }
       if (xp > 0) {
-        queueNotificationIfActive(`¡+${xp} XP!`, 'level');
+        queueNotificationIfActive($t('layout.xpGained', { values: { xp } }), 'level');
       }
     };
 
@@ -402,12 +402,18 @@
             // During a sync burst these fire per imported file — the summary
             // toast covers them; standalone creates keep their toast (#1500).
             if (!vaultSyncActive) {
-              queueNotificationIfActive(`Nueva nota creada: "${msg.title}"`, 'success');
+              queueNotificationIfActive(
+                $t('layout.noteCreated', { values: { title: msg.title } }),
+                'success'
+              );
             }
             scheduleNotesRefresh();
           } else if (msg.type === 'note_updated') {
             if (!vaultSyncActive) {
-              queueNotificationIfActive(`Nota actualizada: "${msg.title}"`, 'info');
+              queueNotificationIfActive(
+                $t('layout.noteUpdated', { values: { title: msg.title } }),
+                'info'
+              );
             }
             scheduleNotesRefresh();
           } else if (msg.type === 'xp_gained') {
@@ -416,11 +422,17 @@
             if (vaultSyncActive) {
               syncBurst.recordXp(Number(msg.xp) || 0);
             } else {
-              queueNotificationIfActive(`¡+${msg.xp} XP!`, 'level');
+              queueNotificationIfActive(
+                $t('layout.xpGained', { values: { xp: msg.xp } }),
+                'level'
+              );
             }
             scheduleStatsRefresh();
           } else if (msg.type === 'streak_updated') {
-            queueNotificationIfActive(`¡Racha de ${msg.streak} días! 🔥`, 'info');
+            queueNotificationIfActive(
+              $t('layout.streakReached', { values: { days: msg.streak } }),
+              'info'
+            );
             scheduleStatsRefresh();
           } else if (msg.type === 'vault_synced') {
             // A note was synced from the Obsidian vault (#73). The first file
@@ -500,7 +512,7 @@
     }
 
     const handleAppInstalled = () => {
-      showNotification('¡Joidy instalado! Ahora puedes acceder desde tu escritorio.', 'success');
+      showNotification($t('pwa.installed'), 'success');
     };
     window.addEventListener('appinstalled', handleAppInstalled);
 
@@ -556,7 +568,10 @@
 
             if (newPendingStreaks > 0 && !streaksNotified) {
               streaksNotified = true;
-              showNotification(`Tienes ${newPendingStreaks} rachas pendientes hoy!`, 'info');
+              showNotification(
+                $t('layout.pendingStreaksToday', { values: { count: newPendingStreaks } }),
+                'info'
+              );
             }
           })
           .catch((e) => logger.error('[layout] personal streaks list failed:', e)),
@@ -612,9 +627,9 @@
       _colno?: number,
       error?: Error
     ) => {
-      const msg = error?.message || String(error) || 'Error global';
+      const msg = error?.message || String(error) || $t('layout.globalError');
       console.error('[Global onerror]', error);
-      showNotification(`Error inesperado: ${msg}`, 'error');
+      showNotification($t('layout.unexpectedError', { values: { message: msg } }), 'error');
     };
     window.onerror = handleOnerror;
 
@@ -623,9 +638,9 @@
       // Failed dynamic imports are owned by the chunk-error recovery — a
       // "new version" reload, not a generic error toast (#1459).
       if (isChunkLoadError(reason)) return;
-      const msg = reason?.message || String(reason) || 'Promesa rechazada';
+      const msg = reason?.message || String(reason) || $t('layout.rejectedPromise');
       console.error('[Unhandled rejection]', reason);
-      showNotification(`Error inesperado: ${msg}`, 'error');
+      showNotification($t('layout.unexpectedError', { values: { message: msg } }), 'error');
     };
     window.addEventListener('unhandledrejection', handleUnhandledRejection);
 

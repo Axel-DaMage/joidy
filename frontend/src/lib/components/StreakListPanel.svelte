@@ -56,9 +56,13 @@
       <div>
         <h1 class="list-title">{$t('streakList.title')}</h1>
         <span class="list-sub mono">
-          {#if loading}cargando...
-          {:else if showArchived}{filteredStreaks.length} archivadas
-          {:else}{doneCount}/{filteredStreaks.length} hoy
+          {#if loading}{$t('streakList.loading')}
+          {:else if showArchived}{$t('streakList.archivedCount', {
+            values: { count: filteredStreaks.length },
+          })}
+          {:else}{$t('streakList.todayProgress', {
+            values: { done: doneCount, total: filteredStreaks.length },
+          })}
           {/if}
         </span>
       </div>
@@ -67,8 +71,10 @@
           class="header-action-btn"
           class:active={showArchived}
           onclick={onToggleArchive}
-          title={showArchived ? 'Volver a activas' : 'Ver archivadas'}
-          aria-label={showArchived ? 'Volver a rachas activas' : 'Ver rachas archivadas'}
+          title={showArchived ? $t('streakList.showActive') : $t('streakList.showArchived')}
+          aria-label={showArchived
+            ? $t('streakList.showActiveLabel')
+            : $t('streakList.showArchivedLabel')}
         >
           <Archive size={13} />
         </button>
@@ -95,7 +101,11 @@
     {:else if loading}
       <div class="empty-state mono">{$t('streakList.loading')}</div>
     {:else if filteredStreaks.length === 0}
-      <EmptyState message="No hay rachas. ¡Crea una para comenzar!" actionLabel="Crear una nueva" onAction={onCreate}>
+      <EmptyState
+        message={$t('streakList.emptyMessage')}
+        actionLabel={$t('streakList.emptyAction')}
+        onAction={onCreate}
+      >
         {#snippet icon()}<Flame size={24} />{/snippet}
       </EmptyState>
     {:else}
