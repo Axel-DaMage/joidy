@@ -1751,7 +1751,9 @@ export const api = {
     gmail: (maxResults = 10) =>
       req<{ messages: unknown[] } | unknown[]>(
         'GET',
-        `/integrations/google/gmail?max_results=${maxResults}`
+        `/integrations/google/gmail?max_results=${maxResults}`,
+        undefined,
+        { providerAuth: true }
       ),
     calendarStatus: () =>
       req<{
@@ -1763,16 +1765,23 @@ export const api = {
     calendarSync: () =>
       req<{ synced_at: string; calendars: { calendar_id: string; error?: string }[] }>(
         'POST',
-        '/integrations/google/calendar/sync'
+        '/integrations/google/calendar/sync',
+        undefined,
+        { providerAuth: true }
       ),
-    calendars: () => req<GoogleCalendarListItem[]>('GET', '/integrations/google/calendars'),
+    calendars: () =>
+      req<GoogleCalendarListItem[]>('GET', '/integrations/google/calendars', undefined, {
+        providerAuth: true,
+      }),
     calendarEvents: (params?: { start?: string; end?: string; calendar_id?: string }) => {
       const qs = new URLSearchParams();
       if (params?.start) qs.set('start', params.start);
       if (params?.end) qs.set('end', params.end);
       if (params?.calendar_id) qs.set('calendar_id', params.calendar_id);
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      return req<CalendarEvent[]>('GET', `/integrations/google/calendar/events${suffix}`);
+      return req<CalendarEvent[]>('GET', `/integrations/google/calendar/events${suffix}`, undefined, {
+        providerAuth: true,
+      });
     },
     calendarCreateEvent: (input: {
       summary: string;
@@ -1787,7 +1796,8 @@ export const api = {
       req<{ google_id: string; calendar_id: string; summary: string | null }>(
         'POST',
         '/integrations/google/calendar/events',
-        input
+        input,
+        { providerAuth: true }
       ),
     calendarUpdateEvent: (
       googleEventId: string,
@@ -1806,14 +1816,17 @@ export const api = {
       return req<{ google_id: string; summary: string | null }>(
         'PATCH',
         `/integrations/google/calendar/events/${encodeURIComponent(googleEventId)}${qs}`,
-        patch
+        patch,
+        { providerAuth: true }
       );
     },
     calendarDeleteEvent: (googleEventId: string, calendarId?: string) => {
       const qs = calendarId ? `?calendar_id=${encodeURIComponent(calendarId)}` : '';
       return req<{ status: string }>(
         'DELETE',
-        `/integrations/google/calendar/events/${encodeURIComponent(googleEventId)}${qs}`
+        `/integrations/google/calendar/events/${encodeURIComponent(googleEventId)}${qs}`,
+        undefined,
+        { providerAuth: true }
       );
     },
   },
