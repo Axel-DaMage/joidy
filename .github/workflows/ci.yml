@@ -514,9 +514,10 @@ jobs:
     runs-on: ubuntu-latest
     # Bounded per shard: image build + stack boot + the shard's share of
     # the suite must finish well under this or the leg is killed and
-    # reported red. Legs measure ~4 min healthy; 15 keeps >3x headroom
-    # for retry inflation while killing hung legs earlier.
-    timeout-minutes: 15
+    # reported red. Legs measure ~4 min healthy but stretch to ~9 min under
+    # runner load (stack boot dominates); 20 keeps >2x headroom over the
+    # worst observed leg while still killing truly hung legs (#1701).
+    timeout-minutes: 20
     strategy:
       # fail-fast off: a red shard must not hide the other shards' results
       # — partial signal is what makes shard flakes diagnosable.
