@@ -298,7 +298,7 @@
     border: 1px solid var(--border);
     border-radius: var(--r);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-    z-index: var(--z-popover, 100);
+    z-index: var(--z-dropdown);
     display: flex;
     flex-direction: column;
     overflow: hidden;

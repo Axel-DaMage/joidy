@@ -316,13 +316,13 @@
   }
 
   .picked-remove:hover {
-    color: var(--danger, #e5534b);
+    color: var(--error, #ef4444);
   }
 
   .field-error {
     margin: 0;
     font-size: 12px;
-    color: var(--danger, #e5534b);
+    color: var(--error, #ef4444);
   }
 
   .btn-ghost {

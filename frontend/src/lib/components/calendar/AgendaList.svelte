@@ -134,7 +134,7 @@
     padding: 8px 10px;
     border: 1px solid var(--border);
     border-radius: var(--r);
-    background: var(--surface-2, rgba(255, 255, 255, 0.02));
+    background: var(--elevated, rgba(255, 255, 255, 0.02));
     cursor: pointer;
     transition: all var(--t-fast) ease;
   }

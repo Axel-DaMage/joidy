@@ -26,41 +26,41 @@
     align-items: center;
     justify-content: center;
     min-height: 100vh;
-    padding: var(--space-lg, 1.5rem);
+    padding: var(--s5, 24px);
     text-align: center;
-    color: var(--text-primary, #f1f5f9);
-    background: var(--bg-primary, #0f172a);
+    color: var(--text-primary, #ffffff);
+    background: var(--bg, #000000);
   }
 
   h1 {
-    margin-bottom: var(--space-md, 1rem);
+    margin-bottom: var(--s4, 16px);
     font-size: 2rem;
   }
 
   p {
     max-width: 30rem;
-    margin-bottom: var(--space-lg, 1.5rem);
-    color: var(--text-secondary, #94a3b8);
+    margin-bottom: var(--s5, 24px);
+    color: var(--text-secondary, #d0d0d0);
   }
 
   .reload-button {
     padding: 0.75rem 1.5rem;
     border: none;
-    border-radius: var(--radius-md, 0.5rem);
-    background: var(--accent, #8b5cf6);
-    color: white;
+    border-radius: var(--r-lg, 8px);
+    background: var(--xp, #c8a96e);
+    color: var(--xp-contrast-text, var(--bg));
     font-weight: 600;
     cursor: pointer;
   }
 
   .reload-button:hover {
-    background: var(--accent-hover, #7c3aed);
+    background: var(--xp-2, #9f8660);
   }
 
   /* ── Responsive ── */
   @media (max-width: 768px) {
     .offline-page {
-      padding: var(--space-md, 1rem);
+      padding: var(--s4, 16px);
     }
 
     h1 {
@@ -75,7 +75,7 @@
 
   @media (max-width: 480px) {
     .offline-page {
-      padding: var(--space-sm, 0.75rem);
+      padding: var(--s3, 12px);
     }
 
     h1 {

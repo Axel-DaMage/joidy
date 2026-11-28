@@ -168,7 +168,7 @@
   .onboarding-tour {
     position: fixed;
     inset: 0;
-    z-index: 10001;
+    z-index: var(--z-tour);
     pointer-events: none;
     display: flex;
     align-items: center;
@@ -327,7 +327,7 @@
   :global(#joidy-spotlight-overlay) {
     position: fixed;
     inset: 0;
-    z-index: 10000;
+    z-index: var(--z-spotlight);
     pointer-events: none;
   }
 

@@ -527,7 +527,7 @@
 
   .connect-error {
     text-align: center;
-    color: var(--danger);
+    color: var(--error);
     font-size: 12px;
     margin: 8px 0 0;
   }

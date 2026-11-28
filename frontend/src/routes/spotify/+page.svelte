@@ -414,8 +414,8 @@
   }
 
   .chip-btn.danger:hover:not(:disabled) {
-    border-color: var(--danger, #e05555);
-    color: var(--danger, #e05555);
+    border-color: var(--error, #ef4444);
+    color: var(--error, #ef4444);
   }
 
   .chip-btn.big {
@@ -436,7 +436,7 @@
   .sp-error {
     margin: 0;
     font-size: 12px;
-    color: var(--danger, #e05555);
+    color: var(--error, #ef4444);
   }
 
   .sp-connect-card {
@@ -543,8 +543,8 @@
   }
 
   .sp-notice.premium {
-    color: var(--xp, #e8b931);
-    border-color: color-mix(in srgb, var(--xp, #e8b931) 40%, transparent);
+    color: var(--xp, #c8a96e);
+    border-color: color-mix(in srgb, var(--xp, #c8a96e) 40%, transparent);
   }
 
   .sp-notice a {

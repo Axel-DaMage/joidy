@@ -201,7 +201,7 @@
 <style>
   .gfe-confirm {
     margin: 0 0 var(--s2);
-    font-size: var(--fs-sm);
+    font-size: var(--fs-sm, 12px);
     text-align: center;
   }
   .gfe-hint {

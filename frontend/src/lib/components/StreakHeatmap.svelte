@@ -822,7 +822,7 @@
     height: 28px;
     border: 1px solid var(--border);
     border-radius: 4px;
-    background: var(--surface-sub);
+    background: var(--surface);
     color: var(--text-muted);
     font-size: 16px;
     line-height: 1;

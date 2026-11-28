@@ -199,7 +199,7 @@
     margin: 2px 0 0;
   }
   .hint.error {
-    color: var(--danger);
+    color: var(--error);
   }
   .configured-badge {
     font-size: 10px;

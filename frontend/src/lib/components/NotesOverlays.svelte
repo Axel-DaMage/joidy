@@ -373,12 +373,15 @@
     flex: 1;
     min-height: 0;
   }
-  :global(.folder-icon-header) {
+  /* Icon-picker internals are rendered by the LazyIconPicker child, so the
+     descendant side stays :global — but it must be scoped under .folder-modal
+     so these rules can't leak app-wide (#1315). */
+  .folder-modal :global(.folder-icon-header) {
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
-  :global(.folder-search-row) {
+  .folder-modal :global(.folder-search-row) {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -387,11 +390,11 @@
     border: 1px solid var(--border);
     border-radius: 6px;
   }
-  :global(.folder-search-input:focus-visible) {
+  .folder-modal :global(.folder-search-input:focus-visible) {
     outline: 2px solid var(--xp);
     outline-offset: 2px;
   }
-  :global(.folder-search-input) {
+  .folder-modal :global(.folder-search-input) {
     background: transparent;
     border: none;
     outline: none;
@@ -399,17 +402,17 @@
     color: var(--text-primary);
     width: 100%;
   }
-  :global(.folder-search-input)::placeholder {
+  .folder-modal :global(.folder-search-input)::placeholder {
     color: var(--text-muted);
   }
-  :global(.no-icons-msg) {
+  .folder-modal :global(.no-icons-msg) {
     grid-column: 1 / -1;
     text-align: center;
     color: var(--text-muted);
     font-size: 12px;
     padding: 20px;
   }
-  :global(.folder-icon-list) {
+  .folder-modal :global(.folder-icon-list) {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
     gap: 6px;
@@ -418,7 +421,7 @@
     overflow-y: auto;
     align-content: start;
   }
-  :global(.folder-icon-btn) {
+  .folder-modal :global(.folder-icon-btn) {
     width: 40px;
     height: 40px;
     display: flex;
@@ -431,7 +434,7 @@
     cursor: pointer;
     transition: all var(--t-fast);
   }
-  :global(.folder-icon-btn):hover {
+  .folder-modal :global(.folder-icon-btn):hover {
     border-color: var(--border);
     color: var(--text-primary);
   }

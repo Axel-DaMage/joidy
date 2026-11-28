@@ -245,7 +245,7 @@
 {/if}
 
 {#if githubAuthError && !githubAuthLoading}
-  <p class="hint" style="color:var(--danger); margin-top: 6px;">{githubAuthError}</p>
+  <p class="hint" style="color:var(--error); margin-top: 6px;">{githubAuthError}</p>
 {/if}
 
 <!-- Botón para alternar configuración manual/avanzada -->

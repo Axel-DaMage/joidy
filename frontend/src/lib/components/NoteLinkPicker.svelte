@@ -214,7 +214,7 @@
     min-width: 0;
     border: none;
     background: transparent;
-    color: var(--text);
+    color: var(--text-primary);
     font-size: 14px;
     outline: none;
   }
@@ -227,7 +227,7 @@
     top: calc(100% + 4px);
     left: 0;
     right: 0;
-    z-index: 30;
+    z-index: var(--z-dropdown);
     max-height: 240px;
     overflow-y: auto;
     background: var(--surface);
@@ -253,7 +253,7 @@
     text-overflow: ellipsis;
   }
   .nlp-option.active {
-    background: rgba(var(--primary-rgb, 139, 92, 246), 0.1);
+    background: rgba(var(--primary-rgb, 224, 224, 224), 0.1);
     color: var(--primary);
   }
   .nlp-create {
@@ -270,7 +270,7 @@
     gap: 8px;
     max-width: 100%;
     padding: 6px 10px;
-    background: rgba(var(--primary-rgb, 139, 92, 246), 0.1);
+    background: rgba(var(--primary-rgb, 224, 224, 224), 0.1);
     border: 1px solid var(--primary);
     border-radius: 999px;
     color: var(--primary);
@@ -294,6 +294,6 @@
     flex-shrink: 0;
   }
   .nlp-clear:hover {
-    background: rgba(var(--primary-rgb, 139, 92, 246), 0.2);
+    background: rgba(var(--primary-rgb, 224, 224, 224), 0.2);
   }
 </style>

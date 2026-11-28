@@ -1323,7 +1323,7 @@
     color: var(--text-primary);
   }
   .header-tab.active {
-    background: var(--surface-active);
+    background: var(--hover);
     color: var(--text-primary);
     font-weight: 500;
   }

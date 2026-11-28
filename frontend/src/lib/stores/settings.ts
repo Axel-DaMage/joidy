@@ -259,6 +259,7 @@ export function derivePalette(colors: string[], theme: PaletteTheme = 'dark'): R
 
   const palette: Record<string, string> = {
     '--accent': xp,
+    '--primary-rgb': hexToRgb(xp).join(', '), // rgba() triplet twin of --accent (#1315)
     '--accent-gradient': computeGradient([xp, xp2, xp3]),
     '--accent-contrast': ensureContrast(getComplementaryColor(primary), bg, MIN_CONTRAST_UI),
     '--accent-contrast-text': contrastText,

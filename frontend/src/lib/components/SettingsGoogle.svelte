@@ -165,7 +165,7 @@
   </div>
 
   {#if googleError}
-    <p class="hint" style="color: var(--danger); margin: 0;">{googleError}</p>
+    <p class="hint" style="color: var(--error); margin: 0;">{googleError}</p>
   {/if}
 
   {#if showAdvancedGoogle}

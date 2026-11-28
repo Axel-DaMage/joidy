@@ -441,9 +441,11 @@
     opacity: 0.4;
   }
 
-  :global(.graph-wrapper):hover .settings-toggle-btn,
-  :global(.graph-wrapper):focus-within .settings-toggle-btn,
-  .settings-toggle-btn:focus-visible {
+  /* Scoped to this component's own classes — the previous
+     :global(.graph-wrapper) ancestor selectors leaked app-wide (#1315). */
+  .settings-toggle-btn:hover,
+  .settings-toggle-btn:focus-visible,
+  .settings-toggle-btn.panel-open {
     opacity: 1;
   }
 
@@ -709,8 +711,8 @@
   }
 
   input:checked + .slider {
-    background-color: var(--accent, #1d9c73);
-    border-color: var(--accent, #1d9c73);
+    background-color: var(--accent, #e0e0e0);
+    border-color: var(--accent, #e0e0e0);
   }
 
   input:checked + .slider:before {
