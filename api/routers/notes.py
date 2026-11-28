@@ -6,6 +6,7 @@ from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, Response
 from models.note import EmbeddingFailure, Note, NoteTag, Tag
 from pydantic import BaseModel, Field, field_validator
+from services.ai_status import ai_module_available
 from services.auth_service import verify_internal_token
 from services.embedding_service import (
     get_dead_letter_entries,
@@ -323,7 +324,7 @@ async def semantic_search(
     Embeds the query via the ai-service, then finds the top-K notes by
     cosine distance (``<=>``) from the stored embeddings.
     """
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         raise HTTPException(status_code=503, detail="AI service is disabled")
     if not req.query.strip():
         return {"results": []}

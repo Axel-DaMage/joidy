@@ -1,20 +1,18 @@
 import asyncio
 import logging
 import re
-import time
 from datetime import UTC, datetime, timedelta
 
 from config import settings
 from database import SessionLocal
 from models.note import EmbeddingFailure, Note
+from services.ai_status import ai_service_health
 from services.embedding_retry import compute_retry_delay_seconds
 from services.http_client import http_client
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-_EMBEDDING_HEALTH_TTL = 60.0
-_embedding_health_cache: tuple[bool, float] | None = None
 _embedding_semaphore = asyncio.Semaphore(8)
 
 
@@ -24,34 +22,14 @@ def _session_or_none(db: Session | None) -> Session:
 
 
 async def _embeddings_available() -> bool:
-    """Check (cached) whether the ai-service can produce embeddings."""
+    """Check (cached, shared probe) whether the ai-service can produce embeddings."""
     if not settings.ai_service_enabled:
         return False
-    global _embedding_health_cache
-    now = time.monotonic()
-    if _embedding_health_cache is not None and now - _embedding_health_cache[1] < _EMBEDDING_HEALTH_TTL:
-        return _embedding_health_cache[0]
-    available = False
-    try:
-        async with http_client(timeout=3.0) as client:
-            headers = {}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
-            r = await client.get(f"{settings.ai_service_url}/health", headers=headers)
-            if r.status_code == 200:
-                body = r.json()
-                # Since #1291 the provider inventory is only returned to
-                # internal callers; ``embedding_available`` is the minimal
-                # public signal. The provider path stays for compatibility
-                # with older ai-service versions.
-                available = bool(
-                    body.get("embedding_available")
-                    or (body.get("provider") or {}).get("embedding", {}).get("available")
-                )
-    except Exception:
-        logger.warning("[embedding] ai-service health check failed, assuming unavailable", exc_info=True)
-    _embedding_health_cache = (available, now)
-    return available
+    body = await ai_service_health()
+    # Since #1291 the provider inventory is only returned to internal callers;
+    # ``embedding_available`` is the minimal public signal. The provider path
+    # stays for compatibility with older ai-service versions.
+    return bool(body.get("embedding_available") or (body.get("provider") or {}).get("embedding", {}).get("available"))
 
 
 async def trigger_embedding(note_id: int, content: str, db: Session | None = None) -> None:

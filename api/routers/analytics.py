@@ -13,6 +13,7 @@ from database import get_db
 from fastapi import APIRouter, Depends, Query
 from middleware.correlation_id import get_correlation_id
 from pydantic import BaseModel, field_validator
+from services.ai_status import ai_module_available
 from services.analytics_service import get_overview, webhook_github_activity
 from services.auth_service import get_current_user
 from services.github_activity import fetch_weekly_activity
@@ -45,7 +46,7 @@ class TrackRequest(BaseModel):
 
 async def _ai_usage() -> dict:
     """Fetch monthly AI usage from the ai-service (best-effort)."""
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         return {"ai_enabled": False, "estimated_cost_usd": 0, "status": "disabled"}
     async with http_client(timeout=5.0) as client:
         try:

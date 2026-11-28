@@ -382,6 +382,27 @@ def _isolated_env_file(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _ai_service_available(monkeypatch):
+    """Report a healthy, fully-configured ai-service to the runtime gate (#1697).
+
+    ``ai_module_available()`` / ``_embeddings_available()`` probe the
+    ai-service ``/health`` endpoint through ``services.ai_status``; the test
+    suite has no ai-service, so without this stub every AI-gated endpoint
+    would answer ``disabled``. Tests exercise the disabled path by
+    monkeypatching ``config.settings.ai_service_enabled`` (checked before the
+    probe) or the probe itself. Both import sites are patched because
+    ``from services.ai_status import ai_service_health`` binds the name in
+    each importer.
+    """
+
+    async def _healthy() -> dict:
+        return {"ai_enabled": True, "llm_available": True, "embedding_available": True}
+
+    monkeypatch.setattr("services.ai_status.ai_service_health", _healthy)
+    monkeypatch.setattr("services.embedding_service.ai_service_health", _healthy)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_vault(tmp_path, monkeypatch):
     """Per-test throwaway vault root + ``/vault`` domain alias (#1463).
 
