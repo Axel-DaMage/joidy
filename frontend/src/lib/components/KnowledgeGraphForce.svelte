@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
   import { browser } from '$app/env';
   import { goto } from '$app/navigation';
   import { graphData, selectedTag } from '$lib/stores/graph';
@@ -42,7 +41,10 @@
   }: Props = $props();
 
   let containerEl: HTMLDivElement;
-  let graph: any = $state(null);
+  // $state.raw: the force-graph instance mutates its own internals every
+  // simulation tick — deep-proxying it makes every $effect that touches it
+  // re-fire per tick and deadlocks hydration (#1271).
+  let graph: any = $state.raw(null);
   let lastFocusId: number | string | null = $state(null);
   let searchQuery = $state('');
 
@@ -73,7 +75,9 @@
   let linkDistance = $state(30);
 
   // Interaction State
-  let hoveredNode: GraphNode | null = $state(null);
+  // Same as graph: the simulation mutates node.x/y every tick — keep the
+  // reference reactive but not the node's internals.
+  let hoveredNode: GraphNode | null = $state.raw(null);
   let loaded = $state(false);
   // #1459 — a failed `import('force-graph')` used to leave the component on
   // "Cargando grafo…" forever. `loadError` drives the retry affordance.
@@ -117,8 +121,10 @@
     focusOnNode(node.id);
   }
 
-  // Helper function to build neighbor map for smart highlighting
-  const neighbors = new SvelteMap<number | string, Set<number | string>>();
+  // reads) AND .set()/.clear() (invalidations) on it — a reactive map makes
+  // the effect invalidate itself and deadlock hydration (#1271). It's only
+  // read imperatively inside canvas paint callbacks anyway.
+  const neighbors = new Map<number | string, Set<number | string>>();
   $effect(() => {
     neighbors.clear();
     const edges = effectiveData.edges;
