@@ -276,7 +276,7 @@ def _parse_date(value: str) -> date_type:
     try:
         return datetime.strptime(value, "%Y-%m-%d").date()
     except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD") from None
 
 
 def _validate_times(start_time: time | None, end_time: time | None) -> None:

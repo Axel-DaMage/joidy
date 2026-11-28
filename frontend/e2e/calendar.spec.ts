@@ -46,6 +46,14 @@ async function stubGoogleDisconnected(page: Page): Promise<void> {
       json: { connected: false, calendars: 0, cached_events: 0, last_synced_at: null },
     })
   );
+  // The empty state only renders when tasks/events are empty too — stub the
+  // real tasks endpoint so leftover seed data can't mask it.
+  await page.route('**/calendar/tasks**', (route) => route.fulfill({ json: [] }));
+  // Same for events: a real error here flips the page to the loadError state
+  // instead of the not-connected one.
+  await page.route('**/integrations/google/calendar/events**', (route) =>
+    route.fulfill({ json: [] })
+  );
 }
 
 function localDayKey(d: Date): string {
@@ -104,7 +112,7 @@ test.describe('Calendar — month grid', () => {
   }) => {
     await authGoto(page, '/calendar');
     await expect(page.locator('.day-detail h4')).toHaveText('Selecciona un día');
-    await page.locator('.day-cell.today').click();
+    await page.locator('.day-cell.today .day-num').click();
     await expect(page.locator('.day-cell.today')).toHaveClass(/selected/);
     // Quick-add form appears once a day is selected
     await expect(page.locator('.quick-add')).toBeVisible();
@@ -125,8 +133,8 @@ test.describe('Calendar — views', () => {
 
   test('switches to week view', async ({ page }) => {
     await page.locator('.header-tabs button:has-text("Semana")').click();
-    await expect(page.locator('.week-grid')).toBeVisible();
-    await expect(page.locator('.week-col')).toHaveCount(7);
+    await expect(page.locator('.time-grid')).toBeVisible();
+    await expect(page.locator('.tg-col')).toHaveCount(7);
     await expect(
       page.locator('.header-tabs button:has-text("Semana")')
     ).toHaveAttribute('aria-selected', 'true');
@@ -141,7 +149,7 @@ test.describe('Calendar — views', () => {
 
   test('switches back to month view', async ({ page }) => {
     await page.locator('.header-tabs button:has-text("Semana")').click();
-    await expect(page.locator('.week-grid')).toBeVisible();
+    await expect(page.locator('.time-grid')).toBeVisible();
     await page.locator('.header-tabs button:has-text("Mes")').click();
     await expect(page.locator('.day-grid')).toBeVisible();
     await expect(
@@ -155,7 +163,7 @@ test.describe('Calendar — day panel tasks', () => {
     await stubGoogleConnected(page);
     await page.addInitScript(() => localStorage.setItem('joidy-calendar-view', 'month'));
     await authGoto(page, '/calendar');
-    await page.locator('.day-cell.today').click();
+    await page.locator('.day-cell.today .day-num').click();
     await expect(page.locator('.quick-add')).toBeVisible();
   });
 
@@ -277,7 +285,7 @@ test.describe('Calendar — drag & drop', () => {
     // Left the tray and now shows in today's day-detail (the month cell only
     // renders the first 2 items, so assert via the day panel).
     await expect(trayTask).toHaveCount(0);
-    await page.locator('.day-cell.today').click();
+    await page.locator('.day-cell.today .day-num').click();
     await expect(
       page.locator('.day-detail .event-item .event-summary', { hasText: title })
     ).toBeVisible();
@@ -316,7 +324,7 @@ test.describe('Calendar — AI disabled', () => {
       })
     ).toBeVisible({ timeout: 8000 });
     // Page remains fully functional afterwards
-    await page.locator('.day-cell.today').click();
+    await page.locator('.day-cell.today .day-num').click();
     await expect(page.locator('.quick-add')).toBeVisible();
   });
 });
