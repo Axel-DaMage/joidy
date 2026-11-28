@@ -2,7 +2,7 @@
   import { globalLevel } from '$lib/stores/gamification';
   import { onMount } from 'svelte';
 
-  export let size = 200;
+  let { size = 200 }: { size?: number } = $props();
 
   // Unique ids per mount — hardcoded orbit-N ids collide across instances (#1309).
   const uid = Math.random().toString(36).slice(2, 10);
@@ -10,7 +10,7 @@
   // Continuous SMIL orbits must stop under prefers-reduced-motion (#1309,
   // WCAG 2.2.2). SMIL cannot be disabled from CSS, so the <animateMotion>
   // elements are only rendered when the user allows motion.
-  let motionOk = true;
+  let motionOk = $state(true);
   onMount(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     motionOk = !mq.matches;
@@ -31,8 +31,8 @@
   ] as const;
 
   // 100 levels / 6 planets ≈ 16.6 levels per planet
-  $: planetCount = Math.min(6, Math.max(1, Math.floor(($globalLevel - 1) / (100 / 6)) + 1));
-  $: visiblePlanets = PLANETS.slice(0, planetCount);
+  let planetCount = $derived(Math.min(6, Math.max(1, Math.floor(($globalLevel - 1) / (100 / 6)) + 1)));
+  let visiblePlanets = $derived(PLANETS.slice(0, planetCount));
 </script>
 
 <div class="orbit-wrap" style="width:{size}px; height:{size}px;">

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createEventDispatcher, onDestroy, onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import 'highlight.js/styles/github-dark.css';
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
   import NoteTagsBar from './NoteTagsBar.svelte';
@@ -28,6 +28,11 @@
     hasPrev?: boolean;
     hasNext?: boolean;
     initialTitle?: string;
+    onsave?: (payload: { title: string; content: string; tags: string[] }) => void;
+    oncancel?: () => void;
+    ondelete?: () => void;
+    onprev?: () => void;
+    onnext?: () => void;
   }
 
   let {
@@ -36,6 +41,11 @@
     hasPrev = false,
     hasNext = false,
     initialTitle = '',
+    onsave = undefined,
+    oncancel = undefined,
+    ondelete = undefined,
+    onprev = undefined,
+    onnext = undefined,
   }: NoteEditorProps = $props();
 
   let title = $state('');
@@ -119,15 +129,6 @@
       similarNotes = [];
     }
   });
-
-  const dispatch = createEventDispatcher<{
-    save: { title: string; content: string; tags: string[] };
-    cancel: void;
-    delete: void;
-    click: string;
-    prev: void;
-    next: void;
-  }>();
 
   let rawFrontmatterMatch = $derived(content.match(/^---\r?\n[\s\S]*?\r?\n---/));
   let rawFrontmatter = $derived(rawFrontmatterMatch ? rawFrontmatterMatch[0] : '');
@@ -228,7 +229,7 @@
     // save payload is built so a just-typed `# Tags:` line is not lost.
     contentRef?.flushTagSync?.();
     saving = true;
-    dispatch('save', { title: title.trim(), content, tags });
+    onsave?.({ title: title.trim(), content, tags });
     saving = false;
     saved = true;
     clearDraft(draftKey);
@@ -248,8 +249,8 @@
       zenMode,
       hasPrev,
       hasNext,
-      prev: () => dispatch('prev'),
-      next: () => dispatch('next'),
+      prev: () => onprev?.(),
+      next: () => onnext?.(),
     });
   }
 
@@ -364,10 +365,10 @@
     {insertAtCursor}
     {handleSave}
     vimMode={vimBadgeMode}
-    onPrev={() => dispatch('prev')}
-    onNext={() => dispatch('next')}
-    onDelete={() => dispatch('delete')}
-    onCancel={() => dispatch('cancel')}
+    onPrev={() => onprev?.()}
+    onNext={() => onnext?.()}
+    onDelete={() => ondelete?.()}
+    onCancel={() => oncancel?.()}
   />
 
   <!-- Title -->

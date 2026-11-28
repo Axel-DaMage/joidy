@@ -4,10 +4,14 @@
   import { getLucideIcon, loadLucideIcon } from '$lib/utils/lucideIcons';
   import { logger } from '$lib/utils/logger';
 
-  export let name: string;
-  export let size: number = 18;
-  export let color: string | undefined = undefined;
-  export let pack: string | undefined = undefined;
+  interface Props {
+    name: string;
+    size?: number;
+    color?: string | undefined;
+    pack?: string | undefined;
+  }
+
+  let { name, size = 18, color = undefined, pack = undefined }: Props = $props();
 
   const emojiRegex = /\p{Extended_Pictographic}/u;
 
@@ -37,7 +41,7 @@
     Wrench as PWrench,
   } from 'phosphor-svelte';
 
-  $: isEmoji = emojiRegex.test(name);
+  let isEmoji = $derived(emojiRegex.test(name));
 
   const phosphorMap: Record<string, any> = {
     Home: PHome,
@@ -64,38 +68,40 @@
     Wrench: PWrench,
   };
 
-  // Lucide icons resolve synchronously from the curated map (#1311). Names
-  // outside it (e.g. user-picked picker icons not referenced in code) load
-  // the full set as a single lazy chunk — `Circle` shows until it lands.
-  let comp: any = Circle;
-  $: {
+  // Lucide icons resolve synchronously from the curated map (#1311).
+  // Phosphor/Material only ship a curated subset. When the requested name
+  // isn't in the map, degrade gracefully to the matching lucide icon instead
+  // of a generic Circle so the UI never shows a blank circle (#783).
+  let resolved = $derived.by(() => {
     const packName = pack || $activeIconPack;
-    let resolved: any;
     if (packName === 'phosphor' || packName === 'material') {
-      // Phosphor/Material only ship a curated subset. When the requested
-      // name isn't in the map, degrade gracefully to the matching lucide
-      // icon instead of a generic Circle so the UI never shows a blank
-      // circle (#783).
-      resolved = phosphorMap[name] || (getLucideIcon(name) ?? Circle);
-    } else {
-      resolved = getLucideIcon(name) ?? Circle;
+      return phosphorMap[name] || (getLucideIcon(name) ?? Circle);
     }
-    comp = resolved;
-    // NB: test the local `resolved`, never `comp` — reading `comp` inside
-    // this block makes it a dependency of its own reactive statement, and
-    // since component values are objects Svelte treats every assignment as
-    // a change → infinite render loop (#freeze).
-    if (!isEmoji && (!resolved || resolved === Circle)) {
-      const requested = name;
-      loadLucideIcon(requested)
-        .then((loaded) => {
-          if (loaded && name === requested) comp = loaded;
-        })
-        // Failed lazy chunk: keep the Circle fallback — no unhandled
-        // rejection and no broken icon slot (#1459).
-        .catch((err) => logger.warn('[DynamicIcon] lazy icon load failed:', err));
+    return getLucideIcon(name) ?? Circle;
+  });
+  // Names outside the curated map (e.g. user-picked picker icons not
+  // referenced in code) load the full set as a single lazy chunk — `Circle`
+  // shows until it lands.
+  let lazyComp: any = $state(null);
+  let comp: any = $derived(lazyComp ?? resolved);
+
+  $effect(() => {
+    // Reset the lazy override whenever the synchronous resolution is already
+    // a real icon (icon switch or unmapped → mapped), or the name is an emoji
+    // (`comp` is not rendered in that branch).
+    if (isEmoji || resolved !== Circle) {
+      lazyComp = null;
+      return;
     }
-  }
+    const requested = name;
+    loadLucideIcon(requested)
+      .then((loaded) => {
+        if (loaded && name === requested) lazyComp = loaded;
+      })
+      // Failed lazy chunk: keep the Circle fallback — no unhandled
+      // rejection and no broken icon slot (#1459).
+      .catch((err) => logger.warn('[DynamicIcon] lazy icon load failed:', err));
+  });
 </script>
 
 {#if isEmoji}
@@ -106,8 +112,8 @@
     {name}
   </span>
 {:else}
-  <svelte:component
-    this={comp}
+  {@const IconComp = comp}
+  <IconComp
     {size}
     width={size}
     height={size}

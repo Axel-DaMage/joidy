@@ -4,7 +4,7 @@
   import Calendar from 'lucide-svelte/icons/calendar';
   import { t } from 'svelte-i18n';
 
-  export let stats: StreakStats | null = null;
+  let { stats = null }: { stats?: StreakStats | null } = $props();
 </script>
 
 {#if stats}

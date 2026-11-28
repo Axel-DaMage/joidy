@@ -124,16 +124,16 @@
     }
   }
 
-  async function handleEditorSave(e: CustomEvent<{ title: string; content: string; tags: string[] }>) {
+  async function handleEditorSave(payload: { title: string; content: string; tags: string[] }) {
     const current = note;
     if (!current) return;
     try {
       await updateNote(current.id, {
-        title: e.detail.title,
-        content: e.detail.content,
-        tags: e.detail.tags,
+        title: payload.title,
+        content: payload.content,
+        tags: payload.tags,
       });
-      note = { ...current, title: e.detail.title, content: e.detail.content, tags: e.detail.tags };
+      note = { ...current, title: payload.title, content: payload.content, tags: payload.tags };
     } catch (err) {
       logger.error('[execution] note save failed:', err);
       showNotification($t('executionPage.noteSaveError'), 'error');
@@ -230,9 +230,9 @@
               {@const Editor = $NoteEditorComp}
               <Editor
                 {note}
-                on:save={handleEditorSave}
-                on:cancel={reloadNote}
-                on:delete={handleEditorDelete}
+                onsave={handleEditorSave}
+                oncancel={reloadNote}
+                ondelete={handleEditorDelete}
               />
             {/key}
           {:else if $NoteEditorError}

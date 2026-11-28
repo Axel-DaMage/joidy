@@ -1,5 +1,15 @@
+<script module lang="ts">
+  export interface StreakSavePayload {
+    name: string; emoji: string; icon: string; description: string;
+    color: string; theme: string; category: string;
+    start_date: string | null; target_date: string | null;
+    offset: number; frequency: string; frequency_days: number;
+    snowball_mode: boolean;
+    freeze_count: number;
+  }
+</script>
+
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte';
   import X from 'lucide-svelte/icons/x';
   import Calendar from 'lucide-svelte/icons/calendar';
   import Snowflake from 'lucide-svelte/icons/snowflake';
@@ -15,41 +25,41 @@
   import { getContrastColor } from '$lib/stores/settings';
   import { t } from 'svelte-i18n';
 
-  export let open = false;
-  export let editStreak: PersonalStreak | null = null;
+  interface Props {
+    open?: boolean;
+    editStreak?: PersonalStreak | null;
+    onclose?: () => void;
+    onsave?: (data: StreakSavePayload) => void;
+    onarchive?: () => void;
+  }
 
-  const dispatch = createEventDispatcher<{
-    close: void;
-    save: {
-      name: string; emoji: string; icon: string; description: string;
-      color: string; theme: string; category: string;
-      start_date: string | null; target_date: string | null;
-      offset: number; frequency: string; frequency_days: number;
-      snowball_mode: boolean;
-      freeze_count: number;
-    };
-    archive: void;
-  }>();
+  let {
+    open = $bindable(false),
+    editStreak = null,
+    onclose = undefined,
+    onsave = undefined,
+    onarchive = undefined,
+  }: Props = $props();
 
   // ── Form state ──────────────────────────────────────────────────────────────
-  let name = '';
-  let emoji = '🔥';
-  let icon = '';
-  let description = '';
-  let color = '#c8a96e';
-  let theme = 'solid';
-  let category = 'general';
-  let startDate = new Date().toISOString().split('T')[0];
-  let targetDate = '';
-  let offset = 0;
-  let frequency = 'daily';
-  let frequencyDays = 1;
-  let snowballMode = false;
-  let freezeCount = 0;
-  let useIcon = false;
+  let name = $state('');
+  let emoji = $state('🔥');
+  let icon = $state('');
+  let description = $state('');
+  let color = $state('#c8a96e');
+  let theme = $state('solid');
+  let category = $state('general');
+  let startDate = $state(new Date().toISOString().split('T')[0]);
+  let targetDate = $state('');
+  let offset = $state(0);
+  let frequency = $state('daily');
+  let frequencyDays = $state(1);
+  let snowballMode = $state(false);
+  let freezeCount = $state(0);
+  let useIcon = $state(false);
   // #1092 — la elección manual del usuario no se sobreescribe
-  let emojiManual = false;
-  let iconManual = false;
+  let emojiManual = $state(false);
+  let iconManual = $state(false);
 
   // ── Presets ─────────────────────────────────────────────────────────────────
   const COLOR_PRESETS = [
@@ -89,12 +99,12 @@
     return Math.max(0, diffDays);
   }
 
-  $: {
+  $effect(() => {
     if (startDate && !editStreak) {
       const today = new Date().toISOString().split('T')[0];
       offset = calculateDaysBetween(startDate, today);
     }
-  }
+  });
 
   const CATEGORIES = [
     { id: 'general',     label: 'General',     icon: 'Layers' },
@@ -118,11 +128,11 @@
   ];
 
   // ── Sections ────────────────────────────────────────────────────────────────
-  let activeSection = 'basics';
+  let activeSection = $state('basics');
 
   // ── Lifecycle ───────────────────────────────────────────────────────────────
-  $: if (open) {
-    if (editStreak) {
+  $effect(() => {
+    if (open && editStreak) {
       name = editStreak.name;
       emoji = editStreak.emoji;
       icon = editStreak.icon || '';
@@ -140,11 +150,11 @@
       freezeCount = editStreak.freeze_count || 0;
       emojiManual = true;
       iconManual = true;
-    } else {
+    } else if (open) {
       resetForm();
     }
-    activeSection = 'basics';
-  }
+    if (open) activeSection = 'basics';
+  });
 
   function resetForm() {
     name = ''; emoji = '🔥'; icon = ''; useIcon = false;
@@ -155,11 +165,11 @@
     frequencyDays = 1; snowballMode = false; freezeCount = 0;
   }
 
-  function close() { dispatch('close'); }
+  function close() { onclose?.(); }
 
   function save() {
     if (!name.trim()) return;
-    dispatch('save', {
+    onsave?.({
       name: name.trim(),
       emoji: useIcon ? '' : emoji,
       icon: useIcon ? icon : '',
@@ -179,22 +189,24 @@
   }
 
   function archive() {
-    dispatch('archive');
+    onarchive?.();
   }
 
   function onBackdrop(e: MouseEvent) {
     if (e.target === e.currentTarget) close();
   }
 
-  $: isEdit = !!editStreak;
-  $: canSave = name.trim().length > 0;
+  let isEdit = $derived(!!editStreak);
+  let canSave = $derived(name.trim().length > 0);
 
   // #1092 — sugerencia automática de icono/emoji al escribir el nombre
-  $: suggestedEmoji = suggestEmoji(name, '🔥');
-  $: suggestedIcon = suggestIcon(name, 'Flame');
-  $: hasSuggestion = suggestIconKey(name) !== null;
-  $: if (!emojiManual) emoji = suggestedEmoji;
-  $: if (!iconManual) icon = suggestedIcon;
+  let suggestedEmoji = $derived(suggestEmoji(name, '🔥'));
+  let suggestedIcon = $derived(suggestIcon(name, 'Flame'));
+  let hasSuggestion = $derived(suggestIconKey(name) !== null);
+  $effect(() => {
+    if (!emojiManual) emoji = suggestedEmoji;
+    if (!iconManual) icon = suggestedIcon;
+  });
 
   function useSuggested() {
     if (useIcon) {
@@ -206,7 +218,7 @@
     }
   }
 
-  $: previewStyle = `--theme-ac: ${color};`;
+  let previewStyle = $derived(`--theme-ac: ${color};`);
 
   function previewFreqLabel(): string {
     if (frequency === 'weekly') return $t('streakCreateModal.weekly');

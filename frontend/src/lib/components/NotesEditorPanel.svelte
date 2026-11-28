@@ -55,11 +55,11 @@
           initialTitle={$dailyInitialTitle}
           hasPrev={$hasPrev}
           hasNext={$hasNext}
-          on:save={handleSave}
-          on:cancel={closeEditor}
-          on:delete={handleDelete}
-          on:prev={goToPrev}
-          on:next={goToNext}
+          onsave={handleSave}
+          oncancel={closeEditor}
+          ondelete={handleDelete}
+          onprev={goToPrev}
+          onnext={goToNext}
         />
       {:else if $NoteEditorError}
         <div class="editor-loading caption editor-load-error">

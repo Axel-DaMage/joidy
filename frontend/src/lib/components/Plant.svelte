@@ -4,17 +4,16 @@
   import { t } from 'svelte-i18n';
 
   // wilted if no activity for 3+ days — passed as prop
-  export let wilted = false;
-  export let size = 200;
+  let { wilted = false, size = 200 }: { wilted?: boolean; size?: number } = $props();
 
   // Map 1-100 level to 0-6 visual stages (100 / 7 ≈ 14.3)
-  $: stage = Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)));
-  $: stageName = $plantStageName;
+  let stage = $derived(Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7))));
+  let stageName = $derived($plantStageName);
 
-  $: colors = $accentColors;
-  $: c1 = colors[0] || 'var(--plant)';
-  $: c2 = colors[1] || colors[0] || 'var(--plant-2)';
-  $: c3 = colors[2] || colors[1] || colors[0] || 'var(--plant-3)';
+  let colors = $derived($accentColors);
+  let c1 = $derived(colors[0] || 'var(--plant)');
+  let c2 = $derived(colors[1] || colors[0] || 'var(--plant-2)');
+  let c3 = $derived(colors[2] || colors[1] || colors[0] || 'var(--plant-3)');
 </script>
 
 <div

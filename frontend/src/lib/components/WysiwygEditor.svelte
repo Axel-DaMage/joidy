@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, createEventDispatcher } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { Editor } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
   import Link from '@tiptap/extension-link';
@@ -10,16 +10,11 @@
   import { authorizeUploadUrls, stripUploadAuth } from '$lib/utils/markdown';
   import { isAllowedLinkUrl } from '$lib/utils/markdownFormat';
 
-  const dispatch = createEventDispatcher<{
-    contentchange: string;
-    save: void;
-  }>();
-
   interface Props {
     content: string;
     placeholder?: string;
-    oncontentchange?: (e: CustomEvent<string>) => void;
-    onsave?: (e: CustomEvent<void>) => void;
+    oncontentchange?: (markdown: string) => void;
+    onsave?: () => void;
   }
 
   let { content = '', placeholder = 'Escribe algo...', oncontentchange, onsave }: Props = $props();
@@ -74,7 +69,7 @@
         // it used to run a second full conversion per keystroke).
         syncFromEditor = true;
         const md = htmlToMarkdown(editor.getHTML());
-        dispatch('contentchange', md);
+        oncontentchange?.(md);
       },
       editorProps: {
         attributes: {
@@ -84,7 +79,7 @@
         handleKeyDown: (_view, event) => {
           if ((event.ctrlKey || event.metaKey) && event.key === 's') {
             event.preventDefault();
-            dispatch('save');
+            onsave?.();
             return true;
           }
           return false;
