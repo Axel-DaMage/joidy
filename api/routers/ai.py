@@ -17,6 +17,7 @@ from models.goal import Goal, GoalState
 from models.google_calendar_event import GoogleCalendarEvent
 from models.note import Note, NoteTag, Tag
 from pydantic import BaseModel, Field
+from services.ai_status import ai_module_available
 from services.auth_service import get_current_user
 from services.http_client import http_client
 from services.timezone_utils import get_local_today, get_user_tz, to_utc_datetime
@@ -46,7 +47,7 @@ class ClassifyRequest(BaseModel):
 
 @router.post("/classify")
 async def classify(req: ClassifyRequest):
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         return {**_ai_disabled_response("classify"), "note_id": req.note_id, "suggestions": []}
     async with http_client(timeout=30.0) as client:
         try:
@@ -101,7 +102,7 @@ def _derive_ai_status(health: dict) -> tuple[str, str | None]:
 
 @router.get("/usage")
 async def usage():
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         return {
             **_ai_disabled_response("usage"),
             "estimated_cost_usd": 0,
@@ -144,7 +145,7 @@ async def cluster_notes(
     max_notes: int = Query(default=500, ge=1, le=2_000),
 ):
     """Cluster notes by semantic similarity via the ai-service (#393)."""
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         return {**_ai_disabled_response("cluster"), "clusters": [], "total_notes": 0}
     async with http_client(timeout=60.0) as client:
         try:
@@ -172,7 +173,7 @@ async def daily_recap(
     Gathers notes created, XP gained, goals completed, and focus time,
     then asks the ai-service to generate a natural-language summary.
     """
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         return {
             **_ai_disabled_response("daily-recap"),
             "recap": "El servicio de IA está deshabilitado.",
@@ -474,7 +475,7 @@ async def chat(
     The exchange is persisted in ``chat_sessions`` and tracked in
     ``usage_events``.
     """
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         return {
             **_ai_disabled_response("chat"),
             "response": "El asistente de IA está deshabilitado en este modo.",
@@ -557,7 +558,7 @@ async def chat_stream(
     frames verbatim. The accumulated assistant reply is persisted in
     ``chat_sessions`` once the stream completes.
     """
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         return {
             **_ai_disabled_response("chat"),
             "response": "El asistente de IA está deshabilitado en este modo.",
@@ -735,7 +736,7 @@ async def plan_suggest(
     to the ai-service. Always answers 200; ``available: false`` + ``reason``
     when the AI side cannot produce suggestions.
     """
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         return {"suggestions": [], "available": False, "reason": "disabled"}
 
     try:

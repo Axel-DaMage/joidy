@@ -33,6 +33,7 @@ from middleware.correlation_id import get_correlation_id
 from models.gamification import UserStats
 from models.goal import Goal, GoalMeasurement, GoalState, GoalTemporality
 from models.telegram_event import TelegramEvent
+from services.ai_status import ai_module_available
 from services.gamification_engine import get_plant_stages
 from services.goal_service import get_bulk_goal_progress
 from services.http_client import http_client
@@ -276,8 +277,8 @@ def _cmd_checkin(db: Session, args: str) -> str:
 async def _cmd_ask(db: Session, args: str) -> str:
     if not args:
         return _usage("/ask <question>")
-    if not settings.ai_service_enabled:
-        return "AI features are disabled (AI_SERVICE_ENABLED=false)."
+    if not await ai_module_available():
+        return "AI features are disabled (no AI provider configured or reachable)."
     headers = {"X-Request-ID": get_correlation_id()}
     if settings.internal_secret:
         headers["X-Internal-Secret"] = settings.internal_secret
