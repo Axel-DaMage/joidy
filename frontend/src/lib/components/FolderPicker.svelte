@@ -6,22 +6,40 @@
   import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
 
-  export let flatNodes: FlatNode[] = [];
+  interface Props {
+    flatNodes?: FlatNode[];
+    onclose?: () => void;
+    onselect?: (path: string) => void;
+  }
 
+  let { flatNodes = [], onclose = undefined, onselect = undefined }: Props = $props();
+
+  // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:close`
+  // callers working, the `on*` props are the runes-style callback API (#1271).
   const dispatch = createEventDispatcher<{
     close: void;
     select: string;
   }>();
 
-  let selectedPath = '';
-  let search = '';
+  function emitClose() {
+    dispatch('close');
+    onclose?.();
+  }
 
-  $: folders = flatNodes.filter(n => n.type === 'folder' && (!search || n.path.toLowerCase().includes(search.toLowerCase())));
+  function emitSelect(path: string) {
+    dispatch('select', path);
+    onselect?.(path);
+  }
+
+  let selectedPath = $state('');
+  let search = $state('');
+
+  let folders = $derived(flatNodes.filter(n => n.type === 'folder' && (!search || n.path.toLowerCase().includes(search.toLowerCase()))));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="folder-picker-backdrop" onclick={() => dispatch('close')} role="presentation">
+<div class="folder-picker-backdrop" onclick={emitClose} role="presentation">
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
@@ -31,7 +49,7 @@
     aria-modal="true"
     aria-labelledby="folder-picker-title"
     tabindex="-1"
-    use:focusTrap={{ onEscape: () => dispatch('close') }}
+    use:focusTrap={{ onEscape: emitClose }}
   >
     <h3 id="folder-picker-title" class="folder-modal-title">{$t('folderPicker.title')}</h3>
 
@@ -63,8 +81,8 @@
     </div>
 
     <div class="folder-modal-btns">
-      <button onclick={() => dispatch('close')}>{$t('folderPicker.cancel')}</button>
-      <button class="primary" onclick={() => dispatch('select', selectedPath)}>{$t('folderPicker.moveHere')}</button>
+      <button onclick={emitClose}>{$t('folderPicker.cancel')}</button>
+      <button class="primary" onclick={() => emitSelect(selectedPath)}>{$t('folderPicker.moveHere')}</button>
     </div>
   </div>
 </div>

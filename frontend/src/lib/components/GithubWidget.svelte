@@ -9,34 +9,60 @@
   import { getLocale } from '$lib/stores/locale';
   import { t } from 'svelte-i18n';
 
-  export let accentColor = '#6366F1';
-  export let githubConnected = false;
-  export let githubLoading = false;
-  export let githubIssues: { id: number; number: number; title: string; repo: string; url: string; state?: string }[] = [];
-  export let githubPRs: { id: number; number: number; title: string; repo: string; url: string; state?: string; merged_at?: string | null }[] = [];
-  export let repoColors: Record<string, string> = {};
-  export let issueStats: { open: number; total: number } = { open: 0, total: 0 };
-  export let prStats: { open: number; total: number } = { open: 0, total: 0 };
-  export let ghFilter = 'created';
-  export let ghType = 'all';
-  // #1164 — estado y búsqueda son props bindeables para que el dashboard
-  // los persista en UserSettings y sobrevivan a salir/entrar del dashboard.
-  export let ghState = 'all';
-  export let ghSearch = '';
+  interface Props {
+    accentColor?: string;
+    githubConnected?: boolean;
+    githubLoading?: boolean;
+    githubIssues?: { id: number; number: number; title: string; repo: string; url: string; state?: string }[];
+    githubPRs?: { id: number; number: number; title: string; repo: string; url: string; state?: string; merged_at?: string | null }[];
+    repoColors?: Record<string, string>;
+    issueStats?: { open: number; total: number };
+    prStats?: { open: number; total: number };
+    ghFilter?: string;
+    ghType?: string;
+    // #1164 — estado y búsqueda son props bindeables para que el dashboard
+    // los persista en UserSettings y sobrevivan a salir/entrar del dashboard.
+    ghState?: string;
+    ghSearch?: string;
+    onSetFilter: (filter: string) => void;
+    onSetType: (type: string) => void;
+    activeTab?: 'github' | 'recent-notes';
+    onTabChange?: ((tab: 'github' | 'recent-notes') => void) | undefined;
+    recentNotes?: Note[];
+  }
+
+  let {
+    accentColor = '#6366F1',
+    githubConnected = false,
+    githubLoading = false,
+    githubIssues = [],
+    githubPRs = [],
+    repoColors = {},
+    issueStats = { open: 0, total: 0 },
+    prStats = { open: 0, total: 0 },
+    ghFilter = 'created',
+    ghType = 'all',
+    ghState = $bindable('all'),
+    ghSearch = $bindable(''),
+    onSetFilter,
+    onSetType,
+    activeTab = $bindable('github'),
+    onTabChange = undefined,
+    recentNotes = [],
+  }: Props = $props();
+
   // #1095 — el cuerpo ya no se dimensiona con un tope de filas (height fija), es dinámico
   const recentNotesLimit = 8;
   const skeletonRows = 10;
-  export let onSetFilter: (filter: string) => void;
-  export let onSetType: (type: string) => void;
 
   // #1670 — secondary filters (type/scope/state) live in an overflow popover;
   // the header keeps only the segmented tabs, search and one toggle button.
-  let filtersOpen = false;
+  let filtersOpen = $state(false);
 
-  $: hasActiveFilters = ghType !== 'all' || ghFilter !== 'created' || ghState !== 'all';
+  let hasActiveFilters = $derived(ghType !== 'all' || ghFilter !== 'created' || ghState !== 'all');
 
-  $: visiblePRs = githubPRs.filter((pr) => ghMatchesState(pr, ghState) && ghMatchesSearch(pr, ghSearch));
-  $: visibleIssues = githubIssues.filter((issue) => ghMatchesState(issue, ghState) && ghMatchesSearch(issue, ghSearch));
+  let visiblePRs = $derived(githubPRs.filter((pr) => ghMatchesState(pr, ghState) && ghMatchesSearch(pr, ghSearch)));
+  let visibleIssues = $derived(githubIssues.filter((issue) => ghMatchesState(issue, ghState) && ghMatchesSearch(issue, ghSearch)));
 
   function ghMatchesState(item: { state?: string; merged_at?: string | null }, state: string): boolean {
     if (state === 'open') return item.state === 'open';
@@ -50,10 +76,6 @@
     if (!q) return true;
     return item.title.toLowerCase().includes(q) || item.repo.toLowerCase().includes(q) || String(item.number).includes(q);
   }
-
-  export let activeTab: 'github' | 'recent-notes' = 'github';
-  export let onTabChange: ((tab: 'github' | 'recent-notes') => void) | undefined = undefined;
-  export let recentNotes: Note[] = [];
 
   function handleTabClick(tab: 'github' | 'recent-notes') {
     if (tab !== 'github') filtersOpen = false;

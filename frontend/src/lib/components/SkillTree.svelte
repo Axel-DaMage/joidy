@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import {
     drag as d3drag,
     forceCenter,
@@ -25,23 +25,33 @@
   import Sparkles from 'lucide-svelte/icons/sparkles';
   import { t } from 'svelte-i18n';
 
-  export let data: SkillTree = { nodes: [], edges: [] };
-  export let width = 800;
-  export let height = 600;
+  interface Props {
+    data?: SkillTree;
+    width?: number;
+    height?: number;
+  }
+
+  // width/height are bindable: the component overwrites them with the SVG's
+  // measured client size on mount and on window resize.
+  let {
+    data = { nodes: [], edges: [] },
+    width = $bindable(800),
+    height = $bindable(600),
+  }: Props = $props();
 
   let svgEl: SVGSVGElement;
   interface SimNode extends SkillNode { x?: number; y?: number; fx?: number | null; fy?: number | null; }
   interface SimLink extends SimulationLinkDatum<SimNode> { source: SimNode | string | number; target: SimNode | string | number; }
 
   let simulation: Simulation<SimNode, undefined>;
-  let tooltip = { visible: false, x: 0, y: 0, node: null as SkillNode | null };
+  let tooltip = $state({ visible: false, x: 0, y: 0, node: null as SkillNode | null });
 
   // Non-visual summary for the SVG (WCAG 1.1.1, #1309) — the adjacent
   // skill list/sidebar provides the full text equivalent.
-  $: unlockedCount = data.nodes.filter((n) => n.level !== 'locked').length;
-  $: treeSummary = $t('skillTree.summary', {
+  let unlockedCount = $derived(data.nodes.filter((n) => n.level !== 'locked').length);
+  let treeSummary = $derived($t('skillTree.summary', {
     values: { total: data.nodes.length, unlocked: unlockedCount },
-  });
+  }));
 
   const COLORS = {
     locked: '#333333',
@@ -178,7 +188,12 @@
     return { locked: 8, apprentice: 12, journeyman: 14, expert: 18, master: 22 }[level] ?? 12;
   }
 
-  $: data && svgEl && render();
+  // Only `data` is a tracked dependency — `render()` reads reactive state
+  // (tooltip, width, height) internally, and tracking those would re-run the
+  // whole D3 join on every hover (#1311).
+  $effect(() => {
+    if (data && svgEl) untrack(render);
+  });
   
   onMount(() => {
     width = svgEl.clientWidth;

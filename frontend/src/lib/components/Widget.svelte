@@ -1,13 +1,19 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { WidgetId } from '$lib/stores/layout';
   import { WIDGET_REGISTRY } from '$lib/stores/layout';
 
-  export let id: WidgetId;
-  /** Position inside the parent list — drives the `--m-i` stagger delay on
-      the shared `m-rise` entrance (motion system, #1657). */
-  export let index = 0;
+  interface Props {
+    id: WidgetId;
+    /** Position inside the parent list — drives the `--m-i` stagger delay on
+        the shared `m-rise` entrance (motion system, #1657). */
+    index?: number;
+    children?: Snippet;
+  }
 
-  $: label = WIDGET_REGISTRY[id]?.label ?? id;
+  let { id, index = 0, children }: Props = $props();
+
+  let label = $derived(WIDGET_REGISTRY[id]?.label ?? id);
 </script>
 
 <div
@@ -17,7 +23,7 @@
   style="--m-i:{Math.min(index, 6)}"
 >
   <div class="widget-content">
-    <slot />
+    {@render children?.()}
   </div>
 </div>
 

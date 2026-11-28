@@ -24,78 +24,92 @@
   // GraphNode extended with force-graph runtime properties (x, y added by the simulation)
   type ForceGraphNode = GraphNode & NodeObject;
 
-  export let width = 800;
-  export let height = 600;
-  export let focusId: number | string | null = null;
-  // Optional override data — when provided, uses this instead of the store
-  // (used by the timeline/search filter in graph/+page.svelte, #373).
-  export let data: { nodes: GraphNode[]; edges: GraphEdge[] } | null = null;
+  interface Props {
+    width?: number;
+    height?: number;
+    focusId?: number | string | null;
+    /** Optional override data — when provided, uses this instead of the store
+        (used by the timeline/search filter in graph/+page.svelte, #373). */
+    data?: { nodes: GraphNode[]; edges: GraphEdge[] } | null;
+  }
+
+  let {
+    width = 800,
+    height = 600,
+    focusId = null,
+    data = null,
+  }: Props = $props();
 
   let containerEl: HTMLDivElement;
-  let graph: any = null;
-  let lastFocusId: number | string | null = null;
-  let searchQuery = '';
+  // $state.raw: the force-graph instance mutates its own internals every
+  // simulation tick — deep-proxying it makes every $effect that touches it
+  // re-fire per tick and deadlocks hydration (#1271).
+  let graph: any = $state.raw(null);
+  let lastFocusId: number | string | null = $state(null);
+  let searchQuery = $state('');
 
   // Toggles and Filter settings (Obsidian styles)
-  let showNotes = true;
-  let showTags = true;
-  let showUnresolved = true;
-  let showAttachments = true; // attachments toggle
-  let showOrphans = true;
-  let showCooccurrences = false; // default off to avoid clutter
+  let showNotes = $state(true);
+  let showTags = $state(true);
+  let showUnresolved = $state(true);
+  let showAttachments = $state(true); // attachments toggle
+  let showOrphans = $state(true);
+  let showCooccurrences = $state(false); // default off to avoid clutter
 
   // Color Query Groups
-  let colorGroups: ColorGroup[] = [];
+  let colorGroups: ColorGroup[] = $state([]);
 
   // Display Settings
-  let showLabels = true;
-  let showArrows = false;
-  let nodeSizeScale = 1.0; // node size scale slider
-  let linkThicknessScale = 1.0; // link thickness scale slider
-  let textScale = 1.0;
-  let labelThreshold = 0.8; // zoom level above which labels are shown by default
-  let enableCollision = true;
+  let showLabels = $state(true);
+  let showArrows = $state(false);
+  let nodeSizeScale = $state(1.0); // node size scale slider
+  let linkThicknessScale = $state(1.0); // link thickness scale slider
+  let textScale = $state(1.0);
+  let labelThreshold = $state(0.8); // zoom level above which labels are shown by default
+  let enableCollision = $state(true);
 
   // Physics Force Settings
-  let centerForce = 0.5;
-  let repelForce = 150;
-  let linkForce = 1.0;
-  let linkDistance = 30;
+  let centerForce = $state(0.5);
+  let repelForce = $state(150);
+  let linkForce = $state(1.0);
+  let linkDistance = $state(30);
 
   // Interaction State
-  let hoveredNode: GraphNode | null = null;
-  let loaded = false;
+  // Same as graph: the simulation mutates node.x/y every tick — keep the
+  // reference reactive but not the node's internals.
+  let hoveredNode: GraphNode | null = $state.raw(null);
+  let loaded = $state(false);
   // #1459 — a failed `import('force-graph')` used to leave the component on
   // "Cargando grafo…" forever. `loadError` drives the retry affordance.
-  let loadError = false;
+  let loadError = $state(false);
   let visibilityListenerAttached = false;
 
   // Use the `data` prop if provided (for timeline/search filtering, #373),
   // otherwise fall back to the global graph store.
-  $: effectiveData = data || $graphData;
+  let effectiveData = $derived(data || $graphData);
 
   // ── Accessibility (#1309) ──────────────────────────────────────────────
   // Non-visual equivalent: a labelled summary plus a keyboard-navigable
   // node list built from the SAME filtered data the canvas renders
   // (WCAG 1.1.1 / 2.1.1).
-  let announcement = '';
+  let announcement = $state('');
 
-  $: a11yData = filterGraphData(effectiveData, {
+  let a11yData = $derived(filterGraphData(effectiveData, {
     showNotes,
     showTags,
     showUnresolved,
     showAttachments,
     showOrphans,
     showCooccurrences,
-  });
+  }));
 
-  $: graphSummary = $t('a11y.graphSummary', {
+  let graphSummary = $derived($t('a11y.graphSummary', {
     values: {
       notes: a11yData.nodes.filter((n) => n.type === 'note').length,
       tags: a11yData.nodes.filter((n) => n.type !== 'note').length,
       links: a11yData.edges.length,
     },
-  });
+  }));
 
   function nodeLabel(node: GraphNode): string {
     return node.type === 'note' ? (node.title || '') : (node.name || node.title || '');
@@ -107,9 +121,11 @@
     focusOnNode(node.id);
   }
 
-  // Helper function to build neighbor map for smart highlighting
-  let neighbors = new Map<number | string, Set<number | string>>();
-  $: {
+  // reads) AND .set()/.clear() (invalidations) on it — a reactive map makes
+  // the effect invalidate itself and deadlock hydration (#1271). It's only
+  // read imperatively inside canvas paint callbacks anyway.
+  const neighbors = new Map<number | string, Set<number | string>>();
+  $effect(() => {
     neighbors.clear();
     const edges = effectiveData.edges;
     edges.forEach((edge) => {
@@ -122,7 +138,7 @@
       neighbors.get(s)!.add(t);
       neighbors.get(t)!.add(s);
     });
-  }
+  });
 
   function addColorGroup() {
     colorGroups = [
@@ -317,28 +333,32 @@
     void initGraph();
   });
 
-  $: if (graph) {
-    graph.width(width).height(height);
-  }
+  $effect(() => {
+    if (graph) {
+      graph.width(width).height(height);
+    }
+  });
 
   // Re-apply styling whenever styling-relevant state changes: re-registering
   // the paint callbacks signals force-graph's internal `needsRedraw`, and the
   // callbacks read live state via getters — before the getters, hover and
   // selection highlights captured stale values and never repainted (#1311).
-  $: if (graph) {
-    applyStyling(
-      hoveredNode,
-      $selectedTag,
-      searchQuery,
-      focusId,
-      nodeSizeScale,
-      linkThicknessScale,
-      showLabels,
-      textScale,
-      labelThreshold,
-      colorGroups
-    );
-  }
+  $effect(() => {
+    if (graph) {
+      applyStyling(
+        hoveredNode,
+        $selectedTag,
+        searchQuery,
+        focusId,
+        nodeSizeScale,
+        linkThicknessScale,
+        showLabels,
+        textScale,
+        labelThreshold,
+        colorGroups
+      );
+    }
+  });
 
   // `data`/`$graphData` updates (page-level search + timeline filter produce
   // a fresh object per keystroke) restart the force simulation. Debounce so
@@ -354,43 +374,49 @@
     }, 300);
   }
 
-  $: if (graph && loaded) {
-    void effectiveData;
-    scheduleRebuild();
-  }
+  $effect(() => {
+    if (graph && loaded) {
+      void effectiveData;
+      scheduleRebuild();
+    }
+  });
 
   // Reactive simulation force properties
-  $: if (graph && loaded) {
-    const charge = graph.d3Force('charge');
-    if (charge) {
-      charge.strength(-repelForce);
+  $effect(() => {
+    if (graph && loaded) {
+      const charge = graph.d3Force('charge');
+      if (charge) {
+        charge.strength(-repelForce);
+      }
+
+      const link = graph.d3Force('link');
+      if (link) {
+        link.distance(linkDistance).strength(linkForce * 0.15);
+      }
+
+      if (enableCollision) {
+        graph.d3Force(
+          'collide',
+          forceCollide((node: any) => {
+            const isTag = node.type === 'tag';
+            const r = isTag ? 4.8 : 3.4;
+            return r + 8; // radius + padding for collision physics
+          })
+        );
+      } else {
+        graph.d3Force('collide', null);
+      }
+
+      graph.d3ReheatSimulation();
     }
+  });
 
-    const link = graph.d3Force('link');
-    if (link) {
-      link.distance(linkDistance).strength(linkForce * 0.15);
+  $effect(() => {
+    if (focusId !== null && focusId !== lastFocusId) {
+      lastFocusId = focusId;
+      focusOnNode(focusId);
     }
-
-    if (enableCollision) {
-      graph.d3Force(
-        'collide',
-        forceCollide((node: any) => {
-          const isTag = node.type === 'tag';
-          const r = isTag ? 4.8 : 3.4;
-          return r + 8; // radius + padding for collision physics
-        })
-      );
-    } else {
-      graph.d3Force('collide', null);
-    }
-
-    graph.d3ReheatSimulation();
-  }
-
-  $: if (focusId !== null && focusId !== lastFocusId) {
-    lastFocusId = focusId;
-    focusOnNode(focusId);
-  }
+  });
 
   function handleVisibilityChange() {
     if (!graph) return;

@@ -248,8 +248,7 @@
     visibleEditorContent.replace(/^---\r?\n[\s\S]*?\r?\n---[\r\n]*/, '')
   );
 
-  function handleWysiwygChange(e: CustomEvent<string>) {
-    const md = e.detail;
+  function handleWysiwygChange(md: string) {
     scheduleSnapshot();
     content = recomposeHiddenSlices(md, {
       tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',

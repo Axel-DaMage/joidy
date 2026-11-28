@@ -33,6 +33,7 @@
   // Lazy-load heavy components so they are split into separate chunks and
   // only downloaded when actually needed (#347). Failed chunks surface an
   // error + retry instead of an invisible/infinite loader (#1459).
+  import type { StreakSavePayload } from '$lib/components/StreakCreateModal.svelte';
   // StreakCreateModal (558 lines) — loaded when the user opens the create/edit modal.
   let StreakCreateModal: typeof import('$lib/components/StreakCreateModal.svelte').default | null =
     null;
@@ -218,8 +219,7 @@
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
-  async function handleSave(e: CustomEvent) {
-    const data = e.detail;
+  async function handleSave(data: StreakSavePayload) {
     const targetId = editTarget?.id ?? null;
     try {
       if (targetId !== null) {
@@ -731,12 +731,12 @@
   <StreakCreateModal
     bind:open={showModal}
     editStreak={editTarget}
-    on:close={() => {
+    onclose={() => {
       showModal = false;
       editTarget = null;
     }}
-    on:save={handleSave}
-    on:archive={() =>
+    onsave={handleSave}
+    onarchive={() =>
       editTarget?.id != null && archiveStreak(editTarget.id, !editTarget.is_archived)}
   />
 {:else if showModal && modalChunkError}

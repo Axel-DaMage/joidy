@@ -9,10 +9,32 @@
   import { menuNav } from '$lib/actions/menuNav';
   import { t } from 'svelte-i18n';
 
-  export let x: number;
-  export let y: number;
-  export let node: FlatNode;
+  interface Props {
+    x: number;
+    y: number;
+    node: FlatNode;
+    onclose?: () => void;
+    onrename?: (detail: { node: FlatNode }) => void;
+    onmove?: (detail: { node: FlatNode }) => void;
+    ondeleteNote?: (detail: { node: FlatNode }) => void;
+    onnewNoteInFolder?: (detail: { node: FlatNode }) => void;
+    ondeleteFolder?: (detail: { node: FlatNode }) => void;
+  }
 
+  let {
+    x,
+    y,
+    node,
+    onclose = undefined,
+    onrename = undefined,
+    onmove = undefined,
+    ondeleteNote = undefined,
+    onnewNoteInFolder = undefined,
+    ondeleteFolder = undefined,
+  }: Props = $props();
+
+  // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:*`
+  // callers working, the `on*` props are the runes-style callback API (#1271).
   const dispatch = createEventDispatcher<{
     close: void;
     rename: { node: FlatNode };
@@ -22,26 +44,25 @@
     deleteFolder: { node: FlatNode };
   }>();
 
-  function handleItem(action: string) {
+  type CtxAction = 'rename' | 'move' | 'deleteNote' | 'newNoteInFolder' | 'deleteFolder';
+
+  function emitClose() {
+    dispatch('close');
+    onclose?.();
+  }
+
+  function handleItem(action: CtxAction) {
     return () => {
-      switch (action) {
-        case 'rename':
-          dispatch('rename', { node });
-          break;
-        case 'move':
-          dispatch('move', { node });
-          break;
-        case 'deleteNote':
-          dispatch('deleteNote', { node });
-          break;
-        case 'newNoteInFolder':
-          dispatch('newNoteInFolder', { node });
-          break;
-        case 'deleteFolder':
-          dispatch('deleteFolder', { node });
-          break;
-      }
-      dispatch('close');
+      dispatch(action, { node });
+      const onAction = {
+        rename: onrename,
+        move: onmove,
+        deleteNote: ondeleteNote,
+        newNoteInFolder: onnewNoteInFolder,
+        deleteFolder: ondeleteFolder,
+      }[action];
+      onAction?.({ node });
+      emitClose();
     };
   }
 
@@ -59,12 +80,12 @@
     style = `left:${cx}px;top:${cy}px;`;
   }
 
-  let style = '';
+  let style = $state('');
   let menuEl: HTMLDivElement;
 
   onMount(() => {
     adjustPos();
-    const close = () => dispatch('close');
+    const close = emitClose;
     window.addEventListener('click', close, { once: true });
     window.addEventListener('contextmenu', close, { once: true });
     return () => {
@@ -82,7 +103,7 @@
   role="menu"
   aria-label={node.name}
   tabindex="-1"
-  use:menuNav={{ onClose: () => dispatch('close') }}
+  use:menuNav={{ onClose: emitClose }}
   onclick={(e) => e.stopPropagation()}
   oncontextmenu={(e) => e.stopPropagation()}
   onkeydown={(e) => e.stopPropagation()}

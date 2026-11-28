@@ -6,12 +6,23 @@
    * Replaces duplicated empty-state markup across GoalList, StreakListPanel,
    * ChatInterface, GithubWidget, notes, goals, etc.
    */
-  export let icon: Snippet | null = null;
-  export let children: Snippet | null = null;
-  export let title = '';
-  export let message = '';
-  export let actionLabel = '';
-  export let onAction: (() => void) | null = null;
+  interface Props {
+    icon?: Snippet | null;
+    children?: Snippet | null;
+    title?: string;
+    message?: string;
+    actionLabel?: string;
+    onAction?: (() => void) | null;
+  }
+
+  let {
+    icon = null,
+    children = null,
+    title = '',
+    message = '',
+    actionLabel = '',
+    onAction = null,
+  }: Props = $props();
 </script>
 
 <div class="empty-state">

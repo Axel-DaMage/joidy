@@ -207,10 +207,12 @@ export function closeEditor() {
   goto('/notes');
 }
 
-export async function handleSave(
-  e: CustomEvent<{ title: string; content: string; tags: string[] }>
-) {
-  const { title, content, tags } = e.detail;
+export async function handleSave(payload: {
+  title: string;
+  content: string;
+  tags: string[];
+}) {
+  const { title, content, tags } = payload;
   if (get(ui.isMomentary)) {
     ui.momentaryDraft.set({ title, content, tags });
     return;
