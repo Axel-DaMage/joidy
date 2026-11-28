@@ -69,6 +69,14 @@
   --focus-ring: color-mix(in srgb, var(--xp) 60%, transparent);
   --surface-accent: color-mix(in srgb, var(--xp) 4%, var(--surface));
 
+  /* ── Compat aliases (#1694) ─────────────────────────────────────────────
+     Some components still reference --primary/--surface-hover, which were
+     never defined — every such declaration silently no-oped. Map them onto
+     the canonical tokens; var() aliases stay live under applyColors() and
+     [data-theme] overrides. */
+  --primary: var(--accent);
+  --surface-hover: var(--hover);
+
   /* Chart/series palette — JS-overridden with hues rotated off the user's
      accent trio, each floored at ≥3:1 contrast vs --surface (#1655). */
   --chart-1: var(--xp);
