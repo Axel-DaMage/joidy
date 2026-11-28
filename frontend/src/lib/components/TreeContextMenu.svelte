@@ -7,6 +7,7 @@
   import FilePlus from 'lucide-svelte/icons/file-plus';
   import FolderX from 'lucide-svelte/icons/folder-x';
   import { menuNav } from '$lib/actions/menuNav';
+  import { t } from 'svelte-i18n';
 
   export let x: number;
   export let y: number;
@@ -88,10 +89,10 @@
 >
   {#if node.type === 'file'}
     <button class="ctx-item" role="menuitem" tabindex="-1" onclick={handleItem('rename')}>
-      <SquarePen size={12} /> Renombrar
+      <SquarePen size={12} /> {$t('treeContextMenu.rename')}
     </button>
     <button class="ctx-item" role="menuitem" tabindex="-1" onclick={handleItem('move')}>
-      <MoveRight size={12} /> Mover a...
+      <MoveRight size={12} /> {$t('treeContextMenu.move')}
     </button>
     <div class="ctx-divider" role="separator"></div>
     <button
@@ -100,14 +101,14 @@
       tabindex="-1"
       onclick={handleItem('deleteNote')}
     >
-      <Trash2 size={12} /> Eliminar
+      <Trash2 size={12} /> {$t('treeContextMenu.delete')}
     </button>
   {:else}
     <button class="ctx-item" role="menuitem" tabindex="-1" onclick={handleItem('newNoteInFolder')}>
-      <FilePlus size={12} /> Nueva nota aquí
+      <FilePlus size={12} /> {$t('treeContextMenu.newNoteHere')}
     </button>
     <button class="ctx-item" role="menuitem" tabindex="-1" onclick={handleItem('rename')}>
-      <SquarePen size={12} /> Renombrar
+      <SquarePen size={12} /> {$t('treeContextMenu.rename')}
     </button>
     <button
       class="ctx-item ctx-danger"
@@ -115,7 +116,7 @@
       tabindex="-1"
       onclick={handleItem('deleteFolder')}
     >
-      <FolderX size={12} /> Eliminar carpeta
+      <FolderX size={12} /> {$t('treeContextMenu.deleteFolder')}
     </button>
   {/if}
 </div>

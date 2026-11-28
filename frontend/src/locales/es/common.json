@@ -1139,7 +1139,16 @@
     "deleteFolderMessage": "¿Eliminar carpeta \"{name}\" y todas sus notas?",
     "deleteFolder": "Eliminar",
     "resizePanel": "Redimensionar panel",
-    "treeLabel": "Árbol de notas"
+    "treeLabel": "Árbol de notas",
+    "noResults": "Sin resultados.",
+    "emptyNotes": "Sin notas."
+  },
+  "treeContextMenu": {
+    "newNoteHere": "Nueva nota aquí",
+    "rename": "Renombrar",
+    "move": "Mover a...",
+    "delete": "Eliminar",
+    "deleteFolder": "Eliminar carpeta"
   },
   "goalDetail": {
     "loading": "Cargando...",
@@ -1470,7 +1479,36 @@
     "searchLabel": "Buscar comandos",
     "noResults": "No se encontraron resultados",
     "resultsLabel": "Resultados",
-    "resultCount": "{count} resultados"
+    "resultCount": "{count} resultados",
+    "untitled": "Sin título",
+    "groups": {
+      "navigation": "Navegación",
+      "actions": "Acciones",
+      "tags": "Etiquetas",
+      "notes": "Notas"
+    },
+    "items": {
+      "goDashboard": "Ir a Dashboard",
+      "goNotes": "Ir a Notas",
+      "goGoals": "Ir a Goals",
+      "goAnalytics": "Ir a Analítica",
+      "goGraph": "Ir a Grafo",
+      "goSkills": "Ir a Skills",
+      "goStreaks": "Ir a Rachas",
+      "goAi": "Ir a IA",
+      "goCalendar": "Ir a Calendario",
+      "goStrava": "Ir a Strava",
+      "goOffline": "Ir a Offline",
+      "settings": "Ajustes",
+      "createNote": "Crear nota",
+      "createGoal": "Crear goal",
+      "createStreak": "Crear racha",
+      "startPomodoro": "Iniciar Pomodoro",
+      "toggleTheme": "Toggle tema",
+      "toggleDevMode": "Toggle dev mode",
+      "exportNotes": "Exportar notas",
+      "exportHint": "Exportar"
+    }
   },
   "topicClusters": {
     "analyzing": "Analizando...",
@@ -1491,7 +1529,15 @@
     "editStreak": "Editar racha",
     "editStreakName": "Editar racha: {name}",
     "deleteStreak": "Eliminar racha",
-    "deleteStreakName": "Eliminar racha: {name}"
+    "deleteStreakName": "Eliminar racha: {name}",
+    "archivedCount": "{count} archivadas",
+    "todayProgress": "{done}/{total} hoy",
+    "showActive": "Volver a activas",
+    "showArchived": "Ver archivadas",
+    "showActiveLabel": "Volver a rachas activas",
+    "showArchivedLabel": "Ver rachas archivadas",
+    "emptyMessage": "No hay rachas. ¡Crea una para comenzar!",
+    "emptyAction": "Crear una nueva"
   },
   "streakHeatmap": {
     "week": "Semana",
@@ -1579,8 +1625,8 @@
   "layout": {
     "testNotification": "Click para notificación de prueba",
     "testNotifInfo": "Notificación de prueba - Info",
-    "testNotifSuccess": "Notificación de prueba - Success",
-    "testNotifLevel": "Notificación de prueba - Level up!",
+    "testNotifSuccess": "Notificación de prueba - Éxito",
+    "testNotifLevel": "Notificación de prueba - ¡Subiste de nivel!",
     "currentStatus": "Estado actual",
     "globalTimer": "Temporizador global",
     "skipToContent": "Saltar al contenido principal",
@@ -1589,7 +1635,15 @@
     "openTimers": "Abrir temporizadores",
     "openCalendar": "Abrir calendario",
     "openTasks": "Abrir tareas actuales",
-    "openStreaks": "Abrir rachas"
+    "openStreaks": "Abrir rachas",
+    "noteCreated": "Nueva nota creada: \"{title}\"",
+    "noteUpdated": "Nota actualizada: \"{title}\"",
+    "xpGained": "¡+{xp} XP!",
+    "streakReached": "¡Racha de {days} días! 🔥",
+    "pendingStreaksToday": "Tienes {count} rachas pendientes hoy!",
+    "unexpectedError": "Error inesperado: {message}",
+    "globalError": "Error global",
+    "rejectedPromise": "Promesa rechazada"
   },
   "ai": {
     "title": "Inteligencia Artificial",

@@ -102,7 +102,9 @@
     <div class="empty-msg">{$t('notesPage.loading')}</div>
   {:else if $viewMode === 'tree'}
     {#if $flatNodes.length === 0}
-      <div class="empty-msg">{$search ? 'Sin resultados.' : 'Sin notas.'}</div>
+      <div class="empty-msg">
+        {$search ? $t('notesPage.noResults') : $t('notesPage.emptyNotes')}
+      </div>
     {:else if $flatNodes.length > 50}
       <VirtualList
         items={$flatNodes}
@@ -267,7 +269,9 @@
     {/if}
   {:else}
     {#if $filtered.length === 0}
-      <div class="empty-msg">{$search ? 'Sin resultados.' : 'Sin notas.'}</div>
+      <div class="empty-msg">
+        {$search ? $t('notesPage.noResults') : $t('notesPage.emptyNotes')}
+      </div>
     {:else if $filtered.length > 50}
       <VirtualList
         items={$filtered}
