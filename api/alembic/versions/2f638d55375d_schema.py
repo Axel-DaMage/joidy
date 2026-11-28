@@ -365,3 +365,15 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_github_repos_id"), table_name="github_repos")
     op.drop_table("github_repos")
     # ### end Alembic commands ###
+    # PostgreSQL ENUM types survive drop_table — drop them so a
+    # downgrade-to-base → upgrade round-trip can re-create them cleanly.
+    for enum_name in (
+        "goalfailconfig",
+        "goalstate",
+        "goalmeasurement",
+        "goaltemporality",
+        "githubitemtype",
+        "githubeventtype",
+        "githubrepostatus",
+    ):
+        sa.Enum(name=enum_name).drop(op.get_bind(), checkfirst=True)

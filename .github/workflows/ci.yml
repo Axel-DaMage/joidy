@@ -119,9 +119,11 @@ jobs:
 
       - name: Alembic upgrade / downgrade round-trip
         working-directory: api
+        # head is a merge point (#1696) so `downgrade -1` is ambiguous —
+        # round-trip to base instead, which also exercises every migration.
         run: |
           alembic upgrade head
-          alembic downgrade -1
+          alembic downgrade base
           alembic upgrade head
 
       - name: Run tests with coverage
