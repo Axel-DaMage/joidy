@@ -210,7 +210,7 @@
   }
 
   .star {
-    color: var(--xp, #e8b931);
+    color: var(--xp, #c8a96e);
     flex-shrink: 0;
   }
 

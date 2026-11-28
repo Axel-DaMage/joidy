@@ -75,6 +75,8 @@
      the canonical tokens; var() aliases stay live under applyColors() and
      [data-theme] overrides. */
   --primary: var(--accent);
+  --primary-rgb: 224, 224, 224; /* rgb triplet of --accent — JS-overridden by
+    derivePalette() so rgba(var(--primary-rgb), a) tracks the live accent */
   --surface-hover: var(--hover);
 
   /* Chart/series palette — JS-overridden with hues rotated off the user's
@@ -146,6 +148,9 @@
   --z-modal: 1000;
   --z-toast: 2000;
   --z-tooltip: 9999;
+  /* Onboarding tour sits above every other layer, including tooltips. */
+  --z-spotlight: 10000;
+  --z-tour: 10001;
 
   /* Semantic colors */
   --warning: #f59e0b;

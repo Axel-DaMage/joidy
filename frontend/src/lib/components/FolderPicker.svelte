@@ -113,7 +113,7 @@
   .folder-opt.selected { background: var(--elevated, #e8e8e8); }
   .folder-opt-indent { flex-shrink: 0; }
   .muted {
-    color: var(--color-muted, #888);
+    color: var(--text-muted, #888888);
     font-size: 0.8rem;
     text-align: center;
     padding: 24px 0;
@@ -142,9 +142,9 @@
   }
   .mono { font-family: var(--font-mono, monospace); }
   .primary {
-    background: var(--accent, #4a90d9);
+    background: var(--accent, #e0e0e0);
     color: var(--accent-contrast-text, #fff);
-    border: 1px solid var(--accent, #4a90d9);
+    border: 1px solid var(--accent, #e0e0e0);
     padding: 6px 16px;
     border-radius: 4px;
     cursor: pointer;

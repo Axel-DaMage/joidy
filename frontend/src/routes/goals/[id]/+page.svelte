@@ -631,7 +631,7 @@
   .goal-settings-icon-wrap {
     width: 32px;
     height: 32px;
-    background: var(--surface-active);
+    background: var(--hover);
     border: 1px solid var(--border);
     border-radius: 8px;
     display: flex;
@@ -764,7 +764,7 @@
   }
 
   .ng-freq-btn:hover { border-color: var(--text-muted); }
-  .ng-freq-btn.active { background: var(--surface-active); color: var(--text-primary); border-color: var(--text-primary); }
+  .ng-freq-btn.active { background: var(--hover); color: var(--text-primary); border-color: var(--text-primary); }
 
   .ng-large-grid {
     max-height: 280px;

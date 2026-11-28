@@ -275,10 +275,10 @@
     }
   }
   .stat-value.enabled {
-    color: var(--color-success, #38a169);
+    color: var(--success, #10b981);
   }
   .stat-value.disabled {
-    color: var(--color-error, #e53e3e);
+    color: var(--error, #ef4444);
   }
 
   /* ── Responsive ── */

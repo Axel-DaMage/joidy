@@ -326,7 +326,7 @@
     align-items: center;
     gap: 3px;
     font-size: 10px;
-    color: var(--xp, #e8b931);
+    color: var(--xp, #c8a96e);
     margin-top: 2px;
   }
 

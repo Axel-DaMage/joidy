@@ -173,7 +173,7 @@
 </div>
 
 {#if connectError}
-  <p class="hint" style="color:var(--danger); margin-top: 4px;">{connectError}</p>
+  <p class="hint" style="color:var(--error); margin-top: 4px;">{connectError}</p>
 {/if}
 
 {#if !isConnected}

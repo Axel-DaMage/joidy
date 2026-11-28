@@ -376,7 +376,7 @@
     flex-shrink: 0;
     gap: var(--s2);
     position: relative;
-    z-index: 20;
+    z-index: var(--z-sticky);
     overflow-x: auto;
     scrollbar-width: none;
   }

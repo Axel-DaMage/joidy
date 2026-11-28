@@ -86,7 +86,7 @@
     bottom: 16px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: 9000;
+    z-index: var(--z-tooltip);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -107,9 +107,9 @@
   }
 
   .offline-indicator.syncing {
-    background: color-mix(in srgb, var(--accent, #6366f1) 12%, var(--elevated, #1a1a1a));
-    border: 1px solid color-mix(in srgb, var(--accent, #6366f1) 35%, transparent);
-    color: var(--accent, #6366f1);
+    background: color-mix(in srgb, var(--accent, #e0e0e0) 12%, var(--elevated, #1a1a1a));
+    border: 1px solid color-mix(in srgb, var(--accent, #e0e0e0) 35%, transparent);
+    color: var(--accent, #e0e0e0);
   }
 
   .offline-indicator.online {

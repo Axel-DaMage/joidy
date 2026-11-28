@@ -511,7 +511,7 @@
     flex-shrink: 0;
   }
   .grow-act:hover {
-    background: var(--surface-active);
+    background: var(--hover);
     color: var(--text-primary);
   }
 

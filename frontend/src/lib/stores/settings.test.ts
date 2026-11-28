@@ -356,6 +356,12 @@ describe('derived palette (#1655)', () => {
     }
   });
 
+  it('derivePalette emits --primary-rgb as the rgb triplet of --accent (#1315)', () => {
+    const p = derivePalette(['#c8a96e'], 'dark');
+    expect(p['--primary-rgb']).toMatch(/^\d{1,3}, \d{1,3}, \d{1,3}$/);
+    expect(p['--primary-rgb']).toBe(hexToRgb(p['--accent']).join(', '));
+  });
+
   it('with a single pick, secondary/tertiary are derived tints of the primary', () => {
     const p = derivePalette(['#c8a96e'], 'dark');
     expect(p['--xp-2']).not.toBe(p['--xp']);

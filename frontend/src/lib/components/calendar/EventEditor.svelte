@@ -455,7 +455,7 @@
     height: 18px;
     border-radius: 50%;
     border: 2px solid transparent;
-    background: var(--surface-2, rgba(255, 255, 255, 0.08));
+    background: var(--elevated, rgba(255, 255, 255, 0.08));
     cursor: pointer;
     padding: 0;
   }
@@ -466,7 +466,7 @@
   }
 
   .editor-error {
-    color: var(--danger, #d9534f);
+    color: var(--error, #ef4444);
   }
 
   .editor-footer {
@@ -495,7 +495,7 @@
   }
 
   .editor-btn.danger:hover {
-    color: var(--danger, #d9534f);
+    color: var(--error, #ef4444);
   }
 
   .publish-check {

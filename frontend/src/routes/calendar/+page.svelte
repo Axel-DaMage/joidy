@@ -1922,7 +1922,7 @@
   }
 
   .tray-count {
-    background: var(--surface-2, rgba(255, 255, 255, 0.06));
+    background: var(--elevated, rgba(255, 255, 255, 0.06));
     border: 1px solid var(--border);
     border-radius: 99px;
     padding: 0 6px;
@@ -1963,7 +1963,7 @@
     padding: 3px 6px;
     border: 1px solid var(--border);
     border-radius: calc(var(--r) * 0.6);
-    background: var(--surface-2, rgba(255, 255, 255, 0.02));
+    background: var(--elevated, rgba(255, 255, 255, 0.02));
     font-size: 11px;
     cursor: grab;
   }
@@ -2056,7 +2056,7 @@
     padding: 6px 8px;
     border: 1px solid var(--border);
     border-radius: calc(var(--r) * 0.6);
-    background: var(--surface-2, rgba(255, 255, 255, 0.02));
+    background: var(--elevated, rgba(255, 255, 255, 0.02));
   }
 
   .metrics-line {

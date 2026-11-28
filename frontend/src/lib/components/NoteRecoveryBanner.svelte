@@ -45,7 +45,7 @@
   }
 
   .recovery-btn:hover {
-    background: var(--bg-card);
+    background: var(--hover);
     border-color: var(--text-muted);
   }
 

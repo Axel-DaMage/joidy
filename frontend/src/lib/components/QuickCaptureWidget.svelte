@@ -132,7 +132,7 @@
     padding: 8px 10px;
     font-size: 13px;
     font-family: inherit;
-    color: var(--text, inherit);
+    color: var(--text-primary, inherit);
     line-height: 1.4;
   }
 
@@ -142,7 +142,7 @@
   }
   textarea:focus {
     outline: none;
-    border-color: var(--accent, #4f9cf9);
+    border-color: var(--accent, #e0e0e0);
   }
 
   textarea::placeholder {
@@ -157,7 +157,7 @@
     padding: 6px 14px;
     border: none;
     border-radius: 8px;
-    background: var(--accent, #4f9cf9);
+    background: var(--accent, #e0e0e0);
     color: white;
     font-size: 12px;
     font-weight: 600;
@@ -179,8 +179,8 @@
   }
 
   .qc-inbox-btn:not(:disabled):hover {
-    color: var(--text, inherit);
-    border-color: var(--accent, #4f9cf9);
+    color: var(--text-primary, inherit);
+    border-color: var(--accent, #e0e0e0);
   }
 
   .qc-btn:disabled {

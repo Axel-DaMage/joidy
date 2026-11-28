@@ -148,7 +148,7 @@
   }
 
   .rp-error {
-    color: var(--danger, #e05555);
+    color: var(--error, #ef4444);
   }
 
   .rp-row {

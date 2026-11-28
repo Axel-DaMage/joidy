@@ -151,7 +151,7 @@
     background: var(--hover, #f0f0f0);
   }
   .ctx-danger {
-    color: var(--color-error, #e53e3e);
+    color: var(--error, #ef4444);
   }
   .ctx-divider {
     height: 1px;

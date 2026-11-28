@@ -760,13 +760,13 @@
   .filter-chip.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--bg-primary, #fff);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .new-chip {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--bg-primary, #fff);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .connect-banner,
@@ -785,7 +785,7 @@
   }
 
   .reconsent-banner {
-    border-color: var(--danger, #e5484d);
+    border-color: var(--error, #ef4444);
   }
 
   .link-btn {

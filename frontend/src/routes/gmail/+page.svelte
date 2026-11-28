@@ -685,11 +685,11 @@
   .filter-chip.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--bg-primary, #fff);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .unread-count {
-    background: var(--xp, #e8b931);
+    background: var(--xp, #c8a96e);
     color: #1a1a1a;
     border-radius: 999px;
     font-size: 10px;
@@ -749,9 +749,9 @@
     align-items: center;
     gap: 8px;
     padding: 10px 14px;
-    border: 1px solid var(--xp, #e8b931);
+    border: 1px solid var(--xp, #c8a96e);
     border-radius: 10px;
-    background: color-mix(in srgb, var(--xp, #e8b931) 10%, transparent);
+    background: color-mix(in srgb, var(--xp, #c8a96e) 10%, transparent);
     color: var(--text-primary);
     font-size: 12px;
   }

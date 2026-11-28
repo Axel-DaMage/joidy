@@ -110,7 +110,7 @@
     gap: 6px;
   }
   .muted {
-    color: var(--text-muted, #888);
+    color: var(--text-muted, #888888);
     font-size: 0.85rem;
     text-align: center;
     padding: 24px 0;
@@ -141,11 +141,11 @@
   }
   .dlq-meta {
     font-size: 0.75rem;
-    color: var(--text-muted, #888);
+    color: var(--text-muted, #888888);
   }
   .dlq-error {
     font-size: 0.75rem;
-    color: var(--error, #e53e3e);
+    color: var(--error, #ef4444);
     font-family: monospace;
     word-break: break-word;
     max-height: 40px;
@@ -154,7 +154,7 @@
   .btn-sm {
     padding: 4px 10px;
     font-size: 0.8rem;
-    border: 1px solid var(--border, #ddd);
+    border: 1px solid var(--border, #1a1a1a);
     border-radius: 4px;
     background: var(--surface, transparent);
     color: var(--text-primary, inherit);
@@ -166,7 +166,7 @@
     cursor: not-allowed;
   }
   .btn-danger {
-    color: var(--error, #e53e3e);
-    border-color: var(--error, #e53e3e);
+    color: var(--error, #ef4444);
+    border-color: var(--error, #ef4444);
   }
 </style>

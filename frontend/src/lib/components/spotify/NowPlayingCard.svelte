@@ -558,8 +558,8 @@
   }
 
   .np-notice.premium {
-    color: var(--xp, #e8b931);
-    border-color: color-mix(in srgb, var(--xp, #e8b931) 40%, transparent);
+    color: var(--xp, #c8a96e);
+    border-color: color-mix(in srgb, var(--xp, #c8a96e) 40%, transparent);
   }
 
   .np-notice a {

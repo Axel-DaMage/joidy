@@ -529,7 +529,7 @@
     flex-shrink: 0;
     gap: var(--s3);
     position: relative;
-    z-index: 20;
+    z-index: var(--z-sticky);
   }
 
   .toolbar-left,
