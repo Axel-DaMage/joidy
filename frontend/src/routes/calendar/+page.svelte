@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { page } from '$app/state';
-  import { goto, replaceState } from '$app/navigation';
+  import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
   import {
     api,
@@ -1010,27 +1010,58 @@
   }
 
   // Deep-link support: /calendar?date=YYYY-MM-DD (from Goals → Planificación,
-  // #1668). The param is consumed once so manual navigation isn't overridden.
-  // Every view derives its range from `anchorKey`, so anchoring on the day is
-  // enough to bring it on screen.
+  // #1668). The param is consumed once per navigation so manual navigation
+  // isn't overridden. Every view derives its range from `anchorKey`, so
+  // anchoring on the day is enough to bring it on screen.
+  //
+  // Kit 3 pitfall behind a Firefox crash loop: a shallow `replaceState`
+  // updates `page.state`/`page.shallow` but NOT `page.url`. The old `$effect`
+  // read `page.url` and passed `page.state` to replaceState — every call
+  // mutated `page.state` (always a fresh object), re-invalidating the effect
+  // while `page.url` still showed `?date=`: a self-triggering loop of
+  // focusDay → refresh → replaceState until Firefox's History API rate limit
+  // threw `SecurityError: The operation is insecure` as unhandled rejections.
+  // Consumed imperatively instead: `afterNavigate` covers in-app navigations
+  // (Kit skips navigation callbacks for `replaceState`/`pushState` callers,
+  // so our own cleanup can't re-trigger it) and `onMount` covers the initial
+  // 'enter' navigation, which Kit 3 never dispatches to afterNavigate — the
+  // same caveat documented in routes/notes/+page.svelte.
   function focusDay(key: string): void {
     anchorKey = key;
     selectedDay = key;
     void refresh();
   }
 
-  $effect(() => {
-    const dateParam = page.url.searchParams.get('date');
-    if (dateParam && ISO_DAY.test(dateParam)) {
-      focusDay(dateParam);
-      const clean = new URL(page.url.href);
-      clean.searchParams.delete('date');
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- page.url.pathname already includes the base path; resolve() would prepend it twice
-      replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state);
-    }
+  // Dedupes the two entry points: on SPA arrival both onMount and
+  // afterNavigate observe the same target URL (`page.url` keeps `?date=`
+  // because shallow replaceState never rewrites it). A deep-link to a
+  // different day has a new href and is still consumed; re-linking the same
+  // day is a no-op since that day is already focused.
+  let lastDeepLinkHref: string | null = null;
+
+  function consumeDateParam(
+    url: Pick<URL, 'href'> & { searchParams: Pick<URLSearchParams, 'get'> }
+  ): void {
+    const dateParam = url.searchParams.get('date');
+    if (!dateParam || !ISO_DAY.test(dateParam) || url.href === lastDeepLinkHref) return;
+    lastDeepLinkHref = url.href;
+    focusDay(dateParam);
+    const clean = new URL(url.href);
+    clean.searchParams.delete('date');
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
+    void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
+      logger.error(e)
+    );
+  }
+
+  afterNavigate((nav) => {
+    if (nav.to?.url) consumeDateParam(nav.to.url);
   });
 
   onMount(() => {
+    // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
+    // consume a direct-load deep-link here (same caveat as routes/notes).
+    consumeDateParam(page.url);
     void (async () => {
       await refresh();
       await loadAuxiliary();
