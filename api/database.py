@@ -120,6 +120,12 @@ def _run_migrations() -> None:
     cfg = Config(str(alembic_ini))
     cfg.set_main_option("script_location", str(Path(__file__).resolve().parent / "alembic"))
     cfg.set_main_option("sqlalchemy.url", settings.database_url)
+    # Migrations run in-process at every API boot, after setup_logging() —
+    # alembic/env.py's fileConfig() would replace the root logger's handlers
+    # and disable every existing app logger, silencing all subsequent logging
+    # including the request-path 500 exception logs (#1719). This flag tells
+    # env.py to leave the app's logging configuration untouched.
+    cfg.attributes["configure_logger"] = False
 
     # Only PostgreSQL supports advisory locks. The SQLite fallback used by
     # some unit tests stubs ``init_db`` away entirely (conftest.py), so this

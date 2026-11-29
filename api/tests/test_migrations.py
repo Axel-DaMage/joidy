@@ -146,6 +146,25 @@ class RunMigrationsTest(unittest.TestCase):
         # No lock/unlock statements should have been issued.
         self.assertEqual(recorder, [])
 
+    def test_upgrade_skips_alembic_logging_config(self):
+        # #1719: the API runs ``command.upgrade()`` in-process on every boot,
+        # after setup_logging(). alembic/env.py's fileConfig() would replace
+        # the root logger's handlers and disable every existing app logger,
+        # silencing all request-path logging — including the 500-boundary
+        # exception logs. The Config handed to upgrade must opt env.py out of
+        # touching logging via attributes["configure_logger"]=False.
+        recorder: list = []
+        fake_engine = _FakeEngine("sqlite", recorder)
+
+        with (
+            mock.patch("database.engine", fake_engine),
+            mock.patch("database.command.upgrade") as upgrade_mock,
+        ):
+            _run_migrations()
+
+        cfg = upgrade_mock.call_args.args[0]
+        self.assertIs(cfg.attributes.get("configure_logger"), False)
+
     def test_advisory_lock_released_even_if_upgrade_raises(self):
         recorder: list = []
         fake_engine = _FakeEngine("postgresql", recorder)
