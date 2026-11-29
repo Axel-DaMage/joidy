@@ -4615,13 +4615,17 @@
 
   @media (max-width: 900px) {
     .history-layout {
-      grid-template-columns: 1fr;
-      /* auto rows must size to content, not split the container height —
-         otherwise the heatmap card overflows and the feed paints over it */
-      align-content: start;
+      /* plain column flow: grid auto rows stretch to split the container
+         height and the feed paints over the heatmap card */
+      display: flex;
+      flex-direction: column;
+      height: auto;
       overflow-y: auto;
     }
-    .history-nav-col {
+    .history-nav-col,
+    .history-main-col {
+      /* column-flow items must not shrink below their content height */
+      flex-shrink: 0;
       overflow: visible;
     }
     .hist-map-card {
@@ -4629,6 +4633,11 @@
     }
     .hist-feed-card {
       min-height: 320px;
+    }
+    .hist-feed {
+      /* keep the feed a scrollable region; without a cap it expands to
+         full content height (~1.6k px) inside the page-level scroller */
+      max-height: 60vh;
     }
   }
 
