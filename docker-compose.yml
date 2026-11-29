@@ -127,6 +127,10 @@ services:
     # shared project network, healthchecks run in-container).
     volumes:
       - ${JOIDY_DATA_DIR:-./data}/db:/data/db
+      # Persistent file logs (#1720): worker/logging_config.py writes
+      # /data/logs/worker.log (rotated, 5x5MB). Without this mount the path
+      # sits on root-owned container fs and file logging is disabled.
+      - ${JOIDY_DATA_DIR:-./data}/logs:/data/logs
       - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
       # Read-only: the worker only reads the vault (watch + import); vault
       # writes go through the API's joidy_vault_writer (#1300).

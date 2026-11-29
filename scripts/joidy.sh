@@ -372,7 +372,7 @@ else
   export JOIDY_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/joidy/data"
 fi
 if [ "$BOOTSTRAP_MODE" = "full" ]; then
-  mkdir -p -- "$JOIDY_DATA_DIR/db" "$JOIDY_DATA_DIR/uploads" "$JOIDY_DATA_DIR/vault" "$JOIDY_DATA_DIR/backups"
+  mkdir -p -- "$JOIDY_DATA_DIR/db" "$JOIDY_DATA_DIR/uploads" "$JOIDY_DATA_DIR/vault" "$JOIDY_DATA_DIR/backups" "$JOIDY_DATA_DIR/logs"
 fi
 
 # Compose interpolates ${UID}/${GID} for the `backup` service so its dumps land
