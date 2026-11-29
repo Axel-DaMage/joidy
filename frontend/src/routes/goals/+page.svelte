@@ -1956,7 +1956,6 @@
                 <Calendar size={11} />
                 {$t('goalsPage.yearMap')}
               </span>
-              <span class="hist-card-hint">{$t('goalsPage.selectDayHint')}</span>
             </div>
             {#if historyData.length === 0}
               <div class="empty-state">{$t('goalsPage.noActivityYet')}</div>
@@ -4260,15 +4259,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
-  }
-  .hist-card-hint {
-    margin-left: auto;
-    font-size: 10px;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .hist-clear-btn {
     margin-left: auto;
