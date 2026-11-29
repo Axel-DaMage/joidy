@@ -173,25 +173,26 @@
       </div>
     {/if}
 
-    <div class="controls-row">
-      <button class="ctrl-main" class:active={$running} onclick={toggleTimer}>
-        {$running ? $t('widgets.pause') : $t('widgets.start')}
-      </button>
-      <button
-        class="ctrl-icon"
-        onclick={resetTimer}
-        title={$t('widgets.reset')}
-        aria-label={$t('widgets.reset')}><RotateCcw size={12} /></button
-      >
-      <button
-        class="ctrl-icon"
-        onclick={skipTimer}
-        title={$t('widgets.skip')}
-        aria-label={$t('widgets.skip')}><SkipForward size={12} /></button
-      >
-    </div>
+    <div class="timer-side">
+      <div class="controls-row">
+        <button class="ctrl-main" class:active={$running} onclick={toggleTimer}>
+          {$running ? $t('widgets.pause') : $t('widgets.start')}
+        </button>
+        <button
+          class="ctrl-icon"
+          onclick={resetTimer}
+          title={$t('widgets.reset')}
+          aria-label={$t('widgets.reset')}><RotateCcw size={12} /></button
+        >
+        <button
+          class="ctrl-icon"
+          onclick={skipTimer}
+          title={$t('widgets.skip')}
+          aria-label={$t('widgets.skip')}><SkipForward size={12} /></button
+        >
+      </div>
 
-    <div class="duration-row">
+      <div class="duration-row">
       <div class="dur-input-wrap" class:disabled={$running}>
         <input
           type="number"
@@ -216,6 +217,7 @@
           aria-label={$t('widgets.breakMinutes')}
         />
         <span class="dur-label" aria-hidden="true">{$t('executionPage.breakShort')}</span>
+      </div>
       </div>
     </div>
   </div>
@@ -325,9 +327,18 @@
 
   .timer-body {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
+    gap: var(--s4);
+  }
+
+  .timer-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     gap: var(--s2);
+    flex: 1;
+    min-width: 0;
   }
 
   .ring-wrap {

@@ -8,20 +8,16 @@
   import { api, type Goal, type Note } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
-  import { createNote, updateNote, deleteNote } from '$lib/stores/notes';
-  import { ensureNoteEditor } from '$lib/utils/notesPage';
+  import { createNote } from '$lib/stores/notes';
+  import { renderMarkdown } from '$lib/utils/markdown';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
-  import {
-    NoteEditorComp,
-    NoteEditorError,
-  } from '$lib/stores/notesUi';
   import type { ExecutionItem } from '$lib/utils/executionQueue';
   import { t } from 'svelte-i18n';
 
   /**
    * Execution-mode detail card for the hero item:
-   *  - goal  → its linked follow-up note (`Goal.note_id`), editable inline so
-   *            the user keeps capturing context without leaving the view.
+   *  - goal  → its linked follow-up note (`Goal.note_id`), read-only preview —
+   *            editing happens in the full /notes view (open button).
    *    Creating the note also links it back to the goal; when the goal has a
    *    synced tag the note carries it so COUNT goals auto-track progress.
    *  - task  → compact read-only details (schedule, priority, recurrence).
@@ -124,56 +120,10 @@
     }
   }
 
-  async function handleEditorSave(payload: { title: string; content: string; tags: string[] }) {
-    const current = note;
-    if (!current) return;
-    try {
-      await updateNote(current.id, {
-        title: payload.title,
-        content: payload.content,
-        tags: payload.tags,
-      });
-      note = { ...current, title: payload.title, content: payload.content, tags: payload.tags };
-    } catch (err) {
-      logger.error('[execution] note save failed:', err);
-      showNotification($t('executionPage.noteSaveError'), 'error');
-    }
-  }
-
-  async function reloadNote() {
-    const current = note;
-    if (!current) return;
-    try {
-      note = await api.notes.get(current.id);
-    } catch (e) {
-      logger.error('[execution] note reload failed:', e);
-    }
-  }
-
-  async function handleEditorDelete() {
-    const current = note;
-    const g = goal;
-    if (!current) return;
-    try {
-      await deleteNote(current.id);
-      if (g) await api.goals.update(g.id, { note_id: null });
-      note = null;
-      showNotification($t('executionPage.noteDeleted'), 'info');
-    } catch (e) {
-      logger.error('[execution] note delete failed:', e);
-      showNotification($t('executionPage.noteDeleteError'), 'error');
-    }
-  }
-
   function openInNotes() {
     if (note) void goto(`/notes?id=${note.id}`);
   }
 
-  // Kick the shared lazy loader so the editor chunk is warm before the
-  // user clicks "create" (same chunk the /notes page uses).
-  $effect(() => {
-    if (goal && goal.note_id != null) ensureNoteEditor();
-  });
 </script>
 
 {#if goal}
@@ -224,28 +174,16 @@
       {#if noteLoading}
         <div class="notes-status caption">{$t('executionPage.notesLoading')}</div>
       {:else if note}
-        <div class="note-editor-wrap">
-          {#if $NoteEditorComp}
-            {#key note.id}
-              {@const Editor = $NoteEditorComp}
-              <Editor
-                {note}
-                onsave={handleEditorSave}
-                oncancel={reloadNote}
-                ondelete={handleEditorDelete}
-              />
-            {/key}
-          {:else if $NoteEditorError}
-            <div class="notes-status caption">
-              <span>{$t('common.loadFailed')}</span>
-              <button class="btn btn-ghost" onclick={() => ensureNoteEditor()}
-                >{$t('common.retry')}</button
-              >
-            </div>
-          {:else}
-            <div class="notes-status caption">{$t('notesPage.editorLoading')}</div>
-          {/if}
-        </div>
+        <button
+          class="note-preview"
+          title={$t('executionPage.openInNotes')}
+          onclick={openInNotes}
+        >
+          <span class="note-preview-title">{note.title}</span>
+          <span class="note-preview-body">
+            {@html renderMarkdown(note.content || '')}
+          </span>
+        </button>
       {:else}
         <div class="notes-empty">
           <p class="notes-empty-hint">{$t('executionPage.notesEmptyHint')}</p>
@@ -399,12 +337,6 @@
     padding: var(--s2) 0;
   }
 
-  .note-editor-wrap {
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    overflow: hidden;
-    background: var(--surface);
-  }
 
   .notes-empty {
     display: flex;
@@ -454,4 +386,52 @@
     color: var(--text-primary);
     text-align: right;
   }
+  .note-preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    width: 100%;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: var(--s2) var(--s3);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color var(--t-fast);
+  }
+  .note-preview:hover {
+    border-color: color-mix(in srgb, var(--xp) 35%, var(--border));
+  }
+  .note-preview-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .note-preview-body {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.55;
+    pointer-events: none;
+  }
+  .note-preview-body :global(h1),
+  .note-preview-body :global(h2),
+  .note-preview-body :global(h3) {
+    font-size: 13px;
+    margin: var(--s1) 0 2px;
+    color: var(--text-primary);
+  }
+  .note-preview-body :global(p) {
+    margin: 0 0 var(--s1);
+  }
+  .note-preview-body :global(ul),
+  .note-preview-body :global(ol) {
+    margin: 0 0 var(--s1);
+    padding-left: var(--s4);
+  }
+
 </style>

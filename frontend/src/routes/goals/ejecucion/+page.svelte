@@ -44,6 +44,9 @@
   let taskItems = $state<CalendarTask[]>([]);
   // Full goals list — only needed for the first-run onboarding condition.
   let allGoals = $state<Goal[]>([]);
+  // goal_id → day offset (0 = today) from /planning/assignments — goals
+  // assigned today or soon lead the queue before pure-priority ordering.
+  let goalDayRank = $state<Map<number, number>>(new Map());
   let loading = $state(true);
   let loadError = $state('');
   // "Hazla ahora" local promotion — moves the item into the hero slot without
@@ -67,7 +70,7 @@
   // below the cutoff → MORNING, else NIGHT.
   const localContext = resolveExecutionContext(new Date().getHours());
 
-  let queue = $derived(buildExecutionQueue(goalItems, taskItems));
+  let queue = $derived(buildExecutionQueue(goalItems, taskItems, goalDayRank));
   let heroItem = $derived(queue.find((i) => i.key === promotedKey) ?? queue[0] ?? null);
   let restItems = $derived(heroItem ? queue.filter((i) => i.key !== heroItem.key) : []);
 
@@ -122,14 +125,30 @@
   async function refresh(): Promise<void> {
     loadError = '';
     try {
-      const [gq, tq, all] = await Promise.all([
+      const [gq, tq, all, ...assignDays] = await Promise.all([
         api.goals.executionQueue('auto'),
         api.calendarTasks.executionQueue(),
         api.goals.list(),
+        // Planning assignments for the next 7 days — goals assigned today or
+        // soon outrank unassigned ones in the execution queue.
+        ...Array.from({ length: 7 }, (_, i) => {
+          const d = new Date();
+          d.setDate(d.getDate() + i);
+          return api.planning
+            .getAssignments(d.toLocaleDateString('en-CA'))
+            .catch(() => null);
+        }),
       ]);
       goalItems = gq.items;
       taskItems = tq;
       allGoals = all;
+      const rank = new Map<number, number>();
+      assignDays.forEach((res, dayIdx) => {
+        res?.goal_ids.forEach((gid) => {
+          if (!rank.has(gid)) rank.set(gid, dayIdx);
+        });
+      });
+      goalDayRank = rank;
       // Drop the promotion if the promoted item left the queue.
       if (promotedKey) {
         const keys = new Set([
