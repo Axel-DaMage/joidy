@@ -18,10 +18,11 @@ every ``POST /notes`` into an IntegrityError → 500 (#1718).
 
 This migration is deliberately idempotent: ``DROP COLUMN IF EXISTS`` is a
 no-op on healthy databases that applied ``e7f8a9b0c1d2`` and actually drops
-the columns on drifted ones. The downgrade restores the same column
-definitions as ``e7f8a9b0c1d2.downgrade()`` and is likewise guarded with
-``ADD COLUMN IF NOT EXISTS`` so a down/up round-trip cannot fail on a
-partially-present schema.
+the columns on drifted ones. The downgrade is intentionally a no-op: the
+canonical restore lives in ``e7f8a9b0c1d2.downgrade()``, which re-adds the
+same columns unconditionally — restoring them here as well would raise
+``DuplicateColumn`` on any full ``downgrade base`` / round-trip (CI runs
+``upgrade head → downgrade base → upgrade head``).
 """
 
 from collections.abc import Sequence
@@ -42,6 +43,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE note_tags ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'manual'")
-    op.execute("ALTER TABLE note_tags ADD COLUMN IF NOT EXISTS confidence DOUBLE PRECISION NOT NULL DEFAULT 1.0")
-    op.execute("ALTER TABLE notes ADD COLUMN IF NOT EXISTS is_embedded BOOLEAN NOT NULL DEFAULT false")
+    # No-op: ``e7f8a9b0c1d2.downgrade()`` unconditionally re-adds these
+    # columns — restoring them here too fails with DuplicateColumn on a
+    # downgrade base round-trip. Databases that drifted past ``e7f8a9b0c1d2``
+    # never ran its upgrade, so a downgrade through this revision leaves the
+    # pre-migration state either way.
+    pass
