@@ -137,7 +137,9 @@
   .toggle .active {
     color: var(--text-primary);
   }
-  .toggle .sep,
+  .toggle .sep {
+    color: var(--border);
+  }
   .setting-input {
     background: var(--elevated);
     border: 1px solid var(--border);

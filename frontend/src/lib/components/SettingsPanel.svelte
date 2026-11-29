@@ -435,13 +435,19 @@
       background var(--t-fast);
   }
   .settings-nav-item:hover {
-    background: var(--elevated);
+    background: var(--hover);
     color: var(--text-primary);
   }
+  .settings-nav-item:focus-visible {
+    outline: 1px solid var(--xp);
+    outline-offset: -1px;
+  }
+  /* Header-tab convention (+layout.svelte): the active section gets the same
+     hover surface with primary text and medium weight — no colored edge bar. */
   .settings-nav-item.active {
-    background: var(--elevated);
+    background: var(--hover);
     color: var(--text-primary);
-    box-shadow: inset 2px 0 0 var(--xp, var(--accent));
+    font-weight: 500;
   }
 
   /* ── Content pane ── */
@@ -562,9 +568,6 @@
     .settings-nav-item {
       flex-shrink: 0;
       white-space: nowrap;
-    }
-    .settings-nav-item.active {
-      box-shadow: inset 0 -2px 0 var(--xp, var(--accent));
     }
     .settings-footer {
       flex-wrap: wrap;

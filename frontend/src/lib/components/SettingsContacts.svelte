@@ -113,7 +113,11 @@
 {/if}
 
 <style>
+  /* The `row` class is unstyled in this component (it lives in each sibling
+     section's scoped CSS) — this needs its own display:flex or the
+     direction/gap below are no-ops and label/actions collapse together. */
   .settings-contacts {
+    display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 8px;

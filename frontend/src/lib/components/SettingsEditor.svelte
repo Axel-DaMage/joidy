@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { PencilLine, Terminal } from 'lucide-svelte';
+  import { Terminal } from 'lucide-svelte';
   import { vimModeEnabled, isTouchDevice } from '$lib/stores/vim';
   import { t } from 'svelte-i18n';
 
@@ -9,13 +9,8 @@
   let touchOnly = $derived(isTouchDevice());
 </script>
 
-<!-- Editor -->
-<section class="section">
-  <div class="section-title" style="color: var(--xp, var(--accent));">
-    <PencilLine size={12} />
-    {$t('settings.editor.title')}
-  </div>
-
+<!-- Editor — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
+<div class="section-content">
   <div class="row">
     <div class="row-label">
       <Terminal size={13} />
@@ -35,26 +30,9 @@
   <div class="row-hint">
     {touchOnly ? $t('settings.editor.vimModeTouchHint') : $t('settings.editor.vimModeHint')}
   </div>
-</section>
+</div>
 
 <style>
-  .section {
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--border-light);
-  }
-
-  .section-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    margin-bottom: 12px;
-  }
-
   .row {
     display: flex;
     align-items: center;
@@ -101,5 +79,8 @@
   }
   .toggle .active {
     color: var(--text-primary);
+  }
+  .toggle .sep {
+    color: var(--border);
   }
 </style>

@@ -176,7 +176,7 @@
   /* ── Accent gradient builder ── */
   .gradient-preview {
     height: 24px;
-    border-radius: 4px;
+    border-radius: var(--r);
     margin: 8px 0 10px;
     transition: background 300ms ease;
     overflow-x: auto;
