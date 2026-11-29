@@ -1439,16 +1439,15 @@ export const api = {
     status: (accountId?: number) =>
       req<GmailStatus>(
         'GET',
-        `/integrations/gmail/status${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/status${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     accounts: {
-      list: () => req<EmailAccount[]>('GET', '/integrations/gmail/accounts'),
+      list: () => req<EmailAccount[]>('GET', '/integrations/gmail/accounts', undefined, { providerAuth: true }),
       /** OAuth URL to connect an ADDITIONAL mailbox (popup + poll list). */
-      authUrl: () => req<{ url: string }>('GET', '/integrations/gmail/accounts/auth'),
+      authUrl: () => req<{ url: string }>('GET', '/integrations/gmail/accounts/auth', undefined, { providerAuth: true }),
       patch: (accountId: number, data: { display_name?: string; is_active?: boolean }) =>
-        req<EmailAccount>('PATCH', `/integrations/gmail/accounts/${accountId}`, data),
+        req<EmailAccount>('PATCH', `/integrations/gmail/accounts/${accountId}`, data, { providerAuth: true }),
       disconnect: (accountId: number) =>
-        req<void>('DELETE', `/integrations/gmail/accounts/${accountId}`),
+        req<void>('DELETE', `/integrations/gmail/accounts/${accountId}`, undefined, { providerAuth: true }),
     },
     list: (
       params: {
@@ -1470,66 +1469,56 @@ export const api = {
       qs.set('max_results', String(params.maxResults ?? 50));
       if (params.pageToken) qs.set('page_token', params.pageToken);
       if (params.accountId) qs.set('account_id', String(params.accountId));
-      return req<GmailMessageList>('GET', `/integrations/gmail/messages?${qs.toString()}`);
+      return req<GmailMessageList>('GET', `/integrations/gmail/messages?${qs.toString()}`, undefined, { providerAuth: true });
     },
     get: (id: string, accountId?: number) =>
       req<GmailMessage>(
         'GET',
-        `/integrations/gmail/messages/${encodeURIComponent(id)}${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/messages/${encodeURIComponent(id)}${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     attachment: (messageId: string, attachmentId: string, accountId?: number) =>
       req<GmailAttachmentDownload>(
         'GET',
-        `/integrations/gmail/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     send: (input: GmailSendInput, accountId?: number) =>
       req<GmailSendResult>(
         'POST',
         `/integrations/gmail/messages/send${accountId ? `?account_id=${accountId}` : ''}`,
-        input
-      ),
+        input, { providerAuth: true }),
     archive: (id: string, accountId?: number) =>
       req<GmailMessageActionResult>(
         'POST',
-        `/integrations/gmail/messages/${encodeURIComponent(id)}/archive${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/archive${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     trash: (id: string, accountId?: number) =>
       req<GmailMessageActionResult>(
         'POST',
-        `/integrations/gmail/messages/${encodeURIComponent(id)}/trash${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/trash${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     untrash: (id: string, accountId?: number) =>
       req<GmailMessageActionResult>(
         'POST',
-        `/integrations/gmail/messages/${encodeURIComponent(id)}/untrash${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/untrash${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     read: (id: string, accountId?: number) =>
       req<GmailMessageActionResult>(
         'POST',
-        `/integrations/gmail/messages/${encodeURIComponent(id)}/read${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/read${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     unread: (id: string, accountId?: number) =>
       req<GmailMessageActionResult>(
         'POST',
-        `/integrations/gmail/messages/${encodeURIComponent(id)}/unread${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/unread${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     watchStatus: (accountId?: number) =>
       req<{ configured: boolean; state: GmailWatchState | null }>(
         'GET',
-        `/integrations/gmail/watch${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/watch${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     watchRegister: (labelIds?: string[], accountId?: number) => {
       const qs = new URLSearchParams();
       if (labelIds?.length) qs.set('label_ids', labelIds.join(','));
       if (accountId) qs.set('account_id', String(accountId));
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      return req<GmailWatchState>('POST', `/integrations/gmail/watch${suffix}`);
+      return req<GmailWatchState>('POST', `/integrations/gmail/watch${suffix}`, undefined, { providerAuth: true });
     },
     watchStop: (accountId?: number) =>
       req<{ status: string }>(
         'DELETE',
-        `/integrations/gmail/watch${accountId ? `?account_id=${accountId}` : ''}`
-      ),
+        `/integrations/gmail/watch${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
   },
 
   ai: {
@@ -2243,7 +2232,7 @@ export const api = {
   // ── Google Contacts (#43) — dedicated surface over the People API via
   // /integrations/contacts (JWT-protected, shares the Google OAuth token).
   contacts: {
-    status: () => req<ContactsStatus>('GET', '/integrations/contacts/status'),
+    status: () => req<ContactsStatus>('GET', '/integrations/contacts/status', undefined, { providerAuth: true }),
     list: (params?: {
       q?: string;
       group?: string;
@@ -2256,32 +2245,29 @@ export const api = {
       if (params?.pageSize) qs.set('page_size', String(params.pageSize));
       if (params?.pageToken) qs.set('page_token', params.pageToken);
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      return req<ContactList>('GET', `/integrations/contacts/${suffix}`);
+      return req<ContactList>('GET', `/integrations/contacts/${suffix}`, undefined, { providerAuth: true });
     },
     get: (resourceName: string) =>
       req<Contact>(
         'GET',
-        `/integrations/contacts/${resourceName.split('/').map(encodeURIComponent).join('/')}`
-      ),
+        `/integrations/contacts/${resourceName.split('/').map(encodeURIComponent).join('/')}`, undefined, { providerAuth: true }),
     create: (data: ContactWriteInput) =>
-      req<Contact>('POST', '/integrations/contacts/', data),
+      req<Contact>('POST', '/integrations/contacts/', data, { providerAuth: true }),
     update: (resourceName: string, data: ContactWriteInput) =>
       req<Contact>(
         'PUT',
         `/integrations/contacts/${resourceName.split('/').map(encodeURIComponent).join('/')}`,
-        data
-      ),
+        data, { providerAuth: true }),
     remove: (resourceName: string) =>
       req<{ status: string; resource_name: string }>(
         'DELETE',
-        `/integrations/contacts/${resourceName.split('/').map(encodeURIComponent).join('/')}`
-      ),
+        `/integrations/contacts/${resourceName.split('/').map(encodeURIComponent).join('/')}`, undefined, { providerAuth: true }),
     groups: (params?: { pageSize?: number; pageToken?: string }) => {
       const qs = new URLSearchParams();
       if (params?.pageSize) qs.set('page_size', String(params.pageSize));
       if (params?.pageToken) qs.set('page_token', params.pageToken);
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      return req<ContactGroupList>('GET', `/integrations/contacts/groups${suffix}`);
+      return req<ContactGroupList>('GET', `/integrations/contacts/groups${suffix}`, undefined, { providerAuth: true });
     },
   },
 };
