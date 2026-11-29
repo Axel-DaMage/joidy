@@ -28,6 +28,7 @@
     draggedTaskId,
     showMetrics,
     compact = false,
+    showHeader = true,
     onSelectDay,
     onOpenItem,
     onTaskDragStart,
@@ -48,6 +49,9 @@
     draggedTaskId: number | null;
     showMetrics: boolean;
     compact?: boolean;
+    /** Hide the day-label header row (single-column day view repeats the
+     * toolbar's range label). */
+    showHeader?: boolean;
     onSelectDay: (dayKey: string) => void;
     onOpenItem: (item: DayItem) => void;
     onTaskDragStart: (e: DragEvent, task: CalendarTask) => void;
@@ -82,7 +86,8 @@
 </script>
 
 <div class="time-grid" class:compact>
-  <div class="tg-header" style="grid-template-columns: 40px repeat({columns.length}, 1fr);">
+  {#if showHeader}
+    <div class="tg-header" style="grid-template-columns: 40px repeat({columns.length}, 1fr);">
     <span class="tg-gutter"></span>
     {#each columns as col (col.key)}
       <button
@@ -98,7 +103,8 @@
         {/if}
       </button>
     {/each}
-  </div>
+    </div>
+  {/if}
 
   <div class="tg-allday" style="grid-template-columns: 40px repeat({columns.length}, 1fr);">
     <span class="tg-gutter caption">{$t('calendar.allDay')}</span>
