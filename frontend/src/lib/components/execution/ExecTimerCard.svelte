@@ -370,7 +370,7 @@
   }
 
   .timer {
-    font-size: 20px;
+    font-size: 16px;
     font-weight: 300;
     color: var(--text-primary);
     line-height: 1;
