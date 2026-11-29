@@ -16,8 +16,6 @@
     "spotify": "Spotify"
   },
   "calendar": {
-    "title": "Calendar",
-    "subtitle": "Google Calendar events (synced locally)",
     "pageTitle": "Calendar — Joidy",
     "loading": "Loading events...",
     "empty": "No events this month",
@@ -782,7 +780,8 @@
       "cancelled": "Cancelled",
       "empty": "No events in this period.",
       "emptyHint": "Adjust the filters or complete goals to populate the history."
-    }
+    },
+    "openNote": "Open note"
   },
   "analyticsPage": {
     "loading": "Loading analytics…",

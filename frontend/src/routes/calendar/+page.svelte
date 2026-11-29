@@ -1115,10 +1115,6 @@
 
 <div class="calendar-page">
   <div class="calendar-header">
-    <div>
-      <h3>{$t('calendar.title')}</h3>
-      <span class="caption">{$t('calendar.subtitle')}</span>
-    </div>
     <div class="calendar-actions">
       <button class="btn btn-ghost" onclick={() => openCreateEditor()}>
         <Plus size={13} />
@@ -1415,6 +1411,7 @@
         {:else if currentView === 'day'}
           <TimeGrid
             columns={[{ key: anchorKey, label: rangeLabel }]}
+            showHeader={false}
             {itemsByDay}
             metricsByDay={metricsMap}
             {planByDay}
@@ -1485,13 +1482,15 @@
           </div>
         {/if}
         {#if selectedDay}
-          <h4>
-            {parseLocalDate(selectedDay).toLocaleDateString($locale, {
-              weekday: 'long',
-              day: 'numeric',
-              month: 'long',
-            })}
-          </h4>
+          {#if currentView !== 'day'}
+            <h4>
+              {parseLocalDate(selectedDay).toLocaleDateString($locale, {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long',
+              })}
+            </h4>
+          {/if}
           {#if showMetrics && selectedDayMetrics}
             <div class="metrics-detail">
               <DayBadges metrics={selectedDayMetrics} compact={false} />
@@ -1749,13 +1748,9 @@
   .calendar-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 12px;
     flex-shrink: 0;
-  }
-
-  .calendar-header h3 {
-    margin: 0;
   }
 
   .calendar-actions {

@@ -1727,12 +1727,20 @@
               </div>
               <div class="pln-pool-list">
                 {#each filteredUnassignedGoals as goal (goal.id)}
-                  <button
+                  <div
                     class="pln-pool-item"
                     style="border-left: 3px solid {getGoalColor(goal)}"
+                    role="button"
+                    tabindex="0"
                     draggable="true"
                     ondragstart={(e) => onPoolDragStart(e, goal.id)}
                     onclick={() => assignGoalToDate(goal.id, selDay)}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        assignGoalToDate(goal.id, selDay);
+                      }
+                    }}
                     title={$t('goalsPage.assignToDay')}
                   >
                     {#if goal.fail_emoji}
@@ -1751,7 +1759,20 @@
                         >{TEMPORALITY_LABELS[goal.temporality] || goal.temporality}</span
                       >
                     {/if}
-                  </button>
+                    {#if goal.note_id}
+                      <button
+                        class="pln-pool-note"
+                        title={$t('goalsPage.openNote')}
+                        aria-label={$t('goalsPage.openNote')}
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          void goto(`/notes?id=${goal.note_id}`);
+                        }}
+                      >
+                        <FileText size={13} />
+                      </button>
+                    {/if}
+                  </div>
                 {:else}
                   <div class="pln-pool-empty caption">{$t('goalsPage.unassignedEmpty')}</div>
                 {/each}
@@ -3150,6 +3171,25 @@
     letter-spacing: 0.05em;
     white-space: nowrap;
     opacity: 0.85;
+  }
+  .pln-pool-note {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    border: none;
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast);
+  }
+  .pln-pool-note:hover {
+    color: var(--link);
+    background: color-mix(in srgb, var(--link) 12%, transparent);
   }
 
   /* Infinite horizontal auto-scroll for overflowing goal titles. The track
