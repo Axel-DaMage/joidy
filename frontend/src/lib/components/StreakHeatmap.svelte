@@ -561,43 +561,21 @@
     border-color: var(--today);
   }
 
-  /* ── Non-color state markers (#1309, WCAG 1.4.1) ─────────────────────────
-     Cells also carry an icon glyph so checked/failed/target are perceivable
-     without relying on color alone. */
-  .day-cell::after {
-    position: absolute;
-    font-family: var(--font-mono);
-    font-weight: 700;
-    line-height: 1;
-    pointer-events: none;
-  }
-
-  .day-cell.checked::after {
-    content: '✓';
-    top: 3px;
-    right: 4px;
-    font-size: 9px;
-    color: var(--ac);
-  }
-
-  .day-cell.failed:not(.checked)::after {
-    content: '✕';
-    top: 3px;
-    right: 4px;
-    font-size: 9px;
-    color: var(--error);
-  }
-
+  /* ── Target-date marker ─────────────────────────────────────────────── */
   .day-cell.target::after {
     content: '◆';
+    position: absolute;
     bottom: 3px;
     right: 4px;
     font-size: 7px;
+    font-family: var(--font-mono);
+    font-weight: 700;
+    line-height: 1;
     color: var(--target);
+    pointer-events: none;
   }
 
-  .day-cell.selected.checked::after,
-  .day-cell.selected.failed::after {
+  .day-cell.selected.target::after {
     color: var(--bg);
   }
 
