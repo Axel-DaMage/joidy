@@ -102,13 +102,13 @@
                 </label>
                 <button
                   type="button"
-                  class="btn-icon"
+                  class="btn btn-ghost btn-icon"
                   aria-label={$t('timers.alarm.edit')}
                   onclick={() => onedit(a)}><Pencil size={14} /></button
                 >
                 <button
                   type="button"
-                  class="btn-icon danger"
+                  class="btn btn-ghost btn-icon danger"
                   aria-label={$t('common.delete')}
                   onclick={() => deleteAlarm(a.id)}><Trash2 size={14} /></button
                 >
@@ -149,13 +149,13 @@
                 </label>
                 <button
                   type="button"
-                  class="btn-icon"
+                  class="btn btn-ghost btn-icon"
                   aria-label={$t('timers.alarm.edit')}
                   onclick={() => onedit(a)}><Pencil size={14} /></button
                 >
                 <button
                   type="button"
-                  class="btn-icon danger"
+                  class="btn btn-ghost btn-icon danger"
                   aria-label={$t('common.delete')}
                   onclick={() => deleteAlarm(a.id)}><Trash2 size={14} /></button
                 >

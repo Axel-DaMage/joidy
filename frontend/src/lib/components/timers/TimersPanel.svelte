@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import {
+    ChevronDown,
+    ChevronUp,
     FileText,
     Pause,
     Play,
@@ -55,9 +57,31 @@
     '#ef4444',
   ];
 
-  let hours = $state(0);
-  let minutes = $state(5);
-  let seconds = $state(0);
+  // H/M/S entry kept in one object so the field markup can loop over
+  // HMS_FIELDS instead of repeating the same block three times.
+  const hms = $state({ h: 0, m: 5, s: 0 });
+  const HMS_FIELDS = [
+    {
+      key: 'h',
+      max: 23,
+      labelKey: 'timers.timer.hours',
+      unitKey: 'timers.timer.hoursShort',
+    },
+    {
+      key: 'm',
+      max: 59,
+      labelKey: 'timers.timer.minutes',
+      unitKey: 'timers.timer.minutesShort',
+    },
+    {
+      key: 's',
+      max: 59,
+      labelKey: 'timers.timer.seconds',
+      unitKey: 'timers.timer.secondsShort',
+    },
+  ] as const;
+  type HmsKey = (typeof HMS_FIELDS)[number]['key'];
+
   let label = $state('');
   let color = $state<string | null>(null);
   let goalId = $state<number | null>(null);
@@ -82,8 +106,15 @@
   });
 
   const durationMs = $derived(
-    ((hours || 0) * 3600 + (minutes || 0) * 60 + (seconds || 0)) * 1000
+    ((hms.h || 0) * 3600 + (hms.m || 0) * 60 + (hms.s || 0)) * 1000
   );
+
+  /** Chevron steppers replacing the hidden native number spinners — clamps to
+   *  the field's max, matching the old spinner semantics. */
+  function stepHms(key: HmsKey, delta: number, max: number) {
+    const next = (hms[key] || 0) + delta;
+    hms[key] = Math.max(0, Math.min(max, Math.round(next)));
+  }
 
   function timerOpts() {
     return {
@@ -135,7 +166,7 @@
   <div class="new-timer">
     <div class="presets" role="group" aria-label={$t('timers.timer.presets')}>
       {#each PRESETS as p (p.minutes + p.key)}
-        <button type="button" class="btn-ghost preset" onclick={() => startPreset(p)}>
+        <button type="button" class="preset" onclick={() => startPreset(p)}>
           {#if p.awardXp}<Sparkles size={11} />{/if}
           {$t(p.key, { values: { minutes: p.minutes } })}
         </button>
@@ -144,39 +175,41 @@
 
     <div class="custom-row">
       <div class="hms">
-        <label class="hms-field">
-          <input
-            class="input mono"
-            type="number"
-            min="0"
-            max="23"
-            bind:value={hours}
-            aria-label={$t('timers.timer.hours')}
-          />
-          <span class="muted">{$t('timers.timer.hoursShort')}</span>
-        </label>
-        <label class="hms-field">
-          <input
-            class="input mono"
-            type="number"
-            min="0"
-            max="59"
-            bind:value={minutes}
-            aria-label={$t('timers.timer.minutes')}
-          />
-          <span class="muted">{$t('timers.timer.minutesShort')}</span>
-        </label>
-        <label class="hms-field">
-          <input
-            class="input mono"
-            type="number"
-            min="0"
-            max="59"
-            bind:value={seconds}
-            aria-label={$t('timers.timer.seconds')}
-          />
-          <span class="muted">{$t('timers.timer.secondsShort')}</span>
-        </label>
+        {#each HMS_FIELDS as f (f.key)}
+          <div class="hms-field">
+            <div class="hms-box">
+              <input
+                class="hms-input mono"
+                type="number"
+                min="0"
+                max={f.max}
+                bind:value={hms[f.key]}
+                aria-label={$t(f.labelKey)}
+              />
+              <div class="hms-steps">
+                <button
+                  type="button"
+                  class="hms-step"
+                  tabindex="-1"
+                  aria-label={$t('timers.timer.stepUp')}
+                  onclick={() => stepHms(f.key, 1, f.max)}
+                >
+                  <ChevronUp size={10} />
+                </button>
+                <button
+                  type="button"
+                  class="hms-step"
+                  tabindex="-1"
+                  aria-label={$t('timers.timer.stepDown')}
+                  onclick={() => stepHms(f.key, -1, f.max)}
+                >
+                  <ChevronDown size={10} />
+                </button>
+              </div>
+            </div>
+            <span class="hms-unit muted">{$t(f.unitKey)}</span>
+          </div>
+        {/each}
       </div>
       <input
         class="input grow"
@@ -322,7 +355,7 @@
             {#if tm.status === 'done'}
               <button
                 type="button"
-                class="btn-icon"
+                class="btn btn-ghost btn-icon"
                 aria-label={$t('timers.timer.restart')}
                 title={$t('timers.timer.restart')}
                 onclick={() => restartTimer(tm.id)}><RotateCcw size={14} /></button
@@ -331,7 +364,7 @@
               {#if tm.status === 'running'}
                 <button
                   type="button"
-                  class="btn-icon"
+                  class="btn btn-ghost btn-icon"
                   aria-label={$t('timers.timer.pause')}
                   title={$t('timers.timer.pause')}
                   onclick={() => pauseTimer(tm.id)}><Pause size={14} /></button
@@ -339,7 +372,7 @@
               {:else}
                 <button
                   type="button"
-                  class="btn-icon"
+                  class="btn btn-ghost btn-icon"
                   aria-label={$t('timers.timer.resume')}
                   title={$t('timers.timer.resume')}
                   onclick={() => resumeTimer(tm.id)}><Play size={14} /></button
@@ -347,14 +380,14 @@
               {/if}
               <button
                 type="button"
-                class="btn-icon"
+                class="btn btn-ghost btn-icon"
                 aria-label={$t('timers.timer.plusOne')}
                 title={$t('timers.timer.plusOne')}
                 onclick={() => addMinuteToTimer(tm.id)}><Plus size={14} /></button
               >
               <button
                 type="button"
-                class="btn-icon"
+                class="btn btn-ghost btn-icon"
                 aria-label={$t('timers.timer.reset')}
                 title={$t('timers.timer.reset')}
                 onclick={() => resetTimer(tm.id)}><RotateCcw size={14} /></button
@@ -388,15 +421,39 @@
     gap: var(--s1_5);
     flex-wrap: wrap;
   }
+  /* Preset chips — the calendar layer-toggle convention: transparent ghost
+     chip, muted text, accent tint on press. Fully self-contained (no `.btn`
+     base required). */
   .preset {
     display: inline-flex;
     align-items: center;
     gap: var(--s1);
     padding: var(--s1_5) var(--s3);
     font-size: 12px;
+    font-family: var(--font-sans);
+    background: transparent;
     border: 1px solid var(--border);
     border-radius: var(--r-full);
-    color: var(--text-secondary);
+    color: var(--text-muted);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .preset:hover {
+    color: var(--text-primary);
+    border-color: var(--text-muted);
+  }
+  .preset:focus-visible {
+    outline: 1px solid var(--xp);
+    outline-offset: 2px;
+  }
+  .preset:active {
+    background: color-mix(in srgb, var(--link) 14%, transparent);
+    border-color: color-mix(in srgb, var(--link) 45%, var(--border));
+    color: var(--link);
   }
   .custom-row {
     display: flex;
@@ -406,18 +463,76 @@
   }
   .hms {
     display: flex;
-    gap: var(--s1_5);
+    gap: var(--s2);
+    flex-wrap: wrap;
   }
   .hms-field {
     display: flex;
     align-items: center;
-    gap: var(--s1);
+    gap: var(--s1_5);
   }
-  .hms-field input {
-    width: 52px;
+  /* Themed spin-box: the border/elevated treatment lives on the wrapper so
+     the custom chevron steppers sit inside the same field chrome, and the
+     native number spinners stay hidden (they clashed with dark mode). */
+  .hms-box {
+    display: flex;
+    align-items: stretch;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    transition:
+      border-color var(--t-normal),
+      box-shadow var(--t-normal);
+  }
+  .hms-box:focus-within {
+    border-color: var(--xp-2);
+    box-shadow: 0 0 0 1px var(--focus-ring);
+  }
+  .hms-input {
+    width: 40px;
+    padding: var(--s2) 0 var(--s2) var(--s2);
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text-primary);
+    font-size: 13px;
     text-align: center;
+    appearance: none;
+    -moz-appearance: textfield;
   }
-  .hms-field span {
+  .hms-input::-webkit-outer-spin-button,
+  .hms-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .hms-steps {
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--border);
+  }
+  .hms-step {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast);
+  }
+  .hms-step + .hms-step {
+    border-top: 1px solid var(--border);
+  }
+  .hms-step:hover {
+    color: var(--text-primary);
+    background: var(--hover);
+  }
+  .hms-unit {
     font-size: 11px;
   }
   .grow {
@@ -602,7 +717,10 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .ring-fg,
-    .swatch {
+    .swatch,
+    .preset,
+    .hms-box,
+    .hms-step {
       transition: none;
     }
   }

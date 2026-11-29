@@ -104,19 +104,26 @@
     gap: var(--s3);
     padding: var(--s3);
     box-sizing: border-box;
-    min-height: 100%;
+    height: 100%;
+    overflow-y: auto;
   }
   .dash-grid {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: var(--s3);
-    align-items: start;
+    align-items: stretch;
+    flex: 1;
   }
   .side-col {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
     min-width: 0;
+  }
+  /* The alarms panel absorbs the column's leftover height so the grid reads
+     as one filled block instead of trailing empty space. */
+  .side-col > .panel:first-child {
+    flex: 1;
   }
   .panel {
     padding: var(--s3);
