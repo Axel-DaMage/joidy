@@ -55,7 +55,7 @@
     modalChunkError = false;
     ensureStreakCreateModal();
   }
-  // StreakHeatmap (561 lines) — loaded when a streak is selected for detail view.
+  // StreakHeatmap (calendar family) — loaded when a streak is selected for detail view.
   let StreakHeatmap: typeof import('$lib/components/StreakHeatmap.svelte').default | null = null;
   let heatmapChunkError = false;
   let heatmapChunkLoading = false;

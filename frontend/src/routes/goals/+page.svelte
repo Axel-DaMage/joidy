@@ -118,7 +118,7 @@
   import { t } from 'svelte-i18n';
   import { locale } from '$lib/stores/locale';
 
-  // Lazy-load the heavy StreakHeatmap (561 lines) so it is split into a
+  // Lazy-load the StreakHeatmap (calendar family) so it is split into a
   // separate chunk and only downloaded when the history tab is active — the
   // only tab that renders it (#347). A failed chunk surfaces an
   // error + retry instead of leaving the slot empty forever (#1459).
