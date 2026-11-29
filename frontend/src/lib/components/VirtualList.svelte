@@ -155,12 +155,24 @@
     node.dataset.index = index.toString();
     if (ro) ro.observe(node);
 
-    // Initial sync
+    // Initial sync. Deferred to a microtask: `heights` feeds `positions` →
+    // `visibleItems`, the collection of the keyed {#each} below. Mutating it
+    // synchronously during row setup lets a later commit() re-read a changed
+    // collection and reconcile against stale items — the `items.get(key)`
+    // `undefined.e` TypeError upstream (sveltejs/svelte#17791). Keeping every
+    // `heights` write out of the each block's synchronous window removes the
+    // vector entirely.
     const h = node.getBoundingClientRect().height;
-    if (heights[index] !== h) {
-      heights[index] = h;
-      heights = [...heights];
-    }
+    queueMicrotask(() => {
+      if (!node.isConnected) return;
+      // Re-read the index — update() may have shifted it before the task ran.
+      const idx = parseInt(node.dataset.index ?? '', 10);
+      if (Number.isNaN(idx)) return;
+      if (heights[idx] !== h) {
+        heights[idx] = h;
+        heights = [...heights];
+      }
+    });
 
     return {
       update(newIndex: number) {
@@ -184,7 +196,12 @@
        presentational keeps ARIA ownership (tree → treeitem) intact (#1269). -->
   <div class="virtual-spacer" style="height: {totalHeight}px;" role="presentation">
     <div class="virtual-content" style="transform: translateY({offsetY}px);" role="presentation">
-      {#each visibleItems as item, i (getKey(item, startIndex + i))}
+      <!-- Key expression must not read `startIndex`: get_key is re-evaluated
+           in both the items loop and reconcile(); if the derived re-computed
+           between the two, the same item would key differently and
+           items.get(key) misses (the 'e' TypeError). The window-local `i` is
+           deterministic — and unused anyway, since getKey resolves id/path. -->
+      {#each visibleItems as item, i (getKey(item, i))}
         <div use:observeItem={startIndex + i} role="presentation">
           <!-- Keep <slot> (not {@render children}) while callers still use
                `let:item`/`let:index` — a Snippet prop loses slot typing for
