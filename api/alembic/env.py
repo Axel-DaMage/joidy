@@ -7,8 +7,17 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 config = context.config
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+# Install alembic.ini's logging config only for dedicated alembic runs (the
+# `alembic` CLI / `make migrate`). fileConfig() replaces the root logger's
+# handlers and, by default, disables every pre-existing named logger — when
+# the API runs ``command.upgrade()`` in-process at startup (database.
+# _run_migrations) that used to silence all subsequent app logging, including
+# the request-path 500 exception logs (#1719). The API marks its programmatic
+# runs with attributes["configure_logger"]=False to skip this entirely.
+# disable_existing_loggers=False is belt-and-braces for any other in-process
+# caller that forgets the attribute.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 database_url = os.getenv("DATABASE_URL")
 if database_url:
