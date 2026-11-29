@@ -60,11 +60,30 @@ function taskStartTime(task: CalendarTask): string | null {
   return task.start_time ? task.start_time.slice(0, 5) : null;
 }
 
+const UNASSIGNED_RANK = Number.MAX_SAFE_INTEGER;
+
 /**
  * Merge goal queue items and calendar tasks into one execution list.
- * Order: score DESC → startTime ASC (timeless last) → title ASC → key.
+ * Order: planning-assignment rank ASC (today → upcoming days → unassigned)
+ * → score DESC → startTime ASC (timeless last) → title ASC → key.
+ *
+ * `goalDayRank` maps goal_id → day offset (0 = today) from
+ * `/planning/assignments`. Tasks rank 0 (they are today's items) unless
+ * linked to a goal with a future assignment.
  */
-export function buildExecutionQueue(goals: Goal[], tasks: CalendarTask[]): ExecutionItem[] {
+export function buildExecutionQueue(
+  goals: Goal[],
+  tasks: CalendarTask[],
+  goalDayRank?: Map<number, number>
+): ExecutionItem[] {
+  const rankOf = (item: ExecutionItem): number => {
+    if (!goalDayRank) return 0;
+    if (item.kind === 'goal') return goalDayRank.get(item.goal.id) ?? UNASSIGNED_RANK;
+    if (item.task.goal_id != null && goalDayRank.has(item.task.goal_id))
+      return goalDayRank.get(item.task.goal_id)!;
+    return 0;
+  };
+
   const items: ExecutionItem[] = [
     ...goals.map((goal) => ({
       kind: 'goal' as const,
@@ -84,6 +103,8 @@ export function buildExecutionQueue(goals: Goal[], tasks: CalendarTask[]): Execu
     })),
   ];
   items.sort((a, b) => {
+    const rankDiff = rankOf(a) - rankOf(b);
+    if (rankDiff !== 0) return rankDiff;
     if (b.score !== a.score) return b.score - a.score;
     const at = a.startTime ?? '99:99';
     const bt = b.startTime ?? '99:99';
