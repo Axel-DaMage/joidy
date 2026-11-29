@@ -449,10 +449,6 @@
 
 <div class="gmail-page">
   <div class="gmail-header">
-    <div>
-      <h3>{$t('gmail.title')}</h3>
-      <span class="caption">{$t('gmail.subtitle')}</span>
-    </div>
     <div class="gmail-actions">
       {#if connected && canSend}
         <button class="compose-btn" onclick={() => openCompose()}>
@@ -626,14 +622,9 @@
 
   .gmail-header {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
+    align-items: center;
+    justify-content: flex-end;
     gap: 12px;
-  }
-
-  h3 {
-    margin: 0;
-    color: var(--text-primary);
   }
 
   .gmail-actions {
