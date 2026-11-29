@@ -356,7 +356,6 @@
     "focusCfgWork": "Enfoque (min)",
     "focusCfgBreak": "Descanso (min)",
     "focusCfgCycles": "Ciclos",
-    "focusCfgHint": "Configuración del modo enfoque — se aplica al iniciar una nueva sesión.",
     "optPomodoro": "Pomodoro",
     "optPomodoroHint": "Minutos de trabajo y descanso — se guardan igual que en Inicio.",
     "optFocus": "Modo enfoque",

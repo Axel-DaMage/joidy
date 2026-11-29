@@ -356,7 +356,6 @@
     "focusCfgWork": "Focus (min)",
     "focusCfgBreak": "Break (min)",
     "focusCfgCycles": "Cycles",
-    "focusCfgHint": "Focus-mode settings — applied when a new session starts.",
     "optPomodoro": "Pomodoro",
     "optPomodoroHint": "Work and break minutes — saved the same way as on Home.",
     "optFocus": "Focus mode",
