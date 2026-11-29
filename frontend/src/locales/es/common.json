@@ -1828,6 +1828,8 @@
       "hoursShort": "h",
       "minutesShort": "m",
       "secondsShort": "s",
+      "stepUp": "Aumentar",
+      "stepDown": "Disminuir",
       "presets": "Preajustes",
       "pomodoro": "Pomodoro",
       "shortBreak": "Descanso",
