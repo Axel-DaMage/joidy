@@ -2919,8 +2919,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    flex: 0 0 28px;
     width: 28px;
     height: 28px;
+    padding: 0;
     box-sizing: border-box;
     border-radius: var(--r);
     border: 1px solid var(--border);
@@ -2981,12 +2983,12 @@
     justify-content: center;
   }
   .pln-right {
-    width: 370px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: var(--s3);
+    flex-wrap: wrap;
   }
 
   .pln-view-toggle {
