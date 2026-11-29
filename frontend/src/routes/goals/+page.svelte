@@ -1981,7 +1981,7 @@
             {/if}
           </div>
 
-          <div class="hist-card">
+          <div class="hist-card hist-filters-card">
             <div class="hist-card-header">
               <span class="hist-card-title">
                 <SlidersHorizontal size={11} />
@@ -2040,44 +2040,8 @@
           </div>
         </div>
 
-        <!-- Main column: summary strip + chronological agenda feed -->
+        <!-- Main column: compact summary bar + chronological agenda feed -->
         <div class="history-main-col">
-          <div class="hist-stats" aria-label={$t('goalsPage.history.statsLabel')}>
-            <div class="hist-stat success">
-              <span class="hist-stat-icon"><Check size={13} /></span>
-              <span class="hist-stat-val">{historyStats.completed}</span>
-              <span class="hist-stat-label">{$t('goalsPage.history.statCompleted')}</span>
-            </div>
-            <div class="hist-stat failed">
-              <span class="hist-stat-icon"><X size={13} /></span>
-              <span class="hist-stat-val">{historyStats.failed}</span>
-              <span class="hist-stat-label">{$t('goalsPage.history.statFailed')}</span>
-            </div>
-            <div class="hist-stat cancelled">
-              <span class="hist-stat-icon"><Ban size={13} /></span>
-              <span class="hist-stat-val">{historyStats.cancelled}</span>
-              <span class="hist-stat-label">{$t('goalsPage.history.statCancelled')}</span>
-            </div>
-            <div class="hist-stat rate">
-              <span class="hist-stat-icon"><Percent size={13} /></span>
-              <span class="hist-stat-val"
-                >{historyStats.effectiveness === null
-                  ? '—'
-                  : `${historyStats.effectiveness}%`}</span
-              >
-              <span class="hist-stat-label">{$t('goalsPage.history.statRate')}</span>
-            </div>
-            <div class="hist-stat streak">
-              <span class="hist-stat-icon"><Flame size={13} /></span>
-              <span class="hist-stat-val"
-                >{$t('goalsPage.history.streakDays', {
-                  values: { count: historyStats.bestStreak },
-                })}</span
-              >
-              <span class="hist-stat-label">{$t('goalsPage.history.statStreak')}</span>
-            </div>
-          </div>
-
           <div class="hist-card hist-feed-card">
             <div class="hist-card-header">
               <span class="hist-card-title">
@@ -2089,6 +2053,41 @@
                   values: { count: filteredHistoryEvents.length },
                 })}</span
               >
+            </div>
+            <div class="hist-stats" aria-label={$t('goalsPage.history.statsLabel')}>
+              <span class="hist-stat success">
+                <span class="hist-stat-icon"><Check size={11} /></span>
+                <span class="hist-stat-val">{historyStats.completed}</span>
+                <span class="hist-stat-label">{$t('goalsPage.history.statCompleted')}</span>
+              </span>
+              <span class="hist-stat failed">
+                <span class="hist-stat-icon"><X size={11} /></span>
+                <span class="hist-stat-val">{historyStats.failed}</span>
+                <span class="hist-stat-label">{$t('goalsPage.history.statFailed')}</span>
+              </span>
+              <span class="hist-stat cancelled">
+                <span class="hist-stat-icon"><Ban size={11} /></span>
+                <span class="hist-stat-val">{historyStats.cancelled}</span>
+                <span class="hist-stat-label">{$t('goalsPage.history.statCancelled')}</span>
+              </span>
+              <span class="hist-stat rate">
+                <span class="hist-stat-icon"><Percent size={11} /></span>
+                <span class="hist-stat-val"
+                  >{historyStats.effectiveness === null
+                    ? '—'
+                    : `${historyStats.effectiveness}%`}</span
+                >
+                <span class="hist-stat-label">{$t('goalsPage.history.statRate')}</span>
+              </span>
+              <span class="hist-stat streak">
+                <span class="hist-stat-icon"><Flame size={11} /></span>
+                <span class="hist-stat-val"
+                  >{$t('goalsPage.history.streakDays', {
+                    values: { count: historyStats.bestStreak },
+                  })}</span
+                >
+                <span class="hist-stat-label">{$t('goalsPage.history.statStreak')}</span>
+              </span>
             </div>
             <div class="hist-feed" bind:this={historyFeedEl}>
               {#each historyGroups as group (group.date)}
@@ -2129,20 +2128,11 @@
                         class:failed={ev.kind === 'FAILED'}
                         class:cancelled={ev.kind === 'CANCELLED'}
                       >
-                        <span class="hist-ev-icon">
-                          {#if ev.kind === 'COMPLETED'}
-                            <Check size={13} />
-                          {:else if ev.kind === 'FAILED'}
-                            <X size={13} />
-                          {:else}
-                            <Ban size={13} />
-                          {/if}
-                        </span>
                         {#if ev.goal.fail_emoji}
                           <span class="hist-ev-emoji">
                             <StreakIcon
                               name={ev.goal.fail_emoji}
-                              size={14}
+                              size={13}
                               color={getGoalColor(ev.goal)}
                             />
                           </span>
@@ -2150,26 +2140,25 @@
                         <button
                           class="hist-ev-title"
                           onclick={() => openGoalEditor(ev.goal)}
-                          title={ev.goal.title}
+                          title="{ev.goal.title} · {TEMPORALITY_LABELS[ev.goal.temporality] ||
+                            ev.goal.temporality}"
                         >
                           {ev.goal.title}
                         </button>
-                        <span class="hist-ev-temp" style="color: {getGoalColor(ev.goal)}"
-                          >{TEMPORALITY_LABELS[ev.goal.temporality] ||
-                            ev.goal.temporality}</span
-                        >
                         {#if ev.time}<span class="hist-ev-time">{ev.time}</span>{/if}
                         <span
-                          class="status-badge"
+                          class="hist-ev-status"
                           class:success={ev.kind === 'COMPLETED'}
                           class:error={ev.kind === 'FAILED'}
                           class:warning={ev.kind === 'CANCELLED'}
                         >
-                          {ev.kind === 'COMPLETED'
-                            ? $t('goalsPage.completed')
-                            : ev.kind === 'FAILED'
-                              ? $t('goalsPage.failed')
-                              : $t('goalsPage.history.cancelled')}
+                          {#if ev.kind === 'COMPLETED'}
+                            <Check size={10} />{$t('goalsPage.completed')}
+                          {:else if ev.kind === 'FAILED'}
+                            <X size={10} />{$t('goalsPage.failed')}
+                          {:else}
+                            <Ban size={10} />{$t('goalsPage.history.cancelled')}
+                          {/if}
                         </span>
                       </div>
                     {/each}
@@ -3518,12 +3507,6 @@
     color: var(--error);
     border: 1px solid color-mix(in srgb, var(--error) 20%, transparent);
   }
-  .status-badge.warning {
-    background: color-mix(in srgb, var(--warning) 10%, transparent);
-    color: var(--warning);
-    border: 1px solid color-mix(in srgb, var(--warning) 20%, transparent);
-  }
-
   .heatmap-chunk-error {
     display: flex;
     flex-direction: column;
@@ -4223,7 +4206,7 @@
   /* ── History Tab (#1669): navigator rail + summary strip + agenda feed ── */
   .history-layout {
     display: grid;
-    grid-template-columns: minmax(320px, 380px) 1fr;
+    grid-template-columns: minmax(240px, 260px) 1fr;
     gap: var(--s3);
     align-items: stretch;
     flex: 1;
@@ -4306,6 +4289,12 @@
 
   .hist-map-card {
     flex: 1;
+    padding: var(--s2) var(--s3);
+    gap: var(--s2);
+  }
+  .hist-filters-card {
+    padding: var(--s2) var(--s3);
+    gap: var(--s2);
   }
   .history-heatmap-wrap {
     flex: 1;
@@ -4318,11 +4307,11 @@
   .hist-filter-group {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
   }
   .hist-chip {
-    padding: 4px 10px;
+    padding: 3px 8px;
     font-size: 11px;
     font-family: var(--font-mono);
     color: var(--text-muted);
@@ -4370,30 +4359,25 @@
     min-height: 0;
   }
 
-  /* Summary strip */
+  /* Compact summary bar: five inline KPIs on a single hairline row inside
+     the feed card — same metrics, a fraction of the vertical cost. */
   .hist-stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: var(--s3);
-    flex-shrink: 0;
-  }
-  .hist-stat {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 3px;
-    padding: var(--s3);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    transition:
-      border-color var(--t-normal),
-      background var(--t-normal);
+    flex-wrap: wrap;
+    column-gap: var(--s4);
+    row-gap: 4px;
+    flex-shrink: 0;
+    padding-bottom: var(--s2);
+    border-bottom: 1px solid var(--border-light);
     animation: hist-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
-  .hist-stat:hover {
-    border-color: var(--primary);
-    background: var(--surface-hover);
+  .hist-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    white-space: nowrap;
   }
   @keyframes hist-in {
     from {
@@ -4425,7 +4409,7 @@
     color: var(--today);
   }
   .hist-stat-val {
-    font-size: 20px;
+    font-size: 12px;
     font-weight: 700;
     font-family: var(--font-mono);
     line-height: 1.1;
@@ -4464,38 +4448,46 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: var(--s3);
+    gap: var(--s2);
   }
   .hist-day {
     flex-shrink: 0;
-    border: 1px solid var(--border-light);
     border-radius: var(--r);
-    overflow: hidden;
     transition: outline-color var(--t-fast);
   }
   .hist-day.selected {
-    outline: 2px solid var(--link);
+    outline: 1px solid color-mix(in srgb, var(--link) 60%, transparent);
     outline-offset: -1px;
   }
+  /* Slim sticky divider: the date row pins to the feed top while its events
+     scroll underneath, keeping the agenda context visible at all times. */
   .hist-day-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: var(--s2);
     width: 100%;
-    padding: 8px 12px;
-    background: color-mix(in srgb, var(--text-primary) 2%, transparent);
+    padding: 4px 10px;
+    background: var(--surface);
     border: none;
     border-bottom: 1px solid var(--border-light);
+    border-radius: var(--r) var(--r) 0 0;
     cursor: pointer;
     color: var(--text-primary);
     transition: background var(--t-fast);
   }
   .hist-day-head:hover {
-    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 4%, var(--surface));
   }
   .hist-day-date {
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 10px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
     text-align: left;
     white-space: nowrap;
     overflow: hidden;
@@ -4504,6 +4496,12 @@
   }
   .hist-day.today .hist-day-date {
     color: var(--xp);
+  }
+  .hist-day.selected .hist-day-head {
+    background: color-mix(in srgb, var(--link) 8%, var(--surface));
+  }
+  .hist-day.selected .hist-day-date {
+    color: var(--link);
   }
   .hist-day-badges {
     margin-left: auto;
@@ -4531,17 +4529,20 @@
   .hist-day-items {
     display: flex;
     flex-direction: column;
+    padding: 2px 0;
   }
+  /* Dense event row (~26px): status lives in the colored left edge + the
+     compact right-hand indicator; temporality moved to the title tooltip. */
   .hist-event {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 7px 12px;
+    padding: 4px 10px;
     font-size: 12px;
-    border-left: 3px solid transparent;
+    border-left: 2px solid transparent;
   }
   .hist-event + .hist-event {
-    border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
   }
   .hist-event.completed {
     border-left-color: var(--success);
@@ -4551,20 +4552,6 @@
   }
   .hist-event.cancelled {
     border-left-color: var(--warning);
-  }
-  .hist-ev-icon {
-    display: flex;
-    flex-shrink: 0;
-    color: var(--text-muted);
-  }
-  .hist-event.completed .hist-ev-icon {
-    color: var(--success);
-  }
-  .hist-event.failed .hist-ev-icon {
-    color: var(--error);
-  }
-  .hist-event.cancelled .hist-ev-icon {
-    color: var(--warning);
   }
   .hist-ev-emoji {
     display: flex;
@@ -4588,22 +4575,32 @@
   .hist-ev-title:hover {
     color: var(--link);
   }
-  .hist-ev-temp {
-    flex-shrink: 0;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
   .hist-ev-time {
     flex-shrink: 0;
     font-size: 10px;
     font-family: var(--font-mono);
     color: var(--text-muted);
   }
-  .hist-event .status-badge {
-    margin-left: 0;
+  .hist-ev-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     flex-shrink: 0;
+    font-size: 9px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+  .hist-ev-status.success {
+    color: var(--success);
+  }
+  .hist-ev-status.error {
+    color: var(--error);
+  }
+  .hist-ev-status.warning {
+    color: var(--warning);
   }
   .hist-empty-hint {
     max-width: none;
@@ -4612,7 +4609,7 @@
 
   @media (max-width: 1100px) {
     .history-layout {
-      grid-template-columns: minmax(280px, 330px) 1fr;
+      grid-template-columns: minmax(220px, 240px) 1fr;
     }
   }
 
@@ -4633,7 +4630,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .hist-stat {
+    .hist-stats {
       animation: none;
     }
   }
