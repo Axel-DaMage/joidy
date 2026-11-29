@@ -2003,6 +2003,7 @@
                   class="hist-chip"
                   class:active={historyStateFilter === s}
                   aria-pressed={historyStateFilter === s}
+                  title={$t(HISTORY_STATE_LABEL_KEYS[s])}
                   onclick={() => (historyStateFilter = s)}
                 >
                   {$t(HISTORY_STATE_LABEL_KEYS[s])}
@@ -2030,6 +2031,7 @@
                   class="hist-chip"
                   class:active={historyRangeDays === r}
                   aria-pressed={historyRangeDays === r}
+                  title={$t(HISTORY_RANGE_LABEL_KEYS[r])}
                   onclick={() => (historyRangeDays = r)}
                 >
                   {$t(HISTORY_RANGE_LABEL_KEYS[r])}
@@ -4278,7 +4280,7 @@
   }
 
   .hist-map-card {
-    flex: 1;
+    flex: none;
     padding: var(--s2) var(--s3);
     gap: var(--s2);
   }
@@ -4296,32 +4298,42 @@
   /* Filters */
   .hist-filter-group {
     display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
+    flex-wrap: nowrap;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    overflow: hidden;
     flex-shrink: 0;
   }
   .hist-chip {
-    padding: 3px 8px;
-    font-size: 11px;
+    flex: 1;
+    min-width: 0;
+    padding: 4px 2px;
+    font-size: 10px;
     font-family: var(--font-mono);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--text-muted);
     background: transparent;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
+    border: none;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
     cursor: pointer;
     transition:
-      border-color var(--t-fast),
       color var(--t-fast),
       background var(--t-fast);
   }
+  .hist-chip:last-child {
+    border-right: none;
+  }
   .hist-chip:hover {
-    border-color: var(--text-muted);
     color: var(--text-primary);
+    background: var(--hover);
   }
   .hist-chip.active {
     color: var(--text-primary);
-    border-color: color-mix(in srgb, var(--xp) 45%, var(--border));
-    background: color-mix(in srgb, var(--xp) 8%, transparent);
+    background: color-mix(in srgb, var(--xp) 12%, transparent);
   }
   .hist-field {
     display: flex;
