@@ -22,10 +22,25 @@ export function streakTierFor(days: number): StreakTier {
   return 'seed';
 }
 
-/** Glyph shown on the pill — legendary gets a distinct badge (#257:
- *  dynamic name → DynamicIcon). */
-export function streakTierIcon(tier: StreakTier): string {
-  return tier === 'legendary' ? 'Trophy' : 'Flame';
+/** Glyph + size shown on the pill per tier — the icon itself carries the
+ *  progression: a spark ignites, kindling catches, a flame grows into a
+ *  blaze, and a full year earns the trophy (#257: dynamic name →
+ *  DynamicIcon; every name must be in the curated lucide map, #1311). */
+export interface StreakPillIcon {
+  name: string;
+  size: number;
+}
+
+export const STREAK_TIER_ICONS: Record<StreakTier, StreakPillIcon> = {
+  seed: { name: 'Sparkles', size: 11 },
+  sprout: { name: 'FlameKindling', size: 12 },
+  grown: { name: 'Flame', size: 13 },
+  established: { name: 'Flame', size: 14 },
+  legendary: { name: 'Trophy', size: 13 },
+};
+
+export function streakTierIcon(tier: StreakTier): StreakPillIcon {
+  return STREAK_TIER_ICONS[tier];
 }
 
 /** The longest-running active (non-archived) personal streak, or null. */
