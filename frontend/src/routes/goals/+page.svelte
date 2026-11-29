@@ -4616,6 +4616,9 @@
   @media (max-width: 900px) {
     .history-layout {
       grid-template-columns: 1fr;
+      /* auto rows must size to content, not split the container height —
+         otherwise the heatmap card overflows and the feed paints over it */
+      align-content: start;
       overflow-y: auto;
     }
     .history-nav-col {
