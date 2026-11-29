@@ -193,7 +193,6 @@
 <div class="execution-page">
   <header class="exec-header">
     <div class="exec-title">
-      <h3>{$t('executionPage.title')}</h3>
       <span class="context-badge">
         {#if localContext === 'MORNING'}
           <Sunrise size={12} />
@@ -422,13 +421,6 @@
     display: flex;
     align-items: center;
     gap: var(--s3);
-  }
-
-  .exec-title h3 {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--text-primary);
   }
 
   .context-badge {

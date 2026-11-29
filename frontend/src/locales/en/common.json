@@ -204,8 +204,6 @@
     }
   },
   "gmail": {
-    "title": "Gmail",
-    "subtitle": "Native Gmail inbox (Google API)",
     "loading": "Loading…",
     "loadError": "Could not load messages",
     "empty": "No messages here",
@@ -301,7 +299,6 @@
   },
   "executionPage": {
     "pageTitle": "Execution — Joidy",
-    "title": "Execution Mode",
     "tabLabel": "Execute",
     "contextMorning": "Morning mode",
     "contextNight": "Night mode",

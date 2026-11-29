@@ -204,8 +204,6 @@
     }
   },
   "gmail": {
-    "title": "Gmail",
-    "subtitle": "Bandeja nativa de Gmail (API de Google)",
     "loading": "Cargando…",
     "loadError": "No se pudieron cargar los mensajes",
     "empty": "No hay mensajes aquí",
@@ -301,7 +299,6 @@
   },
   "executionPage": {
     "pageTitle": "Ejecución — Joidy",
-    "title": "Modo Ejecución",
     "tabLabel": "Ejecutar",
     "contextMorning": "Modo mañana",
     "contextNight": "Modo noche",

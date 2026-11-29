@@ -1114,15 +1114,6 @@
 </svelte:head>
 
 <div class="calendar-page">
-  <div class="calendar-header">
-    <div class="calendar-actions">
-      <button class="btn btn-ghost" onclick={() => openCreateEditor()}>
-        <Plus size={13} />
-        {$t('calendar.editor.newEvent')}
-      </button>
-    </div>
-  </div>
-
   {#if loading}
     <div class="loading-state caption">{$t('calendar.loading')}</div>
   {:else if loadError}
@@ -1359,6 +1350,14 @@
             aria-label={$t('calendar.openInPlanning')}
           >
             <Target size={14} />
+          </button>
+          <button
+            class="btn btn-ghost nav-btn"
+            onclick={() => openCreateEditor()}
+            title={$t('calendar.editor.newEvent')}
+            aria-label={$t('calendar.editor.newEvent')}
+          >
+            <Plus size={14} />
           </button>
         </div>
 
@@ -1743,19 +1742,6 @@
     min-height: 0;
     box-sizing: border-box;
     overflow: hidden;
-  }
-
-  .calendar-header {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 12px;
-    flex-shrink: 0;
-  }
-
-  .calendar-actions {
-    display: flex;
-    gap: 8px;
   }
 
   .planner-body {
