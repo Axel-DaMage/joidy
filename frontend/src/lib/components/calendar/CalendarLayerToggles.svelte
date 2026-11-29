@@ -66,13 +66,13 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 2px;
+    gap: 6px;
   }
 
   .layer-toggle,
   .density-btn {
-    font-size: 10px;
-    padding: 3px 7px;
+    font-size: 11px;
+    padding: 4px 10px;
     border: 1px solid var(--border);
     border-radius: 999px;
     background: transparent;
@@ -109,7 +109,7 @@
   .density-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
     color: var(--text-muted);
   }
 
