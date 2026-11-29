@@ -467,7 +467,7 @@
 
   .exec-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr);
     gap: var(--s4);
     flex: 1;
     min-height: 0;

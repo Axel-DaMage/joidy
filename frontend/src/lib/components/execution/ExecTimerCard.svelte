@@ -283,7 +283,6 @@
           />
         </label>
       </div>
-      <p class="hint">{$t('executionPage.focusCfgHint')}</p>
     {/if}
   </div>
 </section>
@@ -580,10 +579,4 @@
     border-radius: var(--r);
   }
 
-  .hint {
-    margin: 0;
-    font-size: 10px;
-    color: var(--text-muted);
-    line-height: 1.5;
-  }
 </style>

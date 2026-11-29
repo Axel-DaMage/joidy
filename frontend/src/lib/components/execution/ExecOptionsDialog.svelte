@@ -123,7 +123,6 @@
         aria-label={$t('executionPage.focusCfgCycles')}
       />
     </div>
-    <p class="hint">{$t('executionPage.focusCfgHint')}</p>
   </section>
 
   <section class="section">
