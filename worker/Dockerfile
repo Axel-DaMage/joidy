@@ -67,6 +67,12 @@ RUN addgroup --system --gid ${GID} app && adduser --system --uid ${UID} --ingrou
 
 COPY --chown=app:app . .
 
+# Create the file-logging directory with correct ownership so the app user
+# can write /data/logs/worker.log at runtime (#1720). docker-compose.yml
+# bind-mounts <data>/logs over this path for persistence; the image-side
+# dir keeps a bare `docker run` (no mount) writable too.
+RUN mkdir -p /data/logs && chown -R app:app /data
+
 USER app
 
 # Keep in sync with the docker-compose.yml healthcheck — the compose override

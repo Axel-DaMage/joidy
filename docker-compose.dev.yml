@@ -137,6 +137,9 @@ services:
     volumes:
       - ./worker:/app
       - ./data/db:/data/db
+      # Same mount as production (#1720): file logging writes /data/logs —
+      # without it the path is root-owned container fs even in dev.
+      - ./data/logs:/data/logs
       # Read-only like production and ai-service — the worker never writes
       # to .env (#1332); env writes go through the API's write_env().
       - ./.env:/app/.env:ro

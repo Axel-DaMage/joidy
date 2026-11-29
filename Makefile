@@ -55,7 +55,7 @@ help: ## Show this help
 setup: ## First-time setup: copy .env, create data directories
 	@echo ""
 	@echo "── $(BLUE)Joidy Setup$(NC) ────────────────────────────────"
-	@mkdir -p data/db data/uploads data/vault data/backups
+	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@if [ ! -f .env ]; then \
 		cp .env.example .env; \
 		echo "$(GREEN)✓$(NC) Created .env from .env.example"; \
@@ -102,21 +102,21 @@ setup: ## First-time setup: copy .env, create data directories
 
 dev: ## Start all services in development mode (with hot reload)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
-	@mkdir -p data/db data/uploads data/vault data/backups
+	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
 	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build
 
 dev-d: ## Start all services in development mode (detached)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
-	@mkdir -p data/db data/uploads data/vault data/backups
+	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
 	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build -d
 
 dev-reset: ## Recreate all services in development mode from scratch (one command)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
-	@mkdir -p data/db data/uploads data/vault data/backups
+	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
 	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai down --remove-orphans --volumes
@@ -131,7 +131,7 @@ dev-reset: ## Recreate all services in development mode from scratch (one comman
 # case: project name + ai/backup profile flags read from .env.
 prod: ## Start all services in production mode (prefer `joidy up` for port fallback + power mgmt)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
-	@mkdir -p data/db data/uploads data/vault data/backups
+	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
 	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
 	PROFILES=""; \
@@ -391,7 +391,7 @@ start: ## 🚀 Quick start: setup + start all services
 		exit 1; \
 	fi
 	@echo "Step 1: Setting up environment..."
-	@mkdir -p data/db data/uploads data/vault data/backups
+	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@if [ ! -f .env ]; then \
 		cp .env.example .env; \
 		echo "  ✓ Created .env from .env.example"; \
