@@ -108,11 +108,13 @@
     }
   }
 
-  async function loadStatus(): Promise<void> {
+  async function loadStatus(autoRefresh = true): Promise<void> {
     try {
       status = await api.gmail.status(selectedAccountId ?? undefined);
       statusLoading = false;
-      if (status.connected) void refreshList();
+      // autoRefresh=false on the auth-error path: re-firing refreshList after
+      // a 401 would just hit the same 401 and loop (list → status → list).
+      if (status.connected && autoRefresh) void refreshList();
     } catch (e) {
       logger.error(e);
       statusLoading = false;
@@ -266,7 +268,7 @@
       logger.error(e);
       if (isGmailAuthError(e)) {
         // Force a status re-check — scopes may have been revoked.
-        void loadStatus();
+        void loadStatus(false);
       }
       if (!append && messages.length === 0) loadError = true;
       else showNotification($t('gmail.loadError'), 'error');
@@ -341,7 +343,7 @@
       }
     } catch (e) {
       logger.error(e);
-      if (isGmailAuthError(e)) void loadStatus();
+      if (isGmailAuthError(e)) void loadStatus(false);
       else showNotification($t('gmail.loadError'), 'error');
     } finally {
       detailLoading = false;
@@ -388,7 +390,7 @@
       if (action !== 'read' && action !== 'unread') void refreshList();
     } catch (e) {
       logger.error(e);
-      if (isGmailAuthError(e)) void loadStatus();
+      if (isGmailAuthError(e)) void loadStatus(false);
       showNotification($t('gmail.actionError'), 'error');
     }
   }
@@ -424,7 +426,7 @@
       void refreshList();
     } catch (e) {
       logger.error(e);
-      if (isGmailAuthError(e)) void loadStatus();
+      if (isGmailAuthError(e)) void loadStatus(false);
       showNotification($t('gmail.sendError'), 'error');
     } finally {
       sending = false;
