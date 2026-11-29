@@ -75,13 +75,6 @@
     color: var(--text-primary);
   }
   .toggle .sep {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
+    color: var(--border);
   }
 </style>

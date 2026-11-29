@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Clock, Clock3, Languages, Moon, Sparkles, Sun } from 'lucide-svelte';
+  import { Clock, Clock3, Languages, Moon, Shapes, Sparkles, Sun } from 'lucide-svelte';
   import SettingsAccentColors from './SettingsAccentColors.svelte';
   import {
     activeIconPack,
@@ -120,7 +120,10 @@
     class="row"
     style="margin-top: 16px; flex-direction: column; align-items: stretch; gap: 8px;"
   >
-    <div class="row-label"><span id="sa-iconpack-label">Set de Iconos (Alternativa Emojis)</span></div>
+    <div class="row-label">
+      <Shapes size={13} />
+      <span id="sa-iconpack-label">Set de Iconos (Alternativa Emojis)</span>
+    </div>
     <select class="setting-input mono" aria-labelledby="sa-iconpack-label" bind:value={$activeIconPack}>
       {#each ICON_PACKS as pack}
         <option value={pack.value}>{pack.label}</option>
@@ -174,7 +177,9 @@
   .toggle .active {
     color: var(--text-primary);
   }
-  .toggle .sep,
+  .toggle .sep {
+    color: var(--border);
+  }
   .setting-input {
     background: var(--elevated);
     border: 1px solid var(--border);
