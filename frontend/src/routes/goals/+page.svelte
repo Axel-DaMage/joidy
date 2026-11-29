@@ -90,6 +90,7 @@
     type HistoryEventKind,
   } from '$lib/utils/goalsHistory';
   import { applyGamificationResult, showXPGain } from '$lib/stores/gamification';
+  import { showNotification } from '$lib/stores/notifications';
   import {
     getCachedData,
     setCachedData,
@@ -1135,17 +1136,19 @@
     loadAssignmentsForRange(planningVisibleDays).catch(logger.error);
   });
 
-  // ── Real-calendar agenda for the visible planning range (read-only) ──
+  // ── Real-calendar agenda for the visible planning range ──
   // Events + tasks are fetched once for the whole visible range and bucketed
   // per day, so every day cell can show real titles and colors (#1645/#1668).
-  // Nothing here mutates — clicks open a detail modal; editing stays in
-  // /calendar.
+  // Clicks open a detail modal; Google events can also be deleted from the
+  // day-detail rail — any other editing stays in /calendar.
   let rangeTasks = $state<CalendarTask[]>([]);
   let rangeEvents = $state<CalendarEvent[]>([]);
   let agendaLoading = $state(false);
   let agendaDetail = $state<
     { kind: 'event'; event: CalendarEvent } | { kind: 'task'; task: CalendarTask } | null
   >(null);
+  // Google event pending delete confirmation (same pattern as goalToDelete).
+  let eventToDelete = $state<CalendarEvent | null>(null);
   // Google event → quick goal creation (#goal-from-event)
   let goalFromEventSeed = $state<GoalEventSeed | null>(null);
 
@@ -1303,6 +1306,29 @@
   function openAgendaDetail(item: PlanningAgendaEntry): void {
     agendaDetail =
       item.kind === 'event' ? { kind: 'event', event: item.event } : { kind: 'task', task: item.task };
+  }
+
+  function confirmDeleteAgendaEvent(ev: CalendarEvent): void {
+    eventToDelete = ev;
+  }
+
+  async function handleConfirmDeleteAgendaEvent(): Promise<void> {
+    if (!eventToDelete) return;
+    const ev = eventToDelete;
+    try {
+      await api.google.calendarDeleteEvent(ev.google_id, ev.calendar_id);
+      rangeEvents = rangeEvents.filter(
+        (e) => !(e.google_id === ev.google_id && e.calendar_id === ev.calendar_id)
+      );
+      if (agendaDetail?.kind === 'event' && agendaDetail.event.google_id === ev.google_id) {
+        agendaDetail = null;
+      }
+      eventToDelete = null;
+      showNotification($t('goalsPage.eventDeleted'), 'success');
+    } catch (e) {
+      logger.error('Error deleting calendar event:', e);
+      showNotification($t('goalsPage.eventDeleteError'), 'error');
+    }
   }
 
   $effect(() => {
@@ -1846,40 +1872,51 @@
                 </div>
               {/if}
 
-              <!-- Real-calendar agenda: Google events + joidy tasks for the
-                   selected day. Read-only — clicks open a detail modal. -->
-              <div class="planning-section-header">{$t('goalsPage.realCalendar')}</div>
+              <!-- Real-calendar agenda merged into the same list: Google
+                   events + joidy tasks for the selected day, right after the
+                   assigned goals. Icons differentiate them (Lock = real
+                   event, check/dot = task); clicks open a detail modal and
+                   events carry the same X-delete affordance as goal rows. -->
               {#if agendaLoading}
                 <div class="pln-agenda-empty caption">{$t('goalsPage.agendaLoading')}</div>
-              {:else if dayAgendaItems.length === 0}
-                <div class="pln-agenda-empty caption">{$t('goalsPage.noCalendarItems')}</div>
               {:else}
                 {#each dayAgendaItems as item (item.kind === 'event' ? `e-${item.event.google_id}` : `t-${item.task.id}`)}
-                  <button
+                  <div
                     class="pln-agenda-item"
                     style="border-left: 3px solid {agendaEntryColor(item)}"
-                    onclick={() => openAgendaDetail(item)}
                   >
                     {#if item.kind === 'event'}
-                      <span class="pln-agenda-icon"><Lock size={11} /></span>
-                    {:else if item.task.done}
-                      <span class="pln-agenda-icon pln-agenda-done"><Check size={11} /></span>
-                    {:else}
-                      <span
-                        class="pln-agenda-dot"
-                        style="background: {agendaEntryColor(item)}"
-                      ></span>
+                      <button
+                        class="pln-day-unassign"
+                        onclick={() => confirmDeleteAgendaEvent(item.event)}
+                        title={$t('goalsPage.deleteEvent')}
+                        aria-label={$t('goalsPage.deleteEvent')}><X size={12} /></button
+                      >
                     {/if}
-                    <span class="pln-agenda-time caption">{agendaEntryTime(item)}</span>
-                    <span class="pln-agenda-body">
-                      <span class="pln-agenda-label">{agendaEntryTitle(item)}</span>
-                      {#if item.kind === 'task' && item.task.goal_title}
-                        <span class="pln-agenda-goal"><Target size={9} />{item.task.goal_title}</span>
-                      {:else if item.kind === 'event' && item.event.location}
-                        <span class="pln-agenda-sub caption">{item.event.location}</span>
+                    <button class="pln-agenda-open" onclick={() => openAgendaDetail(item)}>
+                      {#if item.kind === 'event'}
+                        <span class="pln-agenda-icon"><Lock size={11} /></span>
+                      {:else if item.task.done}
+                        <span class="pln-agenda-icon pln-agenda-done"><Check size={11} /></span>
+                      {:else}
+                        <span
+                          class="pln-agenda-dot"
+                          style="background: {agendaEntryColor(item)}"
+                        ></span>
                       {/if}
-                    </span>
-                  </button>
+                      <span class="pln-agenda-time caption">{agendaEntryTime(item)}</span>
+                      <span class="pln-agenda-body">
+                        <span class="pln-agenda-label">{agendaEntryTitle(item)}</span>
+                        {#if item.kind === 'task' && item.task.goal_title}
+                          <span class="pln-agenda-goal"
+                            ><Target size={9} />{item.task.goal_title}</span
+                          >
+                        {:else if item.kind === 'event' && item.event.location}
+                          <span class="pln-agenda-sub caption">{item.event.location}</span>
+                        {/if}
+                      </span>
+                    </button>
+                  </div>
                 {/each}
               {/if}
             </div>
@@ -2603,6 +2640,37 @@
     </ModalDialog>
   {/if}
 
+  {#if eventToDelete}
+    <ModalDialog
+      open={true}
+      title={$t('goalsPage.deleteEventConfirmTitle')}
+      size="sm"
+      onClose={() => (eventToDelete = null)}
+    >
+      <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: var(--text-primary);">
+        {$t('goalsPage.deleteEventConfirmMessage', {
+          values: { title: eventToDelete.summary || '—' },
+        })}
+      </p>
+      {#snippet footer()}
+        <button
+          type="button"
+          class="btn btn-ghost"
+          onclick={() => (eventToDelete = null)}
+        >
+          {$t('goalsPage.cancel')}
+        </button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          onclick={handleConfirmDeleteAgendaEvent}
+        >
+          {$t('goalsPage.delete')}
+        </button>
+      {/snippet}
+    </ModalDialog>
+  {/if}
+
   {#if agendaDetail}
     {@const detail = agendaDetail}
     {@const detailColor = detail.kind === 'event'
@@ -2926,6 +2994,7 @@
     align-items: center;
     height: 28px;
     box-sizing: border-box;
+    flex-shrink: 0;
     border: 1px solid var(--border);
     border-radius: var(--r);
     overflow: hidden;
@@ -2933,13 +3002,16 @@
   .pln-view-toggle button {
     display: inline-flex;
     align-items: center;
-    height: 28px;
+    justify-content: center;
+    height: 100%;
     box-sizing: border-box;
-    padding: 0 12px;
+    min-width: 64px;
+    padding: 0 14px;
     font-size: 11px;
     font-family: var(--font-mono);
     text-transform: uppercase;
     letter-spacing: 0.06em;
+    white-space: nowrap;
     background: var(--surface);
     color: var(--text-muted);
     border: none;
@@ -3187,7 +3259,9 @@
     flex-shrink: 0;
   }
 
-  /* Real-calendar agenda (read-only): Google events + joidy tasks */
+  /* Real-calendar agenda merged into the day list: Google events + joidy
+     tasks. The row is a container — the inner .pln-agenda-open button opens
+     the detail modal, events also carry a .pln-day-unassign delete X. */
   .pln-agenda-item {
     display: flex;
     align-items: center;
@@ -3198,14 +3272,26 @@
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: transparent;
-    cursor: pointer;
-    text-align: left;
     color: var(--text-primary);
     font-size: 13px;
   }
   .pln-agenda-item:hover {
     background: var(--hover);
     border-color: var(--text-muted);
+  }
+  .pln-agenda-open {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
   }
   .pln-agenda-icon {
     flex-shrink: 0;
