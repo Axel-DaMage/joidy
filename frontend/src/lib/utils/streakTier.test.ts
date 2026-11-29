@@ -63,12 +63,21 @@ describe('streakTierFor', () => {
 });
 
 describe('streakTierIcon', () => {
-  it('gives legendary a distinct glyph and the rest the flame', () => {
-    expect(streakTierIcon('legendary')).toBe('Trophy');
-    expect(streakTierIcon('seed')).toBe('Flame');
-    expect(streakTierIcon('sprout')).toBe('Flame');
-    expect(streakTierIcon('grown')).toBe('Flame');
-    expect(streakTierIcon('established')).toBe('Flame');
+  it('evolves the glyph through the fire lifecycle: spark → kindling → flame → trophy', () => {
+    expect(streakTierIcon('seed').name).toBe('Sparkles');
+    expect(streakTierIcon('sprout').name).toBe('FlameKindling');
+    expect(streakTierIcon('grown').name).toBe('Flame');
+    expect(streakTierIcon('established').name).toBe('Flame');
+    expect(streakTierIcon('legendary').name).toBe('Trophy');
+  });
+
+  it('grows the flame size as the streak strengthens', () => {
+    expect(streakTierIcon('grown').size).toBeGreaterThan(
+      streakTierIcon('sprout').size
+    );
+    expect(streakTierIcon('established').size).toBeGreaterThan(
+      streakTierIcon('grown').size
+    );
   });
 });
 

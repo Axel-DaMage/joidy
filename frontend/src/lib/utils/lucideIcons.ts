@@ -56,6 +56,7 @@ import FilePen from 'lucide-svelte/icons/file-pen';
 import FileText from 'lucide-svelte/icons/file-text';
 import Files from 'lucide-svelte/icons/files';
 import Flame from 'lucide-svelte/icons/flame';
+import FlameKindling from 'lucide-svelte/icons/flame-kindling';
 import Flower2 from 'lucide-svelte/icons/flower-2';
 import Folder from 'lucide-svelte/icons/folder';
 import FolderRoot from 'lucide-svelte/icons/folder-root';
@@ -200,6 +201,7 @@ const CURATED_ICONS: Record<string, any> = {
   FileText,
   Files,
   Flame,
+  FlameKindling,
   Flower2,
   Folder,
   FolderRoot,

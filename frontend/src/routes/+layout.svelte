@@ -65,6 +65,7 @@
     pickTopStreak,
     streakTierFor,
     streakTierIcon,
+    type StreakPillIcon,
   } from '$lib/utils/streakTier';
   import { createVaultSyncBurst } from '$lib/utils/vaultSyncBurst';
   import { initKeyboardNavigation } from '$lib/utils/keyboardNavigation';
@@ -172,7 +173,9 @@
 
   $: displayStreak = Math.max($currentStreak, topStreak?.current_streak ?? 0);
   $: streakTier = streakTierFor(displayStreak);
-  // Legendary gets a distinct glyph (#257: dynamic name → DynamicIcon).
+  // The icon itself evolves with the tier: spark → kindling → flame →
+  // blaze → trophy (#257: dynamic name → DynamicIcon).
+  let streakPillIcon: StreakPillIcon;
   $: streakPillIcon = streakTierIcon(streakTier);
 
   $: currentTime = now.toLocaleTimeString($localeStore, {
@@ -1094,10 +1097,20 @@
             ? ` — ${$t('status.pendingStreaks')}: ${pendingStreaks}`
             : ''} — {$t('layout.openStreaks')}"
         >
-          <DynamicIcon name={streakPillIcon} size={12} />
+          <DynamicIcon name={streakPillIcon.name} size={streakPillIcon.size} />
           <span class="streak-days">{displayStreak}</span>
           {#if pendingStreaks > 0}
-            <span class="streak-pending-badge">{pendingStreaks}</span>
+            <!-- Corner notification badge: the count is NOT part of the
+                 streak readout — floating it off the pill edge (unread-count
+                 pattern) keeps "42" = days and "3" = pending check-ins
+                 unambiguous. -->
+            <span
+              class="streak-pending-badge"
+              title={$t('layout.pendingStreaksToday', {
+                values: { count: pendingStreaks },
+              })}
+              >{pendingStreaks}</span
+            >
           {/if}
         </a>
       </div>
@@ -1540,20 +1553,30 @@
      color and shape with the streak length (milestones 7/30/100/365). */
   .status-streak {
     gap: 5px;
+    position: relative;
   }
   .status-streak .streak-days {
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
+  /* Pending check-ins render as a floating notification badge on the pill
+     corner — clearly a count of things to do, never a second number in the
+     streak readout. */
   .streak-pending-badge {
-    min-width: 14px;
-    padding: 0 4px;
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    box-sizing: border-box;
     border-radius: 999px;
     background: var(--accent-contrast, var(--warning, #f59e0b));
     color: var(--bg);
-    font-size: 9px;
+    border: 1px solid var(--bg);
+    font-size: 8px;
     font-weight: 700;
-    line-height: 14px;
+    line-height: 11px;
     text-align: center;
   }
 
