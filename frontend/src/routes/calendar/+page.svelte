@@ -37,7 +37,6 @@
     type CalendarView,
     type DayItem,
   } from '$lib/components/calendar/types';
-  import MiniMonth from '$lib/components/calendar/MiniMonth.svelte';
   import MonthGrid from '$lib/components/calendar/MonthGrid.svelte';
   import TimeGrid from '$lib/components/calendar/TimeGrid.svelte';
   import AgendaList from '$lib/components/calendar/AgendaList.svelte';
@@ -369,13 +368,8 @@
 
   function selectDay(key: string): void {
     selectedDay = selectedDay === key ? null : key;
-    // Selecting a day in month view also re-anchors, so day/week views and
-    // the mini-month stay in sync.
-    anchorKey = key;
-  }
-
-  function miniSelectDay(key: string): void {
-    selectedDay = key;
+    // Selecting a day in month view also re-anchors, so day/week views
+    // stay in sync.
     anchorKey = key;
   }
 
@@ -445,26 +439,34 @@
 
   const AUTO_SYNC_STALE_MS = 15 * 60 * 1000;
 
-  async function sync(silent = false): Promise<void> {
+  // Timestamp of the last auto-sync *attempt* — a failed pull leaves
+  // `last_synced_at` untouched, so without this the 30s poll would retry
+  // (and toast) every tick until Google answers.
+  let lastSyncAttempt = 0;
+
+  // Sync is autonomous: no manual button — the stale-check below decides.
+  async function sync(): Promise<void> {
+    if (syncing) return;
     syncing = true;
     try {
       await api.google.calendarSync();
-      if (!silent) showNotification($t('calendar.syncOk'), 'success');
       await refresh();
       await loadAuxiliary();
     } catch (e) {
       logger.error(e);
-      if (!silent) showNotification($t('calendar.syncError'), 'error');
+      showNotification($t('calendar.syncError'), 'error');
     } finally {
       syncing = false;
     }
   }
 
   async function maybeAutoSync(): Promise<void> {
-    if (!status?.connected) return;
+    if (!status?.connected || syncing) return;
+    if (Date.now() - lastSyncAttempt < AUTO_SYNC_STALE_MS) return;
     const last = status.last_synced_at ? new Date(status.last_synced_at).getTime() : 0;
     if (Date.now() - last > AUTO_SYNC_STALE_MS) {
-      await sync(true);
+      lastSyncAttempt = Date.now();
+      await sync();
     }
   }
 
@@ -561,6 +563,22 @@
     } catch (e) {
       logger.error(e);
       showNotification($t('calendar.taskDeleteError'), 'error');
+    }
+  }
+
+  // Deleting a cached Google event mirrors removeTask: the backend deletes
+  // the event in Google AND drops the local cache row, so filtering `events`
+  // locally is enough — no refetch needed.
+  async function removeGoogleEvent(event: CalendarEvent): Promise<void> {
+    try {
+      await api.google.calendarDeleteEvent(event.google_id, event.calendar_id);
+      events = events.filter(
+        (e) => !(e.google_id === event.google_id && e.calendar_id === event.calendar_id)
+      );
+      showNotification($t('calendar.eventDeleted'), 'success');
+    } catch (e) {
+      logger.error(e);
+      showNotification($t('calendar.eventDeleteError'), 'error');
     }
   }
 
@@ -1068,13 +1086,18 @@
       await maybeAutoSync();
     })();
     // The 30s reminder poll doubles as the midnight-rollover check: when the
-    // day changed, ranges shift so events/tasks must be refetched (#1306).
+    // day changed, ranges shift so events/tasks must be refetched (#1306). It
+    // also drives autonomous Google sync — maybeAutoSync() self-throttles to
+    // AUTO_SYNC_STALE_MS, so calling it on every tick is cheap.
     const timer = setInterval(() => {
       if (syncToday()) void refresh();
       checkTaskReminders();
+      void maybeAutoSync();
     }, 30_000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && syncToday()) void refresh();
+      if (document.visibilityState !== 'visible') return;
+      if (syncToday()) void refresh();
+      void maybeAutoSync();
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('keydown', onGlobalKeydown);
@@ -1094,23 +1117,9 @@
   <div class="calendar-header">
     <div>
       <h3>{$t('calendar.title')}</h3>
-      <span class="caption">
-        {#if status?.last_synced_at}
-          {$t('calendar.lastSync', {
-            values: { when: new Date(status.last_synced_at).toLocaleString($locale) },
-          })}
-        {:else if status?.connected}
-          {$t('calendar.neverSynced')}
-        {:else}
-          {$t('calendar.subtitle')}
-        {/if}
-      </span>
+      <span class="caption">{$t('calendar.subtitle')}</span>
     </div>
     <div class="calendar-actions">
-      <button class="btn btn-ghost" onclick={() => sync()} disabled={syncing || !status?.connected}>
-        <span class={syncing ? 'spin' : ''}><RefreshCw size={13} /></span>
-        {syncing ? $t('calendar.syncing') : $t('calendar.sync')}
-      </button>
       <button class="btn btn-ghost" onclick={() => openCreateEditor()}>
         <Plus size={13} />
         {$t('calendar.editor.newEvent')}
@@ -1147,19 +1156,8 @@
     </div>
   {:else}
     <div class="planner-body">
-      <!-- Left rail: mini-month navigator + calendar filters + unscheduled tray -->
+      <!-- Left rail: calendar filters + unscheduled tray -->
       <aside class="planner-rail">
-        <MiniMonth
-          year={viewYear}
-          month={viewMonth}
-          {todayKey}
-          {selectedDay}
-          metricsByDay={metricsMap}
-          onSelectDay={miniSelectDay}
-          onPrevMonth={() => shiftAnchor(0, -1, 0)}
-          onNextMonth={() => shiftAnchor(0, 1, 0)}
-        />
-
         {#if googleCalendars.length > 0}
           <div class="rail-section">
             <span class="rail-title caption">{$t('calendar.myCalendars')}</span>
@@ -1559,6 +1557,18 @@
                         <Target size={11} />
                       </button>
                     {/if}
+                    <button
+                      type="button"
+                      class="btn btn-ghost icon-btn"
+                      title={$t('calendar.delete')}
+                      aria-label={$t('calendar.delete')}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        void removeGoogleEvent(item.event);
+                      }}
+                    >
+                      <Trash2 size={12} />
+                    </button>
                   </div>
                 {:else}
                   <div
