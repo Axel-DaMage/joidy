@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { fade, scale } from 'svelte/transition';
-  import { X } from 'lucide-svelte';
+  import { backdropIn, dialogIn } from '$lib/utils/motion';
+  import X from 'lucide-svelte/icons/x';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
 
@@ -8,46 +8,46 @@
     open = false,
     title = '',
     size = 'md',
+    footerAlign = 'end',
+    titleAlign = 'left',
     onClose,
     children,
-    footer
+    footer,
   }: {
     open?: boolean;
     title?: string;
     size?: 'sm' | 'md' | 'lg';
+    footerAlign?: 'start' | 'center' | 'end';
+    titleAlign?: 'left' | 'center';
     onClose?: () => void;
     children?: import('svelte').Snippet;
     footer?: import('svelte').Snippet;
   } = $props();
 
-  function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && onClose) {
-      onClose();
-    }
-  }
+  const uid = $props.id();
+  const titleId = `${uid}-modal-title`;
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
 {#if open}
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="modal-overlay"
-    role="dialog"
-    aria-modal="true"
-    aria-label={title || 'Diálogo'}
-    tabindex="-1"
-    transition:fade={{ duration: 150 }}
+    role="presentation"
+    transition:backdropIn={{ duration: 150 }}
     onclick={(e) => e.target === e.currentTarget && onClose?.()}
-    onkeydown={(e) => e.key === 'Escape' && onClose?.()}
   >
     <div
       class="modal modal-{size}"
-      transition:scale={{ duration: 200, start: 0.95 }}
-      use:focusTrap
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      tabindex="-1"
+      transition:dialogIn={{ duration: 200 }}
+      use:focusTrap={{ onEscape: () => onClose?.() }}
     >
       <div class="modal-header">
-        <h3 class="modal-title">{title}</h3>
+        <h3 id={titleId} class="modal-title" style:text-align={titleAlign}>{title}</h3>
         <button class="modal-close" onclick={() => onClose?.()} aria-label={$t('modalDialog.close')}>
           <X size={18} />
         </button>
@@ -56,7 +56,7 @@
         {@render children?.()}
       </div>
       {#if footer}
-        <div class="modal-footer">
+        <div class="modal-footer" class:modal-footer-center={footerAlign === 'center'} class:modal-footer-start={footerAlign === 'start'}>
           {@render footer()}
         </div>
       {/if}
@@ -88,9 +88,15 @@
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
   }
 
-  .modal-sm { max-width: 400px; }
-  .modal-md { max-width: 560px; }
-  .modal-lg { max-width: 800px; }
+  .modal-sm {
+    max-width: 400px;
+  }
+  .modal-md {
+    max-width: 560px;
+  }
+  .modal-lg {
+    max-width: 800px;
+  }
 
   .modal-header {
     display: flex;
@@ -136,8 +142,19 @@
     border-top: 1px solid var(--border);
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 12px;
     flex-shrink: 0;
+  }
+
+  /* class:-directive classes are dynamic — Svelte prunes their selectors
+     unless marked :global, so these must opt out of scoping. */
+  .modal-footer:global(.modal-footer-center) {
+    justify-content: center;
+  }
+
+  .modal-footer:global(.modal-footer-start) {
+    justify-content: flex-start;
   }
 
   @media (max-width: 480px) {

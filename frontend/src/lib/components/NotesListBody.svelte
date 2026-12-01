@@ -1,9 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { ChevronRight, FilePen, Settings } from 'lucide-svelte';
+  import ChevronRight from 'lucide-svelte/icons/chevron-right';
+  import FilePen from 'lucide-svelte/icons/file-pen';
+  import Settings from 'lucide-svelte/icons/settings';
   import DynamicIcon from './DynamicIcon.svelte';
   import NoteCard from './NoteCard.svelte';
   import VirtualList from './VirtualList.svelte';
+  import { rise, staggerDelay } from '$lib/utils/motion';
   import {
     notes,
     notesLoading,
@@ -99,7 +102,9 @@
     <div class="empty-msg">{$t('notesPage.loading')}</div>
   {:else if $viewMode === 'tree'}
     {#if $flatNodes.length === 0}
-      <div class="empty-msg">{$search ? 'Sin resultados.' : 'Sin notas.'}</div>
+      <div class="empty-msg">
+        {$search ? $t('notesPage.noResults') : $t('notesPage.emptyNotes')}
+      </div>
     {:else if $flatNodes.length > 50}
       <VirtualList
         items={$flatNodes}
@@ -107,6 +112,8 @@
         getKey={(n, i) => n.path ?? i}
         bind:scrollTop={$virtualScrollTop}
         onScrollChange={onVirtualScrollChange}
+        role="tree"
+        ariaLabel={$t('notesPage.treeLabel')}
         let:item
         let:index
       >
@@ -114,9 +121,13 @@
           <div
             class="tree-row folder-row"
             style="padding-left: {8 + item.depth * 14}px"
-            role="button"
+            role="treeitem"
             tabindex="0"
             aria-expanded={!$collapsed.has(item.path)}
+            aria-selected="false"
+            aria-level={item.depth + 1}
+            aria-setsize={$flatNodes.length}
+            aria-posinset={index + 1}
             onclick={() => toggleFolder(item.path)}
             onkeydown={(e) =>
               (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleFolder(item.path))}
@@ -133,10 +144,7 @@
               class="folder-settings-btn"
               title={$t('notesPage.customizeFolder')}
               aria-label={$t('notesPage.customizeFolder')}
-              onclick={(e) => {
-                e.stopPropagation();
-                openFolderCustomizer(item);
-              }}
+              onclick={() => openFolderCustomizer(item)}
             >
               <Settings size={10} />
             </button>
@@ -147,9 +155,12 @@
             class="tree-row file-row"
             class:active={item.note?.id === $selectedNote?.id}
             style="padding-left: {20 + item.depth * 14}px"
-            role="button"
+            role="treeitem"
             tabindex="0"
-            aria-pressed={item.note?.id === $selectedNote?.id}
+            aria-selected={item.note?.id === $selectedNote?.id}
+            aria-level={item.depth + 1}
+            aria-setsize={$flatNodes.length}
+            aria-posinset={index + 1}
             onclick={() => item.note && openNote(item.note)}
             onkeydown={(e) =>
               (e.key === 'Enter' || e.key === ' ') &&
@@ -165,15 +176,13 @@
               class="folder-settings-btn"
               title={$t('notesPage.customizeNote')}
               aria-label={$t('notesPage.customizeNote')}
-              onclick={(e) => {
-                e.stopPropagation();
+              onclick={() =>
                 openFolderCustomizer({
                   path: item.note?.source_path || item.path,
                   icon: item.icon,
                   color: item.color,
                   note: item.note,
-                });
-              }}
+                })}
             >
               <Settings size={10} />
             </button>
@@ -181,15 +190,19 @@
         {/if}
       </VirtualList>
     {:else}
-      <div class="tree-wrap">
-        {#each $flatNodes as node (node.path)}
+      <div class="tree-wrap" role="tree" aria-label={$t('notesPage.treeLabel')}>
+        {#each $flatNodes as node, i (node.path)}
           {#if node.type === 'folder'}
             <div
               class="tree-row folder-row"
               style="padding-left: {8 + node.depth * 14}px"
-              role="button"
+              role="treeitem"
               tabindex="0"
               aria-expanded={!$collapsed.has(node.path)}
+              aria-selected="false"
+              aria-level={node.depth + 1}
+              aria-setsize={$flatNodes.length}
+              aria-posinset={i + 1}
               onclick={() => toggleFolder(node.path)}
               onkeydown={(e) =>
                 (e.key === 'Enter' || e.key === ' ') &&
@@ -207,10 +220,7 @@
                 class="folder-settings-btn"
                 title={$t('notesPage.customizeFolder')}
                 aria-label={$t('notesPage.customizeFolder')}
-                onclick={(e) => {
-                  e.stopPropagation();
-                  openFolderCustomizer(node);
-                }}
+                onclick={() => openFolderCustomizer(node)}
               >
                 <Settings size={10} />
               </button>
@@ -221,9 +231,12 @@
               class="tree-row file-row"
               class:active={node.note?.id === $selectedNote?.id}
               style="padding-left: {20 + node.depth * 14}px"
-              role="button"
+              role="treeitem"
               tabindex="0"
-              aria-pressed={node.note?.id === $selectedNote?.id}
+              aria-selected={node.note?.id === $selectedNote?.id}
+              aria-level={node.depth + 1}
+              aria-setsize={$flatNodes.length}
+              aria-posinset={i + 1}
               onclick={() => node.note && openNote(node.note)}
               onkeydown={(e) =>
                 (e.key === 'Enter' || e.key === ' ') &&
@@ -239,15 +252,13 @@
                 class="folder-settings-btn"
                 title={$t('notesPage.customizeNote')}
                 aria-label={$t('notesPage.customizeNote')}
-                onclick={(e) => {
-                  e.stopPropagation();
+                onclick={() =>
                   openFolderCustomizer({
                     path: node.note?.source_path || node.path,
                     icon: node.icon,
                     color: node.color,
                     note: node.note,
-                  });
-                }}
+                  })}
               >
                 <Settings size={10} />
               </button>
@@ -258,7 +269,9 @@
     {/if}
   {:else}
     {#if $filtered.length === 0}
-      <div class="empty-msg">{$search ? 'Sin resultados.' : 'Sin notas.'}</div>
+      <div class="empty-msg">
+        {$search ? $t('notesPage.noResults') : $t('notesPage.emptyNotes')}
+      </div>
     {:else if $filtered.length > 50}
       <VirtualList
         items={$filtered}
@@ -280,16 +293,21 @@
         />
       </VirtualList>
     {:else}
-      {#each $filtered as note}
-        <NoteCard
-          {note}
-          active={$selectedNote?.id === note.id}
-          selected={$selectedNoteIds.has(note.id)}
-          bulkMode={$bulkMode}
-          on:select={(e) => openNote(e.detail)}
-          on:toggleSelect={(e) => toggleNoteSelection(e.detail)}
-          on:customize={(e) => openFolderCustomizer(e.detail)}
-        />
+      {#each $filtered as note, i}
+        <!-- Staggered rise entrance (shared motion system, #1657). Only the
+             non-virtualized branch animates — VirtualList mounts rows on
+             scroll, where an entrance would replay endlessly. -->
+        <div in:rise={{ delay: staggerDelay(i, { step: 20 }), duration: 260 }}>
+          <NoteCard
+            {note}
+            active={$selectedNote?.id === note.id}
+            selected={$selectedNoteIds.has(note.id)}
+            bulkMode={$bulkMode}
+            on:select={(e) => openNote(e.detail)}
+            on:toggleSelect={(e) => toggleNoteSelection(e.detail)}
+            on:customize={(e) => openFolderCustomizer(e.detail)}
+          />
+        </div>
       {/each}
     {/if}
   {/if}
@@ -328,21 +346,25 @@
     font-family: var(--font-mono);
   }
 
-  /* ── Tree rows ── */
+  /* ── Tree rows ──
+     Each .tree-row wraps its own content + settings button; the button stays
+     in the tab order and is revealed on row hover / focus-within (#1268). */
   .tree-row {
     display: flex;
     align-items: center;
     gap: 5px;
     padding-right: 8px;
     height: 26px;
+    margin: 0 4px;
+    border-radius: 3px;
     cursor: pointer;
     user-select: none;
-    border-radius: 3px;
-    margin: 0 4px;
-    transition: background var(--t-fast);
+    flex: 1;
     min-width: 0;
+    transition: background var(--t-fast);
   }
-  .tree-row:hover {
+  .tree-row:hover,
+  .tree-row:focus-within {
     background: var(--hover);
   }
   .file-row.active {
@@ -393,20 +415,29 @@
     flex-shrink: 0;
   }
 
-  /* Folder settings button */
+  /* Folder/note settings button — hidden visually but kept in the tab order
+     (opacity, not display:none) and revealed on row hover, row focus-within
+     or its own focus (#1268). */
   .folder-settings-btn {
-    display: none;
+    display: flex;
+    align-items: center;
+    opacity: 0;
+    pointer-events: none;
     padding: 2px;
     background: transparent;
     border: none;
     color: var(--text-muted);
     cursor: pointer;
     border-radius: 3px;
-    margin-left: 4px;
+    margin: 0 8px 0 4px;
+    flex-shrink: 0;
+    transition: opacity var(--t-fast);
   }
-  .folder-row:hover .folder-settings-btn,
-  .file-row:hover .folder-settings-btn {
-    display: flex;
+  .tree-row:hover .folder-settings-btn,
+  .tree-row:focus-within .folder-settings-btn,
+  .folder-settings-btn:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
   }
   .folder-settings-btn:hover {
     color: var(--accent);

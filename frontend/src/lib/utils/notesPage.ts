@@ -7,9 +7,16 @@ import { api, type Note } from '$lib/api';
 import { logger } from '$lib/utils/logger';
 import { DEFAULT_GOAL_COLOR } from '$lib/utils/goalColors';
 import { getTodayKey } from '$lib/utils/clock';
-import { extractFrontmatter, getFileIcon, type SortMode } from '$lib/utils/fileTree';
+import {
+  extractFrontmatter,
+  getFileIcon,
+  isNoteInFolder,
+  type SortMode,
+} from '$lib/utils/fileTree';
+import { showNotification } from '$lib/stores/notifications';
 import { updateFolderMeta } from '$lib/stores/settings';
 import { patchUserSettings, loadUserSettings } from '$lib/utils/userSettings';
+import { savePref } from '$lib/utils/persistedState';
 import { captureSnapshot } from '$lib/stores/pageSnapshots';
 import {
   notes,
@@ -26,10 +33,22 @@ import {
 } from '$lib/stores/notes';
 import * as ui from '$lib/stores/notesUi';
 
+let noteEditorLoading = false;
 export function ensureNoteEditor() {
-  if (!get(ui.NoteEditorComp)) {
-    import('$lib/components/NoteEditor.svelte').then((m) => ui.NoteEditorComp.set(m.default));
-  }
+  if (get(ui.NoteEditorComp) || noteEditorLoading) return;
+  noteEditorLoading = true;
+  ui.NoteEditorError.set(false);
+  import('$lib/components/NoteEditor.svelte')
+    .then((m) => ui.NoteEditorComp.set(m.default))
+    // Failed chunk: flag it so the editor panel shows a retry — not an
+    // infinite loader or an unhandled rejection (#1459).
+    .catch((err) => {
+      logger.error('[notes] NoteEditor chunk failed:', err);
+      ui.NoteEditorError.set(true);
+    })
+    .finally(() => {
+      noteEditorLoading = false;
+    });
 }
 
 export function getNoteVisual(note: Note) {
@@ -48,7 +67,7 @@ export function normalizeVaultFolder(path: string): string {
 export function buildDailySourcePath(vaultPath: string, folder: string, fileName: string): string {
   const cleanVault = vaultPath.replace(/[\\/]+$/, '');
   const cleanFolder = normalizeVaultFolder(folder);
-  return `${cleanVault}/${cleanFolder}/${fileName}`;
+  return cleanFolder ? `${cleanVault}/${cleanFolder}/${fileName}` : `${cleanVault}/${fileName}`;
 }
 
 export function openSettingsForDaily() {
@@ -188,10 +207,12 @@ export function closeEditor() {
   goto('/notes');
 }
 
-export async function handleSave(
-  e: CustomEvent<{ title: string; content: string; tags: string[] }>
-) {
-  const { title, content, tags } = e.detail;
+export async function handleSave(payload: {
+  title: string;
+  content: string;
+  tags: string[];
+}) {
+  const { title, content, tags } = payload;
   if (get(ui.isMomentary)) {
     ui.momentaryDraft.set({ title, content, tags });
     return;
@@ -211,6 +232,10 @@ export async function handleSave(
     if (n) {
       ui.selectedNote.set(n);
       ui.editingNew.set(false);
+    } else {
+      // createNote swallows the API error and returns null — surface it so
+      // the user knows the save failed (editor stays open for retry, #1305).
+      showNotification('No se pudo guardar la nota. Inténtalo de nuevo.', 'error');
     }
   } else {
     const sel = get(ui.selectedNote);
@@ -314,9 +339,18 @@ export async function confirmMove(targetPath: string) {
   }
   const note = node.note;
   ui.movingNode.set(null);
-  const newPath = targetPath ? `${targetPath}/${node.name}` : node.name;
-  await api.notes.update(note.id, { source_path: newPath });
-  await loadNotes();
+  // Route through the notes store so the in-memory list reflects the move;
+  // the previous direct api.notes.update + loadNotes() no-op'd on the
+  // notesLoaded early-return and left the stale source_path behind (#1305).
+  // Paths use the same vault-rooted shape as buildDailySourcePath (the
+  // backend normalizes them onto the container /vault domain).
+  const newPath = buildDailySourcePath(get(ui.vaultPath) || '/vault', targetPath, node.name);
+  try {
+    await updateNote(note.id, { source_path: newPath });
+    await loadNotes(undefined, true);
+  } catch (e) {
+    logger.error('[notes] Failed to move note:', e);
+  }
 }
 
 export function handleDeleteNote() {
@@ -344,23 +378,31 @@ export function handleDeleteFolder() {
   const menu = get(ui.ctxMenu);
   if (!menu) return;
   const path = menu.node.path;
+  const name = menu.node.name;
   ui.ctxMenu.set(null);
-  if (confirm(`¿Eliminar carpeta "${menu.node.name}" y todas sus notas?`)) {
-    // Delete notes in this folder
-    const ids = get(notes)
-      .filter((n) => n.source_path && n.source_path.includes(path))
-      .map((n) => n.id);
-    Promise.all(ids.map((id) => deleteNote(id)))
-      .then(async () => {
-        try {
-          await api.folders.delete(path);
-        } catch (e) {
-          logger.warn('[notes] Failed to delete folder on disk:', e);
-        }
-        await refreshTree();
-      })
-      .catch((e) => logger.error('[notes] Failed to delete folder notes:', e));
-  }
+  // Defer to a ConfirmDialog rendered by NotesOverlays (#1308).
+  ui.deletingFolder.set({ path, name });
+}
+
+export function confirmDeleteFolder() {
+  const pending = get(ui.deletingFolder);
+  if (!pending) return;
+  const path = pending.path;
+  ui.deletingFolder.set(null);
+  // Delete notes in this folder
+  const ids = get(notes)
+    .filter((n) => n.source_path && isNoteInFolder(n.source_path, path))
+    .map((n) => n.id);
+  Promise.all(ids.map((id) => deleteNote(id)))
+    .then(async () => {
+      try {
+        await api.folders.delete(path);
+      } catch (e) {
+        logger.warn('[notes] Failed to delete folder on disk:', e);
+      }
+      await refreshTree();
+    })
+    .catch((e) => logger.error('[notes] Failed to delete folder notes:', e));
 }
 
 export async function openFolderCustomizer(node: {
@@ -386,6 +428,9 @@ export function handleCreateFolder() {
 // ── Preferences persistence ──
 // itemCount/currentScroll are provided by the caller (the sidebar owns the
 // list's scroll position). Mirrors the original page-local persistNotesPrefs.
+// Pure view prefs live under `joidy.notes.*` (device-level, survives logout,
+// #1673); user-scoped state (search text, selected note, vault folder paths,
+// scroll offsets) stays in userSettings, which logout purges (#1325).
 export function persistNotesPrefs(itemCount: number, currentScroll: number) {
   const treeTop = get(ui.__treeScrollTop);
   const listTop = get(ui.__listScrollTop);
@@ -395,12 +440,13 @@ export function persistNotesPrefs(itemCount: number, currentScroll: number) {
   ui.__treeScrollTop.set(nextTreeScrollTop);
   ui.__listScrollTop.set(nextListScrollTop);
 
+  savePref('notes', 'panelWidth', get(ui.panelWidth));
+  savePref('notes', 'sortMode', get(ui.sortMode));
+  savePref('notes', 'viewMode', vm);
+  savePref('notes', 'allCollapsed', get(ui.allCollapsed));
+
   patchUserSettings({
     notesUi: {
-      panelWidth: get(ui.panelWidth),
-      sortMode: get(ui.sortMode),
-      viewMode: vm,
-      allCollapsed: get(ui.allCollapsed),
       collapsedPaths: Array.from(get(ui.collapsed)),
       search: get(ui.search),
       selectedNoteId: get(ui.selectedNote)?.id ?? null,
@@ -457,6 +503,31 @@ export function persist() {
   persistNotesPrefs(currentItemCount(), currentScroll());
 }
 
+// Scroll events fire per frame — serializing the whole user-settings blob on
+// each one is write amplification (#1311). Trail to a single write 300 ms
+// after the last scroll; discrete actions (sort, collapse, folder toggles)
+// still persist immediately via persist().
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+export function persistSoon() {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    persist();
+  }, 300);
+}
+
+// Do not lose the trailing write when the page is closed or navigated away
+// inside the debounce window.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+      persist();
+    }
+  });
+}
+
 export function setSortMode(mode: SortMode) {
   ui.sortMode.set(mode);
   if (get(ui.notesPrefsReady)) persist();
@@ -492,7 +563,7 @@ export function onListScroll() {
   if (currentItemCount() > 50) return;
   if (get(ui.viewMode) === 'tree') ui.__treeScrollTop.set(el.scrollTop);
   else ui.__listScrollTop.set(el.scrollTop);
-  persist();
+  persistSoon();
   // Infinite scroll for non-virtualized list mode.
   maybeLoadMore();
 }
@@ -522,5 +593,5 @@ export function onVirtualScrollChange(scrollVal: number) {
   ui.virtualScrollTop.set(scrollVal);
   if (get(ui.viewMode) === 'tree') ui.__treeScrollTop.set(scrollVal);
   else ui.__listScrollTop.set(scrollVal);
-  persist();
+  persistSoon();
 }

@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from models.personal_streaks import PersonalStreak, StreakCheckIn
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from services.pagination import add_pagination_headers
 from services.personal_streak_service import (
     backfill_streak_history,
@@ -18,124 +18,58 @@ router = APIRouter(prefix="/personal-streaks", tags=["personal-streaks"])
 
 CATEGORIES = ["general", "salud", "estudio", "fitness", "creatividad", "habito", "trabajo"]
 
+# ── Input validation bounds (#1321) ─────────────────────────────────────────────
+#
+# Streak dates are clamped to a sane window. An absurdly old start_date such as
+# 0001-01-01 used to drive the backfill loop through ~740k day-iterations (one
+# StreakCheckIn insert per day) inside a single request — a DoS plus DB bloat.
+# - start_date: up to ~5 years back (streak history) and up to ~1 year ahead
+#   (the UI deliberately allows scheduling a future start; no backfill runs).
+# - check_date: same past window; +1 day future tolerance because the frontend
+#   sends the browser-local date, which can legitimately sit one day ahead of
+#   the server-side configured timezone (see #864).
+# The service layer additionally caps each backfill at MAX_BACKFILL_DAYS.
 
-# ── Helpers ────────────────────────────────────────────────────────────────────
+MAX_STREAK_HISTORY_DAYS = 5 * 366  # ~5 years (leap-safe upper bound)
+MAX_START_DATE_FUTURE_DAYS = 366
+MAX_CHECKIN_FUTURE_DAYS = 1
+MAX_OFFSET_DAYS = 36500  # ~100y — keeps migrations from other trackers possible
+MAX_FREEZE_COUNT = 30  # matches the create/edit modal's own max
+MAX_FREQUENCY_DAYS = 365  # matches the modal's every-N-days input bounds
+VALID_FREQUENCIES = {"daily", "weekly", "monthly", "every_n"}
 
 
-def _backfill_streak_history(db: Session, streak: PersonalStreak):
-    """Generates missing check-ins from start_date up to yesterday."""
-    if not streak.start_date:
-        return
-
+def _validate_date_window(v: date | None, *, max_future_days: int, field: str) -> date | None:
+    """Reject dates outside [today - MAX_STREAK_HISTORY_DAYS, today + max_future_days]."""
+    if v is None:
+        return v
     today = get_local_today()
-    end_date = streak.created_at.date() if streak.created_at else today
-    current = streak.start_date
-
-    # Get existing check-in dates to avoid duplicates
-    existing_dates = {c.check_date for c in streak.checkins}
-
-    added_count = 0
-    while current < end_date:
-        if current not in existing_dates:
-            should_add = False
-            if streak.frequency == "daily" or not streak.frequency:
-                should_add = True
-            elif streak.frequency == "every_n":
-                days_since_start = (current - streak.start_date).days
-                if days_since_start % (streak.frequency_days or 1) == 0:
-                    should_add = True
-
-            if should_add:
-                ci = StreakCheckIn(streak_id=streak.id, check_date=current, note="Auto-generado (Migración)")
-                db.add(ci)
-                added_count += 1
-
-        current += timedelta(days=1)
-
-    if added_count > 0:
-        streak.total_checkins = (streak.total_checkins or 0) + added_count
-        db.commit()
-        db.refresh(streak)
+    if v < today - timedelta(days=MAX_STREAK_HISTORY_DAYS):
+        raise ValueError(f"{field} cannot be more than ~5 years in the past")
+    if v > today + timedelta(days=max_future_days):
+        if max_future_days <= 1:
+            raise ValueError(f"{field} cannot be in the future")
+        raise ValueError(f"{field} cannot be more than ~1 year in the future")
+    return v
 
 
-# ── Streak computation ─────────────────────────────────────────────────────────
+def _normalize_frequency(v: str | None) -> str | None:
+    """Canonicalize frequency (case/space-tolerant) and enforce the allowed set."""
+    if v is None:
+        return v
+    v = v.strip().lower()
+    if v not in VALID_FREQUENCIES:
+        raise ValueError(f"frequency must be one of: {', '.join(sorted(VALID_FREQUENCIES))}")
+    return v
 
 
-def _compute_streak(checkin_dates: list[date], frequency: str = "daily", frequency_days: int = 1) -> tuple[int, int]:
-    """Returns (current_streak, longest_streak) considering frequency settings.
-
-    Uses the most recent check-in date as the reference point when today is
-    not in the check-in set, instead of relying solely on get_local_today().
-    This avoids timezone mismatches between the frontend (which sends local
-    browser dates) and the backend (which defaults to UTC). See issue #864.
-    """
-    if not checkin_dates:
-        return 0, 0
-
-    dates_set = set(checkin_dates)
-    today = get_local_today()
-    most_recent = max(dates_set)
-
-    if frequency == "every_n" and frequency_days > 1:
-        # For every-N-days: streak counts how many consecutive "on-time" check-ins
-        sorted_dates = sorted(dates_set, reverse=True)
-        current = 0
-        # Walk from most recent check-in backwards
-        for i, d in enumerate(sorted_dates):
-            if i == 0:
-                # Most recent must be within frequency_days of today or the
-                # most recent check-in date (timezone-safe reference).
-                reference = today if today in dates_set else most_recent
-                if (reference - d).days > frequency_days:
-                    break
-                current = 1
-            else:
-                gap = (sorted_dates[i - 1] - d).days
-                if gap <= frequency_days:
-                    current += 1
-                else:
-                    break
-
-        # Longest streak
-        sorted_asc = sorted(dates_set)
-        longest = 1
-        run = 1
-        for i in range(1, len(sorted_asc)):
-            gap = (sorted_asc[i] - sorted_asc[i - 1]).days
-            if gap <= frequency_days:
-                run += 1
-                longest = max(longest, run)
-            else:
-                run = 1
-        return current, max(longest, run) if sorted_asc else 0
-    else:
-        # Daily: original logic with timezone-safe fallback
-        current = 0
-        cursor = today
-
-        # If today is not checked in, try yesterday.
-        if cursor not in dates_set:
-            cursor -= timedelta(days=1)
-        # If neither today nor yesterday is in the set, fall back to the
-        # most recent check-in date to avoid showing 0 due to timezone offset.
-        if cursor not in dates_set:
-            cursor = most_recent
-
-        while cursor in dates_set:
-            current += 1
-            cursor -= timedelta(days=1)
-
-        sorted_dates = sorted(dates_set)
-        longest = 1
-        run = 1
-        for i in range(1, len(sorted_dates)):
-            if (sorted_dates[i] - sorted_dates[i - 1]).days == 1:
-                run += 1
-                longest = max(longest, run)
-            else:
-                run = 1
-        longest = max(longest, run) if sorted_dates else 0
-        return current, longest
+def _require_nonblank_name(v: str | None) -> str | None:
+    if v is None:
+        return v
+    v = v.strip()
+    if not v:
+        raise ValueError("name cannot be empty")
+    return v
 
 
 def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
@@ -234,44 +168,87 @@ def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
 
 
 class StreakCreate(BaseModel):
-    name: str
-    emoji: str = "🔥"
-    icon: str = ""
-    description: str = ""
-    color: str = ""
-    theme: str = "solid"
-    category: str = "general"
+    # extra="forbid" turns mass-assignment attempts (e.g. best_streak,
+    # total_checkins, freeze_used — server-computed fields) into a loud 422
+    # instead of a silent no-op (#1321).
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    emoji: str = Field(default="🔥", max_length=32)
+    icon: str = Field(default="", max_length=100)
+    description: str = Field(default="", max_length=2000)
+    color: str = Field(default="", max_length=50)
+    theme: str = Field(default="solid", max_length=50)
+    category: str = Field(default="general", max_length=50)
     start_date: date | None = None
     target_date: date | None = None
-    offset: int = 0
+    offset: int = Field(default=0, ge=0, le=MAX_OFFSET_DAYS)
     frequency: str = "daily"
-    frequency_days: int = 1
+    frequency_days: int = Field(default=1, ge=1, le=MAX_FREQUENCY_DAYS)
     snowball_mode: bool = False
-    freeze_count: int = 0
+    freeze_count: int = Field(default=0, ge=0, le=MAX_FREEZE_COUNT)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, v: str) -> str:
+        return _require_nonblank_name(v)
+
+    @field_validator("frequency")
+    @classmethod
+    def frequency_allowed(cls, v: str) -> str:
+        return _normalize_frequency(v)
+
+    @field_validator("start_date")
+    @classmethod
+    def start_date_in_window(cls, v: date | None) -> date | None:
+        return _validate_date_window(v, max_future_days=MAX_START_DATE_FUTURE_DAYS, field="start_date")
 
 
 class StreakUpdate(BaseModel):
-    name: str | None = None
-    emoji: str | None = None
-    icon: str | None = None
-    description: str | None = None
-    color: str | None = None
-    theme: str | None = None
-    category: str | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    emoji: str | None = Field(default=None, max_length=32)
+    icon: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=2000)
+    color: str | None = Field(default=None, max_length=50)
+    theme: str | None = Field(default=None, max_length=50)
+    category: str | None = Field(default=None, max_length=50)
+    # start_date and offset are accepted (the edit form always re-sends them)
+    # but intentionally NOT applied — they are create-only fields. They are
+    # left unvalidated so editing a legacy streak whose stored start_date
+    # predates the validation window doesn't 422.
     start_date: date | None = None
-    target_date: date | None = None
     offset: int | None = None
+    target_date: date | None = None
     frequency: str | None = None
-    frequency_days: int | None = None
+    frequency_days: int | None = Field(default=None, ge=1, le=MAX_FREQUENCY_DAYS)
     snowball_mode: bool | None = None
     is_archived: bool | None = None
-    freeze_count: int | None = None
+    freeze_count: int | None = Field(default=None, ge=0, le=MAX_FREEZE_COUNT)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, v: str | None) -> str | None:
+        return _require_nonblank_name(v)
+
+    @field_validator("frequency")
+    @classmethod
+    def frequency_allowed(cls, v: str | None) -> str | None:
+        return _normalize_frequency(v)
 
 
 class CheckInData(BaseModel):
-    note: str = ""
-    mood: int | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(default="", max_length=500)
+    mood: int | None = Field(default=None, ge=1, le=5)
     check_date: date | None = None
+
+    @field_validator("check_date")
+    @classmethod
+    def check_date_in_window(cls, v: date | None) -> date | None:
+        return _validate_date_window(v, max_future_days=MAX_CHECKIN_FUTURE_DAYS, field="check_date")
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -284,10 +261,28 @@ def list_categories():
 
 @router.get("/stats")
 def global_stats(db: Session = Depends(get_db)):
-    """Global streak statistics."""
-    all_streaks = db.query(PersonalStreak).options(selectinload(PersonalStreak.checkins)).all()
-    active = [s for s in all_streaks if not s.is_archived]
-    archived = [s for s in all_streaks if s.is_archived]
+    """Global streak statistics.
+
+    Uses column projections instead of hydrating every ``PersonalStreak`` ORM
+    object plus all of its ``StreakCheckIn`` rows via ``selectinload`` (#1523):
+    a 20-streak × ~1,800-check-in account used to materialize ~36k ORM objects
+    (notes, moods, timestamps) per call to compute a handful of integers. Only
+    the fields the math actually needs are fetched; streak-run detection stays
+    in ``compute_streak`` (identical semantics) fed with ``check_date`` tuples.
+    """
+    all_streaks = db.query(
+        PersonalStreak.id,
+        PersonalStreak.name,
+        PersonalStreak.is_archived,
+        PersonalStreak.offset,
+        PersonalStreak.frequency,
+        PersonalStreak.frequency_days,
+        PersonalStreak.start_date,
+        PersonalStreak.created_at,
+    ).all()
+    checkin_dates_by_streak: dict[int, list[date]] = {}
+    for streak_id, check_date in db.query(StreakCheckIn.streak_id, StreakCheckIn.check_date).all():
+        checkin_dates_by_streak.setdefault(streak_id, []).append(check_date)
 
     # Compute stats
     longest_ever = 0
@@ -295,7 +290,7 @@ def global_stats(db: Session = Depends(get_db)):
     total_checkins = 0
 
     for s in all_streaks:
-        checkin_dates = [c.check_date for c in s.checkins]
+        checkin_dates = checkin_dates_by_streak.get(s.id, [])
         _, longest = compute_streak(checkin_dates, s.frequency or "daily", s.frequency_days or 1)
         effective = longest + s.offset
         if effective > longest_ever:
@@ -308,10 +303,12 @@ def global_stats(db: Session = Depends(get_db)):
     thirty_ago = today - timedelta(days=30)
     possible_checkins = 0
     actual_checkins = 0
-    for s in active:
+    for s in all_streaks:
+        if s.is_archived:
+            continue
         freq_days = s.frequency_days or 1
         possible_checkins += 30 // freq_days
-        actual_checkins += sum(1 for c in s.checkins if c.check_date >= thirty_ago)
+        actual_checkins += sum(1 for d in checkin_dates_by_streak.get(s.id, []) if d >= thirty_ago)
 
     checkin_rate = round((actual_checkins / possible_checkins) * 100) if possible_checkins > 0 else 0
 
@@ -325,8 +322,8 @@ def global_stats(db: Session = Depends(get_db)):
     days_tracked = (today - earliest).days if all_streaks else 0
 
     return {
-        "total_active": len(active),
-        "total_archived": len(archived),
+        "total_active": sum(1 for s in all_streaks if not s.is_archived),
+        "total_archived": sum(1 for s in all_streaks if s.is_archived),
         "longest_ever": longest_ever,
         "longest_name": longest_name,
         "total_checkins": total_checkins,
@@ -419,7 +416,9 @@ def update_streak(streak_id: int, data: StreakUpdate, db: Session = Depends(get_
     db.commit()
     db.refresh(streak)
 
-    # If start_date was moved back, backfill again
+    # Backfill legacy streaks whose stored start_date is already in the past
+    # (start_date itself is create-only and cannot be moved on update). The
+    # service caps each backfill at MAX_BACKFILL_DAYS (#1321).
     if streak.start_date and streak.start_date < get_local_today():
         backfill_streak_history(db, streak)
 

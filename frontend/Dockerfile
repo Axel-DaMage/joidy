@@ -1,6 +1,6 @@
-ARG NODE_VERSION=22
-
-FROM node:${NODE_VERSION}-slim AS base
+# Base image pinned by multi-arch index digest (#1391). Dependabot (docker
+# ecosystem) bumps tag + digest together.
+FROM node:25-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS base
 WORKDIR /app
 
 FROM base AS deps
@@ -24,8 +24,16 @@ EXPOSE 3000
 CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
 FROM deps AS build
+# Build-time fallback only — the SPA resolves the API port at runtime from
+# PUBLIC_API_PORT (compose env → $app/env/public), so `joidy up` port-fallback
+# works without rebuilding the image (#1487).
 ARG VITE_API_URL=http://localhost:8000
 ENV VITE_API_URL=$VITE_API_URL
+# Baked into the bundle as __GIT_SHA__ so dev mode can show which commit the
+# build was cut from (.git is dockerignored — pass --build-arg GIT_SHA=$(git
+# rev-parse --short HEAD) when building for local verification).
+ARG GIT_SHA=
+ENV VITE_GIT_SHA=$GIT_SHA
 ENV NODE_OPTIONS=--max-old-space-size=4096
 
 COPY --chown=node:node . .

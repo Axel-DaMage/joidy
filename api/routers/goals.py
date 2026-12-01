@@ -1,9 +1,12 @@
+import logging
 from datetime import UTC, datetime
+from typing import Literal
 
 from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from models.goal import (
     Goal,
+    GoalContext,
     GoalFailConfig,
     GoalMeasurement,
     GoalState,
@@ -11,9 +14,8 @@ from models.goal import (
 )
 from models.note import Note
 from pydantic import BaseModel, field_validator
-from services.gamification_engine import process_event
+from services.gamification_engine import no_award_result, process_event
 from services.goal_service import (
-    evaluate_active_goals,
     get_bulk_goal_progress,
     get_goal_progress,
     get_goal_streak,
@@ -21,16 +23,20 @@ from services.goal_service import (
     validate_goal_parent,
 )
 from services.joidy_vault_writer import (
-    _write_goal_file,
     delete_goal_file,
     get_objectives_dir,
+    goal_file_source_path,
     read_goal_file,
     update_goal_file,
+    write_goal_file,
 )
 from services.note_service import write_to_vault
-from services.sanitizer import sanitize_color, sanitize_content, sanitize_emoji, sanitize_title
+from services.sanitizer import sanitize_color, sanitize_content, sanitize_emoji, sanitize_theme, sanitize_title
 from services.sync_service import update_local_mtime
+from services.timezone_utils import get_local_now
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -44,6 +50,47 @@ def _validate_priority_range(v: int) -> int:
     return v
 
 
+def _reject_newlines(v: str, field: str) -> str:
+    """Reject CR/LF in single-line scalars written verbatim into vault
+    ``.md`` files — a newline injects extra frontmatter keys or body
+    lines (``theme="x\\nstate: COMPLETED"``, ``# {title}`` headings) (#1319)."""
+    if "\n" in v or "\r" in v:
+        raise ValueError(f"{field} must be a single line")
+    return v
+
+
+# Terminal goal states carry side effects (XP award, ``completed_at``,
+# snowball redistribution) and must be reached only through the dedicated
+# /complete and /fail endpoints — never via plain create/update payloads,
+# which would fabricate phantom completions (#1319).
+_GOAL_TERMINAL_STATES = frozenset({GoalState.COMPLETED, GoalState.FAILED})
+
+
+def _reject_terminal_state(v: GoalState) -> GoalState:
+    if v in _GOAL_TERMINAL_STATES:
+        raise ValueError(
+            "Goal state can only become COMPLETED or FAILED via POST /goals/{id}/complete or POST /goals/{id}/fail"
+        )
+    return v
+
+
+def _validate_note_exists(db: Session, note_id: int) -> None:
+    """Reject linking a goal to a note that does not exist — the save path
+    would otherwise overwrite an arbitrary/absent note body or blow up with
+    a FK IntegrityError (500) (#1319)."""
+    if db.query(Note).filter(Note.id == note_id).first() is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+
+
+def _validate_tag_exists(db: Session, tag_id: int) -> None:
+    """Same existence guarantee as ``_validate_note_exists`` for the
+    ``tag_id`` FK — avoids raw IntegrityError 500s on bogus ids (#1319)."""
+    from models.note import Tag
+
+    if db.query(Tag).filter(Tag.id == tag_id).first() is None:
+        raise HTTPException(status_code=404, detail="Tag not found")
+
+
 class GoalCreate(BaseModel):
     """Schema for creating a new goal.
 
@@ -54,6 +101,7 @@ class GoalCreate(BaseModel):
     title: str
     description: str = ""
     temporality: GoalTemporality = GoalTemporality.ONEOFF
+    context: GoalContext = GoalContext.ANY
     measurement_type: GoalMeasurement = GoalMeasurement.COUNT
     target_value: float = 1.0
     state: GoalState = GoalState.ACTIVE
@@ -70,7 +118,7 @@ class GoalCreate(BaseModel):
     @field_validator("title")
     @classmethod
     def title_not_empty(cls, v: str) -> str:
-        return sanitize_title(v)
+        return _reject_newlines(sanitize_title(v), "Title")
 
     @field_validator("target_value")
     @classmethod
@@ -79,10 +127,20 @@ class GoalCreate(BaseModel):
             raise ValueError("Target value must be positive")
         return v
 
+    @field_validator("state")
+    @classmethod
+    def state_not_terminal(cls, v: GoalState) -> GoalState:
+        return _reject_terminal_state(v)
+
     @field_validator("color")
     @classmethod
     def validate_color(cls, v: str) -> str:
         return sanitize_color(v)
+
+    @field_validator("theme")
+    @classmethod
+    def validate_theme(cls, v: str) -> str:
+        return sanitize_theme(v)
 
     @field_validator("fail_emoji")
     @classmethod
@@ -104,9 +162,12 @@ class GoalUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     temporality: GoalTemporality | None = None
+    context: GoalContext | None = None
     measurement_type: GoalMeasurement | None = None
     target_value: float | None = None
-    current_value: float | None = None
+    # ``current_value`` is computed server-side (get_goal_progress) and is not
+    # client-settable; extra fields are ignored by Pydantic, so a stray
+    # ``{"current_value": 999}`` is silently dropped rather than stored (#1319).
     state: GoalState | None = None
     fail_config: GoalFailConfig | None = None
     fail_emoji: str | None = None
@@ -123,7 +184,7 @@ class GoalUpdate(BaseModel):
     def title_not_empty(cls, v: str | None) -> str | None:
         if v is None:
             return v
-        return sanitize_title(v)
+        return _reject_newlines(sanitize_title(v), "Title")
 
     @field_validator("target_value")
     @classmethod
@@ -133,6 +194,22 @@ class GoalUpdate(BaseModel):
         if v <= 0:
             raise ValueError("Target value must be positive")
         return v
+
+    @field_validator("state")
+    @classmethod
+    def state_not_terminal(cls, v: GoalState | None) -> GoalState | None:
+        # Pause/cancel/reactivate/un-complete via PUT stays allowed; only the
+        # side-effectful terminal states are forced through /complete|/fail.
+        if v is None:
+            return v
+        return _reject_terminal_state(v)
+
+    @field_validator("theme")
+    @classmethod
+    def validate_theme(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        return sanitize_theme(v)
 
     @field_validator("description")
     @classmethod
@@ -171,9 +248,19 @@ class GoalUpdate(BaseModel):
 
 
 class GoalContent(BaseModel):
+    """Payload for POST /goals/{id}/content — mirrors GoalCreate's
+    sanitization so editor saves cannot inject XSS into stored titles or
+    extra keys into vault frontmatter (#1319).
+
+    ``state`` is accepted for payload compatibility with GET /content's
+    response shape but is NEVER applied server-side — state transitions
+    must go through PUT /goals/{id} (non-terminal) or /complete|/fail.
+    """
+
     title: str
     content: str
     temporality: GoalTemporality = GoalTemporality.ONEOFF
+    context: GoalContext = GoalContext.ANY
     measurement_type: GoalMeasurement = GoalMeasurement.COUNT
     target_value: float = 1.0
     state: GoalState = GoalState.ACTIVE
@@ -187,6 +274,43 @@ class GoalContent(BaseModel):
     max_assignment_days: int | None = None
     description: str = ""
 
+    @field_validator("title")
+    @classmethod
+    def title_not_empty(cls, v: str) -> str:
+        return _reject_newlines(sanitize_title(v), "Title")
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, v: str) -> str:
+        return sanitize_content(v)
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, v: str) -> str:
+        return sanitize_content(v)
+
+    @field_validator("target_value")
+    @classmethod
+    def target_positive(cls, v: float) -> float:
+        if v <= 0:
+            raise ValueError("Target value must be positive")
+        return v
+
+    @field_validator("color")
+    @classmethod
+    def validate_color(cls, v: str) -> str:
+        return sanitize_color(v)
+
+    @field_validator("theme")
+    @classmethod
+    def validate_theme(cls, v: str) -> str:
+        return sanitize_theme(v)
+
+    @field_validator("fail_emoji")
+    @classmethod
+    def validate_emoji(cls, v: str) -> str:
+        return sanitize_emoji(v)
+
 
 def _serialize_goal(goal: Goal, db: Session, precalculated_progress: float | None = None) -> dict:
     progress = precalculated_progress if precalculated_progress is not None else get_goal_progress(goal, db)
@@ -196,6 +320,7 @@ def _serialize_goal(goal: Goal, db: Session, precalculated_progress: float | Non
         "description": goal.description,
         "source_path": goal.source_path,
         "temporality": goal.temporality,
+        "context": goal.context,
         "measurement_type": goal.measurement_type,
         "target_value": goal.target_value,
         "current_value": progress,
@@ -222,15 +347,19 @@ def _serialize_goal(goal: Goal, db: Session, precalculated_progress: float | Non
 def list_goals(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
+    state: GoalState | None = Query(None),
+    context: GoalContext | None = Query(None),
     db: Session = Depends(get_db),
 ):
-    evaluate_active_goals(db)
+    # #1519 — goal evaluation (expiry, rollover/snowball, vault writes)
+    # runs on the periodic background pass; reads serve persisted state.
+    query = db.query(Goal)
+    if state is not None:
+        query = query.filter(Goal.state == state)
+    if context is not None:
+        query = query.filter(Goal.context == context)
     goals = (
-        db.query(Goal)
-        .order_by(Goal.is_completed, Goal.priority.desc(), Goal.created_at.desc())
-        .offset(skip)
-        .limit(limit)
-        .all()
+        query.order_by(Goal.is_completed, Goal.priority.desc(), Goal.created_at.desc()).offset(skip).limit(limit).all()
     )
     progress_map = get_bulk_goal_progress(goals, db)
     return [_serialize_goal(g, db, precalculated_progress=progress_map.get(g.id)) for g in goals]
@@ -246,6 +375,14 @@ def create_goal(data: GoalCreate, db: Session = Depends(get_db)):
     # New goal has no id yet, so only parent existence can be violated, but
     # validate anyway for consistency and to reject non-existent parents.
     validate_goal_parent(db, goal_id=None, parent_id=data.parent_id)
+
+    # FK targets must exist before linking — otherwise the commit dies with
+    # a raw IntegrityError (500) and, for note_id, a later save would
+    # silently overwrite an arbitrary note's body (#1319).
+    if data.note_id is not None:
+        _validate_note_exists(db, data.note_id)
+    if data.tag_id is not None:
+        _validate_tag_exists(db, data.tag_id)
 
     note_id = data.note_id
     if note_id is None:
@@ -273,9 +410,22 @@ def create_goal(data: GoalCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(goal)
 
-    obj_dir = get_objectives_dir()
-    if obj_dir:
-        _write_goal_file(db, goal, obj_dir)
+    # Vault write is a side effect only — a missing or unwritable Obsidian
+    # vault must not 500 the request; the goal row stands on its own and
+    # ``source_path`` simply stays unset (#1478).
+    try:
+        obj_dir = get_objectives_dir()
+        if obj_dir:
+            write_goal_file(db, goal, obj_dir)
+            # #1583 — ``write_goal_file`` only assigns ``source_path``
+            # in-memory, after the operation's last commit; persist it in
+            # the same request or the value reached the response but never
+            # the DB. Still inside the best-effort guard: a failure here
+            # rolls back only the pending ``source_path``, the goal stands.
+            db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.warning("Failed to write goal file: %s", e)
 
     return _serialize_goal(goal, db)
 
@@ -292,6 +442,13 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)):
     if "parent_id" in update_data:
         validate_goal_parent(db, goal_id=goal.id, parent_id=update_data["parent_id"])
 
+    # Linked FKs must exist before the setattr loop — a bogus note_id would
+    # otherwise 500 on commit and open the linked-note overwrite path (#1319).
+    if "note_id" in update_data:
+        _validate_note_exists(db, update_data["note_id"])
+    if "tag_id" in update_data:
+        _validate_tag_exists(db, update_data["tag_id"])
+
     for field, value in update_data.items():
         setattr(goal, field, value)
 
@@ -300,6 +457,7 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)):
     if content is not None:
         metadata = {
             "temporality": goal.temporality,
+            "context": goal.context,
             "measurement_type": goal.measurement_type,
             "target_value": goal.target_value,
             "current_value": goal.current_value,
@@ -315,7 +473,17 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)):
             "is_completed": goal.is_completed,
             "completed_at": goal.completed_at.isoformat() if goal.completed_at else None,
         }
-        update_goal_file(goal_id, goal.title, content, metadata)
+        # #1478 — goal-file sync is best-effort (same guard as create_goal).
+        try:
+            written = update_goal_file(goal_id, goal.title, content, metadata)
+            # #1583 — persist the path of the file actually written (it may
+            # have just been created if the create-time write failed).
+            if written is not None:
+                goal.source_path = goal_file_source_path(written)
+                db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.warning("Failed to write goal file: %s", e)
 
         # #1141 — mirror into the linked real note (same as /content save).
         if goal.note_id is not None:
@@ -363,6 +531,56 @@ def sort_goals(data: GoalSortRequest, db: Session = Depends(get_db)):
     return {"updated": len(goals)}
 
 
+# Execution queue time-of-day threshold: hour < 15 is MORNING, else NIGHT.
+# Morning slots target low-friction tasks; night slots focus on deep work (#1198).
+EXECUTION_QUEUE_MORNING_CUTOFF_HOUR = 15
+
+
+@router.get("/execution-queue")
+def get_execution_queue(
+    context: str = Query("auto", pattern="^(auto|morning|night)$"),
+    db: Session = Depends(get_db),
+):
+    """Execution mode queue (#1198).
+
+    Resolves active, uncompleted goals ordered by priority DESC, created_at DESC.
+    Includes tasks matching the resolved context plus ANY tasks.
+    """
+    # #1519 — same as list_goals: no evaluator (and no vault writes) on a
+    # read; the periodic pass keeps states fresh.
+    now_local = get_local_now()
+
+    if context == "auto":
+        resolved_context = (
+            GoalContext.MORNING if now_local.hour < EXECUTION_QUEUE_MORNING_CUTOFF_HOUR else GoalContext.NIGHT
+        )
+    elif context == "morning":
+        resolved_context = GoalContext.MORNING
+    else:
+        resolved_context = GoalContext.NIGHT
+
+    goals = (
+        db.query(Goal)
+        .filter(
+            Goal.state == GoalState.ACTIVE,
+            Goal.is_completed.is_(False),
+            Goal.context.in_([resolved_context, GoalContext.ANY]),
+        )
+        .order_by(Goal.priority.desc(), Goal.created_at.desc())
+        .limit(50)
+        .all()
+    )
+
+    progress_map = get_bulk_goal_progress(goals, db)
+    items = [_serialize_goal(g, db, precalculated_progress=progress_map.get(g.id)) for g in goals]
+
+    return {
+        "context": resolved_context.value,
+        "generated_at": datetime.now(UTC).isoformat(),
+        "items": items,
+    }
+
+
 @router.get("/{goal_id}")
 def get_goal(goal_id: int, db: Session = Depends(get_db)):
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
@@ -399,7 +617,14 @@ def get_goal_content(goal_id: int, db: Session = Depends(get_db)):
                 "max_assignment_days": goal.max_assignment_days,
             }
 
-    file_data = read_goal_file(goal_id)
+    # ``read_goal_file`` reaches the vault via ``get_objectives_dir``'s
+    # mkdir — an unwritable vault must not 500 a read that has a DB
+    # fallback (#1478).
+    try:
+        file_data = read_goal_file(goal_id)
+    except Exception as e:
+        logger.warning("Failed to read goal file: %s", e)
+        file_data = None
     if file_data:
         return file_data
 
@@ -426,12 +651,23 @@ def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
 
+    # FK targets must exist before linking — a bogus note_id used to 500 on
+    # commit and let clients aim the linked-note overwrite below at any
+    # note they chose (#1319). ``None`` unlinks, which is allowed.
+    if data.note_id is not None:
+        _validate_note_exists(db, data.note_id)
+    if data.tag_id is not None:
+        _validate_tag_exists(db, data.tag_id)
+
     goal.title = data.title
     goal.description = data.content
     goal.temporality = data.temporality
     goal.measurement_type = data.measurement_type
     goal.target_value = data.target_value
-    goal.state = data.state
+    # #1319 — data.state is deliberately NOT applied: the editor echoes the
+    # current state back in every save, and mass-assigning it let clients
+    # fabricate COMPLETED goals bypassing /complete (XP, completed_at,
+    # snowball). Transitions: PUT /goals/{id} or /complete|/fail.
     goal.fail_config = data.fail_config
     goal.fail_emoji = data.fail_emoji
     goal.color = data.color
@@ -454,26 +690,36 @@ def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get
 
     db.commit()
 
-    obj_dir = get_objectives_dir()
-    if obj_dir:
-        metadata = {
-            "temporality": goal.temporality,
-            "measurement_type": goal.measurement_type,
-            "target_value": goal.target_value,
-            "current_value": goal.current_value,
-            "state": goal.state,
-            "fail_config": goal.fail_config,
-            "fail_emoji": goal.fail_emoji,
-            "color": goal.color,
-            "theme": goal.theme,
-            "note_id": goal.note_id,
-            "tag_id": goal.tag_id,
-            "parent_id": goal.parent_id,
-            "max_assignment_days": goal.max_assignment_days,
-            "is_completed": goal.is_completed,
-            "completed_at": goal.completed_at.isoformat() if goal.completed_at else None,
-        }
-        update_goal_file(goal_id, data.title, data.content, metadata)
+    # #1478 — goal-file sync is best-effort (same guard as create_goal).
+    try:
+        obj_dir = get_objectives_dir()
+        if obj_dir:
+            metadata = {
+                "temporality": goal.temporality,
+                "context": goal.context,
+                "measurement_type": goal.measurement_type,
+                "target_value": goal.target_value,
+                "current_value": goal.current_value,
+                "state": goal.state,
+                "fail_config": goal.fail_config,
+                "fail_emoji": goal.fail_emoji,
+                "color": goal.color,
+                "theme": goal.theme,
+                "note_id": goal.note_id,
+                "tag_id": goal.tag_id,
+                "parent_id": goal.parent_id,
+                "max_assignment_days": goal.max_assignment_days,
+                "is_completed": goal.is_completed,
+                "completed_at": goal.completed_at.isoformat() if goal.completed_at else None,
+            }
+            written = update_goal_file(goal_id, data.title, data.content, metadata)
+            # #1583 — same in-request source_path persistence as update_goal.
+            if written is not None:
+                goal.source_path = goal_file_source_path(written)
+                db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.warning("Failed to write goal file: %s", e)
 
     if linked_note is not None:
         write_to_vault(linked_note)
@@ -492,6 +738,12 @@ def complete_goal(
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
+
+    # #1320 — completing is terminal and idempotent: replaying /complete on an
+    # already-completed goal is a no-op, not another +50 XP mint.
+    if goal.is_completed or goal.state == GoalState.COMPLETED:
+        gami = no_award_result(db, "Goal already completed")
+        return {"goal": _serialize_goal(goal, db), "gamification": vars(gami), "already_completed": True}
 
     was_failed = goal.state == GoalState.FAILED
     old_current = goal.current_value
@@ -515,18 +767,30 @@ def complete_goal(
             child.target_value = max(goal.target_value, child.target_value - shortfall)
             db.add(child)
 
-    gami = process_event(db, "goal_completed", {"goal_id": goal_id, "title": goal.title})
+    gami = process_event(
+        db,
+        "goal_completed",
+        {"goal_id": goal_id, "title": goal.title},
+        dedup_key=f"goal:{goal_id}",
+    )
     db.commit()
     db.refresh(goal)
     if child:
         db.refresh(child)
 
-    # Sync updates back to the vault
-    obj_dir = get_objectives_dir()
-    if obj_dir:
-        _write_goal_file(db, goal, obj_dir)
-        if child:
-            _write_goal_file(db, child, obj_dir)
+    # Sync updates back to the vault — best-effort (#1478).
+    try:
+        obj_dir = get_objectives_dir()
+        if obj_dir:
+            write_goal_file(db, goal, obj_dir)
+            if child:
+                write_goal_file(db, child, obj_dir)
+            # #1583 — persist the source_path assignments in-request (see
+            # create_goal); the snowball child's path is committed too.
+            db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.warning("Failed to write goal file: %s", e)
 
     return {"goal": _serialize_goal(goal, db), "gamification": vars(gami)}
 
@@ -545,9 +809,16 @@ def fail_goal(
     db.commit()
     db.refresh(goal)
 
-    obj_dir = get_objectives_dir()
-    if obj_dir:
-        _write_goal_file(db, goal, obj_dir)
+    # #1478 — goal-file sync is best-effort (same guard as create_goal).
+    try:
+        obj_dir = get_objectives_dir()
+        if obj_dir:
+            write_goal_file(db, goal, obj_dir)
+            # #1583 — persist source_path in-request (see create_goal).
+            db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.warning("Failed to write goal file: %s", e)
 
     return _serialize_goal(goal, db)
 
@@ -558,13 +829,20 @@ def delete_goal(goal_id: int, db: Session = Depends(get_db)):
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
 
-    delete_goal_file(goal_id)
+    # Removing the vault file is best-effort too — the DB row must go away
+    # even when the vault is unwritable (#1478).
+    try:
+        delete_goal_file(goal_id)
+    except Exception as e:
+        logger.warning("Failed to delete goal file: %s", e)
     db.delete(goal)
     db.commit()
 
 
 class ResolveRemoval(BaseModel):
-    action: str  # 'delete' | 'manual' | 'cancel'
+    # Whitelisted (#1332): an arbitrary string used to reach the service and
+    # silently clear pending_removal without applying any resolution.
+    action: Literal["delete", "manual", "cancel"]
 
 
 @router.post("/{goal_id}/resolve-removal")

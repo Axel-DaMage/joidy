@@ -1,8 +1,14 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { page } from '$app/state';
+  import { resolve } from '$app/paths';
+  import { replaceState } from '$app/navigation';
   import { scale } from 'svelte/transition';
-  import { X, Snowflake, ChevronRight } from 'lucide-svelte';
-  import { Shuffle, CheckCheck } from 'lucide-svelte';
+  import X from 'lucide-svelte/icons/x';
+  import Snowflake from 'lucide-svelte/icons/snowflake';
+  import ChevronRight from 'lucide-svelte/icons/chevron-right';
+  import Shuffle from 'lucide-svelte/icons/shuffle';
+  import CheckCheck from 'lucide-svelte/icons/check-check';
   import StreakListItem from '$lib/components/StreakListItem.svelte';
   import StreakStatsPanel from '$lib/components/StreakStatsPanel.svelte';
   import StreakListPanel from '$lib/components/StreakListPanel.svelte';
@@ -13,31 +19,61 @@
     getCachedData,
     setCachedData,
   } from '$lib/utils/userSettings';
+  import { loadPref } from '$lib/utils/persistedState';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { locale as localeStore } from '$lib/stores/locale';
   import { openShare } from '$lib/stores/shareAchievement';
+  import { localDayKey, parseLocalDate } from '$lib/utils/date';
+  import { focusTrap } from '$lib/actions/focusTrap';
+  import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
-  import { Share2 } from 'lucide-svelte';
+  import Share2 from 'lucide-svelte/icons/share-2';
   import { t } from 'svelte-i18n';
 
   // Lazy-load heavy components so they are split into separate chunks and
-  // only downloaded when actually needed (#347).
+  // only downloaded when actually needed (#347). Failed chunks surface an
+  // error + retry instead of an invisible/infinite loader (#1459).
+  import type { StreakSavePayload } from '$lib/components/StreakCreateModal.svelte';
   // StreakCreateModal (558 lines) — loaded when the user opens the create/edit modal.
   let StreakCreateModal: typeof import('$lib/components/StreakCreateModal.svelte').default | null =
     null;
+  let modalChunkError = false;
+  let modalChunkLoading = false;
   function ensureStreakCreateModal() {
-    if (!StreakCreateModal) {
-      import('$lib/components/StreakCreateModal.svelte').then(
-        (m) => (StreakCreateModal = m.default)
-      );
+    if (!StreakCreateModal && !modalChunkError && !modalChunkLoading) {
+      modalChunkLoading = true;
+      import('$lib/components/StreakCreateModal.svelte')
+        .then((m) => (StreakCreateModal = m.default))
+        .catch((err) => {
+          logger.error('[streaks] StreakCreateModal chunk failed:', err);
+          modalChunkError = true;
+        })
+        .finally(() => (modalChunkLoading = false));
     }
   }
-  // StreakHeatmap (561 lines) — loaded when a streak is selected for detail view.
+  function retryStreakCreateModal() {
+    modalChunkError = false;
+    ensureStreakCreateModal();
+  }
+  // StreakHeatmap (calendar family) — loaded when a streak is selected for detail view.
   let StreakHeatmap: typeof import('$lib/components/StreakHeatmap.svelte').default | null = null;
+  let heatmapChunkError = false;
+  let heatmapChunkLoading = false;
   function ensureStreakHeatmap() {
-    if (!StreakHeatmap) {
-      import('$lib/components/StreakHeatmap.svelte').then((m) => (StreakHeatmap = m.default));
+    if (!StreakHeatmap && !heatmapChunkError && !heatmapChunkLoading) {
+      heatmapChunkLoading = true;
+      import('$lib/components/StreakHeatmap.svelte')
+        .then((m) => (StreakHeatmap = m.default))
+        .catch((err) => {
+          logger.error('[streaks] StreakHeatmap chunk failed:', err);
+          heatmapChunkError = true;
+        })
+        .finally(() => (heatmapChunkLoading = false));
     }
+  }
+  function retryStreakHeatmap() {
+    heatmapChunkError = false;
+    ensureStreakHeatmap();
   }
 
   let streaks: PersonalStreak[] = [];
@@ -84,8 +120,6 @@
 
   // ── Check-in state ────────────────────────────────────────────────────────
   let busy = new Set<number>();
-  let checkinNote = '';
-  let showCheckinExtra = false;
 
   function notifyStreaksUpdated() {
     if (typeof window !== 'undefined') {
@@ -97,10 +131,24 @@
   onMount(async () => {
     mounted = true;
 
-    const savedNotesUi = loadUserSettings().notesUi;
-    if (savedNotesUi?.panelWidth !== undefined) {
-      panelWidth = Number(savedNotesUi.panelWidth);
+    // Shared with the notes list (#1673): the pref lives under
+    // `joidy.notes.panelWidth`; the legacy notesUi blob is the fallback.
+    const savedPanelWidth = loadPref<number | undefined>(
+      'notes',
+      'panelWidth',
+      loadUserSettings().notesUi?.panelWidth,
+      { isValid: (v) => Number.isFinite(Number(v)) }
+    );
+    if (savedPanelWidth !== undefined) {
+      panelWidth = Number(savedPanelWidth);
     }
+
+    // Restore the last viewed streak from durable user settings — the page
+    // snapshot only covers `beforeunload`, so SPA navigation used to drop
+    // the selection and land on "no streak selected" (#1504).
+    const savedStreaksUi = loadUserSettings().streaksUi;
+    if (savedStreaksUi?.selectedId !== undefined) selectedId = savedStreaksUi.selectedId;
+    if (savedStreaksUi?.showArchived !== undefined) showArchived = savedStreaksUi.showArchived;
 
     const snap = getSnapshot('/streaks');
     if (snap) {
@@ -140,6 +188,27 @@
     window.addEventListener('beforeunload', handleBeforeUnload);
   });
 
+  // Deep-link support: /streaks?streak=<id> — status-bar streak pill (#1662).
+  // The param is consumed once so manual selection isn't overridden, and the
+  // `mounted` guard keeps replaceState off the SSR path.
+  $: if (mounted) {
+    const streakParam = page.url.searchParams.get('streak');
+    if (streakParam) {
+      // /streaks consumes no other params — a bare resolve() URL is enough.
+      replaceState(resolve('/streaks'), page.state);
+      const id = Number(streakParam);
+      if (Number.isInteger(id) && id > 0) {
+        selectedId = id;
+        ensureStreakHeatmap();
+      }
+    }
+  }
+
+  // Persist the viewed streak so re-entering the page restores it (#1504).
+  $: if (mounted) {
+    patchUserSettings({ streaksUi: { selectedId, showArchived } });
+  }
+
   onDestroy(() => window.removeEventListener('beforeunload', handleBeforeUnload));
 
   function handleBeforeUnload() {
@@ -150,12 +219,8 @@
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
-  async function handleSave(e: CustomEvent) {
-    const data = e.detail;
+  async function handleSave(data: StreakSavePayload) {
     const targetId = editTarget?.id ?? null;
-    // Close modal immediately
-    showModal = false;
-    editTarget = null;
     try {
       if (targetId !== null) {
         const updated = await api.personalStreaks.update(targetId, data);
@@ -170,8 +235,13 @@
       }
       stats = await api.personalStreaks.stats();
       notifyStreaksUpdated();
+      // Close only on success — the old close-first flow discarded the
+      // user's input when the save failed (#1305).
+      showModal = false;
+      editTarget = null;
     } catch (e) {
       logger.error('[streaks] save error:', e);
+      showNotification($t('streaks.connectionError'), 'error');
     }
   }
 
@@ -199,14 +269,14 @@
       const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
       const updated = await api.personalStreaks.checkin(id, {
-        note: checkinNote || undefined,
         check_date: localDate,
       });
       streaks = streaks.map((s) => (s.id === id ? updated : s));
-      checkinNote = '';
-      showCheckinExtra = false;
       stats = await api.personalStreaks.stats();
       notifyStreaksUpdated();
+    } catch (e) {
+      logger.error('[streaks] checkin error:', e);
+      showNotification($t('streaks.connectionError'), 'error');
     } finally {
       busy.delete(id);
       busy = new Set(busy);
@@ -255,6 +325,9 @@
       streaks = streaks.map((s) => (s.id === id ? updated : s));
       stats = await api.personalStreaks.stats();
       notifyStreaksUpdated();
+    } catch (e) {
+      logger.error('[streaks] undo error:', e);
+      showNotification($t('streaks.connectionError'), 'error');
     } finally {
       busy.delete(id);
       busy = new Set(busy);
@@ -347,18 +420,18 @@
     return $t('streaks.unitDays');
   }
 
-  // Completion detection
+  // Completion detection — `target_date` is a date-only `YYYY-MM-DD` string;
+  // comparing local day keys avoids the UTC-midnight parse that shifted the
+  // target one day early in UTC−N zones (#1306).
   function isStreakCompleted(s: PersonalStreak): boolean {
     if (!s.target_date) return false;
-    const today = new Date();
-    const targetDate = new Date(s.target_date);
-    return today >= targetDate;
+    return localDayKey(new Date()) >= s.target_date.slice(0, 10);
   }
 
   function getDaysForCompletion(s: PersonalStreak): string {
     if (!s.target_date || !s.start_date) return '';
-    const start = new Date(s.start_date);
-    const target = new Date(s.target_date);
+    const start = parseLocalDate(s.start_date);
+    const target = parseLocalDate(s.target_date);
     const diffTime = Math.abs(target.getTime() - start.getTime());
     const totalDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) + 1;
     return `${s.current_streak}/${totalDays}`;
@@ -516,6 +589,16 @@
                   startDate={selected.start_date}
                   targetDate={selected.target_date}
                 />
+              {:else if heatmapChunkError}
+                <div
+                  class="caption"
+                  style="padding: 24px; text-align: center; color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 10px;"
+                >
+                  <span>{$t('common.loadFailed')}</span>
+                  <button class="btn btn-ghost" onclick={retryStreakHeatmap}
+                    >{$t('common.retry')}</button
+                  >
+                </div>
               {:else}
                 <div
                   class="caption"
@@ -533,7 +616,7 @@
                   <div class="date-item">
                     <span class="date-label">{$t('streaks.startDate')}</span>
                     <span class="date-val mono"
-                      >{new Date(selected.start_date).toLocaleDateString($localeStore, {
+                      >{parseLocalDate(selected.start_date).toLocaleDateString($localeStore, {
                         day: 'numeric',
                         month: 'short',
                         year: 'numeric',
@@ -545,7 +628,7 @@
                   <div class="date-item">
                     <span class="date-label">{$t('streaks.targetDate')}</span>
                     <span class="date-val mono"
-                      >{new Date(selected.target_date).toLocaleDateString($localeStore, {
+                      >{parseLocalDate(selected.target_date).toLocaleDateString($localeStore, {
                         day: 'numeric',
                         month: 'short',
                         year: 'numeric',
@@ -604,11 +687,15 @@
 </div>
 
 <!-- Delete confirmation modal -->
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (deleteConfirm = null)} />
 {#if deleteConfirm !== null}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" role="presentation">
     <div
       class="delete-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="streak-delete-title"
+      tabindex="-1"
+      use:focusTrap={{ onEscape: () => (deleteConfirm = null) }}
       class:theme-sketch={deleteConfirmTheme === 'sketch'}
       class:theme-glow={deleteConfirmTheme === 'glow'}
       class:theme-gradient={deleteConfirmTheme === 'gradient'}
@@ -620,7 +707,7 @@
         <div class="delete-modal-icon">
           <X size={32} />
         </div>
-        <h2 class="delete-modal-title">{$t('streaks.deleteStreak')}</h2>
+        <h2 id="streak-delete-title" class="delete-modal-title">{$t('streaks.deleteStreak')}</h2>
         <p class="delete-modal-text">
           {$t('streaks.deleteConfirmPrefix')} <strong>{deleteConfirmName}</strong>{$t(
             'streaks.deleteConfirmSuffix'
@@ -644,17 +731,49 @@
   <StreakCreateModal
     bind:open={showModal}
     editStreak={editTarget}
-    on:close={() => {
+    onclose={() => {
       showModal = false;
       editTarget = null;
     }}
-    on:save={handleSave}
-    on:archive={() =>
+    onsave={handleSave}
+    onarchive={() =>
       editTarget?.id != null && archiveStreak(editTarget.id, !editTarget.is_archived)}
   />
+{:else if showModal && modalChunkError}
+  <!-- Chunk failed while opening the modal — surface it instead of silently
+       swallowing the click (#1459). -->
+  <div class="modal-chunk-error" role="alert">
+    <span>{$t('common.loadFailed')}</span>
+    <button class="btn btn-ghost" onclick={retryStreakCreateModal}>{$t('common.retry')}</button>
+    <button
+      class="btn btn-ghost"
+      onclick={() => {
+        showModal = false;
+        modalChunkError = false;
+      }}>{$t('common.cancel')}</button
+    >
+  </div>
 {/if}
 
 <style>
+  .modal-chunk-error {
+    position: fixed;
+    bottom: 48px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-tooltip, 1000);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--elevated);
+    border: 1px solid var(--error);
+    border-radius: var(--r);
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--text-primary);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
   .streaks-page {
     height: 100%;
     width: 100%;
@@ -904,7 +1023,7 @@
   }
   .date-label {
     font-size: 9px;
-    color: var(--text-disabled);
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
   }
@@ -964,7 +1083,7 @@
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: var(--text-disabled);
+    color: var(--text-muted);
     animation: pulse-hint 2s ease-in-out infinite;
   }
 
@@ -1038,7 +1157,7 @@
 
   .delete-modal-warning {
     font-size: 12px;
-    color: var(--text-disabled);
+    color: var(--text-muted);
     margin: 0;
     line-height: 1.4;
     font-style: italic;

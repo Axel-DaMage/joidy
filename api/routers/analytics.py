@@ -7,28 +7,24 @@ records a lightweight usage event from the frontend (only while the app is in
 the foreground). ``GET /analytics/usage`` returns the aggregated usage summary.
 """
 
-from datetime import UTC, datetime, timedelta
-
 import httpx
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, Query
 from middleware.correlation_id import get_correlation_id
-from models.gamification import UserStats, XPEvent
-from models.goal import Goal
-from models.note import Note
-from models.note import Tag as TagModel
-from models.skill import Skill
 from pydantic import BaseModel, field_validator
+from services.ai_status import ai_module_available
+from services.analytics_service import get_overview, webhook_github_activity
 from services.auth_service import get_current_user
+from services.github_activity import fetch_weekly_activity
 from services.http_client import http_client
 from services.mood_service import get_mood_history, get_mood_stats
+from services.stats_service import get_activity_stats, get_system_stats
 from services.usage_service import (
     VALID_EVENT_TYPES,
     get_usage_summary,
     track_event,
 )
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -48,73 +44,9 @@ class TrackRequest(BaseModel):
         return v
 
 
-def _system_stats(db: Session) -> dict:
-    """Reuse the same queries as /stats/system (kept local to avoid a cross-router import)."""
-    now = datetime.now(UTC)
-    week_ago = now - timedelta(days=7)
-
-    notes_count = db.query(Note).count()
-    tags_count = db.query(TagModel).count()
-    goals_count = db.query(Goal).count()
-    skills_count = db.query(Skill).count()
-
-    stats = db.query(UserStats).first()
-    xp_events_week = db.query(XPEvent).filter(XPEvent.created_at >= week_ago).count()
-
-    return {
-        "notes": notes_count,
-        "tags": tags_count,
-        "goals": goals_count,
-        "skills": skills_count,
-        "total_xp": stats.total_xp if stats else 0,
-        "current_streak": stats.current_streak if stats else 0,
-        "xp_events_week": xp_events_week,
-    }
-
-
-def _activity(db: Session, days: int) -> dict:
-    """Daily activity time-series (notes created + XP events) for the last N days."""
-    if days < 1:
-        days = 1
-    if days > 366:
-        days = 366
-
-    now = datetime.now(UTC)
-    since = now - timedelta(days=days)
-
-    notes_by_day = (
-        db.query(func.date(Note.created_at).label("d"), func.count(Note.id).label("c"))
-        .filter(Note.created_at >= since)
-        .group_by(func.date(Note.created_at))
-        .all()
-    )
-    xp_by_day = (
-        db.query(func.date(XPEvent.created_at).label("d"), func.count(XPEvent.id).label("c"))
-        .filter(XPEvent.created_at >= since)
-        .group_by(func.date(XPEvent.created_at))
-        .all()
-    )
-
-    notes_map = {str(r.d): r.c for r in notes_by_day}
-    xp_map = {str(r.d): r.c for r in xp_by_day}
-
-    daily = []
-    for i in range(days):
-        day = (now - timedelta(days=i)).date()
-        day_str = day.isoformat()
-        daily.append(
-            {
-                "date": day_str,
-                "notes_created": notes_map.get(day_str, 0),
-                "xp_events": xp_map.get(day_str, 0),
-            }
-        )
-    return {"days": daily}
-
-
 async def _ai_usage() -> dict:
     """Fetch monthly AI usage from the ai-service (best-effort)."""
-    if not settings.ai_service_enabled:
+    if not await ai_module_available():
         return {"ai_enabled": False, "estimated_cost_usd": 0, "status": "disabled"}
     async with http_client(timeout=5.0) as client:
         try:
@@ -123,7 +55,8 @@ async def _ai_usage() -> dict:
                 headers["X-Internal-Secret"] = settings.internal_secret
             r = await client.get(f"{settings.ai_service_url}/usage", headers=headers)
             r.raise_for_status()
-            return r.json()
+            data: dict = r.json()
+            return data
         except httpx.HTTPError:
             return {"ai_enabled": False, "estimated_cost_usd": 0, "error": "AI service unreachable"}
 
@@ -135,8 +68,8 @@ async def get_dashboard(
     user_id: int = Depends(get_current_user),
 ):
     """Unified analytics dashboard: system + activity + mood + AI usage + usage summary."""
-    system = _system_stats(db)
-    activity = _activity(db, days)
+    system = get_system_stats(db)
+    activity = get_activity_stats(db, days)
     mood_stats = get_mood_stats(db, user_id)
     mood_history = [
         {
@@ -158,6 +91,37 @@ async def get_dashboard(
         "ai_usage": ai_usage,
         "usage": usage,
     }
+
+
+@router.get("/overview")
+def overview(
+    days: int = Query(180, ge=1, le=366),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+):
+    """Holistic analytics overview for the last ``days`` days (#1499)."""
+    return get_overview(db, user_id, days)
+
+
+@router.get("/github")
+async def github_activity(
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+):
+    """Weekly GitHub activity (last 12 ISO weeks) for the analytics page.
+
+    Read from the GitHub Events API when an account is connected (token or
+    username) — no webhook needed — otherwise from webhook-recorded events.
+    Kept separate from ``/overview`` so GitHub latency never blocks the page.
+    """
+    live = await fetch_weekly_activity()
+    if live is not None and live.get("available"):
+        return live
+    fallback = webhook_github_activity(db)
+    if live is not None and live.get("error"):
+        # Account configured but the API failed — tell the UI why.
+        fallback["error"] = live["error"]
+    return fallback
 
 
 @router.post("/track")

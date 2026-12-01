@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { fade, scale } from 'svelte/transition';
-  import { Target } from 'lucide-svelte';
+  import Target from 'lucide-svelte/icons/target';
   import {
     isActive,
     focusSession,
@@ -26,6 +26,7 @@
     type ClockParts,
   } from '$lib/utils/clock';
   import ClockDisplay from '$lib/components/clock/ClockDisplay.svelte';
+  import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
 
   // ── Wall clock (#706) ──────────────────────────────────────────────────────
@@ -33,7 +34,6 @@
   // timezone (joidy-timezone localStorage) and 24h/12h preference as TimeWidget.
   let clockStr = $state('--:--:--');
   let clockParts = $state<ClockParts>(getClockParts('UTC', true));
-  let clockInterval: ReturnType<typeof setInterval> | null = null;
 
   function updateFocusClock() {
     const tz = getTimezone();
@@ -45,6 +45,17 @@
   $effect(() => {
     $use24HourClock;
     updateFocusClock();
+  });
+
+  // The 1s ticker only runs while the overlay is visible — each tick does
+  // Intl.DateTimeFormat work and writes $state, so an always-on interval
+  // burned ~86k reactive updates/day even when focus mode was never
+  // opened (#1548).
+  $effect(() => {
+    if (!$isActive) return;
+    updateFocusClock();
+    const id = setInterval(updateFocusClock, 1000);
+    return () => clearInterval(id);
   });
 
   let reducedMotion = $state(false);
@@ -124,14 +135,11 @@
 
   onMount(() => {
     window.addEventListener('keydown', handleKeydown, true);
-    updateFocusClock();
-    clockInterval = setInterval(updateFocusClock, 1000);
   });
 
   onDestroy(() => {
     window.removeEventListener('keydown', handleKeydown, true);
     if (autoStopTimeout) clearTimeout(autoStopTimeout);
-    if (clockInterval) clearInterval(clockInterval);
   });
 
   function handleExit() {
@@ -146,6 +154,8 @@
     role="dialog"
     aria-modal="true"
     aria-label={$t('focus.modeLabel')}
+    tabindex="-1"
+    use:focusTrap
     in:fade={reducedMotion ? { duration: 0 } : { duration: 220 }}
     out:fade={reducedMotion ? { duration: 0 } : { duration: 180 }}
   >
@@ -251,7 +261,7 @@
   .focus-overlay {
     position: fixed;
     inset: 0;
-    z-index: 9999;
+    z-index: var(--z-tooltip);
     display: flex;
     align-items: center;
     justify-content: center;

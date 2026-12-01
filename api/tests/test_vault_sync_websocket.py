@@ -25,6 +25,7 @@ if "sqlite_vec" not in sys.modules:
     sys.modules["sqlite_vec"] = _stub
 
 import main as main_module
+from config import settings
 from database import Base, get_db
 from main import app
 from middleware.rate_limit import _default_limiter
@@ -34,6 +35,11 @@ from services.auth_service import get_current_user
 
 # Prevent lifespan migrations during tests.
 main_module.init_db = lambda: None
+
+# The vault worker authenticates with INTERNAL_API_TOKEN — X-From-Vault is a
+# trust header honored only alongside that credential (#1332).
+_WORKER_TOKEN = "test-internal-token"
+_WORKER_HEADERS = {"Authorization": f"Bearer {_WORKER_TOKEN}", "X-From-Vault": "1"}
 
 
 def _build_client(db_session):
@@ -48,14 +54,14 @@ def _build_client(db_session):
     original_overrides = dict(app.dependency_overrides)
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_get_current_user
-    client = TestClient(app)
-    client._original_overrides = original_overrides  # type: ignore[attr-defined]
+    client = TestClient(app, client=("127.0.0.1", 50000))
+    client._original_overrides = original_overrides
     return client
 
 
 def _teardown_client(client):
     app.dependency_overrides.clear()
-    app.dependency_overrides.update(client._original_overrides)  # type: ignore[attr-defined]
+    app.dependency_overrides.update(client._original_overrides)
 
 
 class VaultSyncBroadcastTestBase(unittest.TestCase):
@@ -83,11 +89,17 @@ class VaultSyncBroadcastTestBase(unittest.TestCase):
 
         self._vault_patcher = patch("services.note_service.write_to_vault", return_value=False)
         self._vault_patcher.start()
+        # Give the worker trust headers a credential to check against (#1332).
+        self._prev_iat = settings.internal_api_token
+        settings.internal_api_token = _WORKER_TOKEN
         # Disable rate limits for tests.
         _default_limiter.requests_per_minute = 10_000
         _default_limiter.auth_requests_per_minute = 10_000
+        _default_limiter.strict_requests_per_minute = 10_000
+        _default_limiter.login_max_failures = 10_000
 
     def tearDown(self) -> None:
+        settings.internal_api_token = self._prev_iat
         self._vault_patcher.stop()
         self.engine.dispose()
 
@@ -101,7 +113,7 @@ class TestVaultSyncedBroadcast(VaultSyncBroadcastTestBase):
             try:
                 with (
                     patch("routers.websocket.broadcast_vault_synced") as mock_broadcast,
-                    patch("routers.websocket.broadcast_note_created"),
+                    patch("routers.websocket.broadcast_note_created") as mock_note_created,
                 ):
                     response = client.post(
                         "/notes/",
@@ -112,12 +124,16 @@ class TestVaultSyncedBroadcast(VaultSyncBroadcastTestBase):
                             "source": "obsidian",
                             "source_path": "/vault/note.md",
                         },
-                        headers={"X-From-Vault": "1"},
+                        headers=_WORKER_HEADERS,
                     )
                     self.assertEqual(response.status_code, 201)
                     mock_broadcast.assert_called_once()
                     call_args = mock_broadcast.call_args
                     self.assertEqual(call_args.args[1], "Vault Note")
+                    # vault_synced carries a payload superset of note_created
+                    # and drives the same frontend refetch, so the generic
+                    # frame is deduped away for vault-sourced notes (#1525).
+                    mock_note_created.assert_not_called()
             finally:
                 _teardown_client(client)
 
@@ -127,7 +143,7 @@ class TestVaultSyncedBroadcast(VaultSyncBroadcastTestBase):
             try:
                 with (
                     patch("routers.websocket.broadcast_vault_synced") as mock_broadcast,
-                    patch("routers.websocket.broadcast_note_created"),
+                    patch("routers.websocket.broadcast_note_created") as mock_note_created,
                 ):
                     response = client.post(
                         "/notes/",
@@ -140,6 +156,8 @@ class TestVaultSyncedBroadcast(VaultSyncBroadcastTestBase):
                     )
                     self.assertEqual(response.status_code, 201)
                     mock_broadcast.assert_not_called()
+                    # Non-vault creates keep the generic note_created frame.
+                    mock_note_created.assert_called_once()
             finally:
                 _teardown_client(client)
 
@@ -157,13 +175,13 @@ class TestVaultSyncedBroadcast(VaultSyncBroadcastTestBase):
                         "source": "obsidian",
                         "source_path": "/vault/update.md",
                     },
-                    headers={"X-From-Vault": "1"},
+                    headers=_WORKER_HEADERS,
                 )
                 note_id = create_res.json()["id"]
 
                 with (
                     patch("routers.websocket.broadcast_vault_synced") as mock_broadcast,
-                    patch("routers.websocket.broadcast_note_updated"),
+                    patch("routers.websocket.broadcast_note_updated") as mock_note_updated,
                 ):
                     update_res = client.put(
                         f"/notes/{note_id}",
@@ -173,11 +191,45 @@ class TestVaultSyncedBroadcast(VaultSyncBroadcastTestBase):
                             "source": "obsidian",
                             "source_path": "/vault/update.md",
                         },
-                        headers={"X-From-Vault": "1"},
+                        headers=_WORKER_HEADERS,
                     )
                     self.assertEqual(update_res.status_code, 200)
                     mock_broadcast.assert_called_once()
                     self.assertEqual(mock_broadcast.call_args.args[1], "Updated Vault")
+                    # Same dedupe as create: vault_synced supersedes the
+                    # generic note_updated frame on vault writes (#1525).
+                    mock_note_updated.assert_not_called()
+            finally:
+                _teardown_client(client)
+
+    def test_update_non_obsidian_note_broadcasts_note_updated(self) -> None:
+        """Manual edits still emit note_updated and no vault_synced (#1525)."""
+        with self.Session() as db:
+            client = _build_client(db)
+            try:
+                create_res = client.post(
+                    "/notes/",
+                    json={
+                        "title": "Manual Note",
+                        "content": "v1",
+                        "tags": [],
+                        "source": "joidy",
+                    },
+                )
+                note_id = create_res.json()["id"]
+
+                with (
+                    patch("routers.websocket.broadcast_note_updated") as mock_note_updated,
+                    patch("routers.websocket.broadcast_vault_synced") as mock_vault,
+                ):
+                    update_res = client.put(
+                        f"/notes/{note_id}",
+                        json={"title": "Manual Note v2", "content": "v2 with different text"},
+                    )
+                    self.assertEqual(update_res.status_code, 200)
+                    mock_note_updated.assert_called_once()
+                    self.assertEqual(mock_note_updated.call_args.args[1], "Manual Note v2")
+                    mock_vault.assert_not_called()
             finally:
                 _teardown_client(client)
 

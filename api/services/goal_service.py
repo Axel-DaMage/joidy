@@ -31,7 +31,7 @@ def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None
     visited: set[int] = set()
     if goal_id is not None:
         visited.add(goal_id)
-    current = parent_id
+    current: int | None = parent_id
     while current is not None:
         if current in visited:
             raise HTTPException(status_code=400, detail="Ciclo detectado en jerarquía de goals")
@@ -226,6 +226,14 @@ def get_bulk_goal_progress(goals: list[Goal], db: Session) -> dict[int, float]:
 
 
 def evaluate_active_goals(db: Session):
+    """Apply time-based goal state transitions for every active goal.
+
+    Side effects: marks expired goals COMPLETED/FAILED, rolls ROLLOVER
+    goals into a new period, spawns SNOWBALL successors, syncs goal files
+    into the vault and commits the session. It therefore runs on the
+    periodic background pass (``run_goal_evaluation_pass``, #1519) —
+    never inside a GET endpoint.
+    """
     now = datetime.now(UTC)
     today = get_local_today()
     active_goals = GoalRepository(db).get_active()
@@ -265,6 +273,19 @@ def evaluate_active_goals(db: Session):
             _process_goal_failure(db, goal, now, progress_by_goal.get(goal.id))
 
     db.commit()
+
+
+def run_goal_evaluation_pass() -> None:
+    """Run one ``evaluate_active_goals`` pass on its own session.
+
+    Called by the API's periodic evaluator task (#1519). Keeping session
+    ownership here lets the async loop stay a dumb scheduler: a failure
+    mid-pass rolls back on session close and is retried on the next tick.
+    """
+    from database import SessionLocal
+
+    with SessionLocal() as db:
+        evaluate_active_goals(db)
 
 
 def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: float | None = None):
@@ -319,13 +340,13 @@ def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: floa
         db.flush()
 
     try:
-        from services.joidy_vault_writer import _write_goal_file, get_objectives_dir
+        from services.joidy_vault_writer import get_objectives_dir, write_goal_file
 
         obj_dir = get_objectives_dir()
         if obj_dir:
-            _write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir)
             if new_goal:
-                _write_goal_file(db, new_goal, obj_dir)
+                write_goal_file(db, new_goal, obj_dir)
     except Exception as e:
         import logging
 
@@ -351,7 +372,8 @@ def get_goal_streak(db: Session) -> dict:
     # Build set of dates with completions
     completion_dates: set = set()
     for g in completed_daily:
-        completion_dates.add(g.completed_at.date())
+        if g.completed_at is not None:
+            completion_dates.add(g.completed_at.date())
 
     if not completion_dates:
         return {"current_streak": 0, "best_streak": 0}

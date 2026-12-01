@@ -1,14 +1,19 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n';
   import { createNote } from '$lib/stores/notes';
+  import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
   import { showXPGain } from '$lib/stores/gamification';
-  import { Send } from 'lucide-svelte';
+  import { logger } from '$lib/utils/logger';
+  import Send from 'lucide-svelte/icons/send';
+  import Inbox from 'lucide-svelte/icons/inbox';
 
   let text = $state('');
   let submitting = $state(false);
+  let submittingInbox = $state(false);
+  let textareaEl: HTMLTextAreaElement | null = $state(null);
 
-  async function handleCapture(e: MouseEvent) {
+  async function handleCapture(point?: { x: number; y: number }) {
     const trimmed = text.trim();
     if (!trimmed || submitting) return;
     submitting = true;
@@ -18,7 +23,18 @@
     if (note) {
       text = '';
       showNotification($_('quickCapture.created'), 'success');
-      showXPGain(10, e.clientX, e.clientY);
+      // For keyboard submits there is no pointer position — anchor the XP
+      // float to the textarea that triggered the action (#1309).
+      let x = point?.x;
+      let y = point?.y;
+      if (x === undefined || y === undefined) {
+        const rect = textareaEl?.getBoundingClientRect();
+        if (rect) {
+          x = rect.left + rect.width / 2;
+          y = rect.top;
+        }
+      }
+      showXPGain(10, x, y);
     } else {
       showNotification($_('quickCapture.error'), 'error');
     }
@@ -27,7 +43,32 @@
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      handleCapture(e as unknown as MouseEvent);
+      handleCapture();
+    }
+  }
+
+  // Capture straight into the goals Inbox (#1200): title-only ONEOFF goal,
+  // triaged later from the inbox tab.
+  async function handleInboxCapture() {
+    const trimmed = text.trim();
+    if (!trimmed || submittingInbox || submitting) return;
+    submittingInbox = true;
+    try {
+      const title = trimmed.split('\n')[0].slice(0, 60) || $_('quickCapture.defaultTitle');
+      await api.goals.create({
+        title,
+        description: trimmed,
+        temporality: 'ONEOFF',
+        context: 'ANY',
+        state: 'INBOX',
+      });
+      text = '';
+      showNotification($_('quickCapture.inboxCreated'), 'success', '/goals?tab=inbox');
+    } catch (e) {
+      logger.error('Failed to capture inbox goal:', e);
+      showNotification($_('quickCapture.inboxError'), 'error');
+    } finally {
+      submittingInbox = false;
     }
   }
 </script>
@@ -35,24 +76,41 @@
 <div class="quick-capture">
   <textarea
     bind:value={text}
+    bind:this={textareaEl}
     placeholder={$_('quickCapture.placeholder')}
     onkeydown={handleKeydown}
     rows="2"
     aria-label={$_('quickCapture.placeholder')}
   ></textarea>
-  <button
-    class="qc-btn"
-    onclick={handleCapture}
-    disabled={submitting || !text.trim()}
-    aria-label={$_('common.save')}
-  >
-    {#if submitting}
-      <span class="qc-spinner"></span>
-    {:else}
-      <Send size={14} />
-    {/if}
-    <span>{submitting ? $_('common.saving') : $_('common.save')}</span>
-  </button>
+  <div class="qc-actions">
+    <button
+      class="qc-btn qc-inbox-btn"
+      onclick={handleInboxCapture}
+      disabled={submitting || submittingInbox || !text.trim()}
+      aria-label={$_('quickCapture.toInbox')}
+      title={$_('quickCapture.toInbox')}
+    >
+      {#if submittingInbox}
+        <span class="qc-spinner"></span>
+      {:else}
+        <Inbox size={14} />
+      {/if}
+      <span>{$_('quickCapture.toInbox')}</span>
+    </button>
+    <button
+      class="qc-btn"
+      onclick={(e) => handleCapture({ x: e.clientX, y: e.clientY })}
+      disabled={submitting || submittingInbox || !text.trim()}
+      aria-label={$_('common.save')}
+    >
+      {#if submitting}
+        <span class="qc-spinner"></span>
+      {:else}
+        <Send size={14} />
+      {/if}
+      <span>{submitting ? $_('common.saving') : $_('common.save')}</span>
+    </button>
+  </div>
 </div>
 
 <style>
@@ -74,13 +132,17 @@
     padding: 8px 10px;
     font-size: 13px;
     font-family: inherit;
-    color: var(--text, inherit);
+    color: var(--text-primary, inherit);
     line-height: 1.4;
   }
 
+  textarea:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
   textarea:focus {
     outline: none;
-    border-color: var(--accent, #4f9cf9);
+    border-color: var(--accent, #e0e0e0);
   }
 
   textarea::placeholder {
@@ -95,13 +157,30 @@
     padding: 6px 14px;
     border: none;
     border-radius: 8px;
-    background: var(--accent, #4f9cf9);
+    background: var(--accent, #e0e0e0);
     color: white;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     transition: opacity 0.15s;
     align-self: flex-end;
+  }
+
+  .qc-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+
+  .qc-inbox-btn {
+    background: var(--surface, rgba(255, 255, 255, 0.05));
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+    color: var(--text-muted, rgba(255, 255, 255, 0.6));
+  }
+
+  .qc-inbox-btn:not(:disabled):hover {
+    color: var(--text-primary, inherit);
+    border-color: var(--accent, #e0e0e0);
   }
 
   .qc-btn:disabled {

@@ -3,6 +3,7 @@ from enum import Enum as PyEnum
 from typing import TYPE_CHECKING
 
 from database import Base
+from encryption import EncryptedText
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -58,7 +59,10 @@ class GitHubRepo(Base):
 
     status: Mapped[GitHubRepoStatus] = mapped_column(Enum(GitHubRepoStatus), default=GitHubRepoStatus.ACTIVE)
     webhook_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    webhook_secret: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Fernet ciphertext exceeds String(100) — widened to TEXT in the
+    # encryption-at-rest migration (#1329). Column stores the encrypted
+    # webhook-forgery secret; reads return plaintext.
+    webhook_secret: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
 
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
@@ -69,7 +73,9 @@ class GitHubItem(Base):
     __tablename__ = "github_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    repo_id: Mapped[int] = mapped_column(Integer, ForeignKey("github_repos.id", ondelete="CASCADE"), nullable=False)
+    repo_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("github_repos.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     external_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
 
     item_type: Mapped[GitHubItemType] = mapped_column(Enum(GitHubItemType), nullable=False)
@@ -86,22 +92,28 @@ class GitHubItem(Base):
     url: Mapped[str] = mapped_column(String(500), nullable=False)
     html_url: Mapped[str] = mapped_column(String(500), nullable=False)
 
-    goal_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("goals.id", ondelete="SET NULL"), nullable=True)
-    note_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("notes.id", ondelete="SET NULL"), nullable=True)
+    goal_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("goals.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    note_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("notes.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     synced_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
-    repo: Mapped["GitHubRepo"] = relationship("GitHubRepo")  # type: ignore
-    goal: Mapped["Goal | None"] = relationship("Goal")  # type: ignore
+    repo: Mapped["GitHubRepo"] = relationship("GitHubRepo")
+    goal: Mapped["Goal | None"] = relationship("Goal")
 
 
 class GitHubEvent(Base):
     __tablename__ = "github_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    repo_id: Mapped[int] = mapped_column(Integer, ForeignKey("github_repos.id", ondelete="CASCADE"), nullable=False)
+    repo_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("github_repos.id", ondelete="CASCADE"), nullable=False, index=True
+    )
 
     event_type: Mapped[GitHubEventType] = mapped_column(Enum(GitHubEventType), nullable=False)
     action: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -114,6 +126,6 @@ class GitHubEvent(Base):
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     processed: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
 
-    repo: Mapped["GitHubRepo"] = relationship("GitHubRepo")  # type: ignore
+    repo: Mapped["GitHubRepo"] = relationship("GitHubRepo")

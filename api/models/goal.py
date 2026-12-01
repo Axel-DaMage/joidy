@@ -36,11 +36,23 @@ class GoalMeasurement(str, PyEnum):
 
 
 class GoalState(str, PyEnum):
+    INBOX = "INBOX"
     ACTIVE = "ACTIVE"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
     PAUSED = "PAUSED"
     CANCELLED = "CANCELLED"
+
+
+class GoalContext(str, PyEnum):
+    """Energy/context slot for execution-mode queues (#1197).
+
+    ANY tasks appear in every queue; MORNING/NIGHT tasks only in their slot.
+    """
+
+    ANY = "ANY"
+    MORNING = "MORNING"
+    NIGHT = "NIGHT"
 
 
 class GoalFailConfig(str, PyEnum):
@@ -57,6 +69,9 @@ class Goal(Base):
     description: Mapped[str] = mapped_column(Text, default="")
 
     temporality: Mapped[GoalTemporality] = mapped_column(Enum(GoalTemporality), default=GoalTemporality.DAILY)
+    context: Mapped[GoalContext] = mapped_column(
+        Enum(GoalContext), default=GoalContext.ANY, server_default=GoalContext.ANY.value, index=True
+    )
     measurement_type: Mapped[GoalMeasurement] = mapped_column(Enum(GoalMeasurement), default=GoalMeasurement.COUNT)
 
     target_value: Mapped[float] = mapped_column(Float, default=1.0)
@@ -88,8 +103,8 @@ class Goal(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
-    tag: Mapped["Tag | None"] = relationship("Tag")  # type: ignore
-    note: Mapped["Note | None"] = relationship("Note")  # type: ignore
+    tag: Mapped["Tag | None"] = relationship("Tag")
+    note: Mapped["Note | None"] = relationship("Note")
 
     __table_args__ = (
         # PostgreSQL does not auto-create indexes on FKs. These cover the
@@ -98,4 +113,6 @@ class Goal(Base):
         Index("ix_goals_note_id", "note_id"),
         Index("ix_goals_tag_id", "tag_id"),
         Index("ix_goals_state", "state"),
+        # get_completed_since filters on completed_at (#1524).
+        Index("ix_goals_completed_at", "completed_at"),
     )

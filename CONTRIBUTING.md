@@ -5,6 +5,7 @@
 ## Índice
 
 - [Código de Conducta](#código-de-conducta)
+- [Certificado de Origen del Desarrollador (DCO)](#certificado-de-origen-del-desarrollador-dco)
 - [Cómo Empezar](#cómo-empezar)
 - [Primeros Pasos para Contribuir](#primeros-pasos-para-contribuir)
 - [Estructura del Proyecto](#estructura-del-proyecto)
@@ -13,8 +14,10 @@
 - [Commits](#commits)
 - [Testing](#testing)
 - [Pull Requests](#pull-requests)
+- [Contribuciones con Asistencia de IA](#contribuciones-con-asistencia-de-ia)
 - [Reportar Bugs](#reportar-bugs)
 - [Solicitar Funcionalidades](#solicitar-funcionalidades)
+- [Etiquetas y Triage de Issues](#etiquetas-y-triage-de-issues)
 - [Ayuda](#ayuda)
 
 ---
@@ -22,6 +25,77 @@
 ## Código de Conducta
 
 Este proyecto sigue un [Código de Conducta](CODE_OF_CONDUCT.md). Al participar, se espera que mantengas un ambiente respetuoso e inclusivo.
+
+## Certificado de Origen del Desarrollador (DCO)
+
+Joidy adopta el [Developer Certificate of Origin](https://developercertificate.org/) (DCO) v1.1 — el mismo mecanismo ligero usado por el kernel de Linux y los proyectos de la CNCF — en lugar de un CLA. Al contribuir certificas que tienes derecho a enviar tu trabajo y que lo licencias bajo `GPL-3.0-or-later` (*inbound = outbound*: tu contribución entra bajo la misma licencia del proyecto; ver [LICENSE](LICENSE)).
+
+### Cómo firmar tus commits
+
+Cada commit de un Pull Request debe llevar el trailer `Signed-off-by:` con tu nombre real y correo. Añádelo con `git commit -s`:
+
+```bash
+git commit -s -m "feat: mi cambio"
+```
+
+Esto agrega una línea al final del mensaje:
+
+```text
+Signed-off-by: Tu Nombre <tu@email.com>
+```
+
+Para firmar commits ya existentes en tu rama sin reescribir sus mensajes:
+
+```bash
+git rebase --signoff development
+```
+
+El job `DCO` de CI (`.github/workflows/dco.yml`) verifica los trailers `Signed-off-by` en cada Pull Request y falla si algún commit no los lleva. Los commits de la automatización del propio repositorio (cuentas `*[bot]` como `dependabot[bot]`, y `github-actions`) están exentos del check.
+
+### Contribuciones generadas por agentes de IA
+
+Para código generado por agentes de IA (Devin, etc.) la política del proyecto es: el **operador humano** añade el `Signed-off-by:` al commit y asume la responsabilidad del DCO sobre el código generado.
+
+### Texto del DCO
+
+El texto canónico también está disponible en el archivo [`DCO`](DCO), en la raíz del repositorio:
+
+```text
+Developer Certificate of Origin
+Version 1.1
+
+Copyright (C) 2004, 2006 The Linux Foundation and its contributors.
+
+Everyone is permitted to copy and distribute verbatim copies of this
+license document, but changing it is not allowed.
+
+
+Developer's Certificate of Origin 1.1
+
+By making a contribution to this project, I certify that:
+
+(a) The contribution was created in whole or in part by me and I
+    have the right to submit it under the open source license
+    indicated in the file; or
+
+(b) The contribution is based upon previous work that, to the best
+    of my knowledge, is covered under an appropriate open source
+    license and I have the right under that license to submit that
+    work with modifications, whether created in whole or in part
+    by me, under the same open source license (unless I am
+    permitted to submit under a different license), as indicated
+    in the file; or
+
+(c) The contribution was provided directly to me by some other
+    person who certified (a), (b) or (c) and I have not modified
+    it.
+
+(d) I understand and agree that this project and the contribution
+    are public and that a record of the contribution (including all
+    personal information I submit with it, including my sign-off) is
+    maintained indefinitely and may be redistributed consistent with
+    this project or the open source license(s) involved.
+```
 
 ## Cómo Empezar
 
@@ -131,6 +205,23 @@ router = APIRouter()
 <Card>{note.title}</Card>
 ```
 
+### Licencia y Copyright (REUSE)
+
+El repositorio cumple la especificación [REUSE](https://reuse.software/) (#1384) y CI lo verifica con `reuse lint` (`.github/workflows/reuse.yml`).
+
+- **Archivos nuevos**: añade la cabecera SPDX como comentario al inicio del archivo (`#` en Python/shell/YAML/Dockerfile, `//` en TypeScript, `<!-- -->` en Svelte/HTML/Markdown):
+
+<!-- REUSE-IgnoreStart -->
+```python
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+```
+<!-- REUSE-IgnoreEnd -->
+
+- **Todo lo demás** (archivos existentes y formatos sin comentarios como JSON o imágenes) queda cubierto por la anotación global de [`REUSE.toml`](REUSE.toml); una cabecera en el archivo tiene prioridad sobre ella.
+- **Contenido de terceros** (fuentes, iconos, código copiado): no lo declares como propio. Añade una entrada en `REUSE.toml` con su titular y licencia reales, y el texto de la licencia en `LICENSES/` (`reuse download <SPDX-ID>`).
+- **Verificación local**: `pip install reuse && reuse lint` (o `pre-commit run reuse --all-files`).
+
 ## Guías de Estilo
 
 ### Python
@@ -175,6 +266,7 @@ test: add gamification engine edge cases
 - Un cambio lógico por commit
 - Mensajes en presente imperativo ("add", no "added")
 - No mezclar cambios de código con cambios de formato
+- **Firma cada commit con `git commit -s`** (trailer `Signed-off-by:`) — es un requisito del [DCO](#certificado-de-origen-del-desarrollador-dco) y la CI lo verifica en cada PR
 - Para WIP usa `wip:` como prefijo y no hagas PR hasta que esté listo
 - **Añade una entrada al `CHANGELOG.md`** en la sección `[Unreleased]` bajo la categoría correspondiente (Added/Changed/Fixed/Removed/Security)
 
@@ -218,14 +310,15 @@ make test
 
 ### Antes de Abrir
 
-1. Asegúrate de que tu fork está actualizado con `main`
+1. Asegúrate de que tu fork está actualizado con `development`
 2. Ejecuta los tests y verifica que pasen: `make test`
 3. Verifica lint: `make lint`
-4. Si tu cambio afecta la UI, incluye capturas (opcional pero útil)
+4. Verifica que todos tus commits llevan `Signed-off-by:` (ver [DCO](#certificado-de-origen-del-desarrollador-dco))
+5. Si tu cambio afecta la UI, incluye capturas (opcional pero útil)
 
 ### Proceso
 
-1. Abre un Pull Request desde tu rama a `main`
+1. Abre un Pull Request desde tu rama a `development`
 2. Rellena el template describiendo:
    - Qué cambia y por qué
    - Qué issue resuelve (si aplica)
@@ -238,7 +331,18 @@ make test
 - PRs pequeños y enfocados se revisan más rápido
 - Explica el "por qué" detrás del cambio
 - Responde a los comentarios de revisión
-- Mantén el PR actualizado con `main`
+- Mantén el PR actualizado con `development`
+
+## Contribuciones con Asistencia de IA
+
+El uso de herramientas de IA (agentes de código como Devin, asistentes de autocompletado, etc.) está permitido, pero **la persona que envía la contribución es responsable de todo su contenido**. Reglas:
+
+- **Revisión humana obligatoria:** lee y verifica todo el código generado por IA antes de enviarlo — comprueba que es correcto, seguro y que realmente resuelve el problema. Nunca pegues salida de una herramienta sin revisarla.
+- **Firma DCO humana:** los commits llevan el trailer `Signed-off-by:` de la persona responsable (`git commit -s`), que certifica el DCO sobre todo el contenido del commit, incluido lo generado por IA. La firma la pone siempre la persona humana tras revisar; un agente nunca firma de forma autónoma.
+- **Divulgación:** conserva los trailers de divulgación de IA en los commits (`Generated with ...`, `Co-Authored-By: ...`) y declara en la descripción del PR que la contribución usó asistencia de IA.
+- **Sin código generado oculto:** no envíes código generado por IA sin divulgarlo; la autoría y la compatibilidad de licencia del resultado son responsabilidad del remitente.
+- **Misma barra de calidad:** el código asistido por IA pasa exactamente la misma revisión, CI y tests que cualquier otra contribución — la asistencia no reduce los requisitos.
+- **Licencias:** no pegues código proveniente de fuentes con licencias incompatibles con `GPL-3.0-or-later` (las herramientas de IA pueden reproducir código con copyright o licencia de terceros); eres responsable de verificar la compatibilidad de licencias de todo lo que envías.
 
 ## Reportar Bugs
 
@@ -256,6 +360,17 @@ Incluye siempre:
 ## Solicitar Funcionalidades
 
 Usa la plantilla de feature request en GitHub (`.github/ISSUE_TEMPLATE/feature_request.yml`) o abre una discusión para ideas más abiertas.
+
+## Etiquetas y Triage de Issues
+
+Los issues usan etiquetas canónicas en inglés:
+
+- **Prioridad:** `priority:P0` (crítico), `priority:P1` (alto), `priority:P2` (medio), `priority:P3` (backlog)
+- **Urgencia:** `urgency:critical`, `urgency:high`, `urgency:medium`, `urgency:low`, `urgency:backlog`
+
+Las plantillas de issue piden prioridad y urgencia al reportar. Los formularios de GitHub no pueden aplicar etiquetas desde un campo, así que los mantenedores aplican las etiquetas `priority:*`/`urgency:*` durante el triage.
+
+**Convención:** un issue abierto sin etiqueta `priority:*` se considera *pendiente de triage*, no un error — los mantenedores lo etiquetan al revisarlo.
 
 ## Reglas Importantes
 

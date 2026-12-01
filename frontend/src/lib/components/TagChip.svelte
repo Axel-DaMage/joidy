@@ -1,34 +1,39 @@
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte';
   import { displayTagName } from '$lib/utils/format';
   import { t } from 'svelte-i18n';
-  export let tag: string;
-  export let removable = false;
-  export let isAI = false;
-  export let onremove: ((tag: string) => void) | undefined = undefined;
-  export let onclick: ((tag: string) => void) | undefined = undefined;
 
-  const dispatch = createEventDispatcher<{ remove: string; click: string }>();
+  interface Props {
+    tag: string;
+    removable?: boolean;
+    isAI?: boolean;
+    onremove?: ((tag: string) => void) | undefined;
+    onclick?: ((tag: string) => void) | undefined;
+  }
+
+  let {
+    tag,
+    removable = false,
+    isAI = false,
+    onremove = undefined,
+    onclick = undefined,
+  }: Props = $props();
 
   function handleClick(e: MouseEvent) {
     e.stopPropagation();
-    dispatch('click', tag);
-    if (onclick) onclick(tag);
+    onclick?.(tag);
   }
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();
-      dispatch('click', tag);
-      if (onclick) onclick(tag);
+      onclick?.(tag);
     }
   }
 
   function handleRemove(e: MouseEvent) {
     e.stopPropagation();
-    dispatch('remove', tag);
-    if (onremove) onremove(tag);
+    onremove?.(tag);
   }
 </script>
 

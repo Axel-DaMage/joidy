@@ -34,7 +34,7 @@ export function openDB(): Promise<IDBDatabase> {
   }
   if (dbPromise) return dbPromise;
 
-  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
     request.onupgradeneeded = () => {
@@ -55,7 +55,38 @@ export function openDB(): Promise<IDBDatabase> {
     request.onblocked = () => reject(new Error('IndexedDB open blocked'));
   });
 
+  // Do not cache a rejection — one transient failure (blocked open, quota)
+  // would otherwise poison every later openDB() call for the session (#1305).
+  dbPromise = pending;
+  pending.catch(() => {
+    if (dbPromise === pending) dbPromise = null;
+  });
+
   return dbPromise;
+}
+
+/**
+ * Drops the entire "joidy" IndexedDB database — notes cache, offline outbox
+ * and metadata — so a logout leaves no user data behind (#1305). Closes the
+ * cached connection first; best-effort (blocked deletes resolve quietly).
+ */
+export async function clearUserData(): Promise<void> {
+  if (!browser) return;
+  try {
+    if (dbPromise) {
+      const db = await dbPromise.catch(() => null);
+      db?.close();
+      dbPromise = null;
+    }
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.deleteDatabase(DB_NAME);
+      request.onsuccess = () => resolve();
+      request.onerror = () => resolve();
+      request.onblocked = () => resolve();
+    });
+  } catch {
+    /* best-effort cleanup */
+  }
 }
 
 /** Retrieves all cached notes from IndexedDB, sorted by updated_at desc. */
@@ -78,6 +109,24 @@ export async function getAllNotes(): Promise<Note[]> {
     });
   } catch {
     return [];
+  }
+}
+
+/** Stores many notes in a single transaction — a per-note transaction loop
+ *  churns the IndexedDB queue for seconds during a vault resync (#1512). */
+export async function putNotes(notes: Note[]): Promise<void> {
+  if (!browser || notes.length === 0) return;
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(NOTES_STORE, 'readwrite');
+      const store = tx.objectStore(NOTES_STORE);
+      for (const note of notes) store.put(note);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    /* ignore cache write failures */
   }
 }
 
@@ -142,6 +191,22 @@ export async function getOutbox(): Promise<OutboxChange[]> {
     });
   } catch {
     return [];
+  }
+}
+
+/** Persists a mutated pending change back to the outbox (same entry id). */
+export async function updateOutboxChange(change: OutboxChange): Promise<void> {
+  if (!browser || change.id === undefined) return;
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+      tx.objectStore(OUTBOX_STORE).put(change);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    /* ignore */
   }
 }
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { Clock, Clock3, Languages, Moon, Shapes, Sparkles, Sun } from 'lucide-svelte';
   import SettingsAccentColors from './SettingsAccentColors.svelte';
   import {
     activeIconPack,
@@ -34,14 +34,11 @@
   }
 </script>
 
-<!-- Apariencia -->
-<section class="section">
-  <div class="section-title" style="color: var(--xp, var(--accent));">
-    {$t('settings.appearance')}
-  </div>
+<!-- Apariencia — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
+<div class="section-content">
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
-      <DynamicIcon name="Sparkles" size={13} />
+      <Sparkles size={13} />
       <span>{$t('settings.theme')}</span>
     </div>
     <div class="theme-mode-options">
@@ -53,7 +50,7 @@
           checked={$themeMode === 'light'}
           onchange={() => themeMode.set('light')}
         />
-        <DynamicIcon name="Sun" size={14} />
+        <Sun size={14} />
         <span>{$t('settings.themeLight')}</span>
       </label>
       <label class="theme-mode-option" class:active={$themeMode === 'dark'}>
@@ -64,7 +61,7 @@
           checked={$themeMode === 'dark'}
           onchange={() => themeMode.set('dark')}
         />
-        <DynamicIcon name="Moon" size={14} />
+        <Moon size={14} />
         <span>{$t('settings.themeDark')}</span>
       </label>
     </div>
@@ -72,10 +69,16 @@
 
   <div class="row">
     <div class="row-label">
-      <DynamicIcon name="Clock3" size={13} />
+      <Clock3 size={13} />
       <span>{$t('settings.timeFormat')}</span>
     </div>
-    <button class="toggle" onclick={() => use24HourClock.toggle()}>
+    <button
+      class="toggle"
+      role="switch"
+      aria-checked={$use24HourClock}
+      aria-label={$t('settings.timeFormat')}
+      onclick={() => use24HourClock.toggle()}
+    >
       <span class:active={$use24HourClock}>24h</span>
       <span class="sep">/</span>
       <span class:active={!$use24HourClock}>12h</span>
@@ -85,10 +88,10 @@
   <!-- Clock style selector (#707) -->
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
-      <DynamicIcon name="Clock" size={13} />
-      <span>{$t('settings.clockStyle')}</span>
+      <Clock size={13} />
+      <span id="sa-clock-style-label">{$t('settings.clockStyle')}</span>
     </div>
-    <select class="setting-input mono" bind:value={$clockStyle}>
+    <select class="setting-input mono" aria-labelledby="sa-clock-style-label" bind:value={$clockStyle}>
       {#each CLOCK_STYLES as style}
         <option value={style}>{$t(`settings.clockStyles.${style}`)}</option>
       {/each}
@@ -99,10 +102,10 @@
   <!-- Language selector (#370) -->
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
-      <DynamicIcon name="Languages" size={13} />
-      <span>{$t('settings.language')}</span>
+      <Languages size={13} />
+      <span id="sa-language-label">{$t('settings.language')}</span>
     </div>
-    <select class="setting-input mono" value={currentLocale} onchange={onLocaleChange}>
+    <select class="setting-input mono" aria-labelledby="sa-language-label" value={currentLocale} onchange={onLocaleChange}>
       {#each LANGUAGE_OPTIONS as lang}
         <option value={lang.value}>{lang.label}</option>
       {/each}
@@ -117,34 +120,20 @@
     class="row"
     style="margin-top: 16px; flex-direction: column; align-items: stretch; gap: 8px;"
   >
-    <div class="row-label"><span>Set de Iconos (Alternativa Emojis)</span></div>
-    <select class="setting-input mono" bind:value={$activeIconPack}>
+    <div class="row-label">
+      <Shapes size={13} />
+      <span id="sa-iconpack-label">Set de Iconos (Alternativa Emojis)</span>
+    </div>
+    <select class="setting-input mono" aria-labelledby="sa-iconpack-label" bind:value={$activeIconPack}>
       {#each ICON_PACKS as pack}
         <option value={pack.value}>{pack.label}</option>
       {/each}
     </select>
     <p class="hint" style="margin-top: 2px;">Los iconos cambiarán en los conectores y notas.</p>
   </div>
-</section>
+</div>
 
 <style>
-  .section {
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--border-light);
-  }
-
-  .section-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    margin-bottom: 12px;
-  }
-
   .row {
     display: flex;
     align-items: center;
@@ -188,7 +177,9 @@
   .toggle .active {
     color: var(--text-primary);
   }
-  .toggle .sep,
+  .toggle .sep {
+    color: var(--border);
+  }
   .setting-input {
     background: var(--elevated);
     border: 1px solid var(--border);
@@ -200,8 +191,9 @@
     transition: border-color var(--t-fast);
     width: 100%;
   }
-  .setting-input:focus {
-    outline: none;
+  .setting-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
   }
 
   /* Theme mode selector */
@@ -239,5 +231,10 @@
     opacity: 0;
     width: 0;
     height: 0;
+  }
+  /* The radio is visually hidden — surface its keyboard focus on the label. */
+  .theme-mode-option:has(input:focus-visible) {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
   }
 </style>

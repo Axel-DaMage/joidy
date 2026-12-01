@@ -1,28 +1,26 @@
 <script lang="ts">
-  import {
-    Eye,
-    EyeOff,
-    Save,
-    Trash2,
-    X,
-    ChevronLeft,
-    ChevronRight,
-    Bold,
-    Italic,
-    Strikethrough,
-    Heading1,
-    Heading2,
-    Heading3,
-    List,
-    ListOrdered,
-    Link,
-    Quote,
-    Code,
-    Image,
-    Paperclip,
-    Type,
-    Maximize,
-  } from 'lucide-svelte';
+  import Eye from 'lucide-svelte/icons/eye';
+  import EyeOff from 'lucide-svelte/icons/eye-off';
+  import Save from 'lucide-svelte/icons/save';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
+  import X from 'lucide-svelte/icons/x';
+  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
+  import ChevronRight from 'lucide-svelte/icons/chevron-right';
+  import Bold from 'lucide-svelte/icons/bold';
+  import Italic from 'lucide-svelte/icons/italic';
+  import Strikethrough from 'lucide-svelte/icons/strikethrough';
+  import Heading1 from 'lucide-svelte/icons/heading-1';
+  import Heading2 from 'lucide-svelte/icons/heading-2';
+  import Heading3 from 'lucide-svelte/icons/heading-3';
+  import List from 'lucide-svelte/icons/list';
+  import ListOrdered from 'lucide-svelte/icons/list-ordered';
+  import Link from 'lucide-svelte/icons/link';
+  import Quote from 'lucide-svelte/icons/quote';
+  import Code from 'lucide-svelte/icons/code';
+  import Image from 'lucide-svelte/icons/image';
+  import Paperclip from 'lucide-svelte/icons/paperclip';
+  import Type from 'lucide-svelte/icons/type';
+  import Maximize from 'lucide-svelte/icons/maximize';
   import { api, type Note } from '$lib/api';
   import { showNotification } from '$lib/stores/gamification';
   import NoteExportMenu from './NoteExportMenu.svelte';
@@ -45,6 +43,8 @@
     formatMarkdown: (type: string) => void;
     insertAtCursor: (text: string) => void;
     handleSave: () => void;
+    /** Active vim editing mode (#1666); null when vim mode is off/hidden. */
+    vimMode: 'normal' | 'insert' | null;
     onPrev: () => void;
     onNext: () => void;
     onDelete: () => void;
@@ -68,6 +68,7 @@
     formatMarkdown,
     insertAtCursor,
     handleSave,
+    vimMode,
     onPrev,
     onNext,
     onDelete,
@@ -279,6 +280,14 @@
     <input bind:this={fileInputEl} type="file" style="display:none" onchange={handleFileUpload} />
 
     <div class="toolbar-right">
+      {#if vimMode}
+        <span
+          class="vim-badge"
+          class:insert={vimMode === 'insert'}
+          title={$t('noteEditor.vimModeBadge')}
+          aria-live="polite">-- {vimMode === 'insert' ? 'INSERT' : 'NORMAL'} --</span
+        >
+      {/if}
       <span class="stat">{wordCount} palabras</span>
       <span class="stat">{charCount} caracteres</span>
 
@@ -288,6 +297,7 @@
         onclick={() => (zenMode = !zenMode)}
         title={$t('noteEditor.zenMode')}
         aria-label={$t('noteEditor.zenModeShort')}
+        aria-pressed={zenMode}
       >
         <Maximize size={14} />
       </button>
@@ -298,6 +308,7 @@
         onclick={() => (wysiwygMode = !wysiwygMode)}
         title={$t('noteEditor.wysiwyg')}
         aria-label={$t('noteEditor.wysiwygShort')}
+        aria-pressed={wysiwygMode}
       >
         <Type size={14} />
         <span>{wysiwygMode ? 'Raw' : 'Visual'}</span>
@@ -309,6 +320,7 @@
         onclick={() => (previewMode = !previewMode)}
         title={$t('noteEditor.preview')}
         aria-label={$t('noteEditor.previewShort')}
+        aria-pressed={previewMode}
       >
         {#if previewMode}<EyeOff size={14} />{:else}<Eye size={14} />{/if}
         <span>{previewMode ? 'Editor' : 'Vista previa'}</span>
@@ -364,7 +376,7 @@
     flex-shrink: 0;
     gap: var(--s2);
     position: relative;
-    z-index: 20;
+    z-index: var(--z-sticky);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -415,6 +427,21 @@
     font-family: var(--font-mono);
     color: var(--text-muted);
     white-space: nowrap;
+  }
+
+  .vim-badge {
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 2px 6px;
+    white-space: nowrap;
+    letter-spacing: 0.04em;
+  }
+  .vim-badge.insert {
+    color: var(--xp, var(--accent));
+    border-color: var(--xp, var(--accent));
   }
 
   .toolbar-btn {

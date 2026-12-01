@@ -1,14 +1,17 @@
-import { writable, get, derived } from 'svelte/store';
+import { writable, get } from 'svelte/store';
 import { browser } from '$app/env';
 import { api, type Note, type AISuggestion } from '$lib/api';
 import { applyGamificationResult } from './gamification';
 import { logger } from '$lib/utils/logger';
+import { SESSION_RESET_EVENT } from './session';
 import {
   isOnline as offlineIsOnline,
   queueChange,
   getAllNotes,
   putNote,
+  putNotes,
   deleteNote as idbDeleteNote,
+  onTempIdRemap,
 } from './offlineSync';
 
 export const notes        = writable<Note[]>([]);
@@ -26,6 +29,17 @@ let lastTag: string | undefined = undefined;
 let pendingLoad = false;
 let cacheLoadDone = false;
 
+// When an offline `create` is synced, its temp (negative) id is remapped to
+// the real server id. Update the in-memory stores so the note doesn't
+// duplicate and subsequent edits/deletes target the real id (#1304).
+onTempIdRemap((tempId, realNote) => {
+  notes.update((ns) => ns.map((n) => (n.id === tempId ? realNote : n)));
+  currentNote.update((n) => (n && n.id === tempId ? realNote : n));
+  selectedNoteIds.update((s) =>
+    s.has(tempId) ? new Set(Array.from(s, (i) => (i === tempId ? realNote.id : i))) : s
+  );
+});
+
 /** Page size for paginated note fetching. */
 const NOTES_PAGE_SIZE = 200;
 
@@ -33,9 +47,18 @@ const CACHE_KEY = 'joidy_notes_cache';
 
 function saveNotesCache(data: Note[]) {
   if (!browser) return;
-  try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() }));
-  } catch {}
+  // Serializing ~200 notes is synchronous main-thread work; defer it to idle
+  // time so WS-triggered refetches don't stall navigation (#1494).
+  const write = () => {
+    try {
+      sessionStorage.setItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() }));
+    } catch {}
+  };
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(write, { timeout: 2000 });
+  } else {
+    setTimeout(write, 0);
+  }
 }
 
 function loadNotesCache(): Note[] | null {
@@ -79,7 +102,7 @@ export async function loadNotes(tag?: string, force = false): Promise<void> {
     notesLoadedOnce.set(true);
     // Persist fetched notes into IndexedDB for offline access.
     if (browser) {
-      Promise.all(data.map((n) => putNote(n))).catch(() => {});
+      putNotes(data).catch(() => {});
     }
   } catch (e) {
     logger.error('[notes] Failed to load:', e);
@@ -121,7 +144,7 @@ export async function loadMore(): Promise<void> {
       const fresh = data.filter((n) => !existingIds.has(n.id));
       notes.update((ns) => [...ns, ...fresh]);
       if (browser) {
-        Promise.all(fresh.map((n) => putNote(n))).catch(() => {});
+        putNotes(fresh).catch(() => {});
       }
     }
     hasMoreNotes.set(data.length >= NOTES_PAGE_SIZE);
@@ -176,7 +199,7 @@ export async function createNote(title: string, content: string, tags: string[],
   }
 }
 
-export async function updateNote(id: number, data: Partial<{ title: string; content: string; tags: string[] }>): Promise<void> {
+export async function updateNote(id: number, data: Partial<{ title: string; content: string; tags: string[]; source_path: string | null }>): Promise<void> {
   // When offline, queue the change instead of failing.
   if (browser && !get(offlineIsOnline)) {
     try {
@@ -190,6 +213,7 @@ export async function updateNote(id: number, data: Partial<{ title: string; cont
         title: data.title ?? existing.title,
         content: data.content ?? existing.content,
         tags: data.tags ?? existing.tags,
+        source_path: data.source_path !== undefined ? data.source_path : existing.source_path,
         updated_at: new Date().toISOString(),
       };
       notes.update((ns) => ns.map((n) => (n.id === id ? updated : n)));
@@ -313,28 +337,21 @@ export function findNoteByTitle(title: string): Note | undefined {
   return found;
 }
 
-export const noteSearchQuery = writable('');
-export const noteSearchTag = writable<string | null>(null);
-export const noteSortBy = writable<'updated' | 'created' | 'title'>('updated');
-export const noteSortAsc = writable(false);
-
-export const filteredNotes = derived(
-  [notes, noteSearchQuery, noteSearchTag, noteSortBy, noteSortAsc],
-  ([$notes, $query, $tag, $sortBy, $sortAsc]) => {
-    const q = $query.toLowerCase().trim();
-    const filtered = $notes.filter(n => {
-      const matchesQuery = !q || n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q);
-      const matchesTag = !$tag || n.tags.includes($tag);
-      return matchesQuery && matchesTag;
-    });
-
-    return [...filtered].sort((a, b) => {
-      let cmp = 0;
-      if ($sortBy === 'title') cmp = a.title.localeCompare(b.title);
-      else if ($sortBy === 'created') cmp = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-      else cmp = new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime();
-      return $sortAsc ? cmp : -cmp;
-    });
-  }
-);
+// Drop all note state when the session resets (logout / 401) so the next
+// user on the same browser profile never sees the previous notes (#1305).
+if (browser) {
+  window.addEventListener(SESSION_RESET_EVENT, () => {
+    notes.set([]);
+    currentNote.set(null);
+    aiSuggestions.set([]);
+    selectedNoteIds.set(new Set());
+    bulkMode.set(false);
+    hasMoreNotes.set(false);
+    loadingMore.set(false);
+    notesLoadedOnce.set(false);
+    notesLoaded = false;
+    cacheLoadDone = false;
+    lastTag = undefined;
+  });
+}
 

@@ -7,12 +7,16 @@ import json
 import logging
 
 from config import settings
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
-from services.auth_service import _effective_auth_password, verify_token
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from services.auth_service import _connection_host, _effective_auth_password, _is_loopback, verify_token
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["websocket"])
+
+# Marker subprotocol the client offers alongside its JWT so the server can
+# answer the handshake with a protocol both sides agreed on (#1285).
+WS_AUTH_SUBPROTOCOL = "bearer"
 
 # Main event loop, captured at startup so broadcast_* helpers can schedule
 # coroutines from sync endpoints running in the threadpool (#992).
@@ -48,11 +52,17 @@ def _schedule_broadcast(coro):
 class ConnectionManager:
     """Manages active WebSocket connections."""
 
+    # Seconds a single connection may take to flush a broadcast frame before
+    # it is dropped. Sends are buffered writes, so a legit send takes
+    # microseconds — a hung or dead peer must not stall the fan-out for
+    # everyone else (#1525).
+    _SEND_TIMEOUT = 10.0
+
     def __init__(self):
         self.active_connections: set[WebSocket] = set()
 
-    async def connect(self, websocket: WebSocket):
-        await websocket.accept()
+    async def connect(self, websocket: WebSocket, subprotocol: str | None = None):
+        await websocket.accept(subprotocol=subprotocol)
         self.active_connections.add(websocket)
         logger.info(f"WebSocket connected. Active: {len(self.active_connections)}")
 
@@ -61,46 +71,86 @@ class ConnectionManager:
         logger.info(f"WebSocket disconnected. Active: {len(self.active_connections)}")
 
     async def broadcast(self, message: dict):
-        """Broadcast a message to all connected clients."""
+        """Broadcast a message to all connected clients.
+
+        The payload is serialized to JSON once and the same text frame is
+        pushed to every connection concurrently — previously ``send_json``
+        re-encoded the dict per client and sequential awaits let one slow
+        socket stall every send behind it (#1525). The ``json.dumps`` call
+        mirrors Starlette's ``send_json`` (compact separators,
+        ``ensure_ascii=False``) so the bytes on the wire are identical.
+        """
         if not self.active_connections:
             return
-        disconnected = set()
-        for connection in self.active_connections:
+        payload = json.dumps(message, separators=(",", ":"), ensure_ascii=False)
+
+        async def _send_one(connection: WebSocket) -> WebSocket | None:
+            """Return the connection if its send failed or timed out."""
             try:
-                await connection.send_json(message)
+                await asyncio.wait_for(connection.send_text(payload), timeout=self._SEND_TIMEOUT)
             except Exception:
-                disconnected.add(connection)
-        for ws in disconnected:
-            self.disconnect(ws)
+                return connection
+            return None
+
+        results = await asyncio.gather(*(_send_one(c) for c in self.active_connections))
+        for ws in results:
+            if ws is not None:
+                self.disconnect(ws)
 
 
 manager = ConnectionManager()
 
 
+def _offered_subprotocols(websocket: WebSocket) -> list[str]:
+    """Parse the client's ``Sec-WebSocket-Protocol`` offer into a list."""
+    header = websocket.headers.get("sec-websocket-protocol", "")
+    return [p.strip() for p in header.split(",") if p.strip()]
+
+
+def _ws_token_from_subprotocols(websocket: WebSocket) -> str | None:
+    """Return a verified access JWT offered via ``Sec-WebSocket-Protocol``.
+
+    Browser WebSocket clients cannot set arbitrary headers, so the JWT is
+    offered as a subprotocol next to the ``bearer`` marker —
+    ``new WebSocket(url, ["bearer", token])``. This keeps credentials out of
+    the request URL: query-string tokens end up in proxy access logs and
+    browser history (#1285).
+    """
+    for offered in _offered_subprotocols(websocket)[:4]:
+        if offered == WS_AUTH_SUBPROTOCOL:
+            continue
+        if verify_token(offered):
+            return offered
+    return None
+
+
 @router.websocket("/ws")
-async def websocket_endpoint(
-    websocket: WebSocket,
-    token: str = Query(default=""),
-):
+async def websocket_endpoint(websocket: WebSocket):
     """Main WebSocket endpoint for real-time updates.
 
-    Validates JWT token via query parameter for authentication.
-    In development without AUTH_PASSWORD, auth is bypassed.
+    Validates the JWT via the ``Sec-WebSocket-Protocol`` handshake header —
+    ``?token=`` query credentials are not accepted (#1285).
+    In development without AUTH_PASSWORD, auth is bypassed for loopback
+    clients only (#1282).
     """
-    # Authenticate: verify token if auth is configured
-    if _effective_auth_password():
-        if not token:
-            await websocket.close(code=4001, reason="Missing authentication token")
-            return
-        payload = verify_token(token)
-        if not payload:
-            await websocket.close(code=4001, reason="Invalid authentication token")
-            return
-    elif settings.app_env == "production":
+    # Authenticate: verify the token offered via Sec-WebSocket-Protocol when
+    # auth is configured. The dev-mode bypass (no AUTH_PASSWORD) applies to
+    # loopback clients only (#1282): a peer on a non-loopback interface means
+    # the dev server is exposed to the LAN and must present a valid token.
+    auth_configured = bool(_effective_auth_password())
+    if not auth_configured and settings.app_env == "production":
         await websocket.close(code=4001, reason="Authentication not configured")
         return
 
-    await manager.connect(websocket)
+    if auth_configured or not _is_loopback(_connection_host(websocket)):
+        if not _ws_token_from_subprotocols(websocket):
+            await websocket.close(code=4001, reason="Missing or invalid authentication token")
+            return
+
+    # Answer with the ``bearer`` marker when the client offered it, so the
+    # browser's subprotocol negotiation completes cleanly.
+    subprotocol = WS_AUTH_SUBPROTOCOL if WS_AUTH_SUBPROTOCOL in _offered_subprotocols(websocket) else None
+    await manager.connect(websocket, subprotocol=subprotocol)
     try:
         while True:
             # Keep connection alive, handle incoming messages

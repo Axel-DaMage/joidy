@@ -1,0 +1,37 @@
+Joidy
+
+Copyright (c) 2025 D4MAG3_WIZ4RD and contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program (see LICENSE). If not, see <https://www.gnu.org/licenses/>.
+
+SPDX-License-Identifier: GPL-3.0-or-later
+
+---
+
+Documentation license
+---------------------
+
+All project documentation — the `docs/` directory, `README.md`, and the
+images referenced by them — is distributed under the same GNU General
+Public License v3.0 or later (`GPL-3.0-or-later`) as the source code.
+See `LICENSE` for the full text.
+
+---
+
+Trademarks
+----------
+
+Names and logos of third-party products and services referenced in the
+user interface are trademarks of their respective owners. See
+`docs/TRADEMARKS.md` for the full attribution notice.

@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import tempfile
 import types
@@ -42,12 +43,55 @@ os.environ["JOIDY_ENV_FILE"] = str(_TEST_ENV_FILE)
 # stayed green.
 os.environ["APP_ENV"] = "test"
 
+# Vault confinement (#1362) resolves source_path against
+# settings.obsidian_vault_path; webhook/sync tests use ``/vault/...``
+# paths, so the suite needs a configured vault root. In the dev stack
+# /vault is a bind mount of the user's REAL Obsidian vault, so vault-bound
+# writes (write_to_vault, /vault/write-*) used to leak files into real user
+# data and leave residue that failed the next run — the notes router
+# rejects a create whose target file exists but is owned by no note
+# (#1463). CI has no /vault mount so writes simply no-op'd there, masking
+# the coupling. FORCED (not setdefault) because compose injects
+# OBSIDIAN_VAULT_PATH=/vault into the container. The canonical
+# ``/vault/...`` source_path domain still works: the autouse
+# ``_isolated_vault`` fixture below aliases it onto each test's root.
+os.environ["OBSIDIAN_VAULT_PATH"] = tempfile.mkdtemp(prefix="joidy-test-vault-")
+
 # Test-only bcrypt cost (#996). Hash strength is irrelevant under test and
-# passlib's default (12 rounds) made auth tests the slowest single test in the
+# bcrypt's default (12 rounds) made auth tests the slowest single test in the
 # suite. Must be set before app modules import `config.settings`, which reads
 # BCRYPT_ROUNDS once at Settings construction time. Overridable by exporting
 # BCRYPT_ROUNDS explicitly.
 os.environ.setdefault("BCRYPT_ROUNDS", "4")
+
+# SECRET_KEY backs every EncryptedText column: the Fernet key is derived from
+# it at write/read time. CI exports SECRET_KEY; the dev containers only carry
+# it inside the bind-mounted /app/.env — which the JOIDY_ENV_FILE override
+# above deliberately isolates away — so without a fallback every encrypted
+# write raised "SECRET_KEY not configured" (#1463). setdefault keeps a
+# deliberate export (e.g. CI's ci-secret-not-for-production) winning.
+os.environ.setdefault("SECRET_KEY", "joidy-test-secret-key-not-for-production")
+
+# Deterministic feature flags for the shared `app` imported below. These are
+# FORCED (not setdefault) because docker compose injects the same env vars
+# into the dev containers — where setdefault would lose to the deployment's
+# values and leave the suite coupled to live-stack state (#1463):
+# - POWER_MANAGEMENT_ENABLED: registers the real /system/power routes in the
+#   route table at `import main` (#1278); the disabled-mode stub is exercised
+#   standalone on a throwaway app in test_routers_system.py.
+# - AI_SERVICE_URL: the suite must never depend on a live ai-service.
+#   Unmocked calls (e.g. trigger_embedding's health probe fired by note
+#   creates) fail fast against a dead address instead of hitting the real
+#   service; tests that exercise AI behaviour mock the service's
+#   http_client explicitly.
+os.environ["POWER_MANAGEMENT_ENABLED"] = "true"
+os.environ["AI_SERVICE_URL"] = "http://127.0.0.1:1"
+
+# The dev container exports UPLOAD_DIR=/data/uploads — a root-owned dir the
+# uid-1000 test process cannot write, so every upload endpoint 500'd
+# (#1463). Redirect to a writable tmpdir before `import main` resolves
+# settings.upload_dir and mounts the StaticFiles route.
+os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="joidy-test-uploads-")
 
 # Safety: only allow destructive TRUNCATE on databases whose name contains
 # "test" to prevent accidentally wiping a shared dev/production database (#503).
@@ -69,6 +113,12 @@ def _ensure_database(admin_url: str, db_name: str) -> str:
     connect to the database already present in ``admin_url`` purely as an
     entry point to the server.
     """
+    # ``db_name`` comes from the env-derived DATABASE_URL path and is
+    # interpolated into a CREATE DATABASE below — reject anything that is
+    # not a plain identifier so a crafted URL cannot break out of the
+    # quoted name (CI-trusted, but cheap to enforce, #1332).
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", db_name):
+        raise ValueError(f"Refusing to create database with non-identifier name: {db_name!r}")
     parsed = urlparse(admin_url)
     new_url = urlunparse(parsed._replace(path=f"/{db_name}"))
     admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
@@ -116,12 +166,16 @@ if _USE_POSTGRES and _DB_NAME:
 
 _CAN_DROP = "test" in _DB_NAME.lower() if _DB_NAME else False
 
+# Wiping is safe when the DB is either a *_test postgres schema or the
+# throwaway in-memory SQLite fallback — both are test-only by construction.
+_CAN_WIPE = _CAN_DROP or not _USE_POSTGRES
+
 import main as main_module
 from database import Base, get_db
 from fastapi.testclient import TestClient
 from main import app
 from middleware.rate_limit import _default_limiter
-from services.auth_service import get_current_user
+from services.auth_service import get_current_user, get_current_user_or_internal
 
 # Prevent the app lifespan from running Alembic migrations during tests. The
 # test fixture creates the schema directly via Base.metadata.create_all(), and
@@ -138,7 +192,7 @@ def _wipe_all_tables(engine) -> None:
     transaction — ``SessionLocal`` background-task paths, ``real_commit``
     tests, or residue from an aborted previous run.
     """
-    if not _CAN_DROP:
+    if not _CAN_WIPE:
         warnings.warn(
             f"Skipping table wipe for non-test database '{_DB_NAME}'. "
             "Use a database with 'test' in the name for test isolation.",
@@ -249,6 +303,14 @@ def db_session(request, _db_engine):
 
     conn = _db_engine.connect()
     outer_txn = conn.begin()
+    if not _USE_POSTGRES:
+        # pysqlite's ``do_begin`` is a no-op — SQLAlchemy relies on the driver's
+        # implicit begin-before-DML, but Python 3.12's statement interception
+        # swallows the fixture's SAVEPOINT statements, so every ``commit()``
+        # silently autocommits and ``outer_txn.rollback()`` reverts nothing.
+        # Open the real outer transaction at the DBAPI level; the session's
+        # SAVEPOINT/RELEASE then nest correctly inside it.
+        conn.connection.dbapi_connection.execute("BEGIN")
     session = Session(bind=conn, join_transaction_mode="create_savepoint")
     try:
         yield session
@@ -260,7 +322,7 @@ def db_session(request, _db_engine):
         # Rollback already reverts everything the fixture session wrote; only
         # pay for a table wipe when writes escaped the transaction (SessionLocal
         # background paths) or an earlier run left committed residue.
-        if _CAN_DROP and _has_committed_rows(_db_engine):
+        if _CAN_WIPE and _has_committed_rows(_db_engine):
             _wipe_all_tables(_db_engine)
         _clear_app_caches()
 
@@ -287,6 +349,22 @@ def _clear_app_caches() -> None:
 def _disable_rate_limits():
     _default_limiter.requests_per_minute = 10_000
     _default_limiter.auth_requests_per_minute = 10_000
+    _default_limiter.strict_requests_per_minute = 10_000
+    _default_limiter.login_max_failures = 10_000
+
+
+@pytest.fixture(autouse=True)
+def _restore_mutable_settings(monkeypatch):
+    """Restore process-global ``config.settings`` mutated by endpoints under test.
+
+    /config and /config/setup write values into ``settings`` in place; without
+    a per-test restore a posted ``obsidian_vault_path`` poisons vault
+    confinement for every later test in the same xdist worker.
+    """
+    import config as _config
+
+    for attr in ("obsidian_vault_path", "auth_password", "secret_key"):
+        monkeypatch.setattr(_config.settings, attr, getattr(_config.settings, attr))
 
 
 @pytest.fixture(autouse=True)
@@ -303,6 +381,67 @@ def _isolated_env_file(tmp_path, monkeypatch):
     return env_path
 
 
+@pytest.fixture(autouse=True)
+def _ai_service_available(monkeypatch):
+    """Report a healthy, fully-configured ai-service to the runtime gate (#1697).
+
+    ``ai_module_available()`` / ``_embeddings_available()`` probe the
+    ai-service ``/health`` endpoint through ``services.ai_status``; the test
+    suite has no ai-service, so without this stub every AI-gated endpoint
+    would answer ``disabled``. Tests exercise the disabled path by
+    monkeypatching ``config.settings.ai_service_enabled`` (checked before the
+    probe) or the probe itself. Both import sites are patched because
+    ``from services.ai_status import ai_service_health`` binds the name in
+    each importer.
+    """
+
+    async def _healthy() -> dict:
+        return {"ai_enabled": True, "llm_available": True, "embedding_available": True}
+
+    monkeypatch.setattr("services.ai_status.ai_service_health", _healthy)
+    monkeypatch.setattr("services.embedding_service.ai_service_health", _healthy)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_vault(tmp_path, monkeypatch):
+    """Per-test throwaway vault root + ``/vault`` domain alias (#1463).
+
+    Stored ``source_path`` values keep the canonical container domain
+    (``/vault/note.md``) — ``normalize_source_path`` is untouched — but
+    every filesystem access that goes through ``resolve_confined_source_path``
+    is redirected under a fresh tmp_path: note/vault writes never touch a
+    mounted real vault, and the "existing file must be owned by a note"
+    check in the notes router sees no cross-test residue. The alias is
+    installed at each importer because ``from services.vault_paths import
+    resolve_confined_source_path`` binds the name at import time.
+    """
+    # Named distinctly from the ``vault`` tmp dir test_vault_confinement's
+    # fixture creates under the same tmp_path.
+    vault = tmp_path / "isolated-vault"
+    vault.mkdir()
+    monkeypatch.setattr("config.settings.obsidian_vault_path", str(vault))
+
+    import services.vault_paths as _vp
+
+    real_resolve = _vp.resolve_confined_source_path
+    vault_prefix = "/vault/"
+
+    def _resolve(path, **kwargs):
+        if path:
+            s = str(path).strip()
+            if s.startswith(vault_prefix):
+                return real_resolve(_vp.get_effective_vault_path() + s[len("/vault") :], **kwargs)
+        return real_resolve(path, **kwargs)
+
+    for module_name in (
+        "routers.notes",
+        "services.note_service",
+        "services.sync_service",
+        "services.webhook_sync",
+    ):
+        monkeypatch.setattr(f"{module_name}.resolve_confined_source_path", _resolve)
+
+
 @pytest.fixture
 def persisted_env(_isolated_env_file):
     """Opt-in access to the test's persisted .env file.
@@ -316,6 +455,19 @@ def persisted_env(_isolated_env_file):
 
 
 @pytest.fixture
+def worker_headers(persisted_env):
+    """Authorization header the internal services (worker) send.
+
+    Trust headers (``X-From-Vault``, ``X-Bulk-Import``) and vault/import
+    note provenance are honored only for requests authenticated with
+    INTERNAL_API_TOKEN (#1332), so tests simulating the vault watcher must
+    present that credential.
+    """
+    persisted_env.write_text("INTERNAL_API_TOKEN=test-internal-token\n")
+    return {"Authorization": "Bearer test-internal-token"}
+
+
+@pytest.fixture
 def client(db_session):
     def override_get_db():
         yield db_session
@@ -326,8 +478,14 @@ def client(db_session):
     original_overrides = dict(app.dependency_overrides)
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_get_current_user
+    app.dependency_overrides[get_current_user_or_internal] = override_get_current_user
 
-    with TestClient(app) as test_client:
+    # The TestClient default peer ("testclient") is NOT a loopback IP — since
+    # #1282 the dev auth bypass applies to loopback clients only, so tests
+    # that exercise it (dev-mode /ws, /webhook/obsidian) must present a
+    # loopback peer address explicitly.
+
+    with TestClient(app, client=("127.0.0.1", 50000)) as test_client:
         yield test_client
 
     app.dependency_overrides.clear()
@@ -347,8 +505,9 @@ def client_no_auth():
 
     original_overrides = dict(app.dependency_overrides)
     app.dependency_overrides[get_current_user] = override_get_current_user
+    app.dependency_overrides[get_current_user_or_internal] = override_get_current_user
 
-    with TestClient(app) as test_client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as test_client:
         yield test_client
 
     app.dependency_overrides.clear()

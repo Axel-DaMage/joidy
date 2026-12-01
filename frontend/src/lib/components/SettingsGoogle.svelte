@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { ExternalLink } from 'lucide-svelte';
+  import ExternalLink from 'lucide-svelte/icons/external-link';
   import DynamicIcon from './DynamicIcon.svelte';
+  import SettingsGmail from './SettingsGmail.svelte';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
@@ -67,15 +68,18 @@
       // endpoint reads them from settings, and an unsaved form would 400
       // with "Google OAuth is not configured" (#1148).
       const creds: Record<string, string> = {};
-      if (systemConfig.google_client_id?.trim()) creds.google_client_id = systemConfig.google_client_id.trim();
-      if (systemConfig.google_client_secret?.trim()) creds.google_client_secret = systemConfig.google_client_secret.trim();
-      if (systemConfig.google_redirect_uri?.trim()) creds.google_redirect_uri = systemConfig.google_redirect_uri.trim();
+      if (systemConfig.google_client_id?.trim())
+        creds.google_client_id = systemConfig.google_client_id.trim();
+      if (systemConfig.google_client_secret?.trim())
+        creds.google_client_secret = systemConfig.google_client_secret.trim();
+      if (systemConfig.google_redirect_uri?.trim())
+        creds.google_redirect_uri = systemConfig.google_redirect_uri.trim();
       if (Object.keys(creds).length > 0) {
         await api.config.update(creds);
       }
 
       const data = await api.google.authUrl();
-      window.open(data.url, '_blank');
+      window.open(data.url, '_blank', 'noopener,noreferrer');
       // The callback persists the tokens server-side; poll until status flips.
       googlePollInterval = setInterval(async () => {
         await checkGoogleStatus();
@@ -129,9 +133,11 @@
   <div class="row-label">
     <span>Google (Calendar · Tasks · Gmail · Contacts)</span>
     {#if googleConnected}
-      <span class="configured-badge">✓</span>
+      <span class="intg-status on"><span class="dot"></span>Conectado</span>
     {:else if isConfigured('google_client_id')}
-      <span class="configured-badge" style="color:var(--text-muted)">+ configurado</span>
+      <span class="intg-status warn"><span class="dot"></span>+ configurado</span>
+    {:else}
+      <span class="intg-status off"><span class="dot"></span>No conectado</span>
     {/if}
   </div>
 
@@ -141,15 +147,15 @@
         Abre la ventana de Google y da permiso… (esperando hasta 5 min)
       </span>
     {:else if googleConnected}
-      <button class="link-btn" onclick={testGmail} disabled={testingGmail}>
+      <button class="intg-btn ghost" onclick={testGmail} disabled={testingGmail}>
         {testingGmail ? 'Probando...' : 'Probar Gmail'}
       </button>
-      <button class="link-btn disconnect-btn" onclick={disconnectGoogle}>Desconectar</button>
+      <button class="intg-btn ghost" onclick={disconnectGoogle}>Desconectar</button>
     {:else if isConfigured('google_client_id')}
-      <button class="link-btn" onclick={startGoogleAuth}>Conectar con Google</button>
+      <button class="intg-btn" onclick={startGoogleAuth}>Conectar con Google</button>
     {:else}
       <button
-        class="link-btn"
+        class="intg-btn"
         onclick={() => {
           showAdvancedGoogle = true;
           showNotification('Pega tu Client ID y Secret de Google y guarda', 'info');
@@ -161,10 +167,10 @@
   </div>
 
   {#if googleError}
-    <p class="hint" style="color: var(--danger); margin: 0;">{googleError}</p>
+    <p class="hint" style="color: var(--error); margin: 0;">{googleError}</p>
   {/if}
 
-    {#if showAdvancedGoogle}
+  {#if showAdvancedGoogle}
     <div
       style="display: flex; flex-direction: column; gap: 8px; border-left: 2px solid var(--border); padding-left: 12px; margin-left: 4px;"
     >
@@ -194,6 +200,8 @@
           placeholder={isConfigured('google_client_id')
             ? '•••••••••••••••••••••••• (configurado)'
             : '1234567890-abc.apps.googleusercontent.com'}
+          aria-label="Google OAuth Client ID"
+          autocomplete="off"
           bind:value={systemConfig.google_client_id}
         />
       </div>
@@ -220,6 +228,8 @@
           placeholder={isConfigured('google_client_secret') && !systemConfig.google_client_secret
             ? '•••••••••••••••• (configurado)'
             : 'GOCSPX-...'}
+          aria-label="Google OAuth Client Secret"
+          autocomplete="off"
           bind:value={systemConfig.google_client_secret}
         />
       </div>
@@ -233,16 +243,22 @@
           class="setting-input mono"
           style="font-size: 11px; padding: 4px 8px;"
           placeholder="http://localhost:8000/integrations/google/callback"
+          aria-label="Redirect URI"
+          autocomplete="off"
           bind:value={systemConfig.google_redirect_uri}
         />
         <p class="hint" style="margin: 0;">
-          Registra este URI exacto en tu OAuth client de Google Cloud (Authorized redirect
-          URIs). Scopes: Calendar, Tasks, Gmail y Contacts (solo lectura).
+          Registra este URI exacto en tu OAuth client de Google Cloud (Authorized redirect URIs).
+          Scopes: Calendar, Tasks, Gmail y Contacts (solo lectura).
         </p>
       </div>
     </div>
   {/if}
 </div>
+
+<!-- Gmail capability + watch status (#42) — lives under the Google OAuth group
+     since it reuses the same connection; reconnect re-runs this flow. -->
+<SettingsGmail googleConnected={googleConnected} onReconnect={startGoogleAuth} />
 
 <style>
   .row {
@@ -275,36 +291,14 @@
     transition: border-color var(--t-fast);
     width: 100%;
   }
-  .setting-input:focus {
-    outline: none;
+  .setting-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
   }
   .configured-badge {
     font-size: 10px;
     color: var(--success);
     margin-left: 4px;
-  }
-  .link-btn {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
-  }
-  .link-btn:hover {
-    opacity: 0.9;
-  }
-  .disconnect-btn {
-    background: transparent;
-    color: var(--text-secondary);
-    border: 1px solid var(--border);
-  }
-  .disconnect-btn:hover {
-    background: var(--hover);
-    border-color: var(--text-muted);
-    color: var(--text-primary);
   }
   .external-setting-link {
     display: inline-flex;

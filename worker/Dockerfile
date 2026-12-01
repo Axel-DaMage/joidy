@@ -1,7 +1,15 @@
-ARG PYTHON_VERSION=3.12
+# Base image pinned by multi-arch index digest (#1391). Dependabot (docker
+# ecosystem) bumps tag + digest together; both stages must use the same reference.
+
+# This deps/runtime skeleton is intentionally mirrored across api/Dockerfile,
+# ai-service/Dockerfile and worker/Dockerfile — keep the shared stages in sync
+# when editing. A shared base image was rejected (#1555): every build entry
+# point uses a per-service context (`docker build ./<svc>`, the dev overlay,
+# CI and publish.yml), so a common FROM would add a published image plus build
+# ordering for no real size or cache win.
 
 # ── deps: build stage with compilers, kept out of the final image ────────────
-FROM python:${PYTHON_VERSION}-slim AS deps
+FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS deps
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -31,7 +39,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     fi
 
 # ── runtime: slim final image ────────────────────────────────────────────────
-FROM python:${PYTHON_VERSION}-slim AS runtime
+FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -59,9 +67,17 @@ RUN addgroup --system --gid ${GID} app && adduser --system --uid ${UID} --ingrou
 
 COPY --chown=app:app . .
 
+# Create the file-logging directory with correct ownership so the app user
+# can write /data/logs/worker.log at runtime (#1720). docker-compose.yml
+# bind-mounts <data>/logs over this path for persistence; the image-side
+# dir keeps a bare `docker run` (no mount) writable too.
+RUN mkdir -p /data/logs && chown -R app:app /data
+
 USER app
 
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=10s \
+# Keep in sync with the docker-compose.yml healthcheck — the compose override
+# wins at runtime; this is only the default for a bare `docker run` (#1555).
+HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=15s \
   CMD curl -f http://localhost:8001/health || exit 1
 
 CMD ["python", "main.py"]

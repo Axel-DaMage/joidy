@@ -4,6 +4,7 @@ import asyncio
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -15,8 +16,10 @@ from watchers import vault_watcher
 from watchers.vault_watcher import (
     PersistentEventLog,
     _extract_tags_from_content,
+    _Fingerprint,
     _fingerprint,
     _is_joidy_file,
+    _is_safe_vault_file,
     _parse_frontmatter,
     delete_note_by_path,
     import_or_update_note,
@@ -69,6 +72,58 @@ class TestVaultParsing(unittest.TestCase):
         assert _fingerprint("abc") != _fingerprint("abd")
 
 
+class TestVaultFileSafety(unittest.TestCase):
+    """Reject symlinks, vault escapes and non-regular files before any
+    read_text() call — a ``vault/leak.md -> /app/.env`` link would otherwise
+    exfiltrate secrets into a note readable via the API (#1293)."""
+
+    def test_regular_file_inside_vault_accepted(self):
+        with tempfile.TemporaryDirectory() as vault:
+            md = Path(vault) / "note.md"
+            md.write_text("content", encoding="utf-8")
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                assert _is_safe_vault_file(md)
+
+    def test_symlink_rejected(self):
+        with tempfile.TemporaryDirectory() as vault, tempfile.TemporaryDirectory() as outside:
+            secret = Path(outside) / ".env"
+            secret.write_text("SECRET_KEY=x", encoding="utf-8")
+            link = Path(vault) / "leak.md"
+            link.symlink_to(secret)
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                assert not _is_safe_vault_file(link)
+
+    def test_symlink_inside_vault_also_rejected(self):
+        """Symlinks are skipped unconditionally — even one pointing at a
+        legit vault file is not a regular vault file itself."""
+        with tempfile.TemporaryDirectory() as vault:
+            real = Path(vault) / "real.md"
+            real.write_text("real", encoding="utf-8")
+            link = Path(vault) / "alias.md"
+            link.symlink_to(real)
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                assert not _is_safe_vault_file(link)
+
+    def test_symlinked_parent_escape_rejected(self):
+        """A file reached through a symlinked directory inside the vault
+        resolves outside the vault root and must be skipped, even though the
+        path itself is not a symlink."""
+        with tempfile.TemporaryDirectory() as vault, tempfile.TemporaryDirectory() as outside:
+            secret = Path(outside) / "escaped.md"
+            secret.write_text("SECRET", encoding="utf-8")
+            (Path(vault) / "linkdir").symlink_to(outside, target_is_directory=True)
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                assert not _is_safe_vault_file(Path(vault) / "linkdir" / "escaped.md")
+
+    def test_non_regular_file_rejected(self):
+        """FIFOs, sockets and devices must never be read as notes (#1293)."""
+        with tempfile.TemporaryDirectory() as vault:
+            fifo = Path(vault) / "pipe.md"
+            os.mkfifo(fifo)
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                assert not _is_safe_vault_file(fifo)
+
+
 class TestPersistentEventLog(unittest.TestCase):
     def test_add_remove_and_pending_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,6 +155,159 @@ class TestPersistentEventLog(unittest.TestCase):
             assert pending[0] == ("/vault/unsynced.md", Change.modified)
             log2.close()
 
+    def test_fingerprints_survive_reopen(self):
+        """Rename fingerprints persist across restarts (#1302), including the
+        recorded file size used to gate rename candidates (#1537)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "events.db"
+            log = PersistentEventLog(log_path)
+            log.set_fingerprint("/vault/a.md", "deadbeef", 1234)
+            log.close()
+
+            log2 = PersistentEventLog(log_path)
+            assert log2.fingerprints() == {"/vault/a.md": _Fingerprint("deadbeef", 1234)}
+            log2.remove_fingerprint("/vault/a.md")
+            assert log2.fingerprints() == {}
+            log2.close()
+
+    def test_fingerprints_table_migrates_size_column(self):
+        """Databases written before the size column existed (#1537) are
+        migrated in place: their rows keep size=NULL and still match renames
+        on hash alone."""
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "events.db"
+            # Simulate a pre-#1537 database: fingerprints table without size.
+            conn = sqlite3.connect(log_path)
+            conn.execute("CREATE TABLE fingerprints (path TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)")
+            conn.execute("INSERT INTO fingerprints (path, fingerprint) VALUES ('/vault/legacy.md', 'cafef00d')")
+            conn.commit()
+            conn.close()
+
+            log = PersistentEventLog(log_path)
+            columns = {row[1] for row in log._conn.execute("PRAGMA table_info(fingerprints)")}
+            assert "size" in columns
+            assert log.fingerprints() == {"/vault/legacy.md": _Fingerprint("cafef00d", None)}
+            # And the migrated table accepts sized writes.
+            log.set_fingerprint("/vault/new.md", "hash", 42)
+            assert log.fingerprints()["/vault/new.md"] == _Fingerprint("hash", 42)
+            log.close()
+
+    def test_wal_mode_and_normal_synchronous(self):
+        """The event log uses WAL + synchronous=NORMAL so commits append a
+        WAL frame without a per-event fsync (#1536)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log = PersistentEventLog(Path(tmp) / "events.db")
+            mode = log._conn.execute("PRAGMA journal_mode").fetchone()[0]
+            synchronous = log._conn.execute("PRAGMA synchronous").fetchone()[0]
+            log.close()
+            assert mode == "wal"
+            assert synchronous == 1  # NORMAL (0=OFF, 2=FULL, 3=EXTRA)
+
+    def test_remove_is_staged_until_commit(self):
+        """remove() no longer commits per event — a second connection sees
+        the rows until commit() flushes the staged deletes (#1536)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "events.db"
+            log = PersistentEventLog(log_path)
+            log.add("/vault/a.md", Change.added)
+            log.add("/vault/b.md", Change.deleted)
+            log.remove("/vault/a.md")
+
+            # Uncommitted on conn1: still visible to a fresh connection.
+            check = PersistentEventLog(log_path)
+            assert {p for p, _ in check.pending()} == {"/vault/a.md", "/vault/b.md"}
+
+            log.commit()
+            assert check.pending() == [("/vault/b.md", Change.deleted)]
+
+            check.close()
+            log.close()
+
+    def test_staged_removes_survive_reopen_after_commit(self):
+        """Batched removals are durable once commit() ran (#1536)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "events.db"
+            log = PersistentEventLog(log_path)
+            log.add("/vault/a.md", Change.added)
+            log.remove("/vault/a.md")
+            log.commit()
+            log.close()
+
+            log2 = PersistentEventLog(log_path)
+            assert log2.pending() == []
+            log2.close()
+
+    class _RecordingConn:
+        """sqlite3.Connection delegate that records PRAGMA synchronous
+        statements, used to prove which commits run at FULL (#1536)."""
+
+        def __init__(self, conn):
+            self._conn = conn
+            self.sync_pragmas: list[str] = []
+
+        def execute(self, sql, parameters=()):
+            if sql.strip().upper().startswith("PRAGMA SYNCHRONOUS"):
+                self.sync_pragmas.append(sql)
+            return self._conn.execute(sql, parameters)
+
+        def commit(self):
+            return self._conn.commit()
+
+        def __getattr__(self, name):
+            return getattr(self._conn, name)
+
+    def test_add_commit_toggles_full_synchronous(self):
+        """add() commits at synchronous=FULL — a lost ADD event for a
+        deleted file is unrecoverable (the file no longer exists, so
+        initial_scan cannot rediscover it) — then restores NORMAL (#1536)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log = PersistentEventLog(Path(tmp) / "events.db")
+            rec = self._RecordingConn(log._conn)
+            log._conn = rec
+
+            log.add("/vault/x.md", Change.deleted)
+
+            assert rec.sync_pragmas == ["PRAGMA synchronous=FULL", "PRAGMA synchronous=NORMAL"]
+            # Resting mode back to NORMAL and the row actually persisted.
+            assert rec.execute("PRAGMA synchronous").fetchone()[0] == 1
+            assert log.pending() == [("/vault/x.md", Change.deleted)]
+            log._conn = rec._conn
+            log.close()
+
+    def test_set_fingerprint_commit_is_durable(self):
+        """set_fingerprint() uses the same durable commit — fingerprints
+        record unprocessed-work state that must survive an OS crash (#1536)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log = PersistentEventLog(Path(tmp) / "events.db")
+            rec = self._RecordingConn(log._conn)
+            log._conn = rec
+
+            log.set_fingerprint("/vault/x.md", "deadbeef")
+
+            assert rec.sync_pragmas == ["PRAGMA synchronous=FULL", "PRAGMA synchronous=NORMAL"]
+            assert log.fingerprints() == {"/vault/x.md": _Fingerprint("deadbeef")}
+            log._conn = rec._conn
+            log.close()
+
+    def test_removal_flush_stays_normal_synchronous(self):
+        """Staged removals of already-processed events flush at NORMAL —
+        losing one only replays idempotent work, so no FULL toggle (#1536)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log = PersistentEventLog(Path(tmp) / "events.db")
+            log.add("/vault/x.md", Change.added)
+
+            rec = self._RecordingConn(log._conn)
+            log._conn = rec
+            log.remove("/vault/x.md")
+            log.commit()
+
+            assert rec.sync_pragmas == []
+            assert rec.execute("PRAGMA synchronous").fetchone()[0] == 1
+            log._conn = rec._conn
+            log.close()
+
 
 class TestVaultSync(unittest.IsolatedAsyncioTestCase):
     def _client(self, responses):
@@ -126,7 +334,8 @@ class TestVaultSync(unittest.IsolatedAsyncioTestCase):
             ]
             client = self._client(responses)
 
-            await import_or_update_note(md, client, "token")
+            with patch.object(vault_watcher.settings, "vault_path", tmp):
+                await import_or_update_note(md, client, "token")
 
             assert client.post.call_count == 1
             payload = client.post.call_args.kwargs["json"]
@@ -145,10 +354,53 @@ class TestVaultSync(unittest.IsolatedAsyncioTestCase):
             ]
             client = self._client(responses)
 
-            await import_or_update_note(md, client, "token")
+            with patch.object(vault_watcher.settings, "vault_path", tmp):
+                await import_or_update_note(md, client, "token")
 
             assert client.put.call_count == 1
             assert client.put.call_args.args[0].endswith("/notes/7")
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_import_or_update_note_skips_symlink(self):
+        """``vault/leak.md -> /app/.env`` must never reach the API (#1293)."""
+        with tempfile.TemporaryDirectory() as vault, tempfile.TemporaryDirectory() as outside:
+            secret = Path(outside) / ".env"
+            secret.write_text("SECRET_KEY=abc\nGEMINI_API_KEY=x", encoding="utf-8")
+            link = Path(vault) / "leak.md"
+            link.symlink_to(secret)
+
+            client = self._client([])
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                await import_or_update_note(link, client, "token")
+
+            assert client.get.call_count == 0
+            assert client.post.call_count == 0
+            assert client.put.call_count == 0
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_initial_scan_skips_symlink(self):
+        """initial_scan filters symlinks before importing (#1293)."""
+        with tempfile.TemporaryDirectory() as vault, tempfile.TemporaryDirectory() as outside:
+            real = Path(vault) / "real.md"
+            real.write_text("real content", encoding="utf-8")
+            secret = Path(outside) / "secret.md"
+            secret.write_text("SECRET", encoding="utf-8")
+            link = Path(vault) / "leak.md"
+            link.symlink_to(secret)
+
+            responses = [
+                FakeResponse(200, []),  # source-paths bulk lookup: API holds nothing
+                FakeResponse(200, []),  # no existing note for real.md
+                FakeResponse(201),  # create real.md
+                FakeResponse(200),  # rebuild-derived
+            ]
+            client = self._client(responses)
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                await vault_watcher.initial_scan(Path(vault), client, "token")
+
+            posted = [c.kwargs["json"]["source_path"] for c in client.post.call_args_list if "json" in c.kwargs]
+            assert str(real) in posted
+            assert str(link) not in posted
 
     @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
     async def test_delete_note_by_path(self):
@@ -190,3 +442,474 @@ class TestVaultSync(unittest.IsolatedAsyncioTestCase):
         # Drain queue manually since we are not running the consumer.
         while not queue.empty():
             queue.get_nowait()
+
+
+class TestInitialScanShortCircuit(unittest.IsolatedAsyncioTestCase):
+    """#1535: initial_scan must not re-import files whose stored content
+    fingerprint already matches the current file content."""
+
+    def tearDown(self):
+        # Module-global fingerprint/event-log state must not leak between tests.
+        vault_watcher._unbind_event_log()
+        vault_watcher._fingerprints.clear()
+
+    def _client(self, responses, source_paths=None):
+        """AsyncMock httpx client; ``responses`` is a list of
+        (method, FakeResponse) tuples popped in order. Any call whose method
+        has no queued response falls back to a 200 default (``[]`` for GET).
+
+        ``source_paths`` controls the GET /notes/source-paths bulk lookup:
+        a list/str iterable is returned as the JSON body, a FakeResponse is
+        returned as-is (e.g. a failing one), an exception is raised. None
+        returns an empty list — the API holds no paths, so nothing is
+        skipped on fingerprints alone.
+        """
+        client = AsyncMock()
+        queue = list(responses)
+
+        def _next(method):
+            for i, (m, _resp) in enumerate(queue):
+                if m == method:
+                    return queue.pop(i)[1]
+            return FakeResponse(200, [] if method == "GET" else {})
+
+        async def _get(url, *args, **kwargs):
+            if str(url).endswith("/notes/source-paths"):
+                if isinstance(source_paths, BaseException):
+                    raise source_paths
+                if isinstance(source_paths, FakeResponse):
+                    return source_paths
+                return FakeResponse(200, list(source_paths or []))
+            return _next("GET")
+
+        async def _post(*args, **kwargs):
+            return _next("POST")
+
+        async def _put(*args, **kwargs):
+            return _next("PUT")
+
+        async def _delete(*args, **kwargs):
+            return _next("DELETE")
+
+        client.get.side_effect = _get
+        client.post.side_effect = _post
+        client.put.side_effect = _put
+        client.delete.side_effect = _delete
+        return client
+
+    @staticmethod
+    def _write(path: Path, content: str) -> str:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return content
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_second_scan_skips_unchanged_files(self):
+        """A restart of a healthy worker is a no-op: files whose stored
+        fingerprint matches their content make zero per-note HTTP calls."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            md_a = root / "a.md"
+            md_b = root / "b.md"
+            content_a = self._write(md_a, "content A")
+            content_b = self._write(md_b, "content B")
+
+            # Simulate fingerprints recorded by the previous run's syncs —
+            # and the API still holding both source_paths.
+            vault_watcher._fingerprints[str(md_a)] = _Fingerprint(_fingerprint(content_a))
+            vault_watcher._fingerprints[str(md_b)] = _Fingerprint(_fingerprint(content_b))
+
+            client = self._client([], source_paths=[str(md_a), str(md_b)])
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                await vault_watcher.initial_scan(root, client, "token")
+
+            # No per-note lookup/create/update — only the one bulk
+            # source-paths GET and the rebuild-derived POST.
+            assert client.get.call_count == 1
+            assert client.get.call_args.args[0].endswith("/notes/source-paths")
+            assert client.put.call_count == 0
+            assert client.post.call_count == 1
+            assert "json" not in client.post.call_args.kwargs  # rebuild-derived, no payload
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_changed_and_new_files_are_synced(self):
+        """Only files with a matching fingerprint are skipped: a file whose
+        content changed since the recorded fingerprint, and a file with no
+        fingerprint at all, are both synced."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            unchanged = root / "same.md"
+            changed = root / "edited.md"
+            new = root / "new.md"
+            same_content = self._write(unchanged, "same content")
+            self._write(changed, "edited content")
+            self._write(new, "brand new")
+
+            vault_watcher._fingerprints[str(unchanged)] = _Fingerprint(_fingerprint(same_content))
+            vault_watcher._fingerprints[str(changed)] = _Fingerprint(_fingerprint("stale content"))
+
+            # The API holds both fingerprinted paths — but a matching
+            # fingerprint only skips when the content still matches.
+            client = self._client(
+                [
+                    ("GET", FakeResponse(200, [])),  # edited.md: no existing note
+                    ("GET", FakeResponse(200, [])),  # new.md: no existing note
+                ],
+                source_paths=[str(unchanged), str(changed)],
+            )
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                await vault_watcher.initial_scan(root, client, "token")
+
+            # The unchanged file was never looked up (per-file GETs carry a
+            # ``source_path`` param; the bulk lookup does not).
+            looked_up = {c.kwargs["params"]["source_path"] for c in client.get.call_args_list if "params" in c.kwargs}
+            assert str(unchanged) not in looked_up
+            assert looked_up == {str(changed), str(new)}
+
+            # Both out-of-sync files were created (no existing note).
+            created = {c.kwargs["json"]["source_path"] for c in client.post.call_args_list if "json" in c.kwargs}
+            assert created == {str(changed), str(new)}
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_pending_event_forces_resync_despite_matching_fingerprint(self):
+        """Crash-recovery conservatism: a path with a pending event in the
+        persistent log is never skipped — its last sync may have failed."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            md = root / "flaky.md"
+            content = self._write(md, "content")
+
+            log = PersistentEventLog(root / "events.db")
+            log.set_fingerprint(str(md), _fingerprint(content), len(content.encode("utf-8")))
+            log.add(str(md), Change.modified)
+            vault_watcher._bind_event_log(log)
+            try:
+                client = self._client(
+                    [
+                        ("GET", FakeResponse(200, [{"id": 7, "source_path": str(md)}])),
+                        ("PUT", FakeResponse(200)),
+                    ],
+                    source_paths=[str(md)],
+                )
+                with patch.object(vault_watcher.settings, "vault_path", vault):
+                    await vault_watcher.initial_scan(root, client, "token")
+
+                # One per-file lookup (the bulk source-paths GET has no params).
+                per_file = [c for c in client.get.call_args_list if "params" in c.kwargs]
+                assert len(per_file) == 1
+                assert client.put.call_count == 1
+                assert client.put.call_args.args[0].endswith("/notes/7")
+            finally:
+                log.close()
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_recreated_file_after_successful_delete_is_resynced(self):
+        """A file deleted at the API and then recreated with identical
+        content must not be skipped — a successful delete drops the stored
+        fingerprint, so the scan sees it as out-of-sync."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            md = root / "phoenix.md"
+            content = "same body"
+            vault_watcher._fingerprints[str(md)] = _Fingerprint(_fingerprint(content))
+
+            # Delete event processed while the file is absent.
+            log = PersistentEventLog(root / "events.db")
+            try:
+                log.add(str(md), Change.deleted)
+                client = self._client(
+                    [
+                        ("GET", FakeResponse(200, [{"id": 9, "source_path": str(md), "updated_at": "t0"}])),
+                        ("DELETE", FakeResponse(200)),
+                    ]
+                )
+                with patch.object(vault_watcher.settings, "vault_path", vault):
+                    await vault_watcher._process_batch({str(md): Change.deleted}, client, "token", log)
+
+                assert client.delete.call_count == 1
+                assert str(md) not in vault_watcher._fingerprints
+
+                # File recreated with identical content → scan resyncs it.
+                self._write(md, content)
+                client = self._client([("GET", FakeResponse(200, []))], source_paths=[str(md)])
+                with patch.object(vault_watcher.settings, "vault_path", vault):
+                    await vault_watcher.initial_scan(root, client, "token")
+
+                created = {c.kwargs["json"]["source_path"] for c in client.post.call_args_list if "json" in c.kwargs}
+                assert str(md) in created
+            finally:
+                log.close()
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_api_missing_path_resyncs_despite_matching_fingerprint(self):
+        """Dev-reset scenario: the sqlite fingerprint store survives a
+        Postgres wipe, so a matching fingerprint alone must NOT skip a file
+        whose source_path the API no longer holds."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            md = root / "ghost.md"
+            content = self._write(md, "survived the reset")
+
+            vault_watcher._fingerprints[str(md)] = _Fingerprint(_fingerprint(content))
+
+            # API holds no source_paths (wiped DB) — the matching fingerprint
+            # is stale state, not proof of sync.
+            client = self._client(
+                [
+                    ("GET", FakeResponse(200, [])),  # per-file lookup: absent
+                    ("POST", FakeResponse(201)),  # create
+                ],
+                source_paths=[],
+            )
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                await vault_watcher.initial_scan(root, client, "token")
+
+            per_file = [c for c in client.get.call_args_list if "params" in c.kwargs]
+            assert [c.kwargs["params"]["source_path"] for c in per_file] == [str(md)]
+            created = {c.kwargs["json"]["source_path"] for c in client.post.call_args_list if "json" in c.kwargs}
+            assert created == {str(md)}
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_source_paths_lookup_failure_resyncs_everything(self):
+        """If the bulk existence check fails, the scan must not skip on
+        unverified fingerprints — fall back to a conservative full resync."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            md_a = root / "a.md"
+            md_b = root / "b.md"
+            vault_watcher._fingerprints[str(md_a)] = _Fingerprint(_fingerprint(self._write(md_a, "content A")))
+            vault_watcher._fingerprints[str(md_b)] = _Fingerprint(_fingerprint(self._write(md_b, "content B")))
+
+            # Every source-paths attempt answers 500 → lookup returns None.
+            client = self._client(
+                [
+                    ("GET", FakeResponse(200, [{"id": 1, "source_path": str(md_a)}])),
+                    ("GET", FakeResponse(200, [])),
+                ],
+                source_paths=FakeResponse(500, raise_error=True),
+            )
+            with (
+                patch.object(vault_watcher.settings, "vault_path", vault),
+                patch("asyncio.sleep", new=AsyncMock()),
+            ):
+                await vault_watcher.initial_scan(root, client, "token")
+
+            # Both files were resynced despite matching fingerprints.
+            looked_up = {c.kwargs["params"]["source_path"] for c in client.get.call_args_list if "params" in c.kwargs}
+            assert looked_up == {str(md_a), str(md_b)}
+            synced = {
+                c.kwargs["json"]["source_path"]
+                for c in client.put.call_args_list + client.post.call_args_list
+                if "json" in c.kwargs
+            }
+            assert synced == {str(md_a), str(md_b)}
+
+
+class TestProcessBatch(unittest.IsolatedAsyncioTestCase):
+    """_process_batch must bound concurrent API calls (#1536): a mass-change
+    event used to fire hundreds of parallel syncs and exhaust the httpx
+    pool. The same Semaphore limit as initial_scan now applies."""
+
+    async def test_process_batch_bounds_concurrency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            pending = {}
+            # Added/modified events on real files.
+            for i in range(12):
+                p = vault / f"note{i}.md"
+                p.write_text(f"content {i}", encoding="utf-8")
+                pending[str(p)] = Change.added
+            # Delete events on paths already gone.
+            for i in range(6):
+                pending[str(vault / f"gone{i}.md")] = Change.deleted
+            # A rename pair: deleted old path whose fingerprint matches the
+            # content of the added file.
+            renamed = vault / "renamed.md"
+            renamed.write_text("moved content", encoding="utf-8")
+            old_path = str(vault / "old.md")
+            vault_watcher._fingerprints[old_path] = _Fingerprint(_fingerprint("moved content"), len(b"moved content"))
+            pending[old_path] = Change.deleted
+            pending[str(renamed)] = Change.added
+
+            running = 0
+            peak = 0
+            calls = {"import": 0, "delete": 0, "rename": 0}
+
+            async def tracked(kind):
+                nonlocal running, peak
+                running += 1
+                peak = max(peak, running)
+                calls[kind] += 1
+                await asyncio.sleep(0.01)
+                running -= 1
+                return True
+
+            async def fake_import(filepath, client, token, **kwargs):
+                return await tracked("import")
+
+            async def fake_delete(path, client, token):
+                return await tracked("delete")
+
+            async def fake_rename(old, new, client, token):
+                return await tracked("rename")
+
+            log_path = vault / "events.db"
+            log = PersistentEventLog(log_path)
+            for path, ct in pending.items():
+                log.add(path, ct)
+
+            try:
+                with (
+                    patch.object(vault_watcher.settings, "vault_path", str(vault)),
+                    patch.object(vault_watcher, "import_or_update_note", new=fake_import),
+                    patch.object(vault_watcher, "delete_note_by_path", new=fake_delete),
+                    patch.object(vault_watcher, "rename_note_path", new=fake_rename),
+                ):
+                    await vault_watcher._process_batch(dict(pending), AsyncMock(), "token", log)
+
+                # 20 events, semaphore of BATCH_CONCURRENCY: real parallelism
+                # but never more than the cap.
+                assert peak <= vault_watcher.BATCH_CONCURRENCY
+                assert peak > 1
+                assert calls == {"import": 12, "delete": 6, "rename": 1}
+
+                # The batch flushed staged event-log removals — a fresh
+                # connection sees the log fully drained.
+                check = PersistentEventLog(log_path)
+                assert check.pending() == []
+                check.close()
+            finally:
+                log.close()
+                vault_watcher._fingerprints.pop(old_path, None)
+
+
+class TestAsyncReadsAndRenameSizeGate(unittest.IsolatedAsyncioTestCase):
+    """#1537: vault file reads run off the event loop, and rename detection
+    gates candidates on st_size before paying a full read."""
+
+    def tearDown(self):
+        # Module-global fingerprint/event-log state must not leak between tests.
+        vault_watcher._unbind_event_log()
+        vault_watcher._fingerprints.clear()
+
+    @staticmethod
+    def _read_spy(record: list):
+        """Wrap the real _read_vault_file, recording the calling thread id
+        and the path of every file actually read."""
+        real_read = vault_watcher._read_vault_file
+
+        def spy(path):
+            record.append((threading.get_ident(), path))
+            return real_read(path)
+
+        return spy
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_import_reads_file_off_the_event_loop(self):
+        """_read_vault_file used to slurp up to 5 MiB on the event loop —
+        it must now run in a worker thread via asyncio.to_thread (#1537)."""
+        main_tid = threading.get_ident()
+        reads: list = []
+        with tempfile.TemporaryDirectory() as tmp:
+            md = Path(tmp) / "note.md"
+            md.write_text("content", encoding="utf-8")
+            client = AsyncMock()
+            client.get.return_value = FakeResponse(200, [])
+            client.post.return_value = FakeResponse(201)
+
+            with (
+                patch.object(vault_watcher.settings, "vault_path", tmp),
+                patch.object(vault_watcher, "_read_vault_file", self._read_spy(reads)),
+            ):
+                await import_or_update_note(md, client, "token")
+
+            assert len(reads) == 1
+            assert reads[0][1] == md
+            assert reads[0][0] != main_tid
+            assert client.post.call_count == 1
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_size_mismatched_rename_candidates_are_not_read(self):
+        """A delete × adds batch used to fully read every added file to
+        compare hashes — O(D×A) full reads (#1537). A candidate whose byte
+        size differs from the deleted file's recorded size can never match;
+        it must be skipped on stat() alone."""
+        main_tid = threading.get_ident()
+        reads: list = []
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            decoy = vault / "decoy.md"  # different size — must never be read
+            decoy.write_text("entirely different, much longer content", encoding="utf-8")
+            moved = vault / "moved.md"
+            content = "the moved note body"
+            moved.write_text(content, encoding="utf-8")
+            old_path = str(vault / "old.md")
+
+            vault_watcher._fingerprints[old_path] = _Fingerprint(_fingerprint(content), len(content.encode("utf-8")))
+
+            renames: list = []
+
+            async def fake_rename(old, new, client, token):
+                renames.append((old, str(new)))
+                return True
+
+            log = PersistentEventLog(vault / "events.db")
+            pending = {
+                old_path: Change.deleted,
+                str(decoy): Change.added,
+                str(moved): Change.added,
+            }
+            for path, ct in pending.items():
+                log.add(path, ct)
+            try:
+                with (
+                    patch.object(vault_watcher.settings, "vault_path", str(vault)),
+                    patch.object(vault_watcher, "_read_vault_file", self._read_spy(reads)),
+                    patch.object(vault_watcher, "rename_note_path", new=fake_rename),
+                    patch.object(vault_watcher, "import_or_update_note", new=AsyncMock(return_value=True)),
+                    patch.object(vault_watcher, "delete_note_by_path", new=AsyncMock(return_value=True)),
+                ):
+                    await vault_watcher._process_batch(dict(pending), AsyncMock(), "token", log)
+            finally:
+                log.close()
+
+            # The decoy was rejected by the stat() gate before any read; only
+            # the size-matching candidate was read — off the event loop.
+            assert [path for _tid, path in reads] == [moved]
+            assert all(tid != main_tid for tid, _path in reads)
+            assert renames == [(old_path, str(moved))]
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_fingerprint_without_size_still_detects_rename(self):
+        """Fingerprints persisted before the size column existed carry no
+        size — they must still pair delete+add on hash alone (#1537)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            moved = vault / "moved.md"
+            content = "legacy fingerprinted body"
+            moved.write_text(content, encoding="utf-8")
+            old_path = str(vault / "old.md")
+
+            # Legacy entry: hash only, no size (pre-#1537 persisted row).
+            vault_watcher._fingerprints[old_path] = _Fingerprint(_fingerprint(content))
+
+            renames: list = []
+
+            async def fake_rename(old, new, client, token):
+                renames.append((old, str(new)))
+                return True
+
+            log = PersistentEventLog(vault / "events.db")
+            pending = {old_path: Change.deleted, str(moved): Change.added}
+            for path, ct in pending.items():
+                log.add(path, ct)
+            try:
+                with (
+                    patch.object(vault_watcher.settings, "vault_path", str(vault)),
+                    patch.object(vault_watcher, "rename_note_path", new=fake_rename),
+                ):
+                    await vault_watcher._process_batch(dict(pending), AsyncMock(), "token", log)
+
+                assert renames == [(old_path, str(moved))]
+            finally:
+                log.close()

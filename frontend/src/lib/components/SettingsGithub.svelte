@@ -1,8 +1,13 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { SlidersHorizontal } from 'lucide-svelte';
+  // Lucide dropped brand icons, so DynamicIcon name="Github" never resolved —
+  // it pulled the full ~855 kB lucide chunk just to render a Circle fallback
+  // (#1543). Phosphor ships the real GitHub mark; import it directly (#257).
+  import { GithubLogoIcon } from 'phosphor-svelte';
   import SettingsGithubAdvanced from './SettingsGithubAdvanced.svelte';
   import { api } from '$lib/api';
+  import { getGithubStatus } from '$lib/stores/github';
   import { showNotification } from '$lib/stores/notifications';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
@@ -19,7 +24,7 @@
   let githubAuthError = $state('');
   let githubUserCode = $state('');
   let githubVerificationUri = $state('');
-  let githubDeviceCode = '';
+  let githubPollToken = '';
   let githubPollInterval = 5;
   let githubExpiresAt = 0;
   let githubPollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -44,7 +49,10 @@
 
   async function checkGithubStatus() {
     try {
-      const status = await api.github.status();
+      // force: this runs right after connect/disconnect mutations and must
+      // observe the fresh state — it also re-seeds the shared cache before
+      // joidy:github-* events wake the other consumers (#1545).
+      const status = await getGithubStatus(true);
       githubConnected = status.connected;
       githubUsername = status.username || '';
       if (githubUsername && !githubUsernameInput) {
@@ -86,7 +94,7 @@
     githubAuthError = '';
     githubUserCode = '';
     githubVerificationUri = '';
-    githubDeviceCode = '';
+    githubPollToken = '';
     githubPollInterval = 5;
     githubExpiresAt = 0;
     if (githubPollTimer) {
@@ -100,13 +108,13 @@
     githubAuthError = '';
     try {
       const data = await api.github.startDeviceAuth();
-      githubDeviceCode = data.device_code;
+      githubPollToken = data.poll_token;
       githubUserCode = data.user_code;
       githubVerificationUri = data.verification_uri;
       githubPollInterval = data.interval || 5;
       githubExpiresAt = Date.now() + (data.expires_in || 900) * 1000;
       if (githubVerificationUri) {
-        window.open(githubVerificationUri, '_blank');
+        window.open(githubVerificationUri, '_blank', 'noopener,noreferrer');
       }
       await pollGithubDeviceCode();
     } catch (e: any) {
@@ -116,7 +124,7 @@
   }
 
   async function pollGithubDeviceCode() {
-    if (!githubDeviceCode) {
+    if (!githubPollToken) {
       clearGithubAuth();
       return;
     }
@@ -126,7 +134,7 @@
       return;
     }
     try {
-      const result = await api.github.pollDeviceCode(githubDeviceCode);
+      const result = await api.github.pollDeviceCode(githubPollToken);
       if (result.status === 'authorized') {
         await api.config.update({ github_token: result.access_token, github_username: '' });
         await checkGithubStatus();
@@ -151,7 +159,7 @@
         githubPollInterval += 5;
       }
       // Don't reschedule if the panel was destroyed mid-poll (#1003).
-      if (destroyed || !githubDeviceCode) return;
+      if (destroyed || !githubPollToken) return;
       githubPollTimer = setTimeout(pollGithubDeviceCode, githubPollInterval * 1000);
     } catch (e: any) {
       if (githubPollTimer) {
@@ -179,9 +187,11 @@
 <!-- GitHub Integration -->
 <div class="row">
   <div class="row-label">
-    <DynamicIcon name="Github" size={13} />
+    <GithubLogoIcon size={13} />
     <span>GitHub</span>
-    {#if githubConnected}<span class="configured-badge">✓</span>{/if}
+    <span class="intg-status" class:on={githubConnected} class:off={!githubConnected}>
+      <span class="dot"></span>{githubConnected ? 'Conectado' : 'No conectado'}
+    </span>
   </div>
   {#if githubAuthLoading}
     <span class="mono" style="font-size:12px; color: var(--text-muted);">
@@ -197,10 +207,10 @@
   {:else if githubConnected}
     <div style="display:flex; align-items:center; gap:8px;">
       <span class="mono" style="font-size:12px; color: var(--xp);">@{githubUsername}</span>
-      <button class="link-btn disconnect-btn" onclick={disconnectGithub}>Desconectar</button>
+      <button class="intg-btn ghost" onclick={disconnectGithub}>Desconectar</button>
     </div>
   {:else}
-    <button class="link-btn" onclick={startGithubAuth} disabled={githubAuthLoading}
+    <button class="intg-btn" onclick={startGithubAuth} disabled={githubAuthLoading}
       >Conectar OAuth</button
     >
   {/if}
@@ -214,14 +224,16 @@
       class="setting-input mono"
       style="font-size: 12px; padding: 6px 10px; flex: 1;"
       placeholder="Tu usuario de GitHub (ej: torvalds)"
+      aria-label="Usuario de GitHub"
+      autocomplete="off"
       bind:value={githubUsernameInput}
       onkeydown={(e) => {
         if (e.key === 'Enter') connectGithubByUsername();
       }}
     />
     <button
-      class="link-btn"
-      style="white-space: nowrap; padding: 6px 14px;"
+      class="intg-btn"
+      style="white-space: nowrap;"
       onclick={connectGithubByUsername}
       disabled={githubConnectingUsername || !githubUsernameInput.trim()}
     >
@@ -235,7 +247,7 @@
 {/if}
 
 {#if githubAuthError && !githubAuthLoading}
-  <p class="hint" style="color:var(--danger); margin-top: 6px;">{githubAuthError}</p>
+  <p class="hint" style="color:var(--error); margin-top: 6px;">{githubAuthError}</p>
 {/if}
 
 <!-- Botón para alternar configuración manual/avanzada -->
@@ -244,9 +256,10 @@
     type="button"
     class="toggle"
     style="font-size: 10px; padding: 3px 8px;"
+    aria-expanded={showAdvancedGithub}
     onclick={() => (showAdvancedGithub = !showAdvancedGithub)}
   >
-    <DynamicIcon name="SlidersHorizontal" size={11} />
+    <SlidersHorizontal size={11} />
     <span
       >{showAdvancedGithub
         ? 'Ocultar configuración avanzada'
@@ -293,14 +306,9 @@
     transition: border-color var(--t-fast);
     width: 100%;
   }
-  .setting-input:focus {
-    outline: none;
-  }
-
-  .configured-badge {
-    font-size: 10px;
-    color: var(--success);
-    margin-left: 4px;
+  .setting-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
   }
 
   /* Restaurado: se perdió en el split #1067 (vivía en SettingsPanel). */
@@ -324,28 +332,4 @@
     border-color: var(--text-muted);
   }
 
-  .link-btn {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
-  }
-  .link-btn:hover {
-    opacity: 0.9;
-  }
-
-  .disconnect-btn {
-    background: transparent;
-    color: var(--text-secondary);
-    border: 1px solid var(--border);
-  }
-  .disconnect-btn:hover {
-    background: var(--hover);
-    border-color: var(--text-muted);
-    color: var(--text-primary);
-  }
 </style>

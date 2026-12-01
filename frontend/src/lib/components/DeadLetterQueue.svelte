@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api, type EmbeddingFailure } from '$lib/api';
   import Card from './Card.svelte';
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { TriangleAlert } from 'lucide-svelte';
   import { getLocale } from '$lib/stores/locale';
   import { t } from 'svelte-i18n';
 
@@ -61,7 +61,7 @@
 
 <Card padding="md">
   <div class="dlq-header">
-    <h3><DynamicIcon name="TriangleAlert" /> Embeddings fallidos</h3>
+    <h3><TriangleAlert size={18} /> Embeddings fallidos</h3>
     {#if failures.length > 0}
       <button class="btn-sm btn-danger" onclick={purgeAll} disabled={purging}>
         {purging ? 'Purgando...' : 'Purgar todos'}
@@ -110,7 +110,7 @@
     gap: 6px;
   }
   .muted {
-    color: var(--color-muted, #888);
+    color: var(--text-muted, #888888);
     font-size: 0.85rem;
     text-align: center;
     padding: 24px 0;
@@ -127,7 +127,7 @@
     gap: 8px;
     padding: 8px;
     border-radius: 6px;
-    background: var(--color-surface, #f5f5f5);
+    background: var(--elevated, transparent);
   }
   .dlq-info {
     display: flex;
@@ -141,11 +141,11 @@
   }
   .dlq-meta {
     font-size: 0.75rem;
-    color: var(--color-muted, #888);
+    color: var(--text-muted, #888888);
   }
   .dlq-error {
     font-size: 0.75rem;
-    color: var(--color-error, #e53e3e);
+    color: var(--error, #ef4444);
     font-family: monospace;
     word-break: break-word;
     max-height: 40px;
@@ -154,9 +154,10 @@
   .btn-sm {
     padding: 4px 10px;
     font-size: 0.8rem;
-    border: 1px solid var(--color-border, #ddd);
+    border: 1px solid var(--border, #1a1a1a);
     border-radius: 4px;
-    background: var(--color-bg, #fff);
+    background: var(--surface, transparent);
+    color: var(--text-primary, inherit);
     cursor: pointer;
     white-space: nowrap;
   }
@@ -165,7 +166,7 @@
     cursor: not-allowed;
   }
   .btn-danger {
-    color: var(--color-error, #e53e3e);
-    border-color: var(--color-error, #e53e3e);
+    color: var(--error, #ef4444);
+    border-color: var(--error, #ef4444);
   }
 </style>

@@ -1,52 +1,103 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
+  import { appHeaderTabs } from '$lib/stores/appHeader';
   import { page } from '$app/state';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto, replaceState } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import Plus from 'lucide-svelte/icons/plus';
+  import Check from 'lucide-svelte/icons/check';
+  import ChevronDown from 'lucide-svelte/icons/chevron-down';
+  import Calendar from 'lucide-svelte/icons/calendar';
+  import CalendarDays from 'lucide-svelte/icons/calendar-days';
+  import Clock from 'lucide-svelte/icons/clock';
+  import Pencil from 'lucide-svelte/icons/pencil';
+  import X from 'lucide-svelte/icons/x';
+  import ChevronRight from 'lucide-svelte/icons/chevron-right';
+  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
+  import Settings from 'lucide-svelte/icons/settings';
+  import Palette from 'lucide-svelte/icons/palette';
+  import Hexagon from 'lucide-svelte/icons/hexagon';
+  import Inbox from 'lucide-svelte/icons/inbox';
+  import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
+  import FilePen from 'lucide-svelte/icons/file-pen';
+  import Tag from 'lucide-svelte/icons/tag';
+  import FileText from 'lucide-svelte/icons/file-text';
+  import Pin from 'lucide-svelte/icons/pin';
+  import PinOff from 'lucide-svelte/icons/pin-off';
+  import Zap from 'lucide-svelte/icons/zap';
+  import List from 'lucide-svelte/icons/list';
+  import HistoryIcon from 'lucide-svelte/icons/history';
+  import Ban from 'lucide-svelte/icons/ban';
+  import Flame from 'lucide-svelte/icons/flame';
+  import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
+  import Percent from 'lucide-svelte/icons/percent';
+  import Lock from 'lucide-svelte/icons/lock';
+  import Target from 'lucide-svelte/icons/target';
   import {
-    Plus,
-    Check,
-    ChevronDown,
-    Calendar,
-    ChartColumn,
-    Clock,
-    LayoutDashboard,
-    Pause,
-    Play,
-    Ban,
-    Pencil,
-    X,
-    Flame,
-    ChevronRight,
-    ChevronLeft,
-    TrendingUp,
-    TrendingDown,
-    ChartPie,
-    Activity,
-    Target,
-    Trophy,
-    Settings,
-    Palette,
-    Hexagon,
-    ListFilter,
-    TriangleAlert,
-    FilePen,
-    Tag,
-    FileText,
-    Pin,
-    PinOff,
-  } from 'lucide-svelte';
-  import { api, type Goal, type Tag as TagType, type Note } from '$lib/api';
+    api,
+    type CalendarEvent,
+    type CalendarTask,
+    type Goal,
+    type GoalContext,
+    type Tag as TagType,
+    type Note,
+    type PersonalStreak,
+  } from '$lib/api';
+  import PlanningCalendar, {
+    type CalendarDayBadge,
+    type CalendarDayChip,
+  } from '$lib/components/calendar/PlanningCalendar.svelte';
+  import CalendarLayerToggles from '$lib/components/calendar/CalendarLayerToggles.svelte';
+  import {
+    CHIP_DENSITY_LIMITS,
+    PLAN_TEMPS,
+    agendaDaysFor,
+    assignGoal,
+    assignedIdsForDate,
+    calendarLayers,
+    chipDensity,
+    getNormalizedDate,
+    jumpToPlanningDay,
+    loadAssignmentsForDate,
+    loadAssignmentsForRange,
+    monthCellsFor,
+    planningAssignments,
+    planningCursor,
+    planningEventSources,
+    planningSelectedDay,
+    planningView,
+    refreshAssignmentsForDate,
+    selectPlanningDay,
+    goPlanningToday,
+    setPlanningView,
+    shiftPlanningPeriod,
+    unassignGoal,
+    weekDaysFor,
+  } from '$lib/stores/planningCalendar';
   import GoalFilters from '$lib/components/GoalFilters.svelte';
+  import GoalInbox from '$lib/components/GoalInbox.svelte';
   import GoalList from '$lib/components/GoalList.svelte';
-  import { use24HourClock } from '$lib/stores/settings';
-  import { getLocale } from '$lib/stores/locale';
+  import GoalStatsRail from '$lib/components/GoalStatsRail.svelte';
+  import GoalUpcoming from '$lib/components/GoalUpcoming.svelte';
+  import { inboxCount } from '$lib/utils/goalTriage';
+  import { localDayKey } from '$lib/utils/date';
+  import {
+    buildHistoryEvents,
+    computeHistoryStats,
+    daysBeforeKey,
+    groupHistoryEvents,
+    type HistoryEvent,
+    type HistoryEventKind,
+  } from '$lib/utils/goalsHistory';
   import { applyGamificationResult, showXPGain } from '$lib/stores/gamification';
+  import { showNotification } from '$lib/stores/notifications';
   import {
     getCachedData,
     setCachedData,
     loadUserSettings,
     patchUserSettings,
   } from '$lib/utils/userSettings';
+  import { loadPref, savePref, removePref } from '$lib/utils/persistedState';
   import { logger } from '$lib/utils/logger';
   import {
     GOALS_SPECIFIC_COLOR_PRESETS,
@@ -59,37 +110,88 @@
     suggestIconKey,
   } from '$lib/utils/iconSuggest';
   import StreakIcon from '$lib/components/StreakIcon.svelte';
-  import GoalCard from '$lib/components/GoalCard.svelte';
   import LazyIconPicker from '$lib/components/LazyIconPicker.svelte';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
+  import GoalFromEventModal, { type GoalEventSeed } from '$lib/components/GoalFromEventModal.svelte';
   import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
+  import { focusTrap } from '$lib/actions/focusTrap';
+  import { marquee } from '$lib/actions/marquee';
   import { t } from 'svelte-i18n';
+  import { locale } from '$lib/stores/locale';
 
-  // Lazy-load the heavy StreakHeatmap (561 lines) so it is split into a
-  // separate chunk and only downloaded when the planning or history tab is
-  // active — the only tabs that render it (#347).
+  // Lazy-load the StreakHeatmap (calendar family) so it is split into a
+  // separate chunk and only downloaded when the history tab is active — the
+  // only tab that renders it (#347). A failed chunk surfaces an
+  // error + retry instead of leaving the slot empty forever (#1459).
   let StreakHeatmap = $state<typeof import('$lib/components/StreakHeatmap.svelte').default | null>(
     null
   );
+  let heatmapChunkError = $state(false);
+  let heatmapChunkLoading = $state(false);
+  function loadStreakHeatmap() {
+    if (StreakHeatmap || heatmapChunkLoading) return;
+    heatmapChunkLoading = true;
+    heatmapChunkError = false;
+    import('$lib/components/StreakHeatmap.svelte')
+      .then((m) => (StreakHeatmap = m.default))
+      .catch((err) => {
+        logger.error('[goals] StreakHeatmap chunk failed:', err);
+        heatmapChunkError = true;
+      })
+      .finally(() => (heatmapChunkLoading = false));
+  }
   $effect(() => {
-    if ((currentTab === 'planning' || currentTab === 'history') && !StreakHeatmap) {
-      import('$lib/components/StreakHeatmap.svelte').then((m) => (StreakHeatmap = m.default));
+    if (currentTab === 'history' && !StreakHeatmap && !heatmapChunkError) {
+      loadStreakHeatmap();
     }
   });
 
   let goals = $state<Goal[]>([]);
   let tags = $state<TagType[]>([]);
   let notes = $state<Note[]>([]);
-  // XP events from gamification — used for real activity timestamps
-  let xpEvents = $state<{ type: string; xp: number; at: string }[]>([]);
-  let currentTab = $state<'today' | 'planning' | 'history' | 'analytics' | 'editor'>('editor');
+  const VALID_TABS = ['editor', 'inbox', 'planning', 'history'] as const;
+  let currentTab = $state<(typeof VALID_TABS)[number]>('editor');
+
+  // Page tabs live in the global app header (shared store, cleared on unmount).
+  $effect(() => {
+    appHeaderTabs.set({
+      label: 'Goals sections',
+      activeId: currentTab,
+      onselect: (id) => {
+        if (id === 'editor' || id === 'inbox' || id === 'planning' || id === 'history') {
+          currentTab = id;
+        }
+      },
+      tabs: [
+        { id: 'exec', label: $t('executionPage.tabLabel'), icon: Zap, href: '/goals/ejecucion' },
+        { id: 'editor', label: 'Editor', icon: Pencil },
+        {
+          id: 'inbox',
+          label: $t('goalsPage.inboxTab'),
+          icon: Inbox,
+          badge: inboxBadgeCount,
+        },
+        { id: 'planning', label: 'Planificación', icon: Clock },
+        { id: 'history', label: 'Historial', icon: Calendar },
+      ],
+    });
+  });
+  onDestroy(() => appHeaderTabs.set(null));
   let currentPlanningTab = $state<'WEEKLY' | 'MONTHLY' | 'ANNUAL'>('ANNUAL');
   let showAddForm = $state(false);
   let goalSearchQuery = $state('');
   let goalFilterState = $state<string | null>(null);
+  // Energy-context filter for the editor list (#1200); persisted in goalsUi.
+  let goalContextFilter = $state<GoalContext | null>(null);
   // Matches the states rendered by GoalFilters.svelte (null = "Todos")
-  const VALID_EDITOR_FILTERS = ['PINNED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'FAILED'] as const;
+  const VALID_EDITOR_FILTERS = ['PINNED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'FAILED', 'INBOX'] as const;
+  const VALID_POOL_FILTERS = ['recent', 'active', 'completed', 'failed'] as const;
+  const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+  let inboxBadgeCount = $derived(inboxCount(goals));
   let pinnedGoals = $state<Set<number>>(new Set());
+  // Last goal opened in the goal editor (/goals/[id]) — persisted so the
+  // editor list can highlight it across sessions (#1673).
+  let lastEditedGoalId = $state<number | null>(null);
   let deleteConfirm = $state<number | null>(null);
 
   function togglePinned(goalId: number) {
@@ -276,6 +378,7 @@
     ANNUAL: 'Anual',
   };
   const STATE_LABELS: Record<string, string> = {
+    INBOX: 'Inbox',
     ACTIVE: 'Activo',
     PAUSED: 'Pausado',
     COMPLETED: 'Completado',
@@ -329,14 +432,10 @@
     }
   }
 
-  let _todayStr = $derived.by(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  });
-  let dailyGoals = $derived(
-    goals.filter((g) => g.state !== 'CANCELLED' && isAssigned(g.id, _todayStr))
-  );
-  let planningGoals = $derived(goals.filter((g) => g.state !== 'CANCELLED'));
+  // Untriaged inbox captures (#1200) live in their own tab — they must not
+  // leak into dashboards, planning lists or statistics.
+  const isListGoal = (g: Goal) => g.state !== 'INBOX' && g.state !== 'CANCELLED';
+  let planningGoals = $derived(goals.filter(isListGoal));
   let pendingGoals = $derived(goals.filter((g) => g.pending_removal));
 
   let historyData = $state<any[]>([]);
@@ -368,23 +467,97 @@
     historyData = Array.from(dataMap.values());
   });
 
-  // ── History tab state ──
-  const _now = new Date();
-  let selectedHistoryDate = $state<string | null>(
-    `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}-${String(_now.getDate()).padStart(2, '0')}`
+  // ── History tab state (#1669) ──
+  // Timeline/agenda model: each goal contributes at most one feed entry from
+  // its terminal state. The feed groups entries by local day (newest first)
+  // and the heatmap acts as a navigator that scrolls the feed to the day.
+  // Feed/stats logic lives in $lib/utils/goalsHistory.ts.
+  let selectedHistoryDate = $state<string | null>(localDayKey(new Date()));
+
+  const historyEvents: HistoryEvent[] = $derived(buildHistoryEvents(goals));
+
+  // Filters — persisted in goalsUi next to the editor prefs.
+  type HistoryStateFilter = 'ALL' | HistoryEventKind;
+  const HISTORY_STATE_FILTERS: HistoryStateFilter[] = ['ALL', 'COMPLETED', 'FAILED', 'CANCELLED'];
+  const HISTORY_STATE_LABEL_KEYS: Record<HistoryStateFilter, string> = {
+    ALL: 'goalsPage.history.stateAll',
+    COMPLETED: 'goalsPage.history.stateCompleted',
+    FAILED: 'goalsPage.history.stateFailed',
+    CANCELLED: 'goalsPage.history.stateCancelled',
+  };
+  // 0 = all time; mirrors analyticsUi.rangeDays preset style (#1499).
+  const HISTORY_RANGE_OPTIONS = [7, 30, 90, 365, 0] as const;
+  const HISTORY_RANGE_LABEL_KEYS: Record<number, string> = {
+    7: 'goalsPage.history.range7d',
+    30: 'goalsPage.history.range30d',
+    90: 'goalsPage.history.range90d',
+    365: 'goalsPage.history.range365d',
+    0: 'goalsPage.history.rangeAll',
+  };
+  const HISTORY_DEFAULT_RANGE = 90;
+
+  let historyStateFilter = $state<HistoryStateFilter>('ALL');
+  let historyGoalFilter = $state<number | null>(null);
+  let historyRangeDays = $state<number>(HISTORY_DEFAULT_RANGE);
+
+  const historyRangeStart = $derived.by(() =>
+    historyRangeDays <= 0 ? null : daysBeforeKey(todayIso, historyRangeDays)
   );
 
-  let goalsForDate = $derived.by(() => {
-    if (!selectedHistoryDate) return { completed: [], failed: [] };
-    const completed = goals.filter(
-      (g) =>
-        (g.state === 'COMPLETED' || g.is_completed) &&
-        g.completed_at?.startsWith(selectedHistoryDate!)
-    );
-    const failed = goals.filter(
-      (g) => g.state === 'FAILED' && g.updated_at?.startsWith(selectedHistoryDate!)
-    );
-    return { completed, failed };
+  // Events scoped by period + goal — the summary strip ignores the state
+  // filter so it always describes the whole selected period.
+  const historyScopedEvents = $derived(
+    historyEvents.filter(
+      (e) =>
+        (historyGoalFilter === null || e.goal.id === historyGoalFilter) &&
+        (!historyRangeStart || e.date >= historyRangeStart)
+    )
+  );
+
+  const filteredHistoryEvents = $derived(
+    historyScopedEvents.filter(
+      (e) => historyStateFilter === 'ALL' || e.kind === historyStateFilter
+    )
+  );
+
+  // Chronological agenda groups for the feed column.
+  const historyGroups = $derived(groupHistoryEvents(filteredHistoryEvents));
+
+  // Goal filter only lists goals that actually produced history entries.
+  const historyGoalOptions = $derived(
+    [...new Map(historyEvents.map((e) => [e.goal.id, e.goal])).values()].sort((a, b) =>
+      a.title.localeCompare(b.title)
+    )
+  );
+
+  // Summary strip: per-period KPIs in the analytics card language.
+  const historyStats = $derived(computeHistoryStats(historyScopedEvents));
+
+  const historyFiltersActive = $derived(
+    historyStateFilter !== 'ALL' ||
+      historyGoalFilter !== null ||
+      historyRangeDays !== HISTORY_DEFAULT_RANGE
+  );
+
+  function clearHistoryFilters() {
+    historyStateFilter = 'ALL';
+    historyGoalFilter = null;
+    historyRangeDays = HISTORY_DEFAULT_RANGE;
+  }
+
+  let historyFeedEl = $state<HTMLElement | null>(null);
+
+  // Heatmap → feed navigation: picking a day scrolls its agenda group into
+  // view and marks it selected. Honors prefers-reduced-motion (#1657).
+  $effect(() => {
+    const el = historyFeedEl;
+    const date = selectedHistoryDate;
+    const groups = historyGroups;
+    if (!el || !date || currentTab !== 'history' || groups.length === 0) return;
+    const group = el.querySelector(`[data-hist-date="${date}"]`);
+    if (!(group instanceof HTMLElement)) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    group.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   });
 
   function formatHistoryDate(iso: string | null): string {
@@ -410,7 +583,6 @@
   }
 
   let loadError = $state('');
-  let streakData = $state({ current_streak: 0, best_streak: 0 });
 
   function deduplicateGoals(arr: Goal[]): Goal[] {
     const seen = new Set<number>();
@@ -421,18 +593,50 @@
     });
   }
 
-  onMount(async () => {
-    // restore UI state immediately to prevent flash
+  onMount(() => {
+    // Re-derive "today" on a poll + tab focus so highlights, daily lists and
+    // planning buckets roll over at midnight without a reload (#1306).
+    const todayTimer = setInterval(syncToday, 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncToday();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    void (async () => {
+    // Restore UI state immediately to prevent flash. All view prefs live
+    // under the `joidy.goals.*` namespace (device-level, survives logout);
+    // the legacy `goals.*` keys are migrated on first read (#1673).
     try {
-      const savedTab = localStorage.getItem('goals.currentTab');
-      if (savedTab) currentTab = savedTab as typeof currentTab;
-      const savedDate = localStorage.getItem('goals.selectedPlanningDate');
-      if (savedDate) selectedPlanningDate = savedDate;
-      const savedHistoryDate = localStorage.getItem('goals.selectedHistoryDate');
+      const savedTab = loadPref<string | null>('goals', 'tab', null, {
+        legacyKey: 'goals.currentTab',
+      });
+      // Analytics moved to its own page (#1499) — migrate the legacy tab.
+      if (savedTab === 'analytics') {
+        removePref('goals', 'tab');
+        void goto('/analytics', { replaceState: true });
+      } else if (savedTab && (VALID_TABS as readonly string[]).includes(savedTab)) {
+        currentTab = savedTab as typeof currentTab;
+      }
+      // Planning selection, view and cursor restore through the shared
+      // planning-calendar store (#1660) — it hydrates `joidy.calendar.*`
+      // with `joidy.goals.*`/legacy-key migration (#1673).
+      const savedHistoryDate = loadPref<string | null>('goals', 'historyDate', null, {
+        legacyKey: 'goals.selectedHistoryDate',
+        isValid: (v) => typeof v === 'string' && ISO_DAY.test(v),
+      });
       if (savedHistoryDate) selectedHistoryDate = savedHistoryDate;
+      poolFilter = loadPref<(typeof VALID_POOL_FILTERS)[number]>('goals', 'poolFilter', poolFilter, {
+        isValid: (v) => (VALID_POOL_FILTERS as readonly string[]).includes(v as string),
+      });
+      poolOpen = loadPref<boolean>('goals', 'poolOpen', poolOpen, {
+        isValid: (v) => typeof v === 'boolean',
+      });
+      lastEditedGoalId = loadPref<number | null>('goals', 'editorGoalId', null, {
+        isValid: (v) => v === null || typeof v === 'number',
+      });
       // if we are on planning, pre-load assignments for the selected date
-      if (currentTab === 'planning' && selectedPlanningDate) {
-        loadAssignmentsForDate(selectedPlanningDate).catch(logger.error);
+      if (currentTab === 'planning') {
+        loadAssignmentsForDate(selDay).catch(logger.error);
       }
     } catch (e) {
       // ignore storage errors
@@ -449,26 +653,78 @@
       if (saved?.pinnedGoalIds && Array.isArray(saved.pinnedGoalIds)) {
         pinnedGoals = new Set(saved.pinnedGoalIds);
       }
-      const savedFilter = saved?.editorFilter;
-      if (
-        savedFilter === null ||
-        (typeof savedFilter === 'string' &&
-          (VALID_EDITOR_FILTERS as readonly string[]).includes(savedFilter))
-      ) {
-        goalFilterState = savedFilter;
-      }
+      // Editor filters are device-level view prefs (#1673) — the legacy
+      // goalsUi blob value is the fallback while the pref is unmigrated.
+      const legacyFilter =
+        saved &&
+        (saved.editorFilter === null ||
+          (typeof saved.editorFilter === 'string' &&
+            (VALID_EDITOR_FILTERS as readonly string[]).includes(saved.editorFilter)))
+          ? saved.editorFilter
+          : undefined;
+      goalFilterState = loadPref<string | null>(
+        'goals',
+        'editorFilter',
+        legacyFilter ?? goalFilterState,
+        {
+          isValid: (v) =>
+            v === null ||
+            (typeof v === 'string' && (VALID_EDITOR_FILTERS as readonly string[]).includes(v)),
+        }
+      );
       if (typeof saved?.editorSearch === 'string') {
         goalSearchQuery = saved.editorSearch;
+      }
+      const legacyContext =
+        saved &&
+        (saved.editorContextFilter === null ||
+          saved.editorContextFilter === 'ANY' ||
+          saved.editorContextFilter === 'MORNING' ||
+          saved.editorContextFilter === 'NIGHT')
+          ? saved.editorContextFilter
+          : undefined;
+      goalContextFilter = loadPref<GoalContext | null>(
+        'goals',
+        'editorContextFilter',
+        legacyContext ?? goalContextFilter,
+        {
+          isValid: (v) => v === null || v === 'ANY' || v === 'MORNING' || v === 'NIGHT',
+        }
+      );
+      // History tab filters (#1669).
+      const savedHistState = saved?.historyState;
+      if (
+        savedHistState &&
+        (HISTORY_STATE_FILTERS as readonly string[]).includes(savedHistState)
+      ) {
+        historyStateFilter = savedHistState;
+      }
+      if (typeof saved?.historyGoalId === 'number') {
+        historyGoalFilter = saved.historyGoalId;
+      }
+      if (
+        typeof saved?.historyRangeDays === 'number' &&
+        (HISTORY_RANGE_OPTIONS as readonly number[]).includes(saved.historyRangeDays)
+      ) {
+        historyRangeDays = saved.historyRangeDays;
       }
     } catch {
       // ignore storage errors
     }
 
     try {
-      // Load only essential data immediately (goals + tags)
-      const [fetchedGoals, fetchedTags] = await Promise.all([api.goals.list(), api.tags.list()]);
+      // Load essential data immediately (goals + tags + notes). Notes are
+      // needed by the linked-note chip, NoteLinkPicker and the auto-track
+      // select on every tab — previously they only loaded under the
+      // analytics tab, leaving those controls silently empty (#1305).
+      const [fetchedGoals, fetchedTags, fetchedNotes] = await Promise.all([
+        api.goals.list(),
+        api.tags.list(),
+        api.notes.list(),
+      ]);
       goals = deduplicateGoals(fetchedGoals);
       tags = fetchedTags;
+      notes = fetchedNotes;
       setCachedData('goals', goals);
       setCachedData('tags', tags);
     } catch (e) {
@@ -478,26 +734,19 @@
       }
     }
 
-    // Lazy-load analytics data only when needed
-    if (currentTab === 'analytics') {
-      loadAnalyticsData();
-    }
-  });
+    })();
 
-  let analyticsLoaded = false;
-  async function loadAnalyticsData() {
-    if (analyticsLoaded) return;
-    analyticsLoaded = true;
-    try {
-      [notes, streakData, xpEvents] = await Promise.all([
-        api.notes.list(),
-        api.goals.streak(),
-        api.gamification.events(500),
-      ]);
-    } catch (e) {
-      logger.error('[goals] loadAnalyticsData failed:', e);
-    }
-  }
+    // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
+    // consume a direct-load deep-link here (same caveat as routes/notes).
+    // Runs after the pref restore above so the URL param wins over the
+    // persisted tab.
+    consumeDeepLinkParams(page.url);
+
+    return () => {
+      clearInterval(todayTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  });
 
   let addError = $state('');
 
@@ -625,94 +874,6 @@
     }
   }
 
-  // ── Analytics expandable state ──
-  let showPerformanceChart = $state(true);
-
-  // ── Dashboard State ──
-  let upcomingTasks = $derived.by(() => {
-    const futureAssignments: { date: string; goal: Goal }[] = [];
-    const sortedDates = Object.keys(assignments)
-      .filter((d) => d >= todayIso)
-      .sort();
-
-    for (const date of sortedDates) {
-      for (const id of assignments[date]) {
-        const goal = goals.find((g) => g.id === id);
-        if (goal && goal.state !== 'COMPLETED' && goal.state !== 'FAILED') {
-          if (!futureAssignments.some((a) => a.goal.id === id && a.date === date)) {
-            futureAssignments.push({ date, goal });
-          }
-        }
-      }
-    }
-    return futureAssignments.slice(0, 5);
-  });
-
-  let currentWeekDates = $derived.by(() => {
-    const dates = [];
-    const today = new Date();
-    const day = today.getDay();
-    const diff = today.getDate() - day + (day === 0 ? -6 : 1);
-    const monday = new Date(new Date().setDate(diff));
-
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + i);
-      const dateStr = d.toISOString().split('T')[0];
-      const isToday = dateStr === todayIso;
-      const hData = historyData.find((h) => h.date === dateStr);
-      dates.push({
-        dateStr,
-        isToday,
-        dayName: ['L', 'M', 'X', 'J', 'V', 'S', 'D'][i],
-        hasActivity: hData?.checked || false,
-      });
-    }
-    return dates;
-  });
-
-  // ── Monthly map state (#790) ──
-  let monthMapDate = $state(new Date());
-
-  let monthMapCells = $derived.by(() => {
-    const year = monthMapDate.getFullYear();
-    const month = monthMapDate.getMonth();
-    const firstDay = new Date(year, month, 1);
-    const lastDay = new Date(year, month + 1, 0);
-    // Leading blanks: Mon=0 .. Sun=6
-    let startWeekday = firstDay.getDay() - 1;
-    if (startWeekday < 0) startWeekday = 6;
-    const cells: {
-      dateStr: string | null;
-      day: number | null;
-      isToday: boolean;
-      status: 'none' | 'assigned' | 'completed' | 'failed';
-    }[] = [];
-    for (let i = 0; i < startWeekday; i++) {
-      cells.push({ dateStr: null, day: null, isToday: false, status: 'none' });
-    }
-    for (let d = 1; d <= lastDay.getDate(); d++) {
-      const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      const isToday = dateStr === todayIso;
-      const hData = historyData.find((h) => h.date === dateStr);
-      const hasAssignment = !!(assignments[dateStr] && assignments[dateStr].length > 0);
-      let status: 'none' | 'assigned' | 'completed' | 'failed' = hasAssignment
-        ? 'assigned'
-        : 'none';
-      if (hData?.checked) status = 'completed';
-      else if (hData?.failed) status = 'failed';
-      cells.push({ dateStr, day: d, isToday, status });
-    }
-    return cells;
-  });
-
-  function prevMonth() {
-    monthMapDate = new Date(monthMapDate.getFullYear(), monthMapDate.getMonth() - 1, 1);
-  }
-  function nextMonth() {
-    monthMapDate = new Date(monthMapDate.getFullYear(), monthMapDate.getMonth() + 1, 1);
-  }
-
   // ── Hierarchical planning helpers ──
   function getParentGoals(goalList: Goal[]) {
     return goalList.filter((g) => !g.parent_id || !goalList.some((p) => p.id === g.parent_id));
@@ -721,44 +882,52 @@
     return goalList.filter((g) => g.parent_id === parentId);
   }
 
-  // Planning assignment state (frontend-only mapping date -> goal ids)
-  const todayIso = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}-${String(_now.getDate()).padStart(2, '0')}`;
-  let selectedPlanningDate = $state(todayIso);
-  let assignments = $state<Record<string, number[]>>({});
+  // Planning assignment state (frontend-only mapping date -> goal ids).
+  // `todayIso` is $state — `syncToday()` bumps it across midnight so every
+  // derived "today" highlight/list refreshes without a reload (#1306).
+  let todayIso = $state(localDayKey(new Date()));
 
-  function getNormalizedDate(date: string, temporality: Goal['temporality']): string {
-    if (!date) return date;
-    const d = new Date(date + 'T12:00:00');
-    if (temporality === 'DAILY') return date;
-    if (temporality === 'WEEKLY') {
-      const day = d.getDay();
-      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-      const monday = new Date(d.setDate(diff));
-      return monday.toISOString().split('T')[0];
-    }
-    if (temporality === 'MONTHLY') return date.substring(0, 7) + '-01';
-    if (temporality === 'ANNUAL') return date.substring(0, 4) + '-01-01';
-    return date;
+  function syncToday(): void {
+    const next = localDayKey(new Date());
+    if (next === todayIso) return;
+    const prev = todayIso;
+    todayIso = next;
+    // Selections pinned to "today" follow the rollover; explicit picks stay.
+    if (selectedHistoryDate === prev) selectedHistoryDate = next;
+    if ($planningSelectedDay === prev) selectPlanningDay(next);
   }
 
-  let listSortBy = $state<'recent' | 'alpha' | 'state'>('recent');
+  // Planning selection + assignments live in the shared planning-calendar
+  // store (#1660). `selDay` resolves a concrete day for this surface (the
+  // shared selection is nullable — /calendar unselects on re-click).
+  let selDay = $derived($planningSelectedDay ?? todayIso);
+  // Read aliases for the agenda rail / day detail; writes go through the
+  // store actions (assignGoal/unassignGoal/refreshAssignmentsForDate), which
+  // also repost goal_event_ids so event-source links survive (#1645).
+  let assignments = $derived($planningAssignments);
+  let assignmentEventSources = $derived($planningEventSources);
+
+  let poolFilter = $state<'recent' | 'active' | 'completed' | 'failed'>('recent');
+  // Vestigial pref target (#1234): assignments now always mirror into the
+  // calendar (setAssignments passes create_calendar_task=true), so the
+  // toggle UI is gone — but the #1673 loadPref/savePref calls below still
+  // round-trip this key, so it must remain declared.
+  let mirrorToCalendar = $state(false);
 
   let filteredUnassignedGoals = $derived.by(() => {
-    let unassigned = goals.filter(
-      (g) => g.state !== 'CANCELLED' && !isAssigned(g.id, selectedPlanningDate)
-    );
-    if (listSortBy === 'alpha') {
-      unassigned.sort((a, b) => a.title.localeCompare(b.title));
-    } else if (listSortBy === 'state') {
-      const stateOrder: Record<string, number> = { ACTIVE: 1, PAUSED: 2, COMPLETED: 3, FAILED: 4 };
-      unassigned.sort((a, b) => (stateOrder[a.state] || 9) - (stateOrder[b.state] || 9));
-    } else {
-      unassigned.sort((a, b) => b.id - a.id);
+    let unassigned = goals.filter((g) => isListGoal(g) && !isAssigned(g.id, selDay));
+    if (poolFilter === 'active') {
+      unassigned = unassigned.filter((g) => g.state === 'ACTIVE');
+    } else if (poolFilter === 'completed') {
+      unassigned = unassigned.filter((g) => g.state === 'COMPLETED' || g.is_completed);
+    } else if (poolFilter === 'failed') {
+      unassigned = unassigned.filter((g) => g.state === 'FAILED');
     }
+    unassigned.sort((a, b) => b.id - a.id);
     return unassigned;
   });
 
-  function getGoalStatusOnDate(goal: Goal, dateStr: string) {
+  function getGoalStatusOnDate(goal: Goal, dateStr: string): 'COMPLETED' | 'FAILED' | 'PENDING' {
     const normDate = getNormalizedDate(dateStr, goal.temporality);
 
     if (goal.completed_at) {
@@ -778,41 +947,123 @@
     const goal = goals.find((g) => g.id === goalId);
     if (!goal) return false;
     const normDate = getNormalizedDate(date, goal.temporality);
-    return assignments[normDate] && assignments[normDate].includes(goalId);
+    return (
+      $planningAssignments[normDate] && $planningAssignments[normDate].includes(goalId)
+    );
   }
 
   // persist current tab and selected planning date in localStorage
   $effect(() => {
-    if (typeof localStorage !== 'undefined') localStorage.setItem('goals.currentTab', currentTab);
-    // Lazy-load analytics data when analytics tab is opened
-    if (currentTab === 'analytics') loadAnalyticsData();
+    savePref('goals', 'tab', currentTab);
   });
 
   $effect(() => {
-    if (selectedPlanningDate) {
-      if (typeof localStorage !== 'undefined')
-        localStorage.setItem('goals.selectedPlanningDate', selectedPlanningDate);
-      loadAssignmentsForDate(selectedPlanningDate);
+    // The store already persists the selection to `joidy.calendar.selectedDay`
+    // (#1660/#1673) — this page just keeps the assignment buckets warm.
+    if ($planningSelectedDay) {
+      loadAssignmentsForDate($planningSelectedDay);
     }
     // Preload upcoming assignments for dashboard
     const today = new Date();
     for (let i = 0; i < 7; i++) {
       const d = new Date(today);
       d.setDate(today.getDate() + i);
-      loadAssignmentsForDate(d.toISOString().split('T')[0]);
+      loadAssignmentsForDate(localDayKey(d));
     }
   });
 
   $effect(() => {
-    if (selectedHistoryDate && typeof localStorage !== 'undefined') {
-      localStorage.setItem('goals.selectedHistoryDate', selectedHistoryDate);
+    if (selectedHistoryDate) {
+      savePref('goals', 'historyDate', selectedHistoryDate);
     }
   });
 
-  // persist editor filter and search in userSettings (#1096);
-  // the search is debounced to avoid a localStorage write per keystroke
+  // Editor filters are device-level view prefs (#1673); the search text is
+  // user-scoped and stays in userSettings (debounced below — a localStorage
+  // write per keystroke otherwise).
   $effect(() => {
-    patchUserSettings({ goalsUi: { editorFilter: goalFilterState } });
+    savePref('goals', 'editorFilter', goalFilterState);
+    savePref('goals', 'editorContextFilter', goalContextFilter);
+  });
+
+  // persist history tab filters in userSettings (#1669)
+  $effect(() => {
+    patchUserSettings({
+      goalsUi: {
+        historyState: historyStateFilter,
+        historyGoalId: historyGoalFilter,
+        historyRangeDays,
+      },
+    });
+  });
+
+  // Planning pool + cursor prefs (#1673).
+  $effect(() => {
+    savePref('goals', 'poolFilter', poolFilter);
+  });
+  $effect(() => {
+    savePref('goals', 'poolOpen', poolOpen);
+  });
+  // planningCursor/view/selectedDay persist through the shared store
+  // (`joidy.calendar.*`, #1660/#1673); assignments always mirror to the
+  // calendar so there is no mirrorToCalendar pref anymore.
+
+  // Deep-link support: /goals?tab=inbox (used by Quick Capture toasts, #1200)
+  // and /goals?tab=planning&date=YYYY-MM-DD (used by the /calendar quick-nav,
+  // #1668). `tab` is persistent — it stays in the URL so reloads and shared
+  // links restore the section; `date` is single-use and is stripped once
+  // consumed so manual navigation isn't overridden.
+  //
+  // Kit 3 pitfall behind a Firefox crash loop: a shallow `replaceState`
+  // updates `page.state`/`page.shallow` but NOT `page.url`. The old `$effect`
+  // read `page.url` and passed `page.state` to replaceState — every call
+  // mutated `page.state` (always a fresh object), re-invalidating the effect
+  // while `page.url` still showed `?date=`: a self-triggering loop of
+  // selectPlanningDay → replaceState until Firefox's History API rate limit
+  // threw `SecurityError: The operation is insecure` as unhandled rejections.
+  // Consumed imperatively instead: `afterNavigate` covers in-app navigations
+  // (Kit skips navigation callbacks for `replaceState`/`pushState` callers,
+  // so our own cleanup can't re-trigger it) and `onMount` covers the initial
+  // 'enter' navigation, which Kit 3 never dispatches to afterNavigate — the
+  // same caveat documented in routes/notes/+page.svelte.
+
+  // Dedupes the two entry points: on SPA arrival both onMount and
+  // afterNavigate observe the same target URL (`page.url` keeps `?date=`
+  // because shallow replaceState never rewrites it). A deep-link with a
+  // different query has a new href and is still consumed; re-navigating to
+  // the same URL is a no-op.
+  let lastDeepLinkHref: string | null = null;
+
+  function consumeDeepLinkParams(
+    url: Pick<URL, 'href'> & { searchParams: Pick<URLSearchParams, 'get'> }
+  ): void {
+    if (url.href === lastDeepLinkHref) return;
+    const tabParam = url.searchParams.get('tab');
+    const dateParam = url.searchParams.get('date');
+    if (tabParam === 'analytics') {
+      // Analytics moved to its own page (#1499) — redirect legacy links.
+      lastDeepLinkHref = url.href;
+      void goto(resolve('/analytics'), { replaceState: true });
+      return;
+    }
+    const validTab = tabParam !== null && (VALID_TABS as readonly string[]).includes(tabParam);
+    const validDate = dateParam !== null && ISO_DAY.test(dateParam);
+    if (!validTab && !validDate) return;
+    lastDeepLinkHref = url.href;
+    if (validTab) currentTab = tabParam as typeof currentTab;
+    if (validDate && dateParam) selectPlanningDay(dateParam);
+    if (dateParam !== null) {
+      const clean = new URL(url.href);
+      clean.searchParams.delete('date');
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
+      void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
+        logger.error(e)
+      );
+    }
+  }
+
+  afterNavigate((nav) => {
+    if (nav.to?.url) consumeDeepLinkParams(nav.to.url);
   });
 
   $effect(() => {
@@ -823,66 +1074,431 @@
     return () => clearTimeout(timer);
   });
 
-  async function loadAssignmentsForDate(date: string) {
-    if (!date) return;
-    const datesToLoad = [
-      date,
-      getNormalizedDate(date, 'WEEKLY'),
-      getNormalizedDate(date, 'MONTHLY'),
-      getNormalizedDate(date, 'ANNUAL'),
-    ];
-    const uniqueDates = Array.from(new Set(datesToLoad));
-
-    const fetchedResults = await Promise.all(
-      uniqueDates.map(async (d) => {
-        try {
-          const res = await api.planning.getAssignments(d);
-          return { date: d, ids: res.goal_ids };
-        } catch (e) {
-          return { date: d, ids: [] };
-        }
-      })
-    );
-
-    assignments = {
-      ...assignments,
-      ...Object.fromEntries(fetchedResults.map((r) => [r.date, r.ids])),
-    };
-  }
-
   async function assignGoalToDate(goalId: number, date: string) {
     if (!date) return;
     const goal = goals.find((g) => g.id === goalId);
     if (!goal) return;
-
-    const normDate = getNormalizedDate(date, goal.temporality);
-    assignments = { ...assignments };
-    if (!assignments[normDate]) assignments[normDate] = [];
-    if (!assignments[normDate].includes(goalId)) assignments[normDate].push(goalId);
-
-    try {
-      await api.planning.setAssignments(normDate, assignments[normDate]);
-    } catch (e) {
-      logger.error('Error saving assignment:', e);
-    }
+    // The store mirrors into calendar_tasks by default and reposts sibling
+    // goal_event_ids (#goal-planning-calendar/#1645); refresh the agenda
+    // rail so the mirrored task shows up.
+    await assignGoal(goal, date);
+    void loadRangeAgenda();
   }
 
   async function unassignGoalFromDate(goalId: number, date: string) {
     if (!date) return;
     const goal = goals.find((g) => g.id === goalId);
     if (!goal) return;
+    await unassignGoal(goal, date);
+    void loadRangeAgenda();
+  }
 
-    const normDate = getNormalizedDate(date, goal.temporality);
-    if (!assignments[normDate]) return;
+  // ── Planning v2 — shared calendar component + store (#1660) ──
+  // The grid lives in lib/components/calendar/PlanningCalendar.svelte; the
+  // goals surface keeps its own toolbar, goal pool and day-detail aside.
+  let poolOpen = $state(true);
+  let dragGoalId = $state<number | null>(null);
 
-    assignments = {
-      ...assignments,
-      [normDate]: assignments[normDate].filter((id) => id !== goalId),
-    };
+  // 'agenda' is a /calendar-only view — coerce back to the month grid here.
+  let plnView = $derived<'month' | 'week'>($planningView === 'agenda' ? 'month' : $planningView);
+
+  let planningPeriodLabel = $derived.by(() => {
+    if (plnView === 'month') {
+      const d = new Date($planningCursor + 'T12:00:00');
+      const label = d.toLocaleDateString($locale, { month: 'long', year: 'numeric' });
+      return label.charAt(0).toUpperCase() + label.slice(1);
+    }
+    const days = weekDaysFor($planningCursor);
+    const first = new Date(days[0] + 'T12:00:00');
+    const last = new Date(days[6] + 'T12:00:00');
+    return `${first.toLocaleDateString($locale, { day: 'numeric', month: 'short' })} – ${last.toLocaleDateString($locale, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  });
+
+  // Union of every day iso currently visible across the three grid modes —
+  // bounds the assignment prefetch and the tasks-layer fetch.
+  let planningVisibleDays = $derived.by(() => {
+    const days = new Set<string>();
+    for (const c of monthCellsFor($planningCursor)) days.add(c.iso);
+    for (const d of weekDaysFor($planningCursor)) days.add(d);
+    for (const d of agendaDaysFor($planningCursor)) days.add(d);
+    // Preload the upcoming week so the editor rail agenda never waits.
+    const today = new Date();
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(today);
+      d.setDate(today.getDate() + i);
+      days.add(localDayKey(d));
+    }
+    return [...days].sort();
+  });
+
+  $effect(() => {
+    if (currentTab !== 'planning') return;
+    loadAssignmentsForRange(planningVisibleDays).catch(logger.error);
+  });
+
+  // ── Real-calendar agenda for the visible planning range ──
+  // Events + tasks are fetched once for the whole visible range and bucketed
+  // per day, so every day cell can show real titles and colors (#1645/#1668).
+  // Clicks open a detail modal; Google events can also be deleted from the
+  // day-detail rail — any other editing stays in /calendar.
+  let rangeTasks = $state<CalendarTask[]>([]);
+  let rangeEvents = $state<CalendarEvent[]>([]);
+  let agendaLoading = $state(false);
+  let agendaDetail = $state<
+    { kind: 'event'; event: CalendarEvent } | { kind: 'task'; task: CalendarTask } | null
+  >(null);
+  // Google event pending delete confirmation (same pattern as goalToDelete).
+  let eventToDelete = $state<CalendarEvent | null>(null);
+  // Google event → quick goal creation (#goal-from-event)
+  let goalFromEventSeed = $state<GoalEventSeed | null>(null);
+
+  type PlanningAgendaEntry =
+    | { kind: 'event'; sort: string; event: CalendarEvent }
+    | { kind: 'task'; sort: string; task: CalendarTask };
+
+  const AGENDA_PRIORITY_COLORS: Record<string, string> = {
+    LOW: 'var(--text-muted)',
+    MEDIUM: 'var(--link)',
+    HIGH: 'var(--warning, #d9a13b)',
+    URGENT: 'var(--error)',
+  };
+  const RECURRENCE_LABEL_KEYS: Record<string, string> = {
+    NONE: 'calendar.recurrenceNone',
+    DAILY: 'calendar.recurrenceDaily',
+    WEEKLY: 'calendar.recurrenceWeekly',
+    MONTHLY: 'calendar.recurrenceMonthly',
+  };
+  const REMINDER_LABEL_KEYS: Record<number, string> = {
+    5: 'calendar.reminderMin5',
+    15: 'calendar.reminderMin15',
+    30: 'calendar.reminderMin30',
+    60: 'calendar.reminderMin60',
+  };
+
+  function eventDayKey(ev: CalendarEvent): string {
+    // All-day events are cached as UTC midnight — bucket by the raw date
+    // prefix so they don't shift to the previous local day (same rule as
+    // the /calendar page).
+    if (ev.all_day) return ev.start_at.slice(0, 10);
+    return localDayKey(new Date(ev.start_at));
+  }
+
+  function eventTimeLabel(ev: CalendarEvent): string {
+    if (ev.all_day) return $t('calendar.allDay');
+    const start = new Date(ev.start_at);
+    if (!ev.end_at) return start.toLocaleTimeString($locale, { hour: '2-digit', minute: '2-digit' });
+    const end = new Date(ev.end_at);
+    return `${start.toLocaleTimeString($locale, { hour: '2-digit', minute: '2-digit' })} – ${end.toLocaleTimeString($locale, { hour: '2-digit', minute: '2-digit' })}`;
+  }
+
+  function taskTimeLabel(task: CalendarTask): string {
+    if (!task.start_time) return '·';
+    const start = task.start_time.slice(0, 5);
+    return task.end_time ? `${start} – ${task.end_time.slice(0, 5)}` : start;
+  }
+
+  function reminderLabel(minutes: number | null): string {
+    if (minutes === null) return '—';
+    const key = REMINDER_LABEL_KEYS[minutes];
+    return key ? $t(key) : `${minutes} min`;
+  }
+
+  async function loadRangeAgenda(): Promise<void> {
+    const dates = planningVisibleDays;
+    if (dates.length === 0) return;
+    agendaLoading = true;
+    const first = dates[0];
+    const last = dates[dates.length - 1];
+    // Pad both bounds a day: all-day events are cached at UTC midnight,
+    // which lands on the adjacent local day in offset zones — the exact
+    // day is filtered client-side by eventDayKey (same rule as /calendar).
+    const start = new Date(`${first}T00:00:00`);
+    start.setDate(start.getDate() - 1);
+    const end = new Date(`${last}T23:59:59.999`);
+    end.setDate(end.getDate() + 1);
     try {
-      await api.planning.setAssignments(normDate, assignments[normDate]);
+      const [evts, taskRows] = await Promise.all([
+        api.google.calendarEvents({
+          start: start.toISOString(),
+          end: end.toISOString(),
+        }),
+        api.calendarTasks.list({ start: first, end: last }),
+      ]);
+      rangeEvents = evts;
+      rangeTasks = taskRows;
     } catch (e) {
-      logger.error('Error saving assignment removal:', e);
+      logger.error('Error loading planning agenda:', e);
+    } finally {
+      agendaLoading = false;
+    }
+  }
+
+  // True when `task` is the auto-created calendar mirror of a goal assigned
+  // on its own anchor date — the goal chip already represents it, so the
+  // agenda must not render the same item twice. A mirror the user moved to
+  // a non-anchor date keeps showing as a regular task.
+  function isMirrorOfAssignedGoal(task: CalendarTask): boolean {
+    if (task.goal_id === null || !task.date) return false;
+    return PLAN_TEMPS.some((temp) => {
+      const anchor = getNormalizedDate(task.date as string, temp);
+      return anchor === task.date && (assignments[anchor] || []).includes(task.goal_id as number);
+    });
+  }
+
+  // Merged, time-sorted read-only agenda bucketed by day. Tasks that mirror
+  // a Google event (google_event_id) suppress the cached Google copy so each
+  // item appears once — same dedup rule as /calendar. Events that seeded a
+  // goal-from-event assignment are likewise represented by the goal chip.
+  let agendaByDay = $derived.by(() => {
+    const byDay = new Map<string, PlanningAgendaEntry[]>();
+    const mirroredGoogleIds = new Set(
+      rangeTasks.map((t) => t.google_event_id).filter((id): id is string => id !== null)
+    );
+    const sourcedEventIds = new Set(
+      Object.values(assignmentEventSources).flatMap((m) => Object.values(m))
+    );
+    const push = (key: string, item: PlanningAgendaEntry) => {
+      const list = byDay.get(key) ?? [];
+      list.push(item);
+      byDay.set(key, list);
+    };
+    for (const ev of rangeEvents) {
+      if (mirroredGoogleIds.has(ev.google_id)) continue;
+      if (sourcedEventIds.has(ev.google_id)) continue;
+      push(eventDayKey(ev), {
+        kind: 'event',
+        sort: ev.all_day ? '00:00' : ev.start_at.slice(11, 16),
+        event: ev,
+      });
+    }
+    for (const task of rangeTasks) {
+      if (!task.date) continue;
+      if (isMirrorOfAssignedGoal(task)) continue;
+      push(task.date, { kind: 'task', sort: task.start_time?.slice(0, 5) ?? '99:99', task });
+    }
+    for (const list of byDay.values()) {
+      list.sort((a, b) => {
+        if (a.sort !== b.sort) return a.sort.localeCompare(b.sort);
+        const al = a.kind === 'event' ? (a.event.summary ?? '') : a.task.title;
+        const bl = b.kind === 'event' ? (b.event.summary ?? '') : b.task.title;
+        return al.localeCompare(bl);
+      });
+    }
+    return byDay;
+  });
+
+  // Selected-day agenda for the detail rail.
+  let dayAgendaItems = $derived.by(() => agendaByDay.get(selDay) ?? []);
+
+  function agendaEntryColor(item: PlanningAgendaEntry): string {
+    if (item.kind === 'event') return item.event.color ?? 'var(--text-muted)';
+    return item.task.color ?? AGENDA_PRIORITY_COLORS[item.task.priority] ?? 'var(--text-muted)';
+  }
+
+  function agendaEntryTitle(item: PlanningAgendaEntry): string {
+    return item.kind === 'event' ? item.event.summary || '—' : item.task.title;
+  }
+
+  function agendaEntryTime(item: PlanningAgendaEntry): string {
+    return item.kind === 'event' ? eventTimeLabel(item.event) : taskTimeLabel(item.task);
+  }
+
+  function openAgendaDetail(item: PlanningAgendaEntry): void {
+    agendaDetail =
+      item.kind === 'event' ? { kind: 'event', event: item.event } : { kind: 'task', task: item.task };
+  }
+
+  function confirmDeleteAgendaEvent(ev: CalendarEvent): void {
+    eventToDelete = ev;
+  }
+
+  async function handleConfirmDeleteAgendaEvent(): Promise<void> {
+    if (!eventToDelete) return;
+    const ev = eventToDelete;
+    try {
+      await api.google.calendarDeleteEvent(ev.google_id, ev.calendar_id);
+      rangeEvents = rangeEvents.filter(
+        (e) => !(e.google_id === ev.google_id && e.calendar_id === ev.calendar_id)
+      );
+      if (agendaDetail?.kind === 'event' && agendaDetail.event.google_id === ev.google_id) {
+        agendaDetail = null;
+      }
+      eventToDelete = null;
+      showNotification($t('goalsPage.eventDeleted'), 'success');
+    } catch (e) {
+      logger.error('Error deleting calendar event:', e);
+      showNotification($t('goalsPage.eventDeleteError'), 'error');
+    }
+  }
+
+  $effect(() => {
+    if (currentTab !== 'planning') return;
+    // Anchor read keeps this effect subscribed to the visible range
+    // (view switch, month/week navigation) so the agenda refetches.
+    const anchor = planningVisibleDays[0];
+    if (!anchor) return;
+    loadRangeAgenda().catch(logger.error);
+  });
+
+  // Quick-nav to /calendar on the selected planning day (#1668). The date is
+  // carried in the query param; the calendar consumes it on mount.
+  function openPlanningInCalendar() {
+    void goto(resolve(`/calendar?date=${selDay}`));
+  }
+
+  // Streaks layer: lazy — personal streaks only load when the layer is on.
+  let planningStreaks = $state<PersonalStreak[]>([]);
+  let streaksFetched = $state(false);
+  $effect(() => {
+    if (currentTab !== 'planning' || !$calendarLayers.streaks || streaksFetched) return;
+    streaksFetched = true;
+    api.personalStreaks
+      .list()
+      .then((list) => (planningStreaks = list))
+      .catch((e) => {
+        streaksFetched = false;
+        logger.error('[goals] streaks fetch failed:', e);
+      });
+  });
+
+  // Notes layer: badge counting notes created on each day — the notes list is
+  // already loaded for the linked-note controls, no extra fetch needed.
+  let notesCountByDay = $derived.by(() => {
+    const byDay = new Map<string, number>();
+    for (const note of notes) {
+      const key = note.created_at.slice(0, 10);
+      byDay.set(key, (byDay.get(key) ?? 0) + 1);
+    }
+    return byDay;
+  });
+
+  // Unified day chips: planning-assignment goal chips + real-agenda chips
+  // (Google events, calendar tasks). agendaByDay already dedupes: a task
+  // mirrored from an assignment and an event that seeded a goal render as
+  // the goal chip only (#1234, #1645, #1660). Layer toggles gate events
+  // (google) and tasks independently.
+  function planningChipsForDay(iso: string): CalendarDayChip[] {
+    const layers = $calendarLayers;
+    const assigned = layers.planning ? assignedIdsForDate($planningAssignments, iso) : [];
+    const chips: CalendarDayChip[] = [];
+
+    for (const item of agendaByDay.get(iso) ?? []) {
+      if (item.kind === 'event') {
+        if (!layers.google) continue;
+        chips.push({
+          key: `ev-${item.event.google_id}`,
+          kind: 'google',
+          label: item.event.summary || '—',
+          time: item.event.all_day ? null : item.event.start_at.slice(11, 16),
+          allDay: item.event.all_day,
+          locked: true,
+          color: item.event.color ?? undefined,
+          title: item.event.location
+            ? `${item.event.summary} · ${item.event.location}`
+            : item.event.summary || '—',
+          payload: item,
+        });
+      } else {
+        if (!layers.tasks) continue;
+        chips.push({
+          key: `ct-${item.task.id}`,
+          kind: 'task',
+          label: item.task.title,
+          time: item.task.start_time ? item.task.start_time.slice(0, 5) : null,
+          priority: item.task.priority,
+          done: item.task.done,
+          recurring: item.task.recurrence !== 'NONE',
+          color: item.task.color ?? undefined,
+          title: item.task.goal_title
+            ? `${item.task.title} · ${item.task.goal_title}`
+            : item.task.title,
+          payload: item,
+        });
+      }
+    }
+
+    for (const id of assigned) {
+      const g = goals.find((x) => x.id === id);
+      if (!g) continue;
+      const status = getGoalStatusOnDate(g, iso);
+      chips.push({
+        key: `g-${id}-${iso}`,
+        kind: 'goal',
+        label: g.title,
+        color:
+          status === 'FAILED'
+            ? 'var(--error)'
+            : status === 'COMPLETED'
+              ? 'var(--success)'
+              : getGoalColor(g),
+        done: status === 'COMPLETED',
+        removable: true,
+        meta: TEMPORALITY_LABELS[g.temporality] || g.temporality,
+        title: g.title,
+        payload: g,
+      });
+    }
+
+    chips.sort((a, b) => (a.time ?? '99:99').localeCompare(b.time ?? '99:99'));
+    return chips;
+  }
+
+  function planningBadgesForDay(iso: string): CalendarDayBadge[] {
+    const layers = $calendarLayers;
+    const badges: CalendarDayBadge[] = [];
+    if (layers.streaks) {
+      for (const streak of planningStreaks) {
+        if (streak.is_archived) continue;
+        const entry = streak.history?.find((h) => h.date === iso);
+        badges.push({
+          key: `s-${streak.id}`,
+          kind: 'streak',
+          icon: streak.icon || streak.emoji,
+          color: streak.color || 'var(--xp)',
+          checked: entry?.checked ?? false,
+          title: streak.name,
+        });
+      }
+    }
+    if (layers.notes) {
+      const count = notesCountByDay.get(iso) ?? 0;
+      if (count > 0) {
+        badges.push({
+          key: 'notes',
+          kind: 'note',
+          count,
+          title: $t('calendar.layer.notes'),
+        });
+      }
+    }
+    return badges;
+  }
+
+  function onPoolDragStart(e: DragEvent, goalId: number) {
+    dragGoalId = goalId;
+    e.dataTransfer?.setData('text/plain', String(goalId));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+  }
+
+  function onCellDrop(e: DragEvent, iso: string) {
+    e.preventDefault();
+    const id = Number(e.dataTransfer?.getData('text/plain')) || dragGoalId;
+    if (id) assignGoalToDate(id, iso);
+    dragGoalId = null;
+  }
+
+  function onPlanningChipClick(chip: CalendarDayChip) {
+    if (chip.kind === 'goal' && chip.payload) {
+      openGoalEditor(chip.payload as Goal);
+    } else if ((chip.kind === 'google' || chip.kind === 'task') && chip.payload) {
+      // Real-calendar entries open the read-only agenda detail (#1645).
+      openAgendaDetail(chip.payload as PlanningAgendaEntry);
+    }
+  }
+
+  function onPlanningChipRemove(chip: CalendarDayChip, iso: string) {
+    if (chip.kind === 'goal' && chip.payload) {
+      unassignGoalFromDate((chip.payload as Goal).id, iso);
     }
   }
 
@@ -901,290 +1517,72 @@
   }
 
   function openGoalEditor(goal: Goal) {
+    // Track the selection so the editor list can re-highlight it after a
+    // reload (#1673). The [id] page also records it for direct URL loads.
+    lastEditedGoalId = goal.id;
+    savePref('goals', 'editorGoalId', goal.id);
     goto(`/goals/${goal.id}`);
   }
 
-  // ── Advanced Analytics Calculations ──
-  let completedGoalsCount = $derived(
-    goals.filter((g) => g.state === 'COMPLETED' || g.is_completed).length
-  );
-  let failedGoalsCount = $derived(goals.filter((g) => g.state === 'FAILED').length);
-  let successRate = $derived(
-    completedGoalsCount + failedGoalsCount > 0
-      ? Math.round((completedGoalsCount / (completedGoalsCount + failedGoalsCount)) * 100)
-      : 0
-  );
+  // Shared toggle for every "Nuevo Objetivo" entry point (editor toolbar,
+  // today header, empty state). Re-enables the fail icon/emoji suggestion
+  // each time the form opens (#1092).
+  function toggleNewGoalForm() {
+    if (!showAddForm) {
+      newFailEmojiManual = false;
+      newFailIconManual = false;
+    }
+    showAddForm = !showAddForm;
+  }
 
-  let completionsByDay = $derived.by(() => {
-    const days = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-    const counts = [0, 0, 0, 0, 0, 0, 0];
-    goals
-      .filter((g) => (g.state === 'COMPLETED' || g.is_completed) && g.completed_at)
-      .forEach((g) => {
-        const dateParts = g.completed_at!.split('T')[0].split('-');
-        const d = new Date(Number(dateParts[0]), Number(dateParts[1]) - 1, Number(dateParts[2]));
-        counts[d.getDay()]++;
-      });
-    return days.map((label, i) => ({ label, value: counts[i] }));
-  });
-
-  let topTagsBySuccess = $derived.by(() => {
-    const tagMap = new Map();
-    goals
-      .filter((g) => (g.state === 'COMPLETED' || g.is_completed) && (g.tag_id || g.note_id))
-      .forEach((g) => {
-        let name = 'Sin Etiqueta';
-        if (g.tag_id) {
-          name = tags.find((t) => t.id === g.tag_id)?.name || 'Sin Etiqueta';
-        } else if (g.note_id) {
-          name = notes.find((n) => n.id === g.note_id)?.title || 'Nota';
-        }
-        tagMap.set(name, (tagMap.get(name) || 0) + 1);
-      });
-    return Array.from(tagMap.entries())
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
-  });
-
-  let progressOverview = $derived.by(() => {
-    return ['DAILY', 'WEEKLY', 'MONTHLY', 'ANNUAL', 'ONEOFF'].map((temp) => {
-      const tempGoals = goals.filter((g) => g.temporality === temp && g.state !== 'CANCELLED');
-      const avgProgress =
-        tempGoals.length > 0
-          ? Math.round(
-              tempGoals.reduce(
-                (acc, g) =>
-                  acc + (g.state === 'COMPLETED' || g.is_completed ? 100 : g.progress_pct || 0),
-                0
-              ) / tempGoals.length
-            )
-          : 0;
-      const completed = tempGoals.filter((g) => g.state === 'COMPLETED' || g.is_completed).length;
-      const failed = tempGoals.filter((g) => g.state === 'FAILED').length;
-      return { temp, avgProgress, count: tempGoals.length, completed, failed };
-    });
-  });
-
-  let prediction = $derived.by(() => {
-    const nowMs = Date.now();
-    const MS_PER_DAY = 1000 * 60 * 60 * 24;
-    const last7Start = nowMs - 7 * MS_PER_DAY;
-    const prev7Start = nowMs - 14 * MS_PER_DAY;
-
-    const completionEvents = xpEvents.filter((e) => e.type === 'goal_completed');
-
-    const countCompletionsInRange = (startMs: number, endMs: number) => {
-      if (completionEvents.length > 0) {
-        return completionEvents.filter((e) => {
-          const t = new Date(e.at).getTime();
-          return t >= startMs && t < endMs;
-        }).length;
-      }
-      return goals.filter(
-        (g) =>
-          (g.state === 'COMPLETED' || g.is_completed) &&
-          g.completed_at &&
-          new Date(g.completed_at).getTime() >= startMs &&
-          new Date(g.completed_at).getTime() < endMs
-      ).length;
-    };
-
-    const last7 = countCompletionsInRange(last7Start, nowMs);
-    const prev7 = countCompletionsInRange(prev7Start, last7Start);
-
-    const trend = last7 >= prev7 ? 'UP' : 'DOWN';
-    const percentChange =
-      prev7 > 0 ? Math.round(((last7 - prev7) / prev7) * 100) : last7 > 0 ? 100 : 0;
-
+  // KPI rail stats for the editor tab — derived from the already-loaded goals
+  // list; "today" reuses the planning assignments map (today + next 6 days
+  // are prefetched on mount).
+  let editorRailStats = $derived.by(() => {
+    const managed = goals.filter(isListGoal);
+    const todayAssigned = managed.filter((g) => isAssigned(g.id, todayIso));
     return {
-      trend,
-      percentChange,
-      estimateNextMonth: Math.round(last7 * 4),
-      last7Days: last7,
-      prev7Days: prev7,
+      active: managed.filter((g) => g.state === 'ACTIVE').length,
+      completed: managed.filter((g) => g.state === 'COMPLETED' || g.is_completed).length,
+      paused: managed.filter((g) => g.state === 'PAUSED').length,
+      todayTotal: todayAssigned.length,
+      todayDone: todayAssigned.filter(
+        (g) => getGoalStatusOnDate(g, todayIso) === 'COMPLETED'
+      ).length,
+      total: managed.length,
     };
   });
 
-  let dailyActivity = $derived.by(() => {
-    const results: { date: string; label: string; completed: number; failed: number }[] = [];
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const dateStr = `${d.getFullYear()}-${m}-${day}`;
-      const comps = goals.filter(
-        (g) => (g.state === 'COMPLETED' || g.is_completed) && g.completed_at?.startsWith(dateStr)
-      ).length;
-      const fails = goals.filter(
-        (g) => g.state === 'FAILED' && g.updated_at?.startsWith(dateStr)
-      ).length;
-      results.push({
-        date: dateStr,
-        label: `${d.getDate()}/${d.getMonth() + 1}`,
-        completed: comps,
-        failed: fails,
-      });
-    }
-    return results;
+  // 7-day agenda for the editor rail column — reuses the same normalized
+  // assignment keys the planning calendar prefetches.
+  let upcomingWeek = $derived.by(() => {
+    const managed = goals.filter(isListGoal);
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(todayIso + 'T12:00:00');
+      d.setDate(d.getDate() + i);
+      const iso = localDayKey(d);
+      const entries = assignedIdsForDate($planningAssignments, iso)
+        .map((id) => managed.find((g) => g.id === id))
+        .filter((g): g is Goal => Boolean(g))
+        .map((goal) => ({ goal, status: getGoalStatusOnDate(goal, iso) }));
+      return { iso, entries };
+    });
   });
 
-  let maxDaily = $derived(Math.max(1, ...dailyActivity.flatMap((d) => [d.completed, d.failed])));
-
-  let activityTab = $state<'horas' | 'dias'>('horas');
-  let activityDayOfWeek = $state(new Date().getDay());
-  const daysOfWeek = ['Domingos', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábados'];
-
-  function prevActivityDay() {
-    activityDayOfWeek = (activityDayOfWeek - 1 + 7) % 7;
+  function jumpToPlanning(iso: string) {
+    jumpToPlanningDay(iso);
+    currentTab = 'planning';
   }
-  function nextActivityDay() {
-    activityDayOfWeek = (activityDayOfWeek + 1) % 7;
-  }
-
-  function formatHourLabel(hour: number) {
-    const safeHour = ((hour % 24) + 24) % 24;
-    if ($use24HourClock) {
-      return `${String(safeHour).padStart(2, '0')}:00`;
-    }
-    const d = new Date(2020, 0, 1, safeHour, 0, 0, 0);
-    return d.toLocaleTimeString(getLocale(), {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    });
-  }
-
-  function formatHourRange(startHour: number, endHour: number) {
-    return `${formatHourLabel(startHour)} - ${formatHourLabel(endHour)}`;
-  }
-
-  // Activity charts use XP events (written at exact user-action time) instead of
-  // goals[*].completed_at which is set by the backend evaluate_active_goals() batch
-  // call — meaning all goals get the same timestamp (the moment the page loaded).
-  let activityBinnedByHour = $derived.by(() => {
-    const bins = new Array(8).fill(0);
-    // Use goal_completed XP events for real user-action timestamps
-    const completionEvents = xpEvents.filter((e) => e.type === 'goal_completed');
-    completionEvents.forEach((e) => {
-      const d = new Date(e.at);
-      if (d.getDay() === activityDayOfWeek) {
-        const hour = d.getHours();
-        if (!isNaN(hour)) {
-          const binIndex = Math.floor(hour / 3);
-          if (binIndex >= 0 && binIndex < 8) bins[binIndex]++;
-        }
-      }
-    });
-    // Fallback: if no XP events exist yet, try goals completed_at (legacy)
-    if (completionEvents.length === 0) {
-      goals.forEach((g) => {
-        if ((g.state === 'COMPLETED' || g.is_completed) && g.completed_at) {
-          const d = new Date(g.completed_at);
-          if (d.getDay() === activityDayOfWeek) {
-            const hour = d.getHours();
-            if (!isNaN(hour)) {
-              const binIndex = Math.floor(hour / 3);
-              if (binIndex >= 0 && binIndex < 8) bins[binIndex]++;
-            }
-          }
-        }
-      });
-    }
-    return bins.map((c, i) => {
-      const startHour = i * 3;
-      const endHour = (startHour + 3) % 24;
-      return {
-        hour: startHour,
-        label: formatHourLabel(startHour),
-        rangeLabel: formatHourRange(startHour, endHour),
-        val: c,
-        pct: Math.min(1, c / 5),
-      };
-    });
-  });
-
-  let activityByDay = $derived.by(() => {
-    const days = new Array(7).fill(0);
-    const completionEvents = xpEvents.filter((e) => e.type === 'goal_completed');
-    completionEvents.forEach((e) => {
-      const d = new Date(e.at);
-      const day = d.getDay();
-      if (!isNaN(day) && day >= 0 && day < 7) {
-        days[day]++;
-      }
-    });
-    // Fallback: if no XP events exist yet, use goals completed_at
-    if (completionEvents.length === 0) {
-      goals.forEach((g) => {
-        if ((g.state === 'COMPLETED' || g.is_completed) && g.completed_at) {
-          const d = new Date(g.completed_at);
-          const day = d.getDay();
-          if (!isNaN(day) && day >= 0 && day < 7) {
-            days[day]++;
-          }
-        }
-      });
-    }
-    return days.map((c, i) => ({
-      label: daysOfWeek[i].substring(0, 3),
-      val: c,
-      pct: Math.min(1, c / 5),
-    }));
-  });
-
-  let radarData = $derived.by(() => {
-    const categories = topTagsBySuccess.slice(0, 6);
-    while (categories.length > 0 && categories.length < 3) {
-      categories.push({ name: '', count: 0 });
-    }
-    if (categories.length === 0) return [];
-    const maxVal = Math.max(...categories.map((c) => c.count)) || 1;
-    return categories.map((c, i) => {
-      const angle = (Math.PI * 2 * i) / categories.length - Math.PI / 2;
-      return {
-        name: c.name,
-        value: c.count,
-        pct: c.count / maxVal,
-        x: 50 + 40 * Math.cos(angle),
-        y: 50 + 40 * Math.sin(angle),
-        labelX: 50 + 50 * Math.cos(angle),
-        labelY: 50 + 50 * Math.sin(angle),
-        angle,
-      };
-    });
-  });
-
-  let debtData = $derived.by(() => {
-    const dGoals = goals.filter(
-      (g) => (g.fail_config === 'ROLLOVER' || g.fail_config === 'SNOWBALL') && g.state === 'ACTIVE'
-    );
-    const total = dGoals.reduce((acc, g) => acc + Math.max(0, g.target_value - g.current_value), 0);
-    return {
-      goals: dGoals
-        .map((g) => ({ title: g.title, debt: Math.max(0, g.target_value - g.current_value) }))
-        .sort((a, b) => b.debt - a.debt)
-        .slice(0, 5),
-      total,
-    };
-  });
-
-  let funnelData = $derived.by(() => {
-    const total = goals.length || 1;
-    const completed = goals.filter((g) => g.state === 'COMPLETED' || g.is_completed).length;
-    const failed = goals.filter((g) => g.state === 'FAILED').length;
-    const active = goals.filter((g) => g.state === 'ACTIVE').length;
-    const cancelled = goals.filter((g) => g.state === 'CANCELLED' || g.state === 'PAUSED').length;
-    return [
-      { label: 'Iniciados', value: total, color: 'var(--text-disabled)' },
-      { label: 'Activos', value: active, color: 'var(--xp)' },
-      { label: 'Completados', value: completed, color: 'var(--success)' },
-      { label: 'Abandonados', value: cancelled + failed, color: 'var(--error)' },
-    ];
-  });
 
   function getGoalColor(goal: Goal): string {
+    // Semantic states win over custom colors so terminal readouts never mix
+    // palettes: completed = green, failed/abandoned = red (#1506).
+    if (goal.state === 'COMPLETED' || goal.is_completed) {
+      return 'var(--target)';
+    }
+    if (goal.state === 'FAILED' || goal.state === 'CANCELLED') {
+      return 'var(--error)';
+    }
     if (goal.color) {
       return goal.color;
     }
@@ -1195,32 +1593,25 @@
       ANNUAL: TEMPORALITY_COLORS['ANNUAL'],
       ONEOFF: TEMPORALITY_COLORS['ONEOFF'],
       ACTIVE: 'var(--today)',
-      COMPLETED: 'var(--target)',
       PAUSED: 'var(--error)',
-      CANCELLED: 'var(--error)',
     };
 
-    if (goal.state === 'ACTIVE' || goal.state === 'PAUSED' || goal.state === 'CANCELLED') {
-      return colorMap[goal.state] || goal.color || 'var(--border)';
-    }
-    if (goal.state === 'COMPLETED' || goal.is_completed) {
-      return colorMap['COMPLETED'];
+    if (goal.state === 'ACTIVE' || goal.state === 'PAUSED') {
+      return colorMap[goal.state] || 'var(--border)';
     }
     if (goal.temporality) {
       return colorMap[goal.temporality];
     }
-    return goal.color || 'var(--border)';
+    return 'var(--border)';
   }
 </script>
 
+<!-- Escape for showAddForm is handled by the focusTrap on its panel so a
+     stacked dialog above it closes first. -->
 <svelte:window
   onkeydown={(e) => {
-    if (e.key === 'Escape') {
-      if (deleteConfirm !== null) {
-        deleteConfirm = null;
-        return;
-      }
-      showAddForm = false;
+    if (e.key === 'Escape' && deleteConfirm !== null) {
+      deleteConfirm = null;
     }
   }}
 />
@@ -1230,1178 +1621,622 @@
     <div class="error-banner">{loadError}</div>
   {/if}
 
-  <div class="goals-header">
-    <div class="tabs">
-      <button
-        class="tab"
-        class:active={currentTab === 'editor'}
-        onclick={() => (currentTab = 'editor')}
-      >
-        <Pencil size={14} /> Editor
-      </button>
-      <button
-        class="tab"
-        class:active={currentTab === 'today'}
-        onclick={() => (currentTab = 'today')}
-      >
-        <LayoutDashboard size={14} /> Inicio
-      </button>
-      <button
-        class="tab"
-        class:active={currentTab === 'planning'}
-        onclick={() => (currentTab = 'planning')}
-      >
-        <Clock size={14} /> Planificación
-      </button>
-      <button
-        class="tab"
-        class:active={currentTab === 'history'}
-        onclick={() => (currentTab = 'history')}
-      >
-        <Calendar size={14} /> Historial
-      </button>
-      <button
-        class="tab"
-        class:active={currentTab === 'analytics'}
-        onclick={() => (currentTab = 'analytics')}
-      >
-        <ChartColumn size={14} /> Análisis
-      </button>
-    </div>
-  </div>
 
   <div
-    class="goals-body"
-    class:full-width={currentTab === 'analytics' ||
-      currentTab === 'history' ||
+    class="goals-body framed"
+    class:full-width={currentTab === 'history' ||
       currentTab === 'planning' ||
-      currentTab === 'today' ||
+      currentTab === 'inbox' ||
       currentTab === 'editor'}
   >
-    {#if currentTab === 'today'}
-      <div class="tab-content fade-in today-layout">
-        <div class="dashboard-main-col">
-          <div class="today-header">
-            <h3 class="section-title" style="margin: 0;">{$t('goalsPage.dayGoals')}</h3>
-            <button
-              class="btn btn-primary new-goal-cta new-goal-cta-inline"
-              onclick={() => {
-                if (!showAddForm) {
-                  // #1092 — reactivar la sugerencia al abrir el formulario
-                  newFailEmojiManual = false;
-                  newFailIconManual = false;
-                }
-                showAddForm = !showAddForm;
-              }}
-            >
-              <Plus size={16} /> Nuevo Objetivo
-            </button>
-          </div>
-          {#if dailyGoals.length === 0}
-            <div class="empty-state">{$t('goalsPage.noActiveGoals')}</div>
-          {/if}
-          {#each dailyGoals as goal (goal.id)}
-            <div
-              class="goal-card"
-              class:completed={goal.state === 'COMPLETED' || goal.is_completed}
-              class:failed={goal.state === 'FAILED'}
-              class:paused={goal.state === 'PAUSED'}
-              style="border-left: 3px solid {getGoalColor(goal)}"
-            >
-              <div class="goal-main">
-                <div class="goal-title">
-                  <button
-                    class="btn btn-ghost"
-                    style="font-size: inherit; font-weight: inherit; padding: 0; margin: 0; height: auto; color: inherit;"
-                    title={$t('goalsPage.editInEditor')}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      goto(`/goals/${goal.id}`);
-                    }}
-                  >
-                    {#if goal.fail_emoji}
-                      <span
-                        class="emoji-badge"
-                        style="display:flex; align-items:center; margin-right:8px;"
-                      >
-                        <StreakIcon name={goal.fail_emoji} size={16} color={getGoalColor(goal)} />
-                      </span>
-                    {/if}
-                    {goal.title}
-                  </button>
-                  {#if goal.state === 'PAUSED'}
-                    <span class="state-badge paused-badge">PAUSADO</span>
-                  {/if}
-                </div>
-                <div class="goal-meta">
-                  <span
-                    class="tag-chip"
-                    style="background: {getGoalColor(goal)}20; border: 1px solid {getGoalColor(
-                      goal
-                    )}; color: {getGoalColor(goal)};"
-                    >{TEMPORALITY_LABELS[goal.temporality] || goal.temporality}</span
-                  >
-                  {#if goal.state === 'COMPLETED' || goal.is_completed}
-                    <span
-                      class="status-badge success"
-                      style="background: color-mix(in srgb, var(--success) 10%, transparent); color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 20%, transparent);"
-                      >{$t('goalsPage.completed')}</span
-                    >
-                  {:else if goal.state === 'FAILED'}
-                    <span
-                      class="status-badge error"
-                      style="background: color-mix(in srgb, var(--error) 10%, transparent); color: var(--error); border: 1px solid color-mix(in srgb, var(--error) 20%, transparent);"
-                      >{$t('goalsPage.failed')}</span
-                    >
-                  {/if}
-                  {#if goal.note_id}
-                    <span
-                      class="tag-chip"
-                      style="background: {getGoalColor(goal)}20; border: 1px solid {getGoalColor(
-                        goal
-                      )}; color: {getGoalColor(goal)};"
-                      >{notes.find((n) => n.id === goal.note_id)?.title || 'Nota vinculada'}</span
-                    >
-                  {:else if goal.tag_id}
-                    <span
-                      class="tag-chip"
-                      style="background: {getGoalColor(goal)}20; border: 1px solid {getGoalColor(
-                        goal
-                      )}; color: {getGoalColor(goal)};"
-                      >{tags.find((t) => t.id === goal.tag_id)?.name}</span
-                    >
-                  {/if}
-                  {#if goal.fail_config !== 'STATIC'}
-                    <span class="config-badge">{formatFailConfig(goal.fail_config)}</span>
-                  {/if}
-                  {#if goal.measurement_type !== 'COUNT'}
-                    <span
-                      class="config-badge"
-                      style="background:transparent; border: 1px solid var(--border);"
-                      >{goal.measurement_type}</span
-                    >
-                  {/if}
-                  {#if goal.max_assignment_days}
-                    <span
-                      class="config-badge"
-                      style="background: color-mix(in srgb, var(--link) 10%, transparent); color: var(--text-muted); border: 1px solid color-mix(in srgb, var(--link) 20%, transparent);"
-                      >{$t('goalsPage.limit', { values: { days: goal.max_assignment_days } })}</span
-                    >
-                  {/if}
-                </div>
-                {#if goal.note_id}
-                  <div style="margin-top: 8px;">
-                    <button
-                      class="dash-btn secondary-dash-btn"
-                      style="font-size: 11px; padding: 4px 8px; width: fit-content; display: inline-flex; align-items: center; gap: 4px;"
-                      onclick={() => goto(`/notes?id=${goal.note_id}`)}
-                    >
-                      <span class="icon">📝</span>
-                      <span>Ver/Editar Nota del Objetivo</span>
-                    </button>
-                  </div>
-                {/if}
-              </div>
-              <div class="goal-progress">
-                <div class="progress-meta">
-                  <span class="mono caption">
-                    {#if goal.state === 'COMPLETED' || goal.is_completed}
-                      {goal.target_value}/{goal.target_value}
-                    {:else if goal.measurement_type === 'BOOLEAN'}
-                      {goal.current_value >= 1 ? 'Sí' : 'No'}
-                    {:else if goal.measurement_type === 'PERCENT'}
-                      {goal.current_value}%
-                    {:else}
-                      {goal.current_value}/{goal.target_value}
-                    {/if}
-                  </span>
-                  <span class="caption"
-                    >{goal.state === 'COMPLETED' || goal.is_completed
-                      ? 100
-                      : goal.progress_pct}%</span
-                  >
-                </div>
-                <div class="progress-track" style="height: 4px;">
-                  <div
-                    class="progress-fill"
-                    style="width:{goal.state === 'COMPLETED' || goal.is_completed
-                      ? 100
-                      : goal.progress_pct}%"
-                  ></div>
-                </div>
-              </div>
-              <div class="goal-actions">
-                {#if goal.state === 'ACTIVE'}
-                  <button
-                    class="btn btn-ghost text-muted"
-                    title={$t('goalsPage.pause')}
-                    aria-label={$t('goalsPage.pauseGoal')}
-                    onclick={() => updateGoalState(goal.id, 'PAUSED')}
-                  >
-                    <Pause size={14} />
-                  </button>
-                  <button
-                    class="btn btn-ghost text-success"
-                    title={$t('goalsPage.complete')}
-                    aria-label={$t('goalsPage.completeGoal')}
-                    onclick={() => completeGoal(goal.id)}
-                  >
-                    <Check size={14} />
-                  </button>
-                {:else if goal.state === 'FAILED'}
-                  <button
-                    class="btn btn-ghost text-success"
-                    title={$t('goalsPage.complete')}
-                    aria-label={$t('goalsPage.completeGoal')}
-                    onclick={() => completeGoal(goal.id)}
-                  >
-                    <Check size={14} />
-                  </button>
-                {:else if goal.state === 'PAUSED'}
-                  <button
-                    class="btn btn-ghost text-muted"
-                    title={$t('goalsPage.resume')}
-                    aria-label={$t('goalsPage.resumeGoal')}
-                    onclick={() => updateGoalState(goal.id, 'ACTIVE')}
-                  >
-                    <Play size={14} />
-                  </button>
-                {/if}
-                {#if goal.state !== 'COMPLETED' && goal.state !== 'FAILED'}
-                  <button
-                    class="btn btn-ghost text-muted"
-                    title={$t('goalsPage.cancel')}
-                    aria-label={$t('goalsPage.cancelGoal')}
-                    onclick={() => updateGoalState(goal.id, 'CANCELLED')}
-                  >
-                    <Ban size={14} />
-                  </button>
-                {/if}
-                {#if deleteConfirm === goal.id}
-                  <button class="btn btn-ghost text-danger" onclick={() => deleteGoal(goal.id)}
-                    >¿Eliminar?</button
-                  >
-                  <button class="btn btn-ghost text-muted" onclick={() => (deleteConfirm = null)}
-                    >{$t('goalsPage.cancel')}</button
-                  >
-                {:else}
-                  <button
-                    class="btn btn-ghost text-muted"
-                    title={$t('goalsPage.delete')}
-                    aria-label={$t('goalsPage.deleteGoal')}
-                    onclick={() => deleteGoal(goal.id)}>×</button
-                  >
-                {/if}
-                <button
-                  class="btn btn-ghost text-muted"
-                  title={$t('goalsPage.edit')}
-                  aria-label={$t('goalsPage.editGoal')}
-                  onclick={() => openGoalEditor(goal)}
-                >
-                  <Pencil size={13} />
-                </button>
-              </div>
-            </div>
-          {/each}
-
-          <!-- Next Assigned Tasks -->
-          <h3 class="section-title" style="margin-top: 24px;">
-            {$t('goalsPage.upcomingAssigned')}
-          </h3>
-          <div class="history-goal-list" style="width:100%">
-            {#if upcomingTasks.length === 0}
-              <div class="empty-state">{$t('goalsPage.noUpcomingTasks')}</div>
-            {/if}
-            {#each upcomingTasks as task}
-              {@const g = task.goal}
-              <div
-                class="goal-card"
-                style="text-align: left; height: fit-content; border-left: 3px solid {getGoalColor(
-                  g
-                )}; display:flex; align-items:center; width: 100%;"
-              >
-                <div
-                  class="goal-main"
-                  style="flex: 1; cursor: pointer;"
-                  onclick={() => goto(`/goals/${g.id}`)}
-                  role="button"
-                  tabindex="0"
-                  onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && goto(`/goals/${g.id}`)}
-                >
-                  <div class="goal-title">
-                    {#if g.fail_emoji}
-                      <span
-                        class="emoji-badge"
-                        style="display:flex; align-items:center; margin-right:8px;"
-                      >
-                        <StreakIcon name={g.fail_emoji} size={16} color={getGoalColor(g)} />
-                      </span>
-                    {/if}
-                    {g.title}
-                  </div>
-                  <div class="goal-meta">
-                    <span class="config-badge">{task.date}</span>
-                    <span
-                      class="tag-chip"
-                      style="background: {getGoalColor(g)}20; border: 1px solid {getGoalColor(
-                        g
-                      )}; color: {getGoalColor(g)};"
-                      >{TEMPORALITY_LABELS[g.temporality] || g.temporality}</span
-                    >
-                  </div>
-                </div>
-                <div class="goal-actions">
-                  <button
-                    class="btn btn-ghost text-success"
-                    title={$t('goalsPage.complete')}
-                    aria-label={$t('goalsPage.completeGoal')}
-                    onclick={() => completeGoal(g.id)}
-                  >
-                    <Check size={14} />
-                  </button>
-                  <button
-                    class="btn btn-ghost text-muted"
-                    title={$t('goalsPage.cancel')}
-                    aria-label={$t('goalsPage.cancelGoal')}
-                    onclick={() => updateGoalState(g.id, 'CANCELLED')}
-                  >
-                    <Ban size={14} />
-                  </button>
-                </div>
-              </div>
-            {/each}
-          </div>
-        </div>
-
-        <!-- Dashboard Right Column -->
-        <div class="dashboard-side-col">
-          <div class="dash-card week-map-card">
-            <div class="dash-card-header">
-              <Calendar size={14} />
-              <span>{$t('goalsPage.weekMap')}</span>
-            </div>
-            <div style="display: flex; gap: 6px; justify-content: space-between; margin-top: 12px;">
-              {#each currentWeekDates as day}
-                <button
-                  class="week-day-box"
-                  title={day.dateStr}
-                  onclick={() => {
-                    currentTab = 'history';
-                    selectedHistoryDate = day.dateStr;
-                  }}
-                  style="flex: 1; aspect-ratio: 1; border-radius: 4px; border: 1px solid {day.isToday
-                    ? 'var(--today)'
-                    : 'var(--border)'}; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s; background: {day.isToday
-                    ? 'var(--today)'
-                    : day.hasActivity
-                      ? 'var(--success)'
-                      : 'var(--surface)'}; color: {day.isToday
-                    ? '#000'
-                    : day.hasActivity
-                      ? 'var(--bg)'
-                      : 'var(--text-muted)'}; opacity: 1; {day.isToday
-                    ? 'box-shadow: 0 0 0 2px var(--today);'
-                    : ''}"
-                >
-                  <span style="font-size: 10px; font-weight: bold; margin-bottom: 2px;"
-                    >{day.dayName}</span
-                  >
-                  <span style="font-size: 12px; font-weight: {day.isToday ? 'bold' : 'normal'};"
-                    >{day.dateStr.split('-')[2]}</span
-                  >
-                </button>
-              {/each}
-            </div>
-          </div>
-
-          <!-- Monthly map (#790) -->
-          <div class="dash-card month-map-card">
-            <div class="dash-card-header month-map-header">
-              <Calendar size={14} />
-              <span
-                >{monthMapDate.toLocaleDateString(undefined, {
-                  month: 'long',
-                  year: 'numeric',
-                })}</span
-              >
-              <div class="month-map-nav">
-                <button
-                  class="month-nav-btn"
-                  onclick={prevMonth}
-                  aria-label={$t('goalsPage.prevDay')}>‹</button
-                >
-                <button
-                  class="month-nav-btn"
-                  onclick={nextMonth}
-                  aria-label={$t('goalsPage.nextDay')}>›</button
-                >
-              </div>
-            </div>
-            <div class="month-map-grid">
-              {#each ['L', 'M', 'X', 'J', 'V', 'S', 'D'] as dn}
-                <span class="month-map-dow">{dn}</span>
-              {/each}
-              {#each monthMapCells as cell}
-                {#if cell.dateStr}
-                  <button
-                    class="month-map-cell month-{cell.status}"
-                    class:month-today={cell.isToday}
-                    onclick={() => {
-                      currentTab = 'planning';
-                      selectedPlanningDate = cell.dateStr!;
-                    }}
-                    title={cell.dateStr}
-                  >
-                    {cell.day}
-                  </button>
-                {:else}
-                  <span class="month-map-cell month-empty"></span>
-                {/if}
-              {/each}
-            </div>
-          </div>
-        </div>
+    {#if currentTab === 'inbox'}
+      <div class="tab-content fade-in">
+        <GoalInbox bind:goals onOpen={openGoalEditor} {getGoalColor} />
       </div>
     {/if}
-
     {#if currentTab === 'planning'}
-      <div class="tab-content fade-in planning-3col">
-        <!-- Left: All Goals List (click => assign to selectedPlanningDate) -->
-        <div class="planning-left-col history-detail-col">
-          <div class="history-detail-header">
-            <div class="history-detail-date" style="text-transform:none;">
-              {$t('goalsPage.goalList')}
+      <div class="tab-content fade-in pln">
+        <div class="pln-toolbar">
+          <button
+            class="pln-pool-toggle"
+            class:active={poolOpen}
+            onclick={() => (poolOpen = !poolOpen)}
+            title={$t('goalsPage.togglePool')}
+            aria-label={$t('goalsPage.togglePool')}
+            aria-pressed={poolOpen}
+          >
+            <List size={14} />
+            {$t('goalsPage.poolTitle')}
+            <span class="pln-pool-count">{filteredUnassignedGoals.length}</span>
+          </button>
+
+          <div class="pln-center">
+            <div class="pln-nav">
+              <button
+                class="pln-nav-btn"
+                onclick={() => shiftPlanningPeriod(-1)}
+                title={$t('goalsPage.prevPeriod')}
+                aria-label={$t('goalsPage.prevPeriod')}><ChevronLeft size={15} /></button
+              >
+              <span class="pln-period">{planningPeriodLabel}</span>
+              <button
+                class="pln-nav-btn"
+                onclick={() => shiftPlanningPeriod(1)}
+                title={$t('goalsPage.nextPeriod')}
+                aria-label={$t('goalsPage.nextPeriod')}><ChevronRight size={15} /></button
+              >
+              <button class="pln-today-btn" onclick={goPlanningToday}
+                >{$t('goalsPage.todayBtn')}</button
+              >
             </div>
           </div>
-          <div class="sort-control-centered">
-            <select class="input sort-select-square" bind:value={listSortBy}>
-              <option value="recent">{$t('goalsPage.sortRecent')}</option>
-              <option value="alpha">{$t('goalsPage.sortAlpha')}</option>
-              <option value="state">{$t('goalsPage.sortState')}</option>
-            </select>
-          </div>
 
-          <div class="history-goal-list" style="width: 100%;">
-            {#each filteredUnassignedGoals as goal (goal.id)}
+          <div class="pln-right">
+            <CalendarLayerToggles layers={['planning', 'google', 'tasks', 'streaks', 'notes']} />
+
+            <div class="pln-view-toggle" role="group" aria-label={$t('goalsPage.calendar')}>
               <button
-                class="goal-card"
-                style="text-align: left; cursor: pointer; height: fit-content; border-left: 3px solid {getGoalColor(
-                  goal
-                )}; display: flex; align-items:center; justify-content:space-between; width: 100%;"
-                onclick={() => assignGoalToDate(goal.id, selectedPlanningDate)}
-                title={$t('goalsPage.assignToDay')}
+                class:active={plnView === 'month'}
+                aria-pressed={plnView === 'month'}
+                onclick={() => setPlanningView('month')}>{$t('goalsPage.viewMonth')}</button
               >
-                <div class="goal-main" style="flex:1;">
-                  <div class="goal-title">
+              <button
+                class:active={plnView === 'week'}
+                aria-pressed={plnView === 'week'}
+                onclick={() => setPlanningView('week')}>{$t('goalsPage.viewWeek')}</button
+              >
+            </div>
+
+            <button
+              class="pln-nav-btn"
+              onclick={openPlanningInCalendar}
+              title={$t('goalsPage.openInCalendar')}
+              aria-label={$t('goalsPage.openInCalendar')}
+            >
+              <CalendarDays size={15} />
+            </button>
+          </div>
+        </div>
+
+        <div class="pln-main">
+          {#if poolOpen}
+            <aside class="pln-pool">
+              <div class="pln-pool-head">
+                <div class="pln-pool-filter" role="group" aria-label={$t('goalsPage.sortBy')}>
+                  <button
+                    class:active={poolFilter === 'recent'}
+                    aria-pressed={poolFilter === 'recent'}
+                    onclick={() => (poolFilter = 'recent')}>{$t('goalsPage.poolRecent')}</button
+                  >
+                  <button
+                    class:active={poolFilter === 'active'}
+                    aria-pressed={poolFilter === 'active'}
+                    onclick={() => (poolFilter = 'active')}>{$t('goalsPage.poolActive')}</button
+                  >
+                  <button
+                    class:active={poolFilter === 'completed'}
+                    aria-pressed={poolFilter === 'completed'}
+                    onclick={() => (poolFilter = 'completed')}>{$t('goalsPage.poolCompleted')}</button
+                  >
+                  <button
+                    class:active={poolFilter === 'failed'}
+                    aria-pressed={poolFilter === 'failed'}
+                    onclick={() => (poolFilter = 'failed')}>{$t('goalsPage.poolFailed')}</button
+                  >
+                </div>
+              </div>
+              <div class="pln-pool-list">
+                {#each filteredUnassignedGoals as goal (goal.id)}
+                  <div
+                    class="pln-pool-item"
+                    style="border-left: 3px solid {getGoalColor(goal)}"
+                    role="button"
+                    tabindex="0"
+                    draggable="true"
+                    ondragstart={(e) => onPoolDragStart(e, goal.id)}
+                    onclick={() => assignGoalToDate(goal.id, selDay)}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        assignGoalToDate(goal.id, selDay);
+                      }
+                    }}
+                    title={$t('goalsPage.assignToDay')}
+                  >
                     {#if goal.fail_emoji}
-                      <span
-                        class="emoji-badge"
-                        style="display:flex; align-items:center; margin-right:8px;"
-                      >
-                        <StreakIcon name={goal.fail_emoji} size={16} color={getGoalColor(goal)} />
+                      <span class="pln-item-icon">
+                        <StreakIcon name={goal.fail_emoji} size={14} color={getGoalColor(goal)} />
                       </span>
                     {/if}
-                    {goal.title}
-                  </div>
-                  <div class="goal-meta">
-                    <span
-                      class="tag-chip"
-                      style="background: {getGoalColor(goal)}20; border: 1px solid {getGoalColor(
-                        goal
-                      )}; color: {getGoalColor(goal)};"
-                      >{TEMPORALITY_LABELS[goal.temporality] || goal.temporality}</span
-                    >
-                    {#if goal.state === 'PAUSED'}
-                      <span
-                        class="status-badge"
-                        style="background: color-mix(in srgb, var(--text-primary) 5%, transparent); color: var(--text-muted); border: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);"
-                        >{$t('goalsPage.paused')}</span
+                    <span class="pln-item-title pln-mq" use:marquee>
+                      <span class="pln-mq-track">
+                        <span class="pln-mq-text">{goal.title}</span>
+                        <span class="pln-mq-text pln-mq-dup" aria-hidden="true">{goal.title}</span>
+                      </span>
+                    </span>
+                    {#if goal.temporality !== 'ONEOFF'}
+                      <span class="pln-item-temp" style="color: {getGoalColor(goal)}"
+                        >{TEMPORALITY_LABELS[goal.temporality] || goal.temporality}</span
                       >
                     {/if}
-                    {#if goal.max_assignment_days}
-                      <span
-                        class="config-badge"
-                        style="margin-left: 8px; background: color-mix(in srgb, var(--link) 10%, transparent); color: var(--text-muted); border: 1px solid color-mix(in srgb, var(--link) 20%, transparent);"
-                        >{$t('goalsPage.limit', {
-                          values: { days: goal.max_assignment_days },
-                        })}</span
-                      >
-                    {/if}
-                  </div>
-                </div>
-                <div style="display:flex; gap:6px;">
-                  <span class="btn btn-ghost text-muted" title={$t('goalsPage.assign')}
-                    ><ChevronRight size={14} /></span
-                  >
-                </div>
-              </button>
-            {/each}
-          </div>
-        </div>
-
-        <!-- Center: Calendar (fixed year view, allow future months) -->
-        <div class="planning-center-col history-detail-col">
-          <div class="history-detail-header">
-            <span class="section-title" style="margin:0;">{$t('goalsPage.calendar')}</span>
-          </div>
-          <div class="history-heatmap-wrap">
-            {#if StreakHeatmap}
-              <StreakHeatmap
-                history={historyData}
-                color="var(--success)"
-                selectedDate={selectedPlanningDate}
-                onselect={(date) => (selectedPlanningDate = date)}
-                maxFutureMonths={1200}
-              />
-            {/if}
-          </div>
-        </div>
-
-        <!-- Right: Assigned for selected date -->
-        <div class="planning-right-col history-detail-col">
-          <div class="history-detail-header">
-            <div class="history-detail-date" style="text-transform:none;">
-              {$t('goalsPage.assignedOn', { values: { date: selectedPlanningDate } })}
-            </div>
-          </div>
-
-          <div class="history-goal-list" style="width:100%">
-            {#each ['DAILY', 'WEEKLY', 'MONTHLY', 'ANNUAL', 'ONEOFF'] as temp}
-              {@const normDate = getNormalizedDate(
-                selectedPlanningDate,
-                temp as 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'ANNUAL' | 'ONEOFF'
-              )}
-              {@const assignedIds = Array.from(new Set(assignments[normDate] || []))}
-              {@const filteredGoals = assignedIds
-                .map((id) => goals.find((g) => g.id === id))
-                .filter((g): g is Goal => g !== undefined && Boolean(g) && g.temporality === temp)}
-
-              {#if filteredGoals.length > 0}
-                <div class="planning-section-header">
-                  {temp === 'DAILY'
-                    ? 'Día'
-                    : temp === 'WEEKLY'
-                      ? 'Semana'
-                      : temp === 'MONTHLY'
-                        ? 'Mes'
-                        : temp === 'ANNUAL'
-                          ? 'Año'
-                          : 'Único'}
-                </div>
-                {#each filteredGoals as g (g.id)}
-                  {@const status = getGoalStatusOnDate(g, selectedPlanningDate)}
-                  <div
-                    class="goal-card"
-                    class:completed={status === 'COMPLETED'}
-                    class:failed={status === 'FAILED'}
-                    style="border-left: 3px solid {status === 'FAILED'
-                      ? 'var(--error)'
-                      : status === 'COMPLETED'
-                        ? 'var(--success)'
-                        : getGoalColor(g)}; display:flex; align-items:center;"
-                  >
-                    <div style="display:flex; gap:6px; margin-right: 8px;">
+                    {#if goal.note_id}
                       <button
-                        class="btn btn-ghost text-muted"
-                        style="padding: 4px;"
-                        onclick={() => unassignGoalFromDate(g.id, selectedPlanningDate)}
-                        title={$t('goalsPage.remove')}
-                        aria-label={$t('goalsPage.remove')}><ChevronLeft size={14} /></button
+                        class="pln-pool-note"
+                        title={$t('goalsPage.openNote')}
+                        aria-label={$t('goalsPage.openNote')}
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          void goto(`/notes?id=${goal.note_id}`);
+                        }}
                       >
-                    </div>
-                    <div class="goal-main" style="flex: 1;">
-                      <div class="goal-title">
-                        {#if g.fail_emoji}
-                          <span
-                            class="emoji-badge"
-                            style="display:flex; align-items:center; margin-right:8px;"
-                          >
-                            <StreakIcon
-                              name={g.fail_emoji}
-                              size={16}
-                              color={status === 'FAILED'
-                                ? 'var(--error)'
-                                : status === 'COMPLETED'
-                                  ? 'var(--success)'
-                                  : getGoalColor(g)}
-                            />
+                        <FileText size={13} />
+                      </button>
+                    {/if}
+                  </div>
+                {:else}
+                  <div class="pln-pool-empty caption">{$t('goalsPage.unassignedEmpty')}</div>
+                {/each}
+              </div>
+            </aside>
+          {/if}
+
+          <div class="pln-cal-wrap">
+            <PlanningCalendar
+              view={plnView}
+              cursor={$planningCursor}
+              {todayIso}
+              selectedDay={$planningSelectedDay}
+              chipsForDay={planningChipsForDay}
+              badgesForDay={planningBadgesForDay}
+              maxChips={CHIP_DENSITY_LIMITS[$chipDensity]}
+              onselectday={(iso) => jumpToPlanningDay(iso)}
+              onchipclick={onPlanningChipClick}
+              onchipremove={onPlanningChipRemove}
+              oncelldragover={(e) => e.preventDefault()}
+              oncelldrop={onCellDrop}
+            />
+          </div>
+
+          <aside class="pln-detail">
+            <div class="history-detail-header">
+              <div class="history-detail-date" style="text-transform:none;">
+                {$t('goalsPage.assignedOn', {
+                  values: {
+                    date: new Date(selDay + 'T12:00:00').toLocaleDateString(
+                      undefined,
+                      { day: 'numeric' }
+                    ),
+                  },
+                })}
+              </div>
+            </div>
+
+            <div class="history-goal-list" style="width:100%">
+              {#each PLAN_TEMPS as temp (temp)}
+                {@const normDate = getNormalizedDate(selDay, temp)}
+                {@const assignedIds = Array.from(new Set(assignments[normDate] || []))}
+                {@const filteredGoals = assignedIds
+                  .map((id) => goals.find((g) => g.id === id))
+                  .filter((g): g is Goal => g !== undefined && Boolean(g) && g.temporality === temp)}
+
+                {#if filteredGoals.length > 0}
+                  <div class="planning-section-header">
+                    {temp === 'DAILY'
+                      ? 'Día'
+                      : temp === 'WEEKLY'
+                        ? 'Semana'
+                        : temp === 'MONTHLY'
+                          ? 'Mes'
+                          : temp === 'ANNUAL'
+                            ? 'Año'
+                            : 'Único'}
+                  </div>
+                  {#each filteredGoals as g (g.id)}
+                    {@const status = getGoalStatusOnDate(g, selDay)}
+                    {@const rowColor =
+                      status === 'FAILED'
+                        ? 'var(--error)'
+                        : status === 'COMPLETED'
+                          ? 'var(--success)'
+                          : getGoalColor(g)}
+                    <div class="pln-detail-item" style="border-left: 3px solid {rowColor}">
+                      <button
+                        class="pln-day-unassign"
+                        onclick={() => unassignGoalFromDate(g.id, selDay)}
+                        title={$t('goalsPage.remove')}
+                        aria-label={$t('goalsPage.remove')}><X size={12} /></button
+                      >
+                      {#if g.fail_emoji}
+                        <span class="pln-item-icon">
+                          <StreakIcon name={g.fail_emoji} size={13} color={rowColor} />
+                        </span>
+                      {/if}
+                      <button
+                        class="pln-day-name"
+                        class:line-through={status === 'COMPLETED'}
+                        onclick={() => openGoalEditor(g)}
+                      >
+                        <span class="pln-mq" use:marquee>
+                          <span class="pln-mq-track">
+                            <span class="pln-mq-text">{g.title}</span>
+                            <span class="pln-mq-text pln-mq-dup" aria-hidden="true">{g.title}</span>
                           </span>
-                        {/if}
-                        {g.title}
-                      </div>
-                      <div class="goal-meta">
-                        <span
-                          class="tag-chip"
-                          style="background: {getGoalColor(g)}20; border: 1px solid {getGoalColor(
-                            g
-                          )}; color: {getGoalColor(g)};"
-                          >{TEMPORALITY_LABELS[g.temporality] || g.temporality}</span
+                        </span>
+                      </button>
+                      {#if status === 'COMPLETED'}
+                        <span class="status-badge success">{$t('goalsPage.completed')}</span>
+                      {:else if status === 'FAILED'}
+                        <span class="status-badge error">{$t('goalsPage.failed')}</span>
+                      {/if}
+                      {#if g.max_assignment_days}
+                        <span class="pln-item-temp" style="color: var(--text-muted)"
+                          >{$t('goalsPage.limit', {
+                            values: { days: g.max_assignment_days },
+                          })}</span
                         >
-                        {#if status === 'COMPLETED'}
-                          <span class="status-badge success">{$t('goalsPage.completed')}</span>
-                        {:else if status === 'FAILED'}
-                          <span class="status-badge error">{$t('goalsPage.failed')}</span>
-                        {/if}
-                        {#if g.max_assignment_days}
-                          <span
-                            class="config-badge"
-                            style="margin-left: 8px; background: color-mix(in srgb, var(--link) 10%, transparent); color: var(--text-muted); border: 1px solid color-mix(in srgb, var(--link) 20%, transparent);"
-                            >{$t('goalsPage.limit', {
-                              values: { days: g.max_assignment_days },
-                            })}</span
-                          >
-                        {/if}
-                      </div>
+                      {/if}
                     </div>
+                  {/each}
+                {/if}
+              {/each}
+
+              {#if !PLAN_TEMPS.some( (temp) => (assignments[getNormalizedDate(selDay, temp)] || []).some((id) => goals.find((g) => g.id === id)?.temporality === temp) )}
+                <div
+                  class="history-detail-empty"
+                  style="padding: 2rem; border: 1px dashed var(--border); border-radius: var(--r); margin: 1rem;"
+                >
+                  <span
+                    class="history-detail-msg"
+                    style="font-size: 12px; text-align: center; display: block;"
+                    >{$t('goalsPage.noGoalsForPeriod')}</span
+                  >
+                </div>
+              {/if}
+
+              <!-- Real-calendar agenda merged into the same list: Google
+                   events + joidy tasks for the selected day, right after the
+                   assigned goals. Icons differentiate them (Lock = real
+                   event, check/dot = task); clicks open a detail modal and
+                   events carry the same X-delete affordance as goal rows. -->
+              {#if agendaLoading}
+                <div class="pln-agenda-empty caption">{$t('goalsPage.agendaLoading')}</div>
+              {:else}
+                {#each dayAgendaItems as item (item.kind === 'event' ? `e-${item.event.google_id}` : `t-${item.task.id}`)}
+                  <div
+                    class="pln-agenda-item"
+                    style="border-left: 3px solid {agendaEntryColor(item)}"
+                  >
+                    {#if item.kind === 'event'}
+                      <button
+                        class="pln-day-unassign"
+                        onclick={() => confirmDeleteAgendaEvent(item.event)}
+                        title={$t('goalsPage.deleteEvent')}
+                        aria-label={$t('goalsPage.deleteEvent')}><X size={12} /></button
+                      >
+                    {/if}
+                    <button class="pln-agenda-open" onclick={() => openAgendaDetail(item)}>
+                      {#if item.kind === 'event'}
+                        <span class="pln-agenda-icon"><Lock size={11} /></span>
+                      {:else if item.task.done}
+                        <span class="pln-agenda-icon pln-agenda-done"><Check size={11} /></span>
+                      {:else}
+                        <span
+                          class="pln-agenda-dot"
+                          style="background: {agendaEntryColor(item)}"
+                        ></span>
+                      {/if}
+                      <span class="pln-agenda-time caption">{agendaEntryTime(item)}</span>
+                      <span class="pln-agenda-body">
+                        <span class="pln-agenda-label">{agendaEntryTitle(item)}</span>
+                        {#if item.kind === 'task' && item.task.goal_title}
+                          <span class="pln-agenda-goal"
+                            ><Target size={9} />{item.task.goal_title}</span
+                          >
+                        {:else if item.kind === 'event' && item.event.location}
+                          <span class="pln-agenda-sub caption">{item.event.location}</span>
+                        {/if}
+                      </span>
+                    </button>
                   </div>
                 {/each}
               {/if}
-            {/each}
-
-            {#if !(['DAILY', 'WEEKLY', 'MONTHLY', 'ANNUAL', 'ONEOFF'] as const).some( (temp) => (assignments[getNormalizedDate(selectedPlanningDate, temp as 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'ANNUAL' | 'ONEOFF')] || []).some((id) => goals.find((g) => g.id === id)?.temporality === temp) )}
-              <div
-                class="history-detail-empty"
-                style="padding: 2rem; border: 1px dashed var(--border); border-radius: var(--r); margin: 1rem;"
-              >
-                <span
-                  class="history-detail-msg"
-                  style="font-size: 12px; text-align: center; display: block;"
-                  >{$t('goalsPage.noGoalsForPeriod')}</span
-                >
-              </div>
-            {/if}
-          </div>
+            </div>
+          </aside>
         </div>
       </div>
     {/if}
 
     {#if currentTab === 'history'}
       <div class="tab-content fade-in history-layout">
-        <!-- Left: Annual Calendar -->
-        <div class="history-calendar-col">
-          <div class="history-cal-header">
-            <span class="section-title" style="margin:0;">{$t('goalsPage.yearMap')}</span>
-            <span class="history-hint">{$t('goalsPage.selectDayHint')}</span>
+        <!-- Navigator column: annual heatmap + filters -->
+        <div class="history-nav-col">
+          <div class="hist-card hist-map-card">
+            <div class="hist-card-header">
+              <span class="hist-card-title">
+                <Calendar size={11} />
+                {$t('goalsPage.yearMap')}
+              </span>
+            </div>
+            {#if historyData.length === 0}
+              <div class="empty-state">{$t('goalsPage.noActivityYet')}</div>
+            {:else}
+              <div class="history-heatmap-wrap">
+                {#if StreakHeatmap}
+                  <StreakHeatmap
+                    history={historyData}
+                    color="var(--success)"
+                    selectedDate={selectedHistoryDate}
+                    onselect={(date) => (selectedHistoryDate = date)}
+                  />
+                {:else if heatmapChunkError}
+                  <div class="heatmap-chunk-error caption">
+                    <span>{$t('common.loadFailed')}</span>
+                    <button class="btn btn-ghost" onclick={loadStreakHeatmap}
+                      >{$t('common.retry')}</button
+                    >
+                  </div>
+                {/if}
+              </div>
+            {/if}
           </div>
-          {#if historyData.length === 0}
-            <div class="empty-state">{$t('goalsPage.noActivityYet')}</div>
-          {:else}
-            <div class="history-heatmap-wrap">
-              {#if StreakHeatmap}
-                <StreakHeatmap
-                  history={historyData}
-                  color="var(--success)"
-                  selectedDate={selectedHistoryDate}
-                  onselect={(date) => (selectedHistoryDate = date)}
-                />
+
+          <div class="hist-card hist-filters-card">
+            <div class="hist-card-header">
+              <span class="hist-card-title">
+                <SlidersHorizontal size={11} />
+                {$t('goalsPage.history.filters')}
+              </span>
+              {#if historyFiltersActive}
+                <button class="hist-clear-btn" onclick={clearHistoryFilters}>
+                  {$t('goalsPage.history.clear')}
+                </button>
               {/if}
             </div>
-          {/if}
+
+            <div
+              class="hist-filter-group"
+              role="group"
+              aria-label={$t('goalsPage.history.stateLabel')}
+            >
+              {#each HISTORY_STATE_FILTERS as s (s)}
+                <button
+                  class="hist-chip"
+                  class:active={historyStateFilter === s}
+                  aria-pressed={historyStateFilter === s}
+                  title={$t(HISTORY_STATE_LABEL_KEYS[s])}
+                  onclick={() => (historyStateFilter = s)}
+                >
+                  {$t(HISTORY_STATE_LABEL_KEYS[s])}
+                </button>
+              {/each}
+            </div>
+
+            <label class="hist-field">
+              <span class="hist-field-label">{$t('goalsPage.history.goalLabel')}</span>
+              <select class="input" bind:value={historyGoalFilter}>
+                <option value={null}>{$t('goalsPage.history.allGoals')}</option>
+                {#each historyGoalOptions as g (g.id)}
+                  <option value={g.id}>{g.title}</option>
+                {/each}
+              </select>
+            </label>
+
+            <div
+              class="hist-filter-group"
+              role="group"
+              aria-label={$t('goalsPage.history.rangeLabel')}
+            >
+              {#each HISTORY_RANGE_OPTIONS as r (r)}
+                <button
+                  class="hist-chip"
+                  class:active={historyRangeDays === r}
+                  aria-pressed={historyRangeDays === r}
+                  title={$t(HISTORY_RANGE_LABEL_KEYS[r])}
+                  onclick={() => (historyRangeDays = r)}
+                >
+                  {$t(HISTORY_RANGE_LABEL_KEYS[r])}
+                </button>
+              {/each}
+            </div>
+          </div>
         </div>
 
-        <!-- Right: Detail Panel -->
-        <div class="history-detail-col">
-          {#if !selectedHistoryDate}
-            <div class="history-detail-empty">
-              <div class="history-detail-icon"><Calendar size={40} strokeWidth={1} /></div>
-              <span class="history-detail-msg">{$t('goalsPage.selectDayCalendarHint')}</span>
+        <!-- Main column: compact summary bar + chronological agenda feed -->
+        <div class="history-main-col">
+          <div class="hist-card hist-feed-card">
+            <div class="hist-card-header">
+              <span class="hist-card-title">
+                <HistoryIcon size={11} />
+                {$t('goalsPage.history.timeline')}
+              </span>
+              <span class="hist-feed-count"
+                >{$t('goalsPage.history.events', {
+                  values: { count: filteredHistoryEvents.length },
+                })}</span
+              >
             </div>
-          {:else}
-            <div class="history-detail-header">
-              <div class="history-detail-date" style="text-transform:none;">
-                {formatHistoryDate(selectedHistoryDate)}
-              </div>
+            <div class="hist-stats" aria-label={$t('goalsPage.history.statsLabel')}>
+              <span class="hist-stat success">
+                <span class="hist-stat-icon"><Check size={11} /></span>
+                <span class="hist-stat-val">{historyStats.completed}</span>
+                <span class="hist-stat-label">{$t('goalsPage.history.statCompleted')}</span>
+              </span>
+              <span class="hist-stat failed">
+                <span class="hist-stat-icon"><X size={11} /></span>
+                <span class="hist-stat-val">{historyStats.failed}</span>
+                <span class="hist-stat-label">{$t('goalsPage.history.statFailed')}</span>
+              </span>
+              <span class="hist-stat cancelled">
+                <span class="hist-stat-icon"><Ban size={11} /></span>
+                <span class="hist-stat-val">{historyStats.cancelled}</span>
+                <span class="hist-stat-label">{$t('goalsPage.history.statCancelled')}</span>
+              </span>
+              <span class="hist-stat rate">
+                <span class="hist-stat-icon"><Percent size={11} /></span>
+                <span class="hist-stat-val"
+                  >{historyStats.effectiveness === null
+                    ? '—'
+                    : `${historyStats.effectiveness}%`}</span
+                >
+                <span class="hist-stat-label">{$t('goalsPage.history.statRate')}</span>
+              </span>
+              <span class="hist-stat streak">
+                <span class="hist-stat-icon"><Flame size={11} /></span>
+                <span class="hist-stat-val"
+                  >{$t('goalsPage.history.streakDays', {
+                    values: { count: historyStats.bestStreak },
+                  })}</span
+                >
+                <span class="hist-stat-label">{$t('goalsPage.history.statStreak')}</span>
+              </span>
             </div>
-
-            {#if goalsForDate.completed.length === 0 && goalsForDate.failed.length === 0}
-              <div class="history-no-activity">
-                <span>{$t('goalsPage.noActivityForDay')}</span>
-              </div>
-            {/if}
-
-            {#if goalsForDate.completed.length > 0}
-              <div class="history-section-label success">
-                <Check size={12} />
-                {$t('goalsPage.completedLabel')} ({goalsForDate.completed.length})
-              </div>
-              <div class="history-goal-list">
-                {#each goalsForDate.completed as g (g.id)}
-                  <div
-                    class="goal-card completed"
-                    style="border-left: 3px solid {getGoalColor(g)}; width: 100%;"
+            <div class="hist-feed" bind:this={historyFeedEl}>
+              {#each historyGroups as group (group.date)}
+                {@const doneCount = group.items.filter((e) => e.kind === 'COMPLETED').length}
+                {@const failedCount = group.items.filter((e) => e.kind === 'FAILED').length}
+                {@const cancelledCount = group.items.filter(
+                  (e) => e.kind === 'CANCELLED'
+                ).length}
+                <div
+                  class="hist-day"
+                  data-hist-date={group.date}
+                  class:selected={group.date === selectedHistoryDate}
+                  class:today={group.date === todayIso}
+                >
+                  <button
+                    class="hist-day-head"
+                    onclick={() => (selectedHistoryDate = group.date)}
+                    aria-current={group.date === selectedHistoryDate ? 'date' : undefined}
                   >
-                    <div class="goal-main">
-                      <div class="goal-title">
-                        {#if g.fail_emoji}
-                          <span
-                            class="emoji-badge"
-                            style="display:flex; align-items:center; margin-right:8px;"
-                          >
-                            <StreakIcon name={g.fail_emoji} size={16} color={getGoalColor(g)} />
+                    <span class="hist-day-date">{formatHistoryDate(group.date)}</span>
+                    <span class="hist-day-badges">
+                      {#if doneCount > 0}
+                        <span class="hist-mini success"><Check size={9} />{doneCount}</span>
+                      {/if}
+                      {#if failedCount > 0}
+                        <span class="hist-mini failed"><X size={9} />{failedCount}</span>
+                      {/if}
+                      {#if cancelledCount > 0}
+                        <span class="hist-mini cancelled"><Ban size={9} />{cancelledCount}</span>
+                      {/if}
+                    </span>
+                  </button>
+                  <div class="hist-day-items">
+                    {#each group.items as ev (`${ev.goal.id}-${ev.kind}`)}
+                      <div
+                        class="hist-event"
+                        class:completed={ev.kind === 'COMPLETED'}
+                        class:failed={ev.kind === 'FAILED'}
+                        class:cancelled={ev.kind === 'CANCELLED'}
+                      >
+                        {#if ev.goal.fail_emoji}
+                          <span class="hist-ev-emoji">
+                            <StreakIcon
+                              name={ev.goal.fail_emoji}
+                              size={13}
+                              color={getGoalColor(ev.goal)}
+                            />
                           </span>
                         {/if}
-                        {g.title}
-                      </div>
-                      <div class="goal-meta">
-                        <span
-                          class="tag-chip"
-                          style="background: {getGoalColor(g)}20; border: 1px solid {getGoalColor(
-                            g
-                          )}; color: {getGoalColor(g)};"
-                          >{TEMPORALITY_LABELS[g.temporality] || g.temporality}</span
+                        <button
+                          class="hist-ev-title"
+                          onclick={() => openGoalEditor(ev.goal)}
+                          title="{ev.goal.title} · {TEMPORALITY_LABELS[ev.goal.temporality] ||
+                            ev.goal.temporality}"
                         >
+                          {ev.goal.title}
+                        </button>
+                        {#if ev.time}<span class="hist-ev-time">{ev.time}</span>{/if}
+                        <span
+                          class="hist-ev-status"
+                          class:success={ev.kind === 'COMPLETED'}
+                          class:error={ev.kind === 'FAILED'}
+                          class:warning={ev.kind === 'CANCELLED'}
+                        >
+                          {#if ev.kind === 'COMPLETED'}
+                            <Check size={10} />{$t('goalsPage.completed')}
+                          {:else if ev.kind === 'FAILED'}
+                            <X size={10} />{$t('goalsPage.failed')}
+                          {:else}
+                            <Ban size={10} />{$t('goalsPage.history.cancelled')}
+                          {/if}
+                        </span>
                       </div>
-                    </div>
-                    <div class="goal-progress" style="width: 100px;">
-                      <div class="progress-meta">
-                        <span class="mono caption"></span>
-                        <span class="caption" style="color: {getGoalColor(g)};">100%</span>
-                      </div>
-                      <div class="progress-track" style="height: 4px;">
-                        <div
-                          class="progress-fill"
-                          style="width: 100%; background: {getGoalColor(g)};"
-                        ></div>
-                      </div>
-                    </div>
+                    {/each}
                   </div>
-                {/each}
-              </div>
-            {/if}
-
-            {#if goalsForDate.failed.length > 0}
-              <div class="history-section-label failed">
-                <X size={12} />
-                {$t('goalsPage.failedLabel')} ({goalsForDate.failed.length})
-              </div>
-              <div class="history-goal-list">
-                {#each goalsForDate.failed as g (g.id)}
-                  <div
-                    class="goal-card failed"
-                    style="border-left: 3px solid var(--error); width: 100%;"
+                </div>
+              {:else}
+                <div class="history-detail-empty">
+                  <div class="history-detail-icon">
+                    <HistoryIcon size={40} strokeWidth={1} />
+                  </div>
+                  <span class="history-detail-msg">{$t('goalsPage.history.empty')}</span>
+                  <span class="history-detail-msg hist-empty-hint"
+                    >{$t('goalsPage.history.emptyHint')}</span
                   >
-                    <div class="goal-main">
-                      <div class="goal-title">
-                        {#if g.fail_emoji}
-                          <span
-                            class="emoji-badge"
-                            style="display:flex; align-items:center; margin-right:8px;"
-                          >
-                            <StreakIcon name={g.fail_emoji} size={16} color="var(--error)" />
-                          </span>
-                        {/if}
-                        {g.title}
-                      </div>
-                      <div class="goal-meta">
-                        <span
-                          class="tag-chip"
-                          style="background: color-mix(in srgb, var(--error) 12%, transparent); border: 1px solid var(--error); color: var(--error);"
-                          >{TEMPORALITY_LABELS[g.temporality] || g.temporality}</span
-                        >
-                      </div>
-                    </div>
-                    <div class="goal-progress" style="width: 100px;">
-                      <div class="progress-meta">
-                        <span class="mono caption"></span>
-                        <span class="caption" style="color: var(--error);">{g.progress_pct}%</span>
-                      </div>
-                      <div class="progress-track" style="height: 4px;">
-                        <div
-                          class="progress-fill"
-                          style="width: {g.progress_pct}%; background: var(--error);"
-                        ></div>
-                      </div>
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          {/if}
+                </div>
+              {/each}
+            </div>
+          </div>
         </div>
       </div>
     {/if}
-
-    {#if currentTab === 'analytics'}
-      <div class="tab-content fade-in full-height-dashboard">
-        <!-- Main Stats Bar -->
-        <div class="stats-top-bar">
-          <div class="stb-item">
-            <Trophy size={16} class="text-xp" />
-            <div style="display:flex; flex-direction:column; gap:2px;">
-              <span class="stb-val text-success">{completedGoalsCount}</span>
-              <span class="stb-label">{$t('goalsPage.completedLabel')}</span>
-            </div>
-          </div>
-          <div class="stb-item">
-            <X size={16} class="text-error" />
-            <div style="display:flex; flex-direction:column; gap:2px;">
-              <span class="stb-val text-error">{failedGoalsCount}</span>
-              <span class="stb-label">{$t('goalsPage.failedLabel')}</span>
-            </div>
-          </div>
-          <div
-            class="stb-item"
-            style="flex: 1; flex-direction: column; align-items: stretch; justify-content: center; gap: 8px;"
-          >
-            <div style="display:flex; justify-content:space-between; align-items: flex-end;">
-              <span class="stb-label">{$t('goalsPage.globalEffectiveness')}</span>
-              <span class="stb-val" style="line-height: 1;">{successRate}%</span>
-            </div>
-            <div class="success-meter" style="margin-top: 0;">
-              <div class="meter-fill" style="width: {successRate}%"></div>
-            </div>
-          </div>
+    {#if currentTab === 'editor'}
+      <div class="tab-content fade-in editor-tab">
+        <div class="editor-toolbar">
+          <GoalFilters
+            bind:query={goalSearchQuery}
+            bind:filter={goalFilterState}
+            bind:contextFilter={goalContextFilter}
+          />
+          <button class="btn btn-primary new-goal-cta-inline" onclick={toggleNewGoalForm}>
+            <Plus size={16} />
+            {$t('goalsPage.newGoal')}
+          </button>
         </div>
-
-        <div class="dashboard-grid">
-          <div class="dash-card prediction-card">
-            <div class="dash-card-header">
-              <TrendingUp size={16} />
-              <span>{$t('goalsPage.predictionTrend')}</span>
-              <span class="pred-period-badge">30 días</span>
-            </div>
-            <div class="prediction-hero">
-              <div class="bar-chart-container">
-                {#if dailyActivity.every((d) => d.completed === 0 && d.failed === 0)}
-                  <div class="bar-empty-state">
-                    <TrendingUp size={24} style="opacity:0.2" />
-                    <span>{$t('goalsPage.insufficientDataYet')}</span>
-                    <small>{$t('goalsPage.completeOrFailHint')}</small>
-                  </div>
-                {:else}
-                  <svg viewBox="0 0 420 130" class="bar-svg" preserveAspectRatio="xMidYMid meet">
-                    <defs>
-                      <linearGradient id="compGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="var(--success)" stop-opacity="0.7" />
-                        <stop offset="100%" stop-color="var(--success)" stop-opacity="0.2" />
-                      </linearGradient>
-                      <linearGradient id="failGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="var(--error)" stop-opacity="0.7" />
-                        <stop offset="100%" stop-color="var(--error)" stop-opacity="0.2" />
-                      </linearGradient>
-                    </defs>
-
-                    {#each dailyActivity as day, i}
-                      {@const barW = 420 / dailyActivity.length}
-                      {@const barX = i * barW}
-                      {@const compH = (day.completed / maxDaily) * 100}
-                      {@const failH = (day.failed / maxDaily) * 100}
-                      {@const compY = 115 - compH}
-                      {@const failY = 115 - compH - failH}
-
-                      {#if day.failed > 0}
-                        <rect
-                          x={barX + 2}
-                          y={failY}
-                          width={barW * 0.35}
-                          height={failH}
-                          fill="url(#failGrad)"
-                          rx="2"
-                        />
-                      {/if}
-                      {#if day.completed > 0}
-                        <rect
-                          x={barX + barW * 0.5 + 1}
-                          y={compY}
-                          width={barW * 0.35}
-                          height={compH}
-                          fill="url(#compGrad)"
-                          rx="2"
-                        />
-                      {/if}
-
-                      {#if i % 2 === 0 || i === dailyActivity.length - 1}
-                        <text
-                          x={barX + barW / 2}
-                          y="124"
-                          font-size="6"
-                          fill="var(--text-muted)"
-                          text-anchor="middle"
-                          font-family="var(--font-mono)">{day.label}</text
-                        >
-                      {/if}
-                    {/each}
-
-                    <line
-                      x1="0"
-                      y1="115"
-                      x2="420"
-                      y2="115"
-                      stroke="var(--border)"
-                      stroke-width="0.5"
-                      opacity="0.3"
-                    />
-                  </svg>
-
-                  <div class="bar-legend">
-                    <span class="legend-item"
-                      ><span class="legend-dot" style="background:var(--success)"></span> Completados</span
-                    >
-                    <span class="legend-item"
-                      ><span class="legend-dot" style="background:var(--error)"></span> Fallados</span
-                    >
-                  </div>
-                {/if}
-              </div>
-
-              <div class="prediction-stats-row">
-                <div class="trend-summary">
-                  <div class="trend-icon-wrap {prediction.trend.toLowerCase()}">
-                    {#if prediction.trend === 'UP'}
-                      <TrendingUp size={14} />
-                    {:else}
-                      <TrendingDown size={14} />
-                    {/if}
-                    <span class="trend-pct"
-                      >{prediction.percentChange > 0 ? '+' : ''}{prediction.percentChange}%</span
-                    >
-                  </div>
-                  <span class="trend-label">vs semana anterior</span>
-                </div>
-                <div class="prediction-kpis">
-                  <div class="pred-kpi">
-                    <span class="pred-lab">{$t('goalsPage.last7d')}</span>
-                    <span class="pred-val">{prediction.last7Days} ✓</span>
-                  </div>
-                  <div class="pred-kpi">
-                    <span class="pred-lab">{$t('goalsPage.next30d')}</span>
-                    <span class="pred-val">~{prediction.estimateNextMonth} ✓</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <div class="editor-body">
+          <div class="editor-rail-col">
+            <GoalStatsRail
+              active={editorRailStats.active}
+              completed={editorRailStats.completed}
+              paused={editorRailStats.paused}
+              todayTotal={editorRailStats.todayTotal}
+              todayDone={editorRailStats.todayDone}
+              total={editorRailStats.total}
+            />
+            <GoalUpcoming
+              days={upcomingWeek}
+              {todayIso}
+              {getGoalColor}
+              onSelectDay={jumpToPlanning}
+            />
           </div>
-
-          <div class="dash-card weekday-card">
-            <div class="dash-card-header">
-              <Activity size={16} />
-              <span>{$t('goalsPage.activityByDay')}</span>
-            </div>
-            <div class="weekday-chart">
-              {#each completionsByDay as day}
-                {@const maxVal = Math.max(...completionsByDay.map((d) => d.value)) || 1}
-                {@const intensity = day.value > 0 ? Math.max(30, (day.value / maxVal) * 100) : 0}
-                <div class="day-col">
-                  <span
-                    class="day-val"
-                    style="color: {day.value > 0 ? 'var(--text-primary)' : 'var(--text-disabled)'}"
-                    >{day.value}</span
-                  >
-                  <div class="day-bar-wrap">
-                    <div
-                      class="day-bar"
-                      style="height: {day.value > 0
-                        ? Math.max(8, intensity)
-                        : 0}%; background: {day.value > 0
-                        ? `color-mix(in srgb, var(--xp) ${intensity}%, transparent)`
-                        : 'transparent'}; border: {day.value === 0
-                        ? '1px dashed var(--border)'
-                        : 'none'};"
-                    ></div>
-                  </div>
-                  <span class="day-label">{day.label}</span>
-                </div>
-              {/each}
-            </div>
-          </div>
-
-          <div class="dash-card temporality-card">
-            <div class="dash-card-header">
-              <Target size={16} />
-              <span>{$t('goalsPage.effectivenessByPeriod')}</span>
-            </div>
-            <div class="temporality-rows">
-              {#each progressOverview as p}
-                <div class="temp-row">
-                  <div class="temp-info">
-                    <span class="temp-name">{TEMPORALITY_LABELS[p.temp] || p.temp}</span>
-                    <span class="temp-stats">
-                      <span class="text-success">{p.completed} ✓</span> /
-                      <span class="text-error">{p.failed} ✗</span>
-                    </span>
-                  </div>
-                  <div
-                    class="temp-bar-wrapper"
-                    style="display: flex; align-items: center; gap: 8px;"
-                  >
-                    <div class="temp-bar-container" style="flex: 1;">
-                      {#if p.completed + p.failed > 0}
-                        <div
-                          class="temp-bar"
-                          style="width: {(p.completed / (p.completed + p.failed)) *
-                            100}%; background: var(--success);"
-                        ></div>
-                        <div
-                          class="temp-bar"
-                          style="width: {(p.failed / (p.completed + p.failed)) *
-                            100}%; background: var(--error);"
-                        ></div>
-                      {/if}
-                    </div>
-                    <span class="temp-perc-out"
-                      >{p.completed + p.failed > 0
-                        ? Math.round((p.completed / (p.completed + p.failed)) * 100)
-                        : 0}%</span
-                    >
-                  </div>
-                </div>
-              {/each}
-            </div>
-          </div>
-
-          <div
-            class="dash-card hourly-card"
-            style="padding: 20px; display: flex; flex-direction: column;"
-          >
-            <div
-              style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;"
-            >
-              <div class="dash-card-header" style="flex-shrink: 0;">
-                <Activity size={16} />
-                <span>{$t('goalsPage.peakActivity')}</span>
-              </div>
-
-              <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                <div class="activity-tabs" style="display: flex; gap: 8px;">
-                  <button
-                    class="activity-tab {activityTab === 'horas' ? 'active' : ''}"
-                    onclick={() => (activityTab = 'horas')}>{$t('goalsPage.hours')}</button
-                  >
-                  <button
-                    class="activity-tab {activityTab === 'dias' ? 'active' : ''}"
-                    onclick={() => (activityTab = 'dias')}>{$t('goalsPage.days')}</button
-                  >
-                </div>
-
-                {#if activityTab === 'horas'}
-                  <div
-                    class="activity-day-selector"
-                    style="display: flex; justify-content: center; align-items: center; gap: 8px; background: var(--surface); padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);"
-                  >
-                    <button
-                      class="icon-btn"
-                      onclick={prevActivityDay}
-                      aria-label={$t('goalsPage.prevDay')}
-                      style="background: none; border: none; cursor: pointer; color: var(--text-muted); display: flex; align-items: center; padding: 4px;"
-                      ><ChevronLeft size={16} /></button
-                    >
-                    <span
-                      style="font-size: 0.75rem; color: var(--text-secondary); min-width: 80px; text-align: center; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-family: var(--font-mono);"
-                      >{daysOfWeek[activityDayOfWeek]}</span
-                    >
-                    <button
-                      class="icon-btn"
-                      onclick={nextActivityDay}
-                      aria-label={$t('goalsPage.nextDay')}
-                      style="background: none; border: none; cursor: pointer; color: var(--text-muted); display: flex; align-items: center; padding: 4px;"
-                      ><ChevronRight size={16} /></button
-                    >
-                  </div>
-                {/if}
-              </div>
-            </div>
-
-            <div
-              class="hourly-chart"
-              style="display: flex; align-items: flex-end; gap: 2px; height: 160px; width: 100%; flex: 1;"
-            >
-              {#if activityTab === 'horas'}
-                {#each activityBinnedByHour as bin}
-                  <div
-                    class="hour-col"
-                    title="{bin.rangeLabel}: {bin.val} completados"
-                    style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%;"
-                  >
-                    <span
-                      class="bar-value"
-                      style="font-size: 0.75rem; font-weight: 700; color: {bin.val > 0
-                        ? 'var(--text-primary)'
-                        : 'transparent'};">{bin.val}</span
-                    >
-                    <div
-                      class="hour-bar-wrap"
-                      style="flex: 1; width: 100%; display: flex; align-items: flex-end; background: none;"
-                    >
-                      <div
-                        class="hour-bar"
-                        style="height: {bin.val > 0
-                          ? Math.max(6, bin.pct * 100)
-                          : 0}%; width: 100%; background: {bin.val > 0
-                          ? 'var(--xp)'
-                          : 'var(--border)'}; border-radius: 4px 4px 0 0; opacity: {bin.val > 0
-                          ? '1'
-                          : '0.3'};"
-                      ></div>
-                    </div>
-                    <span
-                      class="hour-label"
-                      style="font-size: 0.85rem; color: var(--text-muted); font-family: var(--font-mono);"
-                      >{bin.label}</span
-                    >
-                  </div>
-                {/each}
-              {:else}
-                {#each activityByDay as day}
-                  <div
-                    class="hour-col"
-                    title="{day.label}: {day.val} completados"
-                    style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%;"
-                  >
-                    <span
-                      class="bar-value"
-                      style="font-size: 0.75rem; font-weight: 700; color: {day.val > 0
-                        ? 'var(--text-primary)'
-                        : 'transparent'};">{day.val}</span
-                    >
-                    <div
-                      class="hour-bar-wrap"
-                      style="flex: 1; width: 100%; display: flex; align-items: flex-end; background: none;"
-                    >
-                      <div
-                        class="hour-bar"
-                        style="height: {day.val > 0
-                          ? Math.max(6, day.pct * 100)
-                          : 0}%; width: 100%; background: {day.val > 0
-                          ? 'var(--xp)'
-                          : 'var(--border)'}; border-radius: 4px 4px 0 0; opacity: {day.val > 0
-                          ? '1'
-                          : '0.3'};"
-                      ></div>
-                    </div>
-                    <span
-                      class="hour-label"
-                      style="font-size: 0.85rem; color: var(--text-muted); font-weight: 500;"
-                      >{day.label}</span
-                    >
-                  </div>
-                {/each}
-              {/if}
-            </div>
-          </div>
-
-          <div class="dash-card funnel-card">
-            <div class="dash-card-header">
-              <ListFilter size={16} />
-              <span>{$t('goalsPage.conversionAbandon')}</span>
-            </div>
-            <div class="funnel-chart">
-              {#each funnelData as f}
-                <div class="funnel-row">
-                  <div class="funnel-label-col">
-                    <span class="funnel-name">{f.label}</span>
-                    <span class="funnel-val" style="color: {f.color}">{f.value}</span>
-                  </div>
-                  <div class="funnel-bar-col">
-                    <div
-                      class="funnel-bar"
-                      style="width: {(f.value / (funnelData[0]?.value || 1)) *
-                        100}%; background: {f.color};"
-                    ></div>
-                  </div>
-                </div>
-              {/each}
-            </div>
-          </div>
+          <GoalList
+            {goals}
+            query={goalSearchQuery}
+            filter={goalFilterState}
+            contextFilter={goalContextFilter}
+            pinned={pinnedGoals}
+            selectedId={lastEditedGoalId}
+            {tags}
+            {notes}
+            {getGoalColor}
+            {TEMPORALITY_LABELS}
+            {STATE_LABELS}
+            {formatFailConfig}
+            onTogglePin={togglePinned}
+            onClick={openGoalEditor}
+            onComplete={completeGoal}
+            onFail={failGoal}
+            onDelete={confirmDeleteGoal}
+            onArchive={(id) => {
+              const target = goals.find((g) => g.id === id);
+              if (target) {
+                updateGoalState(id, target.state === 'CANCELLED' ? 'ACTIVE' : 'CANCELLED');
+              }
+            }}
+            onNew={toggleNewGoalForm}
+          />
         </div>
       </div>
     {/if}
@@ -2416,17 +2251,24 @@
       onclick={(e) => {
         if (e.target === e.currentTarget) showAddForm = false;
       }}
-      role="dialog"
-      tabindex="-1"
+      role="presentation"
     >
-      <div class="new-goal-panel slide-down">
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <div
+        class="new-goal-panel slide-down"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-goal-heading"
+        tabindex="-1"
+        use:focusTrap={{ initialFocus: '#new-goal-title', onEscape: () => (showAddForm = false) }}
+      >
         <div class="new-goal-header">
           <div class="new-goal-title-row">
             <div class="new-goal-icon-wrap">
               <Plus size={16} />
             </div>
             <div>
-              <h3 class="new-goal-heading">{$t('goalsPage.newGoal')}</h3>
+              <h3 id="new-goal-heading" class="new-goal-heading">{$t('goalsPage.newGoal')}</h3>
               <span class="new-goal-sub">{$t('goalsPage.newGoalSub')}</span>
             </div>
           </div>
@@ -2463,6 +2305,7 @@
                     <button
                       class="ng-freq-btn"
                       class:active={newTemporality === temp}
+                      aria-pressed={newTemporality === temp}
                       onclick={() => (newTemporality = temp)}
                     >
                       {temp === 'DAILY'
@@ -2505,6 +2348,7 @@
                     <button
                       class="ng-priority-btn"
                       class:active={newPriority === p}
+                      aria-pressed={newPriority === p}
                       onclick={() => (newPriority = p)}
                       title={p === 0 ? $t('goalsPage.priorityNone') : $t('goalsPage.priorityLevel', { values: { level: p } })}
                     >
@@ -2579,6 +2423,7 @@
                     <button
                       class="ng-color-btn"
                       class:selected={newGoalColor === c.hex}
+                      aria-pressed={newGoalColor === c.hex}
                       style="background: {c.hex};"
                       onclick={() => (newGoalColor = c.hex)}
                       title={c.name}
@@ -2593,6 +2438,7 @@
                       class="ng-color-swatch"
                       value={newGoalColor}
                       oninput={(e) => (newGoalColor = e.currentTarget.value)}
+                      aria-label={$t('goalsPage.goalColor')}
                     />
                   </div>
                   <input
@@ -2601,6 +2447,7 @@
                     maxlength="7"
                     bind:value={newGoalColor}
                     placeholder="#c8a96e"
+                    aria-label={$t('goalsPage.goalColorHex')}
                   />
                 </div>
               </div>
@@ -2630,6 +2477,7 @@
                   <button
                     class="ng-fail-btn"
                     class:active={newFailConfig === 'STATIC'}
+                    aria-pressed={newFailConfig === 'STATIC'}
                     onclick={() => (newFailConfig = 'STATIC')}
                   >
                     <strong>{$t('goalsPage.static')}</strong>
@@ -2638,6 +2486,7 @@
                   <button
                     class="ng-fail-btn"
                     class:active={newFailConfig === 'ROLLOVER'}
+                    aria-pressed={newFailConfig === 'ROLLOVER'}
                     onclick={() => (newFailConfig = 'ROLLOVER')}
                   >
                     <strong>{$t('goalsPage.rollover')}</strong>
@@ -2646,6 +2495,7 @@
                   <button
                     class="ng-fail-btn"
                     class:active={newFailConfig === 'SNOWBALL'}
+                    aria-pressed={newFailConfig === 'SNOWBALL'}
                     onclick={() => (newFailConfig = 'SNOWBALL')}
                   >
                     <strong>{$t('goalsPage.snowball')}</strong>
@@ -2772,51 +2622,6 @@
     </ModalDialog>
   {/if}
 
-  {#if currentTab === 'editor'}
-    <div class="tab-content fade-in editor-tab">
-      <div class="editor-header-row">
-        <GoalFilters bind:query={goalSearchQuery} bind:filter={goalFilterState} />
-        <button
-          class="btn btn-primary new-goal-cta-inline"
-          onclick={() => {
-            if (!showAddForm) {
-              // #1092 — reactivar la sugerencia al abrir el formulario
-              newFailEmojiManual = false;
-              newFailIconManual = false;
-            }
-            showAddForm = !showAddForm;
-          }}
-        >
-          <Plus size={16} />
-          {$t('goalsPage.newGoal')}
-        </button>
-      </div>
-      <GoalList
-        {goals}
-        query={goalSearchQuery}
-        filter={goalFilterState}
-        pinned={pinnedGoals}
-        {tags}
-        {notes}
-        {getGoalColor}
-        {TEMPORALITY_LABELS}
-        {STATE_LABELS}
-        {formatFailConfig}
-        onTogglePin={togglePinned}
-        onClick={openGoalEditor}
-        onComplete={completeGoal}
-        onFail={failGoal}
-        onDelete={confirmDeleteGoal}
-        onArchive={(id) => {
-          const target = goals.find((g) => g.id === id);
-          if (target) {
-            updateGoalState(id, target.state === 'CANCELLED' ? 'ACTIVE' : 'CANCELLED');
-          }
-        }}
-      />
-    </div>
-  {/if}
-
   {#if goalToDelete}
     <ModalDialog
       open={true}
@@ -2845,6 +2650,193 @@
       {/snippet}
     </ModalDialog>
   {/if}
+
+  {#if eventToDelete}
+    <ModalDialog
+      open={true}
+      title={$t('goalsPage.deleteEventConfirmTitle')}
+      size="sm"
+      onClose={() => (eventToDelete = null)}
+    >
+      <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: var(--text-primary);">
+        {$t('goalsPage.deleteEventConfirmMessage', {
+          values: { title: eventToDelete.summary || '—' },
+        })}
+      </p>
+      {#snippet footer()}
+        <button
+          type="button"
+          class="btn btn-ghost"
+          onclick={() => (eventToDelete = null)}
+        >
+          {$t('goalsPage.cancel')}
+        </button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          onclick={handleConfirmDeleteAgendaEvent}
+        >
+          {$t('goalsPage.delete')}
+        </button>
+      {/snippet}
+    </ModalDialog>
+  {/if}
+
+  {#if agendaDetail}
+    {@const detail = agendaDetail}
+    {@const detailColor = detail.kind === 'event'
+      ? (detail.event.color ?? 'var(--text-muted)')
+      : (detail.task.color ?? AGENDA_PRIORITY_COLORS[detail.task.priority] ?? 'var(--text-muted)')}
+    <ModalDialog
+      open={true}
+      title={detail.kind === 'event'
+        ? detail.event.summary || '—'
+        : detail.task.title}
+      size="md"
+      footerAlign="center"
+      titleAlign="center"
+      onClose={() => (agendaDetail = null)}
+    >
+      <p class="agenda-detail-hint caption">
+        <span class="agenda-detail-swatch" style="background: {detailColor}"></span
+        >{$t('goalsPage.agendaReadOnly')}
+      </p>
+      <dl class="agenda-detail-list">
+        {#if detail.kind === 'event'}
+          {@const ev = detail.event}
+          <div class="agenda-detail-row">
+            <dt>{$t('goalsPage.fieldDate')}</dt>
+            <dd>{new Date(`${eventDayKey(ev)}T12:00:00`).toLocaleDateString($locale, { weekday: 'long', day: 'numeric', month: 'long' })}</dd>
+          </div>
+          <div class="agenda-detail-row">
+            <dt>{$t('goalsPage.fieldSchedule')}</dt>
+            <dd>{eventTimeLabel(ev)}</dd>
+          </div>
+          {#if ev.location}
+            <div class="agenda-detail-row">
+              <dt>{$t('goalsPage.fieldLocation')}</dt>
+              <dd>{ev.location}</dd>
+            </div>
+          {/if}
+          {#if ev.description}
+            <div class="agenda-detail-row">
+              <dt>{$t('goalsPage.fieldDescription')}</dt>
+              <dd class="agenda-detail-desc">{ev.description}</dd>
+            </div>
+          {/if}
+        {:else}
+          {@const task = detail.task}
+          <div class="agenda-detail-row">
+            <dt>{$t('goalsPage.fieldDate')}</dt>
+            <dd>{task.date
+              ? new Date(`${task.date}T12:00:00`).toLocaleDateString($locale, {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                })
+              : '—'}</dd>
+          </div>
+          <div class="agenda-detail-row">
+            <dt>{$t('goalsPage.fieldSchedule')}</dt>
+            <dd>{taskTimeLabel(task)}</dd>
+          </div>
+          <div class="agenda-detail-row">
+            <dt>{$t('calendar.priority')}</dt>
+            <dd>{task.priority}</dd>
+          </div>
+          <div class="agenda-detail-row">
+            <dt>{$t('goalsPage.fieldStatus')}</dt>
+            <dd>{task.done ? $t('goalsPage.statusDone') : $t('goalsPage.statusPending')}</dd>
+          </div>
+          {#if task.recurrence !== 'NONE'}
+            <div class="agenda-detail-row">
+              <dt>{$t('calendar.recurrence')}</dt>
+              <dd>{$t(RECURRENCE_LABEL_KEYS[task.recurrence] ?? 'calendar.recurrenceNone')}</dd>
+            </div>
+          {/if}
+          {#if task.reminder_minutes !== null}
+            <div class="agenda-detail-row">
+              <dt>{$t('calendar.reminder')}</dt>
+              <dd>{reminderLabel(task.reminder_minutes)}</dd>
+            </div>
+          {/if}
+          {#if task.goal_title}
+            <div class="agenda-detail-row">
+              <dt>{$t('goalsPage.linkedGoal')}</dt>
+              <dd>{task.goal_title}</dd>
+            </div>
+          {/if}
+        {/if}
+      </dl>
+      {#snippet footer()}
+        {#if detail.kind === 'event' && detail.event.html_link}
+          <a
+            class="btn btn-ghost"
+            href={detail.event.html_link}
+            target="_blank"
+            rel="noopener noreferrer">{$t('goalsPage.openInGoogle')}</a
+          >
+        {/if}
+        {#if detail.kind === 'task' && detail.task.goal_id}
+          <button
+            type="button"
+            class="btn btn-ghost"
+            onclick={() => {
+              const gid = detail.task.goal_id;
+              agendaDetail = null;
+              if (gid) goto(`/goals/${gid}`);
+            }}
+          >
+            {$t('goalsPage.viewGoal')}
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="btn btn-ghost"
+          onclick={() => {
+            agendaDetail = null;
+            goto('/calendar');
+          }}
+        >
+          {$t('goalsPage.openCalendar')}
+        </button>
+        {#if detail.kind === 'event'}
+          <button
+            type="button"
+            class="btn btn-primary"
+            onclick={() => {
+              const ev = detail.event;
+              agendaDetail = null;
+              goalFromEventSeed = {
+                title: ev.summary || '—',
+                description: ev.description,
+                location: ev.location,
+                color: ev.color,
+                day: eventDayKey(ev),
+                eventId: ev.google_id,
+              };
+            }}
+          >
+            <Target size={14} /> {$t('goalFromEvent.action')}
+          </button>
+        {/if}
+      {/snippet}
+    </ModalDialog>
+  {/if}
+
+  {#if goalFromEventSeed}
+    <GoalFromEventModal
+      event={goalFromEventSeed}
+      onClose={() => (goalFromEventSeed = null)}
+      onCreated={(goal) => {
+        goals = [goal, ...goals];
+        // The modal wrote the assignment (with its goal_event_ids link)
+        // directly — force a refetch so the shared cache picks it up.
+        void refreshAssignmentsForDate(goalFromEventSeed?.day ?? '');
+        void loadRangeAgenda();
+      }}
+    />
+  {/if}
 </div>
 
 <style>
@@ -2860,40 +2852,6 @@
     font-family: var(--font-mono);
     font-size: 12px;
   }
-  .goals-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--s3) var(--s5);
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-  }
-  .tabs {
-    display: flex;
-    gap: var(--s2);
-  }
-  .tab {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 12px;
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    font-size: 13px;
-    cursor: pointer;
-    border-radius: var(--r);
-    transition: all 0.2s ease;
-  }
-  .tab:hover {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-  }
-  .tab.active {
-    background: var(--surface-active);
-    color: var(--text-primary);
-    font-weight: 500;
-  }
   .goals-body {
     flex: 1;
     overflow-y: auto;
@@ -2906,52 +2864,617 @@
     width: 100%;
     transition: max-width 0.3s ease;
   }
-  /* Planning 3-col layout - One Page Style */
-  .planning-3col {
-    display: grid;
-    grid-template-columns: 1fr 1.4fr 1fr;
-    gap: var(--s4);
-    height: calc(100vh - 160px);
+  /* ── Planning v2 — toolbar + calendar/week board + detail + pool ── */
+  .pln {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
     width: 100%;
     max-width: none;
+    gap: var(--s3);
+    min-height: 0;
+  }
+
+  .pln-toolbar {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .pln-pool-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(290px - var(--s3) * 2);
+    margin-left: var(--s3);
+    height: 28px;
+    box-sizing: border-box;
+    gap: 6px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .pln-pool-toggle:hover {
+    color: var(--text-primary);
+  }
+  .pln-pool-toggle.active {
+    color: var(--text-primary);
+    border-color: color-mix(in srgb, var(--link) 45%, var(--border));
+  }
+  .pln-pool-count {
+    padding: 0 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--link) 15%, transparent);
+    color: var(--link);
+    font-size: 10px;
+  }
+
+  .pln-nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+  }
+  .pln-nav-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    box-sizing: border-box;
+    border-radius: var(--r);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .pln-nav-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--text-muted);
+  }
+  .pln-period {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    min-width: 170px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: var(--font-mono);
+    line-height: 1;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+  .pln-today-btn {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    box-sizing: border-box;
+    margin-left: 6px;
+    padding: 0 10px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .pln-today-btn:hover {
+    color: var(--xp);
+    border-color: color-mix(in srgb, var(--xp) 45%, var(--border));
+  }
+  .pln-center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .pln-right {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s3);
+    flex-wrap: wrap;
+  }
+
+  .pln-view-toggle {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    overflow: hidden;
+  }
+  .pln-view-toggle button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    box-sizing: border-box;
+    min-width: 64px;
+    padding: 0 14px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    background: var(--surface);
+    color: var(--text-muted);
+    border: none;
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast);
+  }
+  .pln-view-toggle button + button {
+    border-left: 1px solid var(--border);
+  }
+  .pln-view-toggle button.active {
+    color: var(--xp);
+    background: color-mix(in srgb, var(--xp) 10%, transparent);
+  }
+
+  .pln-main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: var(--s3);
     align-items: stretch;
   }
 
-  .planning-left-col,
-  .planning-center-col,
-  .planning-right-col {
+  /* Goal pool (unassigned, draggable) */
+  .pln-pool {
+    width: 290px;
+    flex-shrink: 0;
     display: flex;
     flex-direction: column;
-    height: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
     min-height: 0;
-    overflow: hidden; /* Header stays fixed, list scrolls */
+    overflow: hidden;
+  }
+  .pln-pool-head {
+    padding: var(--s2);
+    border-bottom: 1px solid var(--border-light);
+    display: flex;
+  }
+  .pln-pool-filter {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    overflow: hidden;
+  }
+  .pln-pool-filter button {
+    flex: 8;
+    min-width: 0;
+    padding: 5px 2px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: all 0.15s;
+  }
+  .pln-pool-filter button + button {
+    border-left: 1px solid var(--border);
+  }
+  .pln-pool-filter button:nth-child(1) {
+    flex-grow: 9;
+  }
+  .pln-pool-filter button:nth-child(2) {
+    flex-grow: 8;
+  }
+  .pln-pool-filter button:nth-child(3) {
+    flex-grow: 10;
+  }
+  .pln-pool-filter button:hover {
+    color: var(--text-secondary);
+  }
+  .pln-pool-filter button.active {
+    color: var(--xp);
+    background: color-mix(in srgb, var(--xp) 12%, transparent);
+    font-weight: 600;
+  }
+  .pln-pool-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--s2) var(--s3) var(--s3);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+  }
+  .pln-pool-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 11px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    color: var(--text-primary);
+    font-size: 13px;
+    cursor: grab;
+    transition:
+      background var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .pln-pool-item:hover {
+    background: var(--surface-hover);
+    border-color: var(--text-muted);
+  }
+  .pln-pool-item:active {
+    cursor: grabbing;
+  }
+  .pln-item-icon {
+    display: flex;
+    flex-shrink: 0;
+  }
+  .pln-item-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .pln-item-temp {
+    font-size: 9px;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    opacity: 0.85;
+  }
+  .pln-pool-note {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    border: none;
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast);
+  }
+  .pln-pool-note:hover {
+    color: var(--link);
+    background: color-mix(in srgb, var(--link) 12%, transparent);
   }
 
-  .planning-left-col .history-goal-list,
-  .planning-right-col .history-goal-list,
-  .planning-center-col .history-heatmap-wrap {
+  /* Infinite horizontal auto-scroll for overflowing goal titles. The track
+     holds two copies; translating -50% loops seamlessly because the copy's
+     trailing padding is the loop gap. Activated only when the text overflows
+     (marquee action toggles the class). The action drives the loop via the
+     Web Animations API so each cycle dwells --mq-dwell (default 1s) with the
+     title start in view; the pln-marquee CSS animation below is a scroll-only
+     fallback for engines without WAAPI. */
+  .pln-mq {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .pln-mq:global(.marquee-on) {
+    mask-image: linear-gradient(
+      90deg,
+      transparent,
+      #000 10px,
+      #000 calc(100% - 10px),
+      transparent
+    );
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      transparent,
+      #000 10px,
+      #000 calc(100% - 10px),
+      transparent
+    );
+  }
+  .pln-mq-track {
+    display: inline-flex;
+    white-space: nowrap;
+    will-change: transform;
+  }
+  .pln-mq-text {
+    padding-right: 28px;
+  }
+  .pln-mq-dup {
+    display: none;
+  }
+  .pln-mq:global(.marquee-on) .pln-mq-dup {
+    display: inline;
+  }
+  .pln-mq:global(.marquee-on) .pln-mq-track {
+    animation: pln-marquee linear infinite;
+  }
+  @keyframes pln-marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pln-mq:global(.marquee-on) .pln-mq-track {
+      animation: none;
+    }
+  }
+  .pln-pool-empty {
+    text-align: center;
+    padding: 12px 4px;
+  }
+
+  /* Month calendar */
+  .pln-cal-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    min-height: 0;
+  }
+  /* Detail panel (selected day, grouped by temporality) */
+  .pln-detail {
+    width: 370px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    overflow: hidden;
+    min-height: 0;
+  }
+  .pln-detail .history-goal-list {
     flex: 1;
     overflow-y: auto;
     padding: var(--s3);
+    min-height: 0;
+  }
+  .pln-detail-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    font-size: 13px;
+  }
+  .pln-day-name.line-through {
+    text-decoration: line-through;
+    color: var(--text-muted);
+  }
+  .pln-detail-item .status-badge {
+    margin-left: 0;
+    flex-shrink: 0;
   }
 
-  .planning-center-col .history-heatmap-wrap {
+  /* Real-calendar agenda merged into the day list: Google events + joidy
+     tasks. The row is a container — the inner .pln-agenda-open button opens
+     the detail modal, events also carry a .pln-day-unassign delete X. */
+  .pln-agenda-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 12px;
+    margin-bottom: 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 13px;
+  }
+  .pln-agenda-item:hover {
+    background: var(--hover);
+    border-color: var(--text-muted);
+  }
+  .pln-agenda-open {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .pln-agenda-icon {
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+  .pln-agenda-done {
+    color: var(--success);
+  }
+  .pln-agenda-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .pln-agenda-time {
+    flex-shrink: 0;
+    min-width: 44px;
+    color: var(--text-muted);
+  }
+  .pln-agenda-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+  }
+  .pln-agenda-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pln-agenda-goal {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--link);
+    font-size: 11px;
+  }
+  .pln-agenda-sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+  }
+  .pln-agenda-empty {
+    padding: 8px 12px;
+    color: var(--text-muted);
+  }
+  .agenda-detail-hint {
+    margin: 0 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    text-align: center;
+  }
+  .agenda-detail-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+  }
+  .agenda-detail-list {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .agenda-detail-row {
     display: flex;
     justify-content: center;
-    align-items: flex-start;
-    padding-top: var(--s5);
+    gap: 12px;
+    font-size: 13px;
+  }
+  .agenda-detail-row dt {
+    color: var(--text-muted);
+    min-width: 90px;
+    flex-shrink: 0;
+  }
+  .agenda-detail-row dd {
+    margin: 0;
+    color: var(--text-primary);
+  }
+  .agenda-detail-desc {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+
+  /* Goal rows inside the detail panel */
+  .pln-day-unassign {
+    display: flex;
+    padding: 2px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .pln-day-unassign:hover {
+    color: var(--error);
+  }
+  .pln-day-name {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: none;
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    padding: 0;
+    display: flex;
+    min-width: 0;
+  }
+  .pln-day-name:hover {
+    color: var(--link);
   }
 
   @media (max-width: 1100px) {
-    .planning-3col {
-      grid-template-columns: 300px minmax(420px, 1fr) 300px;
+    .pln-detail {
+      width: 320px;
+    }
+    .pln-right {
+      width: 320px;
+    }
+    .pln-pool {
+      width: 250px;
+    }
+    .pln-pool-toggle {
+      width: 250px;
     }
   }
 
   @media (max-width: 900px) {
-    .planning-3col {
-      display: flex;
+    .pln {
+      height: auto;
+      overflow: visible;
+    }
+    .pln-main {
       flex-direction: column;
+      overflow-y: auto;
+    }
+    .pln-pool,
+    .pln-detail {
+      width: 100%;
+      flex-shrink: 0;
+    }
+    .pln-cal-wrap {
+      min-height: 380px;
     }
   }
 
@@ -2985,11 +3508,13 @@
     color: var(--error);
     border: 1px solid color-mix(in srgb, var(--error) 20%, transparent);
   }
-
-  .history-heatmap-wrap {
-    width: 100%;
+  .heatmap-chunk-error {
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 24px;
+    color: var(--text-muted);
   }
   .goals-body.full-width {
     max-width: none;
@@ -2998,32 +3523,20 @@
     overflow: hidden;
     min-height: 0;
   }
-
-  .today-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
-    gap: 24px;
-    max-width: 1200px;
-    margin: 0 auto;
-    width: 100%;
-    align-items: start;
+  /* Framed canvas: the view area gets a mandatory border so inner components
+     never visually collide with the app chrome. Testing in planning first. */
+  .goals-body.framed {
+    padding: var(--s3);
+    width: auto;
   }
-
-  .dashboard-main-col {
+  /* Full-width tabs fill the whole tab height. */
+  .goals-body.full-width .tab-content {
+    flex: 1;
+    min-height: 0;
+  }
+  .goals-body.full-width .tab-content:not(.pln):not(.history-layout) {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-  }
-
-  .today-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-top: 12px;
-    margin-bottom: 4px;
-    border-top: 1px solid var(--border);
   }
 
   .new-goal-cta-inline {
@@ -3032,153 +3545,57 @@
     white-space: nowrap;
   }
 
-  .week-map-card {
-    margin-top: 12px;
-  }
-
-  .dashboard-side-col {
+  /* Editor tab — slim toolbar + KPI rail + dense goal rows (metrics-view
+     layout). The tab keeps its framed container; the body splits into a
+     fixed rail and a scrolling list. */
+  .editor-tab {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    width: 320px;
-  }
-
-  .dashboard-side-col > .dash-card {
-    width: 100%;
-  }
-
-  .sort-control-centered {
-    display: flex;
-    justify-content: center;
-    padding: 0 0 8px 0;
-    border-bottom: 1px solid var(--border-light);
-    margin-bottom: 8px;
-  }
-  .sort-select-square {
-    padding: 6px 10px;
-    font-size: 11px;
-    height: auto;
-    width: auto;
-    min-width: 140px;
-    text-align: center;
-  }
-
-  /* ── Monthly map (#790) ── */
-  .month-map-card {
-    padding: 12px;
-  }
-  .month-map-header {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    position: relative;
-  }
-  .month-map-header > span {
-    flex: 1;
-    font-size: 12px;
-    text-transform: capitalize;
-  }
-  .month-map-nav {
-    display: flex;
-    gap: 4px;
-  }
-  .month-nav-btn {
-    width: 22px;
-    height: 22px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text-secondary);
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 14px;
-    line-height: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.15s;
-  }
-  .month-nav-btn:hover {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-  }
-  .month-map-grid {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 3px;
-    margin-top: 10px;
-  }
-  .month-map-dow {
-    text-align: center;
-    font-size: 9px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    padding: 2px 0;
-  }
-  .month-map-cell {
-    aspect-ratio: 1;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.15s;
-    background: var(--surface);
-    color: var(--text-muted);
-  }
-  .month-map-cell:hover {
-    border-color: var(--text-muted);
-  }
-  .month-empty {
-    background: transparent;
-    border: none;
-    cursor: default;
-  }
-  .month-empty:hover {
-    border: none;
-  }
-  .month-assigned {
-    background: color-mix(in srgb, var(--today) 25%, var(--surface));
-    border-color: var(--today);
-    color: var(--warning);
-  }
-  .month-completed {
-    background: var(--success);
-    border-color: var(--success);
-    color: var(--bg);
-  }
-  .month-failed {
-    background: var(--error);
-    border-color: var(--error);
-    color: var(--bg);
-  }
-  .month-today {
-    background: var(--accent) !important;
-    border-color: var(--accent) !important;
-    color: var(--bg) !important;
-    font-weight: 700;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
-  }
-
-  .new-goal-cta {
-    justify-content: center;
-    padding: 12px;
-  }
-  .editor-tab {
-    padding: var(--s3);
-    height: 100%;
+    padding: 0;
+    overflow: hidden;
     box-sizing: border-box;
-    border: 1px solid var(--border-light);
-    border-radius: var(--r);
   }
-  .editor-header-row {
+  .editor-toolbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
+    gap: 10px;
+    min-height: 52px;
+    box-sizing: border-box;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-light);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .editor-toolbar .new-goal-cta-inline {
+    margin-left: auto;
+    flex-shrink: 0;
+    height: 32px;
+    box-sizing: border-box;
+    padding-block: 0;
+  }
+  .editor-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--s3);
+    padding: var(--s2) 0 var(--s3);
+    align-items: stretch;
+  }
+  .editor-rail-col {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+    min-height: 0;
+    overflow: hidden;
+  }
+  @media (max-width: 900px) {
+    .editor-body {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+    }
   }
   /* ── New Goal Centered Modal ── */
   .new-goal-backdrop {
@@ -3198,7 +3615,7 @@
     display: flex;
     flex-direction: column;
     max-height: calc(100vh - 24px);
-    width: min(1100px, calc(100vw - 24px));
+    width: min(1280px, calc(100vw - 24px));
     border-radius: 12px;
     overflow: hidden;
   }
@@ -3302,7 +3719,7 @@
   .ng-preview-label {
     font-size: 10px;
     font-family: var(--font-mono);
-    color: var(--text-disabled);
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.1em;
     text-align: center;
@@ -3348,7 +3765,7 @@
     font-family: var(--font-mono);
     background: var(--surface-hover);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
     transition: all 0.2s;
@@ -3366,7 +3783,7 @@
     font-size: 12px;
     background: var(--surface-hover);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
     transition: all 0.2s;
@@ -3455,7 +3872,7 @@
   }
   .optional {
     font-size: 10px;
-    color: var(--text-disabled);
+    color: var(--text-muted);
     font-style: italic;
   }
 
@@ -3470,7 +3887,7 @@
     width: 32px;
     height: 32px;
     border: 2px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--r);
     cursor: pointer;
     transition: all 0.15s;
     padding: 0;
@@ -3496,7 +3913,7 @@
     width: 36px;
     height: 36px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r);
     flex-shrink: 0;
     overflow: hidden;
     position: relative;
@@ -3536,6 +3953,10 @@
   .ng-hex-input:focus {
     border-color: var(--text-muted);
   }
+  .ng-hex-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
 
   /* Responsive — stack columns on narrow viewports (#726) */
   @media (max-width: 900px) {
@@ -3568,11 +3989,6 @@
     }
   }
 
-  .form-row {
-    display: flex;
-    gap: var(--s3);
-    align-items: flex-start;
-  }
   .form-field {
     display: flex;
     flex-direction: column;
@@ -3589,6 +4005,7 @@
     letter-spacing: 0.1em;
     margin-bottom: 6px;
     text-align: center;
+    white-space: nowrap;
   }
   .w-full {
     width: 100%;
@@ -3659,135 +4076,6 @@
     background: var(--elevated);
   }
 
-  .icon-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
-    gap: 4px;
-    background: var(--surface-hover);
-    padding: 8px;
-    border-radius: var(--r);
-    border: 1px solid var(--border);
-    max-height: 200px;
-    overflow-y: auto;
-  }
-  .lucide-btn {
-    width: 32px;
-    height: 32px;
-    background: none;
-    border: 1px solid transparent;
-    cursor: pointer;
-    border-radius: 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-muted);
-    transition: all 0.15s;
-  }
-  .lucide-btn:hover {
-    background: var(--elevated);
-    color: var(--text-secondary);
-  }
-  .lucide-btn.selected {
-    border-color: var(--text-primary);
-    color: var(--text-primary);
-    background: var(--elevated);
-  }
-
-  .color-presets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 6px 0;
-    align-items: center;
-  }
-  .color-dot {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    border: 2px solid transparent;
-    cursor: pointer;
-    transition: all 0.15s;
-    flex-shrink: 0;
-    /* Raise above the non-interactive preview so clicks always land on the dot (#203). */
-    position: relative;
-    z-index: 2;
-  }
-  .color-dot:hover {
-    transform: scale(1.15);
-  }
-  .color-dot.selected {
-    border-color: var(--text-primary);
-    box-shadow:
-      0 0 0 2px var(--bg),
-      0 0 0 4px currentColor;
-  }
-
-  .color-custom {
-    width: 24px;
-    height: 24px;
-    border-radius: 4px;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    position: relative;
-    cursor: pointer;
-    transition: all 0.15s;
-  }
-  .color-custom:hover {
-    transform: scale(1.1);
-    border-color: var(--text-muted);
-  }
-  .color-picker {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    cursor: pointer;
-    border: none;
-    padding: 0;
-  }
-
-  .theme-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 4px 0;
-  }
-  .theme-btn {
-    padding: 4px 12px;
-    font-size: 11px;
-    font-family: var(--font-mono);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: all 0.15s;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-  .theme-btn:hover {
-    border-color: var(--text-muted);
-    color: var(--text-secondary);
-  }
-  .theme-btn.selected {
-    border-color: var(--text-primary);
-    color: var(--text-primary);
-    background: var(--elevated);
-  }
-
-  .form-actions {
-    display: flex;
-    gap: var(--s2);
-    margin-top: var(--s2);
-  }
-  .section-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    margin-bottom: var(--s3);
-  }
   .goal-card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -3798,36 +4086,6 @@
     gap: var(--s4);
     margin-bottom: var(--s2);
     transition: all 0.2s ease;
-  }
-  .goal-card.completed {
-    opacity: 0.6;
-    border-color: var(--success);
-  }
-  .today-layout .goal-card.completed {
-    opacity: 1;
-  }
-  .goal-card.failed {
-    border-color: var(--error);
-    background: color-mix(in srgb, var(--error) 2%, transparent);
-  }
-  .goal-card.paused {
-    opacity: 0.55;
-    border-color: var(--warning, #f59e0b);
-    border-style: dashed;
-  }
-  .state-badge {
-    font-size: 9px;
-    font-family: var(--font-mono);
-    padding: 1px 6px;
-    border-radius: 4px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    line-height: 1.4;
-  }
-  .paused-badge {
-    background: color-mix(in srgb, var(--warning) 15%, transparent);
-    color: var(--warning, #f59e0b);
-    border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
   }
   .goal-main {
     flex: 1;
@@ -3843,21 +4101,6 @@
   }
   .emoji-badge {
     font-size: 16px;
-  }
-  .goal-meta {
-    display: flex;
-    gap: 8px;
-    margin-top: 6px;
-    align-items: center;
-  }
-  .config-badge {
-    font-size: 10px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: var(--surface-active);
-    color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
   }
   .goal-progress {
     width: 140px;
@@ -3878,24 +4121,6 @@
     background: var(--xp);
     transition: width 0.3s ease;
   }
-  .goal-card.completed .progress-fill {
-    background: var(--success);
-  }
-  .goal-card.failed .progress-fill {
-    background: var(--error);
-  }
-  .goal-actions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-  .text-success {
-    color: var(--success);
-  }
-  .text-muted {
-    color: var(--text-muted);
-  }
   .empty-state {
     padding: 32px;
     text-align: center;
@@ -3905,623 +4130,8 @@
     border-radius: var(--r);
     border: 1px dashed var(--border);
   }
-  .metrics-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: var(--s3);
-    margin-bottom: var(--s2);
-  }
-  .metric-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s4);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-  }
-  .metric-value {
-    font-size: 28px;
-    font-weight: 700;
-    color: var(--text-primary);
-    line-height: 1.2;
-    font-family: var(--font-mono);
-  }
-  .metric-label {
-    font-size: 11px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin-top: 4px;
-  }
-
   /* Planning Tabs */
-  .planning-tabs {
-    display: flex;
-    gap: var(--s2);
-    margin-bottom: var(--s3);
-    border-bottom: 1px solid var(--border);
-    padding-bottom: var(--s2);
-  }
-  .planning-tab {
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    font-size: 13px;
-    cursor: pointer;
-    padding: 4px 8px;
-    border-radius: var(--r);
-    transition: all 0.2s;
-  }
-  .planning-tab:hover {
-    color: var(--text-primary);
-    background: var(--surface-hover);
-  }
-  .planning-tab.active {
-    color: var(--text-primary);
-    background: var(--surface-active);
-    font-weight: 500;
-  }
-
-  .planning-nav-section {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--s4);
-  }
-
-  .planning-nav-controls {
-    display: flex;
-    justify-content: center;
-    width: 100%;
-  }
-
-  .nav-sep {
-    opacity: 0.3;
-    font-weight: 200;
-  }
-
-  .planning-calendar-wrap {
-    width: 100%;
-    max-width: 600px;
-    margin: 0 auto;
-    background: var(--surface-hover);
-    padding: var(--s4);
-    border-radius: 12px;
-    border: 1px solid var(--border);
-  }
-
-  .planning-goals-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s3);
-    width: 100%;
-  }
-
-  /* Analytics Charts */
-  .analytics-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s4);
-  }
-  .bar-chart {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s3);
-  }
-  .bar-row {
-    display: flex;
-    align-items: center;
-    gap: var(--s3);
-  }
-  .bar-label {
-    width: 60px;
-    font-size: 11px;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-  }
-  .bar-track {
-    flex: 1;
-    height: 8px;
-    background: var(--border);
-    border-radius: 4px;
-    position: relative;
-    overflow: hidden;
-  }
-  .bar-fill {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    transition: width 0.3s ease;
-  }
-  .bar-fill.success {
-    background: var(--success);
-  }
-  .bar-fill.error {
-    background: var(--error);
-  }
-  .bar-value {
-    width: 40px;
-    text-align: right;
-    font-size: 11px;
-    color: var(--text-secondary);
-    font-family: var(--font-mono);
-  }
-
   /* Hierarchical Planning */
-  .goal-group {
-    margin-bottom: var(--s3);
-  }
-  .goal-children {
-    margin-left: 20px;
-    padding-left: 12px;
-    border-left: 2px solid var(--border);
-  }
-  .child-card {
-    padding: var(--s2) var(--s3);
-    font-size: 13px;
-    margin-bottom: 4px;
-    background: var(--surface-hover);
-  }
-  .child-indent {
-    color: var(--text-muted);
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-  }
-
-  /* Expandable Analytics */
-  .expandable {
-    overflow: hidden;
-  }
-  .expand-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    width: 100%;
-    background: none;
-    border: none;
-    padding: 0;
-    cursor: pointer;
-    color: inherit;
-  }
-  /* Advanced Dashboard Styles */
-  .full-height-dashboard {
-    height: calc(100vh - 56px - 44px - var(--s3) * 2);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s2);
-  }
-  .dashboard-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    grid-template-rows: 1fr 1fr 1fr;
-    grid-template-areas:
-      'pred pred pred temp'
-      'pred pred pred funnel'
-      'hourly hourly hourly weekday';
-    gap: var(--s2);
-    flex: 1;
-    min-height: 0;
-  }
-  .dash-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s2) var(--s3);
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1);
-    backdrop-filter: blur(10px);
-    transition:
-      transform 0.2s,
-      border-color 0.2s;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .dash-card:hover {
-    border-color: var(--primary);
-    background: var(--surface-hover);
-  }
-  .dash-card-header {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-  }
-
-  /* Stats Top Bar */
-  .stats-top-bar {
-    display: flex;
-    align-items: center;
-    gap: var(--s6);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s2) var(--s4);
-    margin-bottom: 0;
-    flex-shrink: 0;
-  }
-  .stb-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .stb-label {
-    font-size: 10px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-  .stb-val {
-    font-size: 18px;
-    font-weight: 700;
-    font-family: var(--font-mono);
-  }
-  .success-meter {
-    height: 4px;
-    background: var(--border);
-    border-radius: 2px;
-    overflow: hidden;
-    margin-top: auto;
-  }
-  .meter-fill {
-    height: 100%;
-    background: linear-gradient(
-      90deg,
-      var(--success),
-      color-mix(in srgb, var(--success) 70%, var(--bg))
-    );
-    border-radius: 2px;
-    transition: width 1s ease-out;
-  }
-
-  /* Prediction Card Styles */
-  .prediction-hero {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s2);
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .candle-chart-container {
-    flex: 1;
-    min-height: 80px;
-    background: color-mix(in srgb, var(--text-primary) 15%, transparent);
-    border-radius: var(--r-sm, 8px);
-    padding: var(--s2) var(--s3);
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .candle-svg {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-  .prediction-stats-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0 var(--s1);
-  }
-  .trend-summary {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-  .trend-icon-wrap {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 14px;
-    font-weight: 700;
-    font-family: var(--font-mono);
-  }
-  .trend-icon-wrap.up {
-    color: var(--success);
-  }
-  .trend-icon-wrap.down {
-    color: var(--error);
-  }
-
-  .prediction-estimate {
-    text-align: right;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-  .trend-label,
-  .pred-lab {
-    font-size: 9px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-  .pred-val {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-secondary);
-  }
-
-  .candle-svg {
-    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--text-primary) 15%, transparent));
-  }
-  .candle-empty-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    color: var(--text-disabled);
-    font-size: 11px;
-    height: 100%;
-    text-align: center;
-  }
-  .pred-period-badge {
-    margin-left: auto;
-    font-size: 9px;
-    padding: 2px 6px;
-    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    font-family: var(--font-mono);
-    color: var(--text-disabled);
-    text-transform: none;
-    font-weight: 400;
-    letter-spacing: 0;
-  }
-  .prediction-kpis {
-    display: flex;
-    gap: var(--s4);
-  }
-  .pred-kpi {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    align-items: flex-end;
-  }
-
-  /* Weekday Chart */
-  .weekday-card {
-    grid-column: span 1;
-  }
-  .weekday-chart {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    flex: 1;
-    min-height: 0;
-    height: 100%;
-    padding: var(--s2) 0;
-  }
-  .day-col {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    flex: 1;
-    height: 100%;
-  }
-  .day-bar-wrap {
-    flex: 1;
-    width: 10px;
-    min-height: 0;
-    background: var(--border);
-    border-radius: 5px;
-    display: flex;
-    align-items: flex-end;
-    overflow: hidden;
-  }
-  .day-bar {
-    width: 100%;
-    background: var(--success);
-    border-radius: 5px;
-    transition: height 0.5s ease-out;
-  }
-  .day-val {
-    font-size: 10px;
-    font-weight: 700;
-    font-family: var(--font-mono);
-  }
-  .day-label {
-    font-size: 8px;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-  }
-
-  /* Temporality Rows */
-  .temporality-card {
-    grid-column: span 1;
-  }
-  .temporality-rows {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    height: 100%;
-    gap: var(--s2);
-    padding-bottom: 8px;
-  }
-  .temp-row {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .temp-info {
-    display: flex;
-    justify-content: space-between;
-    font-size: 10px;
-  }
-  .temp-name {
-    font-weight: 600;
-    color: var(--text-secondary);
-  }
-  .temp-stats {
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-  }
-  .temp-bar-container {
-    height: 10px;
-    background: var(--border);
-    border-radius: 5px;
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-  }
-  .temp-bar {
-    height: 100%;
-    transition: width 0.5s;
-  }
-  .temp-perc-out {
-    font-size: 10px;
-    font-weight: 700;
-    color: var(--text-secondary);
-    font-family: var(--font-mono);
-    min-width: 28px;
-    text-align: right;
-  }
-
-  /* Tags List */
-  .tags-card {
-    grid-column: span 1;
-  }
-  .tags-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .tag-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .tag-rank {
-    width: 16px;
-    height: 16px;
-    background: var(--surface-active);
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 9px;
-    font-weight: 700;
-    color: var(--text-muted);
-  }
-  .tag-name-wrap {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .tag-name {
-    font-size: 11px;
-    color: var(--text-secondary);
-  }
-  .tag-bar-wrap {
-    height: 3px;
-    background: var(--border);
-    border-radius: 1.5px;
-  }
-  .tag-bar {
-    height: 100%;
-    background: var(--success);
-    border-radius: 1.5px;
-    opacity: 0.6;
-  }
-  .tag-count {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--success);
-    font-family: var(--font-mono);
-  }
-
-  /* Summary Grid */
-  .projection-content {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--s2);
-    margin-top: var(--s1);
-  }
-  .proj-item {
-    border-radius: var(--r);
-    margin-top: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .proj-label {
-    font-size: 10px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-  .proj-val {
-    font-size: 16px;
-    font-weight: 700;
-    color: var(--text-primary);
-  }
-
-  @media (max-width: 900px) {
-    .full-height-dashboard {
-      height: auto;
-      overflow-y: auto;
-    }
-    .dashboard-grid {
-      grid-template-columns: 1fr 1fr;
-      grid-template-rows: unset;
-      grid-template-areas: unset;
-    }
-    .prediction-card,
-    .weekday-card,
-    .temporality-card,
-    .hourly-card,
-    .funnel-card {
-      grid-area: unset;
-      grid-column: span 2;
-    }
-    .weekday-card,
-    .temporality-card,
-    .funnel-card {
-      grid-column: span 1;
-    }
-    /* Today tab: stack sidebar below main content */
-    .today-layout {
-      grid-template-columns: 1fr;
-      gap: var(--s4);
-    }
-    /* Analytics projection: stack 2-col grid */
-    .projection-content {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  @media (max-width: 768px) {
-    .dashboard-grid {
-      grid-template-columns: 1fr;
-    }
-    .prediction-card,
-    .weekday-card,
-    .temporality-card,
-    .hourly-card,
-    .funnel-card {
-      grid-column: span 1;
-    }
-  }
-
   /* Modal de Consistencia */
   .removal-desc {
     font-size: 13px;
@@ -4594,48 +4204,90 @@
     background: color-mix(in srgb, var(--error) 10%, transparent);
   }
 
-  /* ── History Tab ── */
+  /* ── History Tab (#1669): navigator rail + summary strip + agenda feed ── */
   .history-layout {
     display: grid;
-    grid-template-columns: 1fr 440px;
-    gap: var(--s4);
+    grid-template-columns: minmax(240px, 260px) 1fr;
+    gap: var(--s3);
     align-items: stretch;
     flex: 1;
     min-height: 0;
     height: 100%;
   }
 
-  @media (max-width: 900px) {
-    .history-layout {
-      grid-template-columns: 1fr;
-    }
+  .history-nav-col {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+    min-height: 0;
+    overflow-y: auto;
   }
 
-  .history-calendar-col {
+  /* Card shell in the analytics .ac-card visual language. */
+  .hist-card {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r);
-    padding: var(--s4);
+    padding: var(--s3) var(--s4);
     min-height: 0;
-    height: 100%;
+    transition:
+      border-color var(--t-normal),
+      background var(--t-normal);
   }
-
-  .history-cal-header {
+  .hist-card:hover {
+    border-color: var(--primary);
+  }
+  .hist-card-header {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    align-items: center;
+    gap: var(--s2);
+    min-width: 0;
+    flex-shrink: 0;
   }
-
-  .history-hint {
-    font-size: 11px;
-    color: var(--text-disabled);
+  .hist-card-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
     font-family: var(--font-mono);
-    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .hist-clear-btn {
+    margin-left: auto;
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--link);
+    font-size: 10px;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+  }
+  .hist-clear-btn:hover {
+    text-decoration: underline;
   }
 
+  .hist-map-card {
+    flex: none;
+    padding: var(--s2) var(--s3);
+    gap: var(--s2);
+  }
+  .hist-filters-card {
+    padding: var(--s2) var(--s3);
+    gap: var(--s2);
+  }
   .history-heatmap-wrap {
     flex: 1;
     display: flex;
@@ -4643,17 +4295,358 @@
     min-height: 0;
   }
 
-  .history-detail-col {
+  /* Filters */
+  .hist-filter-group {
+    display: flex;
+    flex-wrap: nowrap;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .hist-chip {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 2px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-muted);
+    background: transparent;
+    border: none;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast);
+  }
+  .hist-chip:last-child {
+    border-right: none;
+  }
+  .hist-chip:hover {
+    color: var(--text-primary);
+    background: var(--hover);
+  }
+  .hist-chip.active {
+    color: var(--text-primary);
+    background: color-mix(in srgb, var(--xp) 12%, transparent);
+  }
+  .hist-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .hist-field-label {
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+  }
+  .hist-field .input {
+    width: 100%;
+  }
+
+  /* Main column */
+  .history-main-col {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s4);
     min-height: 0;
-    height: 100%;
+  }
+
+  /* Compact summary bar: five inline KPIs on a single hairline row inside
+     the feed card — same metrics, a fraction of the vertical cost. */
+  .hist-stats {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: var(--s4);
+    row-gap: 4px;
+    flex-shrink: 0;
+    padding-bottom: var(--s2);
+    border-bottom: 1px solid var(--border-light);
+    animation: hist-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .hist-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  @keyframes hist-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .hist-stat-icon {
+    display: flex;
+    color: var(--text-muted);
+  }
+  .hist-stat.success .hist-stat-icon {
+    color: var(--success);
+  }
+  .hist-stat.failed .hist-stat-icon {
+    color: var(--error);
+  }
+  .hist-stat.cancelled .hist-stat-icon {
+    color: var(--warning);
+  }
+  .hist-stat.rate .hist-stat-icon {
+    color: var(--xp);
+  }
+  .hist-stat.streak .hist-stat-icon {
+    color: var(--today);
+  }
+  .hist-stat-val {
+    font-size: 12px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    line-height: 1.1;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+  .hist-stat-label {
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* Agenda feed */
+  .hist-feed-card {
+    flex: 1;
+    overflow: hidden;
+  }
+  .hist-feed-count {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    white-space: nowrap;
+  }
+  .hist-feed {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+  }
+  .hist-day {
+    flex-shrink: 0;
+    border-radius: var(--r);
+    transition: outline-color var(--t-fast);
+  }
+  .hist-day.selected {
+    outline: 1px solid color-mix(in srgb, var(--link) 60%, transparent);
+    outline-offset: -1px;
+  }
+  /* Slim sticky divider: the date row pins to the feed top while its events
+     scroll underneath, keeping the agenda context visible at all times. */
+  .hist-day-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    width: 100%;
+    padding: 4px 10px;
+    background: var(--surface);
+    border: none;
+    border-bottom: 1px solid var(--border-light);
+    border-radius: var(--r) var(--r) 0 0;
+    cursor: pointer;
+    color: var(--text-primary);
+    transition: background var(--t-fast);
+  }
+  .hist-day-head:hover {
+    background: color-mix(in srgb, var(--text-primary) 4%, var(--surface));
+  }
+  .hist-day-date {
+    font-size: 10px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .hist-day.today .hist-day-date {
+    color: var(--xp);
+  }
+  .hist-day.selected .hist-day-head {
+    background: color-mix(in srgb, var(--link) 8%, var(--surface));
+  }
+  .hist-day.selected .hist-day-date {
+    color: var(--link);
+  }
+  .hist-day-badges {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .hist-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+  }
+  .hist-mini.success {
+    color: var(--success);
+  }
+  .hist-mini.failed {
+    color: var(--error);
+  }
+  .hist-mini.cancelled {
+    color: var(--warning);
+  }
+  .hist-day-items {
+    display: flex;
+    flex-direction: column;
+    padding: 2px 0;
+  }
+  /* Dense event row (~26px): status lives in the colored left edge + the
+     compact right-hand indicator; temporality moved to the title tooltip. */
+  .hist-event {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    font-size: 12px;
+    border-left: 2px solid transparent;
+  }
+  .hist-event + .hist-event {
+    border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+  }
+  .hist-event.completed {
+    border-left-color: var(--success);
+  }
+  .hist-event.failed {
+    border-left-color: var(--error);
+  }
+  .hist-event.cancelled {
+    border-left-color: var(--warning);
+  }
+  .hist-ev-emoji {
+    display: flex;
+    flex-shrink: 0;
+  }
+  .hist-ev-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .hist-ev-title:hover {
+    color: var(--link);
+  }
+  .hist-ev-time {
+    flex-shrink: 0;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+  }
+  .hist-ev-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    font-size: 9px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+  .hist-ev-status.success {
+    color: var(--success);
+  }
+  .hist-ev-status.error {
+    color: var(--error);
+  }
+  .hist-ev-status.warning {
+    color: var(--warning);
+  }
+  .hist-empty-hint {
+    max-width: none;
+    font-size: 11px;
+  }
+
+  @media (max-width: 1100px) {
+    .history-layout {
+      grid-template-columns: minmax(220px, 240px) 1fr;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .history-layout {
+      /* plain column flow: grid auto rows stretch to split the container
+         height and the feed paints over the heatmap card */
+      display: flex;
+      flex-direction: column;
+      height: auto;
+      overflow-y: auto;
+    }
+    .history-nav-col,
+    .history-main-col {
+      /* column-flow items must not shrink below their content height */
+      flex-shrink: 0;
+      overflow: visible;
+    }
+    .hist-map-card {
+      flex: none;
+    }
+    .hist-feed-card {
+      min-height: 320px;
+    }
+    .hist-feed {
+      /* keep the feed a scrollable region; without a cap it expands to
+         full content height (~1.6k px) inside the page-level scroller */
+      max-height: 60vh;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hist-stats {
+      animation: none;
+    }
   }
 
   .history-detail-empty {
@@ -4669,7 +4662,7 @@
   }
 
   .history-detail-icon {
-    color: var(--text-disabled);
+    color: var(--text-muted);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -4678,7 +4671,7 @@
 
   .history-detail-msg {
     font-size: 12px;
-    color: var(--text-disabled);
+    color: var(--text-muted);
     line-height: 1.6;
     max-width: 220px;
   }
@@ -4699,352 +4692,13 @@
     text-align: center;
   }
 
-  .history-no-activity {
-    font-size: 12px;
-    color: var(--text-disabled);
-    padding: var(--s3);
-    text-align: center;
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .history-section-label {
-    font-size: 11px;
-    font-family: var(--font-mono);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    padding: 4px 0;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
-
-  .history-section-label.success {
-    color: var(--success);
-  }
-  .history-section-label.failed {
-    color: var(--error);
-  }
-
   .history-goal-list {
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
 
-  .history-goal-item {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 10px 12px;
-    border-radius: var(--r);
-    border: 1px solid var(--border);
-    background: var(--elevated);
-    transition: border-color 0.15s;
-  }
-
-  .history-goal-item.completed {
-    border-left: 3px solid var(--success);
-  }
-  .history-goal-item.failed {
-    border-left: 3px solid var(--error);
-  }
-
-  .hgi-icon-left {
-    width: 24px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    flex-shrink: 0;
-  }
-
-  .hgi-info {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .hgi-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-primary);
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .hgi-meta {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    margin-top: 2px;
-  }
-
-  .hgi-bar {
-    flex: 1;
-    height: 4px;
-    background: var(--surface-active);
-    border-radius: 4px;
-    overflow: hidden;
-  }
-
-  .hgi-bar-fill {
-    height: 100%;
-    transition: width 0.3s ease;
-  }
-
-  .hgi-pct {
-    font-size: 10px;
-    font-family: var(--font-mono);
-    font-weight: 700;
-    flex-shrink: 0;
-    min-width: 32px;
-    text-align: right;
-  }
-
-  /* Advanced Analytics Styles */
-  .prediction-card {
-    grid-area: pred;
-  }
-  .weekday-card {
-    grid-area: weekday;
-  }
-  .temporality-card {
-    grid-area: temp;
-  }
-  .hourly-card {
-    grid-area: hourly;
-  }
-  .funnel-card {
-    grid-area: funnel;
-  }
-
-  .hourly-chart {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    height: 100%;
-    padding-top: var(--s2);
-  }
-  .hour-col {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    flex: 1;
-  }
-  .hour-bar-wrap {
-    flex: 1;
-    width: 10px;
-    background: color-mix(in srgb, var(--text-primary) 2%, transparent);
-    border-radius: 5px;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-  }
-  .hourly-card {
-    padding: 20px;
-  }
-  .activity-tabs {
-    display: flex;
-    gap: 8px;
-  }
-  .activity-tab {
-    padding: 6px 12px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    font-weight: 600;
-    cursor: pointer;
-    background: var(--surface);
-    color: var(--text-muted);
-    transition: all 0.2s;
-  }
-  .activity-tab:hover {
-    background: var(--elevated);
-    color: var(--text-secondary);
-  }
-  .activity-tab.active {
-    background: color-mix(in srgb, var(--xp) 15%, transparent);
-    color: var(--xp);
-    border-color: var(--xp);
-  }
-
-  .hour-bar {
-    width: 100%;
-    background: linear-gradient(0deg, transparent, var(--xp));
-    border-radius: 5px;
-    transition: height 0.5s;
-  }
-  .hour-label {
-    font-size: 8px;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-  }
-
-  .radar-container {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--s2);
-  }
-  .radar-svg {
-    width: 100%;
-    height: 100%;
-    max-height: 180px;
-    overflow: visible;
-  }
-
-  .debt-content {
-    display: flex;
-    gap: var(--s4);
-    height: 100%;
-    align-items: center;
-  }
-  .debt-total {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    background: color-mix(in srgb, var(--error) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--error) 20%, transparent);
-    border-radius: 50%;
-    width: 80px;
-    height: 80px;
-    flex-shrink: 0;
-  }
-  .debt-val {
-    font-size: 24px;
-    font-weight: 700;
-    color: var(--error);
-    font-family: var(--font-mono);
-    line-height: 1;
-  }
-  .debt-lab {
-    font-size: 9px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-  }
-  .debt-list {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .debt-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .debt-title {
-    font-size: 11px;
-    color: var(--text-primary);
-    width: 80px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .debt-bar-wrap {
-    flex: 1;
-    height: 6px;
-    background: var(--border);
-    border-radius: 3px;
-  }
-  .debt-bar {
-    height: 100%;
-    background: var(--error);
-    border-radius: 3px;
-  }
-  .debt-count {
-    font-size: 11px;
-    font-weight: 700;
-    font-family: var(--font-mono);
-    color: var(--error);
-  }
-
-  .funnel-chart {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s2);
-    height: 100%;
-    justify-content: center;
-  }
-  .funnel-row {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .funnel-label-col {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11px;
-  }
-  .funnel-name {
-    color: var(--text-muted);
-    text-transform: uppercase;
-    font-size: 9px;
-    letter-spacing: 0.05em;
-  }
-  .funnel-val {
-    font-weight: 700;
-    font-family: var(--font-mono);
-  }
-  .funnel-bar-col {
-    height: 8px;
-    background: var(--border);
-    border-radius: 4px;
-  }
-  .funnel-bar {
-    height: 100%;
-    border-radius: 4px;
-    transition: width 0.5s;
-  }
-
-  /* Editor de Objetivos - Nuevo Diseño */
-  .editor-tab {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    padding: 0;
-    overflow: hidden;
-  }
-
-  .goal-date {
-    font-size: 10px;
-  }
-
   @media (max-width: 768px) {
-    .editor-stats {
-      flex-wrap: wrap;
-    }
-    .tabs {
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-      gap: var(--s1);
-    }
-    .tabs::-webkit-scrollbar {
-      display: none;
-    }
-    .tab {
-      padding: var(--s1) var(--s2);
-      font-size: 12px;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .goals-header {
-      flex-direction: column;
-      align-items: stretch;
-      gap: var(--s2);
-      padding: var(--s2) var(--s3);
-    }
     .goals-body,
     .goals-body.full-width {
       padding: var(--s3);
@@ -5052,20 +4706,11 @@
       flex: none;
       min-height: auto !important;
     }
-    .editor-header,
-    .editor-controls,
-    .search-box,
-    .filter-buttons {
-      width: 100%;
-      max-width: 100%;
-      box-sizing: border-box;
-      overflow-x: hidden;
-    }
     .tab-content {
       overflow-x: hidden;
       max-width: 100%;
     }
-    .editor-header-row {
+    .editor-toolbar {
       flex-direction: column;
       align-items: stretch;
       gap: var(--s2);

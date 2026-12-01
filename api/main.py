@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC
 from pathlib import Path
 from time import perf_counter
@@ -14,13 +14,14 @@ from logging_config import setup_logging
 from middleware.metrics import MetricsMiddleware
 from middleware.rate_limit import RateLimitMiddleware
 from middleware.request_id import RequestIdMiddleware
+from middleware.security_headers import SecurityHeadersMiddleware
 from routers import (
     achievements,
     ai,
     analytics,
     auth,
+    calendar_tasks,
     config,
-    emails,
     export,
     folders,
     gamification,
@@ -37,26 +38,68 @@ from routers import (
     sync,
     system,
     tags,
+    telegram,
     upload,
+    user_settings,
     vault,
     websocket,
 )
-from routers.integrations import github, google, spotify, strava
-from services.auth_service import get_current_user
+from routers.integrations import contacts, github, gmail, google, spotify, strava
+from services.auth_service import (
+    _effective_auth_password,
+    get_current_user,
+    get_current_user_or_internal,
+    verify_token,
+    warn_if_plaintext_auth_password,
+)
+from services.env_file import env_file_permissions, get_env_file, get_persisted
 from services.http_client import aclose_http_clients, http_client
 from services.response_cache import get_cache_stats
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 from starlette.staticfiles import StaticFiles
 
 logger = logging.getLogger(__name__)
+
+# Goal state evaluation cadence (#1519). The evaluator used to run inline
+# inside GET /goals and /goals/execution-queue, so every read paid for the
+# full pass — active-goal scan, bulk progress join, per-expired-goal vault
+# writes and a commit. It now runs on this periodic task; reads serve
+# persisted state only. 60s bounds state-transition staleness (expiry,
+# rollover/snowball, ONEOFF auto-complete) while staying cheap: an idle
+# pass is one indexed query plus a no-op commit. Single-worker uvicorn
+# (WEB_CONCURRENCY=1, see Dockerfile) keeps this a single scheduler.
+GOAL_EVALUATION_INTERVAL_SECONDS = 60.0
+
+
+async def _goal_evaluation_loop() -> None:
+    """Periodically evaluate active goals off the request path (#1519).
+
+    Runs one pass immediately at startup — covering expirations that
+    accrued while the API was down — then sleeps between passes. The
+    sync DB + vault-write work happens in a worker thread so the event
+    loop is never blocked; a failed pass is logged and retried next tick.
+    """
+    from services.goal_service import run_goal_evaluation_pass
+
+    while True:
+        try:
+            await asyncio.to_thread(run_goal_evaluation_pass)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Scheduled goal evaluation failed; retrying in %.0fs",
+                GOAL_EVALUATION_INTERVAL_SECONDS,
+            )
+        await asyncio.sleep(GOAL_EVALUATION_INTERVAL_SECONDS)
 
 
 class RequestTimingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         start = perf_counter()
-        response = await call_next(request)
+        response: Response = await call_next(request)
         duration_ms = (perf_counter() - start) * 1000
         response.headers["X-Process-Time"] = f"{duration_ms:.2f}ms"
         if duration_ms >= 500:
@@ -87,6 +130,60 @@ async def lifespan(app: FastAPI):
             "Authentication is disabled without it — refusing to start."
         )
 
+    # Security guard (#1332): SECRET_KEY signs every JWT. .env.example ships
+    # the placeholder "change_this_to_a_random_secret_key" — manual
+    # `docker compose` deploys can boot with it, making every token forgeable.
+    # Refuse to start in production; warn loudly elsewhere (the CLI generates
+    # a real key, so this should never fire in managed installs).
+    _secret_key = get_persisted("SECRET_KEY") or settings.secret_key
+    _placeholder_secrets = {
+        "",
+        "change_this_to_a_random_secret_key",
+        "dev_secret_change_me",
+        "changeme",
+        "secret",
+    }
+    if _secret_key.strip().lower() in _placeholder_secrets:
+        _msg = (
+            "SECRET_KEY is unset or still the .env.example placeholder — JWTs "
+            "signed with it are forgeable. Generate one with "
+            "'openssl rand -hex 32'."
+        )
+        if settings.app_env == "production":
+            logger.critical("%s Refusing to start.", _msg)
+            raise RuntimeError(_msg)
+        logger.warning("%s Fix it before exposing this instance.", _msg)
+
+    # Loud warning when the dev auth bypass is active (#1282). The bypass is
+    # restricted to loopback clients, but an operator publishing ports on
+    # 0.0.0.0 must still know the API is running unauthenticated for local
+    # callers.
+    if not _effective_auth_password():
+        logger.warning(
+            "AUTH_PASSWORD is not set — dev auth bypass is ACTIVE. "
+            "Unauthenticated requests are accepted from loopback clients "
+            "(127.0.0.0/8, ::1) only; every other client must present a valid "
+            "Bearer token. Set AUTH_PASSWORD to require authentication."
+        )
+
+    # Startup warning (#1281): the .env file holds every deployment secret.
+    # Flag permissions looser than owner-only so files created by hand or
+    # under a permissive umask get noticed — the CLI (`joidy` bootstrap) and
+    # write_env() both enforce 0o600, but neither may have run yet.
+    env_perms = env_file_permissions()
+    if env_perms is not None and env_perms & 0o077:
+        logger.warning(
+            "%s has mode %04o — readable by other users on this host. It contains secrets; run 'chmod 600 %s'.",
+            get_env_file(),
+            env_perms,
+            get_env_file(),
+        )
+
+    # Startup warning (#1265): a plaintext AUTH_PASSWORD silently works via
+    # the backward-compat path in verify_password — flag it so prod auth is
+    # never running on a raw .env string unnoticed.
+    warn_if_plaintext_auth_password()
+
     init_db()
     logger.info("Database initialization complete")
 
@@ -111,7 +208,20 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.exception("Failed to auto-restore goals from vault")
 
+    # Periodic goal evaluation (#1519): expirations, rollovers, snowball
+    # spawns and the vault-file sync they trigger happen here instead of
+    # inside GET /goals. Skipped under APP_ENV=test like the vault
+    # auto-restore above — tests drive evaluate_active_goals directly.
+    eval_task: asyncio.Task | None = None
+    if settings.app_env != "test":
+        eval_task = asyncio.create_task(_goal_evaluation_loop())
+
     yield
+
+    if eval_task is not None:
+        eval_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await eval_task
     await aclose_http_clients()
 
 
@@ -185,14 +295,16 @@ app = FastAPI(
         {"name": "ai", "description": "AI classification and RAG endpoints"},
         {"name": "personal_streaks", "description": "Personal streak tracking and analytics"},
         {"name": "mood", "description": "Daily mood tracking and analytics"},
-        {"name": "emails", "description": "Unified mail inbox imported via external sync (n8n → Gmail)"},
     ],
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(RequestTimingMiddleware)
-app.add_middleware(MetricsMiddleware)
 app.add_middleware(RateLimitMiddleware)
+# Metrics must wrap the rate limiter — middleware added later runs further
+# out, and 429s returned inside RateLimitMiddleware used to bypass request
+# metrics entirely (#1332).
+app.add_middleware(MetricsMiddleware)
 
 
 def _get_cors_origins() -> list[str]:
@@ -214,12 +326,14 @@ app.add_middleware(
 )
 app.add_middleware(CorsSafetyMiddleware)
 app.add_middleware(RequestIdMiddleware)
+# Outermost: security headers must reach every response, including CORS
+# preflights, rate-limit 429s and exception-path 500s (#1283).
+app.add_middleware(SecurityHeadersMiddleware)
 
-app.include_router(notes.router, dependencies=[Depends(get_current_user)])
+app.include_router(notes.router, dependencies=[Depends(get_current_user_or_internal)])
 app.include_router(config.router)
 app.include_router(metrics.router, dependencies=[Depends(get_current_user)])
 app.include_router(mood.router, dependencies=[Depends(get_current_user)])
-app.include_router(emails.router, dependencies=[Depends(get_current_user)])
 app.include_router(tags.router, dependencies=[Depends(get_current_user)])
 app.include_router(skills.router, dependencies=[Depends(get_current_user)])
 app.include_router(goals.router, dependencies=[Depends(get_current_user)])
@@ -227,25 +341,58 @@ app.include_router(gamification.router, dependencies=[Depends(get_current_user)]
 app.include_router(achievements.router, dependencies=[Depends(get_current_user)])
 app.include_router(personal_streaks.router, dependencies=[Depends(get_current_user)])
 app.include_router(push.router, dependencies=[Depends(get_current_user)])
+# GitHub's servers call /integrations/github/webhook without a JWT; the
+# endpoint authenticates deliveries via the X-Hub-Signature-256 HMAC itself
+# (#1318). Every other GitHub route stays behind the router dependency.
+app.include_router(github.webhook_router)
 app.include_router(github.router, dependencies=[Depends(get_current_user)])
 # Google: per-route auth (the OAuth /callback must be reachable by the bare
 # browser redirect; token/status/data routes declare their own deps).
 app.include_router(google.router)
-app.include_router(strava.router, dependencies=[Depends(get_current_user)])
-app.include_router(spotify.router, dependencies=[Depends(get_current_user)])
-app.include_router(vault.router, dependencies=[Depends(get_current_user)])
+# Gmail (#42): dedicated Gmail API surface over the shared Google OAuth
+# token — JWT-protected except the /accounts/callback OAuth browser redirect
+# (#1659), mounted public like github.webhook_router; its CSRF gate is the
+# HMAC-signed state param verified inside the handler.
+app.include_router(gmail.callback_router)
+app.include_router(gmail.router, dependencies=[Depends(get_current_user)])
+# Google Contacts (#43): all routes are JWT-protected; the router proxies the
+# shared Google OAuth token to the People API — no public endpoints.
+app.include_router(contacts.router, dependencies=[Depends(get_current_user)])
+# Strava: per-route auth like Google — /callback (browser redirect) and
+# /webhook (Strava servers) must be reachable without a user JWT; every
+# other route declares get_current_user itself (#44).
+app.include_router(strava.router)
+# Spotify: per-route auth like Strava/Google — /callback (bare browser
+# redirect from accounts.spotify.com) must be reachable without a user JWT;
+# every other route declares get_current_user itself (#45).
+app.include_router(spotify.router)
+app.include_router(vault.router, dependencies=[Depends(get_current_user_or_internal)])
 app.include_router(folders.router, dependencies=[Depends(get_current_user)])
 app.include_router(ai.router, dependencies=[Depends(get_current_user)])
 app.include_router(planning.router, dependencies=[Depends(get_current_user)])
+app.include_router(calendar_tasks.router, dependencies=[Depends(get_current_user)])
 app.include_router(websocket.router)
 app.include_router(obsidian.router)
+# Telegram's servers call /telegram/webhook without a JWT; the webhook
+# verifies the secret header itself and management routes require auth
+# at the endpoint level (#1132).
+app.include_router(telegram.router)
 app.include_router(auth.router)
 app.include_router(export.router, dependencies=[Depends(get_current_user)])
 app.include_router(stats.router, dependencies=[Depends(get_current_user)])
 app.include_router(analytics.router, dependencies=[Depends(get_current_user)])
 app.include_router(sync.router, dependencies=[Depends(get_current_user)])
+app.include_router(user_settings.router, dependencies=[Depends(get_current_user)])
 app.include_router(upload.router, dependencies=[Depends(get_current_user)])
-app.include_router(system.router, dependencies=[Depends(get_current_user)])
+# /system/power is opt-in (#1278): the engine socket is only mounted via the
+# docker-compose.power.yml overlay. When the feature is off we register a
+# status-only stub so GET /system/power/status still answers cleanly
+# (docker_available=false → the Settings → Servicios panel shows its CLI hint)
+# while the sleep/wake/shutdown routes do not exist at all.
+if settings.power_management_enabled:
+    app.include_router(system.router, dependencies=[Depends(get_current_user)])
+else:
+    app.include_router(system.disabled_router, dependencies=[Depends(get_current_user)])
 
 # Ensure the upload directory exists before serving it. This is best-effort:
 # uploads are a non-critical feature, so an unwritable path (read-only mount,
@@ -260,13 +407,61 @@ except OSError:
 
 
 class SafeStaticFiles(StaticFiles):
-    """StaticFiles that forces Content-Disposition: attachment for SVG files."""
+    """StaticFiles hardened for user-uploaded content (#1279).
+
+    - **Auth**: requests must carry a valid JWT, either as an
+      ``Authorization: Bearer`` header or a ``?token=`` query param — the
+      latter so ``<img src>``/``<a href>`` embeds in rendered notes work
+      (same pattern as the ``/ws`` endpoint). Mirrors ``get_current_user``:
+      bypassed outside production when AUTH_PASSWORD is unset, fails closed
+      in production.
+    - ``X-Content-Type-Options: nosniff`` on every response.
+    - ``Content-Disposition: attachment`` for active-content extensions
+      (.svg/.html/.htm/.xhtml/.xml), so stored markup can never render
+      inline in the API origin.
+    """
+
+    # Extensions allowed to display inline. Matches the stored-extension
+    # allowlist in routers/upload.py for validated image/* uploads only.
+    _INLINE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"})
+
+    @staticmethod
+    def _unauthorized(scope) -> Response | None:
+        """Return a 401 response unless the request carries a valid token."""
+        if not _effective_auth_password():
+            # Dev bypass, mirroring get_current_user: no AUTH_PASSWORD means
+            # open access outside production and fail-closed in production.
+            if settings.app_env == "production":
+                return JSONResponse(
+                    {"detail": "Authentication not configured. Set AUTH_PASSWORD in .env."},
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            return None
+
+        request = Request(scope)
+        token = ""
+        scheme, _, param = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() == "bearer":
+            token = param.strip()
+        if not token:
+            token = request.query_params.get("token", "")
+        if token and verify_token(token):
+            return None
+        return JSONResponse(
+            {"detail": "Not authenticated"},
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     async def get_response(self, path: str, scope):
+        denied = self._unauthorized(scope)
+        if denied is not None:
+            return denied
         response = await super().get_response(path, scope)
-        if path.lower().endswith(".svg"):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        if Path(path).suffix.lower() not in self._INLINE_EXTENSIONS:
             response.headers["Content-Disposition"] = "attachment"
-            response.headers["Content-Type"] = "image/svg+xml"
         return response
 
 
@@ -292,8 +487,11 @@ def health():
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         checks["database"] = "ok"
-    except Exception as e:
-        checks["database"] = f"error: {str(e)[:50]}"
+    except Exception:
+        # Fixed reason string — raw exception text must not leak to
+        # unauthenticated callers (#1291). Full detail stays in the logs.
+        logger.warning("[health] database check failed", exc_info=True)
+        checks["database"] = "db_unreachable"
 
     all_ok = all(v == "ok" for v in checks.values())
     return {
@@ -316,8 +514,11 @@ async def health_ready():
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         checks["database"] = "ok"
-    except Exception as e:
-        checks["database"] = f"error: {str(e)[:50]}"
+    except Exception:
+        # Fixed reason strings only — no raw exception text is returned to
+        # unauthenticated callers (#1291). Full detail stays in the logs.
+        logger.warning("[health/ready] database check failed", exc_info=True)
+        checks["database"] = "db_unreachable"
 
     # Cache check (in-memory)
     try:
@@ -325,8 +526,9 @@ async def health_ready():
 
         stats = get_cache_stats()
         checks["cache"] = "ok" if stats.get("initialized") else "degraded"
-    except Exception as e:
-        checks["cache"] = f"error: {str(e)[:50]}"
+    except Exception:
+        logger.warning("[health/ready] cache check failed", exc_info=True)
+        checks["cache"] = "cache_unreachable"
 
     # AI service check — skipped entirely when AI_SERVICE_ENABLED=false
     # (production without AI). Previously this reported "degraded" when the
@@ -342,9 +544,10 @@ async def health_ready():
                     body = r.json()
                     checks["ai_service"] = body.get("status", "ok")
                 else:
-                    checks["ai_service"] = f"error: HTTP {r.status_code}"
-        except Exception as e:
-            checks["ai_service"] = f"unavailable: {str(e)[:40]}"
+                    checks["ai_service"] = "ai_unhealthy"
+        except Exception:
+            logger.warning("[health/ready] ai-service check failed", exc_info=True)
+            checks["ai_service"] = "ai_unreachable"
 
     # "disabled" is a valid state — only "ok" and "disabled" count as healthy
     all_ok = all(v in ("ok", "disabled") for v in checks.values())
@@ -415,7 +618,7 @@ def debug_info():
     # Recent errors
     try:
         from database import SessionLocal
-        from models.embedding_failures import EmbeddingFailure
+        from models.note import EmbeddingFailure
 
         with SessionLocal() as db:
             recent_failures = db.query(EmbeddingFailure).order_by(EmbeddingFailure.last_error.desc()).limit(5).all()

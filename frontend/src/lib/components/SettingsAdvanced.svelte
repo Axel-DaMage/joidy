@@ -1,17 +1,13 @@
 <script lang="ts">
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { Code, EyeOff, Tag, Trash2 } from 'lucide-svelte';
   import { showFrontmatter, showTrash, showHiddenFiles, hideTagsLine } from '$lib/stores/settings';
 </script>
 
-<!-- Avanzado -->
-<section class="section">
-  <div class="section-title" style="color: var(--xp, var(--accent));">
-    <DynamicIcon name="Settings" size={12} /> Avanzado
-  </div>
-
+<!-- Avanzado — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
+<div class="section-content">
   <div class="row">
     <div class="row-label">
-      <DynamicIcon name="Code" size={13} />
+      <Code size={13} />
       <span>Metadatos (YAML)</span>
     </div>
     <button class="toggle" onclick={() => showFrontmatter.toggle()}>
@@ -23,7 +19,7 @@
 
   <div class="row">
     <div class="row-label">
-      <DynamicIcon name="EyeOff" size={13} />
+      <EyeOff size={13} />
       <span>Carpetas Ocultas</span>
     </div>
     <button class="toggle" onclick={() => showHiddenFiles.toggle()}>
@@ -35,7 +31,7 @@
 
   <div class="row">
     <div class="row-label">
-      <DynamicIcon name="Trash2" size={13} />
+      <Trash2 size={13} />
       <span>Mostrar Papelera</span>
     </div>
     <button class="toggle" onclick={() => showTrash.toggle()}>
@@ -47,7 +43,7 @@
 
   <div class="row">
     <div class="row-label">
-      <DynamicIcon name="Tag" size={13} />
+      <Tag size={13} />
       <span>Línea de Etiquetas</span>
     </div>
     <button class="toggle" onclick={() => hideTagsLine.toggle()}>
@@ -56,26 +52,9 @@
       <span class:active={!$hideTagsLine}>visible</span>
     </button>
   </div>
-</section>
+</div>
 
 <style>
-  .section {
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--border-light);
-  }
-
-  .section-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    margin-bottom: 12px;
-  }
-
   .row {
     display: flex;
     align-items: center;
@@ -113,13 +92,6 @@
     color: var(--text-primary);
   }
   .toggle .sep {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
+    color: var(--border);
   }
 </style>

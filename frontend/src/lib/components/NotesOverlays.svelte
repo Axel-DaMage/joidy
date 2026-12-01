@@ -1,10 +1,13 @@
 <script lang="ts">
   import { api } from '$lib/api';
+  import { focusTrap } from '$lib/actions/focusTrap';
   import LazyIconPicker from './LazyIconPicker.svelte';
   import TreeContextMenu from './TreeContextMenu.svelte';
   import FolderPicker from './FolderPicker.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
   import { updateFolderMeta } from '$lib/stores/settings';
   import { updateNote } from '$lib/stores/notes';
+  import { showNotification } from '$lib/stores/notifications';
   import {
     refreshTree,
     handleRename,
@@ -14,6 +17,7 @@
     handleDeleteNote,
     handleNewNoteInFolder,
     handleDeleteFolder,
+    confirmDeleteFolder,
   } from '$lib/utils/notesPage';
   import {
     flatNodes,
@@ -30,6 +34,7 @@
     newFolderParent,
     newFolderIcon,
     newFolderColor,
+    deletingFolder,
   } from '$lib/stores/notesUi';
   import { t } from 'svelte-i18n';
 </script>
@@ -38,17 +43,22 @@
 <!-- Create folder modal -->
 {#if $creatingFolder}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
-    class="folder-modal-backdrop"
-    role="dialog"
-    tabindex="-1"
-    onclick={() => ($creatingFolder = false)}
-  >
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="folder-modal-backdrop" role="presentation" onclick={() => ($creatingFolder = false)}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="folder-modal" onclick={(e) => e.stopPropagation()}>
-      <h3 class="folder-modal-title">{$t('notesPage.createFolderTitle')}</h3>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="folder-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="folder-create-title"
+      tabindex="-1"
+      use:focusTrap={{ onEscape: () => ($creatingFolder = false) }}
+      onclick={(e) => e.stopPropagation()}
+    >
+      <h3 id="folder-create-title" class="folder-modal-title">
+        {$t('notesPage.createFolderTitle')}
+      </h3>
 
       <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:12px;">
         <span class="folder-label mono">{$t('notesPage.name')}</span>
@@ -57,6 +67,7 @@
           class="input mono"
           bind:value={$newFolderName}
           placeholder={$t('notesPage.newFolderPlaceholder')}
+          aria-label={$t('notesPage.name')}
           style="width:100%; box-sizing:border-box;"
         />
       </div>
@@ -66,6 +77,7 @@
         <select
           class="input mono"
           bind:value={$newFolderParent}
+          aria-label={$t('notesPage.location')}
           style="width:100%; box-sizing:border-box;"
         >
           <option value="">(Raíz)</option>
@@ -77,12 +89,18 @@
 
       <div class="folder-color-row">
         <span class="folder-label mono">{$t('notesPage.color')}</span>
-        <input type="color" class="folder-color-input" bind:value={$newFolderColor} />
+        <input
+          type="color"
+          class="folder-color-input"
+          bind:value={$newFolderColor}
+          aria-label={$t('notesPage.color')}
+        />
         <input
           type="text"
           class="folder-hex-input mono"
           maxlength="7"
           bind:value={$newFolderColor}
+          aria-label="{$t('notesPage.color')} hex"
         />
       </div>
 
@@ -111,7 +129,7 @@
               $creatingFolder = false;
               await refreshTree();
             } catch (e) {
-              alert((e as any).message || 'Error al crear carpeta');
+              showNotification((e as any).message || 'Error al crear carpeta', 'error');
             }
           }}>{$t('notesPage.create')}</button
         >
@@ -138,21 +156,25 @@
 
 {#if $renamingNode}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
-    class="folder-modal-backdrop"
-    role="dialog"
-    tabindex="-1"
-    onclick={() => ($renamingNode = null)}
-  >
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="folder-modal-backdrop" role="presentation" onclick={() => ($renamingNode = null)}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="folder-modal" onclick={(e) => e.stopPropagation()}>
-      <h3 class="folder-modal-title">{$t('notesPage.renameTitle')}</h3>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="folder-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="folder-rename-title"
+      tabindex="-1"
+      use:focusTrap={{ onEscape: () => ($renamingNode = null) }}
+      onclick={(e) => e.stopPropagation()}
+    >
+      <h3 id="folder-rename-title" class="folder-modal-title">{$t('notesPage.renameTitle')}</h3>
       <input
         type="text"
         class="input mono"
         bind:value={$renameValue}
+        aria-label={$t('notesPage.renameTitle')}
         style="width:100%; box-sizing:border-box; margin-bottom:12px;"
         onkeydown={(e) => e.key === 'Enter' && confirmRename()}
       />
@@ -174,25 +196,54 @@
   />
 {/if}
 
+<!-- Folder delete confirmation (replaces window.confirm, #1308) -->
+<ConfirmDialog
+  open={$deletingFolder !== null}
+  title={$t('notesPage.deleteFolderTitle')}
+  message={$deletingFolder
+    ? $t('notesPage.deleteFolderMessage', { values: { name: $deletingFolder.name } })
+    : ''}
+  confirmLabel={$t('notesPage.deleteFolder')}
+  danger
+  onConfirm={confirmDeleteFolder}
+  onClose={() => ($deletingFolder = null)}
+/>
+
 {#if $editingFolder}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
-    class="folder-modal-backdrop"
-    role="dialog"
-    tabindex="-1"
-    onclick={() => ($editingFolder = null)}
-  >
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="folder-modal-backdrop" role="presentation" onclick={() => ($editingFolder = null)}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="folder-modal" onclick={(e) => e.stopPropagation()}>
-      <h3 class="folder-modal-title">{$t('notesPage.customizeFolderTitle')}</h3>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="folder-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="folder-customize-title"
+      tabindex="-1"
+      use:focusTrap={{ onEscape: () => ($editingFolder = null) }}
+      onclick={(e) => e.stopPropagation()}
+    >
+      <h3 id="folder-customize-title" class="folder-modal-title">
+        {$t('notesPage.customizeFolderTitle')}
+      </h3>
 
       <!-- Color bar -->
       <div class="folder-color-row">
         <span class="folder-label mono">{$t('notesPage.color')}</span>
-        <input type="color" class="folder-color-input" bind:value={$folderColor} />
-        <input type="text" class="folder-hex-input mono" maxlength="7" bind:value={$folderColor} />
+        <input
+          type="color"
+          class="folder-color-input"
+          bind:value={$folderColor}
+          aria-label={$t('notesPage.color')}
+        />
+        <input
+          type="text"
+          class="folder-hex-input mono"
+          maxlength="7"
+          bind:value={$folderColor}
+          aria-label="{$t('notesPage.color')} hex"
+        />
       </div>
 
       <!-- Icon picker -->
@@ -322,12 +373,15 @@
     flex: 1;
     min-height: 0;
   }
-  :global(.folder-icon-header) {
+  /* Icon-picker internals are rendered by the LazyIconPicker child, so the
+     descendant side stays :global — but it must be scoped under .folder-modal
+     so these rules can't leak app-wide (#1315). */
+  .folder-modal :global(.folder-icon-header) {
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
-  :global(.folder-search-row) {
+  .folder-modal :global(.folder-search-row) {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -336,7 +390,11 @@
     border: 1px solid var(--border);
     border-radius: 6px;
   }
-  :global(.folder-search-input) {
+  .folder-modal :global(.folder-search-input:focus-visible) {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
+  .folder-modal :global(.folder-search-input) {
     background: transparent;
     border: none;
     outline: none;
@@ -344,17 +402,17 @@
     color: var(--text-primary);
     width: 100%;
   }
-  :global(.folder-search-input)::placeholder {
+  .folder-modal :global(.folder-search-input)::placeholder {
     color: var(--text-muted);
   }
-  :global(.no-icons-msg) {
+  .folder-modal :global(.no-icons-msg) {
     grid-column: 1 / -1;
     text-align: center;
     color: var(--text-muted);
     font-size: 12px;
     padding: 20px;
   }
-  :global(.folder-icon-list) {
+  .folder-modal :global(.folder-icon-list) {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
     gap: 6px;
@@ -363,7 +421,7 @@
     overflow-y: auto;
     align-content: start;
   }
-  :global(.folder-icon-btn) {
+  .folder-modal :global(.folder-icon-btn) {
     width: 40px;
     height: 40px;
     display: flex;
@@ -376,7 +434,7 @@
     cursor: pointer;
     transition: all var(--t-fast);
   }
-  :global(.folder-icon-btn):hover {
+  .folder-modal :global(.folder-icon-btn):hover {
     border-color: var(--border);
     color: var(--text-primary);
   }

@@ -66,89 +66,161 @@ class _FakeSession:
         pass
 
 
+class _SeqSession(_FakeSession):
+    """Fake session replaying a scripted sequence of responses/exceptions.
+
+    Each ``post`` consumes the next item: an exception is raised, anything
+    else is returned as the ``async with`` response. Used for retry tests
+    (fail → succeed).
+    """
+
+    def __init__(self, responses):
+        super().__init__()
+        self._responses = list(responses)
+        self.posts: list[tuple] = []
+
+    def post(self, url, **kwargs):
+        self.posts.append((url, kwargs))
+        item = self._responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
 # ── Gemini ─────────────────────────────────────────────────────────────
 
 
 class TestGeminiClient(unittest.IsolatedAsyncioTestCase):
-    async def test_embed_success(self):
+    """Gemini tests against the ``google-genai`` SDK surface (#1462).
+
+    ``genai.Client`` is patched at construction so nothing touches the
+    network; the per-test ``client._client.aio.models.*`` members are then
+    replaced with AsyncMocks/fake async iterators.
+    """
+
+    def _make_client(self, model: str = "gemini-2.0-flash"):
         from clients.gemini import GeminiClient
 
-        with patch("clients.gemini.genai") as mock_genai:
-            mock_genai.embed_content.return_value = {"embedding": [0.1, 0.2, 0.3]}
-            client = GeminiClient(api_key="fake", model="models/text-embedding-004")
-            result = await client.embed("hello")
+        with patch("clients.gemini.genai.Client"):
+            return GeminiClient(api_key="fake", model=model)
+
+    async def test_embed_success(self):
+        client = self._make_client(model="models/text-embedding-004")
+        resp = MagicMock()
+        resp.embeddings = [MagicMock(values=[0.1, 0.2, 0.3])]
+        client._client.aio.models.embed_content = AsyncMock(return_value=resp)
+
+        result = await client.embed("hello")
 
         self.assertEqual(result, [0.1, 0.2, 0.3])
-        mock_genai.embed_content.assert_called_once()
-        self.assertEqual(mock_genai.embed_content.call_args.kwargs["content"], "hello")
+        client._client.aio.models.embed_content.assert_awaited_once()
+        kwargs = client._client.aio.models.embed_content.call_args.kwargs
+        self.assertEqual(kwargs["contents"], "hello")
+        self.assertEqual(kwargs["config"].task_type, "RETRIEVAL_DOCUMENT")
 
     async def test_generate_success(self):
-        from clients.gemini import GeminiClient
+        client = self._make_client()
+        client._client.aio.models.generate_content = AsyncMock(return_value=MagicMock(text="generated text"))
 
-        with patch("clients.gemini.genai") as mock_genai:
-            model = mock_genai.GenerativeModel.return_value
-            model.generate_content.return_value = MagicMock(text="generated text")
-            client = GeminiClient(api_key="fake", model="gemini-2.0-flash")
-            result = await client.generate("prompt", temperature=0.5, max_tokens=64)
+        result = await client.generate("prompt", temperature=0.5, max_tokens=64)
 
         self.assertEqual(result, "generated text")
-        model.generate_content.assert_called_once()
-        self.assertEqual(model.generate_content.call_args[0][0], "prompt")
+        client._client.aio.models.generate_content.assert_awaited_once()
+        kwargs = client._client.aio.models.generate_content.call_args.kwargs
+        self.assertEqual(kwargs["contents"], "prompt")
+        self.assertEqual(kwargs["config"].temperature, 0.5)
+        self.assertEqual(kwargs["config"].max_output_tokens, 64)
+
+    async def test_generate_passes_system_instruction_in_config(self):
+        client = self._make_client()
+        client._client.aio.models.generate_content = AsyncMock(return_value=MagicMock(text="ok"))
+
+        await client.generate("prompt", system_prompt="be brief")
+
+        kwargs = client._client.aio.models.generate_content.call_args.kwargs
+        self.assertEqual(kwargs["config"].system_instruction, "be brief")
+
+    async def test_generate_stream_yields_chunks(self):
+        client = self._make_client()
+
+        async def fake_stream():
+            yield MagicMock(text="Hello")
+            yield MagicMock(text=" world")
+
+        client._client.aio.models.generate_content_stream = AsyncMock(side_effect=lambda **kw: fake_stream())
+
+        chunks = [c async for c in client.generate_stream("hi")]
+        self.assertEqual(chunks, ["Hello", " world"])
+
+    async def test_generate_stream_skips_empty_chunks(self):
+        client = self._make_client()
+
+        async def fake_stream():
+            yield MagicMock(text="")
+            yield MagicMock(text="real")
+
+        client._client.aio.models.generate_content_stream = AsyncMock(side_effect=lambda **kw: fake_stream())
+
+        chunks = [c async for c in client.generate_stream("hi")]
+        self.assertEqual(chunks, ["real"])
 
     async def test_retry_on_rate_limit_then_success(self):
-        from clients.gemini import _call_with_retry
+        from clients.retry import call_with_retry
 
         calls = []
 
-        def flaky():
+        async def flaky():
             calls.append(1)
             if len(calls) == 1:
                 raise Exception("429 Resource exhausted")
             return "recovered"
 
         with _fast_retry():
-            result = await _call_with_retry(flaky)
+            result = await call_with_retry(flaky)
         self.assertEqual(result, "recovered")
         self.assertEqual(len(calls), 2)
 
     async def test_non_retryable_error_raises_immediately(self):
-        from clients.gemini import _call_with_retry
+        from clients.retry import call_with_retry
 
         calls = []
 
-        def bad_key():
+        async def bad_key():
             calls.append(1)
             raise RuntimeError("API key not valid")
 
         with _fast_retry(), self.assertRaises(RuntimeError):
-            await _call_with_retry(bad_key)
+            await call_with_retry(bad_key)
         self.assertEqual(len(calls), 1)
 
     async def test_retry_exhaustion_raises_last_error(self):
-        from clients.gemini import _call_with_retry
+        from clients.retry import call_with_retry
 
-        def always_limited():
+        async def always_limited():
             raise Exception("429 rate limit")
 
         with _fast_retry(), self.assertRaises(Exception) as ctx:
-            await _call_with_retry(always_limited)
+            await call_with_retry(always_limited)
         self.assertIn("429", str(ctx.exception))
 
-    async def test_timeout_maps_to_timeout_error(self):
+    async def test_timeout_retried_then_maps_to_timeout_error(self):
+        """Timeouts are retryable now (#1540) — every attempt times out, then
+        a descriptive TimeoutError propagates."""
         import asyncio
 
-        from clients.gemini import _call_with_retry
+        from clients.retry import call_with_retry
 
-        def slow():
-            import time
+        calls = []
 
-            time.sleep(0.5)
+        async def slow():
+            calls.append(1)
+            await asyncio.sleep(0.5)
             return "late"
 
-        with self.assertRaises(TimeoutError):
-            await _call_with_retry(slow, timeout=0.05)
-        # Suppress un-retrieved executor future noise.
-        await asyncio.sleep(0)
+        with _fast_retry(), self.assertRaises(TimeoutError) as ctx:
+            await call_with_retry(slow, timeout=0.05, provider="Gemini")
+        self.assertIn("Gemini call timed out", str(ctx.exception))
+        self.assertEqual(len(calls), 3)
 
     def test_is_retryable_error_matching(self):
         from clients.gemini import _is_retryable_error
@@ -226,6 +298,20 @@ class TestOpenAIClient(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(_is_retryable_error(Exception("rate_limit")))
         self.assertFalse(_is_retryable_error(Exception("bad request")))
 
+    def test_base_url_http_remote_refused(self):
+        from clients.openai import OpenAIClient
+
+        with self.assertRaises(ValueError):
+            OpenAIClient(api_key="k", model="m", base_url="http://evil.example.com/v1")
+
+    def test_http_client_ignores_env_proxies(self):
+        from clients.openai import OpenAIClient
+
+        with patch("clients.openai.AsyncOpenAI") as mock_cls:
+            OpenAIClient(api_key="k", model="m")
+        http_client = mock_cls.call_args.kwargs["http_client"]
+        self.assertFalse(http_client.trust_env)
+
 
 # ── Anthropic ──────────────────────────────────────────────────────────
 
@@ -282,6 +368,14 @@ class TestAnthropicClient(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(_is_retryable_error(Exception("overloaded")))
         self.assertFalse(_is_retryable_error(Exception("not found")))
 
+    def test_http_client_ignores_env_proxies(self):
+        from clients.anthropic import AnthropicClient
+
+        with patch("clients.anthropic.anthropic.AsyncAnthropic") as mock_cls:
+            AnthropicClient(api_key="k", model="m")
+        http_client = mock_cls.call_args.kwargs["http_client"]
+        self.assertFalse(http_client.trust_env)
+
 
 # ── Cohere ─────────────────────────────────────────────────────────────
 
@@ -329,6 +423,14 @@ class TestCohereClient(unittest.IsolatedAsyncioTestCase):
             await client.generate("hi")
         self.assertEqual(inst.chat.await_count, 1)
 
+    def test_httpx_client_ignores_env_proxies(self):
+        from clients.cohere import CohereClient
+
+        with patch("clients.cohere.cohere.AsyncClient") as mock_cls:
+            CohereClient(api_key="k", model="m")
+        httpx_client = mock_cls.call_args.kwargs["httpx_client"]
+        self.assertFalse(httpx_client.trust_env)
+
 
 # ── Ollama (aiohttp) ──────────────────────────────────────────────────
 
@@ -337,7 +439,7 @@ class TestOllamaClient(unittest.IsolatedAsyncioTestCase):
     def _make_client(self, session, is_embedding: bool = False):
         from clients.ollama import OllamaClient
 
-        client = OllamaClient(base_url="http://ollama:11434/", model="llama3", is_embedding=is_embedding)
+        client = OllamaClient(base_url="http://localhost:11434/", model="llama3", is_embedding=is_embedding)
         client._session = session
         return client
 
@@ -348,16 +450,45 @@ class TestOllamaClient(unittest.IsolatedAsyncioTestCase):
         result = await client.embed("text")
         self.assertEqual(result, [0.9, 0.1])
         url, kwargs = session.posts[0]
-        self.assertEqual(url, "http://ollama:11434/api/embeddings")
+        self.assertEqual(url, "http://localhost:11434/api/embeddings")
         self.assertEqual(kwargs["json"], {"model": "llama3", "prompt": "text"})
 
     async def test_embed_error_status_raises(self):
         session = _FakeSession(post_resp=_FakeResponse(500, text="model missing"))
         client = self._make_client(session, is_embedding=True)
 
-        with self.assertRaises(Exception) as ctx:
+        # 5xx is retryable (#1540): all attempts fail, then the error raises.
+        with _fast_retry(), self.assertRaises(Exception) as ctx:
             await client.embed("text")
         self.assertIn("Ollama embedding failed", str(ctx.exception))
+        self.assertEqual(len(session.posts), 3)
+
+    async def test_embed_retries_on_5xx_then_succeeds(self):
+        session = _SeqSession([_FakeResponse(500, text="boom"), _FakeResponse(200, {"embedding": [1.0, 2.0]})])
+        client = self._make_client(session, is_embedding=True)
+
+        with _fast_retry():
+            result = await client.embed("text")
+        self.assertEqual(result, [1.0, 2.0])
+        self.assertEqual(len(session.posts), 2)
+
+    async def test_embed_non_retryable_4xx_raises_immediately(self):
+        session = _FakeSession(post_resp=_FakeResponse(404, text="no model"))
+        client = self._make_client(session, is_embedding=True)
+
+        with _fast_retry(), self.assertRaises(Exception) as ctx:
+            await client.embed("text")
+        self.assertIn("Ollama embedding failed", str(ctx.exception))
+        self.assertEqual(len(session.posts), 1)
+
+    async def test_embed_retries_on_connection_error(self):
+        session = _SeqSession([ConnectionError("refused"), _FakeResponse(200, {"embedding": [0.3]})])
+        client = self._make_client(session, is_embedding=True)
+
+        with _fast_retry():
+            result = await client.embed("text")
+        self.assertEqual(result, [0.3])
+        self.assertEqual(len(session.posts), 2)
 
     async def test_generate_success_and_payload_shape(self):
         session = _FakeSession(post_resp=_FakeResponse(200, {"response": "ollama says"}))
@@ -366,8 +497,11 @@ class TestOllamaClient(unittest.IsolatedAsyncioTestCase):
         result = await client.generate("hi", temperature=0.3, max_tokens=64, system_prompt="sys")
         self.assertEqual(result, "ollama says")
         url, kwargs = session.posts[0]
-        self.assertEqual(url, "http://ollama:11434/api/generate")
-        self.assertEqual(kwargs["json"]["prompt"], "sys\n\nhi")
+        self.assertEqual(url, "http://localhost:11434/api/generate")
+        # system_prompt goes in its own payload field — not concatenated into
+        # the user prompt (#1330).
+        self.assertEqual(kwargs["json"]["prompt"], "hi")
+        self.assertEqual(kwargs["json"]["system"], "sys")
         self.assertEqual(kwargs["json"]["options"], {"num_predict": 64})
         self.assertEqual(kwargs["json"]["temperature"], 0.3)
 
@@ -375,15 +509,26 @@ class TestOllamaClient(unittest.IsolatedAsyncioTestCase):
         session = _FakeSession(post_resp=_FakeResponse(404, text="no model"))
         client = self._make_client(session)
 
-        with self.assertRaises(Exception) as ctx:
+        # 404 is permanent — fails fast, no retries (#1540).
+        with _fast_retry(), self.assertRaises(Exception) as ctx:
             await client.generate("hi")
         self.assertIn("Ollama generate failed", str(ctx.exception))
+        self.assertEqual(len(session.posts), 1)
+
+    async def test_generate_retries_on_5xx_then_succeeds(self):
+        session = _SeqSession([_FakeResponse(503, text="loading"), _FakeResponse(200, {"response": "ok"})])
+        client = self._make_client(session)
+
+        with _fast_retry():
+            result = await client.generate("hi")
+        self.assertEqual(result, "ok")
+        self.assertEqual(len(session.posts), 2)
 
     async def test_health_check_true_on_200(self):
         session = _FakeSession(get_resp=_FakeResponse(200, {}))
         client = self._make_client(session)
         self.assertTrue(await client.health_check())
-        self.assertEqual(session.gets[0][0], "http://ollama:11434/api/tags")
+        self.assertEqual(session.gets[0][0], "http://localhost:11434/api/tags")
 
     async def test_health_check_false_on_exception(self):
         class BoomSession(_FakeSession):
@@ -392,6 +537,18 @@ class TestOllamaClient(unittest.IsolatedAsyncioTestCase):
 
         client = self._make_client(BoomSession())
         self.assertFalse(await client.health_check())
+
+    def test_base_url_http_remote_refused(self):
+        from clients.ollama import OllamaClient
+
+        with self.assertRaises(ValueError):
+            OllamaClient(base_url="http://remote.example.com:11434", model="llama3")
+
+    def test_base_url_https_remote_accepted(self):
+        from clients.ollama import OllamaClient
+
+        client = OllamaClient(base_url="https://ollama.example.com", model="llama3")
+        self.assertEqual(client._base_url, "https://ollama.example.com")
 
 
 # ── OpenRouter (aiohttp) ──────────────────────────────────────────────
@@ -425,9 +582,40 @@ class TestOpenRouterClient(unittest.IsolatedAsyncioTestCase):
         session = _FakeSession(post_resp=_FakeResponse(429, text="limited"))
         client = self._make_client(session)
 
-        with self.assertRaises(Exception) as ctx:
+        # 429 is retryable (#1540): all attempts fail, then the error raises.
+        with _fast_retry(), self.assertRaises(Exception) as ctx:
             await client.generate("hi")
         self.assertIn("OpenRouter failed", str(ctx.exception))
+        self.assertEqual(len(session.posts), 3)
+
+    async def test_generate_retries_on_429_then_succeeds(self):
+        payload = {"choices": [{"message": {"content": "router answer"}}]}
+        session = _SeqSession([_FakeResponse(429, text="limited"), _FakeResponse(200, payload)])
+        client = self._make_client(session)
+
+        with _fast_retry():
+            result = await client.generate("hi")
+        self.assertEqual(result, "router answer")
+        self.assertEqual(len(session.posts), 2)
+
+    async def test_generate_retries_on_5xx_then_succeeds(self):
+        payload = {"choices": [{"message": {"content": "recovered"}}]}
+        session = _SeqSession([_FakeResponse(502, text="bad gateway"), _FakeResponse(200, payload)])
+        client = self._make_client(session)
+
+        with _fast_retry():
+            result = await client.generate("hi")
+        self.assertEqual(result, "recovered")
+        self.assertEqual(len(session.posts), 2)
+
+    async def test_generate_non_retryable_4xx_raises_immediately(self):
+        session = _FakeSession(post_resp=_FakeResponse(401, text="bad key"))
+        client = self._make_client(session)
+
+        with _fast_retry(), self.assertRaises(Exception) as ctx:
+            await client.generate("hi")
+        self.assertIn("OpenRouter failed", str(ctx.exception))
+        self.assertEqual(len(session.posts), 1)
 
     async def test_embed_raises_not_implemented(self):
         client = self._make_client(_FakeSession())

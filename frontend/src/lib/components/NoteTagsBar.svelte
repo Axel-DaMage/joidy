@@ -3,6 +3,7 @@
   import { aiSuggestions, findNoteByTitle } from '$lib/stores/notes';
   import { goto } from '$app/navigation';
   import { extractTagsFromContent, escapeRegExp } from '$lib/utils/noteContent';
+  import { t } from 'svelte-i18n';
 
   interface Props {
     tags: string[];
@@ -103,9 +104,12 @@
     bind:value={tagInput}
     onkeydown={onTagKeydown}
     placeholder="+ etiqueta..."
+    aria-label={$t('noteEditor.tagsLabel')}
   />
   {#if $aiSuggestions.length > 0}
-    <span class="ai-label">ia:</span>
+    <span class="ai-label" title={$t('aiDisclosure.tagTooltip')}
+      >ia:<span class="visually-hidden"> {$t('aiDisclosure.tagTooltip')}</span></span
+    >
     {#each $aiSuggestions as s}
       <button class="suggestion-chip" onclick={() => acceptSuggestion(s.tag)}>
         {s.tag} <span class="conf">{Math.round(s.confidence * 100)}%</span>
@@ -144,6 +148,11 @@
   }
   .tag-input::placeholder {
     color: var(--text-muted);
+  }
+  .tag-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 
   .ai-label {

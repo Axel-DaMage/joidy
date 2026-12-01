@@ -6,22 +6,20 @@ x-logging: &default-logging
 
 services:
   prometheus:
-    image: prom/prometheus:v3.15.1
+    image: prom/prometheus:v3.16.0
     container_name: joidy-prometheus
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
     ports:
-      - "9090:9090"
+      - "${BIND_ADDR:-127.0.0.1}:9090:9090"
     logging: *default-logging
-    networks:
-      - joidy
 
   grafana:
-    image: grafana/grafana:13.3.0
+    image: grafana/grafana:13.3.1
     container_name: joidy-grafana
     ports:
-      - "3001:3000"
+      - "${BIND_ADDR:-127.0.0.1}:3001:3000"
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required — set it in .env}
       # Auto-provision the Prometheus datasource and dashboards (#406).
@@ -32,12 +30,6 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     logging: *default-logging
-    networks:
-      - joidy
-
-networks:
-  joidy:
-    external: true
 
 volumes:
   grafana-data:

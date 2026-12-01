@@ -10,23 +10,39 @@
   import { afterNavigate } from '$app/navigation';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { api, type Goal, type Tag as TagType, type Note } from '$lib/api';
+  import { api, type Goal, type GoalContext, type Tag as TagType, type Note } from '$lib/api';
   import { logger } from '$lib/utils/logger';
+  import { savePref } from '$lib/utils/persistedState';
   import { suggestEmoji, suggestIcon, suggestIconKey } from '$lib/utils/iconSuggest';
   import LazyIconPicker from '$lib/components/LazyIconPicker.svelte';
   import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
   import StreakIcon from '$lib/components/StreakIcon.svelte';
+  import { focusTrap } from '$lib/actions/focusTrap';
   import { GOALS_SPECIFIC_COLOR_PRESETS, DEFAULT_GOAL_COLOR } from '$lib/utils/goalColors';
   import { t } from 'svelte-i18n';
 
   // Lazy-load the heavy GoalEditor (461 lines, pulls in marked, dompurify,
   // highlight.js) so it is split into a separate chunk and only downloaded
-  // when the goal detail/edit page is opened (#347).
+  // when the goal detail/edit page is opened (#347). A failed chunk surfaces
+  // an error + retry instead of an infinite "Cargando editor…" (#1459).
   let GoalEditor: typeof import('$lib/components/GoalEditor.svelte').default | null = null;
+  let editorChunkError = false;
+  let editorChunkLoading = false;
   function ensureGoalEditor() {
-    if (!GoalEditor) {
-      import('$lib/components/GoalEditor.svelte').then(m => GoalEditor = m.default);
+    if (!GoalEditor && !editorChunkError && !editorChunkLoading) {
+      editorChunkLoading = true;
+      import('$lib/components/GoalEditor.svelte')
+        .then((m) => (GoalEditor = m.default))
+        .catch((err) => {
+          logger.error('[goalDetail] GoalEditor chunk failed:', err);
+          editorChunkError = true;
+        })
+        .finally(() => (editorChunkLoading = false));
     }
+  }
+  function retryGoalEditor() {
+    editorChunkError = false;
+    ensureGoalEditor();
   }
 
   let goal: Goal | null = null;
@@ -77,7 +93,17 @@
   let goalId = 0;
   function syncGoalId(rawId: string | undefined) {
     const parsed = parseInt(rawId || '0');
-    if (parsed > 0) goalId = parsed;
+    if (parsed > 0) {
+      goalId = parsed;
+      // Persist the open goal so the /goals editor list re-highlights it on
+      // the next visit (#1673).
+      savePref('goals', 'editorGoalId', parsed);
+    } else {
+      // Invalid id (NaN/0/negative) never triggered loadGoal, leaving the
+      // page stuck on the loading spinner forever — fail loudly instead.
+      loading = false;
+      loadError = $t('goalDetail.notFound');
+    }
   }
   onMount(() => {
     ensureGoalEditor();
@@ -205,6 +231,7 @@
       await api.goals.saveContent(goalId, {
         ...e.detail,
         temporality: goal.temporality || 'DAILY',
+        context: goal.context || 'ANY',
         measurement_type: goal.measurement_type || 'COUNT',
         target_value: goal.target_value || 1,
         state: goal.state || 'ACTIVE',
@@ -228,7 +255,9 @@
   }
 
   // #1141 — crear una nota nueva desde el picker y enlazarla al objetivo.
-  async function createNoteAndLink(title: string) {
+  // Returns the created note so the GoalEditor properties panel (#935) can
+  // persist the link via api.goals.update as well.
+  async function createNoteAndLink(title: string): Promise<Note | void> {
     try {
       const n = await api.notes.create({
         title,
@@ -238,6 +267,7 @@
       notes = [n, ...notes];
       if (goal) goal.note_id = n.id;
       editNoteId = n.id;
+      return n;
     } catch (e) {
       logger.error('Error al crear la nota vinculada:', e);
     }
@@ -267,6 +297,18 @@
       logger.error('Error al eliminar objetivo:', e);
     }
   }
+
+  // Context chips inside GoalEditor persist immediately — sync local state
+  // so later content saves don't overwrite the new value (#1200).
+  function handleContextChange(e: CustomEvent<{ context: GoalContext; goal: Goal }>) {
+    if (goal) goal = { ...goal, ...e.detail.goal, context: e.detail.context };
+  }
+
+  // Properties panel edits (#935) also persist immediately — merge the
+  // server-updated goal into local state for the same reason.
+  function handleGoalUpdate(e: CustomEvent<{ goal: Goal }>) {
+    if (goal) goal = { ...goal, ...e.detail.goal };
+  }
 </script>
 
 <div class="goal-detail-page">
@@ -280,12 +322,22 @@
         this={GoalEditor}
         {goal}
         content={goalContent}
+        {notes}
+        {tags}
+        onCreateNote={createNoteAndLink}
         on:save={handleSave}
         on:edit={openSettings}
         on:cancel={handleCancel}
         on:complete={handleComplete}
         on:delete={handleDelete}
+        on:contextChange={handleContextChange}
+        on:goalUpdate={handleGoalUpdate}
       />
+    {:else if editorChunkError}
+      <div class="error">
+        <span>{$t('common.loadFailed')}</span>
+        <button class="btn btn-ghost" onclick={retryGoalEditor}>{$t('common.retry')}</button>
+      </div>
     {:else}
       <div class="loading">{$t('goalDetail.editorLoading')}</div>
     {/if}
@@ -296,18 +348,26 @@
 
 {#if showSettings}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="goal-settings-backdrop" onclick={() => showSettings = false} role="dialog" tabindex="-1">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="goal-settings-backdrop" onclick={() => showSettings = false} role="presentation">
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="goal-settings-panel slide-down" onclick={(e) => e.stopPropagation()}>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="goal-settings-panel slide-down"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="goal-settings-heading"
+      tabindex="-1"
+      use:focusTrap={{ initialFocus: '#edit-goal-title', onEscape: () => (showSettings = false) }}
+      onclick={(e) => e.stopPropagation()}
+    >
       <div class="goal-settings-header">
         <div class="goal-settings-title-row">
           <div class="goal-settings-icon-wrap">
             <StreakIcon name={editUseFailIcon ? editFailIcon : editFailEmoji} size={16} color={editColor} />
           </div>
           <div>
-            <h3 class="goal-settings-heading">{$t('goalDetail.editGoal')}</h3>
+            <h3 id="goal-settings-heading" class="goal-settings-heading">{$t('goalDetail.editGoal')}</h3>
             <span class="goal-settings-sub">{$t('goalDetail.editGoalSub')}</span>
           </div>
         </div>
@@ -366,10 +426,10 @@
               <span class="label">{$t('goalDetail.identityColor')}</span>
               <div class="color-presets ng-expanded-presets">
                 {#each COLOR_PRESETS as c}
-                  <button class="color-dot" class:selected={editColor === c.hex} style="background: {c.hex}; color: {c.hex};" onclick={() => editColor = c.hex} title={c.name} aria-label={c.name}></button>
+                  <button class="color-dot" class:selected={editColor === c.hex} aria-pressed={editColor === c.hex} style="background: {c.hex}; color: {c.hex};" onclick={() => editColor = c.hex} title={c.name} aria-label={c.name}></button>
                 {/each}
                 <div class="color-custom" style="background: {editColor};">
-                  <input type="color" bind:value={editColor} class="color-picker" />
+                  <input type="color" bind:value={editColor} class="color-picker" aria-label={$t('goalsPage.goalColor')} />
                 </div>
               </div>
             </div>
@@ -571,7 +631,7 @@
   .goal-settings-icon-wrap {
     width: 32px;
     height: 32px;
-    background: var(--surface-active);
+    background: var(--hover);
     border: 1px solid var(--border);
     border-radius: 8px;
     display: flex;
@@ -704,7 +764,7 @@
   }
 
   .ng-freq-btn:hover { border-color: var(--text-muted); }
-  .ng-freq-btn.active { background: var(--surface-active); color: var(--text-primary); border-color: var(--text-primary); }
+  .ng-freq-btn.active { background: var(--hover); color: var(--text-primary); border-color: var(--text-primary); }
 
   .ng-large-grid {
     max-height: 280px;
@@ -865,7 +925,7 @@
   .ng-preview-label {
     font-size: 10px;
     font-family: var(--font-mono);
-    color: var(--text-disabled);
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.1em;
     text-align: center;

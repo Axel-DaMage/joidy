@@ -4,16 +4,30 @@
   import { graphData, graphLoading, loadGraph, selectedTag } from '$lib/stores/graph';
   import BetaBanner from '$lib/components/BetaBanner.svelte';
   import type { GraphNode, GraphEdge } from '$lib/api';
+  import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
 
   // Lazy-load the heavy graph component (d3 + force-graph, 1300+ lines) so it
   // is split into a separate chunk and only downloaded when the user actually
-  // opens the graph page (#347).
+  // opens the graph page (#347). A failed chunk must surface an error + retry
+  // instead of an infinite "Cargando grafo…" (#1459).
   let KnowledgeGraphForce = $state<typeof import('$lib/components/KnowledgeGraphForce.svelte').default | null>(null);
+  let graphChunkError = $state(false);
+  let graphChunkLoading = $state(false);
+  function loadGraphComponent() {
+    if (KnowledgeGraphForce || graphChunkLoading) return;
+    graphChunkLoading = true;
+    graphChunkError = false;
+    import('$lib/components/KnowledgeGraphForce.svelte')
+      .then((m) => (KnowledgeGraphForce = m.default))
+      .catch((err) => {
+        logger.error('[graph] KnowledgeGraphForce chunk failed:', err);
+        graphChunkError = true;
+      })
+      .finally(() => (graphChunkLoading = false));
+  }
   $effect(() => {
-    if (!KnowledgeGraphForce) {
-      import('$lib/components/KnowledgeGraphForce.svelte').then(m => KnowledgeGraphForce = m.default);
-    }
+    if (!KnowledgeGraphForce && !graphChunkError) loadGraphComponent();
   });
 
   let containerEl = $state<HTMLDivElement>();
@@ -23,6 +37,16 @@
   let dateFilterEnabled = $state(false);
   let dateRange = $state(365); // days back from today
   let graphSearch = $state('');
+  // Debounced mirror — filtering the full node/edge set on every keystroke
+  // restarts the force simulation per character (#1311).
+  let graphSearchDebounced = $state('');
+  $effect(() => {
+    const q = graphSearch;
+    const timer = setTimeout(() => {
+      graphSearchDebounced = q;
+    }, 300);
+    return () => clearTimeout(timer);
+  });
 
   let noteCount = $derived($graphData.nodes.filter((n: GraphNode) => n.type === 'note').length);
   let tagCount = $derived($graphData.nodes.filter((n: GraphNode) => n.type === 'tag').length);
@@ -31,17 +55,20 @@
 
   // Filtered graph data based on timeline and search (#373)
   let filteredGraphData = $derived.by(() => {
-    if (!dateFilterEnabled && !graphSearch) return $graphData;
+    if (!dateFilterEnabled && !graphSearchDebounced) return $graphData;
 
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - dateRange);
     const cutoffStr = cutoff.toISOString().slice(0, 10);
-    const searchLower = graphSearch.toLowerCase();
+    const searchLower = graphSearchDebounced.toLowerCase();
 
     let nodes = $graphData.nodes.filter((n: GraphNode) => {
-      if (n.type === 'tag') return true; // always keep tags
-      if (dateFilterEnabled && n.path && n.path < cutoffStr) return false;
-      if (graphSearch) {
+      if (n.type !== 'note') return true; // always keep tags/unresolved stubs
+      // Compare against the note's updated_at — the old `n.path < cutoffStr`
+      // check compared a vault path to an ISO date lexicographically, so the
+      // timeline slider never actually filtered anything (#1305).
+      if (dateFilterEnabled && (!n.updated_at || n.updated_at < cutoffStr)) return false;
+      if (graphSearchDebounced) {
         const name = (n.title || n.name || '').toLowerCase();
         if (!name.includes(searchLower)) return false;
       }
@@ -114,6 +141,7 @@
           step="7"
           bind:value={dateRange}
           class="timeline-slider"
+          aria-label={$t('graph.timelineDays')}
         />
         <span class="caption mono">{dateRange}d</span>
       {/if}
@@ -122,6 +150,7 @@
       type="text"
       class="graph-search-input"
       placeholder={$t('graph.searchPlaceholder')}
+      aria-label={$t('graph.searchPlaceholder')}
       bind:value={graphSearch}
     />
   </div>
@@ -138,7 +167,12 @@
         {/if}
       </div>
     {:else if KnowledgeGraphForce}
-      <KnowledgeGraphForce width={w} height={h} focusId={$selectedTag} />
+      <KnowledgeGraphForce width={w} height={h} focusId={$selectedTag} data={filteredGraphData} />
+    {:else if graphChunkError}
+      <div class="loading-state caption chunk-error">
+        <span>{$t('common.loadFailed')}</span>
+        <button class="btn btn-ghost" onclick={loadGraphComponent}>{$t('common.retry')}</button>
+      </div>
     {:else}
       <div class="loading-state caption">{$t('graph.loading')}</div>
     {/if}
@@ -150,7 +184,7 @@
     <span class="legend-item"><span class="line linked"></span>enlazado</span>
     <span class="legend-item"><span class="dot note"></span>nota</span>
     <span class="legend-item"><span class="dot tag"></span>tag</span>
-    <span class="legend-hint">doble-click para abrir · drag parafixar</span>
+    <span class="legend-hint">doble-click para abrir · drag parafixar · Tab para lista de nodos</span>
   </div>
 
   <TopicClusters />
@@ -201,7 +235,11 @@
   }
 
   .dot.note { background: var(--text-secondary); }
-  .dot.tag { background: var(--text-muted); }
+  .dot.tag {
+    background: var(--text-muted);
+    /* Non-color cue: tags shown as squares, notes as circles (#1309, WCAG 1.4.1) */
+    border-radius: 0;
+  }
 
   .graph-container {
     flex: 1;
@@ -218,6 +256,13 @@
     left: 50%;
     transform: translate(-50%, -50%);
     color: var(--text-muted);
+  }
+
+  .chunk-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
   }
 
   .graph-legend {
@@ -278,6 +323,10 @@
 
   .graph-search-input:focus {
     border-color: var(--accent);
+  }
+  .graph-search-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
   }
 
   .graph-search-input::placeholder {

@@ -4,7 +4,7 @@
   import TagChip from './TagChip.svelte';
   import { findNoteByTitle } from '$lib/stores/notes';
   import { folderMetaStore, updateFolderMeta } from '$lib/stores/settings';
-  import { Settings } from 'lucide-svelte';
+  import Settings from 'lucide-svelte/icons/settings';
   import type { Note } from '$lib/api';
   import DynamicIcon from './DynamicIcon.svelte';
   import { extractFrontmatter, getFileIcon } from '$lib/utils/fileTree';
@@ -17,6 +17,17 @@
     showTags?: boolean;
     selected?: boolean;
     bulkMode?: boolean;
+    // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:*`
+    // callers working, these `on*` props are the runes-style callback API (#1271).
+    onselect?: (note: Note) => void;
+    ondelete?: (id: number) => void;
+    oncustomize?: (detail: {
+      path: string;
+      icon: string | null;
+      color: string | null;
+      note?: Note;
+    }) => void;
+    ontoggleSelect?: (id: number) => void;
   }
 
   let {
@@ -25,6 +36,9 @@
     showTags = true,
     selected = false,
     bulkMode = false,
+    onselect = undefined,
+    oncustomize = undefined,
+    ontoggleSelect = undefined,
   }: Props = $props();
 
   const dispatch = createEventDispatcher<{
@@ -33,6 +47,16 @@
     customize: { path: string; icon: string | null; color: string | null; note?: Note };
     toggleSelect: number;
   }>();
+
+  function emitSelect() {
+    if (bulkMode) {
+      dispatch('toggleSelect', note.id);
+      ontoggleSelect?.(note.id);
+    } else {
+      dispatch('select', note);
+      onselect?.(note);
+    }
+  }
 
   function formatDate(iso: string): string {
     const d = new Date(iso);
@@ -62,12 +86,14 @@
 
   function onCustomize(e: Event) {
     e.stopPropagation();
-    dispatch('customize', {
+    const detail = {
       path: getMetaKey(),
       icon: getFileMeta().icon,
       color: getFileMeta().color ?? null,
-      note: note,
-    });
+      note,
+    };
+    dispatch('customize', detail);
+    oncustomize?.(detail);
   }
 
   let meta = $derived(getFileMeta());
@@ -81,10 +107,14 @@
   tabindex="0"
   aria-label={note.title}
   aria-pressed={selected}
-  onclick={() => (bulkMode ? dispatch('toggleSelect', note.id) : dispatch('select', note))}
+  onclick={emitSelect}
   onkeydown={(e) =>
+    // Ignore keydowns bubbled from inner controls (checkbox, customize
+    // button) — they own their Enter/Space activation; preventDefault here
+    // would kill their native click (#1268).
+    e.target === e.currentTarget &&
     (e.key === 'Enter' || e.key === ' ') &&
-    (e.preventDefault(), bulkMode ? dispatch('toggleSelect', note.id) : dispatch('select', note))}
+    (e.preventDefault(), emitSelect())}
 >
   <div class="note-header">
     {#if bulkMode}
@@ -92,8 +122,12 @@
         type="checkbox"
         class="note-checkbox"
         checked={selected}
+        aria-label={$t('noteCard.select', { values: { title: note.title } })}
         onclick={(e) => e.stopPropagation()}
-        onchange={() => dispatch('toggleSelect', note.id)}
+        onchange={() => {
+          dispatch('toggleSelect', note.id);
+          ontoggleSelect?.(note.id);
+        }}
       />
     {/if}
     <div class="note-icon">
@@ -185,19 +219,29 @@
     cursor: pointer;
   }
 
+  /* Keep the button in the tab order (opacity, not display:none) and reveal
+     it on card hover, card focus-within or its own focus (#1268). */
   .note-settings-btn {
     flex-shrink: 0;
-    display: none;
+    display: flex;
+
     padding: 2px;
     background: transparent;
     border: none;
     color: var(--text-muted);
     cursor: pointer;
     border-radius: 3px;
+    /* Stay tabbable but visually hidden until hover/focus (#1308). */
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--t-fast);
   }
 
-  .note-card:hover .note-settings-btn {
-    display: flex;
+  .note-card:hover .note-settings-btn,
+  .note-card:focus-within .note-settings-btn,
+  .note-settings-btn:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
   }
 
   .note-settings-btn:hover {

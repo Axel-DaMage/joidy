@@ -1,27 +1,20 @@
 <script lang="ts">
-  import { onMount, onDestroy, createEventDispatcher } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { Editor } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
   import Link from '@tiptap/extension-link';
-  import Image from '@tiptap/extension-image';
   import Placeholder from '@tiptap/extension-placeholder';
-  import TaskList from '@tiptap/extension-task-list';
-  import TaskItem from '@tiptap/extension-task-item';
-  import Underline from '@tiptap/extension-underline';
   import { marked } from 'marked';
   import TurndownService from 'turndown';
   import DOMPurify from 'dompurify';
-
-  const dispatch = createEventDispatcher<{
-    contentchange: string;
-    save: void;
-  }>();
+  import { authorizeUploadUrls, stripUploadAuth } from '$lib/utils/markdown';
+  import { isAllowedLinkUrl } from '$lib/utils/markdownFormat';
 
   interface Props {
     content: string;
     placeholder?: string;
-    oncontentchange?: (e: CustomEvent<string>) => void;
-    onsave?: (e: CustomEvent<void>) => void;
+    oncontentchange?: (markdown: string) => void;
+    onsave?: () => void;
   }
 
   let { content = '', placeholder = 'Escribe algo...', oncontentchange, onsave }: Props = $props();
@@ -35,16 +28,19 @@
     bulletListMarker: '-',
   });
 
-  // Convert markdown → HTML for TipTap
+  // Convert markdown → HTML for TipTap. Upload URLs get the session JWT as
+  // ?token= so auth-gated /uploads files render inside <img> (#1279); the
+  // token lives only in the editor document, never in saved markdown.
   function markdownToHtml(md: string): string {
     if (!md.trim()) return '';
     const html = marked.parse(md, { gfm: true, breaks: true });
-    return DOMPurify.sanitize(String(html));
+    return authorizeUploadUrls(DOMPurify.sanitize(String(html)));
   }
 
-  // Convert TipTap HTML → markdown
+  // Convert TipTap HTML → markdown. stripUploadAuth removes the ?token=
+  // injected above so the JWT can't round-trip into note content (#1279).
   function htmlToMarkdown(html: string): string {
-    return turndown.turndown(html);
+    return turndown.turndown(stripUploadAuth(html));
   }
 
   onMount(() => {
@@ -56,23 +52,24 @@
         StarterKit.configure({
           codeBlock: false,
         }),
-        Underline,
         Link.configure({
           openOnClick: false,
           HTMLAttributes: { class: 'tiptap-link' },
-        }),
-        Image.configure({
-          inline: false,
-          HTMLAttributes: { class: 'tiptap-image' },
+          // Scheme allowlist (#1331): enforced on setLink/toggleLink, paste,
+          // autolink, and parseHTML — so javascript:/data: hrefs never enter
+          // the editor DOM, while http(s)/mailto/relative links still work.
+          isAllowedUri: (url, ctx) => ctx.defaultValidate(url) && isAllowedLinkUrl(url),
         }),
         Placeholder.configure({ placeholder }),
-        TaskList,
-        TaskItem.configure({ nested: true }),
       ],
       content: markdownToHtml(content),
       onUpdate: ({ editor }) => {
+        // Mark the next `content` prop change as self-inflicted so the sync
+        // effect below skips the redundant HTML→markdown compare (#1311 —
+        // it used to run a second full conversion per keystroke).
+        syncFromEditor = true;
         const md = htmlToMarkdown(editor.getHTML());
-        dispatch('contentchange', md);
+        oncontentchange?.(md);
       },
       editorProps: {
         attributes: {
@@ -82,7 +79,7 @@
         handleKeyDown: (_view, event) => {
           if ((event.ctrlKey || event.metaKey) && event.key === 's') {
             event.preventDefault();
-            dispatch('save');
+            onsave?.();
             return true;
           }
           return false;
@@ -91,9 +88,16 @@
     });
   });
 
-  // Sync external content changes (e.g. note switch)
+  // Sync external content changes (e.g. note switch). The compare runs a full
+  // HTML→markdown conversion, so skip it entirely for updates this component
+  // dispatched itself — one conversion per keystroke instead of two (#1311).
+  let syncFromEditor = false;
   $effect(() => {
     if (editor && content !== undefined) {
+      if (syncFromEditor) {
+        syncFromEditor = false;
+        return;
+      }
       const currentMd = htmlToMarkdown(editor.getHTML());
       if (currentMd !== content) {
         editor.commands.setContent(markdownToHtml(content), { emitUpdate: false });
@@ -107,27 +111,43 @@
   });
 
   // Toolbar actions
-  export function toggleBold() { editor?.chain().focus().toggleBold().run(); }
-  export function toggleItalic() { editor?.chain().focus().toggleItalic().run(); }
-  export function toggleUnderline() { editor?.chain().focus().toggleUnderline().run(); }
-  export function toggleStrike() { editor?.chain().focus().toggleStrike().run(); }
-  export function toggleH1() { editor?.chain().focus().toggleHeading({ level: 1 }).run(); }
-  export function toggleH2() { editor?.chain().focus().toggleHeading({ level: 2 }).run(); }
-  export function toggleH3() { editor?.chain().focus().toggleHeading({ level: 3 }).run(); }
-  export function toggleBulletList() { editor?.chain().focus().toggleBulletList().run(); }
-  export function toggleOrderedList() { editor?.chain().focus().toggleOrderedList().run(); }
-  export function toggleTaskList() { editor?.chain().focus().toggleTaskList().run(); }
-  export function toggleBlockquote() { editor?.chain().focus().toggleBlockquote().run(); }
-  export function toggleCodeBlock() { editor?.chain().focus().toggleCodeBlock().run(); }
+  export function toggleBold() {
+    editor?.chain().focus().toggleBold().run();
+  }
+  export function toggleItalic() {
+    editor?.chain().focus().toggleItalic().run();
+  }
+  export function toggleStrike() {
+    editor?.chain().focus().toggleStrike().run();
+  }
+  export function toggleH1() {
+    editor?.chain().focus().toggleHeading({ level: 1 }).run();
+  }
+  export function toggleH2() {
+    editor?.chain().focus().toggleHeading({ level: 2 }).run();
+  }
+  export function toggleH3() {
+    editor?.chain().focus().toggleHeading({ level: 3 }).run();
+  }
+  export function toggleBulletList() {
+    editor?.chain().focus().toggleBulletList().run();
+  }
+  export function toggleOrderedList() {
+    editor?.chain().focus().toggleOrderedList().run();
+  }
+  export function toggleBlockquote() {
+    editor?.chain().focus().toggleBlockquote().run();
+  }
+  export function toggleCodeBlock() {
+    editor?.chain().focus().toggleCodeBlock().run();
+  }
   export function setLink(url: string) {
     if (url === '') {
       editor?.chain().focus().unsetLink().run();
-    } else {
-      editor?.chain().focus().setLink({ href: url }).run();
+    } else if (isAllowedLinkUrl(url)) {
+      // Rejected URLs (javascript:, data:, etc.) are dropped silently (#1331).
+      editor?.chain().focus().setLink({ href: url.trim() }).run();
     }
-  }
-  export function insertImage(src: string, alt: string = '') {
-    editor?.chain().focus().setImage({ src, alt }).run();
   }
   export function insertContent(text: string) {
     const html = markdownToHtml(text);
@@ -138,6 +158,10 @@
 <div bind:this={editorElement} class="wysiwyg-editor"></div>
 
 <style>
+  :global(.wysiwyg-editor .tiptap-prose:focus-visible) {
+    outline: 2px solid var(--xp);
+    outline-offset: -2px;
+  }
   :global(.wysiwyg-editor .tiptap-prose) {
     outline: none;
     min-height: 300px;
@@ -194,18 +218,18 @@
     list-style: decimal;
   }
 
-  :global(.wysiwyg-editor .tiptap-prose ul[data-type="taskList"]) {
+  :global(.wysiwyg-editor .tiptap-prose ul[data-type='taskList']) {
     list-style: none;
     padding-left: 0;
   }
 
-  :global(.wysiwyg-editor .tiptap-prose ul[data-type="taskList"] li) {
+  :global(.wysiwyg-editor .tiptap-prose ul[data-type='taskList'] li) {
     display: flex;
     align-items: flex-start;
     gap: 8px;
   }
 
-  :global(.wysiwyg-editor .tiptap-prose ul[data-type="taskList"] li > label) {
+  :global(.wysiwyg-editor .tiptap-prose ul[data-type='taskList'] li > label) {
     flex-shrink: 0;
     user-select: none;
   }

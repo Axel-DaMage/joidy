@@ -1,15 +1,22 @@
 <script lang="ts">
-  import GoalCard from './GoalCard.svelte';
+  import GoalRow from './GoalRow.svelte';
   import EmptyState from './EmptyState.svelte';
-  import type { Goal, Note } from '$lib/api';
+  import Target from 'lucide-svelte/icons/target';
+  import type { Goal, GoalContext, Note } from '$lib/api';
   import type { Tag as TagType } from '$lib/api';
   import { setGoalContext } from '$lib/stores/goalContext';
+  import { rise, staggerDelay } from '$lib/utils/motion';
+  import { t } from 'svelte-i18n';
 
   interface Props {
     goals: Goal[];
     query: string;
     filter: string | null;
+    contextFilter?: GoalContext | null;
     pinned: Set<number>;
+    /** Last-opened goal — highlighted so the editor selection survives a
+     *  reload (#1673). */
+    selectedId?: number | null;
     tags: TagType[];
     notes: Note[];
     getGoalColor: (goal: Goal) => string;
@@ -22,13 +29,17 @@
     onFail?: (id: number) => void;
     onDelete?: (goal: Goal) => void;
     onArchive?: (id: number) => void;
+    /** Opens the create-goal form — used by the empty state CTA. */
+    onNew?: () => void;
   }
 
   let {
     goals,
     query,
     filter,
+    contextFilter = null,
     pinned,
+    selectedId = null,
     tags,
     notes,
     getGoalColor,
@@ -41,9 +52,10 @@
     onFail,
     onDelete,
     onArchive,
+    onNew,
   }: Props = $props();
 
-  // Set the shared context once so GoalCard can consume tags, notes, callbacks,
+  // Set the shared context once so GoalRow can consume tags, notes, callbacks,
   // and label maps without each intermediate level re-forwarding them as props (#351).
   setGoalContext({
     get tags() { return tags; },
@@ -60,7 +72,13 @@
     get onArchive() { return onArchive; },
   });
 
-  function filteredGoals(goals: Goal[], query: string, filter: string | null, pinned: Set<number>) {
+  function filteredGoals(
+    goals: Goal[],
+    query: string,
+    filter: string | null,
+    contextFilter: GoalContext | null,
+    pinned: Set<number>
+  ) {
     let result = goals;
     if (query) {
       const q = query.toLowerCase();
@@ -73,13 +91,18 @@
       if (filter === 'COMPLETED') {
         result = result.filter(g => g.state === 'COMPLETED' || g.is_completed);
       } else if (filter === 'PINNED') {
-        result = result.filter(g => pinned.has(g.id));
+        // Pinned view keeps its semantics but still hides raw inbox captures
+        result = result.filter(g => pinned.has(g.id) && g.state !== 'INBOX');
       } else {
         result = result.filter(g => g.state === filter);
       }
     } else {
-      // "Todos" filter (filter === null) excludes archived/cancelled goals
-      result = result.filter(g => g.state !== 'CANCELLED');
+      // "Todos" filter (filter === null) excludes archived/cancelled goals and
+      // untriaged inbox captures (#1200 — inbox lives in its own section)
+      result = result.filter(g => g.state !== 'CANCELLED' && g.state !== 'INBOX');
+    }
+    if (contextFilter) {
+      result = result.filter(g => (g.context ?? 'ANY') === contextFilter);
     }
     return [...result].sort((a, b) => {
       const aPinned = pinned.has(a.id) ? 0 : 1;
@@ -91,51 +114,58 @@
     });
   }
 
-  let visibleGoals = $derived(filteredGoals(goals, query, filter, pinned));
+  let visibleGoals = $derived(filteredGoals(goals, query, filter, contextFilter, pinned));
+  // "No goals at all" gets the create CTA; "filters match nothing" gets a
+  // plain message (the toolbar owns clearing them).
+  let hasAnyGoal = $derived(goals.length > 0);
 </script>
 
-<div class="editor-grid-container">
+<div class="goal-list">
   {#if visibleGoals.length === 0}
-    <EmptyState message="No hay objetivos que coincidan con los filtros." />
+    {#if !hasAnyGoal && onNew}
+      <EmptyState
+        title={$t('goalsPage.editorEmptyTitle')}
+        message={$t('goalsPage.editorEmptyHint')}
+        actionLabel={$t('goalsPage.newGoal')}
+        onAction={onNew}
+      >
+        {#snippet icon()}<Target size={36} />{/snippet}
+      </EmptyState>
+    {:else}
+      <EmptyState message={$t('goalsPage.editorNoMatches')} />
+    {/if}
   {:else}
-    <div class="editor-grid">
-      {#each visibleGoals as goal (goal.id)}
-        <GoalCard
-          {goal}
-          pinned={pinned.has(goal.id)}
-        />
-      {/each}
-    </div>
+    {#each visibleGoals as goal, i (goal.id)}
+      <!-- Staggered rise entrance (shared motion system, #1657). The wrapper
+           keeps flex-shrink:0 — GoalRow only carries it as a direct child. -->
+      <div
+        class="goal-item"
+        in:rise={{ delay: staggerDelay(i, { step: 30 }), duration: 300 }}
+      >
+        <GoalRow {goal} pinned={pinned.has(goal.id)} selected={goal.id === selectedId} />
+      </div>
+    {/each}
   {/if}
 </div>
 
 <style>
-  .editor-grid-container {
-    flex: 1;
+  .goal-list {
+    min-height: 0;
+    min-width: 0;
     overflow-y: auto;
-    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    padding: var(--s1);
   }
-
-  .editor-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 20px;
-    width: 100%;
+  /* Rows are direct flex children of .goal-list — without flex-shrink:0 they
+     would squash instead of overflowing into scroll (mirrors .grow in
+     GoalRow). */
+  .goal-item {
+    flex-shrink: 0;
+    min-width: 0;
   }
-
-  @media (max-width: 768px) {
-    .editor-grid {
-      grid-template-columns: 1fr;
-    }
-    .editor-grid-container {
-      padding: var(--s3);
-    }
-  }
-
-  @media (max-width: 480px) {
-    .editor-grid {
-      grid-template-columns: 1fr;
-      gap: var(--s3);
-    }
+  .goal-list > :global(.empty-state) {
+    margin: auto;
   }
 </style>

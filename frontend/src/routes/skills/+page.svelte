@@ -5,21 +5,38 @@
   import { displayTagName } from '$lib/utils/format';
   import BetaBanner from '$lib/components/BetaBanner.svelte';
   import { openShare } from '$lib/stores/shareAchievement';
-  import { Search, X, Share2 } from 'lucide-svelte';
+  import Search from 'lucide-svelte/icons/search';
+  import X from 'lucide-svelte/icons/x';
+  import Share2 from 'lucide-svelte/icons/share-2';
   import { t } from 'svelte-i18n';
 
   // Lazy-load the heavy SkillTree (236 lines, pulls in d3) so it is split
   // into a separate chunk and only downloaded when the page is opened (#347).
+  // A failed chunk surfaces an error + retry — never an infinite loader
+  // (#1459).
   let SkillTree = $state<typeof import('$lib/components/SkillTree.svelte').default | null>(null);
+  let treeChunkError = $state(false);
+  let treeChunkLoading = $state(false);
+  function loadSkillTree() {
+    if (SkillTree || treeChunkLoading) return;
+    treeChunkLoading = true;
+    treeChunkError = false;
+    import('$lib/components/SkillTree.svelte')
+      .then((m) => (SkillTree = m.default))
+      .catch((err) => {
+        logger.error('[skills] SkillTree chunk failed:', err);
+        treeChunkError = true;
+      })
+      .finally(() => (treeChunkLoading = false));
+  }
   $effect(() => {
-    if (!SkillTree) {
-      import('$lib/components/SkillTree.svelte').then(m => SkillTree = m.default);
-    }
+    if (!SkillTree && !treeChunkError) loadSkillTree();
   });
 
   let skills: Skill[] = $state([]);
   let treeData: SkillTreeData = $state({ nodes: [], edges: [] });
   let loading = $state(true);
+  let loadError = $state(false);
   let searchQuery = $state('');
   let levelFilter = $state<string | null>(null);
 
@@ -63,6 +80,9 @@
       [skills, treeData] = await Promise.all([api.skills.list(), api.skills.tree()]);
     } catch (e) {
       logger.error(e);
+      // Surface the failure — the old log-only path rendered the empty
+      // state, indistinguishable from "no skills yet" (#1305).
+      loadError = true;
     } finally {
       loading = false;
     }
@@ -93,12 +113,19 @@
     <div class="tree-panel">
       {#if loading}
         <div class="loading-state caption">Cargando árbol...</div>
+      {:else if loadError}
+        <div class="loading-state caption">{$t('skills.loadError')}</div>
       {:else if treeData.nodes.length === 0}
         <div class="loading-state caption">
           Agrega 3+ notas con un tag para desbloquear una habilidad.
         </div>
       {:else if SkillTree}
         <SkillTree data={treeData} width={560} height={420} />
+      {:else if treeChunkError}
+        <div class="loading-state caption chunk-error">
+          <span>{$t('common.loadFailed')}</span>
+          <button class="btn btn-ghost" onclick={loadSkillTree}>{$t('common.retry')}</button>
+        </div>
       {:else}
         <div class="loading-state caption">Cargando árbol...</div>
       {/if}
@@ -115,6 +142,7 @@
             class="search-input"
             type="text"
             placeholder={$t('skills.searchPlaceholder')}
+            aria-label={$t('skills.searchPlaceholder')}
             bind:value={searchQuery}
           />
           {#if searchQuery}
@@ -239,6 +267,13 @@
     color: var(--text-muted);
   }
 
+  .chunk-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
   .skills-list {
     border-left: 1px solid var(--border);
     display: flex;
@@ -285,6 +320,10 @@
 
   .search-input:focus {
     border-color: var(--accent);
+  }
+  .search-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
   }
 
   .search-clear {

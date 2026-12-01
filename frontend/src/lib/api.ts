@@ -1,16 +1,51 @@
-// API base URL — browser uses VITE_API_URL (public), SSR uses INTERNAL_API_URL
-// (Docker internal network). This prevents network failures when SvelteKit
-// server-renders pages inside the container where localhost:PORT isn't mapped.
+// API base URL — the browser resolves it at runtime (PUBLIC_API_URL →
+// PUBLIC_API_PORT → VITE_API_URL → hostname:8000, see utils/apiBase.ts,
+// #1487/#1582); SSR uses INTERNAL_API_URL (Docker internal network). This
+// prevents network failures when SvelteKit server-renders pages inside the
+// container where localhost:PORT isn't mapped.
 import { browser } from '$app/env';
+import { PUBLIC_API_PORT, PUBLIC_API_URL } from '$app/env/public';
 import { showNotification } from './stores/notifications';
-import { session, getToken } from './stores/session';
+import { resolveBrowserApiBase, wsUrlForApiBase } from './utils/apiBase';
+import { session, getToken, getRefreshToken } from './stores/session';
+import type {
+  StravaActivity,
+  StravaAthleteSummary,
+  StravaAuthUrl,
+  StravaRoute,
+  StravaStats,
+  StravaStatus,
+  StravaStreams,
+  StravaSyncResult,
+} from './strava/types';
 
-const BASE = browser
-  ? (import.meta.env.VITE_API_URL as string) ||
-    `${window.location.protocol}//${window.location.hostname}:8000`
+export const BASE = browser
+  ? resolveBrowserApiBase(
+      PUBLIC_API_URL,
+      PUBLIC_API_PORT,
+      import.meta.env.VITE_API_URL as string | undefined,
+      window.location
+    )
   : (import.meta.env.VITE_INTERNAL_API_URL as string) || 'http://api:8000';
 
+/** WebSocket URL for live updates — derived from the same resolved BASE so a
+ * port-fallback'd API_PORT applies to the socket too (#1487). https maps to
+ * wss and a PUBLIC_API_URL subpath is preserved (#1582). Browser-only: call
+ * it where `browser` is guaranteed (e.g. inside onMount). */
+export function apiWsUrl(): string {
+  return wsUrlForApiBase(BASE);
+}
+
 let isHandlingLogout = false;
+
+// Reset the dead-session latch when a fresh session appears — otherwise a
+// post-relogin 401 would produce no logout/notification because the flag
+// stayed latched from the first expiry (#1305).
+if (browser) {
+  session.subscribe((s) => {
+    if (s) isHandlingLogout = false;
+  });
+}
 
 // In-flight request dedup: identical GET requests share the same promise so
 // multiple components asking for the same resource at once fire one fetch (#350).
@@ -19,6 +54,48 @@ const inflight = new Map<string, Promise<unknown>>();
 export interface RequestOptions {
   silent?: boolean;
   signal?: AbortSignal;
+  /**
+   * Integration/provider endpoints (e.g. Strava) answer 401 when the
+   * *provider* token is missing/expired — that is not a dead user session.
+   * With `providerAuth: true` a 401 skips the JWT refresh + global logout
+   * flow and is thrown to the caller, which maps it to a "reconnect"
+   * state (#44).
+   */
+  providerAuth?: boolean;
+  /** Extra request headers merged over the defaults (e.g. X-Spotify-Token). */
+  headers?: Record<string, string>;
+}
+
+// Silent access-token renewal (#1285): a 401 triggers one refresh attempt.
+// Concurrent requests share the in-flight promise so a burst of 401s fires a
+// single POST /auth/refresh, then each request retries once with the new
+// token before falling back to the logout flow. Also used by the WebSocket
+// reconnect path when the server closes the socket with code 4001.
+let refreshInflight: Promise<boolean> | null = null;
+
+export function refreshAccessToken(): Promise<boolean> {
+  if (!refreshInflight) {
+    refreshInflight = (async () => {
+      const refreshToken = getRefreshToken();
+      if (!refreshToken) return false;
+      try {
+        const res = await fetch(`${BASE}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: refreshToken })
+        });
+        if (!res.ok) return false;
+        const data = (await res.json()) as { access_token: string; refresh_token: string };
+        session.setTokens(data.access_token, data.refresh_token);
+        return true;
+      } catch {
+        return false;
+      }
+    })().finally(() => {
+      refreshInflight = null;
+    });
+  }
+  return refreshInflight;
 }
 
 async function req<T>(
@@ -40,17 +117,34 @@ async function req<T>(
 
   const exec = async (): Promise<T> => {
     try {
-      const token = getToken();
-      const headers: Record<string, string> = {};
-      if (body) headers['Content-Type'] = 'application/json';
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const doFetch = () => {
+        const token = getToken();
+        const headers: Record<string, string> = { ...(opts?.headers ?? {}) };
+        if (body) headers['Content-Type'] = 'application/json';
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        return fetch(`${BASE}${path}`, {
+          method,
+          headers,
+          body: body ? JSON.stringify(body) : undefined,
+          signal,
+        });
+      };
 
-      const res = await fetch(`${BASE}${path}`, {
-        method,
-        headers,
-        body: body ? JSON.stringify(body) : undefined,
-        signal,
-      });
+      let res = await doFetch();
+
+      // Provider-scoped 401 (Strava token missing/expired): surface it to the
+      // caller instead of burning a JWT refresh and logging the user out (#44).
+      if (res.status === 401 && opts?.providerAuth) {
+        throw new Error(`API ${method} ${path} → 401 Unauthorized`);
+      }
+
+      // Expired access token → try one silent refresh and retry the request
+      // with the renewed credential before treating it as a dead session
+      // (#1285). Auth endpoints are excluded: a 401 there means bad
+      // credentials, not an expired token.
+      if (res.status === 401 && !path.startsWith('/auth/') && (await refreshAccessToken())) {
+        res = await doFetch();
+      }
 
       if (res.status === 401) {
         if (!isHandlingLogout) {
@@ -81,7 +175,14 @@ async function req<T>(
         if (!silent) {
           showNotification(userMsg, 'error');
         }
-        throw new Error(`API ${method} ${path} → ${res.status}: ${raw}`);
+        // Attach the HTTP status so callers can branch on it (e.g. Spotify
+        // 403 = Premium required, 404 = no active device) without parsing
+        // the message string (#45).
+        const err = new Error(
+          `API ${method} ${path} → ${res.status}: ${raw}`
+        ) as Error & { status?: number };
+        err.status = res.status;
+        throw err;
       }
 
       if (res.status === 204) return undefined as T;
@@ -110,6 +211,16 @@ async function req<T>(
   }
 
   return exec();
+}
+
+/** Shared request options for the Spotify namespace (#45): silent errors (the
+ * UI maps status codes to dedicated states) plus the optional
+ * `X-Spotify-Token` header override when a manual token is configured. */
+function spotifyOpts(token?: string | null): RequestOptions {
+  return {
+    silent: true,
+    headers: token ? { 'X-Spotify-Token': token } : undefined,
+  };
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -184,16 +295,20 @@ export interface SkillTree {
   edges: SkillEdge[];
 }
 
+export type GoalContext = 'ANY' | 'MORNING' | 'NIGHT';
+export type GoalState = 'INBOX' | 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'PAUSED' | 'CANCELLED';
+
 export interface Goal {
   id: number;
   title: string;
   description: string;
   source_path: string | null;
   temporality: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'ANNUAL' | 'ONEOFF';
+  context: GoalContext;
   measurement_type: 'COUNT' | 'BOOLEAN' | 'PERCENT';
   target_value: number;
   current_value: number;
-  state: 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'PAUSED' | 'CANCELLED';
+  state: GoalState;
   fail_config: 'STATIC' | 'ROLLOVER' | 'SNOWBALL';
   fail_emoji: string;
   color: string;
@@ -219,6 +334,7 @@ export interface GraphNode {
   note_count?: number;
   parent_id?: number | string | null;
   path?: string | null;
+  updated_at?: string | null;
   tags?: string[];
   group: string;
 }
@@ -237,6 +353,65 @@ export interface AISuggestion {
   tag: string;
   confidence: number;
   is_new: boolean;
+}
+
+// ── AI chat (#1131) ──────────────────────────────────────────────────────────
+
+export interface ChatWireMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ChatHistoryMessage extends ChatWireMessage {
+  ts?: number;
+}
+
+export interface ChatStreamMeta {
+  status?: string;
+  provider?: string;
+  sources?: string[];
+}
+
+export interface ChatStreamHandlers {
+  onSession?: (sessionId: number) => void;
+  onMeta?: (meta: ChatStreamMeta) => void;
+  onToken?: (text: string) => void;
+  onDone?: (data: { suggestions?: string[] }) => void;
+}
+
+/** Result of a non-SSE response from the chat endpoint (AI disabled/unavailable). */
+export interface ChatJsonResult {
+  status: string;
+  response?: string;
+  suggestions?: string[];
+  sources?: string[];
+  session_id?: number | null;
+}
+
+/** Parse one SSE event block and dispatch it to the matching handler. */
+function _dispatchChatSse(event: string, data: string, handlers: ChatStreamHandlers): void {
+  let parsed: Record<string, unknown> = {};
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    /* malformed frame — ignore */
+  }
+  switch (event) {
+    case 'session':
+      handlers.onSession?.(parsed.session_id as number);
+      break;
+    case 'meta':
+      handlers.onMeta?.(parsed as ChatStreamMeta);
+      break;
+    case 'token':
+      handlers.onToken?.((parsed.text as string) ?? '');
+      break;
+    case 'done':
+      handlers.onDone?.(parsed as { suggestions?: string[] });
+      break;
+    case 'error':
+      throw new Error((parsed.message as string) || 'AI stream error');
+  }
 }
 
 export interface StreakDay {
@@ -322,28 +497,112 @@ export interface AchievementUnlockResult extends AchievementRecord {
   already_unlocked: boolean;
 }
 
-export interface EmailSummary {
+/** Serialized email_accounts row — credentials stay server-side (#1659). */
+export interface EmailAccount {
   id: number;
-  account: string;
-  gmail_id: string;
-  thread_id: string | null;
-  subject: string | null;
-  sender: string | null;
-  snippet: string | null;
-  received_at: string | null;
-  unread: boolean;
-  important: boolean;
-  importance_reason: string | null;
-  labels: string[];
+  provider: 'gmail' | 'outlook' | 'imap' | string;
+  email_address: string;
+  display_name: string | null;
+  is_active: boolean;
+  has_credentials: boolean;
+  last_sync_at: string | null;
   created_at: string | null;
+  /** Bumps on every row write — usable as a re-auth change signal. */
   updated_at: string | null;
+  capabilities?: { read: boolean | null; modify: boolean | null; send: boolean | null } | null;
+  watch?: { configured: boolean; state: GmailWatchState | null } | null;
 }
 
-export interface EmailAccountStats {
-  account: string;
-  total: number;
-  unread: number;
-  important: number;
+// ── Gmail API (#42) ──────────────────────────────────────────────────────────
+// Native Gmail client surface served by /integrations/gmail/* (JWT-protected):
+// live Gmail API resources keyed by Gmail message ids.
+
+export interface GmailWatchState {
+  topic_name: string | null;
+  history_id: string | null;
+  expiration: string | null;
+  registered_at: string | null;
+}
+
+export interface GmailStatus {
+  connected: boolean;
+  /** null = unknown (legacy token row without a stored scope string). */
+  gmail_read: boolean | null;
+  gmail_modify: boolean | null;
+  gmail_send: boolean | null;
+  watch: { configured: boolean; state: GmailWatchState | null };
+  /** Connected gmail mailboxes with per-account credentials (#1659). */
+  accounts: EmailAccount[];
+}
+
+export interface GmailMessageSummary {
+  id: string | null;
+  thread_id: string | null;
+  label_ids: string[];
+  snippet: string | null;
+  /** ISO-8601 (backend converts Gmail epoch millis). */
+  internal_date: string | null;
+  size_estimate: number | null;
+  history_id: string | null;
+}
+
+export interface GmailAttachmentMeta {
+  attachment_id: string | null;
+  filename: string | null;
+  mime_type: string | null;
+  size: number | null;
+  part_id: string | null;
+}
+
+export interface GmailMessage extends GmailMessageSummary {
+  /** Lowercased header name → value (from/to/cc/bcc/subject/date/…). */
+  headers: Record<string, string>;
+  body_text: string | null;
+  /** RAW inbound HTML — must be sanitized (DOMPurify) before {@html}. */
+  body_html: string | null;
+  body_truncated: boolean;
+  attachments: GmailAttachmentMeta[];
+}
+
+export interface GmailMessageList {
+  messages: GmailMessageSummary[];
+  next_page_token: string | null;
+  result_size_estimate: number | null;
+}
+
+export interface GmailAttachmentDownload {
+  attachment_id: string;
+  size: number;
+  /** Standard base64 (not base64url) JSON payload. */
+  data_base64: string;
+}
+
+export interface GmailAttachmentInput {
+  filename: string;
+  content_type?: string | null;
+  data_base64: string;
+}
+
+export interface GmailSendInput {
+  to?: string | null;
+  cc?: string | null;
+  bcc?: string | null;
+  subject?: string | null;
+  body?: string | null;
+  body_html?: string | null;
+  attachments?: GmailAttachmentInput[];
+}
+
+export interface GmailSendResult {
+  id: string | null;
+  thread_id: string | null;
+  label_ids: string[];
+}
+
+export interface GmailMessageActionResult {
+  id: string | null;
+  thread_id: string | null;
+  label_ids: string[];
 }
 
 export interface CalendarEvent {
@@ -357,11 +616,114 @@ export interface CalendarEvent {
   start_at: string;
   end_at: string | null;
   html_link: string | null;
+  /** Effective display color (#rrggbb): event colorId palette entry, else the
+   * calendar's backgroundColor. Null when the calendar color is unknown. */
+  color: string | null;
 }
 
-export interface EmailInbox {
-  items: EmailSummary[];
-  total: number;
+/** Item of `GET /integrations/google/calendars` (live Google calendarList). */
+export interface GoogleCalendarListItem {
+  id: string;
+  summary?: string | null;
+  primary?: boolean;
+  selected?: boolean;
+  accessRole?: string;
+  backgroundColor?: string;
+}
+
+export type CalendarTaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+export type CalendarTaskRecurrence = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
+
+export interface CalendarTask {
+  id: number;
+  title: string;
+  date: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  priority: CalendarTaskPriority;
+  done: boolean;
+  done_at: string | null;
+  goal_id: number | null;
+  /** Title of the linked goal when `goal_id` is set (backend-resolved). */
+  goal_title: string | null;
+  source: 'JOIDY' | 'GOOGLE';
+  google_event_id: string | null;
+  color: string | null;
+  recurrence: CalendarTaskRecurrence;
+  /** Minutes before start_time to remind at; null = no reminder. */
+  reminder_minutes: number | null;
+  /** Event-editor fields (#1658). */
+  description: string | null;
+  location: string | null;
+  /** Comma-separated attendee e-mails (passed through to Google on publish). */
+  attendees: string | null;
+  /** Vault note created from this event (quick-capture backlink). */
+  note_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CalendarTaskCreateInput {
+  title: string;
+  date?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  priority?: CalendarTaskPriority;
+  goal_id?: number | null;
+  color?: string | null;
+  recurrence?: CalendarTaskRecurrence;
+  reminder_minutes?: number | null;
+  description?: string | null;
+  location?: string | null;
+  attendees?: string | null;
+}
+
+export interface CalendarTaskUpdateInput {
+  title?: string;
+  date?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  priority?: CalendarTaskPriority;
+  done?: boolean;
+  goal_id?: number | null;
+  color?: string | null;
+  google_event_id?: string | null;
+  recurrence?: CalendarTaskRecurrence;
+  reminder_minutes?: number | null;
+  description?: string | null;
+  location?: string | null;
+  attendees?: string | null;
+  note_id?: number | null;
+}
+
+/** Per-day intelligence metrics powering the calendar badges (#1658). */
+export interface CalendarDayMetrics {
+  date: string;
+  xp: number;
+  xp_events: number;
+  pomodoros: number;
+  focus_minutes: number;
+  notes: number;
+  goals_completed: number;
+  mood_score: number | null;
+  streak_day: boolean;
+}
+
+// AI plan suggestions (#1237): ghost slots proposed by the ai-service.
+export interface PlanSuggestion {
+  task_id: number;
+  date: string;
+  start_time: string;
+  end_time: string | null;
+  rationale: string;
+}
+
+export interface PlanSuggestResponse {
+  suggestions: PlanSuggestion[];
+  available: boolean;
+  reason?: string;
+  provider?: string;
+  status?: string;
 }
 
 export interface UsageSummary {
@@ -372,6 +734,101 @@ export interface UsageSummary {
   avg_session_duration_min: number;
   top_features: { feature: string; count: number }[];
   top_pages: { path: string; count: number }[];
+}
+
+// ── Spotify integration types (#45) ─────────────────────────────────────────
+// Shapes mirror the normalized payloads produced by
+// api/services/spotify_service.py — snake_case, images already flattened to
+// a single `*_image_url`, playback state always present (never null).
+
+export interface SpotifyArtist {
+  id: string | null;
+  uri: string | null;
+  name: string | null;
+  image_url: string | null;
+  genres: string[];
+  followers: number | null;
+  popularity: number | null;
+}
+
+export interface SpotifyAlbumRef {
+  id: string | null;
+  name: string | null;
+  uri: string | null;
+}
+
+export interface SpotifyArtistRef {
+  id: string | null;
+  name: string | null;
+  uri: string | null;
+}
+
+export interface SpotifyTrack {
+  id: string | null;
+  uri: string | null;
+  name: string | null;
+  artists: SpotifyArtistRef[];
+  artist_names: string;
+  album: SpotifyAlbumRef;
+  album_name: string | null;
+  album_image_url: string | null;
+  duration_ms: number | null;
+  explicit: boolean;
+  preview_url: string | null;
+  is_playable: boolean | null;
+}
+
+export interface SpotifyPlaylist {
+  id: string | null;
+  uri: string | null;
+  name: string | null;
+  description: string | null;
+  image_url: string | null;
+  owner: { id: string | null; display_name: string | null };
+  tracks_count: number | null;
+  public: boolean | null;
+  collaborative: boolean | null;
+  external_url: string | null;
+  /** Only populated by GET /playlists/{id}. */
+  tracks?: SpotifyTrack[];
+}
+
+export interface SpotifyPlaybackState {
+  is_playing: boolean;
+  progress_ms: number;
+  duration_ms: number | null;
+  track: SpotifyTrack | null;
+  context: { type: string | null; uri: string | null; name: string | null } | null;
+  device: {
+    id: string | null;
+    name: string | null;
+    type: string | null;
+    is_active: boolean | null;
+    volume_percent: number | null;
+  } | null;
+  shuffle_state: boolean;
+  repeat_state: 'off' | 'track' | 'context' | null;
+}
+
+export interface SpotifyAccount {
+  id: string | null;
+  display_name: string | null;
+  email: string | null;
+}
+
+export interface SpotifyStatus {
+  configured: boolean;
+  connected: boolean;
+  account: SpotifyAccount | null;
+}
+
+export interface SpotifyPlayRequest {
+  device_id?: string | null;
+  context_uri?: string | null;
+  uris?: string[] | null;
+  offset_position?: number | null;
+  offset_uri?: string | null;
+  position_ms?: number | null;
 }
 
 export interface AnalyticsDashboard {
@@ -393,6 +850,121 @@ export interface AnalyticsDashboard {
   usage: UsageSummary;
 }
 
+// ── Holistic analytics overview (#1499) ─────────────────────────────────────
+// Shape mirrors GET /analytics/overview?days=N (api/services/analytics_service.py).
+// `seasonality.cells[].weekday` uses Mon=0..Sun=6; `hour` 0-23.
+export interface AnalyticsOverview {
+  days: number;
+  daily_activity: {
+    date: string;
+    xp: number;
+    events: number;
+    goals_completed: number;
+    pomodoros: number;
+    notes: number;
+  }[];
+  xp_by_type: { type: string; xp: number; count: number }[];
+  seasonality: {
+    cells: { weekday: number; hour: number; count: number; xp: number }[];
+    max: number;
+  };
+  mood_activity: {
+    points: { date: string; mood: number; xp: number }[];
+    pearson_r: number | null;
+    sample_size: number;
+  };
+  goals: {
+    by_state: Record<string, number>;
+    by_temporality: {
+      temporality: string;
+      total: number;
+      completed: number;
+      failed: number;
+      avg_progress: number;
+    }[];
+    funnel: { stage: string; count: number }[];
+  };
+  streaks: {
+    current_streak: number;
+    longest_streak: number;
+    active_streaks: number;
+    total_checkins: number;
+    checkin_rate_30d: number;
+  };
+  github: {
+    available: boolean;
+    weekly: {
+      week_start: string;
+      pushes: number;
+      pull_requests: number;
+      issues: number;
+      comments: number;
+    }[];
+  };
+  summary: {
+    total_xp: number;
+    /** XP earned inside the requested window. */
+    window_xp: number;
+    active_days: number;
+    avg_daily_xp: number;
+    best_day: { date: string; xp: number } | null;
+    /** Totals for the window of the same length immediately before this one. */
+    prev_total_xp: number;
+    prev_active_days: number;
+  };
+}
+
+export interface GithubRepoStat {
+  name: string;
+  private: boolean;
+  language: string | null;
+  color: string | null;
+  commits: number;
+}
+
+export interface GithubLanguageStat {
+  name: string | null;
+  color: string | null;
+  commits: number;
+  /** Percentage of commits in the window (0–100, one decimal). */
+  share: number;
+}
+
+/** Rich GitHub metrics (repos, languages, PRs, calendar) — token/GraphQL only. */
+export interface GithubSummary {
+  repos: GithubRepoStat[];
+  languages: GithubLanguageStat[];
+  prs: {
+    merged: number;
+    median_merge_hours: number | null;
+    additions: number;
+    deletions: number;
+    /** True when only the latest 100 merged PRs were sampled. */
+    sampled: boolean;
+  };
+  threads: { commented: number; issues_closed: number; discussions: number };
+  calendar: {
+    total: number;
+    active_days: number;
+    best_day: { date: string; count: number } | null;
+    current_streak: number;
+    longest_streak: number;
+  };
+}
+
+/** GET /analytics/github — API-first weekly activity (webhook events as fallback). */
+export type GithubActivityPayload = AnalyticsOverview['github'] & {
+  summary?: GithubSummary | null;
+  source?: 'graphql' | 'events' | 'webhook' | null;
+  login?: string | null;
+  /** The Events API cap (300) was hit inside the window — older weeks may be undercounted. */
+  truncated?: boolean;
+  /** Why live data is missing although an account is configured. */
+  error?: 'rate_limited' | 'bad_credentials' | 'unavailable';
+  /** Served from cache because the API failed. */
+  stale?: boolean;
+};
+
 // ── Notes ─────────────────────────────────────────────────────────────────────
 
 export interface SyncConflict {
@@ -404,13 +976,196 @@ export interface SyncConflict {
   last_synced_at: string | null;
 }
 
+// ── Google Contacts (#43) ──────────────────────────────────────────────────
+// Shapes mirror api/routers/integrations/contacts.py response models
+// (snake_case, normalized from Google Person resources).
+
+export interface ContactEmail {
+  value: string | null;
+  type: string | null;
+  primary: boolean;
+  display_name?: string | null;
+}
+
+export interface ContactPhone {
+  value: string | null;
+  type: string | null;
+  primary: boolean;
+}
+
+export interface ContactOrganization {
+  name: string | null;
+  title: string | null;
+  department: string | null;
+  type: string | null;
+  current: boolean | null;
+  job_description: string | null;
+  primary: boolean;
+}
+
+export interface ContactAddress {
+  type: string | null;
+  formatted_value: string | null;
+  po_box: string | null;
+  street_address: string | null;
+  extended_address: string | null;
+  city: string | null;
+  region: string | null;
+  postal_code: string | null;
+  country: string | null;
+  country_code: string | null;
+  primary: boolean;
+}
+
+export interface ContactBirthday {
+  year: number | null;
+  month: number | null;
+  day: number | null;
+  text: string | null;
+}
+
+export interface ContactUrl {
+  value: string | null;
+  type: string | null;
+  primary: boolean;
+}
+
+export interface Contact {
+  resource_name: string | null;
+  etag: string | null;
+  display_name: string | null;
+  given_name: string | null;
+  family_name: string | null;
+  middle_name: string | null;
+  honorific_prefix: string | null;
+  honorific_suffix: string | null;
+  emails: ContactEmail[];
+  phones: ContactPhone[];
+  organizations: ContactOrganization[];
+  addresses: ContactAddress[];
+  birthdays: ContactBirthday[];
+  urls: ContactUrl[];
+  photo_url: string | null;
+  note: string | null;
+  memberships: string[];
+}
+
+export interface ContactList {
+  contacts: Contact[];
+  next_page_token: string | null;
+  total_items: number | null;
+}
+
+export interface ContactGroup {
+  resource_name: string | null;
+  name: string | null;
+  formatted_name: string | null;
+  group_type: string | null;
+  member_count: number | null;
+}
+
+export interface ContactGroupList {
+  groups: ContactGroup[];
+  next_page_token: string | null;
+  total_items: number | null;
+}
+
+export interface ContactsStatus {
+  connected: boolean;
+  /** null = unknown (legacy token row without a stored scope string). */
+  contacts_read: boolean | null;
+  contacts_write: boolean | null;
+}
+
+// Write payloads (ContactWriteIn). Only keys present in the JSON body reach
+// Google — `undefined` fields are dropped by JSON.stringify, matching the
+// backend's `model_dump(exclude_unset=True)` semantics. Provided sections
+// fully replace the stored ones (PUT semantics).
+export interface ContactEmailInput {
+  value: string;
+  type?: string | null;
+  display_name?: string | null;
+  primary?: boolean | null;
+}
+
+export interface ContactPhoneInput {
+  value: string;
+  type?: string | null;
+  primary?: boolean | null;
+}
+
+export interface ContactOrganizationInput {
+  name?: string | null;
+  title?: string | null;
+  department?: string | null;
+  type?: string | null;
+  current?: boolean | null;
+  job_description?: string | null;
+  primary?: boolean | null;
+}
+
+export interface ContactAddressInput {
+  type?: string | null;
+  formatted_value?: string | null;
+  po_box?: string | null;
+  street_address?: string | null;
+  extended_address?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+  country_code?: string | null;
+  primary?: boolean | null;
+}
+
+export interface ContactBirthdayInput {
+  year?: number | null;
+  month?: number | null;
+  day?: number | null;
+  text?: string | null;
+}
+
+export interface ContactUrlInput {
+  value: string;
+  type?: string | null;
+  primary?: boolean | null;
+}
+
+export interface ContactWriteInput {
+  given_name?: string | null;
+  family_name?: string | null;
+  middle_name?: string | null;
+  honorific_prefix?: string | null;
+  honorific_suffix?: string | null;
+  unstructured_name?: string | null;
+  emails?: ContactEmailInput[];
+  phones?: ContactPhoneInput[];
+  organizations?: ContactOrganizationInput[];
+  addresses?: ContactAddressInput[];
+  birthdays?: ContactBirthdayInput[];
+  note?: string | null;
+  urls?: ContactUrlInput[];
+  memberships?: string[];
+  etag?: string | null;
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
-      req<{ access_token: string; token_type: string }>('POST', '/auth/login', {
-        password,
-        username,
-      }),
+      req<{ access_token: string; refresh_token: string; token_type: string }>(
+        'POST',
+        '/auth/login',
+        {
+          password,
+          username,
+        }
+      ),
+    refresh: (refreshToken: string) =>
+      req<{ access_token: string; refresh_token: string; token_type: string }>(
+        'POST',
+        '/auth/refresh',
+        { refresh_token: refreshToken }
+      ),
     status: () => req<{ enabled: boolean }>('GET', '/auth/status'),
   },
 
@@ -499,18 +1254,29 @@ export const api = {
   },
 
   goals: {
-    list: (skip?: number, limit?: number) =>
-      req<Goal[]>(
-        'GET',
-        `/goals/${skip !== undefined || limit !== undefined ? `?${skip !== undefined ? `skip=${skip}&` : ''}${limit !== undefined ? `limit=${limit}` : ''}` : ''}`
-      ),
+    list: (
+      skip?: number,
+      limit?: number,
+      filters?: { state?: GoalState; context?: GoalContext },
+      opts?: RequestOptions
+    ) => {
+      const params = new URLSearchParams();
+      if (skip !== undefined) params.set('skip', String(skip));
+      if (limit !== undefined) params.set('limit', String(limit));
+      if (filters?.state) params.set('state', filters.state);
+      if (filters?.context) params.set('context', filters.context);
+      const qs = params.toString();
+      return req<Goal[]>('GET', `/goals/${qs ? `?${qs}` : ''}`, undefined, opts);
+    },
     get: (id: number) => req<Goal>('GET', `/goals/${id}`),
     create: (data: {
       title: string;
       description?: string;
       temporality?: string;
+      context?: GoalContext;
       measurement_type?: string;
       target_value?: number;
+      state?: GoalState;
       fail_config?: string;
       fail_emoji?: string;
       color?: string;
@@ -531,6 +1297,11 @@ export const api = {
     streak: () => req<{ current_streak: number; best_streak: number }>('GET', '/goals/streak'),
     resolveRemoval: (id: number, action: 'delete' | 'manual' | 'cancel') =>
       req<Goal | { status: string }>('POST', `/goals/${id}/resolve-removal`, { action }),
+    executionQueue: (context: 'auto' | 'morning' | 'night' = 'auto') =>
+      req<{ context: GoalContext; generated_at: string; items: Goal[] }>(
+        'GET',
+        `/goals/execution-queue?context=${context}`
+      ),
     getContent: (id: number) =>
       req<{
         title: string;
@@ -548,6 +1319,7 @@ export const api = {
         title: string;
         content: string;
         temporality?: string;
+        context?: GoalContext;
         measurement_type?: string;
         target_value?: number;
         state?: string;
@@ -566,24 +1338,42 @@ export const api = {
 
   planning: {
     getAssignments: (date: string) =>
-      req<{ date: string; goal_ids: number[] }>(
-        'GET',
-        `/planning/assignments?date=${encodeURIComponent(date)}`
+      req<{
+        date: string;
+        goal_ids: number[];
+        goal_event_ids?: Record<string, string>;
+      }>('GET', `/planning/assignments?date=${encodeURIComponent(date)}`),
+    // Assignments mirror into calendar_tasks by default so the real calendar
+    // reflects planned goals; pass false to opt out. goal_event_ids links
+    // event-sourced assignments back to their Google event for dedup.
+    setAssignments: (
+      date: string,
+      goal_ids: number[],
+      create_calendar_task = true,
+      goal_event_ids?: Record<number, string>
+    ) =>
+      req<{ date: string; goal_ids: number[]; goal_event_ids?: Record<string, string> }>(
+        'POST',
+        '/planning/assignments',
+        {
+          date,
+          goal_ids,
+          create_calendar_task,
+          ...(goal_event_ids ? { goal_event_ids } : {}),
+        }
       ),
-    setAssignments: (date: string, goal_ids: number[]) =>
-      req<{ date: string; goal_ids: number[] }>('POST', '/planning/assignments', {
-        date,
-        goal_ids,
-      }),
   },
 
   personalStreaks: {
-    list: (opts?: { include_archived?: boolean; category?: string }) => {
+    list: (
+      opts?: { include_archived?: boolean; category?: string },
+      reqOpts?: RequestOptions
+    ) => {
       const params = new URLSearchParams();
       if (opts?.include_archived) params.set('include_archived', 'true');
       if (opts?.category) params.set('category', opts.category);
       const qs = params.toString();
-      return req<PersonalStreak[]>('GET', `/personal-streaks/${qs ? '?' + qs : ''}`);
+      return req<PersonalStreak[]>('GET', `/personal-streaks/${qs ? '?' + qs : ''}`, undefined, reqOpts);
     },
     create: (data: {
       name: string;
@@ -641,21 +1431,94 @@ export const api = {
     stats: () => req<MoodStats>('GET', '/mood/stats'),
   },
 
-  emails: {
-    list: (filters: { unread?: boolean; important?: boolean; account?: string; q?: string; limit?: number; skip?: number } = {}) => {
-      const params = new URLSearchParams();
-      if (filters.unread !== undefined) params.set('unread', String(filters.unread));
-      if (filters.important !== undefined) params.set('important', String(filters.important));
-      if (filters.account) params.set('account', filters.account);
-      if (filters.q) params.set('q', filters.q);
-      params.set('limit', String(filters.limit ?? 200));
-      params.set('skip', String(filters.skip ?? 0));
-      return req<EmailInbox>('GET', `/emails/?${params.toString()}`);
+  // ── Gmail API (#42) — native Gmail client.
+  // Errors: 401/403 → Google reconnect (scope bump), 404, 429, 413 attachment.
+  // `accountId` scopes any call to one connected mailbox's credentials (#1659);
+  // omitting it keeps the legacy shared-Google-connection behavior.
+  gmail: {
+    status: (accountId?: number) =>
+      req<GmailStatus>(
+        'GET',
+        `/integrations/gmail/status${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    accounts: {
+      list: () => req<EmailAccount[]>('GET', '/integrations/gmail/accounts', undefined, { providerAuth: true }),
+      /** OAuth URL to connect an ADDITIONAL mailbox (popup + poll list). */
+      authUrl: () => req<{ url: string }>('GET', '/integrations/gmail/accounts/auth', undefined, { providerAuth: true }),
+      patch: (accountId: number, data: { display_name?: string; is_active?: boolean }) =>
+        req<EmailAccount>('PATCH', `/integrations/gmail/accounts/${accountId}`, data, { providerAuth: true }),
+      disconnect: (accountId: number) =>
+        req<void>('DELETE', `/integrations/gmail/accounts/${accountId}`, undefined, { providerAuth: true }),
     },
-    accounts: () => req<EmailAccountStats[]>('GET', '/emails/accounts'),
-    patch: (id: number, data: { unread?: boolean; important?: boolean }) =>
-      req<EmailSummary>('PATCH', `/emails/${id}`, data),
-    remove: (id: number) => req<void>('DELETE', `/emails/${id}`),
+    list: (
+      params: {
+        /** Gmail search syntax (from:, subject:, is:unread, …). */
+        q?: string;
+        /** Epoch or ISO-8601 lower bound → backend maps to after:<epoch>. */
+        since?: string;
+        /** Comma-joined system label ids: INBOX, SENT, IMPORTANT, UNREAD, … */
+        labelIds?: string[];
+        maxResults?: number;
+        pageToken?: string | null;
+        accountId?: number;
+      } = {}
+    ) => {
+      const qs = new URLSearchParams();
+      if (params.q) qs.set('q', params.q);
+      if (params.since) qs.set('since', params.since);
+      if (params.labelIds?.length) qs.set('label_ids', params.labelIds.join(','));
+      qs.set('max_results', String(params.maxResults ?? 50));
+      if (params.pageToken) qs.set('page_token', params.pageToken);
+      if (params.accountId) qs.set('account_id', String(params.accountId));
+      return req<GmailMessageList>('GET', `/integrations/gmail/messages?${qs.toString()}`, undefined, { providerAuth: true });
+    },
+    get: (id: string, accountId?: number) =>
+      req<GmailMessage>(
+        'GET',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    attachment: (messageId: string, attachmentId: string, accountId?: number) =>
+      req<GmailAttachmentDownload>(
+        'GET',
+        `/integrations/gmail/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    send: (input: GmailSendInput, accountId?: number) =>
+      req<GmailSendResult>(
+        'POST',
+        `/integrations/gmail/messages/send${accountId ? `?account_id=${accountId}` : ''}`,
+        input, { providerAuth: true }),
+    archive: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/archive${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    trash: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/trash${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    untrash: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/untrash${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    read: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/read${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    unread: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/unread${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    watchStatus: (accountId?: number) =>
+      req<{ configured: boolean; state: GmailWatchState | null }>(
+        'GET',
+        `/integrations/gmail/watch${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    watchRegister: (labelIds?: string[], accountId?: number) => {
+      const qs = new URLSearchParams();
+      if (labelIds?.length) qs.set('label_ids', labelIds.join(','));
+      if (accountId) qs.set('account_id', String(accountId));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return req<GmailWatchState>('POST', `/integrations/gmail/watch${suffix}`, undefined, { providerAuth: true });
+    },
+    watchStop: (accountId?: number) =>
+      req<{ status: string }>(
+        'DELETE',
+        `/integrations/gmail/watch${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
   },
 
   ai: {
@@ -666,7 +1529,15 @@ export const api = {
         { note_id: noteId, content, existing_tags: existingTags },
         { silent: true }
       ),
-    usage: () => req<{ ai_enabled: boolean; estimated_cost_usd: number }>('GET', '/ai/usage'),
+    // `ai_status`/`ai_status_detail` are optional — older backends only
+    // expose the env flag, and the pill falls back to it (#1460).
+    usage: () =>
+      req<{
+        ai_enabled: boolean;
+        estimated_cost_usd: number;
+        ai_status?: 'ok' | 'degraded' | 'unavailable' | 'disabled' | (string & {});
+        ai_status_detail?: string | null;
+      }>('GET', '/ai/usage'),
     dailyRecap: (date?: string) =>
       req<{ status: string; recap: string; suggestions: string[]; provider?: string }>(
         'POST',
@@ -685,19 +1556,103 @@ export const api = {
         noise_count: number;
         error?: string;
       }>('POST', `/ai/cluster?eps=${eps}&min_samples=${minSamples}&max_notes=${maxNotes}`),
-    chat: (messages: { role: 'user' | 'assistant'; content: string }[]) =>
-      req<{ status: string; response: string; suggestions?: string[]; provider?: string }>(
-        'POST',
-        '/ai/chat',
-        { messages },
+    chat: (messages: ChatWireMessage[], sessionId?: number | null) =>
+      req<ChatJsonResult>('POST', '/ai/chat', { messages, session_id: sessionId ?? null }, { silent: true }),
+    chatHistory: () =>
+      req<{ session_id: number | null; messages: ChatHistoryMessage[] }>(
+        'GET',
+        '/ai/chat/history',
+        undefined,
         { silent: true }
       ),
+    clearChatHistory: () => req<{ status: string }>('DELETE', '/ai/chat/history', undefined, { silent: true }),
+    /**
+     * Streaming chat (#1131): POSTs to /ai/chat/stream and dispatches SSE
+     * frames (session/meta/token/done/error) to ``handlers``. Returns a JSON
+     * result instead when the API responds with a non-SSE body (AI disabled
+     * or unavailable).
+     */
+    chatStream: async (
+      messages: ChatWireMessage[],
+      sessionId: number | null,
+      handlers: ChatStreamHandlers,
+      signal?: AbortSignal
+    ): Promise<ChatJsonResult> => {
+      const token = getToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch(`${BASE}/ai/chat/stream`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ messages, session_id: sessionId }),
+        signal,
+      });
+
+      if (res.status === 401) {
+        if (!isHandlingLogout) {
+          isHandlingLogout = true;
+          session.logout();
+          showNotification('Sesión expirada. Por favor, vuelve a iniciar sesión.', 'error');
+        }
+        throw new Error('API POST /ai/chat/stream → 401 Unauthorized');
+      }
+      if (!res.ok) {
+        const raw = await res.text().catch(() => res.statusText);
+        throw new Error(`API POST /ai/chat/stream → ${res.status}: ${raw}`);
+      }
+
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!contentType.includes('text/event-stream')) {
+        // Non-streaming JSON fallback (AI disabled / degraded response).
+        return (await res.json()) as ChatJsonResult;
+      }
+      if (!res.body) throw new Error('Empty stream body');
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buffer.indexOf('\n\n')) >= 0) {
+          const rawEvent = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          let eventName = '';
+          let data = '';
+          for (const line of rawEvent.split('\n')) {
+            if (line.startsWith('event:')) eventName = line.slice(6).trim();
+            else if (line.startsWith('data:')) data += line.slice(5).trim();
+          }
+          if (eventName) _dispatchChatSse(eventName, data, handlers);
+        }
+      }
+      return { status: 'streamed' };
+    },
+    planSuggest: (input: {
+      week_start: string;
+      week_end: string;
+      timezone: string;
+      context_hint?: string | null;
+    }) => req<PlanSuggestResponse>('POST', '/ai/plan-suggest', input, { silent: true }),
   },
 
   github: {
-    status: () =>
-      req<{ connected: boolean; username: string | null }>('GET', '/integrations/github/status'),
-    issues: (filter: string = 'all', perPage: number = 30, state: string = 'all') =>
+    status: (opts?: RequestOptions) =>
+      req<{ connected: boolean; username: string | null }>(
+        'GET',
+        '/integrations/github/status',
+        undefined,
+        opts
+      ),
+    issues: (
+      filter: string = 'all',
+      perPage: number = 30,
+      state: string = 'all',
+      opts?: RequestOptions
+    ) =>
       req<{
         issues: {
           id: number;
@@ -711,8 +1666,16 @@ export const api = {
         }[];
         stats: { total: number; open: number; closed: number };
         filter: string;
-      }>('GET', `/integrations/github/issues?filter=${filter}&per_page=${perPage}&state=${state}`),
-    pulls: (filter: string = 'all', perPage: number = 30, state: string = 'all') =>
+      }>('GET', `/integrations/github/issues?filter=${filter}&per_page=${perPage}&state=${state}`,
+        undefined,
+        opts
+      ),
+    pulls: (
+      filter: string = 'all',
+      perPage: number = 30,
+      state: string = 'all',
+      opts?: RequestOptions
+    ) =>
       req<{
         pulls: {
           id: number;
@@ -728,29 +1691,31 @@ export const api = {
         }[];
         stats: { total: number; open: number; closed: number; draft: number };
         filter: string;
-      }>('GET', `/integrations/github/pulls?filter=${filter}&per_page=${perPage}&state=${state}`),
-    repos: () =>
+      }>('GET', `/integrations/github/pulls?filter=${filter}&per_page=${perPage}&state=${state}`,
+        undefined,
+        opts
+      ),
+    repos: (opts?: RequestOptions) =>
       req<{ repos: { id: number; name: string; full_name: string; color: string }[] }>(
         'GET',
-        '/integrations/github/repos'
+        '/integrations/github/repos',
+        undefined,
+        opts
       ),
     startDeviceAuth: () =>
       req<{
-        device_code: string;
+        poll_token: string;
         user_code: string;
         verification_uri: string;
         verification_uri_secondary?: string;
         expires_in: number;
         interval: number;
       }>('GET', '/integrations/github/oauth/device/start'),
-    pollDeviceCode: (device_code: string) =>
+    pollDeviceCode: (pollToken: string) =>
       req<
         | { status: 'authorized'; access_token: string; token_type: string; scope: string }
         | { status: 'pending' | 'slowdown' | 'expired' | 'denied'; message: string }
-      >(
-        'POST',
-        `/integrations/github/oauth/device/polling?device_code=${encodeURIComponent(device_code)}`
-      ),
+      >('POST', '/integrations/github/oauth/device/polling', { poll_token: pollToken }),
     startWebFlow: () =>
       req<{ authorize_url: string; redirect_uri: string }>(
         'GET',
@@ -775,7 +1740,9 @@ export const api = {
     gmail: (maxResults = 10) =>
       req<{ messages: unknown[] } | unknown[]>(
         'GET',
-        `/integrations/google/gmail?max_results=${maxResults}`
+        `/integrations/google/gmail?max_results=${maxResults}`,
+        undefined,
+        { providerAuth: true }
       ),
     calendarStatus: () =>
       req<{
@@ -787,19 +1754,172 @@ export const api = {
     calendarSync: () =>
       req<{ synced_at: string; calendars: { calendar_id: string; error?: string }[] }>(
         'POST',
-        '/integrations/google/calendar/sync'
+        '/integrations/google/calendar/sync',
+        undefined,
+        { providerAuth: true }
       ),
+    calendars: () =>
+      req<GoogleCalendarListItem[]>('GET', '/integrations/google/calendars', undefined, {
+        providerAuth: true,
+      }),
     calendarEvents: (params?: { start?: string; end?: string; calendar_id?: string }) => {
       const qs = new URLSearchParams();
       if (params?.start) qs.set('start', params.start);
       if (params?.end) qs.set('end', params.end);
       if (params?.calendar_id) qs.set('calendar_id', params.calendar_id);
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      return req<CalendarEvent[]>(
-        'GET',
-        `/integrations/google/calendar/events${suffix}`
+      return req<CalendarEvent[]>('GET', `/integrations/google/calendar/events${suffix}`, undefined, {
+        providerAuth: true,
+      });
+    },
+    calendarCreateEvent: (input: {
+      summary: string;
+      start: { dateTime?: string; date?: string; timeZone?: string };
+      end: { dateTime?: string; date?: string; timeZone?: string };
+      description?: string;
+      location?: string;
+      attendees?: string[];
+      color_id?: string;
+      calendar_id?: string;
+    }) =>
+      req<{ google_id: string; calendar_id: string; summary: string | null }>(
+        'POST',
+        '/integrations/google/calendar/events',
+        input,
+        { providerAuth: true }
+      ),
+    calendarUpdateEvent: (
+      googleEventId: string,
+      patch: {
+        summary?: string;
+        start?: { dateTime?: string; date?: string; timeZone?: string };
+        end?: { dateTime?: string; date?: string; timeZone?: string };
+        description?: string;
+        location?: string;
+        attendees?: string[];
+        color_id?: string;
+      },
+      calendarId?: string
+    ) => {
+      const qs = calendarId ? `?calendar_id=${encodeURIComponent(calendarId)}` : '';
+      return req<{ google_id: string; summary: string | null }>(
+        'PATCH',
+        `/integrations/google/calendar/events/${encodeURIComponent(googleEventId)}${qs}`,
+        patch,
+        { providerAuth: true }
       );
     },
+    calendarDeleteEvent: (googleEventId: string, calendarId?: string) => {
+      const qs = calendarId ? `?calendar_id=${encodeURIComponent(calendarId)}` : '';
+      return req<{ status: string }>(
+        'DELETE',
+        `/integrations/google/calendar/events/${encodeURIComponent(googleEventId)}${qs}`,
+        undefined,
+        { providerAuth: true }
+      );
+    },
+  },
+
+  // Spotify integration (#45). All endpoints accept an optional access-token
+  // override sent as `X-Spotify-Token` (backend contract: header wins over the
+  // stored OAuth token). Calls run silent — the /spotify UI maps 401/403/404/429
+  // to dedicated states (reconnect, Premium upsell, no device, rate limit)
+  // instead of generic error toasts.
+  spotify: {
+    authUrl: () => req<{ url: string }>('GET', '/integrations/spotify/auth'),
+    status: (token?: string | null) =>
+      req<SpotifyStatus>('GET', '/integrations/spotify/status', undefined, spotifyOpts(token)),
+    disconnect: () =>
+      req<{ status: string; manage_apps_url: string }>(
+        'POST',
+        '/integrations/spotify/disconnect',
+        undefined,
+        { silent: true }
+      ),
+    currentlyPlaying: (token?: string | null) =>
+      req<SpotifyPlaybackState>(
+        'GET',
+        '/integrations/spotify/currently-playing',
+        undefined,
+        spotifyOpts(token)
+      ),
+    recentlyPlayed: (limit = 20, token?: string | null) =>
+      req<{ played_at: string | null; track: SpotifyTrack | null }[]>(
+        'GET',
+        `/integrations/spotify/recently-played?limit=${limit}`,
+        undefined,
+        spotifyOpts(token)
+      ),
+    topArtists: (timeRange = 'medium_term', limit = 20, token?: string | null) =>
+      req<SpotifyArtist[]>(
+        'GET',
+        `/integrations/spotify/top-artists?time_range=${encodeURIComponent(timeRange)}&limit=${limit}`,
+        undefined,
+        spotifyOpts(token)
+      ),
+    topTracks: (timeRange = 'medium_term', limit = 20, token?: string | null) =>
+      req<SpotifyTrack[]>(
+        'GET',
+        `/integrations/spotify/top-tracks?time_range=${encodeURIComponent(timeRange)}&limit=${limit}`,
+        undefined,
+        spotifyOpts(token)
+      ),
+    playlists: (limit = 20, offset = 0, token?: string | null) =>
+      req<SpotifyPlaylist[]>(
+        'GET',
+        `/integrations/spotify/playlists?limit=${limit}&offset=${offset}`,
+        undefined,
+        spotifyOpts(token)
+      ),
+    playlist: (playlistId: string, token?: string | null) =>
+      req<SpotifyPlaylist>(
+        'GET',
+        `/integrations/spotify/playlists/${encodeURIComponent(playlistId)}`,
+        undefined,
+        spotifyOpts(token)
+      ),
+    play: (body: SpotifyPlayRequest, token?: string | null) =>
+      req<{ status: string }>('PUT', '/integrations/spotify/play', body, spotifyOpts(token)),
+    pause: (deviceId?: string | null, token?: string | null) => {
+      const qs = deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
+      return req<{ status: string }>('PUT', `/integrations/spotify/pause${qs}`, undefined, spotifyOpts(token));
+    },
+    next: (deviceId?: string | null, token?: string | null) => {
+      const qs = deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
+      return req<{ status: string }>('POST', `/integrations/spotify/next${qs}`, undefined, spotifyOpts(token));
+    },
+    previous: (deviceId?: string | null, token?: string | null) => {
+      const qs = deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
+      return req<{ status: string }>('POST', `/integrations/spotify/previous${qs}`, undefined, spotifyOpts(token));
+    },
+  },
+
+  calendarTasks: {
+    list: (params?: { start?: string; end?: string; date?: string; unscheduled?: boolean }) => {
+      const qs = new URLSearchParams();
+      if (params?.start) qs.set('start', params.start);
+      if (params?.end) qs.set('end', params.end);
+      if (params?.date) qs.set('date', params.date);
+      if (params?.unscheduled) qs.set('unscheduled', 'true');
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return req<CalendarTask[]>('GET', `/calendar/tasks${suffix}`);
+    },
+    executionQueue: (date?: string) => {
+      const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
+      return req<CalendarTask[]>('GET', `/calendar/tasks/execution-queue${suffix}`);
+    },
+    create: (input: CalendarTaskCreateInput) => req<CalendarTask>('POST', '/calendar/tasks', input),
+    update: (id: number, input: CalendarTaskUpdateInput) =>
+      req<CalendarTask>('PATCH', `/calendar/tasks/${id}`, input),
+    remove: (id: number) => req<void>('DELETE', `/calendar/tasks/${id}`),
+    toggleDone: (id: number) => req<CalendarTask>('POST', `/calendar/tasks/${id}/done`),
+    duplicate: (id: number, overrides?: { date?: string; title?: string }) =>
+      req<CalendarTask>('POST', `/calendar/tasks/${id}/duplicate`, overrides ?? {}),
+    dayMetrics: (params: { start: string; end: string }) =>
+      req<CalendarDayMetrics[]>(
+        'GET',
+        `/calendar/day-metrics?start=${params.start}&end=${params.end}`
+      ),
   },
 
   config: {
@@ -886,6 +2006,8 @@ export const api = {
   },
   analytics: {
     dashboard: (days = 30) => req<AnalyticsDashboard>('GET', `/analytics/dashboard?days=${days}`),
+    overview: (days = 180) =>
+      req<AnalyticsOverview>('GET', `/analytics/overview?days=${days}`),
     track: (event_type: string, event_data?: Record<string, unknown>) =>
       req<{ status: string; id: number }>(
         'POST',
@@ -894,6 +2016,7 @@ export const api = {
         { silent: true }
       ),
     usage: (days = 30) => req<UsageSummary>('GET', `/analytics/usage?days=${days}`),
+    github: () => req<GithubActivityPayload>('GET', '/analytics/github'),
   },
   export: {
     markdownUrl: () => `${BASE}/export/notes/markdown`,
@@ -965,6 +2088,25 @@ export const api = {
     },
   },
 
+  // Generic per-user JSON settings persisted in the DB (#969). Values are
+  // namespaced server-side; `key` must match /^[a-z][a-z0-9_-]{0,62}$/.
+  userSettings: {
+    get: <T = unknown>(key: string) =>
+      req<{ key: string; value: T | null }>(
+        'GET',
+        `/user-settings/${encodeURIComponent(key)}`,
+        undefined,
+        { silent: true }
+      ),
+    set: (key: string, value: unknown) =>
+      req<{ key: string; value: unknown }>(
+        'PUT',
+        `/user-settings/${encodeURIComponent(key)}`,
+        { value },
+        { silent: true }
+      ),
+  },
+
   push: {
     vapidPublicKey: () => req<{ publicKey: string | null }>('GET', '/push/vapid-public-key'),
     subscribe: (endpoint: string, keys: { p256dh: string; auth: string }) =>
@@ -1011,5 +2153,121 @@ export const api = {
         'POST',
         '/system/power/shutdown'
       ),
+  },
+
+  // ── Strava integration (#44) ────────────────────────────────────────────────
+  // Backend: api/routers/integrations/strava.py. Tokens stay server-side —
+  // the OAuth callback renders a self-closing popup page, so callers poll
+  // `status()` until `connected` flips (same pattern as api.google).
+  strava: {
+    // `auth`/`status`/`disconnect` only need the user JWT — a 401 there IS a
+    // session problem, so they keep the default logout flow.
+    authUrl: () => req<StravaAuthUrl>('GET', '/integrations/strava/auth'),
+    status: () =>
+      req<StravaStatus>('GET', '/integrations/strava/status', undefined, { silent: true }),
+    disconnect: () =>
+      req<{ status: string }>('POST', '/integrations/strava/disconnect'),
+    // Data endpoints can 401 on a missing/expired *Strava* token — providerAuth
+    // keeps that from triggering the global logout; silent lets the page map
+    // it to a reconnect state instead of a generic toast.
+    activities: (params: {
+      page?: number;
+      per_page?: number;
+      before?: number;
+      after?: number;
+      sport_type?: string;
+    } = {}) => {
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.per_page) qs.set('per_page', String(params.per_page));
+      if (params.before) qs.set('before', String(params.before));
+      if (params.after) qs.set('after', String(params.after));
+      if (params.sport_type) qs.set('sport_type', params.sport_type);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return req<StravaActivity[]>('GET', `/integrations/strava/activities${suffix}`, undefined, {
+        silent: true,
+        providerAuth: true,
+      });
+    },
+    activity: (id: number) =>
+      req<StravaActivity>('GET', `/integrations/strava/activities/${id}`, undefined, {
+        silent: true,
+        providerAuth: true,
+      }),
+    activityStreams: (id: number, keys?: string) => {
+      const qs = keys ? `?keys=${encodeURIComponent(keys)}` : '';
+      return req<StravaStreams>(
+        'GET',
+        `/integrations/strava/activities/${id}/streams${qs}`,
+        undefined,
+        { silent: true, providerAuth: true }
+      );
+    },
+    athlete: () =>
+      req<StravaAthleteSummary>('GET', '/integrations/strava/athlete', undefined, {
+        silent: true,
+        providerAuth: true,
+      }),
+    stats: () =>
+      req<StravaStats>('GET', '/integrations/strava/stats', undefined, {
+        silent: true,
+        providerAuth: true,
+      }),
+    routes: (params: { page?: number; per_page?: number } = {}) => {
+      const qs = new URLSearchParams();
+      if (params.page) qs.set('page', String(params.page));
+      if (params.per_page) qs.set('per_page', String(params.per_page));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return req<StravaRoute[]>('GET', `/integrations/strava/routes${suffix}`, undefined, {
+        silent: true,
+        providerAuth: true,
+      });
+    },
+    sync: () =>
+      req<StravaSyncResult>('POST', '/integrations/strava/sync', undefined, {
+        silent: true,
+        providerAuth: true,
+      }),
+  },
+  // ── Google Contacts (#43) — dedicated surface over the People API via
+  // /integrations/contacts (JWT-protected, shares the Google OAuth token).
+  contacts: {
+    status: () => req<ContactsStatus>('GET', '/integrations/contacts/status', undefined, { providerAuth: true }),
+    list: (params?: {
+      q?: string;
+      group?: string;
+      pageSize?: number;
+      pageToken?: string;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.q) qs.set('q', params.q);
+      if (params?.group) qs.set('group', params.group);
+      if (params?.pageSize) qs.set('page_size', String(params.pageSize));
+      if (params?.pageToken) qs.set('page_token', params.pageToken);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return req<ContactList>('GET', `/integrations/contacts/${suffix}`, undefined, { providerAuth: true });
+    },
+    get: (resourceName: string) =>
+      req<Contact>(
+        'GET',
+        `/integrations/contacts/${resourceName.split('/').map(encodeURIComponent).join('/')}`, undefined, { providerAuth: true }),
+    create: (data: ContactWriteInput) =>
+      req<Contact>('POST', '/integrations/contacts/', data, { providerAuth: true }),
+    update: (resourceName: string, data: ContactWriteInput) =>
+      req<Contact>(
+        'PUT',
+        `/integrations/contacts/${resourceName.split('/').map(encodeURIComponent).join('/')}`,
+        data, { providerAuth: true }),
+    remove: (resourceName: string) =>
+      req<{ status: string; resource_name: string }>(
+        'DELETE',
+        `/integrations/contacts/${resourceName.split('/').map(encodeURIComponent).join('/')}`, undefined, { providerAuth: true }),
+    groups: (params?: { pageSize?: number; pageToken?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.pageSize) qs.set('page_size', String(params.pageSize));
+      if (params?.pageToken) qs.set('page_token', params.pageToken);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return req<ContactGroupList>('GET', `/integrations/contacts/groups${suffix}`, undefined, { providerAuth: true });
+    },
   },
 };

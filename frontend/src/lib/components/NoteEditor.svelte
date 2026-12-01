@@ -1,19 +1,22 @@
 <script lang="ts">
-  import { createEventDispatcher, onDestroy, onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import 'highlight.js/styles/github-dark.css';
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
   import NoteTagsBar from './NoteTagsBar.svelte';
   import NoteEditorContent from './NoteEditorContent.svelte';
   import NoteTitleRow from './NoteTitleRow.svelte';
   import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
+  import PromptDialog from './PromptDialog.svelte';
   import { fetchAISuggestions } from '$lib/stores/notes';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
+  import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
   import { api, type Note } from '$lib/api';
-  import { extractTagsFromContent } from '$lib/utils/noteContent';
+  import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
   import { computeFormatEdit, applyWysiwygFormat, insertTextAt } from '$lib/utils/markdownFormat';
   import { UndoHistory } from '$lib/utils/undoHistory';
   import { loadDraft, persistDraft, clearDraft } from '$lib/utils/noteDrafts';
   import { handleEditorKeydown } from '$lib/utils/editorKeys';
+  import { t } from 'svelte-i18n';
   import type WysiwygEditor from './WysiwygEditor.svelte';
 
   const AUTOSAVE_DELAY = 2000;
@@ -25,6 +28,11 @@
     hasPrev?: boolean;
     hasNext?: boolean;
     initialTitle?: string;
+    onsave?: (payload: { title: string; content: string; tags: string[] }) => void;
+    oncancel?: () => void;
+    ondelete?: () => void;
+    onprev?: () => void;
+    onnext?: () => void;
   }
 
   let {
@@ -33,6 +41,11 @@
     hasPrev = false,
     hasNext = false,
     initialTitle = '',
+    onsave = undefined,
+    oncancel = undefined,
+    ondelete = undefined,
+    onprev = undefined,
+    onnext = undefined,
   }: NoteEditorProps = $props();
 
   let title = $state('');
@@ -65,6 +78,7 @@
   let previewMode = $state(false);
   let wysiwygMode = $state(false);
   let wysiwygRef = $state<WysiwygEditor | undefined>();
+  let contentRef = $state<NoteEditorContent | undefined>();
   let textareaEl = $state<HTMLTextAreaElement | undefined>();
   let aiTimeout: ReturnType<typeof setTimeout>;
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -115,15 +129,6 @@
       similarNotes = [];
     }
   });
-
-  const dispatch = createEventDispatcher<{
-    save: { title: string; content: string; tags: string[] };
-    cancel: void;
-    delete: void;
-    click: string;
-    prev: void;
-    next: void;
-  }>();
 
   let rawFrontmatterMatch = $derived(content.match(/^---\r?\n[\s\S]*?\r?\n---/));
   let rawFrontmatter = $derived(rawFrontmatterMatch ? rawFrontmatterMatch[0] : '');
@@ -220,8 +225,11 @@
 
   async function handleSave() {
     if (!title.trim()) return;
+    // Tag extraction is debounced per keystroke (#1311) — flush before the
+    // save payload is built so a just-typed `# Tags:` line is not lost.
+    contentRef?.flushTagSync?.();
     saving = true;
-    dispatch('save', { title: title.trim(), content, tags });
+    onsave?.({ title: title.trim(), content, tags });
     saving = false;
     saved = true;
     clearDraft(draftKey);
@@ -241,10 +249,16 @@
       zenMode,
       hasPrev,
       hasNext,
-      prev: () => dispatch('prev'),
-      next: () => dispatch('next'),
+      prev: () => onprev?.(),
+      next: () => onnext?.(),
     });
   }
+
+  // Vim badge in the toolbar (#1666): only meaningful while the raw textarea
+  // is actually on screen — hidden in preview/WYSIWYG and on touch devices.
+  let vimBadgeMode = $derived(
+    $vimModeEnabled && !isTouchDevice() && !previewMode && !wysiwygMode ? $vimEditorMode : null
+  );
 
   let zenMode = $state(false);
 
@@ -262,20 +276,40 @@
     }
   });
 
+  // Link-URL dialog state (replaces window.prompt(), #1308).
+  let linkDialogOpen = $state(false);
+  let linkDialogUrl = $state('');
+
+  // The textarea edits `visibleEditorContent` (frontmatter/tags line may be
+  // stripped), so selection indices are visible-space. Format/insert must run
+  // on the visible string and then reattach the hidden slices — applying them
+  // to `content` shifted every edit by the hidden prefix length (#1304).
+  function recomposeVisible(visible: string): string {
+    return recomposeHiddenSlices(visible, {
+      tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',
+      frontmatter: !$showFrontmatter ? rawFrontmatter : '',
+    });
+  }
+
   function formatMarkdown(type: string) {
     if (wysiwygMode && wysiwygRef) {
+      if (type === 'link') {
+        linkDialogUrl = '';
+        linkDialogOpen = true;
+        return;
+      }
       applyWysiwygFormat(wysiwygRef, type);
       return;
     }
     if (!textareaEl) return;
     const res = computeFormatEdit(
-      content,
+      visibleEditorContent,
       textareaEl.selectionStart,
       textareaEl.selectionEnd,
       type
     );
     if (!res) return;
-    content = res.content;
+    content = recomposeVisible(res.content);
 
     tick().then(() => {
       textareaEl?.focus();
@@ -289,8 +323,13 @@
       return;
     }
     if (!textareaEl) return;
-    const res = insertTextAt(content, textareaEl.selectionStart, textareaEl.selectionEnd, text);
-    content = res.content;
+    const res = insertTextAt(
+      visibleEditorContent,
+      textareaEl.selectionStart,
+      textareaEl.selectionEnd,
+      text
+    );
+    content = recomposeVisible(res.content);
     tick().then(() => {
       textareaEl?.focus();
       textareaEl?.setSelectionRange(res.caret, res.caret);
@@ -325,10 +364,11 @@
     {formatMarkdown}
     {insertAtCursor}
     {handleSave}
-    onPrev={() => dispatch('prev')}
-    onNext={() => dispatch('next')}
-    onDelete={() => dispatch('delete')}
-    onCancel={() => dispatch('cancel')}
+    vimMode={vimBadgeMode}
+    onPrev={() => onprev?.()}
+    onNext={() => onnext?.()}
+    onDelete={() => ondelete?.()}
+    onCancel={() => oncancel?.()}
   />
 
   <!-- Title -->
@@ -339,6 +379,7 @@
 
   <!-- Content area -->
   <NoteEditorContent
+    bind:this={contentRef}
     bind:content
     bind:tags
     bind:previousContentTags
@@ -354,6 +395,19 @@
     {scheduleSnapshot}
     {onContentChange}
     {handleSave}
+    onUndo={handleUndo}
+    onRedo={handleRedo}
+  />
+
+  <PromptDialog
+    open={linkDialogOpen}
+    title={$t('noteEditor.linkUrlTitle')}
+    label={$t('noteEditor.linkUrlPrompt')}
+    bind:value={linkDialogUrl}
+    placeholder="https://"
+    confirmLabel={$t('noteEditor.linkUrlInsert')}
+    onSubmit={(url) => wysiwygRef?.setLink(url)}
+    onClose={() => (linkDialogOpen = false)}
   />
 </div>
 

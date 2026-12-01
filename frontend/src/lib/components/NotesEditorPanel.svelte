@@ -1,9 +1,17 @@
 <script lang="ts">
-  import { Search, FilePen, Plus } from 'lucide-svelte';
+  import Search from 'lucide-svelte/icons/search';
+  import FilePen from 'lucide-svelte/icons/file-pen';
+  import Plus from 'lucide-svelte/icons/plus';
+  import Box from 'lucide-svelte/icons/box';
+  import Calculator from 'lucide-svelte/icons/calculator';
+  import Calendar from 'lucide-svelte/icons/calendar';
+  import History from 'lucide-svelte/icons/history';
+  import PenTool from 'lucide-svelte/icons/pen-tool';
   import DynamicIcon from './DynamicIcon.svelte';
   import QuickCaptureWidget from './QuickCaptureWidget.svelte';
   import ScientificCalculator from './ScientificCalculator.svelte';
   import { notes } from '$lib/stores/notes';
+  import { locale } from '$lib/stores/locale';
   import { autoScrollTitle } from '$lib/actions/autoScrollTitle';
   import {
     openNote,
@@ -16,6 +24,7 @@
     goToPrev,
     goToNext,
     getNoteVisual,
+    ensureNoteEditor,
   } from '$lib/utils/notesPage';
   import {
     search,
@@ -29,6 +38,7 @@
     hasPrev,
     hasNext,
     NoteEditorComp,
+    NoteEditorError,
   } from '$lib/stores/notesUi';
   import { t } from 'svelte-i18n';
 </script>
@@ -45,19 +55,26 @@
           initialTitle={$dailyInitialTitle}
           hasPrev={$hasPrev}
           hasNext={$hasNext}
-          on:save={handleSave}
-          on:cancel={closeEditor}
-          on:delete={handleDelete}
-          on:prev={goToPrev}
-          on:next={goToNext}
+          onsave={handleSave}
+          oncancel={closeEditor}
+          ondelete={handleDelete}
+          onprev={goToPrev}
+          onnext={goToNext}
         />
+      {:else if $NoteEditorError}
+        <div class="editor-loading caption editor-load-error">
+          <span>{$t('common.loadFailed')}</span>
+          <button class="btn btn-ghost" onclick={() => ensureNoteEditor()}
+            >{$t('common.retry')}</button
+          >
+        </div>
       {:else}
         <div class="editor-loading caption">{$t('notesPage.editorLoading')}</div>
       {/if}
     {/key}
   {:else}
     <div class="empty-dashboard">
-      <DynamicIcon name="Box" size={32} color="var(--border)" />
+      <Box size={32} color="var(--border)" />
 
       <div class="dash-search-container">
         <div class="dash-search">
@@ -65,6 +82,7 @@
           <input
             type="text"
             placeholder={$t('notesPage.searchNotePlaceholder')}
+            aria-label={$t('notesPage.searchNotePlaceholder')}
             bind:value={$search}
           />
         </div>
@@ -78,7 +96,7 @@
         <!-- Quick Note Area -->
         <div class="dash-widget quick-note-widget">
           <div class="dash-widget-title">
-            <DynamicIcon name="PenTool" size={13} /> Acciones Rápidas
+            <PenTool size={13} /> Acciones Rápidas
           </div>
           <div class="dash-action-buttons">
             <button class="dash-btn primary-dash-btn" onclick={() => openNew()}>
@@ -89,7 +107,7 @@
               onclick={openDaily}
             >
               <span class="daily-note-main">
-                <DynamicIcon name="Calendar" size={16} /> Nota Diaria
+                <Calendar size={16} /> Nota Diaria
               </span>
               <span class="daily-note-hint">{$t('notesPage.configureDailyNote')}</span>
             </button>
@@ -99,7 +117,7 @@
           </div>
 
           <div class="dash-divider"></div>
-          <div class="dash-widget-title"><DynamicIcon name="History" size={13} /> Recientes</div>
+          <div class="dash-widget-title"><History size={13} /> Recientes</div>
           <div class="recent-list">
             {#each $notes.slice(0, 3) as note}
               {@const vis = getNoteVisual(note)}
@@ -107,13 +125,13 @@
                 <DynamicIcon
                   name={vis.icon}
                   size={12}
-                  color={vis.color || 'var(--text-disabled)'}
+                  color={vis.color || 'var(--text-muted)'}
                   pack={vis.pack}
                 />
                 <span class="recent-name" use:autoScrollTitle={note.title}>
                   <span class="recent-name-text">{note.title}</span>
                 </span>
-                <span class="recent-time">{new Date(note.updated_at).toLocaleDateString()}</span>
+                <span class="recent-time">{new Date(note.updated_at).toLocaleDateString($locale)}</span>
               </button>
             {/each}
           </div>
@@ -121,7 +139,7 @@
 
         <div class="dash-widget">
           <div class="dash-widget-title" style="margin-bottom: 5px;">
-            <DynamicIcon name="Calculator" size={13} /> Calculadora
+            <Calculator size={13} /> Calculadora
           </div>
           <ScientificCalculator />
         </div>
@@ -131,6 +149,18 @@
 </div>
 
 <style>
+  .editor-loading {
+    padding: 24px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .editor-load-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
   .editor-panel {
     display: flex;
     flex-direction: column;
@@ -179,6 +209,10 @@
     font-family: var(--font-sans);
     font-size: 14px;
     flex: 1;
+  }
+  input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
   }
 
   .dash-widgets {
@@ -361,7 +395,7 @@
   }
   .recent-time {
     font-size: 10px;
-    color: var(--text-disabled);
+    color: var(--text-muted);
     font-family: var(--font-mono);
   }
 

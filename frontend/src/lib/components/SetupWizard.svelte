@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { CircleCheckBig, Sparkles } from 'lucide-svelte';
   import { t } from 'svelte-i18n';
 
   let password = '';
@@ -10,15 +10,53 @@
   let loading = false;
   let step = 1; // 1: Welcome, 2: Password, 3: Vault, 4: Done
   let restartNotice = '';
+  let passwordError = '';
+
+  function validatePassword(): boolean {
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      passwordError = $t('setupWizard.passwordTooShort', { values: { min: MIN_PASSWORD_LENGTH } });
+      return false;
+    }
+    if (password !== confirmPassword) {
+      passwordError = $t('setupWizard.passwordMismatch');
+      return false;
+    }
+    passwordError = '';
+    return true;
+  }
+
+  // Password policy mirrors POST /config/setup (#1284): minimum 12 chars,
+  // common-password denylist enforced server-side.
+  const MIN_PASSWORD_LENGTH = 12;
+
+  // Lightweight strength score (0-4): rewards length and character variety.
+  // Indicator only — the server remains the authority.
+  function scorePassword(pw: string): number {
+    if (!pw) return 0;
+    let score = 0;
+    if (pw.length >= MIN_PASSWORD_LENGTH) score++;
+    if (pw.length >= 16) score++;
+    if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
+    if (/\d/.test(pw) && /[^a-zA-Z0-9]/.test(pw)) score++;
+    return score;
+  }
+
+  $: passwordScore = scorePassword(password);
+  $: passwordTooShort = password.length > 0 && password.length < MIN_PASSWORD_LENGTH;
+  $: passwordsMatch = !confirmPassword || password === confirmPassword;
+  $: canProceed = password.length >= MIN_PASSWORD_LENGTH && password === confirmPassword;
+  $: strengthLabel =
+    passwordScore <= 1
+      ? $t('setupWizard.strengthWeak')
+      : passwordScore === 2
+        ? $t('setupWizard.strengthFair')
+        : passwordScore === 3
+          ? $t('setupWizard.strengthGood')
+          : $t('setupWizard.strengthStrong');
 
   async function handleSetup() {
-    if (password !== confirmPassword) {
-      showNotification('Las contraseñas no coinciden', 'error');
-      return;
-    }
-
-    if (password.length < 4) {
-      showNotification('La contraseña debe tener al menos 4 caracteres', 'error');
+    if (!validatePassword()) {
+      step = 2;
       return;
     }
 
@@ -51,7 +89,7 @@
     {#if step === 1}
       <div class="step-content slide-in">
         <div class="icon-wrap">
-          <DynamicIcon name="Sparkles" size={32} color="var(--xp)" />
+          <Sparkles size={32} color="var(--xp)" />
         </div>
         <h2 class="title">¡Bienvenido a Joidy!</h2>
         <p class="desc">{$t('setupWizard.introDesc')}</p>
@@ -67,7 +105,7 @@
         <form
           onsubmit={(e) => {
             e.preventDefault();
-            if (password && confirmPassword) step = 3;
+            if (password && confirmPassword && validatePassword()) step = 3;
           }}
         >
           <div class="field">
@@ -77,19 +115,68 @@
               type="password"
               bind:value={password}
               class="input"
+              autocomplete="new-password"
+              minlength={MIN_PASSWORD_LENGTH}
               required
+              aria-invalid={passwordError ? 'true' : undefined}
+              aria-describedby={passwordError ? 'pwd-error' : undefined}
             />
+            <span class="field-hint"
+              >{$t('setupWizard.passwordHint', { values: { min: MIN_PASSWORD_LENGTH } })}</span
+            >
+            {#if password}
+              <div class="strength" aria-live="polite">
+                <div class="strength-bar">
+                  {#each [0, 1, 2, 3] as i (i)}
+                    <span
+                      class="segment"
+                      class:filled={i < passwordScore}
+                      class:weak={passwordScore <= 1}
+                      class:fair={passwordScore === 2}
+                      class:strong={passwordScore >= 3}
+                    ></span>
+                  {/each}
+                </div>
+                <span class="strength-label"
+                  >{$t('setupWizard.strengthLabel')}: {strengthLabel}</span
+                >
+              </div>
+            {/if}
+            {#if passwordTooShort}
+              <span class="field-error"
+                >{$t('setupWizard.passwordTooShort', {
+                  values: { min: MIN_PASSWORD_LENGTH },
+                })}</span
+              >
+            {/if}
           </div>
           <div class="field" style="margin-top: 12px;">
             <label for="pwd2">{$t('setupWizard.confirmPassword')}</label>
-            <input id="pwd2" type="password" bind:value={confirmPassword} class="input" required />
+            <input
+              id="pwd2"
+              type="password"
+              bind:value={confirmPassword}
+              class="input"
+              autocomplete="new-password"
+              minlength={MIN_PASSWORD_LENGTH}
+              required
+              aria-invalid={passwordError ? 'true' : undefined}
+              aria-describedby={passwordError ? 'pwd-error' : undefined}
+            />
+            {#if !passwordsMatch}
+              <span class="field-error">{$t('setupWizard.passwordMismatch')}</span>
+            {/if}
           </div>
+
+          {#if passwordError}
+            <p id="pwd-error" class="field-error" role="alert">{passwordError}</p>
+          {/if}
 
           <div class="actions">
             <button type="button" class="btn btn-ghost" onclick={() => (step = 1)}
               >{$t('setupWizard.back')}</button
             >
-            <button type="submit" class="btn btn-primary" disabled={!password || !confirmPassword}
+            <button type="submit" class="btn btn-primary" disabled={!canProceed}
               >{$t('setupWizard.next')}</button
             >
           </div>
@@ -136,7 +223,7 @@
     {:else if step === 4}
       <div class="step-content slide-in">
         <div class="icon-wrap">
-          <DynamicIcon name="CircleCheckBig" size={40} color="var(--success)" />
+          <CircleCheckBig size={40} color="var(--success)" />
         </div>
         <h2 class="title" style="color: var(--success);">¡Todo Listo!</h2>
         <p class="desc">{$t('setupWizard.doneDesc')}</p>
@@ -250,6 +337,51 @@
     line-height: 1.5;
   }
 
+  .field-error {
+    font-size: 11px;
+    color: var(--error, #e5534b);
+    line-height: 1.5;
+  }
+
+  .strength {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 2px;
+  }
+
+  .strength-bar {
+    display: flex;
+    gap: 4px;
+    flex: 1;
+  }
+
+  .segment {
+    height: 4px;
+    flex: 1;
+    border-radius: 2px;
+    background: var(--border);
+    transition: background 0.2s;
+  }
+
+  .segment.filled.weak {
+    background: var(--error, #e5534b);
+  }
+
+  .segment.filled.fair {
+    background: var(--xp);
+  }
+
+  .segment.filled.strong {
+    background: var(--success, #3fb950);
+  }
+
+  .strength-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
   .field-hint code {
     font-family: var(--font-mono);
     font-size: 10px;
@@ -272,6 +404,21 @@
 
   .input:focus {
     border-color: var(--xp);
+  }
+
+  .input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
+
+  .input[aria-invalid='true'] {
+    border-color: var(--error);
+  }
+
+  .field-error {
+    margin: 12px 0 0;
+    font-size: 12px;
+    color: var(--error);
   }
 
   .actions {

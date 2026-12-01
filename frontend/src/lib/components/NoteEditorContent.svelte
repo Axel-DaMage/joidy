@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import WysiwygEditor from './WysiwygEditor.svelte';
   import NoteEditorPreview from './NoteEditorPreview.svelte';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
-  import { extractTagsFromContent } from '$lib/utils/noteContent';
+  import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
+  import { VimEngine } from '$lib/utils/vimEngine';
+  import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
   import { highlightMarkdown } from '$lib/utils/markdownHighlight';
+  import { t } from 'svelte-i18n';
   import type { Note } from '$lib/api';
 
   interface Props {
@@ -23,6 +26,8 @@
     scheduleSnapshot: () => void;
     onContentChange: () => void;
     handleSave: () => void;
+    onUndo: () => void;
+    onRedo: () => void;
   }
 
   let {
@@ -41,10 +46,13 @@
     scheduleSnapshot,
     onContentChange,
     handleSave,
+    onUndo,
+    onRedo,
   }: Props = $props();
 
   let backdropEl = $state<HTMLElement | undefined>();
   let lineGutterEl = $state<HTMLElement | undefined>();
+  let vimCaretEl = $state<HTMLElement | undefined>();
 
   function syncScroll() {
     if (backdropEl && textareaEl) {
@@ -54,29 +62,33 @@
     if (lineGutterEl && textareaEl) {
       lineGutterEl.scrollTop = textareaEl.scrollTop;
     }
+    if (vimCaretEl && textareaEl) {
+      vimCaretEl.scrollTop = textareaEl.scrollTop;
+      vimCaretEl.scrollLeft = textareaEl.scrollLeft;
+    }
   }
 
-  // Cheap computations stay on visibleEditorContent (instant feedback)
-  let lineCount = $derived(Math.max(1, visibleEditorContent.split('\n').length));
-  let lineNumbers = $derived(Array.from({ length: lineCount }, (_, i) => i + 1));
+  // Cheap computations stay on visibleEditorContent (instant feedback).
+  // countLines avoids the full split() array allocation on every keystroke —
+  // on a 2,000-line note that is a 2,000-element array per character (#1311).
+  function countLines(s: string): number {
+    let n = 1;
+    for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) n++;
+    return n;
+  }
+  let lineCount = $derived(countLines(visibleEditorContent));
+  // One pre-formatted text node replaces the old {#each} of one div per line
+  // (2,000+ DOM nodes recreated on every newline on large notes, #1311).
+  let lineNumbersText = $derived(
+    Array.from({ length: lineCount }, (_, i) => i + 1).join('\n')
+  );
 
-  function updateVisibleContent(e: Event) {
-    const val = (e.currentTarget as HTMLTextAreaElement).value;
-    scheduleSnapshot();
-    let nextContent = val;
+  // Tag extraction runs two regex sweeps over the entire document — debounce
+  // it instead of scanning 100KB+ per keystroke (#1311). A trailing call
+  // keeps tags in sync; flushTagSync() forces it before save/destroy.
+  let tagSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
-    if ($hideTagsLine && tags.length > 0 && currentTagsLine) {
-      if (!nextContent.includes(currentTagsLine)) {
-        nextContent = nextContent.trim() + '\n\n' + currentTagsLine;
-      }
-    }
-
-    if (!$showFrontmatter && rawFrontmatter) {
-      nextContent = rawFrontmatter + '\n\n' + nextContent.trim();
-    }
-
-    content = nextContent;
-
+  function syncTagsFromContent() {
     const currentContentTags = extractTagsFromContent(content);
     const added = currentContentTags.filter((t) => !previousContentTags.includes(t));
     const removed = previousContentTags.filter((t) => !currentContentTags.includes(t));
@@ -100,39 +112,175 @@
 
     if (tagsChanged) tags = newTags;
     previousContentTags = currentContentTags;
+  }
 
+  function scheduleTagSync() {
+    if (tagSyncTimer) clearTimeout(tagSyncTimer);
+    tagSyncTimer = setTimeout(() => {
+      tagSyncTimer = null;
+      syncTagsFromContent();
+    }, 300);
+  }
+
+  // Flushes any pending tag sync — called by NoteEditor before saving so a
+  // `# Tags:` line typed <300ms before Ctrl+S is not lost (#1311).
+  export function flushTagSync() {
+    if (tagSyncTimer) {
+      clearTimeout(tagSyncTimer);
+      tagSyncTimer = null;
+      syncTagsFromContent();
+    }
+  }
+
+  function applyVisibleValue(val: string) {
+    scheduleSnapshot();
+    content = recomposeHiddenSlices(val, {
+      tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',
+      frontmatter: !$showFrontmatter ? rawFrontmatter : '',
+    });
+
+    scheduleTagSync();
     onContentChange();
   }
 
-  function handleWysiwygChange(e: CustomEvent<string>) {
-    const md = e.detail;
+  function updateVisibleContent(e: Event) {
+    const el = e.currentTarget as HTMLTextAreaElement;
+    applyVisibleValue(el.value);
+    vimCaret = el.selectionStart;
+  }
+
+  // ── Vim mode (#1666) ──────────────────────────────────────────────────────
+  // The engine is a pure state machine (lib/utils/vimEngine): it never touches
+  // the DOM, works on the *visible* buffer, and hands back caret moves, edits
+  // (recomposed with the hidden frontmatter/tags slices via applyVisibleValue)
+  // or undo/redo actions mapped to the editor's existing UndoHistory.
+  const vim = new VimEngine();
+  let vimCaret = $state(0);
+  // Touch-only devices never get modal editing — it would trap the virtual
+  // keyboard in NORMAL mode. Touch laptops (fine+coarse pointer) keep it.
+  let vimActive = $derived($vimModeEnabled && !isTouchDevice());
+
+  // Fresh engine every time vim mode kicks in so a stale pending operator or
+  // insert session never leaks across toggles/notes.
+  $effect(() => {
+    if (vimActive) {
+      vim.reset();
+      vimEditorMode.set('normal');
+    }
+  });
+
+  function syncVimCaret() {
+    if (textareaEl) vimCaret = textareaEl.selectionStart;
+  }
+
+  function handleVimKeydown(e: KeyboardEvent) {
+    if (!vimActive || !textareaEl) return;
+    // 229 = IME processing keyCode on some browsers; e.isComposing covers the
+    // rest. Composition (accents, CJK) must flow through untouched.
+    if (e.isComposing || e.keyCode === 229) return;
+    const res = vim.handleKey(e, {
+      text: textareaEl.value,
+      start: textareaEl.selectionStart,
+      end: textareaEl.selectionEnd,
+    });
+    if (!res.handled) return;
+    // Consumed keys must not reach the window-level shortcuts (a vim 'p' would
+    // otherwise also trigger Ctrl+P preview if a modifier leaked through).
+    e.preventDefault();
+    e.stopPropagation();
+    if (res.mode) {
+      // The engine reports transitions — the host applies them to both the
+      // engine itself (handleKey branches on it) and the badge store.
+      vim.mode = res.mode;
+      vimEditorMode.set(res.mode);
+    }
+    if (res.action === 'undo') {
+      onUndo();
+      return;
+    }
+    if (res.action === 'redo') {
+      onRedo();
+      return;
+    }
+    if (res.edit) {
+      const caret = res.edit.caret;
+      applyVisibleValue(res.edit.text);
+      tick().then(() => {
+        textareaEl?.setSelectionRange(caret, caret);
+        vimCaret = caret;
+      });
+    } else if (res.caret !== undefined) {
+      textareaEl.setSelectionRange(res.caret, res.caret);
+      vimCaret = res.caret;
+    } else {
+      syncVimCaret();
+    }
+  }
+
+  function escapeHtml(s: string): string {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // Block-caret overlay for NORMAL mode: a transparent mirror of the text with
+  // a highlighted span at the caret offset. It renders in a layer stacked
+  // between the syntax backdrop and the (transparent-text) textarea, sharing
+  // their exact box model so the block lands on the character under the caret.
+  let vimCaretHtml = $derived(
+    (() => {
+      const text = visibleEditorContent;
+      const pos = Math.min(Math.max(0, vimCaret), text.length);
+      const at = text[pos];
+      // Normal char → the span *is* that char (layout identical). Newline or
+      // EOF → a space-shaped block that doesn't consume the line break.
+      const consume = at !== undefined && at !== '\n';
+      const marked = `<span class="vim-block">${consume ? escapeHtml(at as string) : ' '}</span>`;
+      let html = escapeHtml(text.slice(0, pos)) + marked + escapeHtml(text.slice(consume ? pos + 1 : pos));
+      if (html.endsWith('\n')) html += '<br/>';
+      return html;
+    })()
+  );
+
+  // The WYSIWYG editor never receives the frontmatter block: marked parses
+  // `---` as setext/`<hr>` and turndown can't emit YAML back, so a round-trip
+  // would corrupt it. It's re-attached on every change instead — regardless
+  // of the showFrontmatter preference (#1304).
+  let wysiwygContent = $derived(
+    visibleEditorContent.replace(/^---\r?\n[\s\S]*?\r?\n---[\r\n]*/, '')
+  );
+
+  function handleWysiwygChange(md: string) {
     scheduleSnapshot();
-    let nextContent = md;
-
-    if ($hideTagsLine && tags.length > 0 && currentTagsLine) {
-      if (!nextContent.includes(currentTagsLine)) {
-        nextContent = nextContent.trim() + '\n\n' + currentTagsLine;
-      }
-    }
-
-    if (!$showFrontmatter && rawFrontmatter) {
-      nextContent = rawFrontmatter + '\n\n' + nextContent.trim();
-    }
-
-    content = nextContent;
+    content = recomposeHiddenSlices(md, {
+      tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',
+      frontmatter: rawFrontmatter,
+    });
     onContentChange();
   }
 
   // Editor syntax highlight: update on the next animation frame instead of the
   // 300ms debounce. rAF coalesces multiple keystrokes into a single ~16ms
   // render, so typed characters are styled immediately without re-running the
-  // regex highlighter more than once per frame (#703).
+  // regex highlighter more than once per frame (#703). On very large notes the
+  // regex pass is too heavy for a per-frame budget, so it trails at 250ms
+  // instead — typing stays responsive and highlighting catches up on a pause
+  // (#1311).
+  const HIGHLIGHT_DEBOUNCE_THRESHOLD = 50_000; // chars
   let editorHighlightedHtml = $state('');
   let highlightRaf: ReturnType<typeof requestAnimationFrame> | null = null;
+  let highlightTimer: ReturnType<typeof setTimeout> | null = null;
 
   $effect(() => {
     const current = visibleEditorContent;
-    if (typeof requestAnimationFrame === 'function') {
+    if (highlightTimer !== null) {
+      clearTimeout(highlightTimer);
+      highlightTimer = null;
+    }
+    if (current.length > HIGHLIGHT_DEBOUNCE_THRESHOLD) {
+      highlightTimer = setTimeout(() => {
+        editorHighlightedHtml = highlightMarkdown(current);
+        highlightTimer = null;
+      }, 250);
+    } else if (typeof requestAnimationFrame === 'function') {
       if (highlightRaf !== null) cancelAnimationFrame(highlightRaf);
       highlightRaf = requestAnimationFrame(() => {
         editorHighlightedHtml = highlightMarkdown(current);
@@ -145,6 +293,9 @@
 
   onDestroy(() => {
     if (highlightRaf !== null) cancelAnimationFrame(highlightRaf);
+    if (highlightTimer !== null) clearTimeout(highlightTimer);
+    if (tagSyncTimer) clearTimeout(tagSyncTimer);
+    syncTagsFromContent();
   });
 </script>
 
@@ -155,7 +306,7 @@
   {:else if wysiwygMode}
     <WysiwygEditor
       bind:this={wysiwygRef}
-      content={visibleEditorContent}
+      content={wysiwygContent}
       placeholder="Escribe algo... (Ctrl+S para guardar)"
       oncontentchange={handleWysiwygChange}
       onsave={handleSave}
@@ -163,20 +314,28 @@
   {:else}
     <div class="editor-container">
       <div class="line-gutter" bind:this={lineGutterEl} aria-hidden="true">
-        {#each lineNumbers as line}
-          <div class="line-number">{line}</div>
-        {/each}
+        <pre class="line-numbers">{lineNumbersText}</pre>
       </div>
       <div class="backdrop" bind:this={backdropEl} aria-hidden="true">
         <div class="highlights">{@html editorHighlightedHtml}</div>
       </div>
+      {#if vimActive && $vimEditorMode === 'normal'}
+        <div class="vim-caret-layer" bind:this={vimCaretEl} aria-hidden="true">
+          <div class="vim-caret-text">{@html vimCaretHtml}</div>
+        </div>
+      {/if}
       <textarea
         class="content-textarea"
+        class:vim-normal={vimActive && $vimEditorMode === 'normal'}
         bind:this={textareaEl}
         value={visibleEditorContent}
         oninput={updateVisibleContent}
+        onkeydown={handleVimKeydown}
+        onclick={syncVimCaret}
+        onkeyup={syncVimCaret}
         onscroll={syncScroll}
         placeholder="Escribe en markdown... (Ctrl+S para guardar, Ctrl+P para preview)"
+        aria-label={$t('noteEditor.contentLabel')}
         spellcheck="false"></textarea>
     </div>
   {/if}
@@ -215,10 +374,13 @@
     pointer-events: none;
   }
 
-  .line-number {
-    height: 1.7em;
+  .line-numbers {
+    margin: 0;
+    font: inherit;
     line-height: 1.7;
     padding-right: 10px;
+    text-align: right;
+    user-select: none;
   }
 
   .backdrop {
@@ -268,9 +430,67 @@
     color: var(--text-muted);
   }
 
+  /* Vim NORMAL mode: the native line caret is hidden and replaced by the
+     .vim-block span painted in .vim-caret-layer below. */
+  .content-textarea.vim-normal {
+    caret-color: transparent;
+  }
+
+  /* Same box model as .backdrop/.highlights so the block lands exactly on the
+     character under the caret. Text is transparent — only .vim-block shows. */
+  .vim-caret-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .vim-caret-text {
+    padding: 24px 24px 24px 60px;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    color: transparent;
+    tab-size: 2;
+  }
+
+  .vim-caret-layer :global(.vim-block) {
+    background: var(--xp, var(--accent));
+    color: var(--bg);
+    border-radius: 1px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .vim-caret-layer :global(.vim-block) {
+      animation: vim-caret-blink 1.1s steps(1) infinite;
+    }
+  }
+
+  @keyframes vim-caret-blink {
+    0%,
+    55% {
+      opacity: 1;
+    }
+    56%,
+    100% {
+      opacity: 0;
+    }
+  }
+
   /* Style selection to be visible over transparent text */
   .content-textarea::selection {
     background: color-mix(in srgb, var(--xp) 30%, transparent);
     color: transparent;
+  }
+
+  /* The editor is borderless by design — keep a subtle keyboard-focus cue. */
+  .content-textarea:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--xp) 60%, transparent);
+    outline-offset: -2px;
   }
 </style>

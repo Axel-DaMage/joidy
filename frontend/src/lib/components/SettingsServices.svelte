@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { LoaderCircle, Moon, Power, Sun, TriangleAlert } from 'lucide-svelte';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
 
@@ -97,12 +97,8 @@
   }
 </script>
 
-<!-- Servicios (Power Management) -->
-<section class="section">
-  <div class="section-title" style="color: var(--xp, var(--accent));">
-    <DynamicIcon name="Power" size={12} /> Servicios
-  </div>
-
+<!-- Servicios (Power Management) — el marco lo aporta SettingsSection (#1671). -->
+<div class="section-content">
   {#if powerLoading}
     <p class="hint">Cargando estado de servicios…</p>
   {:else if !powerStatus || !powerStatus.docker_available}
@@ -151,9 +147,9 @@
           disabled={powerActionLoading !== null}
         >
           {#if powerActionLoading === 'wake'}
-            <DynamicIcon name="LoaderCircle" size={12} /> Despertando…
+            <LoaderCircle size={12} /> Despertando…
           {:else}
-            <DynamicIcon name="Sun" size={12} /> Despertar
+            <Sun size={12} /> Despertar
           {/if}
         </button>
       {:else}
@@ -164,9 +160,9 @@
           title="Detiene AI Service y Worker para ahorrar recursos"
         >
           {#if powerActionLoading === 'sleep'}
-            <DynamicIcon name="LoaderCircle" size={12} /> Hibernando…
+            <LoaderCircle size={12} /> Hibernando…
           {:else}
-            <DynamicIcon name="Moon" size={12} /> Hibernar
+            <Moon size={12} /> Hibernar
           {/if}
         </button>
       {/if}
@@ -178,7 +174,7 @@
           disabled={powerActionLoading !== null}
           title="Detiene todos los servicios excepto la API y la base de datos"
         >
-          <DynamicIcon name="Power" size={12} /> Apagar
+          <Power size={12} /> Apagar
         </button>
       {:else}
         <button
@@ -187,9 +183,9 @@
           disabled={powerActionLoading !== null}
         >
           {#if powerActionLoading === 'shutdown'}
-            <DynamicIcon name="LoaderCircle" size={12} /> Apagando…
+            <LoaderCircle size={12} /> Apagando…
           {:else}
-            <DynamicIcon name="TriangleAlert" size={12} /> Confirmar apagado
+            <TriangleAlert size={12} /> Confirmar apagado
           {/if}
         </button>
         <button
@@ -208,7 +204,7 @@
       <span class="mono">joidy up</span> para reiniciar.
     </p>
   {/if}
-</section>
+</div>
 
 <style>
   /* Restaurada: se perdió en el split #1067; el markup usaba la clase
@@ -218,23 +214,6 @@
     color: var(--text-muted);
     line-height: 1.6;
     margin-top: 8px;
-  }
-
-  .section {
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--border-light);
-  }
-
-  .section-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    margin-bottom: 12px;
   }
 
   /* ── Power management ──────────────────────────────────────────────────── */
@@ -271,7 +250,7 @@
   }
 
   .power-service-badge.stopped {
-    color: var(--text-disabled);
+    color: var(--text-muted);
   }
 
   .power-actions {

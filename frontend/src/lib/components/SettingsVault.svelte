@@ -1,5 +1,5 @@
 <script lang="ts">
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { FolderRoot } from 'lucide-svelte';
   import { writeInObsidian } from '$lib/stores/settings';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
@@ -11,14 +11,11 @@
   let { systemConfig = $bindable(), isConfigured }: Props = $props();
 </script>
 
-<!-- Vault -->
-<section class="section">
-  <div class="section-title" style="color: var(--xp, var(--accent));">
-    <DynamicIcon name="Database" size={12} /> Obsidian Vault
-  </div>
+<!-- Vault — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
+<div class="section-content">
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
-      <span>Directorio del Vault</span>
+      <span id="sv-vault-dir-label">Directorio del Vault</span>
       {#if isConfigured('obsidian_vault_path')}<span class="configured-badge">✓</span>{/if}
     </div>
     <div
@@ -30,6 +27,8 @@
         class="setting-input mono"
         style="border: none; background: transparent; flex: 1; padding-left: 2px;"
         placeholder="~/Documentos/notas/mi-vault"
+        aria-labelledby="sv-vault-dir-label"
+        autocomplete="off"
         bind:value={systemConfig.obsidian_vault_path}
       />
     </div>
@@ -41,29 +40,37 @@
   </div>
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
-      <span>Carpeta de notas diarias</span>
+      <span id="sv-daily-folder-label">Carpeta de notas diarias</span>
       {#if isConfigured('daily_notes_folder')}<span class="configured-badge">✓</span>{/if}
     </div>
     <div
       style="display: flex; align-items: center; gap: 2px; padding: 0 10px; background: var(--elevated); border: 1px solid var(--border); border-radius: var(--r);"
       class="input-wrapper"
     >
-      <span class="mono" style="color: var(--text-disabled); font-size: 11px;">~</span>
+      <span class="mono" style="color: var(--text-muted); font-size: 11px;">~</span>
       <input
         type="text"
         class="setting-input mono"
         style="border: none; background: transparent; flex: 1; padding-left: 2px;"
         placeholder="Ejemplo/Daily"
+        aria-labelledby="sv-daily-folder-label"
+        autocomplete="off"
         bind:value={systemConfig.daily_notes_folder}
       />
     </div>
   </div>
   <div class="row">
     <div class="row-label">
-      <DynamicIcon name="FolderRoot" size={13} />
+      <FolderRoot size={13} />
       <span>Escribir en Vault nativo</span>
     </div>
-    <button class="toggle" onclick={() => writeInObsidian.toggle()}>
+    <button
+      class="toggle"
+      role="switch"
+      aria-checked={$writeInObsidian}
+      aria-label="Escribir en Vault nativo"
+      onclick={() => writeInObsidian.toggle()}
+    >
       <span class:active={!$writeInObsidian}>aislado</span>
       <span class="sep">/</span>
       <span class:active={$writeInObsidian}>nativo</span>
@@ -76,26 +83,9 @@
       Joidy creará las notas directamente en la raíz de tu Vault.
     {/if}
   </p>
-</section>
+</div>
 
 <style>
-  .section {
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--border-light);
-  }
-
-  .section-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    margin-bottom: 12px;
-  }
-
   .row {
     display: flex;
     align-items: center;
@@ -147,7 +137,9 @@
   .toggle .active {
     color: var(--text-primary);
   }
-  .toggle .sep,
+  .toggle .sep {
+    color: var(--border);
+  }
   .setting-input {
     background: var(--elevated);
     border: 1px solid var(--border);
@@ -159,8 +151,9 @@
     transition: border-color var(--t-fast);
     width: 100%;
   }
-  .setting-input:focus {
-    outline: none;
+  .setting-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
   }
 
   .input-wrapper:focus-within {

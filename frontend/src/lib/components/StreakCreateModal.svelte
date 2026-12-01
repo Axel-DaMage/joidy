@@ -1,49 +1,65 @@
+<script module lang="ts">
+  export interface StreakSavePayload {
+    name: string; emoji: string; icon: string; description: string;
+    color: string; theme: string; category: string;
+    start_date: string | null; target_date: string | null;
+    offset: number; frequency: string; frequency_days: number;
+    snowball_mode: boolean;
+    freeze_count: number;
+  }
+</script>
+
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte';
-  import { X, Calendar, Snowflake, Target, Clock, Archive } from 'lucide-svelte';
+  import X from 'lucide-svelte/icons/x';
+  import Calendar from 'lucide-svelte/icons/calendar';
+  import Snowflake from 'lucide-svelte/icons/snowflake';
+  import Target from 'lucide-svelte/icons/target';
+  import Clock from 'lucide-svelte/icons/clock';
+  import Archive from 'lucide-svelte/icons/archive';
   import StreakIcon from '$lib/components/StreakIcon.svelte';
   import LazyIconPicker from '$lib/components/LazyIconPicker.svelte';
   import type { PersonalStreak } from '$lib/api';
   import { suggestEmoji, suggestIcon, suggestIconKey } from '$lib/utils/iconSuggest';
   import { liquidGlass } from '$lib/actions/liquidGlass';
+  import { focusTrap } from '$lib/actions/focusTrap';
   import { getContrastColor } from '$lib/stores/settings';
   import { t } from 'svelte-i18n';
 
-  export let open = false;
-  export let editStreak: PersonalStreak | null = null;
+  interface Props {
+    open?: boolean;
+    editStreak?: PersonalStreak | null;
+    onclose?: () => void;
+    onsave?: (data: StreakSavePayload) => void;
+    onarchive?: () => void;
+  }
 
-  const dispatch = createEventDispatcher<{
-    close: void;
-    save: {
-      name: string; emoji: string; icon: string; description: string;
-      color: string; theme: string; category: string;
-      start_date: string | null; target_date: string | null;
-      offset: number; frequency: string; frequency_days: number;
-      snowball_mode: boolean;
-      freeze_count: number;
-    };
-    archive: void;
-  }>();
+  let {
+    open = $bindable(false),
+    editStreak = null,
+    onclose = undefined,
+    onsave = undefined,
+    onarchive = undefined,
+  }: Props = $props();
 
   // ── Form state ──────────────────────────────────────────────────────────────
-  let name = '';
-  let emoji = '🔥';
-  let icon = '';
-  let description = '';
-  let color = '#c8a96e';
-  let theme = 'solid';
-  let category = 'general';
-  let startDate = new Date().toISOString().split('T')[0];
-  let targetDate = '';
-  let offset = 0;
-  let frequency = 'daily';
-  let frequencyDays = 1;
-  let snowballMode = false;
-  let freezeCount = 0;
-  let useIcon = false;
+  let name = $state('');
+  let emoji = $state('🔥');
+  let icon = $state('');
+  let description = $state('');
+  let color = $state('#c8a96e');
+  let theme = $state('solid');
+  let category = $state('general');
+  let startDate = $state(new Date().toISOString().split('T')[0]);
+  let targetDate = $state('');
+  let offset = $state(0);
+  let frequency = $state('daily');
+  let frequencyDays = $state(1);
+  let snowballMode = $state(false);
+  let freezeCount = $state(0);
+  let useIcon = $state(false);
   // #1092 — la elección manual del usuario no se sobreescribe
-  let emojiManual = false;
-  let iconManual = false;
+  let emojiManual = $state(false);
+  let iconManual = $state(false);
 
   // ── Presets ─────────────────────────────────────────────────────────────────
   const COLOR_PRESETS = [
@@ -83,12 +99,12 @@
     return Math.max(0, diffDays);
   }
 
-  $: {
+  $effect(() => {
     if (startDate && !editStreak) {
       const today = new Date().toISOString().split('T')[0];
       offset = calculateDaysBetween(startDate, today);
     }
-  }
+  });
 
   const CATEGORIES = [
     { id: 'general',     label: 'General',     icon: 'Layers' },
@@ -112,11 +128,11 @@
   ];
 
   // ── Sections ────────────────────────────────────────────────────────────────
-  let activeSection = 'basics';
+  let activeSection = $state('basics');
 
   // ── Lifecycle ───────────────────────────────────────────────────────────────
-  $: if (open) {
-    if (editStreak) {
+  $effect(() => {
+    if (open && editStreak) {
       name = editStreak.name;
       emoji = editStreak.emoji;
       icon = editStreak.icon || '';
@@ -134,11 +150,11 @@
       freezeCount = editStreak.freeze_count || 0;
       emojiManual = true;
       iconManual = true;
-    } else {
+    } else if (open) {
       resetForm();
     }
-    activeSection = 'basics';
-  }
+    if (open) activeSection = 'basics';
+  });
 
   function resetForm() {
     name = ''; emoji = '🔥'; icon = ''; useIcon = false;
@@ -149,11 +165,11 @@
     frequencyDays = 1; snowballMode = false; freezeCount = 0;
   }
 
-  function close() { dispatch('close'); }
+  function close() { onclose?.(); }
 
   function save() {
     if (!name.trim()) return;
-    dispatch('save', {
+    onsave?.({
       name: name.trim(),
       emoji: useIcon ? '' : emoji,
       icon: useIcon ? icon : '',
@@ -173,26 +189,24 @@
   }
 
   function archive() {
-    dispatch('archive');
+    onarchive?.();
   }
 
   function onBackdrop(e: MouseEvent) {
     if (e.target === e.currentTarget) close();
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') close();
-  }
-
-  $: isEdit = !!editStreak;
-  $: canSave = name.trim().length > 0;
+  let isEdit = $derived(!!editStreak);
+  let canSave = $derived(name.trim().length > 0);
 
   // #1092 — sugerencia automática de icono/emoji al escribir el nombre
-  $: suggestedEmoji = suggestEmoji(name, '🔥');
-  $: suggestedIcon = suggestIcon(name, 'Flame');
-  $: hasSuggestion = suggestIconKey(name) !== null;
-  $: if (!emojiManual) emoji = suggestedEmoji;
-  $: if (!iconManual) icon = suggestedIcon;
+  let suggestedEmoji = $derived(suggestEmoji(name, '🔥'));
+  let suggestedIcon = $derived(suggestIcon(name, 'Flame'));
+  let hasSuggestion = $derived(suggestIconKey(name) !== null);
+  $effect(() => {
+    if (!emojiManual) emoji = suggestedEmoji;
+    if (!iconManual) icon = suggestedIcon;
+  });
 
   function useSuggested() {
     if (useIcon) {
@@ -204,7 +218,7 @@
     }
   }
 
-  $: previewStyle = `--theme-ac: ${color};`;
+  let previewStyle = $derived(`--theme-ac: ${color};`);
 
   function previewFreqLabel(): string {
     if (frequency === 'weekly') return $t('streakCreateModal.weekly');
@@ -216,14 +230,23 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
-
 {#if open}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="modal-backdrop" role="presentation" onclick={onBackdrop}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="modal-panel" role="dialog" tabindex="-1" aria-modal="true" aria-label={$t('streakCreateModal.createTitle')} onclick={(e) => e.stopPropagation()}>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="modal-panel"
+      role="dialog"
+      tabindex="-1"
+      aria-modal="true"
+      aria-labelledby="streak-modal-title"
+      use:focusTrap={{ initialFocus: '#streak-modal-name', onEscape: close }}
+      onclick={(e) => e.stopPropagation()}
+    >
       <div class="modal-header">
-        <span class="modal-title mono">{isEdit ? 'EDITAR RACHA' : 'NUEVA RACHA'}</span>
+        <span id="streak-modal-title" class="modal-title mono">{isEdit ? 'EDITAR RACHA' : 'NUEVA RACHA'}</span>
         <button class="close-btn" onclick={close} aria-label={$t('streakCreateModal.close')}><X size={14} /></button>
       </div>
 
@@ -244,17 +267,17 @@
             <div class="field">
               <span class="field-label">{$t('streakCreateModal.frequency')}</span>
               <div class="freq-row">
-                <button class="freq-btn" class:selected={frequency === 'daily'} onclick={() => { frequency = 'daily'; frequencyDays = 1; }}>{$t('streakCreateModal.daily')}</button>
-                <button class="freq-btn" class:selected={frequency === 'weekly'} onclick={() => { frequency = 'weekly'; frequencyDays = 1; }}>{$t('streakCreateModal.weekly')}</button>
-                <button class="freq-btn" class:selected={frequency === 'monthly'} onclick={() => { frequency = 'monthly'; frequencyDays = 1; }}>{$t('streakCreateModal.monthly')}</button>
-                <button class="freq-btn" class:selected={frequency === 'every_n'} onclick={() => { frequency = 'every_n'; }}>{$t('streakCreateModal.everyN')}</button>
+                <button class="freq-btn" class:selected={frequency === 'daily'} aria-pressed={frequency === 'daily'} onclick={() => { frequency = 'daily'; frequencyDays = 1; }}>{$t('streakCreateModal.daily')}</button>
+                <button class="freq-btn" class:selected={frequency === 'weekly'} aria-pressed={frequency === 'weekly'} onclick={() => { frequency = 'weekly'; frequencyDays = 1; }}>{$t('streakCreateModal.weekly')}</button>
+                <button class="freq-btn" class:selected={frequency === 'monthly'} aria-pressed={frequency === 'monthly'} onclick={() => { frequency = 'monthly'; frequencyDays = 1; }}>{$t('streakCreateModal.monthly')}</button>
+                <button class="freq-btn" class:selected={frequency === 'every_n'} aria-pressed={frequency === 'every_n'} onclick={() => { frequency = 'every_n'; }}>{$t('streakCreateModal.everyN')}</button>
               </div>
             </div>
 
             {#if frequency === 'every_n'}
               <div class="freq-n-row">
                 <span class="freq-n-label">{$t('streakCreateModal.every')}</span>
-                <input type="number" bind:value={frequencyDays} min="1" max="365" class="freq-n-input" />
+                <input type="number" bind:value={frequencyDays} min="1" max="365" class="freq-n-input" aria-label={$t('streakCreateModal.everyNDays')} />
                 <span class="freq-n-label">{$t('streakCreateModal.days')}</span>
               </div>
             {/if}
@@ -293,7 +316,7 @@
               <span class="field-label">{$t('streakCreateModal.visualTheme')}</span>
               <div class="theme-grid">
                 {#each THEMES as themeOpt}
-                  <button class="theme-btn" class:selected={theme === themeOpt.id} onclick={() => theme = themeOpt.id}>
+                  <button class="theme-btn" class:selected={theme === themeOpt.id} aria-pressed={theme === themeOpt.id} onclick={() => theme = themeOpt.id}>
                     {themeOpt.label}
                   </button>
                 {/each}
@@ -344,7 +367,7 @@
               <div class="field icon-picker-field">
                 <div class="emoji-grid">
                   {#each EMOJIS as e}
-                    <button class="emoji-btn" class:selected={emoji === e} onclick={() => { emoji = e; emojiManual = true; }}>{e}</button>
+                    <button class="emoji-btn" class:selected={emoji === e} aria-pressed={emoji === e} onclick={() => { emoji = e; emojiManual = true; }}>{e}</button>
                   {/each}
                 </div>
               </div>
@@ -375,6 +398,7 @@
                     class="color-swatch"
                     value={color}
                     oninput={(e) => color = e.currentTarget.value}
+                    aria-label={$t('streakCreateModal.streakColor')}
                   />
                 </div>
                 <input
@@ -383,6 +407,7 @@
                   maxlength="7"
                   bind:value={color}
                   placeholder="#c8a96e"
+                  aria-label={$t('streakCreateModal.streakColorHex')}
                 />
               </div>
             </div>
@@ -610,7 +635,7 @@
     display: flex; align-items: center; justify-content: center; gap: 4px;
     text-align: center;
   }
-  .optional { font-size: 9px; color: var(--text-disabled); text-transform: lowercase; }
+  .optional { font-size: 9px; color: var(--text-muted); text-transform: lowercase; }
 
   .field input {
     background: var(--surface); border: 1px solid var(--border);
@@ -618,6 +643,10 @@
     font-size: 13px; outline: none; transition: border-color 0.15s;
   }
   .field input:focus { border-color: var(--text-muted); }
+  .field input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
 
   .field input[type="number"] {
     -moz-appearance: textfield;
@@ -631,7 +660,7 @@
   }
 
   .field-hint {
-    font-size: 10px; color: var(--text-disabled); line-height: 1.3;
+    font-size: 10px; color: var(--text-muted); line-height: 1.3;
     min-height: 26px;
   }
 
@@ -682,6 +711,10 @@
     -moz-appearance: textfield; appearance: textfield;
   }
   .freq-n-input:focus { border-color: var(--text-muted); }
+  .freq-n-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
   .freq-n-input::-webkit-outer-spin-button,
   .freq-n-input::-webkit-inner-spin-button {
     -webkit-appearance: none; margin: 0;
@@ -825,6 +858,10 @@
     transition: border-color 0.15s;
   }
   .hex-input:focus { border-color: var(--text-muted); }
+  .hex-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
 
   /* Footer */
   .modal-footer {

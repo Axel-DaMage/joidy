@@ -1,6 +1,20 @@
 <script lang="ts">
-  import DynamicIcon from './DynamicIcon.svelte';
-  import { accentColors, MAX_COLORS } from '$lib/stores/settings';
+  import { AlertTriangle, Minus, Plus } from 'lucide-svelte';
+  import { t } from 'svelte-i18n';
+  import {
+    accentColors,
+    getAccentWarnings,
+    themeMode,
+    MAX_COLORS,
+  } from '$lib/stores/settings';
+
+  // Non-blocking WCAG check (#1655): flag picks whose contrast vs the active
+  // theme background falls below the 3:1 UI floor. The applied palette is
+  // still auto-corrected — this only tells the user their raw pick is dim.
+  $: warnings = new Set(getAccentWarnings($accentColors, $themeMode).map((w) => w.index));
+  $: warningLabel = $t('settings.accentContrastWarn', {
+    values: { theme: $t(`settings.${$themeMode}`) },
+  });
 
   function onColorPicker(i: number, e: Event) {
     accentColors.setColor(i, (e.target as HTMLInputElement).value);
@@ -105,7 +119,13 @@
   {#each $accentColors as color, i}
     <div class="color-entry">
       <span class="color-idx mono">{i + 1}</span>
-      <input type="color" class="color-swatch" value={color} oninput={(e) => onColorPicker(i, e)} />
+      <input
+        type="color"
+        class="color-swatch"
+        value={color}
+        aria-label="Color {i + 1}"
+        oninput={(e) => onColorPicker(i, e)}
+      />
       <input
         type="text"
         class="hex-input mono"
@@ -113,7 +133,18 @@
         value={color}
         oninput={(e) => onHex(i, e)}
         placeholder="#c8a96e"
+        aria-label="Color {i + 1} hex"
       />
+      {#if warnings.has(i)}
+        <span
+          class="contrast-warn"
+          role="img"
+          title={warningLabel}
+          aria-label={warningLabel}
+        >
+          <AlertTriangle size={12} />
+        </span>
+      {/if}
       {#if $accentColors.length > 1}
         <button
           class="color-rm"
@@ -121,16 +152,23 @@
           title="Quitar"
           aria-label="Quitar"
         >
-          <DynamicIcon name="Minus" size={10} />
+          <Minus size={10} />
         </button>
       {/if}
     </div>
   {/each}
 </div>
 
+{#if warnings.size > 0}
+  <p class="accent-warn-note mono">
+    <AlertTriangle size={10} />
+    {warningLabel}
+  </p>
+{/if}
+
 {#if $accentColors.length < MAX_COLORS}
   <button class="add-color-btn mono" onclick={() => accentColors.addColor()}>
-    <DynamicIcon name="Plus" size={10} /> agregar color
+    <Plus size={10} /> agregar color
   </button>
 {/if}
 
@@ -138,7 +176,7 @@
   /* ── Accent gradient builder ── */
   .gradient-preview {
     height: 24px;
-    border-radius: 4px;
+    border-radius: var(--r);
     margin: 8px 0 10px;
     transition: background 300ms ease;
     overflow-x: auto;
@@ -168,7 +206,7 @@
   .color-limit-note {
     margin: -4px 0 10px;
     font-size: 10px;
-    color: var(--text-disabled);
+    color: var(--text-muted);
     letter-spacing: 0.04em;
   }
 
@@ -186,7 +224,7 @@
 
   .color-idx {
     font-size: 9px;
-    color: var(--text-disabled);
+    color: var(--text-muted);
     width: 10px;
     text-align: right;
   }
@@ -216,6 +254,10 @@
   .hex-input:focus {
     border-color: var(--text-muted);
   }
+  .hex-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
 
   .color-rm {
     width: 22px;
@@ -236,6 +278,24 @@
   .color-rm:hover {
     color: var(--error);
     border-color: var(--error);
+  }
+
+  /* Low-contrast indicator (#1655) — warning only, never blocks the pick. */
+  .contrast-warn {
+    display: flex;
+    align-items: center;
+    color: var(--warning);
+    flex-shrink: 0;
+  }
+
+  .accent-warn-note {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 8px 0 0;
+    font-size: 10px;
+    color: var(--warning);
+    letter-spacing: 0.04em;
   }
 
   .add-color-btn {
@@ -261,8 +321,8 @@
     border-color: var(--text-muted);
   }
   .add-color-btn:focus-visible {
-    outline: none;
-    border-color: var(--xp);
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
     color: var(--xp);
   }
 </style>

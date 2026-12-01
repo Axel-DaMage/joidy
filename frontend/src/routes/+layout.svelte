@@ -2,19 +2,44 @@
   import '../app.css';
   import { browser } from '$app/env';
   import { page } from '$app/state';
+  import { afterNavigate, goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
+  import { rise } from '$lib/utils/motion';
   import { isOnline, wasOffline } from '$lib/stores/connection';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
-  import SettingsPanel from '$lib/components/SettingsPanel.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import FocusMode from '$lib/components/FocusMode.svelte';
   import Toast from '$lib/components/Toast.svelte';
   import StatusBarGitHub from '$lib/components/StatusBarGitHub.svelte';
+  import StatusBarTimers from '$lib/components/StatusBarTimers.svelte';
   import Login from '$lib/components/Login.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
-  import { api, type Goal, type PersonalStreak } from '$lib/api';
+  import { api, apiWsUrl, refreshAccessToken, type Goal, type PersonalStreak } from '$lib/api';
   import { session, isAuthenticated, getToken } from '$lib/stores/session';
+  import { appHeaderTabs } from '$lib/stores/appHeader';
+
+  // WAI-ARIA tabs pattern for the header tab strip: arrows/Home/End move
+  // selection and focus together, regardless of which page owns the tabs.
+  function onHeaderTabKeydown(e: KeyboardEvent) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const list = (e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(
+      'button[role="tab"]'
+    );
+    if (!list.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const idx = Array.from(list).findIndex((b) => b === document.activeElement);
+    const cur = idx >= 0 ? idx : list.length - 1;
+    let next = cur;
+    if (e.key === 'ArrowRight') next = (cur + 1) % list.length;
+    else if (e.key === 'ArrowLeft') next = (cur - 1 + list.length) % list.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = list.length - 1;
+    list[next]?.click();
+    list[next]?.focus();
+  }
   import {
     totalXP,
     loadStats,
@@ -22,9 +47,11 @@
     globalLevel,
     nextStageXP,
     showNotification,
+    currentStreak,
   } from '$lib/stores/gamification';
   import { running, secondsLeft, phase } from '$lib/stores/pomodoro';
   import { initPomodoroSettings } from '$lib/stores/pomodoro';
+  import { initTimersEngine } from '$lib/stores/timers';
   import {
     accentColors,
     activeIconPack,
@@ -34,6 +61,13 @@
     themeMode,
   } from '$lib/stores/settings';
   import { getCachedData, setCachedData } from '$lib/utils/userSettings';
+  import {
+    pickTopStreak,
+    streakTierFor,
+    streakTierIcon,
+    type StreakPillIcon,
+  } from '$lib/utils/streakTier';
+  import { createVaultSyncBurst } from '$lib/utils/vaultSyncBurst';
   import { initKeyboardNavigation } from '$lib/utils/keyboardNavigation';
   import { initPushNotifications } from '$lib/push';
   import { logger } from '$lib/utils/logger';
@@ -45,11 +79,20 @@
   import { achievements } from '$lib/stores/achievements';
   import { initConnectionStore } from '$lib/stores/connection';
   import { loadNotes } from '$lib/stores/notes';
-  import { deferredPrompt, showInstallBanner, isAppInstalled } from '$lib/stores/pwa';
+  import {
+    deferredPrompt,
+    showInstallBanner,
+    isAppInstalled,
+    waitingWorker,
+    showUpdateBanner,
+    initServiceWorkerRegistration,
+    applyServiceWorkerUpdate,
+  } from '$lib/stores/pwa';
   import { syncStore } from '$lib/stores/sync';
   import { toggle as toggleCommandPalette } from '$lib/stores/commandPalette';
   import ConflictResolutionModal from '$lib/components/ConflictResolutionModal.svelte';
   import OfflineIndicator from '$lib/components/OfflineIndicator.svelte';
+  import AlertOverlay from '$lib/components/timers/AlertOverlay.svelte';
   import { initOfflineSync } from '$lib/stores/offlineSync';
   import ShareAchievementModal from '$lib/components/ShareAchievementModal.svelte';
   import {
@@ -63,6 +106,11 @@
     trackSessionStart,
     trackSessionEnd,
   } from '$lib/stores/usage';
+  import {
+    chunkUpdateAvailable,
+    initChunkErrorRecovery,
+    isChunkLoadError,
+  } from '$lib/utils/chunkError';
 
   type NavItemStatus = 'ready' | 'dev' | 'placeholder';
 
@@ -78,22 +126,57 @@
     { href: '/ai', label: $t('nav.ai'), icon: 'Brain', status: 'dev' },
     { href: '/streaks', label: $t('nav.streaks'), icon: 'Flame', status: 'ready' },
     { href: '/goals', label: $t('nav.goals'), icon: 'Target', status: 'ready' },
-    { href: '/emails', label: $t('nav.emails'), icon: 'Mail', status: 'ready' },
+    { href: '/gmail', label: $t('nav.gmail'), icon: 'Send', status: 'ready' },
+    { href: '/contactos', label: $t('nav.contacts'), icon: 'Users', status: 'dev' },
     { href: '/calendar', label: $t('nav.calendar'), icon: 'Calendar', status: 'ready' },
-  ] as { href: string; label: string; icon: string; status: NavItemStatus }[];
+    { href: '/timers', label: $t('nav.timers'), icon: 'AlarmClock', status: 'ready' },
+    // Strava integration page (#44) — appended last to keep merges clean.
+    { href: '/strava', label: $t('nav.strava'), icon: 'Activity', status: 'dev' },
+    // #45 — Spotify integration (backend merged via #1448).
+    { href: '/spotify', label: $t('nav.spotify'), icon: 'Music', status: 'dev' },
+    // #1665 — analytics is pinned to the bottom of the rail, separated from
+    // the primary nav group by a hairline divider (.nav-separator).
+    { href: '/analytics', label: $t('nav.analytics'), icon: 'ChartColumn', status: 'ready', pinned: true },
+  ] as { href: string; label: string; icon: string; status: NavItemStatus; pinned?: boolean }[];
 
-  // Track page views on route changes (foreground-only, debounced in the store).
-  $: if (mounted && $isAuthenticated) {
-    trackPageView(page.url.pathname);
-  }
+  // Clock engine (#969): alarms must keep ticking wherever the user is in the
+  // app. Only starts once authenticated — it pulls persisted alarms from the
+  // API, which 401s (and force-logs-out) on the login screen otherwise.
+  $: if (browser && $isAuthenticated) initTimersEngine();
 
-  let settingsOpen = false;
+  // Push subscription sync (#1546): the push endpoints require auth, so
+  // running this on the login screen 401s → forced logout + a spurious
+  // "Sesión expirada" toast for anyone who once granted permission.
+  $: if (browser && $isAuthenticated) initPushNotifications();
+
+  // Track page views on route changes (foreground-only, debounced in the
+  // store). This runs in afterNavigate — a legacy `$:` statement never
+  // re-runs on $app/state changes, so SPA navigations were invisible (#1305).
+  afterNavigate((nav) => {
+    if ($isAuthenticated && nav.to?.url.pathname) {
+      trackPageView(nav.to.url.pathname);
+    }
+  });
+
   let now = new Date();
   let pendingTasks = 0;
   let pendingStreaks = 0;
   let streaksNotified = false;
   let lastFooterStatsFetch = 0;
   let lastStatsLoad = 0;
+
+  // #1662 — the status-bar streak pill is persistent (not only when a
+  // check-in is pending) and evolves through milestone tiers. It binds to
+  // whichever streak is ahead: the daily-activity streak from gamification
+  // or the longest-running active personal streak.
+  let topStreak: PersonalStreak | null = null;
+
+  $: displayStreak = Math.max($currentStreak, topStreak?.current_streak ?? 0);
+  $: streakTier = streakTierFor(displayStreak);
+  // The icon itself evolves with the tier: spark → kindling → flame →
+  // blaze → trophy (#257: dynamic name → DynamicIcon).
+  let streakPillIcon: StreakPillIcon;
+  $: streakPillIcon = streakTierIcon(streakTier);
 
   $: currentTime = now.toLocaleTimeString($localeStore, {
     hour: $use24HourClock ? '2-digit' : 'numeric',
@@ -111,21 +194,93 @@
   let mounted = false;
   let needsSetup = false;
   let checkingSetup = true;
+  let setupCheckFailed = false;
+
+  // A hung/failed setup-status request used to leave the app on an empty
+  // viewport forever (no spinner, no error — #1459). Each attempt has a
+  // hard timeout, and transient failures now retry with exponential
+  // backoff before the failure state is shown — a brief API blip at page
+  // load self-heals instead of dead-ending the user (#1488).
+  const SETUP_CHECK_TIMEOUT_MS = 10_000;
+  const SETUP_CHECK_MAX_ATTEMPTS = 5;
+  const SETUP_CHECK_RETRY_BASE_MS = 1_000;
+  // Once the failure screen is up, a slow background probe keeps retrying
+  // so recovery does not depend on the user clicking the retry button.
+  const SETUP_CHECK_BACKGROUND_RETRY_MS = 15_000;
+
+  let setupCheckTimer: ReturnType<typeof setTimeout> | null = null;
+  let setupCheckAborted = false;
+
+  function scheduleSetupCheckRetry(delayMs: number, nextAttempt: number) {
+    if (setupCheckAborted) return;
+    if (setupCheckTimer) clearTimeout(setupCheckTimer);
+    setupCheckTimer = setTimeout(() => {
+      setupCheckTimer = null;
+      attemptSetupCheck(nextAttempt);
+    }, delayMs);
+  }
+
+  function onSetupCheckFailure(attempt: number, err: unknown) {
+    if (!setupCheckFailed) {
+      if (attempt < SETUP_CHECK_MAX_ATTEMPTS) {
+        // Still inside the initial backoff sequence: keep the boot
+        // spinner up and retry silently.
+        const delay = SETUP_CHECK_RETRY_BASE_MS * 2 ** (attempt - 1);
+        logger.warn(`[layout] setup-status attempt ${attempt} failed, retrying in ${delay}ms:`, err);
+        scheduleSetupCheckRetry(delay, attempt + 1);
+        return;
+      }
+      logger.error(`[layout] setup-status check failed after ${SETUP_CHECK_MAX_ATTEMPTS} attempts:`, err);
+      checkingSetup = false;
+      setupCheckFailed = true;
+    } else {
+      logger.warn('[layout] background setup-status probe failed:', err);
+    }
+    // Failure screen is showing — keep probing on a slow cadence so the
+    // app recovers on its own when the API comes back.
+    scheduleSetupCheckRetry(SETUP_CHECK_BACKGROUND_RETRY_MS, SETUP_CHECK_MAX_ATTEMPTS);
+  }
+
+  function attemptSetupCheck(attempt: number) {
+    if (setupCheckAborted) return;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      onSetupCheckFailure(attempt, new Error('setup-status request timed out'));
+    }, SETUP_CHECK_TIMEOUT_MS);
+
+    api.config
+      .setupStatus()
+      .then((res) => {
+        if (timedOut) return;
+        clearTimeout(timer);
+        needsSetup = res.needs_setup;
+        checkingSetup = false;
+        setupCheckFailed = false;
+      })
+      .catch((err) => {
+        if (timedOut) return;
+        clearTimeout(timer);
+        onSetupCheckFailure(attempt, err);
+      });
+  }
+
+  function checkSetupStatus() {
+    if (setupCheckTimer) {
+      clearTimeout(setupCheckTimer);
+      setupCheckTimer = null;
+    }
+    setupCheckAborted = false;
+    checkingSetup = true;
+    setupCheckFailed = false;
+    attemptSetupCheck(1);
+  }
 
   onMount(() => {
     mounted = true;
 
     // Check setup status
-    api.config
-      .setupStatus()
-      .then((res) => {
-        needsSetup = res.needs_setup;
-        checkingSetup = false;
-      })
-      .catch((err) => {
-        logger.error('Failed to check setup status:', err);
-        checkingSetup = false;
-      });
+    checkSetupStatus();
 
     accentColors.init();
     activeIconPack.init();
@@ -134,12 +289,14 @@
     initPomodoroSettings();
     initFocusModeConfig();
     const cleanupKeyboard = initKeyboardNavigation();
-    initPushNotifications();
     onboarding.init();
     achievements.init();
     devMode.init();
     const cleanupConnection = initConnectionStore();
     const cleanupOfflineSync = initOfflineSync();
+    // Stale-chunk recovery (#1459): a deploy replaces hashed bundles while
+    // open tabs still request the old ones — auto-reload once, then prompt.
+    const cleanupChunkRecovery = initChunkErrorRecovery();
 
     // Internal usage tracking (#250) — only records while the app is in the
     // foreground. Starts a session on mount and ends it on cleanup.
@@ -163,6 +320,51 @@
     let wsReconnectTimeout: any = null;
     let wsRetryDelay = 1000;
 
+    // Coalesce WS-triggered note refetches: a bulk vault sync emits one
+    // `vault_synced` message per file, and each forced loadNotes pays a full
+    // notes.set() subscriber propagation on the main thread (#1494).
+    let notesRefreshTimeout: any = null;
+    const scheduleNotesRefresh = () => {
+      if (notesRefreshTimeout) clearTimeout(notesRefreshTimeout);
+      notesRefreshTimeout = setTimeout(() => {
+        notesRefreshTimeout = null;
+        loadNotes(undefined, true).catch(() => {});
+      }, 1500);
+    };
+
+    // Same coalescing for stats refetches: `xp_gained`/`streak_updated` arrive
+    // per gamification event (per tag per file during a bulk import), and each
+    // raw loadStats paid a fetch plus a full routeCache localStorage write
+    // (#1500).
+    let statsRefreshTimeout: ReturnType<typeof setTimeout> | null = null;
+    const scheduleStatsRefresh = () => {
+      if (statsRefreshTimeout) clearTimeout(statsRefreshTimeout);
+      statsRefreshTimeout = setTimeout(() => {
+        statsRefreshTimeout = null;
+        loadStats().catch(() => {});
+      }, 2000);
+    };
+
+    // A bulk vault sync emits one `vault_synced` per file plus note_created and
+    // xp_gained per event — per-message toasts cost a notifications.update +
+    // Toast re-render + aria-atomic announce on the main thread each, enough to
+    // freeze the tab mid-sync (#1500). While a burst is active, count files and
+    // accumulate XP, then emit a single summary when it ends.
+    const syncBurst = createVaultSyncBurst();
+    const flushSyncBurst = () => {
+      vaultSyncActive = false;
+      const { files, xp } = syncBurst.reset();
+      if (files > 1) {
+        queueNotificationIfActive(
+          $t('sync.syncedManyFromVault', { values: { count: files } }),
+          'info'
+        );
+      }
+      if (xp > 0) {
+        queueNotificationIfActive($t('layout.xpGained', { values: { xp } }), 'level');
+      }
+    };
+
     const connectWS = () => {
       if (typeof window === 'undefined') return;
 
@@ -176,25 +378,18 @@
         return;
       }
 
-      const host = window.location.hostname;
-      const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      // Derive the WebSocket URL from VITE_API_URL (which already reflects the
-      // configured API_PORT) so the app works on non-default ports. Fall back
-      // to the previous hostname:8000 behaviour when VITE_API_URL is unset.
-      let wsHost = `${host}:8000`;
-      const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
-      if (apiUrl) {
-        try {
-          const parsed = new URL(apiUrl);
-          wsHost = `${parsed.hostname}:${parsed.port || (parsed.protocol === 'https:' ? '443' : '80')}`;
-        } catch {
-          wsHost = `${host}:8000`;
-        }
-      }
-      const wsUrl = `${wsProto}//${wsHost}/ws${getToken() ? `?token=${encodeURIComponent(getToken()!)}` : ''}`;
+      // The WebSocket URL derives from the same resolved API base the REST
+      // client uses (lib/api.ts → utils/apiBase.ts), so a port-fallback'd
+      // API_PORT applies to the socket too (#1487).
+      const wsUrl = apiWsUrl();
 
+      // WS auth rides the Sec-WebSocket-Protocol handshake header instead of
+      // a ?token= query param, which used to leak the JWT into proxy access
+      // logs, browser history and console output (#1285, #1317). The server
+      // answers the "bearer" marker to complete protocol negotiation.
       logger.info('[layout] Connecting to WebSocket:', wsUrl);
-      ws = new WebSocket(wsUrl);
+      const wsToken = getToken();
+      ws = wsToken ? new WebSocket(wsUrl, ['bearer', wsToken]) : new WebSocket(wsUrl);
 
       ws.onopen = () => {
         logger.info('[layout] WebSocket connected');
@@ -207,37 +402,69 @@
           logger.info('[layout] WebSocket message received:', msg);
 
           if (msg.type === 'note_created') {
-            queueNotificationIfActive(`Nueva nota creada: "${msg.title}"`, 'success');
-            loadNotes(undefined, true).catch(() => {});
+            // During a sync burst these fire per imported file — the summary
+            // toast covers them; standalone creates keep their toast (#1500).
+            if (!vaultSyncActive) {
+              queueNotificationIfActive(
+                $t('layout.noteCreated', { values: { title: msg.title } }),
+                'success'
+              );
+            }
+            scheduleNotesRefresh();
           } else if (msg.type === 'note_updated') {
-            queueNotificationIfActive(`Nota actualizada: "${msg.title}"`, 'info');
-            loadNotes(undefined, true).catch(() => {});
+            if (!vaultSyncActive) {
+              queueNotificationIfActive(
+                $t('layout.noteUpdated', { values: { title: msg.title } }),
+                'info'
+              );
+            }
+            scheduleNotesRefresh();
           } else if (msg.type === 'xp_gained') {
-            queueNotificationIfActive(`¡+${msg.xp} XP!`, 'level');
-            loadStats().catch(() => {});
+            // Mid-burst XP pings accumulate into the summary; outside a sync
+            // they keep their instant toast (#1500).
+            if (vaultSyncActive) {
+              syncBurst.recordXp(Number(msg.xp) || 0);
+            } else {
+              queueNotificationIfActive(
+                $t('layout.xpGained', { values: { xp: msg.xp } }),
+                'level'
+              );
+            }
+            scheduleStatsRefresh();
           } else if (msg.type === 'streak_updated') {
-            queueNotificationIfActive(`¡Racha de ${msg.streak} días! 🔥`, 'info');
-            loadStats().catch(() => {});
-          } else if (msg.type === 'vault_synced') {
-            // A note was synced from the Obsidian vault (#73).
             queueNotificationIfActive(
-              $t('sync.syncedFromVault', { values: { title: msg.title } }),
+              $t('layout.streakReached', { values: { days: msg.streak } }),
               'info'
             );
-            loadNotes(undefined, true).catch(() => {});
+            scheduleStatsRefresh();
+          } else if (msg.type === 'vault_synced') {
+            // A note was synced from the Obsidian vault (#73). The first file
+            // of a standalone sync keeps its per-file toast; files 2..N of a
+            // burst collapse into the flushSyncBurst summary (#1500).
+            if (syncBurst.recordFile() === 1 && !vaultSyncActive) {
+              queueNotificationIfActive(
+                $t('sync.syncedFromVault', { values: { title: msg.title } }),
+                'info'
+              );
+            }
+            scheduleNotesRefresh();
             vaultSyncActive = true;
+            vaultSyncPulse = false;
             if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
-            vaultSyncTimeout = setTimeout(() => {
-              vaultSyncActive = false;
-            }, 3000);
+            vaultSyncTimeout = setTimeout(flushSyncBurst, 3000);
           } else if (msg.type === 'vault_sync_started') {
+            // Flush any pending burst before starting a new one so its summary
+            // isn't silently discarded.
+            if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
+            vaultSyncTimeout = null;
+            flushSyncBurst();
             vaultSyncActive = true;
-            if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
           } else if (msg.type === 'vault_sync_complete') {
-            loadNotes(undefined, true).catch(() => {});
-            vaultSyncActive = false;
-            vaultSyncPulse = true;
+            scheduleNotesRefresh();
             if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
+            vaultSyncTimeout = null;
+            flushSyncBurst();
+            vaultSyncPulse = true;
             vaultSyncTimeout = setTimeout(() => {
               vaultSyncPulse = false;
             }, 2000);
@@ -247,11 +474,20 @@
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (wsReconnectTimeout) clearTimeout(wsReconnectTimeout);
         const delay = Math.min(wsRetryDelay, 60000);
         logger.warn(`[layout] WebSocket connection closed, reconnecting in ${delay}ms...`);
-        wsReconnectTimeout = setTimeout(connectWS, delay);
+        // 4001 = auth rejected at handshake. The access token may have expired
+        // while the page was open — renew it silently so the reconnect picks
+        // up a fresh credential via getToken() (#1285).
+        if (event.code === 4001) {
+          refreshAccessToken().finally(() => {
+            wsReconnectTimeout = setTimeout(connectWS, delay);
+          });
+        } else {
+          wsReconnectTimeout = setTimeout(connectWS, delay);
+        }
         wsRetryDelay = Math.min(wsRetryDelay * 2, 60000);
       };
 
@@ -270,58 +506,84 @@
     // "ServiceWorker script evaluation failed" on every page load. The SW
     // fetch handler would also intercept API calls and return 503 Offline
     // while the dev backend is restarting, breaking the dev workflow (#205).
+    // Kit 3 emits service-worker.js as an ESM bundle, so registration must
+    // use { type: 'module' } — a classic registration fails with a SyntaxError
+    // and the SW never installs (#1310). The helper also wires the
+    // "update available" banner → skipWaiting → controllerchange reload flow.
     if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/service-worker.js').catch((err) => {
-        logger.warn('SW registration failed:', err);
-      });
+      initServiceWorkerRegistration();
     }
 
     const handleAppInstalled = () => {
-      showNotification('¡Joidy instalado! Ahora puedes acceder desde tu escritorio.', 'success');
+      showNotification($t('pwa.installed'), 'success');
     };
     window.addEventListener('appinstalled', handleAppInstalled);
 
-    const loadFooterStats = async (force = false) => {
-      if (document.visibilityState !== 'visible') return;
+    // #1545 — the goals/streaks fetches are independent, so they run in
+    // parallel, and concurrent triggers (focus + visibilitychange + the 60s
+    // interval + joidy:streaks-updated can fire together) share one
+    // in-flight run instead of stacking duplicate requests. Silent: this is
+    // a background poll — failures are logged, not toasted.
+    let footerStatsInflight: Promise<void> | null = null;
+
+    const loadFooterStats = (force = false): Promise<void> => {
+      if (document.visibilityState !== 'visible') return Promise.resolve();
 
       const now = Date.now();
-      if (!force && now - lastFooterStatsFetch < 30000) return;
+      if (!force && now - lastFooterStatsFetch < 30000) return Promise.resolve();
       lastFooterStatsFetch = now;
+      if (footerStatsInflight) return footerStatsInflight;
 
       const cachedGoals = getCachedData<Goal[]>('goals');
       const cachedStreaks = getCachedData<PersonalStreak[]>('streaks');
       if (cachedGoals) {
-        pendingTasks = cachedGoals.filter((goal: Goal) => !goal.is_completed).length;
+        // Untriaged inbox captures don't count as pending tasks (#1200)
+        pendingTasks = cachedGoals.filter(
+          (goal: Goal) => !goal.is_completed && goal.state !== 'INBOX'
+        ).length;
       }
       if (cachedStreaks) {
         pendingStreaks = cachedStreaks.filter(
           (streak: PersonalStreak) => !streak.today_checked && !streak.is_archived
         ).length;
+        topStreak = pickTopStreak(cachedStreaks);
       }
 
-      try {
-        const goals = await api.goals.list();
-        pendingTasks = goals.filter((goal) => !goal.is_completed).length;
-        setCachedData('goals', goals);
-      } catch (e) {
-        logger.error('[layout] goals list failed:', e);
-      }
+      footerStatsInflight = Promise.all([
+        api.goals
+          .list(undefined, undefined, undefined, { silent: true })
+          .then((goals) => {
+            pendingTasks = goals.filter(
+              (goal) => !goal.is_completed && goal.state !== 'INBOX'
+            ).length;
+            setCachedData('goals', goals);
+          })
+          .catch((e) => logger.error('[layout] goals list failed:', e)),
+        api.personalStreaks
+          .list({ include_archived: false }, { silent: true })
+          .then((streaks) => {
+            const newPendingStreaks = streaks.filter(
+              (streak) => !streak.today_checked && !streak.is_archived
+            ).length;
+            pendingStreaks = newPendingStreaks;
+            topStreak = pickTopStreak(streaks);
+            setCachedData('streaks', streaks);
 
-      try {
-        const streaks = await api.personalStreaks.list({ include_archived: false });
-        const newPendingStreaks = streaks.filter(
-          (streak) => !streak.today_checked && !streak.is_archived
-        ).length;
-        pendingStreaks = newPendingStreaks;
-        setCachedData('streaks', streaks);
-
-        if (newPendingStreaks > 0 && !streaksNotified) {
-          streaksNotified = true;
-          showNotification(`Tienes ${newPendingStreaks} rachas pendientes hoy!`, 'info');
-        }
-      } catch (e) {
-        logger.error('[layout] personal streaks list failed:', e);
-      }
+            if (newPendingStreaks > 0 && !streaksNotified) {
+              streaksNotified = true;
+              showNotification(
+                $t('layout.pendingStreaksToday', { values: { count: newPendingStreaks } }),
+                'info'
+              );
+            }
+          })
+          .catch((e) => logger.error('[layout] personal streaks list failed:', e)),
+      ])
+        .then(() => {})
+        .finally(() => {
+          footerStatsInflight = null;
+        });
+      return footerStatsInflight;
     };
 
     const throttledPing = async () => {
@@ -356,10 +618,9 @@
     };
     requestAnimationFrame(() => init());
 
-    // Start sync conflict polling when authenticated
-    if ($isAuthenticated) {
-      syncStore.startPolling();
-    }
+    // Sync conflict polling is driven by the session lifecycle inside the
+    // sync store itself (session.subscribe) so it also starts on in-session
+    // logins, not just on mount (#1305).
 
     // Global error handlers
     const handleOnerror = (
@@ -369,17 +630,20 @@
       _colno?: number,
       error?: Error
     ) => {
-      const msg = error?.message || String(error) || 'Error global';
+      const msg = error?.message || String(error) || $t('layout.globalError');
       console.error('[Global onerror]', error);
-      showNotification(`Error inesperado: ${msg}`, 'error');
+      showNotification($t('layout.unexpectedError', { values: { message: msg } }), 'error');
     };
     window.onerror = handleOnerror;
 
     const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
       const reason = event.reason;
-      const msg = reason?.message || String(reason) || 'Promesa rechazada';
+      // Failed dynamic imports are owned by the chunk-error recovery — a
+      // "new version" reload, not a generic error toast (#1459).
+      if (isChunkLoadError(reason)) return;
+      const msg = reason?.message || String(reason) || $t('layout.rejectedPromise');
       console.error('[Unhandled rejection]', reason);
-      showNotification(`Error inesperado: ${msg}`, 'error');
+      showNotification($t('layout.unexpectedError', { values: { message: msg } }), 'error');
     };
     window.addEventListener('unhandledrejection', handleUnhandledRejection);
 
@@ -387,8 +651,11 @@
       loadFooterStats().catch((e) => logger.error('[layout] footer stats refresh failed:', e));
     };
 
+    // Settings lives on the /settings route now (#1671) — every existing
+    // joidy:open-settings dispatcher (header gear, command palette, pages)
+    // keeps working via a plain navigation.
     const handleOpenSettings = () => {
-      settingsOpen = true;
+      void goto(resolve('/settings'));
     };
 
     const handleWindowFocus = () => {
@@ -478,12 +745,19 @@
         ws.close();
       }
       if (wsReconnectTimeout) clearTimeout(wsReconnectTimeout);
+      // Stop the setup-status retry chain (scheduled timers + any retry a
+      // late in-flight response would trigger, #1488).
+      setupCheckAborted = true;
+      if (setupCheckTimer) clearTimeout(setupCheckTimer);
+      if (notesRefreshTimeout) clearTimeout(notesRefreshTimeout);
+      if (statsRefreshTimeout) clearTimeout(statsRefreshTimeout);
       if (pillTimeout) clearTimeout(pillTimeout);
       if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
       if (cleanupTheme) cleanupTheme();
       if (cleanupKeyboard) cleanupKeyboard();
       if (cleanupConnection) cleanupConnection();
       if (cleanupOfflineSync) cleanupOfflineSync();
+      cleanupChunkRecovery();
       if (cleanupUsage) cleanupUsage();
       if ($isAuthenticated) {
         trackSessionEnd();
@@ -510,8 +784,18 @@
 </script>
 
 {#if !mounted || checkingSetup}
-  <!-- Render blank or loading during SSR or setup check -->
-  <div style="min-height: 100vh; background: var(--bg);"></div>
+  <!-- Real loading indicator during SSR or the setup check — the old empty
+       div left a blank viewport on hung requests (#1459). -->
+  <div class="boot-screen" role="status" aria-live="polite">
+    <div class="boot-spinner" aria-hidden="true"></div>
+    <span class="boot-text">{$t('layout.loading')}</span>
+  </div>
+{:else if setupCheckFailed}
+  <div class="boot-screen">
+    <DynamicIcon name="TriangleAlert" size={28} color="var(--warning, #f59e0b)" />
+    <span class="boot-text">{$t('layout.setupCheckFailed')}</span>
+    <button class="btn btn-primary" onclick={checkSetupStatus}>{$t('common.retry')}</button>
+  </div>
 {:else if needsSetup}
   <SetupWizard />
   <Toast />
@@ -520,9 +804,55 @@
   <Toast />
 {:else}
   <div class="app-shell">
+    <!-- Skip link: first tab stop on every route (#1268). The click handler
+         moves focus explicitly because SPA hash navigation does not reliably
+         focus the target. -->
+    <a
+      href="#main-content"
+      class="skip-link"
+      onclick={(e) => {
+        e.preventDefault();
+        document.getElementById('main-content')?.focus();
+      }}>{$t('layout.skipToContent')}</a
+    >
+
     <!-- Header -->
     <header class="app-header">
       <span class="logo mono">JOIDY</span>
+
+      {#if $appHeaderTabs}
+        <div
+          class="header-tabs"
+          role="tablist"
+          aria-label={$appHeaderTabs.label}
+          tabindex={-1}
+          onkeydown={onHeaderTabKeydown}
+        >
+          {#each $appHeaderTabs.tabs as tab (tab.id)}
+            {@const Icon = tab.icon}
+            {#if tab.href}
+              <a class="header-tab" href={tab.href}>
+                <Icon size={14} /><span class="header-tab-label">{tab.label}</span>
+              </a>
+            {:else}
+              <button
+                type="button"
+                class="header-tab"
+                role="tab"
+                class:active={$appHeaderTabs.activeId === tab.id}
+                aria-selected={$appHeaderTabs.activeId === tab.id}
+                tabindex={$appHeaderTabs.activeId === tab.id ? 0 : -1}
+                onclick={() => $appHeaderTabs?.onselect(tab.id)}
+              >
+                <Icon size={14} /><span class="header-tab-label">{tab.label}</span>
+                {#if tab.badge && tab.badge > 0}
+                  <span class="header-tab-badge">{tab.badge}</span>
+                {/if}
+              </button>
+            {/if}
+          {/each}
+        </div>
+      {/if}
 
       {#if $showInstallBanner}
         <div class="pwa-banner" transition:fade={{ duration: 150 }}>
@@ -556,7 +886,63 @@
         </div>
       {/if}
 
-      <div style="flex:1;"></div>
+      {#if $showUpdateBanner && $waitingWorker}
+        <div class="pwa-banner" transition:fade={{ duration: 150 }}>
+          <DynamicIcon name="RefreshCw" size={13} />
+          <span>{$t('pwa.updateAvailable')}</span>
+          <div class="pwa-actions">
+            <button class="pwa-btn pwa-install" onclick={() => applyServiceWorkerUpdate()}
+              >{$t('pwa.update')}</button
+            >
+            <button
+              class="pwa-btn pwa-dismiss"
+              aria-label={$t('pwa.closeUpdateNotice')}
+              onclick={() => showUpdateBanner.set(false)}
+            >
+              <DynamicIcon name="X" size={12} />
+            </button>
+          </div>
+        </div>
+      {/if}
+
+      {#if !$appHeaderTabs}
+        <div style="flex:1;"></div>
+      {/if}
+
+      {#if $appHeaderTabs?.trailing}
+        <div class="header-trailing">
+          {#each $appHeaderTabs.trailing as control, ci (ci)}
+            {#if control.type === 'segmented'}
+              <div class="header-segmented" role="group" aria-label={control.label}>
+                {#each control.options as opt (opt.id)}
+                  <button
+                    type="button"
+                    class="header-segmented-btn"
+                    class:active={control.activeId === opt.id}
+                    aria-pressed={control.activeId === opt.id}
+                    title={opt.title}
+                    onclick={() => control.onselect(opt.id)}>{opt.label}</button
+                  >
+                {/each}
+              </div>
+            {:else}
+              {@const ActionIcon = control.icon}
+              <button
+                type="button"
+                class="header-action"
+                class:spinning={control.spinning}
+                title={control.title}
+                aria-label={control.title}
+                disabled={control.disabled}
+                onclick={control.onclick}
+              >
+                <ActionIcon size={14} />
+              </button>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+
 
       <!-- Vault sync indicator (#73) -->
       {#if vaultSyncActive || vaultSyncPulse}
@@ -573,14 +959,14 @@
         </div>
       {/if}
 
-      <!-- Connectivity Indicator -->
+      <!-- Connectivity Indicator — announced via a status live region (#1269) -->
       {#if !$isOnline}
-        <div class="connectivity-pill offline" transition:fade={{ duration: 150 }}>
+        <div class="connectivity-pill offline" role="status" transition:fade={{ duration: 150 }}>
           <span class="pulse-dot red"></span>
           <span>{$t('status.offline')}</span>
         </div>
       {:else if showConnectedPill}
-        <div class="connectivity-pill online" transition:fade={{ duration: 150 }}>
+        <div class="connectivity-pill online" role="status" transition:fade={{ duration: 150 }}>
           <span class="pulse-dot green"></span>
           <span>{$t('status.online')}</span>
         </div>
@@ -617,7 +1003,10 @@
 
     <!-- Sidebar -->
     <nav class="app-sidebar">
-      {#each navItems as { href, label, icon, status }}
+      {#each navItems as { href, label, icon, status, pinned }}
+        {#if pinned && (status === 'ready' || $devMode)}
+          <div class="nav-separator" aria-hidden="true"></div>
+        {/if}
         {#if status === 'ready' || $devMode}
           {@const active =
             page.url.pathname === href || (page.url.pathname.startsWith(href) && href !== '/')}
@@ -628,6 +1017,7 @@
             class:nav-dev={status === 'dev'}
             class:nav-placeholder={status === 'placeholder'}
             title={label}
+            aria-current={active ? 'page' : undefined}
           >
             <DynamicIcon name={icon} size={16} />
             {#if status === 'dev'}
@@ -641,10 +1031,20 @@
       {/each}
     </nav>
 
-    <!-- Main content -->
-    <main class="app-main">
-      <slot />
-    </main>
+    <!-- Main content — keyed on the pathname so every route change replays
+         the shared page-entrance beat (intro only; exits stay instant
+         so two pages never overlap in the layout). -->
+    {#key page.url.pathname}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <main
+        class="app-main"
+        id="main-content"
+        tabindex="-1"
+        in:rise={{ duration: 240, y: 6 }}
+      >
+        <slot />
+      </main>
+    {/key}
 
     <!-- Status bar -->
     <footer class="app-statusbar">
@@ -659,36 +1059,78 @@
           // component state — safe to outlive the layout (#1003)
           setTimeout(() => showNotification($t('layout.testNotifSuccess'), 'success'), 600);
           setTimeout(() => showNotification($t('layout.testNotifLevel'), 'level'), 1200);
-        }}>joidy v{__APP_VERSION__}</button
+        }}>joidy v{__APP_VERSION__}{#if $devMode && __GIT_SHA__}&nbsp;<span class="mono">({__GIT_SHA__})</span>{/if}</button
       >
 
-      <div class="status-live" title={$t('layout.currentStatus')}>
-        <span class="status-pill status-time mono">{currentTime}</span>
-        <span class="status-pill status-date">{currentDate}</span>
-        <span
-          class="status-pill status-tasks"
+      <!-- #1662 — every status-bar pill is a real link: nothing in the
+           footer stays dead. Each lands on its canonical view. -->
+      <div class="status-live" role="group" aria-label={$t('layout.currentStatus')}>
+        <a
+          href={resolve('/timers')}
+          class="status-pill status-time mono status-nav"
+          title={$t('layout.openTimers')}
+          aria-label="{currentTime} — {$t('layout.openTimers')}">{currentTime}</a
+        >
+        <a
+          href={resolve('/calendar')}
+          class="status-pill status-date status-nav"
+          title={$t('layout.openCalendar')}
+          aria-label="{currentDate} — {$t('layout.openCalendar')}">{currentDate}</a
+        >
+        <a
+          href={resolve('/goals/ejecucion')}
+          class="status-pill status-tasks status-nav"
           class:has-pending={pendingTasks > 0}
           class:is-completed={pendingTasks === 0}
-        >{pendingTasks} {$t('common.tasks')}</span>
-        {#if pendingStreaks > 0}
-          <span class="status-pill status-streak-alert has-pending" title={$t('status.pendingStreaks')}>
-            <DynamicIcon name="Flame" size={12} color="var(--accent-contrast, var(--warning, #f59e0b))" />
-            <span>{pendingStreaks}</span>
-          </span>
-        {/if}
+          title={$t('layout.openTasks')}
+          aria-label="{pendingTasks} {$t('common.tasks')} — {$t('layout.openTasks')}"
+          >{pendingTasks} {$t('common.tasks')}</a
+        >
+        <a
+          href="{resolve('/streaks')}{topStreak ? `?streak=${topStreak.id}` : ''}"
+          class="status-pill status-streak status-nav tier-{streakTier}"
+          class:has-pending={pendingStreaks > 0}
+          title={$t('layout.openStreaks')}
+          aria-label="{$t('status.streakDays', {
+            values: { days: displayStreak },
+          })}{pendingStreaks > 0
+            ? ` — ${$t('status.pendingStreaks')}: ${pendingStreaks}`
+            : ''} — {$t('layout.openStreaks')}"
+        >
+          <DynamicIcon name={streakPillIcon.name} size={streakPillIcon.size} />
+          <span class="streak-days">{displayStreak}</span>
+          {#if pendingStreaks > 0}
+            <!-- Corner notification badge: the count is NOT part of the
+                 streak readout — floating it off the pill edge (unread-count
+                 pattern) keeps "42" = days and "3" = pending check-ins
+                 unambiguous. -->
+            <span
+              class="streak-pending-badge"
+              title={$t('layout.pendingStreaksToday', {
+                values: { count: pendingStreaks },
+              })}
+              >{pendingStreaks}</span
+            >
+          {/if}
+        </a>
       </div>
 
+      <!-- Spacer: keeps the right cluster (GitHub widget, pomodoro, focus)
+           pinned to the right edge regardless of $appHeaderTabs — the header
+           tabs render in <header>, never inside the statusbar (#1656) -->
       <div style="flex:1;"></div>
 
       <!-- Assigned GitHub PRs / Issues (#792) -->
       <StatusBarGitHub />
 
-      <!-- Mini global Pomodoro -->
-      <div
+      <!-- Mini global Pomodoro — links to the timers view (#1662) -->
+      <a
+        href={resolve('/timers')}
         class="mini-pomo"
         class:is-running={$running}
         class:is-break={$phase !== 'work'}
         title={$t('layout.globalTimer')}
+        aria-label="{$t('layout.globalTimer')} — {$t('layout.openTimers')}"
       >
         <span class="mono p-timer"
           >{String(Math.floor($secondsLeft / 60)).padStart(2, '0')}:{String(
@@ -696,7 +1138,10 @@
           ).padStart(2, '0')}</span
         >
         <span class="p-dot" class:beat={$running}></span>
-      </div>
+      </a>
+
+      <!-- Live timers/stopwatch/alarm widget (#1661) -->
+      <StatusBarTimers />
 
       <!-- Focus Mode trigger -->
       <button
@@ -710,24 +1155,116 @@
     </footer>
   </div>
 
-  <SettingsPanel
-    bind:open={settingsOpen}
-    on:close={() => {
-      settingsOpen = false;
-      // Broadcast so mounted pages (e.g. notes) can refetch config after edits
-      window.dispatchEvent(new CustomEvent('joidy:settings-closed'));
-    }}
-  />
   <CommandPalette />
   <FocusMode />
   <Toast />
+  <!-- Full-screen clock alert (#1663): the engine is session-global, so the
+       overlay must render from any route, not only /timers. -->
+  <AlertOverlay />
   <OnboardingTour />
   <ConflictResolutionModal />
   <OfflineIndicator />
   <ShareAchievementModal />
 {/if}
 
+<!-- Stale-chunk prompt (#1459): shown when a lazy import failed after the
+     guarded auto-reload was already spent. Top-level so it overlays every
+     branch — boot screen, setup wizard, login and the app shell. -->
+{#if $chunkUpdateAvailable}
+  <div class="chunk-update-banner" role="alert" transition:fade={{ duration: 150 }}>
+    <DynamicIcon name="RefreshCw" size={13} />
+    <span>{$t('pwa.updateAvailable')}</span>
+    <button class="btn btn-primary chunk-reload-btn" onclick={() => window.location.reload()}>
+      {$t('common.reload')}
+    </button>
+    <button
+      class="chunk-dismiss"
+      aria-label={$t('common.close')}
+      onclick={() => chunkUpdateAvailable.set(false)}
+    >
+      <DynamicIcon name="X" size={12} />
+    </button>
+  </div>
+{/if}
+
 <style>
+  /* Boot screen (#1459) — real spinner + failure state instead of the old
+     empty min-height div that rendered a permanently blank viewport. */
+  .boot-screen {
+    min-height: 100vh;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+  }
+  .boot-text {
+    color: var(--text-muted);
+    font-size: 13px;
+    max-width: 32ch;
+  }
+  .boot-spinner {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    border-top-color: var(--xp);
+    animation: boot-spin 0.9s linear infinite;
+  }
+  @keyframes boot-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .boot-spinner {
+      animation: none;
+      border-top-color: var(--border);
+    }
+  }
+
+  /* Stale-chunk "new version" prompt (#1459) */
+  .chunk-update-banner {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-tooltip, 1000);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--elevated);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 6px 8px 6px 14px;
+    font-size: 12px;
+    color: var(--text-primary);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    white-space: nowrap;
+  }
+  .chunk-reload-btn {
+    padding: 4px 12px;
+    font-size: 12px;
+  }
+  .chunk-dismiss {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 4px;
+  }
+  .chunk-dismiss:hover {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+  }
+
   .statusbar-version-btn {
     color: var(--text-muted);
     cursor: pointer;
@@ -778,6 +1315,121 @@
     padding: 2px;
   }
 
+  .header-tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s1);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .header-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .header-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    min-height: 30px;
+    padding: 5px 12px;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-family: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    border-radius: var(--r);
+    transition: all 0.2s ease;
+    white-space: nowrap;
+  }
+  .header-tab:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+  .header-tab.active {
+    background: var(--hover);
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .header-tab:focus-visible {
+    outline: 1px solid var(--xp);
+    outline-offset: 2px;
+  }
+  .header-tab-badge {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-contrast-text, var(--bg));
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+    font-family: var(--font-mono);
+  }
+  .header-trailing {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .header-segmented {
+    display: flex;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    overflow: hidden;
+  }
+  .header-segmented-btn {
+    min-width: 40px;
+    min-height: 26px;
+    padding: 0 10px;
+    border: none;
+    border-left: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .header-segmented-btn:first-child {
+    border-left: none;
+  }
+  .header-segmented-btn:hover {
+    color: var(--text-secondary);
+  }
+  .header-segmented-btn.active {
+    color: var(--xp);
+    background: color-mix(in srgb, var(--xp) 12%, transparent);
+  }
+  .header-action {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .header-action:hover {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+  }
+  .header-action.spinning :global(svg) {
+    animation: header-spin 0.9s linear infinite;
+  }
+  @keyframes header-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
   .logo {
     user-select: none;
     font-size: 15px;
@@ -798,8 +1450,18 @@
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--elevated);
-    color: var(--text-disabled);
+    color: var(--text-muted);
+    text-decoration: none;
+    cursor: pointer;
     transition: all var(--t-normal);
+  }
+  .mini-pomo:hover {
+    color: var(--xp);
+    border-color: var(--xp);
+  }
+  .mini-pomo:focus-visible {
+    outline: 1px solid var(--xp);
+    outline-offset: 1px;
   }
   .mini-pomo.is-running {
     color: var(--xp);
@@ -852,6 +1514,22 @@
     padding: 3px 7px;
     border-radius: 999px;
     white-space: nowrap;
+    transition: all var(--t-normal);
+  }
+
+  /* #1662 — status pills are real links now: pointer, hover lift and a
+     visible focus ring for keyboard users. */
+  .status-nav {
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .status-nav:hover {
+    border-color: currentColor;
+    filter: brightness(1.12);
+  }
+  .status-nav:focus-visible {
+    outline: 1px solid var(--xp);
+    outline-offset: 1px;
   }
 
   .status-time {
@@ -871,18 +1549,101 @@
     text-transform: capitalize;
   }
 
-  .status-streak-alert {
-    border-color: color-mix(in srgb, var(--accent-contrast, var(--xp)) 65%, var(--border));
-    background: color-mix(in srgb, var(--accent-contrast, var(--xp)) 18%, transparent);
-    color: var(--accent-contrast, var(--xp));
+  /* #1662 — persistent streak pill. The tier classes evolve the pill's
+     color and shape with the streak length (milestones 7/30/100/365). */
+  .status-streak {
+    gap: 5px;
+    position: relative;
+  }
+  .status-streak .streak-days {
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Pending check-ins render as a floating notification badge on the pill
+     corner — clearly a count of things to do, never a second number in the
+     streak readout. */
+  .streak-pending-badge {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: var(--accent-contrast, var(--warning, #f59e0b));
+    color: var(--bg);
+    border: 1px solid var(--bg);
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 11px;
+    text-align: center;
+  }
+
+  /* seed (0–6d): dim flame, neutral */
+  .status-streak.tier-seed {
+    color: var(--text-muted);
+    border-color: var(--border);
+    background: var(--surface);
+  }
+  /* sprout (7–29d): accent color */
+  .status-streak.tier-sprout {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  /* grown (30–99d): brighter accent + subtle glow */
+  .status-streak.tier-grown {
+    color: var(--xp);
+    border-color: color-mix(in srgb, var(--xp) 55%, var(--border));
+    background: color-mix(in srgb, var(--xp) 14%, transparent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--xp) 30%, transparent);
+  }
+  /* established (100–364d): pulsing glow */
+  .status-streak.tier-established {
+    color: var(--xp);
+    border-color: color-mix(in srgb, var(--xp) 65%, var(--border));
+    background: color-mix(in srgb, var(--xp) 16%, transparent);
+    animation: streak-tier-pulse 2.4s ease-in-out infinite;
+  }
+  /* legendary (365d+): distinct filled badge shape + trophy glyph */
+  .status-streak.tier-legendary {
+    color: var(--xp-contrast-text, var(--bg));
+    background: var(--accent-gradient, var(--xp));
+    border-color: transparent;
+    border-radius: var(--r);
+    font-weight: 700;
+    box-shadow: 0 0 10px color-mix(in srgb, var(--xp) 45%, transparent);
+  }
+  @keyframes streak-tier-pulse {
+    0%,
+    100% {
+      box-shadow: 0 0 4px color-mix(in srgb, var(--xp) 20%, transparent);
+    }
+    50% {
+      box-shadow: 0 0 14px color-mix(in srgb, var(--xp) 55%, transparent);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .status-streak.tier-established {
+      animation: none;
+      box-shadow: 0 0 8px color-mix(in srgb, var(--xp) 40%, transparent);
+    }
   }
 
   .status-tasks.has-pending,
-  .status-streak-alert.has-pending {
+  .status-streak.has-pending {
     color: var(--accent-contrast, var(--warning, #f59e0b));
-    border-color: color-mix(in srgb, var(--accent-contrast, var(--warning, #f59e0b)) 50%, var(--border));
-    background: color-mix(in srgb, var(--accent-contrast, var(--warning, #f59e0b)) 16%, transparent);
+    border-color: color-mix(
+      in srgb,
+      var(--accent-contrast, var(--warning, #f59e0b)) 50%,
+      var(--border)
+    );
+    background: color-mix(
+      in srgb,
+      var(--accent-contrast, var(--warning, #f59e0b)) 16%,
+      transparent
+    );
     font-weight: 600;
   }
 
@@ -1047,5 +1808,32 @@
   }
   .nav-item.nav-placeholder:hover {
     opacity: 0.8;
+  }
+
+  /* Skip link — visually hidden until focused (#1268) */
+  .skip-link {
+    position: fixed;
+    top: var(--s2);
+    left: var(--s2);
+    z-index: var(--z-tooltip);
+    padding: var(--s2) var(--s4);
+    background: var(--elevated);
+    color: var(--text-primary);
+    border: 1px solid var(--accent);
+    border-radius: var(--r);
+    font-size: 12px;
+    font-family: var(--font-mono);
+    text-decoration: none;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-8px);
+    transition:
+      opacity var(--t-fast),
+      transform var(--t-fast);
+  }
+  .skip-link:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
   }
 </style>

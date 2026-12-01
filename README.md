@@ -40,7 +40,7 @@ Personal knowledge management system with gamification. Manage notes, goals, str
 ### Linux / macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/development/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.sh | bash
 ```
 
 Clona el repo, genera secretos automáticamente e instala el comando `joidy`. Luego:
@@ -58,10 +58,10 @@ Docker Desktop en Windows requiere WSL2. El camino más simple:
 # 1. Instala WSL2 con Ubuntu (como Administrador, una sola vez):
 wsl --install
 # 2. Reinicia y abre Ubuntu desde el menú de inicio, luego pega:
-#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/development/scripts/install.sh | bash
+#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.sh | bash
 ```
 
-> PowerShell nativo (sin WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/development/scripts/install.ps1 | iex`
+> PowerShell nativo (sin WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.ps1 | iex`
 
 ### Otros métodos
 

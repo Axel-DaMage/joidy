@@ -1,7 +1,9 @@
 # Environment & secrets
 .env
-.env.local
+.env.*
+!.env.example
 .npmrc
+*.bak
 
 # Data directory (user data, never in git)
 data/
@@ -62,3 +64,7 @@ aur/*.pkg.tar.*
 aur/src/
 aur/pkg/
 aur/*.tar.gz
+
+# Generated SBOM / license-notice artifacts (#1386)
+/sbom/
+/THIRD-PARTY-NOTICES.txt

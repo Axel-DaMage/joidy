@@ -1,6 +1,13 @@
+<script module lang="ts">
+  // Unique suffixes so multiple pickers never collide on listbox/option ids.
+  let nlpInstanceCount = 0;
+</script>
+
 <script lang="ts">
   import type { Note } from '$lib/api';
-  import { FilePlus2, Search, X } from 'lucide-svelte';
+  import FilePlus2 from 'lucide-svelte/icons/file-plus-2';
+  import Search from 'lucide-svelte/icons/search';
+  import X from 'lucide-svelte/icons/x';
   import { _ } from 'svelte-i18n';
 
   let {
@@ -14,7 +21,7 @@
     value?: number | null;
     id?: string;
     placeholder?: string;
-    onCreateNote?: (title: string) => void | Promise<void>;
+    onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
   } = $props();
 
   let query = $state('');
@@ -22,21 +29,29 @@
   let highlight = $state(0);
   let container: HTMLDivElement | undefined = $state();
 
+  // Stable per-instance ids for the listbox/options (aria-controls /
+  // aria-activedescendant). Falls back to a counter when `id` is not provided
+  // so `aria-controls` never renders "nlp-list-undefined" (#1308).
+  const uid = `nlp-${nlpInstanceCount++}`;
+  const listId = $derived(`${id ?? uid}-list`);
+  const activeOptionId = $derived.by(() => {
+    if (!open) return undefined;
+    if (canCreate && highlight >= results.length) return `${uid}-create`;
+    if (results[highlight]) return `${uid}-opt-${highlight}`;
+    return undefined;
+  });
+
   const selected = $derived(notes.find((n) => n.id === value) ?? null);
   const q = $derived(query.trim().toLowerCase());
 
   // Ordered: exact title matches first, then the rest (recent notes first as
   // the API returns them newest-first).
   const results = $derived.by(() => {
-    const pool = q
-      ? notes.filter((n) => n.title.toLowerCase().includes(q))
-      : notes;
+    const pool = q ? notes.filter((n) => n.title.toLowerCase().includes(q)) : notes;
     return pool.slice(0, 8);
   });
 
-  const hasExactMatch = $derived(
-    !!q && notes.some((n) => n.title.trim().toLowerCase() === q)
-  );
+  const hasExactMatch = $derived(!!q && notes.some((n) => n.title.trim().toLowerCase() === q));
   const canCreate = $derived(!!q && !hasExactMatch && !!onCreateNote);
 
   function pick(note: Note) {
@@ -95,28 +110,23 @@
 {#if selected}
   <div class="nlp-selected">
     <span class="nlp-selected-title">{selected.title}</span>
-    <button
-      type="button"
-      class="nlp-clear"
-      onclick={clear}
-      aria-label={$_('goalsPage.noLinkedNote')}
-    >
+    <button type="button" class="nlp-clear" onclick={clear} aria-label={$_('goalsPage.unlinkNote')}>
       <X size={14} />
     </button>
   </div>
 {:else}
-  <div
-    class="nlp-picker"
-    bind:this={container}
-    role="combobox"
-    aria-controls="nlp-list-{id}"
-    aria-expanded={open}
-  >
+  <div class="nlp-picker" bind:this={container}>
     <div class="nlp-input-row">
       <Search size={14} />
       <input
         {id}
         type="text"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={activeOptionId}
+        aria-autocomplete="list"
+        aria-label={$_('goalsPage.searchNote')}
         bind:value={query}
         {placeholder}
         onfocus={() => (open = true)}
@@ -129,15 +139,25 @@
       />
     </div>
     {#if open}
-      <div class="nlp-list" role="listbox" id="nlp-list-{id}">
+      <div class="nlp-list" role="listbox" id={listId}>
         {#each results as note, i (note.id)}
           <button
             type="button"
+            id="{uid}-opt-{i}"
             role="option"
             aria-selected={value === note.id}
             class="nlp-option"
             class:active={i === highlight}
             onpointerdown={() => pick(note)}
+            onclick={() => pick(note)}
+            onkeydown={(e) => {
+              // pointerdown covers the mouse; Enter/Space activate the option
+              // for keyboard users whose focus lands here via Tab (#1268).
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                pick(note);
+              }
+            }}
             onmouseenter={() => (highlight = i)}
           >
             {note.title}
@@ -148,9 +168,19 @@
         {#if canCreate}
           <button
             type="button"
+            id="{uid}-create"
+            role="option"
+            aria-selected="false"
             class="nlp-option nlp-create"
             class:active={highlight >= results.length}
             onpointerdown={create}
+            onclick={create}
+            onkeydown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                create();
+              }
+            }}
             onmouseenter={() => (highlight = results.length)}
           >
             <FilePlus2 size={14} />
@@ -176,21 +206,28 @@
     border-radius: 8px;
     color: var(--text-muted);
   }
+  .nlp-input-row:focus-within {
+    border-color: var(--xp);
+  }
   .nlp-input-row input {
     flex: 1;
     min-width: 0;
     border: none;
     background: transparent;
-    color: var(--text);
+    color: var(--text-primary);
     font-size: 14px;
     outline: none;
+  }
+  .nlp-input-row input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
   }
   .nlp-list {
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
     right: 0;
-    z-index: 30;
+    z-index: var(--z-dropdown);
     max-height: 240px;
     overflow-y: auto;
     background: var(--surface);
@@ -216,7 +253,7 @@
     text-overflow: ellipsis;
   }
   .nlp-option.active {
-    background: rgba(var(--primary-rgb, 139, 92, 246), 0.1);
+    background: rgba(var(--primary-rgb, 224, 224, 224), 0.1);
     color: var(--primary);
   }
   .nlp-create {
@@ -233,7 +270,7 @@
     gap: 8px;
     max-width: 100%;
     padding: 6px 10px;
-    background: rgba(var(--primary-rgb, 139, 92, 246), 0.1);
+    background: rgba(var(--primary-rgb, 224, 224, 224), 0.1);
     border: 1px solid var(--primary);
     border-radius: 999px;
     color: var(--primary);
@@ -257,6 +294,6 @@
     flex-shrink: 0;
   }
   .nlp-clear:hover {
-    background: rgba(var(--primary-rgb, 139, 92, 246), 0.2);
+    background: rgba(var(--primary-rgb, 224, 224, 224), 0.2);
   }
 </style>

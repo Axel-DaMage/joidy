@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { RotateCcw } from 'lucide-svelte';
+  import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -45,7 +45,7 @@
   }
 
   .recovery-btn:hover {
-    background: var(--bg-card);
+    background: var(--hover);
     border-color: var(--text-muted);
   }
 

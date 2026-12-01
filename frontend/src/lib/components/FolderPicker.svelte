@@ -1,28 +1,59 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
   import type { FlatNode } from '$lib/utils/fileTree';
-  import { FolderRoot } from 'lucide-svelte';
+  import FolderRoot from 'lucide-svelte/icons/folder-root';
   import DynamicIcon from './DynamicIcon.svelte';
+  import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
 
-  export let flatNodes: FlatNode[] = [];
+  interface Props {
+    flatNodes?: FlatNode[];
+    onclose?: () => void;
+    onselect?: (path: string) => void;
+  }
 
+  let { flatNodes = [], onclose = undefined, onselect = undefined }: Props = $props();
+
+  // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:close`
+  // callers working, the `on*` props are the runes-style callback API (#1271).
   const dispatch = createEventDispatcher<{
     close: void;
     select: string;
   }>();
 
-  let selectedPath = '';
-  let search = '';
+  function emitClose() {
+    dispatch('close');
+    onclose?.();
+  }
 
-  $: folders = flatNodes.filter(n => n.type === 'folder' && (!search || n.path.toLowerCase().includes(search.toLowerCase())));
+  function emitSelect(path: string) {
+    dispatch('select', path);
+    onselect?.(path);
+  }
+
+  let selectedPath = $state('');
+  let search = $state('');
+
+  let folders = $derived(flatNodes.filter(n => n.type === 'folder' && (!search || n.path.toLowerCase().includes(search.toLowerCase()))));
 </script>
 
-<div class="folder-picker-backdrop" onclick={() => dispatch('close')} role="button" tabindex="-1" onkeydown={(e) => e.key === 'Enter' && dispatch('close')}>
-  <div class="folder-picker" onclick={(e) => e.stopPropagation()} role="button" tabindex="-1" onkeydown={(e) => e.stopPropagation()}>
-    <h3 class="folder-modal-title">{$t('folderPicker.title')}</h3>
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="folder-picker-backdrop" onclick={emitClose} role="presentation">
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div
+    class="folder-picker"
+    onclick={(e) => e.stopPropagation()}
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="folder-picker-title"
+    tabindex="-1"
+    use:focusTrap={{ onEscape: emitClose }}
+  >
+    <h3 id="folder-picker-title" class="folder-modal-title">{$t('folderPicker.title')}</h3>
 
-    <input type="text" class="input mono" bind:value={search} placeholder={$t('folderPicker.searchPlaceholder')} style="width:100%; box-sizing:border-box; margin-bottom:8px;" />
+    <input type="text" class="input mono" bind:value={search} placeholder={$t('folderPicker.searchPlaceholder')} aria-label={$t('folderPicker.searchPlaceholder')} style="width:100%; box-sizing:border-box; margin-bottom:8px;" />
 
     <div class="folder-list">
       <button
@@ -50,8 +81,8 @@
     </div>
 
     <div class="folder-modal-btns">
-      <button onclick={() => dispatch('close')}>{$t('folderPicker.cancel')}</button>
-      <button class="primary" onclick={() => dispatch('select', selectedPath)}>{$t('folderPicker.moveHere')}</button>
+      <button onclick={emitClose}>{$t('folderPicker.cancel')}</button>
+      <button class="primary" onclick={() => emitSelect(selectedPath)}>{$t('folderPicker.moveHere')}</button>
     </div>
   </div>
 </div>
@@ -100,7 +131,7 @@
   .folder-opt.selected { background: var(--elevated, #e8e8e8); }
   .folder-opt-indent { flex-shrink: 0; }
   .muted {
-    color: var(--color-muted, #888);
+    color: var(--text-muted, #888888);
     font-size: 0.8rem;
     text-align: center;
     padding: 24px 0;
@@ -123,11 +154,15 @@
     font-size: 0.85rem;
     outline: none;
   }
+  .input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
   .mono { font-family: var(--font-mono, monospace); }
   .primary {
-    background: var(--accent, #4a90d9);
+    background: var(--accent, #e0e0e0);
     color: var(--accent-contrast-text, #fff);
-    border: 1px solid var(--accent, #4a90d9);
+    border: 1px solid var(--accent, #e0e0e0);
     padding: 6px 16px;
     border-radius: 4px;
     cursor: pointer;

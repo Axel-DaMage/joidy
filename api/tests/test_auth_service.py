@@ -5,6 +5,7 @@ import sys
 import types
 import unittest
 from datetime import UTC, datetime, timedelta
+from unittest import mock
 
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
@@ -16,11 +17,20 @@ import jwt
 from config import settings
 from services.auth_service import (
     ALGORITHM,
+    AUDIENCE,
+    ISSUER,
+    TOKEN_TYPE_ACCESS,
+    TOKEN_TYPE_REFRESH,
+    _is_loopback,
     create_access_token,
+    create_refresh_token,
     get_current_user_id,
     hash_password,
+    is_plaintext_stored_password,
+    verify_internal_token,
     verify_password,
     verify_token,
+    warn_if_plaintext_auth_password,
 )
 
 
@@ -35,6 +45,96 @@ class PasswordTest(unittest.TestCase):
         # Stored plaintext (legacy) still verifies with exact match.
         self.assertTrue(verify_password("plain", "plain"))
         self.assertFalse(verify_password("plain", "other"))
+
+    def test_stored_hash_is_not_a_password(self):
+        # Regression for #1275 (pass-the-hash): the stored bcrypt hash must
+        # not authenticate as its own plaintext.
+        h = hash_password("s3cret")
+        self.assertFalse(verify_password(h, h))
+
+
+class EscapedBcryptStoredPasswordTest(unittest.TestCase):
+    """#1456: an AUTH_PASSWORD stored with docker-compose ``$$`` escaping
+    (``$$2b$$12$$…``) must verify as the underlying bcrypt hash — not fall
+    into the plaintext-compare path where the literal escaped string became
+    the working password and the real one locked out."""
+
+    def _escaped(self) -> str:
+        return hash_password("s3cret").replace("$", "$$")
+
+    def test_verify_escaped_bcrypt_accepts_real_password(self):
+        self.assertTrue(verify_password("s3cret", self._escaped()))
+
+    def test_verify_escaped_bcrypt_rejects_literal_and_wrong(self):
+        escaped = self._escaped()
+        # The literal escaped string must NOT authenticate (the #1456 hole),
+        # and neither must the unescaped hash text or a wrong password.
+        self.assertFalse(verify_password(escaped, escaped))
+        self.assertFalse(verify_password(escaped.replace("$$", "$"), escaped))
+        self.assertFalse(verify_password("wrong", escaped))
+
+    def test_is_plaintext_false_for_escaped_bcrypt(self):
+        self.assertFalse(is_plaintext_stored_password(self._escaped()))
+
+    def test_no_plaintext_warning_for_escaped_bcrypt(self):
+        escaped = self._escaped()
+        with (
+            mock.patch(
+                "services.auth_service._effective_auth_password",
+                return_value=escaped,
+            ),
+            self.assertNoLogs("services.auth_service", level="WARNING"),
+        ):
+            warn_if_plaintext_auth_password()
+
+
+class PlaintextPasswordWarningTest(unittest.TestCase):
+    """#1265: a plaintext AUTH_PASSWORD must produce a loud startup warning.
+
+    The lifespan calls ``warn_if_plaintext_auth_password`` at boot; these
+    tests cover the helper directly so the warning contract is pinned
+    without booting the app.
+    """
+
+    def test_plaintext_stored_value_warns(self):
+        with (
+            mock.patch(
+                "services.auth_service._effective_auth_password",
+                return_value="hunter2",
+            ),
+            self.assertLogs("services.auth_service", level="WARNING") as logs,
+        ):
+            warn_if_plaintext_auth_password()
+        self.assertTrue(
+            any("PLAINTEXT" in line for line in logs.output),
+            f"expected a plaintext warning, got: {logs.output}",
+        )
+
+    def test_bcrypt_stored_value_does_not_warn(self):
+        stored = hash_password("s3cret")
+        with (
+            mock.patch(
+                "services.auth_service._effective_auth_password",
+                return_value=stored,
+            ),
+            self.assertNoLogs("services.auth_service", level="WARNING"),
+        ):
+            warn_if_plaintext_auth_password()
+
+    def test_unset_password_does_not_warn(self):
+        with (
+            mock.patch(
+                "services.auth_service._effective_auth_password",
+                return_value="",
+            ),
+            self.assertNoLogs("services.auth_service", level="WARNING"),
+        ):
+            warn_if_plaintext_auth_password()
+
+    def test_is_plaintext_stored_password(self):
+        self.assertTrue(is_plaintext_stored_password("hunter2"))
+        self.assertFalse(is_plaintext_stored_password(""))
+        self.assertFalse(is_plaintext_stored_password(hash_password("s3cret")))
 
 
 class TokenTest(unittest.TestCase):
@@ -64,6 +164,10 @@ class TokenTest(unittest.TestCase):
             "sub": "5",
             "username": "bob",
             "exp": datetime.now(UTC) - timedelta(hours=1),
+            "iat": datetime.now(UTC) - timedelta(hours=2),
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "typ": TOKEN_TYPE_ACCESS,
         }
         token = jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
         self.assertIsNone(verify_token(token))
@@ -79,6 +183,118 @@ class TokenTest(unittest.TestCase):
         self.assertIsNone(verify_token(token + "x"))
 
 
+class TokenClaimsTest(unittest.TestCase):
+    """Registered claims and type discrimination added in #1285."""
+
+    def setUp(self):
+        self._orig_key = settings.secret_key
+        settings.secret_key = "test-secret-key"
+
+    def tearDown(self):
+        settings.secret_key = self._orig_key
+
+    def _unsigned_payload(self, token: str) -> dict:
+        return jwt.decode(token, options={"verify_signature": False})
+
+    def test_access_token_carries_registered_claims(self):
+        payload = self._unsigned_payload(create_access_token(42, "alice"))
+        self.assertEqual(payload["iss"], ISSUER)
+        self.assertEqual(payload["aud"], AUDIENCE)
+        self.assertEqual(payload["typ"], TOKEN_TYPE_ACCESS)
+        self.assertIn("iat", payload)
+
+    def test_access_token_ttl_matches_configured_lifetime(self):
+        # Default ACCESS_TOKEN_EXPIRE_MINUTES=720 (12h) — inside the 12–24h
+        # bound required by #1285.
+        self.assertLessEqual(settings.access_token_expire_minutes, 24 * 60)
+        payload = self._unsigned_payload(create_access_token(1))
+        self.assertEqual(payload["exp"] - payload["iat"], settings.access_token_expire_minutes * 60)
+
+    def test_verify_rejects_unknown_issuer(self):
+        token = jwt.encode(
+            {
+                "sub": "1",
+                "exp": datetime.now(UTC) + timedelta(hours=1),
+                "iat": datetime.now(UTC),
+                "iss": "evil-issuer",
+                "aud": AUDIENCE,
+                "typ": TOKEN_TYPE_ACCESS,
+            },
+            settings.secret_key,
+            algorithm=ALGORITHM,
+        )
+        self.assertIsNone(verify_token(token))
+
+    def test_verify_rejects_wrong_audience(self):
+        token = jwt.encode(
+            {
+                "sub": "1",
+                "exp": datetime.now(UTC) + timedelta(hours=1),
+                "iat": datetime.now(UTC),
+                "iss": ISSUER,
+                "aud": "someone-else",
+                "typ": TOKEN_TYPE_ACCESS,
+            },
+            settings.secret_key,
+            algorithm=ALGORITHM,
+        )
+        self.assertIsNone(verify_token(token))
+
+    def test_verify_rejects_legacy_token_without_registered_claims(self):
+        # Pre-#1285 tokens carried only sub/username/exp — they must now fail
+        # closed (unknown issuer/audience) so clients are forced to re-login.
+        token = jwt.encode(
+            {
+                "sub": "1",
+                "username": "user",
+                "exp": datetime.now(UTC) + timedelta(hours=1),
+            },
+            settings.secret_key,
+            algorithm=ALGORITHM,
+        )
+        self.assertIsNone(verify_token(token))
+
+    def test_refresh_token_roundtrip(self):
+        token = create_refresh_token(42, "alice")
+        payload = verify_token(token, expected_type=TOKEN_TYPE_REFRESH)
+        self.assertIsNotNone(payload)
+        self.assertEqual(payload["sub"], "42")
+        self.assertEqual(payload["typ"], TOKEN_TYPE_REFRESH)
+        self.assertIn("jti", payload)
+
+    def test_refresh_token_not_valid_as_access(self):
+        token = create_refresh_token(1)
+        self.assertIsNone(verify_token(token))  # defaults to access
+        self.assertIsNone(get_current_user_id(token))
+
+    def test_access_token_not_valid_as_refresh(self):
+        token = create_access_token(1)
+        self.assertIsNone(verify_token(token, expected_type=TOKEN_TYPE_REFRESH))
+
+    def test_refresh_tokens_rotate_jti(self):
+        self.assertNotEqual(
+            self._unsigned_payload(create_refresh_token(1))["jti"],
+            self._unsigned_payload(create_refresh_token(1))["jti"],
+        )
+
+
+class InternalTokenTest(unittest.TestCase):
+    def setUp(self):
+        self._orig_token = settings.internal_api_token
+        settings.internal_api_token = "service-token-abc"
+
+    def tearDown(self):
+        settings.internal_api_token = self._orig_token
+
+    def test_verify_internal_token(self):
+        self.assertTrue(verify_internal_token("service-token-abc"))
+        self.assertFalse(verify_internal_token("wrong"))
+
+    def test_verify_internal_token_rejects_when_unset(self):
+        settings.internal_api_token = ""
+        self.assertFalse(verify_internal_token("service-token-abc"))
+
+
 class NoSecretKeyTest(unittest.TestCase):
     def setUp(self):
         self._orig_key = settings.secret_key
@@ -91,6 +307,30 @@ class NoSecretKeyTest(unittest.TestCase):
         # Without a secret key, verification must fail closed (return None),
         # never accept a forged token.
         self.assertIsNone(verify_token("anything"))
+
+
+class LoopbackCheckTest(unittest.TestCase):
+    """#1282: the dev bypass is loopback-only; the check must fail closed on
+    anything that is not a literal loopback IP."""
+
+    def test_loopback_ips_accepted(self):
+        for host in ("127.0.0.1", "127.0.0.2", "127.255.255.254", "::1", "::ffff:127.0.0.1"):
+            self.assertTrue(_is_loopback(host), host)
+
+    def test_non_loopback_ips_rejected(self):
+        for host in ("192.168.1.10", "10.0.0.8", "172.16.0.5", "203.0.113.7", "fe80::1"):
+            self.assertFalse(_is_loopback(host), host)
+
+    def test_ipv4_mapped_non_loopback_rejected(self):
+        # ::ffff:10.0.0.5 unwraps to 10.0.0.5 — must not smuggle in as IPv6.
+        self.assertFalse(_is_loopback("::ffff:10.0.0.5"))
+        self.assertTrue(_is_loopback("::ffff:127.0.0.1"))
+
+    def test_non_ip_values_fail_closed(self):
+        # The TestClient default peer, hostnames and empty values are not
+        # loopback IPs — deny rather than guess.
+        for host in ("testclient", "localhost", "", None):
+            self.assertFalse(_is_loopback(host), host)
 
 
 if __name__ == "__main__":

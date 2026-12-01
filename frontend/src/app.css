@@ -21,7 +21,8 @@
 
 /* ── Custom Properties ──────────────────────────────────────────────────────── */
 :root {
-  /* Base surfaces — AMOLED */
+  /* Base surfaces — unified flat background (#1482): Joidy's design language is
+     a single continuous surface; elevation lives in hover/border states. */
   --bg: #000000;
   --surface: #000000;
   --elevated: #000000;
@@ -36,7 +37,7 @@
   --text-disabled: #444444;
 
   /* Accents — used sparingly */
-  --accent: #e0e0e0; /* Primary interactive elements */
+  --accent: #e0e0e0; /* Primary interactive elements — JS-overridden by applyColors() (alias of --xp) */
   --accent-contrast: #f59e0b; /* Dynamic complementary contrast color (JS-overridden) */
   --xp: #c8a96e; /* Primary accent color (JS-overridden) */
   --xp-2: #9f8660; /* Secondary accent color (JS-overridden) */
@@ -49,6 +50,43 @@
   --plant-glow: #9f8660; /* Plant highlight */
   --success: #10b981; /* Completions — emerald (matches streaks) */
   --error: #ef4444; /* Failures — matches streaks red */
+
+  /* ── Derived accent layer (#1655) ──────────────────────────────────────
+     Text-safe variants are JS-overridden by derivePalette() with WCAG
+     ≥4.5:1 vs --bg; the static fallback simply mirrors the base accent.
+     Tints/borders are color-mix() over the live --bg/--surface/--border,
+     so they adapt to dark vs. light themes automatically. */
+  --xp-text: var(--xp);
+  --xp-2-text: var(--xp-2);
+  --xp-3-text: var(--xp-3);
+  --xp-tint: color-mix(in srgb, var(--xp) 12%, var(--surface));
+  --xp-tint-strong: color-mix(in srgb, var(--xp) 22%, var(--surface));
+  --xp-2-tint: color-mix(in srgb, var(--xp-2) 12%, var(--surface));
+  --xp-3-tint: color-mix(in srgb, var(--xp-3) 12%, var(--surface));
+  --accent-tint: var(--xp-tint);
+  --accent-border: color-mix(in srgb, var(--xp) 45%, var(--border));
+  --accent-2-border: color-mix(in srgb, var(--xp-2) 45%, var(--border));
+  --focus-ring: color-mix(in srgb, var(--xp) 60%, transparent);
+  --surface-accent: color-mix(in srgb, var(--xp) 4%, var(--surface));
+
+  /* ── Compat aliases (#1694) ─────────────────────────────────────────────
+     Some components still reference --primary/--surface-hover, which were
+     never defined — every such declaration silently no-oped. Map them onto
+     the canonical tokens; var() aliases stay live under applyColors() and
+     [data-theme] overrides. */
+  --primary: var(--accent);
+  --primary-rgb: 224, 224, 224; /* rgb triplet of --accent — JS-overridden by
+    derivePalette() so rgba(var(--primary-rgb), a) tracks the live accent */
+  --surface-hover: var(--hover);
+
+  /* Chart/series palette — JS-overridden with hues rotated off the user's
+     accent trio, each floored at ≥3:1 contrast vs --surface (#1655). */
+  --chart-1: var(--xp);
+  --chart-2: var(--xp-2);
+  --chart-3: var(--xp-3);
+  --chart-4: var(--accent-contrast);
+  --chart-5: var(--link);
+  --chart-6: var(--today);
 
   /* Layout */
   --sidebar-w: 48px;
@@ -84,6 +122,13 @@
   --t-fast: 50ms ease-out;
   --t-normal: 80ms ease-out;
   --t-slow: 120ms ease-out;
+  /* Entrance easing — the analytics cubic-bezier, shared by the m-*
+     utilities below and lib/utils/motion.ts (#1657). */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Marquee dwell between loop cycles — fixed pause with the title start
+     in view before scrolling resumes (use:marquee). */
+  --mq-dwell: 1s;
 
   /* Border radius */
   --r: 4px;
@@ -103,6 +148,9 @@
   --z-modal: 1000;
   --z-toast: 2000;
   --z-tooltip: 9999;
+  /* Onboarding tour sits above every other layer, including tooltips. */
+  --z-spotlight: 10000;
+  --z-tour: 10001;
 
   /* Semantic colors */
   --warning: #f59e0b;
@@ -117,8 +165,10 @@
   --surface: #ffffff;
   --elevated: #ffffff;
   --hover: #f0f0f0;
-  --border: #000000;
-  --border-light: #cfcfcf;
+  /* Mid-gray hairlines — pure-black borders were the inverse of what the
+     light theme needs (#1270). */
+  --border: #b8b8b8;
+  --border-light: #dcdcdc;
   --text-primary: #000000;
   --text-secondary: #222222;
   --text-muted: #666666;
@@ -147,10 +197,12 @@ body {
   padding: 0;
   margin: 0;
   overflow: hidden;
-  /* Smooth transitions for dynamic theme changes (#356) */
+  /* Smooth transitions for dynamic theme changes (#356). Kept short (#1269):
+     the previous 2s fade read as a slow, uncancellable animation on every
+     theme toggle. */
   transition:
-    background-color 2s ease,
-    color 2s ease;
+    background-color 250ms ease,
+    color 250ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -160,6 +212,19 @@ body {
   }
   .app-main {
     scroll-behavior: auto;
+  }
+  /* WCAG 2.2.2 — when the user prefers reduced motion, no animation may loop
+     indefinitely (pulse dots, sync spinner, plant breathe/wilt, dev dot…)
+     and transitions must be effectively instant (#1269). Scoped component
+     styles carry higher specificity than a plain global selector, so
+     !important is required to win over them. */
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -208,6 +273,7 @@ h4 {
 
 /* ── App Shell ───────────────────────────────────────────────────────────────── */
 .app-shell {
+  position: relative;
   display: grid;
   grid-template-columns: var(--sidebar-w) 1fr;
   grid-template-rows: var(--header-h) 1fr var(--statusbar-h);
@@ -221,10 +287,32 @@ h4 {
   border: none;
 }
 
+/* Continuous divider stroke: a single element outlines the main-content area
+   (top, left and bottom edges), so the header/statusbar horizontal borders
+   and the sidebar vertical border read as one unbroken line. The elbows are
+   rounded with the same radius used across components. */
+.app-shell::before {
+  content: '';
+  position: absolute;
+  top: var(--header-h);
+  bottom: var(--statusbar-h);
+  left: var(--sidebar-w);
+  right: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  border-top-left-radius: var(--r);
+  border-bottom-left-radius: var(--r);
+  pointer-events: none;
+  z-index: var(--z-sticky);
+}
+
+
 /* Zen Mode: hide nav, header, footer, and expand main to full viewport (#270) */
 body.zen-mode-active .app-header,
 body.zen-mode-active .app-sidebar,
-body.zen-mode-active .app-statusbar {
+body.zen-mode-active .app-statusbar,
+body.zen-mode-active .app-shell::before {
   display: none !important;
 }
 body.zen-mode-active .app-shell {
@@ -238,15 +326,15 @@ body.zen-mode-active .app-shell {
   display: flex;
   align-items: center;
   padding: 0 var(--s4);
-  border-bottom: 1px solid var(--border);
   background: var(--surface);
   gap: var(--s4);
   z-index: var(--z-sticky);
+  position: relative;
 }
+
 
 .app-sidebar {
   grid-area: sidebar;
-  border-right: 1px solid var(--border);
   background: var(--surface);
   display: flex;
   flex-direction: column;
@@ -268,16 +356,17 @@ body.zen-mode-active .app-shell {
 
 .app-statusbar {
   grid-area: statusbar;
+  position: relative;
   display: flex;
   align-items: center;
   padding: 0 var(--s4);
-  border-top: 1px solid var(--border);
   background: var(--surface);
   gap: var(--s5);
   font-size: 11px;
   font-family: var(--font-mono);
   color: var(--text-muted);
 }
+
 
 /* ── Sidebar Nav ─────────────────────────────────────────────────────────────── */
 .nav-item {
@@ -303,11 +392,11 @@ body.zen-mode-active .app-shell {
 }
 
 .nav-item.active {
-  background: color-mix(in srgb, var(--xp) 14%, transparent);
-  color: var(--xp);
+  background: var(--xp-tint);
+  color: var(--xp-text);
   border-color: var(--xp);
   border-radius: 999px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xp) 28%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xp-2) 35%, transparent);
 }
 
 .nav-item .tooltip {
@@ -330,9 +419,48 @@ body.zen-mode-active .app-shell {
   font-family: var(--font-mono);
 }
 
-.nav-item:hover .tooltip {
+.nav-item:hover .tooltip,
+.nav-item:focus-visible .tooltip {
   opacity: 1;
   transform: translateX(0);
+}
+
+/* Bottom-pinned nav entries (#1665): the separator absorbs the rail's free
+   space (margin-top: auto), anchoring the pinned item to the bottom edge
+   with a hairline divider above it. Hidden in the mobile bottom bar where
+   it would shift the evenly-spaced items. */
+.nav-separator {
+  margin-top: auto;
+  width: 20px;
+  height: 1px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+/* Hover/focus keeps the icon anchored as a fixed bordered circle in the
+   rail while the label slides out to its right as plain text — only the
+   text extends past the rail edge (#1505). Scoped to real hover so touch
+   layouts keep the icon-only rail. */
+@media (hover: hover) and (pointer: fine) {
+  .nav-item:hover,
+  .nav-item:focus-visible {
+    border-radius: 999px;
+    border-color: var(--border);
+    background: var(--hover);
+    z-index: var(--z-dropdown);
+  }
+
+  .nav-item.active:hover,
+  .nav-item.active:focus-visible {
+    border-color: var(--xp);
+  }
+
+  .nav-item:hover .tooltip,
+  .nav-item:focus-visible .tooltip {
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
 }
 
 /* ── Buttons ─────────────────────────────────────────────────────────────────── */
@@ -359,7 +487,9 @@ body.zen-mode-active .app-shell {
 }
 
 .btn-primary {
-  background: var(--xp);
+  /* Full accent trio: the gradient is the user's whole palette, not just
+     the primary (#1655). Solid --xp when only one color is picked. */
+  background: var(--accent-gradient);
   color: var(--xp-contrast-text, var(--bg));
   border-color: var(--xp);
 }
@@ -367,12 +497,6 @@ body.zen-mode-active .app-shell {
 .btn-primary:hover {
   background: var(--xp-2);
   color: var(--xp-contrast-text, var(--bg));
-  border-color: var(--xp-2);
-}
-
-.btn-primary:hover {
-  background: var(--xp-2);
-  color: var(--bg);
   border-color: var(--xp-2);
 }
 
@@ -384,6 +508,11 @@ body.zen-mode-active .app-shell {
   border-color: var(--border);
 }
 
+/* Anchors styled as buttons keep button chrome, not link styling. */
+a.btn {
+  text-decoration: none;
+}
+
 .btn-icon {
   width: 32px;
   height: 32px;
@@ -391,6 +520,101 @@ body.zen-mode-active .app-shell {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* ── Integration rows (Settings → Integraciones) ─────────────────────────────
+   Shared primitives so every provider row looks identical: a status chip with
+   a colored dot, and compact mono buttons (primary = accent, .ghost = outline).
+   Local per-component copies of link-btn/configured-badge were removed in
+   favor of these. */
+.intg-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.intg-status .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.intg-status.on {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 40%, transparent);
+}
+
+.intg-status.on .dot {
+  background: var(--success);
+}
+
+.intg-status.off {
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+
+.intg-status.off .dot {
+  background: var(--text-muted);
+}
+
+.intg-status.warn {
+  color: var(--xp);
+  border-color: color-mix(in srgb, var(--xp) 40%, transparent);
+}
+
+.intg-status.warn .dot {
+  background: var(--xp);
+}
+
+.intg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: var(--r);
+  border: none;
+  background: var(--accent);
+  color: var(--xp-contrast-text, var(--bg));
+  font-size: 11px;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    opacity var(--t-fast),
+    background var(--t-fast),
+    border-color var(--t-fast),
+    color var(--t-fast);
+}
+
+.intg-btn:hover {
+  opacity: 0.9;
+}
+
+.intg-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.intg-btn.ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.intg-btn.ghost:hover {
+  background: var(--hover);
+  border-color: var(--text-muted);
+  color: var(--text-primary);
 }
 
 /* ── Cards ───────────────────────────────────────────────────────────────────── */
@@ -421,6 +645,7 @@ body.zen-mode-active .app-shell {
 
 .input:focus {
   border-color: var(--xp-2);
+  box-shadow: 0 0 0 1px var(--focus-ring);
 }
 
 .input::placeholder {
@@ -458,9 +683,9 @@ textarea.input {
 }
 
 .tag-chip.ai {
-  border-color: var(--xp-2);
-  color: var(--xp);
-  background: color-mix(in srgb, var(--xp-2) 12%, transparent);
+  border-color: var(--accent-2-border);
+  color: var(--xp-2-text);
+  background: var(--xp-2-tint);
 }
 
 .tag-chip button {
@@ -539,19 +764,36 @@ textarea.input {
 }
 
 /* ── Scrollbar ───────────────────────────────────────────────────────────────── */
-::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+/* Global rule: every scrollbar in the app shares this style. Slim pill
+   thumb tinted with the accent (--xp), transparent track, no buttons.
+   The color-mix() over live theme vars adapts to dark and light themes.
+   Firefox uses scrollbar-width/-color; Chromium/WebKit use ::-webkit-*. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--xp) 35%, var(--border)) transparent;
 }
-::-webkit-scrollbar-track {
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 2px;
+  background: color-mix(in srgb, var(--xp) 35%, var(--border));
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
+  background: color-mix(in srgb, var(--xp) 70%, var(--border));
+}
+::-webkit-scrollbar-thumb:active {
+  background: var(--xp);
+}
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* ── XP Float Animation ──────────────────────────────────────────────────────── */
@@ -576,7 +818,7 @@ textarea.input {
   position: fixed;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--xp);
+  color: var(--xp-text);
   pointer-events: none;
   animation: xp-float 2s ease-out forwards;
   z-index: var(--z-tooltip);
@@ -623,7 +865,137 @@ textarea.input {
   animation: fadeIn var(--t-slow) ease-out forwards;
 }
 
+/* ── Motion system (#1657) ──────────────────────────────────────────────────────
+   Shared animation language extracted from `lib/components/analytics`
+   (ChartCard entrances, heatmap pop-in, bar grows, skeleton shimmer). All
+   entrances use `--ease-out`; per-item stagger comes from the `--m-i`
+   custom property (`style="--m-i:3"`) or an inline `animation-delay`
+   emitted by `staggerStyle()` in `lib/utils/motion.ts`, which also holds
+   the matching Svelte transitions (enter/rise/popIn/growX/drawerIn/
+   backdropIn/dialogIn) and `tweenNumber` count-ups.
+   Reduced motion needs no per-class opt-out: the global
+   `@media (prefers-reduced-motion: reduce)` block above collapses every
+   animation/transition to ~0ms. */
+@keyframes m-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes m-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes m-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes m-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes m-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Staggered card/row entrance — the `ac-in` beat. */
+.m-rise {
+  animation: m-rise 0.45s var(--ease-out) both;
+}
+
+/* Dense-cell pop-in — the heatmap `hm-pop` beat. */
+.m-pop {
+  animation: m-pop 0.45s var(--ease-out) both;
+}
+
+/* Quiet fade — the `ad-fade` KPI beat. */
+.m-fade {
+  animation: m-fade 0.4s ease both;
+}
+
+/* Horizontal bar grow (GPU-only scaleX). */
+.m-grow-x {
+  animation: m-grow-x 0.7s var(--ease-out) both;
+  transform-origin: left center;
+}
+
+.m-rise,
+.m-pop,
+.m-fade,
+.m-grow-x {
+  animation-delay: min(calc(var(--m-i, 0) * 60ms), 360ms);
+}
+
+/* Hover lift for interactive cards. */
+.m-lift {
+  transition:
+    transform var(--t-normal),
+    border-color var(--t-normal),
+    background var(--t-normal),
+    box-shadow var(--t-normal);
+}
+.m-lift:hover {
+  transform: translateY(-2px);
+}
+
+/* Loading shimmer — mirrors the analytics `.sk` gradient sweep. */
+.m-skeleton {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--text-primary) 5%, transparent) 40%,
+    color-mix(in srgb, var(--text-primary) 10%, transparent) 50%,
+    color-mix(in srgb, var(--text-primary) 5%, transparent) 60%
+  );
+  background-size: 200% 100%;
+  animation: m-shimmer 1.4s infinite linear;
+  border-radius: var(--r);
+}
+
 /* ── Utility ─────────────────────────────────────────────────────────────────── */
+/* Visually hidden but still exposed to assistive tech (live regions,
+   accessible names on icon-only controls). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .flex {
   display: flex;
 }
@@ -672,7 +1044,7 @@ textarea.input {
   margin-top: var(--s4);
 }
 .text-xp {
-  color: var(--xp);
+  color: var(--xp-text);
   font-family: var(--font-mono);
 }
 .text-success {
@@ -682,8 +1054,29 @@ textarea.input {
   color: var(--error);
 }
 
+/* ── Accessibility ─────────────────────────────────────────────────────────── */
+/* Visually hidden but still exposed to screen readers (#1309). */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
 /* ── Responsive (mobile) ─────────────────────────────────────────────────────── */
 @media (max-width: 768px) {
+  .app-shell::before {
+    display: none;
+  }
+  .app-header {
+    border-bottom: 1px solid var(--border);
+  }
   .app-shell {
     grid-template-columns: 1fr;
     grid-template-rows: var(--header-h) 1fr auto;
@@ -719,6 +1112,12 @@ textarea.input {
   .nav-item {
     width: 40px;
     height: 40px;
+  }
+
+  /* The rail becomes an evenly-spaced bottom bar — no bottom pinning or
+     divider, the pinned entry simply stays last in the row (#1665). */
+  .nav-separator {
+    display: none;
   }
 
   .nav-item .tooltip {
@@ -803,6 +1202,15 @@ textarea.input {
 
 /* ── Landscape phone: keep sidebar on left ──────────────────────────────────── */
 @media (max-height: 500px) and (orientation: landscape) {
+  .app-shell::before {
+    display: none;
+  }
+  .app-header {
+    border-bottom: 1px solid var(--border);
+  }
+  .app-sidebar {
+    border-right: 1px solid var(--border);
+  }
   .app-shell {
     grid-template-columns: var(--sidebar-w) 1fr;
     grid-template-rows: var(--header-h) 1fr;
@@ -812,8 +1220,11 @@ textarea.input {
   }
   .app-sidebar {
     flex-direction: column;
-    border-right: 1px solid var(--border);
     border-top: none;
+  }
+  /* Landscape phones keep the left rail, so bottom pinning applies (#1665). */
+  .nav-separator {
+    display: block;
   }
   .app-statusbar {
     display: none;
@@ -846,11 +1257,13 @@ textarea.input {
     height var(--t-fast);
 }
 .resize-handle:hover,
+.resize-handle:focus-visible,
 .dragging .resize-handle {
   border-left-color: color-mix(in srgb, var(--accent) 40%, var(--border));
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 .resize-handle:hover::before,
+.resize-handle:focus-visible::before,
 .dragging .resize-handle::before {
   background: var(--accent);
   height: 32px;

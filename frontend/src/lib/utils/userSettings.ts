@@ -30,15 +30,62 @@ export interface UserSettings {
   };
   streaksUi?: {
     panelWidth?: number;
+    /** Last streak open in the detail panel (#1504). */
+    selectedId?: number | null;
+    /** Whether the archived list was being viewed (#1504). */
+    showArchived?: boolean;
   };
   goalsUi?: {
     pinnedGoalIds?: number[];
     editorFilter?: string | null;
+    editorContextFilter?: string | null;
     editorSearch?: string;
+    /** History-tab state filter (#1669). */
+    historyState?: 'ALL' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+    /** History-tab single-goal filter; null = all goals. */
+    historyGoalId?: number | null;
+    /** History-tab window in days (7|30|90|365); 0 = all time. */
+    historyRangeDays?: number;
   };
   statusBarUi?: {
     showAssignedIssues?: boolean;
     showAssignedPRs?: boolean;
+  };
+  executionUi?: {
+    /** Sacred-calendar picker selection (#1201); null = all calendars. */
+    calendarId?: string | null;
+    /** Visibility toggles for the execution-mode detail rail (undefined = on). */
+    showQueue?: boolean;
+    showCalendar?: boolean;
+    showNotes?: boolean;
+    /** Whether the linked-note editor body is expanded (undefined = open). */
+    notesExpanded?: boolean;
+  };
+  analyticsUi?: {
+    /** Active slide of the analytics page carousel (#1499). */
+    slide?: number;
+    /** Global analysis window in days (90 | 180 | 365) — applies to every slide. */
+    rangeDays?: number;
+    /** Whether the "how it's calculated" note is expanded. */
+    methodOpen?: boolean;
+  };
+  calendarUi?: {
+    /** Shared calendar view mode (#1660): month grid, week board or agenda. */
+    view?: 'month' | 'week' | 'agenda';
+    /** Per-layer visibility toggles for the unified calendar (#1660). */
+    layers?: {
+      planning?: boolean;
+      tasks?: boolean;
+      google?: boolean;
+      streaks?: boolean;
+      notes?: boolean;
+    };
+    /** Day-cell chip density: compact (2 chips), comfortable (5), full (all). */
+    density?: 'compact' | 'comfortable' | 'full';
+  };
+  editorUi?: {
+    /** Vim-style modal editing in the note editor (#1666); default off. */
+    vimMode?: boolean;
   };
 }
 
@@ -97,6 +144,14 @@ export function patchUserSettings(patch: Partial<UserSettings>): void {
     streaksUi: { ...current.streaksUi, ...patch.streaksUi },
     goalsUi: { ...current.goalsUi, ...patch.goalsUi },
     statusBarUi: { ...current.statusBarUi, ...patch.statusBarUi },
+    executionUi: { ...current.executionUi, ...patch.executionUi },
+    analyticsUi: { ...current.analyticsUi, ...patch.analyticsUi },
+    calendarUi: {
+      ...current.calendarUi,
+      ...patch.calendarUi,
+      layers: { ...current.calendarUi?.layers, ...patch.calendarUi?.layers },
+    },
+    editorUi: { ...current.editorUi, ...patch.editorUi },
   };
   localStorage.setItem(KEY, JSON.stringify(next));
 }

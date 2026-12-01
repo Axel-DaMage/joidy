@@ -1,15 +1,17 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
-  import { fade, fly } from 'svelte/transition';
-  import { Search, CornerDownLeft } from 'lucide-svelte';
+  import { backdropIn, enter } from '$lib/utils/motion';
+  import Search from 'lucide-svelte/icons/search';
+  import CornerDownLeft from 'lucide-svelte/icons/corner-down-left';
   import DynamicIcon from './DynamicIcon.svelte';
   import { notes } from '$lib/stores/notes';
-  import { darkMode, devMode } from '$lib/stores/settings';
+  import { themeMode, devMode } from '$lib/stores/settings';
   import { isOpen, close } from '$lib/stores/commandPalette';
   import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
   import { createTimerRegistry } from '$lib/utils/timer';
+  import { focusTrap } from '$lib/actions/focusTrap';
 
   // Component-scoped timers: cleared on destroy so callbacks can't fire after
   // unmount (#1003).
@@ -23,32 +25,95 @@
     action: () => void;
   }
 
+  // `type`/`title`/`hint` hold i18n keys; they are resolved through $t inside
+  // the filteredItems $derived so labels re-translate on locale change (#1272).
   const navCommands: Command[] = [
-    { type: 'Navegación', title: 'Ir a Dashboard', icon: 'Home', action: () => goto('/') },
-    { type: 'Navegación', title: 'Ir a Notas', icon: 'BookOpen', action: () => goto('/notes') },
-    { type: 'Navegación', title: 'Ir a Goals', icon: 'Target', action: () => goto('/goals') },
-    { type: 'Navegación', title: 'Ir a Grafo', icon: 'Network', action: () => goto('/graph') },
-    { type: 'Navegación', title: 'Ir a Skills', icon: 'Zap', action: () => goto('/skills') },
-    { type: 'Navegación', title: 'Ir a Rachas', icon: 'Flame', action: () => goto('/streaks') },
-    { type: 'Navegación', title: 'Ir a IA', icon: 'Brain', action: () => goto('/ai') },
-    { type: 'Navegación', title: 'Ir a Correos', icon: 'Mail', action: () => goto('/emails') },
-    { type: 'Navegación', title: 'Ir a Calendario', icon: 'Calendar', action: () => goto('/calendar') },
-    { type: 'Navegación', title: 'Ir a Offline', icon: 'CloudOff', action: () => goto('/offline') },
-    { type: 'Navegación', title: 'Ajustes', icon: 'Settings', action: () => window.dispatchEvent(new CustomEvent('joidy:open-settings')) },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goDashboard',
+      icon: 'Home',
+      action: () => goto('/'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goNotes',
+      icon: 'BookOpen',
+      action: () => goto('/notes'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goGoals',
+      icon: 'Target',
+      action: () => goto('/goals'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goAnalytics',
+      icon: 'ChartColumn',
+      action: () => goto('/analytics'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goGraph',
+      icon: 'Network',
+      action: () => goto('/graph'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goSkills',
+      icon: 'Zap',
+      action: () => goto('/skills'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goStreaks',
+      icon: 'Flame',
+      action: () => goto('/streaks'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goAi',
+      icon: 'Brain',
+      action: () => goto('/ai'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goCalendar',
+      icon: 'Calendar',
+      action: () => goto('/calendar'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goStrava',
+      icon: 'Activity',
+      action: () => goto('/strava'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.goOffline',
+      icon: 'CloudOff',
+      action: () => goto('/offline'),
+    },
+    {
+      type: 'commandPalette.groups.navigation',
+      title: 'commandPalette.items.settings',
+      icon: 'Settings',
+      action: () => window.dispatchEvent(new CustomEvent('joidy:open-settings')),
+    },
   ];
 
   const actionCommands: Command[] = [
     {
-      type: 'Acciones',
-      title: 'Crear nota',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.createNote',
       icon: 'Plus',
       action: () => {
         goto('/notes?new=1');
       },
     },
     {
-      type: 'Acciones',
-      title: 'Crear goal',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.createGoal',
       icon: 'Target',
       action: () => {
         goto('/goals');
@@ -57,8 +122,8 @@
       },
     },
     {
-      type: 'Acciones',
-      title: 'Crear racha',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.createStreak',
       icon: 'Flame',
       action: () => {
         goto('/streaks');
@@ -67,34 +132,34 @@
       },
     },
     {
-      type: 'Acciones',
-      title: 'Iniciar Pomodoro',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.startPomodoro',
       icon: 'Timer',
       action: () => {
         window.dispatchEvent(new CustomEvent('joidy:start-pomodoro'));
       },
     },
     {
-      type: 'Acciones',
-      title: 'Toggle tema',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.toggleTheme',
       icon: 'SunMoon',
       action: () => {
-        darkMode.toggle();
+        themeMode.toggle();
       },
     },
     {
-      type: 'Acciones',
-      title: 'Toggle dev mode',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.toggleDevMode',
       icon: 'Terminal',
       action: () => {
         devMode.toggle();
       },
     },
     {
-      type: 'Acciones',
-      title: 'Exportar notas',
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.exportNotes',
       icon: 'Download',
-      hint: 'Exportar',
+      hint: 'commandPalette.items.exportHint',
       action: () => {
         goto('/notes?export=1');
         // intentional: must fire after navigation even if the palette unmounts
@@ -155,7 +220,7 @@
         .filter((tag) => !tagQuery || fuzzyMatch(tag, tagQuery))
         .slice(0, 20)
         .map((tag) => ({
-          type: 'Etiquetas',
+          type: $t('commandPalette.groups.tags'),
           title: `#${tag}`,
           icon: 'Hash',
           hint: tag,
@@ -165,7 +230,14 @@
 
     const items: Command[] = [];
 
-    const allCommands = [...navCommands, ...actionCommands];
+    // Command defs store i18n keys — resolve them here so search/sort/grouping
+    // operate on the localized strings (#1272).
+    const allCommands = [...navCommands, ...actionCommands].map((c) => ({
+      ...c,
+      type: $t(c.type),
+      title: $t(c.title),
+      hint: c.hint ? $t(c.hint) : undefined,
+    }));
     const matchingCommands = allCommands
       .filter((c) => fuzzyMatch(c.title, q))
       .map((c) => ({ ...c, _score: fuzzyScore(c.title, q) }))
@@ -183,8 +255,8 @@
         .filter((n) => fuzzyMatch(n.title, q) || fuzzyMatch(n.content, q))
         .slice(0, 10)
         .map((n) => ({
-          type: 'Notas',
-          title: n.title || 'Sin título',
+          type: $t('commandPalette.groups.notes'),
+          title: n.title || $t('commandPalette.untitled'),
           icon: 'FileText',
           hint: n.tags.length ? `#${n.tags[0]}` : undefined,
           action: () => goto(`/notes?id=${n.id}`),
@@ -207,6 +279,13 @@
       timers.timeout(() => searchInput?.focus(), 20);
     }
   });
+
+  // APG combobox pattern (#1269): the input advertises the option it would
+  // activate via aria-activedescendant so screen readers can track arrow-key
+  // navigation through the listbox.
+  const activeDescendantId = $derived(
+    filteredItems.length > 0 ? `cp-option-${selectedIndex}` : undefined
+  );
 
   function scrollToSelected() {
     timers.timeout(() => {
@@ -268,11 +347,12 @@
     aria-label={$t('commandPalette.label')}
     tabindex="-1"
     onclick={handleBackdropClick}
-    transition:fade={{ duration: 100 }}
+    transition:backdropIn={{ duration: 100 }}
   >
     <div
       class="cp-modal"
-      transition:fly={{ y: -20, duration: 150 }}
+      transition:enter={{ y: -20, duration: 150 }}
+      use:focusTrap
     >
       <div class="cp-header">
         <Search size={16} />
@@ -280,6 +360,12 @@
           bind:this={searchInput}
           bind:value={query}
           class="cp-input"
+          type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={filteredItems.length > 0}
+          aria-controls="cp-listbox"
+          aria-activedescendant={activeDescendantId}
           placeholder={$t('commandPalette.searchPlaceholder')}
           aria-label={$t('commandPalette.searchLabel')}
           autocomplete="off"
@@ -288,22 +374,40 @@
         <span class="cp-esc mono">ESC</span>
       </div>
 
-      <div class="cp-body" bind:this={listEl}>
+      <!-- Result count is announced through a persistent live region so SR
+           users hear how many options the query produced (#1269). -->
+      <div class="visually-hidden" role="status">
+        {$t('commandPalette.resultCount', { values: { count: filteredItems.length } })}
+      </div>
+
+      <div
+        class="cp-body"
+        bind:this={listEl}
+        role="listbox"
+        id="cp-listbox"
+        aria-label={$t('commandPalette.resultsLabel')}
+      >
         {#if filteredItems.length === 0}
           <div class="cp-empty">{$t('commandPalette.noResults')}</div>
         {:else}
           {#each filteredItems as item, index (item.title + index)}
             {#if index === 0 || filteredItems[index - 1].type !== item.type}
-              <div class="cp-group-title mono">{item.type}</div>
+              <div class="cp-group-title mono" role="presentation">{item.type}</div>
             {/if}
             <button
               class="cp-item"
               class:is-selected={index === selectedIndex}
+              role="option"
+              id="cp-option-{index}"
+              aria-selected={index === selectedIndex}
+              aria-posinset={index + 1}
+              aria-setsize={filteredItems.length}
               onmouseenter={() => (selectedIndex = index)}
               onclick={() => selectItem(index)}
             >
               <DynamicIcon name={item.icon} size={14} />
               <span class="cp-item-title">{item.title}</span>
+              <span class="visually-hidden">{item.type}</span>
               {#if index === selectedIndex}
                 <span class="cp-item-hint">
                   <CornerDownLeft size={12} />
@@ -359,10 +463,24 @@
     color: var(--text-primary);
     font-size: 15px;
     outline: none;
+    border-radius: var(--r-sm);
+  }
+
+  /* The input itself has no border, so keyboard focus needs an explicit
+     visible indicator (#1269, WCAG 2.4.7). */
+  .cp-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
+
+  .cp-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
   }
 
   .cp-input::placeholder {
-    color: var(--text-disabled);
+    color: var(--text-muted);
   }
 
   .cp-esc {
@@ -389,7 +507,7 @@
   .cp-group-title {
     padding: 4px 16px;
     font-size: 10px;
-    color: var(--text-disabled);
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.1em;
     margin-top: 8px;

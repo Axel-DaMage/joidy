@@ -1,6 +1,5 @@
 # Changelog
 
-<!-- hermes-release:pending v1.0.0 -->
 ## [v1.0.0] — 2026-10-26
 
 ### ⚠️ Breaking Changes
@@ -20,7 +19,7 @@
 * feat(github): filtros de tipo y estado en el widget de GitHub del dashboard (#1094) by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/1151
 * feat(frontend): duplicar densidad vertical del widget de GitHub (#1095) by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/1139
 * feat(goals,streaks): sugerir icono/emoji automáticamente según el título (#1092) by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/1138
-* feat(integrations): bandeja unificada de Gmail vía n8n (#1140) by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/1140
+* feat(integrations): bandeja unificada de Gmail (#1140) by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/1140
 * feat(goals): enlazar objetivo con nota real y escribir el contenido en ella (#1146) by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/1146
 * feat(integrations): Google OAuth one-click en Settings + provider IA OpenAI-compatible (#1147) by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/1147
 * feat(goals): recordarse del filtro y la búsqueda del editor entre visitas (#1096) by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/1098
@@ -198,7 +197,6 @@
 * release: v1.1.0-beta.2 by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/955
 * ui(goals): limit goal identity color selector to 8 colors by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/901
 * release: merge development into main by @Axel-DaMage in https://github.com/Axel-DaMage/joidy/pull/889
-<!-- /hermes-release:pending -->
 
 All notable changes to Joidy are documented in this file.
 
@@ -209,29 +207,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Windows support & documentation**: Comprehensive troubleshooting guide for Windows (`docs/troubleshooting.md`), detailing PowerShell ExecutionPolicy, WSL 2 requirements for Docker Desktop, and Obsidian Vault path formatting (#981)
-- **`joidy pull` command in `joidy.ps1`**: Added image pulling command to the Windows PowerShell CLI for parity with `joidy.sh` (#981)
+- _Nothing yet_
 
 ### Changed
 
-- **PowerShell CLI character encoding**: Replaced non-ASCII Unicode quotation-interfering characters (`✓`, `—`, `║`) with ASCII-safe escape sequences (`$([char]0x2713)`) in `joidy.ps1`, `install.ps1`, `install-autostart.ps1`, and `start.ps1` to prevent fatal syntax parser errors in Windows PowerShell 5.1 (#981)
-- **`joidy.cmd` batch shim**: Updated shim to invoke PowerShell with `-NoProfile -ExecutionPolicy Bypass -File` to prevent opening Notepad when executed from `cmd.exe` (#981)
-- **`.gitattributes`**: Added repository `.gitattributes` to enforce consistent CRLF for Windows scripts and LF for Unix scripts (#981)
-- **Python dependency split**: `requirements.txt` in `api/`, `ai-service/` and `worker/` is now runtime-only; new per-service `requirements-dev.txt` adds pytest, pytest-cov, pytest-asyncio, pytest-xdist, ruff, mypy, bandit and pip-audit. Production images no longer ship pytest/pytest-cov; dev containers opt in via the `INSTALL_DEV=true` build arg (#999)
+- _Nothing yet_
 
 ### Fixed
 
-- **Abstract class instantiation in `Generate-Secret`**: Fixed `New-Object Security.Cryptography.RandomNumberGenerator` throwing constructor error and generating all-zero secrets in `joidy.ps1`. Now uses `[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)` (#981)
-- **Undefined `Write-Ok` in `start.ps1`**: Added alias to `Write-Success` to avoid `CommandNotFoundException` during vault path expansion (#981)
-- **Docker daemon readiness check**: Added pre-flight check for running Docker engine before attempting stack operations on Windows, providing clear error guidance instead of raw pipe socket errors (#981)
-
-### Removed
-
 - _Nothing yet_
+
+## [2.0.0-beta.0] - 2026-12-01
+
+First beta of the 2.0 series: the goals planning suite, native integrations and the redesigned UI land together. Culminates the `v1.1.0-beta` cycle (beta.0–beta.9).
+
+### Added
+
+- **Planning suite** — unified `/calendar` rebuilt as a full planning surface with Joidy-native metrics: month/week/agenda/year views, day detail with task CRUD, drag & drop between days, recurring tasks + reminders, Google Calendar sync + write-back, auto-sync on entry (#1231–#1686)
+- **Goals workspace redesign** — app-header tab navigation, inbox triage with energy context (`GoalContext`, `INBOX` state, `/goals/execution-queue`), execution mode view with prioritized queue + sacred calendar + pomodoro detail rail + goal notes, history tab as agenda feed with summary strip, analytics tab as holistic d3 dashboard (#1198–#1741)
+- **Native integrations** — Gmail client (list/read/send/modify, multi-account `email_accounts`, Pub/Sub watch), Google Contacts proxy + UI, Strava OAuth + sync/webhooks, Spotify OAuth + playback + dashboard widget, Telegram bot quick-capture (#42–#45, #1132, #1659)
+- **Timers suite** — `/timers` clock dashboard: alarms with editor, parallel timers, stopwatch, live statusbar widget (#1410, #1663, #1677)
+- **AI chat** — functional `/ai` chat with RAG context, streaming and persistence (#1382); plan suggestions that slot tasks around Google busy blocks (#1237)
+- **CLI & installers** — interactive terminal client + agent-native interface (#1404), cross-platform installers with guided first-run (#983), `joidy pull`, port fallback on `joidy up`, idle watchdog auto-sleep (#879, #1064)
+- **Frontend platform** — Svelte 5 runes migration across 25 components (#1271), global motion system (#1657), persistent view preferences (#1673), per-theme accent palette derivation (#1655), vim mode for the note editor (#1681), `/settings` route with section nav (#1691), Windows support & documentation (`docs/troubleshooting.md`) (#981)
+- **`joidy pull` command in `joidy.ps1`**: Windows PowerShell CLI parity with `joidy.sh` (#981)
+
+### Changed
+
+- **Security hardening** — field-level encryption at rest + optional backup encryption (#1403), integrity verification on every install channel (AUR SSH/checksums, release-pinned installers, pinned compose, OCI labels), consolidated OAuth callback/token-resolution flows, multi-account email ingestion with provider abstraction (#1659)
+- **Global scrollbar** — slim accent-tinted pill, dark+light safe, Firefox `scrollbar-width/color` covered
+- **Performance** — frontend chunk shrinking (lazy SettingsPanel, dynamic html-to-image), worker initial-scan skips unchanged files, bounded batch concurrency, api/service query dedupe
+- **PowerShell CLI character encoding**: ASCII-safe escape sequences in `joidy.ps1`, `install.ps1`, `install-autostart.ps1`, `start.ps1` — prevents parser errors in Windows PowerShell 5.1 (#981)
+- **`joidy.cmd` batch shim**: `-NoProfile -ExecutionPolicy Bypass -File` — no more Notepad on cmd.exe (#981)
+- **`.gitattributes`**: CRLF for Windows scripts, LF for Unix (#981)
+- **Python dependency split**: per-service `requirements.txt` is runtime-only; canonical root `requirements-dev.txt` kept honest by `scripts/check_requirements_dev_sync.sh` (#999, #1557)
+
+### Fixed
+
+- **Gmail** — provider-auth errors no longer log the user out; list/status retry loop removed; detail hydration drains on auth failures instead of spamming (#1730, #1731, #1758)
+- **Calendar day-metrics** — `end` clamped to `start + 369d` so the year view stops 400ing (#1756)
+- **CSP** — `media-src 'self' data: blob:` unblocks the pomodoro beep (#1758)
+- **`Generate-Secret` on Windows**: `RandomNumberGenerator::Create()` instead of abstract `New-Object` (#981)
+- **`start.ps1` `Write-Ok` alias** + **Docker daemon pre-flight check** (#981)
+- **E2E suite** — full reconciliation: baseline seeding, ~160 fixed sleeps removed, route-scoped PR selection
 
 ### Security
 
-- _Nothing yet_
+- Field-level encryption at rest for sensitive data + optional encrypted backups (#1403)
+- Install-channel integrity: AUR SSH + sha256sums, pinned installer URLs, pinned compose overlay, OCI image labels (#1296, #1394)
 
 ## [1.0.0-beta.3] - 2026-08-24
 
@@ -436,6 +459,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI pipeline: API tests, frontend typecheck, Docker build smoke test.
 
 [unreleased]: https://github.com/Axel-DaMage/joidy/compare/v1.1.0-beta.9...HEAD
+[2.0.0-beta.0]: https://github.com/Axel-DaMage/joidy/compare/v1.1.0-beta.9...v2.0.0-beta.0
 [1.0.0-beta.3]: https://github.com/Axel-DaMage/joidy/compare/v1.0.0-beta.2...v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/Axel-DaMage/joidy/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/Axel-DaMage/joidy/compare/v1.0.0-beta...v1.0.0-beta.1

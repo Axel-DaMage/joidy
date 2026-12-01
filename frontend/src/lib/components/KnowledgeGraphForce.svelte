@@ -1,15 +1,19 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { browser } from '$app/env';
+  import { goto } from '$app/navigation';
   import { graphData, selectedTag } from '$lib/stores/graph';
   import type { GraphNode, GraphEdge } from '$lib/api';
-  import { forceCollide } from 'd3';
+  // forceCollide is the only d3 export used here — importing it from the
+  // 'd3' meta-package pulled all ~30 d3 modules into the graph chunk (#1544).
+  import { forceCollide } from 'd3-force';
   import type { NodeObject } from 'force-graph';
   import GraphSettingsPanel from './GraphSettingsPanel.svelte';
   import GraphQuickActions from './GraphQuickActions.svelte';
   import { getNodeType, COLOR_PRESETS, type ColorGroup } from '$lib/utils/graphUtils';
   import { applyGraphStyling } from '$lib/utils/graphStyling';
   import { filterGraphData } from '$lib/utils/graphFilters';
+  import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
 
   // ForceGraph constructor is dynamically imported; typed loosely since
@@ -20,55 +24,108 @@
   // GraphNode extended with force-graph runtime properties (x, y added by the simulation)
   type ForceGraphNode = GraphNode & NodeObject;
 
-  export let width = 800;
-  export let height = 600;
-  export let focusId: number | string | null = null;
-  // Optional override data — when provided, uses this instead of the store
-  // (used by the timeline/search filter in graph/+page.svelte, #373).
-  export let data: { nodes: GraphNode[]; edges: GraphEdge[] } | null = null;
+  interface Props {
+    width?: number;
+    height?: number;
+    focusId?: number | string | null;
+    /** Optional override data — when provided, uses this instead of the store
+        (used by the timeline/search filter in graph/+page.svelte, #373). */
+    data?: { nodes: GraphNode[]; edges: GraphEdge[] } | null;
+  }
+
+  let {
+    width = 800,
+    height = 600,
+    focusId = null,
+    data = null,
+  }: Props = $props();
 
   let containerEl: HTMLDivElement;
-  let graph: any = null;
-  let lastFocusId: number | string | null = null;
-  let searchQuery = '';
+  // $state.raw: the force-graph instance mutates its own internals every
+  // simulation tick — deep-proxying it makes every $effect that touches it
+  // re-fire per tick and deadlocks hydration (#1271).
+  let graph: any = $state.raw(null);
+  let lastFocusId: number | string | null = $state(null);
+  let searchQuery = $state('');
 
   // Toggles and Filter settings (Obsidian styles)
-  let showNotes = true;
-  let showTags = true;
-  let showUnresolved = true;
-  let showAttachments = true; // attachments toggle
-  let showOrphans = true;
-  let showCooccurrences = false; // default off to avoid clutter
+  let showNotes = $state(true);
+  let showTags = $state(true);
+  let showUnresolved = $state(true);
+  let showAttachments = $state(true); // attachments toggle
+  let showOrphans = $state(true);
+  let showCooccurrences = $state(false); // default off to avoid clutter
 
   // Color Query Groups
-  let colorGroups: ColorGroup[] = [];
+  let colorGroups: ColorGroup[] = $state([]);
 
   // Display Settings
-  let showLabels = true;
-  let showArrows = false;
-  let nodeSizeScale = 1.0; // node size scale slider
-  let linkThicknessScale = 1.0; // link thickness scale slider
-  let textScale = 1.0;
-  let labelThreshold = 0.8; // zoom level above which labels are shown by default
-  let enableCollision = true;
+  let showLabels = $state(true);
+  let showArrows = $state(false);
+  let nodeSizeScale = $state(1.0); // node size scale slider
+  let linkThicknessScale = $state(1.0); // link thickness scale slider
+  let textScale = $state(1.0);
+  let labelThreshold = $state(0.8); // zoom level above which labels are shown by default
+  let enableCollision = $state(true);
 
   // Physics Force Settings
-  let centerForce = 0.5;
-  let repelForce = 150;
-  let linkForce = 1.0;
-  let linkDistance = 30;
+  let centerForce = $state(0.5);
+  let repelForce = $state(150);
+  let linkForce = $state(1.0);
+  let linkDistance = $state(30);
 
   // Interaction State
-  let hoveredNode: GraphNode | null = null;
-  let loaded = false;
+  // Same as graph: the simulation mutates node.x/y every tick — keep the
+  // reference reactive but not the node's internals.
+  let hoveredNode: GraphNode | null = $state.raw(null);
+  let loaded = $state(false);
+  // #1459 — a failed `import('force-graph')` used to leave the component on
+  // "Cargando grafo…" forever. `loadError` drives the retry affordance.
+  let loadError = $state(false);
+  let visibilityListenerAttached = false;
 
   // Use the `data` prop if provided (for timeline/search filtering, #373),
   // otherwise fall back to the global graph store.
-  $: effectiveData = data || $graphData;
+  let effectiveData = $derived(data || $graphData);
 
-  // Helper function to build neighbor map for smart highlighting
-  let neighbors = new Map<number | string, Set<number | string>>();
-  $: {
+  // ── Accessibility (#1309) ──────────────────────────────────────────────
+  // Non-visual equivalent: a labelled summary plus a keyboard-navigable
+  // node list built from the SAME filtered data the canvas renders
+  // (WCAG 1.1.1 / 2.1.1).
+  let announcement = $state('');
+
+  let a11yData = $derived(filterGraphData(effectiveData, {
+    showNotes,
+    showTags,
+    showUnresolved,
+    showAttachments,
+    showOrphans,
+    showCooccurrences,
+  }));
+
+  let graphSummary = $derived($t('a11y.graphSummary', {
+    values: {
+      notes: a11yData.nodes.filter((n) => n.type === 'note').length,
+      tags: a11yData.nodes.filter((n) => n.type !== 'note').length,
+      links: a11yData.edges.length,
+    },
+  }));
+
+  function nodeLabel(node: GraphNode): string {
+    return node.type === 'note' ? (node.title || '') : (node.name || node.title || '');
+  }
+
+  function selectNodeFromList(node: GraphNode) {
+    selectedTag.set(node.id);
+    announcement = nodeLabel(node);
+    focusOnNode(node.id);
+  }
+
+  // reads) AND .set()/.clear() (invalidations) on it — a reactive map makes
+  // the effect invalidate itself and deadlock hydration (#1271). It's only
+  // read imperatively inside canvas paint callbacks anyway.
+  const neighbors = new Map<number | string, Set<number | string>>();
+  $effect(() => {
     neighbors.clear();
     const edges = effectiveData.edges;
     edges.forEach((edge) => {
@@ -81,7 +138,7 @@
       neighbors.get(s)!.add(t);
       neighbors.get(t)!.add(s);
     });
-  }
+  });
 
   function addColorGroup() {
     colorGroups = [
@@ -128,20 +185,23 @@
     graph.d3ReheatSimulation();
   }
 
-  function applyStyling() {
+  // The variadic `_deps` parameter is unused — callers pass the
+  // styling-relevant state so the reactive statement below re-runs (and
+  // re-signals `needsRedraw`) whenever any of it changes (#1311).
+  function applyStyling(..._deps: unknown[]) {
     if (!graph) return;
     applyGraphStyling(graph, {
-      hoveredNode,
-      selectedTag: $selectedTag,
-      searchQuery,
-      focusId,
+      getHoveredNode: () => hoveredNode,
+      getSelectedTag: () => $selectedTag,
+      getSearchQuery: () => searchQuery,
+      getFocusId: () => focusId,
       neighbors,
-      nodeSizeScale,
-      linkThicknessScale,
-      showLabels,
-      textScale,
-      labelThreshold,
-      colorGroups,
+      getNodeSizeScale: () => nodeSizeScale,
+      getLinkThicknessScale: () => linkThicknessScale,
+      getShowLabels: () => showLabels,
+      getTextScale: () => textScale,
+      getLabelThreshold: () => labelThreshold,
+      getColorGroups: () => colorGroups,
     });
   }
 
@@ -184,126 +244,237 @@
     rebuildGraph();
   }
 
+  // Manual double-click emulation: the 300 ms window only counts when both
+  // clicks land on the SAME node — two quick clicks on different nodes are
+  // two selections, not an open action (#1306).
   let lastClickTime = 0;
+  let lastClickedNodeId: number | string | null = null;
   function handleNodeClick(node: GraphNode) {
     const currentTime = Date.now();
-    const delay = currentTime - lastClickTime;
+    const isDoubleClick = currentTime - lastClickTime < 300 && lastClickedNodeId === node.id;
+    lastClickTime = currentTime;
+    lastClickedNodeId = node.id;
 
     selectedTag.set(node.id);
+    if (!isDoubleClick) return;
 
-    if (delay < 300) {
-      const nodeType = getNodeType(node);
-      if (nodeType === 'note') {
-        window.location.href = `/notes?id=${node.id}`;
-      } else if (nodeType === 'tag') {
-        window.location.href = `/notes?search=${encodeURIComponent('tag:' + node.name)}`;
-      } else if (nodeType === 'unresolved') {
-        window.location.href = `/notes?new=1&title=${encodeURIComponent(node.title || '')}`;
-      }
+    const nodeType = getNodeType(node);
+    // goto() (client-side) instead of window.location.href (full reload).
+    if (nodeType === 'note') {
+      goto(`/notes?id=${node.id}`);
+    } else if (nodeType === 'tag') {
+      goto(`/notes?search=${encodeURIComponent('tag:' + node.name)}`);
+    } else if (nodeType === 'unresolved') {
+      goto(`/notes?new=1&title=${encodeURIComponent(node.title || '')}`);
     }
-    lastClickTime = currentTime;
   }
 
-  onMount(async () => {
-    if (!browser) return;
+  // Retryable init (#1459): a failed `import('force-graph')` lands in
+  // `loadError` so the template can offer a retry instead of loading forever.
+  async function initGraph() {
+    if (!browser || graph) return;
+    loadError = false;
+    try {
+      // Load saved color query groups
+      const saved = localStorage.getItem('joidy-graph-color-groups');
+      if (saved) {
+        try {
+          colorGroups = JSON.parse(saved);
+        } catch (e) {}
+      } else {
+        // Default presets
+        colorGroups = [
+          { query: 'tag:importante', color: '#f59e0b' },
+          { query: 'tag:idea', color: '#10b981' },
+        ];
+      }
 
-    // Load saved color query groups
-    const saved = localStorage.getItem('joidy-graph-color-groups');
-    if (saved) {
-      try {
-        colorGroups = JSON.parse(saved);
-      } catch (e) {}
-    } else {
-      // Default presets
-      colorGroups = [
-        { query: 'tag:importante', color: '#f59e0b' },
-        { query: 'tag:idea', color: '#10b981' },
-      ];
+      const module = await import('force-graph');
+      if (!containerEl) return; // Prevent crash if unmounted during import
+
+      // force-graph uses a Kapsule factory pattern: ForceGraph() returns a
+      // constructor, then calling it with the element creates a chainable instance.
+      ForceGraph = module.default;
+      graph = ForceGraph()(containerEl)
+        .width(width)
+        .height(height)
+        .backgroundColor('transparent')
+        .enableNodeDrag(true)
+        .onNodeClick(handleNodeClick)
+        .onNodeHover((node: ForceGraphNode | null) => {
+          hoveredNode = node as GraphNode | null;
+        });
+
+      // The force-graph render loop runs a rAF + pointer hit-test every frame
+      // even when the simulation is idle — pause it while the tab is hidden
+      // and tear it down entirely on destroy (#1311). Guarded so a retry
+      // after a mid-init failure can't register it twice.
+      if (!visibilityListenerAttached) {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        visibilityListenerAttached = true;
+      }
+
+      // NOTE: a `.minimap('#graph-minimap', ...)` chain used to be appended here,
+      // but `force-graph` (>=1.48) does not expose a `minimap()` method, so the
+      // call threw `TypeError: ...minimap is not a function` and left the graph
+      // stuck on "Cargando grafo de conocimiento..." (#201). The minimap can be
+      // re-implemented as a separate <canvas> overlay in a follow-up.
+
+      applyStyling();
+      rebuildGraph();
+      loaded = true;
+    } catch (err) {
+      logger.error('[KnowledgeGraphForce] init failed:', err);
+      loadError = true;
     }
+  }
 
-    const module = await import('force-graph');
-    if (!containerEl) return; // Prevent crash if unmounted during import
-
-    // force-graph uses a Kapsule factory pattern: ForceGraph() returns a
-    // constructor, then calling it with the element creates a chainable instance.
-    ForceGraph = module.default;
-    graph = ForceGraph()(containerEl)
-      .width(width)
-      .height(height)
-      .backgroundColor('transparent')
-      .enableNodeDrag(true)
-      .onNodeClick(handleNodeClick)
-      .onNodeHover((node: ForceGraphNode | null) => {
-        hoveredNode = node as GraphNode | null;
-      });
-
-    // NOTE: a `.minimap('#graph-minimap', ...)` chain used to be appended here,
-    // but `force-graph` (>=1.48) does not expose a `minimap()` method, so the
-    // call threw `TypeError: ...minimap is not a function` and left the graph
-    // stuck on "Cargando grafo de conocimiento..." (#201). The minimap can be
-    // re-implemented as a separate <canvas> overlay in a follow-up.
-
-    applyStyling();
-    rebuildGraph();
-    loaded = true;
+  onMount(() => {
+    void initGraph();
   });
 
-  $: if (graph) {
-    graph.width(width).height(height);
+  $effect(() => {
+    if (graph) {
+      graph.width(width).height(height);
+    }
+  });
+
+  // Re-apply styling whenever styling-relevant state changes: re-registering
+  // the paint callbacks signals force-graph's internal `needsRedraw`, and the
+  // callbacks read live state via getters — before the getters, hover and
+  // selection highlights captured stale values and never repainted (#1311).
+  $effect(() => {
+    if (graph) {
+      applyStyling(
+        hoveredNode,
+        $selectedTag,
+        searchQuery,
+        focusId,
+        nodeSizeScale,
+        linkThicknessScale,
+        showLabels,
+        textScale,
+        labelThreshold,
+        colorGroups
+      );
+    }
+  });
+
+  // `data`/`$graphData` updates (page-level search + timeline filter produce
+  // a fresh object per keystroke) restart the force simulation. Debounce so
+  // a whole typed query costs ONE layout reheat instead of one per character
+  // (#1311). Discrete toggles still call rebuildGraph() directly for instant
+  // feedback.
+  let rebuildTimer: ReturnType<typeof setTimeout> | null = null;
+  function scheduleRebuild() {
+    if (rebuildTimer) clearTimeout(rebuildTimer);
+    rebuildTimer = setTimeout(() => {
+      rebuildTimer = null;
+      rebuildGraph();
+    }, 300);
   }
 
-  $: if (graph) {
-    applyStyling();
-  }
-
-  $: if (graph && loaded) {
-    rebuildGraph();
-  }
+  $effect(() => {
+    if (graph && loaded) {
+      void effectiveData;
+      scheduleRebuild();
+    }
+  });
 
   // Reactive simulation force properties
-  $: if (graph && loaded) {
-    const charge = graph.d3Force('charge');
-    if (charge) {
-      charge.strength(-repelForce);
-    }
+  $effect(() => {
+    if (graph && loaded) {
+      const charge = graph.d3Force('charge');
+      if (charge) {
+        charge.strength(-repelForce);
+      }
 
-    const link = graph.d3Force('link');
-    if (link) {
-      link.distance(linkDistance).strength(linkForce * 0.15);
-    }
+      const link = graph.d3Force('link');
+      if (link) {
+        link.distance(linkDistance).strength(linkForce * 0.15);
+      }
 
-    if (enableCollision) {
-      graph.d3Force(
-        'collide',
-        forceCollide((node: any) => {
-          const isTag = node.type === 'tag';
-          const r = isTag ? 4.8 : 3.4;
-          return r + 8; // radius + padding for collision physics
-        })
-      );
+      if (enableCollision) {
+        graph.d3Force(
+          'collide',
+          forceCollide((node: any) => {
+            const isTag = node.type === 'tag';
+            const r = isTag ? 4.8 : 3.4;
+            return r + 8; // radius + padding for collision physics
+          })
+        );
+      } else {
+        graph.d3Force('collide', null);
+      }
+
+      graph.d3ReheatSimulation();
+    }
+  });
+
+  $effect(() => {
+    if (focusId !== null && focusId !== lastFocusId) {
+      lastFocusId = focusId;
+      focusOnNode(focusId);
+    }
+  });
+
+  function handleVisibilityChange() {
+    if (!graph) return;
+    if (document.hidden) {
+      graph.pauseAnimation();
     } else {
-      graph.d3Force('collide', null);
+      graph.resumeAnimation();
     }
-
-    graph.d3ReheatSimulation();
-  }
-
-  $: if (focusId !== null && focusId !== lastFocusId) {
-    lastFocusId = focusId;
-    focusOnNode(focusId);
   }
 
   onDestroy(() => {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    if (rebuildTimer) {
+      clearTimeout(rebuildTimer);
+      rebuildTimer = null;
+    }
+    // Kapsule destructor: stops the rAF loop and drops the graph data — the
+    // old `graph = null` leaked the simulation/animation cycle forever.
+    graph?._destructor?.();
     graph = null;
   });
 </script>
 
 <div class="graph-wrapper" style="width:100%; height:100%; position:relative; min-height: 450px;">
-  {#if !loaded}
+  {#if loadError}
+    <div class="graph-loading chunk-error">
+      <span>{$t('common.loadFailed')}</span>
+      <button class="btn btn-ghost" onclick={() => void initGraph()}>{$t('common.retry')}</button>
+    </div>
+  {:else if !loaded}
     <div class="graph-loading">{$t('knowledgeGraphForce.loading')}</div>
   {/if}
 
-  <div bind:this={containerEl} class="graph-canvas"></div>
+  <!-- force-graph injects a <canvas> here; role=img makes the whole surface
+       presentational and exposes the summary as its name (#1309). -->
+  <div
+    bind:this={containerEl}
+    class="graph-canvas"
+    role="img"
+    aria-label={graphSummary}
+  ></div>
+
+  <!-- Keyboard-operable equivalent of the pointer-only canvas: visually
+       collapsed until it receives keyboard focus (#1309). -->
+  <nav class="node-list-nav" aria-label={$t('a11y.graphNodesList')}>
+    <ul class="node-list">
+      {#each a11yData.nodes as node (node.id)}
+        <li>
+          <button type="button" class="node-list-btn" onclick={() => selectNodeFromList(node)}>
+            {nodeLabel(node)}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </nav>
+
+  <!-- Announces node selections made through the list -->
+  <div class="visually-hidden" aria-live="polite">{announcement}</div>
 
   {#if loaded}
     <GraphSettingsPanel
@@ -364,5 +535,66 @@
     color: var(--text-muted);
     font-size: 13px;
     z-index: var(--z-sticky);
+  }
+
+  .graph-loading.chunk-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* Keyboard node list — invisible until it receives focus (#1309) */
+  .node-list-nav {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: calc(var(--z-modal) + 1);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* opacity (not visibility/display) keeps the buttons in the tab order;
+     :focus-within reveals the panel as soon as Tab lands inside */
+  .node-list-nav:focus-within {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .node-list {
+    list-style: none;
+    margin: 0;
+    padding: 8px;
+    max-height: 50vh;
+    overflow-y: auto;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    box-shadow: 0 10px 20px rgba(0,0,0,0.25);
+  }
+
+  .node-list-btn {
+    display: block;
+    width: 100%;
+    padding: 4px 8px;
+    background: none;
+    border: none;
+    border-radius: 4px;
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 240px;
+  }
+
+  .node-list-btn:hover,
+  .node-list-btn:focus-visible {
+    background: var(--accent);
+    color: var(--bg);
+    outline: none;
   }
 </style>

@@ -24,7 +24,7 @@ from database import Base
 from models.google_calendar_event import GoogleCalendarEvent
 from models.google_calendar_sync import GoogleCalendarSyncState
 from services import google_calendar_service as gcs
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 
@@ -85,12 +85,14 @@ def _event_item(google_id: str, summary: str = "Event", status: str = "confirmed
 
 
 class SyncCalendarTest(CalendarTestBase):
-    def _run_sync(self, db, token="tok", calendar_id="primary", items=None, sync_token="SYNC1"):
+    def _run_sync(self, db, token="tok", calendar_id="primary", items=None, sync_token="SYNC1", calendar_color=None):
         items = items if items is not None else [_event_item("ev-1")]
         with patch.object(
             gcs.gs, "list_events_raw", new=AsyncMock(return_value={"items": items, "nextSyncToken": sync_token})
         ):
-            return asyncio.new_event_loop().run_until_complete(gcs.sync_calendar(db, token, calendar_id))
+            return asyncio.new_event_loop().run_until_complete(
+                gcs.sync_calendar(db, token, calendar_id, calendar_color)
+            )
 
     def test_initial_sync_upserts_and_stores_token(self) -> None:
         with self.Session() as db:
@@ -184,6 +186,235 @@ class SyncCalendarTest(CalendarTestBase):
             self.assertEqual(result["synced"], 0)
             self.assertEqual(db.query(GoogleCalendarEvent).count(), 0)
 
+    def test_sync_stores_event_color_id(self) -> None:
+        with self.Session() as db:
+            colored = _event_item("ev-color")
+            colored["colorId"] = "5"
+            plain = _event_item("ev-plain")
+            self._run_sync(db, items=[colored, plain])
+
+            by_id = {e.google_id: e for e in db.query(GoogleCalendarEvent).all()}
+            self.assertEqual(by_id["ev-color"].color_id, "5")
+            self.assertIsNone(by_id["ev-plain"].color_id)
+
+    def test_sync_stores_calendar_background_color(self) -> None:
+        with self.Session() as db:
+            self._run_sync(db, calendar_color="#4285f4")
+            state = db.query(GoogleCalendarSyncState).one()
+            self.assertEqual(state.background_color, "#4285f4")
+
+
+class EffectiveColorsTest(CalendarTestBase):
+    """Google's color model: event colorId palette entry wins, else the
+    calendar's backgroundColor; None when neither is known."""
+
+    def _add(self, db, google_id, calendar_id="primary", color_id=None):
+        event = GoogleCalendarEvent(
+            user_id=1,
+            calendar_id=calendar_id,
+            google_id=google_id,
+            status="confirmed",
+            start_at=datetime.now(UTC),
+            color_id=color_id,
+        )
+        db.add(event)
+        db.flush()
+        return event
+
+    def test_event_color_id_resolves_to_palette(self) -> None:
+        with self.Session() as db:
+            event = self._add(db, "e1", color_id="5")
+            colors = gcs.effective_colors(db, [event])
+            self.assertEqual(colors[event.id], "#fbd75b")  # Banana
+
+    def test_falls_back_to_calendar_background_color(self) -> None:
+        with self.Session() as db:
+            db.add(GoogleCalendarSyncState(user_id=1, calendar_id="primary", background_color="#123456"))
+            event = self._add(db, "e1")
+            db.commit()
+            colors = gcs.effective_colors(db, [event])
+            self.assertEqual(colors[event.id], "#123456")
+
+    def test_event_color_id_beats_calendar_color(self) -> None:
+        with self.Session() as db:
+            db.add(GoogleCalendarSyncState(user_id=1, calendar_id="primary", background_color="#123456"))
+            event = self._add(db, "e1", color_id="9")
+            db.commit()
+            colors = gcs.effective_colors(db, [event])
+            self.assertEqual(colors[event.id], "#5484ed")  # Blueberry
+
+    def test_unknown_color_id_falls_back_to_calendar(self) -> None:
+        with self.Session() as db:
+            db.add(GoogleCalendarSyncState(user_id=1, calendar_id="primary", background_color="#123456"))
+            event = self._add(db, "e1", color_id="99")
+            db.commit()
+            colors = gcs.effective_colors(db, [event])
+            self.assertEqual(colors[event.id], "#123456")
+
+    def test_no_color_anywhere_returns_none(self) -> None:
+        with self.Session() as db:
+            event = self._add(db, "e1")
+            db.commit()
+            colors = gcs.effective_colors(db, [event])
+            self.assertIsNone(colors[event.id])
+
+
+class BatchUpsertTest(CalendarTestBase):
+    """#1521: sync_calendar batch-loads existing rows once and diffs in
+    memory — semantics identical to the old per-item SELECT loop."""
+
+    def _run_sync(self, db, token="tok", calendar_id="primary", items=None, sync_token="SYNC1"):
+        with patch.object(
+            gcs.gs, "list_events_raw", new=AsyncMock(return_value={"items": items, "nextSyncToken": sync_token})
+        ):
+            return asyncio.new_event_loop().run_until_complete(gcs.sync_calendar(db, token, calendar_id))
+
+    def test_full_sync_create_update_cancel_skip_prune_matrix(self) -> None:
+        with self.Session() as db:
+            now = datetime.now(UTC)
+            db.add(
+                GoogleCalendarEvent(user_id=1, calendar_id="primary", google_id="ev-upd", summary="Old", start_at=now)
+            )
+            db.add(
+                GoogleCalendarEvent(
+                    user_id=1, calendar_id="primary", google_id="ev-orphan", summary="Stale", start_at=now
+                )
+            )
+            db.add(
+                GoogleCalendarEvent(
+                    user_id=1, calendar_id="primary", google_id="ev-cancel", summary="Gone", start_at=now
+                )
+            )
+            # An event from another calendar must never be touched.
+            db.add(GoogleCalendarEvent(user_id=1, calendar_id="work", google_id="ev-other", start_at=now))
+            db.commit()
+
+            items = [
+                _event_item("ev-upd", summary="Renamed"),
+                _event_item("ev-new", summary="Fresh"),
+                {"id": "ev-cancel", "status": "cancelled"},
+                {"id": "ev-nostart", "status": "confirmed"},  # skipped: no start
+                {"status": "confirmed", "start": {"dateTime": "2026-11-05T10:00:00Z"}},  # skipped: no id
+            ]
+            result = self._run_sync(db, items=items)
+
+            self.assertEqual(result["synced"], 2)
+            self.assertEqual(result["deleted"], 3)
+            rows = {e.google_id: e for e in db.query(GoogleCalendarEvent).filter_by(calendar_id="primary")}
+            self.assertEqual(set(rows), {"ev-upd", "ev-new"})
+            self.assertEqual(rows["ev-upd"].summary, "Renamed")
+            self.assertEqual(rows["ev-new"].summary, "Fresh")
+            # Other calendar untouched.
+            self.assertEqual(db.query(GoogleCalendarEvent).filter_by(calendar_id="work").count(), 1)
+
+    def test_duplicate_google_id_in_one_batch_converges(self) -> None:
+        with self.Session() as db:
+            items = [_event_item("ev-dup", summary="First"), _event_item("ev-dup", summary="Second")]
+            result = self._run_sync(db, items=items)
+            self.assertEqual(result["synced"], 2)
+            self.assertEqual(db.query(GoogleCalendarEvent).count(), 1)
+            self.assertEqual(db.query(GoogleCalendarEvent).one().summary, "Second")
+
+    def test_cancelled_item_removes_row_added_earlier_in_batch(self) -> None:
+        with self.Session() as db:
+            items = [_event_item("ev-x"), {"id": "ev-x", "status": "cancelled"}]
+            result = self._run_sync(db, items=items)
+            self.assertEqual(result["synced"], 1)
+            self.assertEqual(db.query(GoogleCalendarEvent).count(), 0)
+
+    def test_cancel_then_readd_of_persistent_row_in_one_batch(self) -> None:
+        # Regression: the unit of work orders INSERTs before DELETEs, so a
+        # cancelled-then-readded google_id must flush the delete of the
+        # persistent row eagerly or the re-add hits the unique constraint.
+        with self.Session() as db:
+            db.add(
+                GoogleCalendarEvent(
+                    user_id=1, calendar_id="primary", google_id="ev-y", summary="Old", start_at=datetime.now(UTC)
+                )
+            )
+            db.commit()
+            items = [{"id": "ev-y", "status": "cancelled"}, _event_item("ev-y", summary="Reborn")]
+            result = self._run_sync(db, items=items)
+            self.assertEqual(result["synced"], 1)
+            rows = db.query(GoogleCalendarEvent).all()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0].summary, "Reborn")
+
+    def test_incremental_sync_updates_without_pruning(self) -> None:
+        with self.Session() as db:
+            self._run_sync(db, items=[_event_item("ev-1")])
+            # Seed a row Google won't mention — incremental must keep it.
+            db.add(
+                GoogleCalendarEvent(user_id=1, calendar_id="primary", google_id="ev-kept", start_at=datetime.now(UTC))
+            )
+            db.commit()
+            result = self._run_sync(db, items=[_event_item("ev-1", summary="Renamed")], sync_token="SYNC2")
+            self.assertTrue(result["incremental"])
+            rows = {e.google_id for e in db.query(GoogleCalendarEvent)}
+            self.assertEqual(rows, {"ev-1", "ev-kept"})
+
+
+class SyncQueryCountTest(CalendarTestBase):
+    """#1521: the sync loop must not issue one SELECT per event item."""
+
+    def _selects_during(self, db, fn) -> int:
+        selects = 0
+
+        def count_selects(conn, cursor, statement, parameters, context, executemany):
+            nonlocal selects
+            if statement.lstrip().upper().startswith("SELECT"):
+                selects += 1
+
+        event.listen(self.engine, "before_cursor_execute", count_selects)
+        try:
+            fn()
+        finally:
+            event.remove(self.engine, "before_cursor_execute", count_selects)
+        return selects
+
+    def test_selects_are_constant_regardless_of_item_count(self) -> None:
+        items = [_event_item(f"ev-{i}") for i in range(150)]
+        with self.Session() as db:
+
+            def do_sync():
+                with patch.object(
+                    gcs.gs,
+                    "list_events_raw",
+                    new=AsyncMock(return_value={"items": items, "nextSyncToken": "SYNC1"}),
+                ):
+                    asyncio.new_event_loop().run_until_complete(gcs.sync_calendar(db, "tok", "primary"))
+
+            selects = self._selects_during(db, do_sync)
+
+            # One SELECT for the sync state + one batch-load of existing
+            # events — independent of the 150 items in the page.
+            self.assertLessEqual(selects, 3)
+            self.assertEqual(db.query(GoogleCalendarEvent).count(), 150)
+
+    def test_incremental_sync_selects_stay_constant(self) -> None:
+        with self.Session() as db:
+            seed_items = [_event_item(f"ev-{i}") for i in range(150)]
+            with patch.object(
+                gcs.gs,
+                "list_events_raw",
+                new=AsyncMock(return_value={"items": seed_items, "nextSyncToken": "S1"}),
+            ):
+                asyncio.new_event_loop().run_until_complete(gcs.sync_calendar(db, "tok", "primary"))
+
+            items = [_event_item(f"ev-{i}", summary=f"Renamed {i}") for i in range(150)]
+
+            def do_sync():
+                with patch.object(
+                    gcs.gs,
+                    "list_events_raw",
+                    new=AsyncMock(return_value={"items": items, "nextSyncToken": "S2"}),
+                ):
+                    asyncio.new_event_loop().run_until_complete(gcs.sync_calendar(db, "tok", "primary"))
+
+            selects = self._selects_during(db, do_sync)
+            self.assertLessEqual(selects, 3)
+            self.assertEqual(db.query(GoogleCalendarEvent).count(), 150)
+
 
 class SelectableCalendarsTest(CalendarTestBase):
     def test_filters_deleted_unselected_and_unlisted_roles(self) -> None:
@@ -214,7 +445,7 @@ class SyncAllTest(CalendarTestBase):
                 {"id": "hidden", "selected": False},
             ]
 
-            async def fake_sync(db_, token, calendar_id):
+            async def fake_sync(db_, token, calendar_id, calendar_color=None):
                 db_.add(GoogleCalendarSyncState(user_id=1, calendar_id=calendar_id))
                 db_.commit()
                 return {"calendar_id": calendar_id, "synced": 1, "deleted": 0, "incremental": False}
@@ -242,7 +473,7 @@ class SyncAllTest(CalendarTestBase):
         with self.Session() as db:
             calendars = [{"id": "bad"}, {"id": "good", "selected": True}]
 
-            async def fake_sync(db_, token, calendar_id):
+            async def fake_sync(db_, token, calendar_id, calendar_color=None):
                 if calendar_id == "bad":
                     raise _mk_http_status_error(403)
                 return {"calendar_id": calendar_id, "synced": 1, "deleted": 0, "incremental": False}
@@ -257,6 +488,24 @@ class SyncAllTest(CalendarTestBase):
             by_id = {c["calendar_id"]: c for c in result["calendars"]}
             self.assertIn("error", by_id["bad"])
             self.assertEqual(by_id["good"]["synced"], 1)
+
+    def test_sync_all_passes_calendar_background_color(self) -> None:
+        with self.Session() as db:
+            calendars = [{"id": "primary", "primary": True, "backgroundColor": "#4285f4"}]
+            seen: list[str | None] = []
+
+            async def fake_sync(db_, token, calendar_id, calendar_color=None):
+                seen.append(calendar_color)
+                return {"calendar_id": calendar_id, "synced": 0, "deleted": 0, "incremental": False}
+
+            with (
+                patch.object(gcs.gs, "list_calendars", new=AsyncMock(return_value=calendars)),
+                patch.object(gcs, "get_valid_access_token", new=AsyncMock(return_value="tok")),
+                patch.object(gcs, "sync_calendar", new=fake_sync),
+            ):
+                asyncio.new_event_loop().run_until_complete(gcs.sync_all(db))
+
+            self.assertEqual(seen, ["#4285f4"])
 
 
 class CachedEventsTest(CalendarTestBase):

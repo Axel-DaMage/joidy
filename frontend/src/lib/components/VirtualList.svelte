@@ -1,43 +1,64 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
 
-  export let items: any[] = [];
-  export let itemHeight = 32; // This now acts as a default/fallback height
-  export let buffer = 5;
-  export let getKey: (item: any, index: number) => any = (item, i) => item.id ?? i;
-  export let scrollTop = 0;
-  export let onScrollChange: (scrollTop: number) => void = () => {};
-  // Fired when the user scrolls within `bottomThreshold` pixels of the end.
-  export let onNearBottom: () => void = () => {};
-  export let bottomThreshold = 300;
+  interface Props {
+    items?: any[];
+    /** This now acts as a default/fallback height */
+    itemHeight?: number;
+    buffer?: number;
+    getKey?: (item: any, index: number) => any;
+    scrollTop?: number;
+    onScrollChange?: (scrollTop: number) => void;
+    /** Fired when the user scrolls within `bottomThreshold` pixels of the end. */
+    onNearBottom?: () => void;
+    bottomThreshold?: number;
+    /** Optional semantics for the outer container (e.g. role="tree" for the
+        virtualized notes tree, #1269). Left undefined by default. */
+    role?: string | undefined;
+    ariaLabel?: string | undefined;
+  }
+
+  let {
+    items = [],
+    itemHeight = 32,
+    buffer = 5,
+    getKey = (item, i) => item.id ?? i,
+    scrollTop = $bindable(0),
+    onScrollChange = () => {},
+    onNearBottom = () => {},
+    bottomThreshold = 300,
+    role = undefined,
+    ariaLabel = undefined,
+  }: Props = $props();
 
   let containerEl: HTMLElement;
-  let containerHeight = 400;
+  let containerHeight = $state(400);
 
   // Track dynamic heights
-  let heights: number[] = [];
+  let heights: number[] = $state([]);
 
-  $: {
+  $effect(() => {
     if (heights.length !== items.length) {
       heights.length = items.length;
     }
-  }
+  });
 
   // Calculate cumulative positions based on measured heights or fallback
-  let positions: number[] = [];
-  $: {
+  let positions: number[] = $derived.by(() => {
     let currentY = 0;
-    positions = items.map((_, i) => {
+    return items.map((_, i) => {
       const p = currentY;
-      currentY += (heights[i] || itemHeight);
+      currentY += heights[i] || itemHeight;
       return p;
     });
-  }
+  });
 
   // Calculate total height
-  $: totalHeight = positions.length > 0 
-    ? positions[positions.length - 1] + (heights[heights.length - 1] || itemHeight)
-    : 0;
+  let totalHeight = $derived(
+    positions.length > 0
+      ? positions[positions.length - 1] + (heights[heights.length - 1] || itemHeight)
+      : 0
+  );
 
   // Binary search for start index (since positions is sorted)
   function findIndex(scrollTop: number) {
@@ -68,11 +89,11 @@
     return 0;
   }
 
-  $: startIndex = Math.max(0, findIndex(scrollTop) - buffer);
-  $: endIndex = Math.min(items.length, findIndex(scrollTop + containerHeight) + buffer + 1);
+  let startIndex = $derived(Math.max(0, findIndex(scrollTop) - buffer));
+  let endIndex = $derived(Math.min(items.length, findIndex(scrollTop + containerHeight) + buffer + 1));
 
-  $: visibleItems = items.slice(startIndex, endIndex);
-  $: offsetY = positions[startIndex] || 0;
+  let visibleItems = $derived(items.slice(startIndex, endIndex));
+  let offsetY = $derived(positions[startIndex] || 0);
 
   function onScroll(e: Event) {
     const target = e.target as HTMLElement;
@@ -86,9 +107,11 @@
 
   // Sync the container's scroll position when scrollTop is changed
   // externally (e.g. scroll restoration via bind:scrollTop).
-  $: if (containerEl && scrollTop !== containerEl.scrollTop) {
-    containerEl.scrollTop = scrollTop;
-  }
+  $effect(() => {
+    if (containerEl && scrollTop !== containerEl.scrollTop) {
+      containerEl.scrollTop = scrollTop;
+    }
+  });
 
   let ro: ResizeObserver;
 
@@ -106,7 +129,8 @@
             const indexStr = (entry.target as HTMLElement).dataset.index;
             if (indexStr !== undefined) {
               const idx = parseInt(indexStr, 10);
-              const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.target.getBoundingClientRect().height;
+              const height =
+                entry.borderBoxSize?.[0]?.blockSize ?? entry.target.getBoundingClientRect().height;
               if (heights[idx] !== height) {
                 heights[idx] = height;
                 changed = true;
@@ -130,13 +154,25 @@
   function observeItem(node: HTMLElement, index: number) {
     node.dataset.index = index.toString();
     if (ro) ro.observe(node);
-    
-    // Initial sync
+
+    // Initial sync. Deferred to a microtask: `heights` feeds `positions` →
+    // `visibleItems`, the collection of the keyed {#each} below. Mutating it
+    // synchronously during row setup lets a later commit() re-read a changed
+    // collection and reconcile against stale items — the `items.get(key)`
+    // `undefined.e` TypeError upstream (sveltejs/svelte#17791). Keeping every
+    // `heights` write out of the each block's synchronous window removes the
+    // vector entirely.
     const h = node.getBoundingClientRect().height;
-    if (heights[index] !== h) {
-      heights[index] = h;
-      heights = [...heights];
-    }
+    queueMicrotask(() => {
+      if (!node.isConnected) return;
+      // Re-read the index — update() may have shifted it before the task ran.
+      const idx = parseInt(node.dataset.index ?? '', 10);
+      if (Number.isNaN(idx)) return;
+      if (heights[idx] !== h) {
+        heights[idx] = h;
+        heights = [...heights];
+      }
+    });
 
     return {
       update(newIndex: number) {
@@ -144,16 +180,33 @@
       },
       destroy() {
         if (ro) ro.unobserve(node);
-      }
+      },
     };
   }
 </script>
 
-<div class="virtual-container" bind:this={containerEl} onscroll={onScroll}>
-  <div class="virtual-spacer" style="height: {totalHeight}px;">
-    <div class="virtual-content" style="transform: translateY({offsetY}px);">
-      {#each visibleItems as item, i (getKey(item, startIndex + i))}
-        <div use:observeItem={startIndex + i}>
+<div
+  class="virtual-container"
+  bind:this={containerEl}
+  onscroll={onScroll}
+  {role}
+  aria-label={ariaLabel}
+>
+  <!-- The spacer/content/item wrappers are purely structural; marking them
+       presentational keeps ARIA ownership (tree → treeitem) intact (#1269). -->
+  <div class="virtual-spacer" style="height: {totalHeight}px;" role="presentation">
+    <div class="virtual-content" style="transform: translateY({offsetY}px);" role="presentation">
+      <!-- Key expression must not read `startIndex`: get_key is re-evaluated
+           in both the items loop and reconcile(); if the derived re-computed
+           between the two, the same item would key differently and
+           items.get(key) misses (the 'e' TypeError). The window-local `i` is
+           deterministic — and unused anyway, since getKey resolves id/path. -->
+      {#each visibleItems as item, i (getKey(item, i))}
+        <div use:observeItem={startIndex + i} role="presentation">
+          <!-- Keep <slot> (not {@render children}) while callers still use
+               `let:item`/`let:index` — a Snippet prop loses slot typing for
+               legacy `let:` usage. Remove when callers pass {#snippet} (#1271). -->
+          <!-- svelte-ignore slot_element_deprecated -->
           <slot {item} index={startIndex + i} />
         </div>
       {/each}

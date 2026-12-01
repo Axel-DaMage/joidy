@@ -71,6 +71,12 @@ GITHUB_TOKEN=
 GITHUB_USERNAME=
 GITHUB_WEBHOOK_URL=
 
+# ── Google OAuth (Calendar, Tasks, Gmail, Contacts) ──────
+# Crea credenciales en: https://console.cloud.google.com/apis/credentials
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URI=http://localhost:8000/integrations/google/callback
+
 # ── Telegram Bot (opcional) ───────────────────────────────
 # Crea con @BotFather en Telegram
 TELEGRAM_BOT_TOKEN=
@@ -85,8 +91,8 @@ APP_ENV=development
 # ── Puertos (cambiar si hay conflictos) ──────────────────
 FRONTEND_PORT=3000
 API_PORT=8000
-AI_SERVICE_PORT=8002
-WORKER_PORT=8001
+# Dirección de enlace de los puertos publicados (por defecto solo localhost)
+#BIND_ADDR=127.0.0.1
 ```
 
 ---
@@ -155,12 +161,40 @@ WORKER_PORT=8001
 
 ---
 
-### 2.4 Telegram
+### 2.4 Google (Calendar, Tasks, Gmail, Contacts)
+
+| Variable | Requerido | Tipo | Descripción |
+|----------|-----------|------|-------------|
+| GOOGLE_CLIENT_ID | No | string | Client ID del OAuth client |
+| GOOGLE_CLIENT_SECRET | No | string | Client Secret del OAuth client |
+| GOOGLE_REDIRECT_URI | No | string | Callback URL (default `http://localhost:8000/integrations/google/callback`) |
+
+**Obtención de OAuth:**
+1. Ir a [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials)
+2. Crear OAuth client ID (tipo Web application)
+3. Añadir `GOOGLE_REDIRECT_URI` a *Authorized redirect URIs*
+4. Habilitar las APIs: Calendar, Tasks, Gmail y People (Contacts)
+5. Configurar la pantalla de consentimiento OAuth con los scopes que pide Joidy
+   (`calendar.events`, `calendar.readonly`, `tasks.readonly`,
+   `gmail.readonly`, `contacts.readonly`)
+
+**Verificación de Google:**
+Un OAuth client en modo "Testing" funciona solo para usuarios de prueba
+registrados. Para sacarlo a producción (cualquier cuenta de Google), Google
+exige verificación de la pantalla de consentimiento, que incluye una **URL
+pública de política de privacidad** — usa
+[`PRIVACY.md`](../PRIVACY.md) del repositorio. Ver
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy).
+
+---
+
+### 2.5 Telegram
 
 | Variable | Requerido | Tipo | Descripción |
 |----------|-----------|------|-------------|
 | TELEGRAM_BOT_TOKEN | No | string | Token del bot |
 | TELEGRAM_ALLOWED_USER_ID | No | string | Tu user ID |
+| TELEGRAM_WEBHOOK_SECRET | No | string | Secreto del webhook (`X-Telegram-Bot-Api-Secret-Token`) |
 
 **Obtención:**
 1. Buscar `@BotFather` en Telegram
@@ -168,9 +202,16 @@ WORKER_PORT=8001
 3. Copiar token
 4. Buscar `@userinfobot` para obtener tu ID
 
+**Webhook (quick capture):** el API expone `POST /telegram/webhook` con los
+comandos `/note`, `/goal`, `/checkin`, `/ask` y `/status` (ver README →
+Telegram Bot). Regístralo con `PUT /telegram/webhook` (con JWT) o con la Bot
+API de Telegram usando `secret_token=TELEGRAM_WEBHOOK_SECRET` para que cada
+update llegue firmado. Cada interacción queda registrada en la tabla
+`telegram_events`.
+
 ---
 
-### 2.5 Aplicación
+### 2.6 Aplicación
 
 | Variable | Default | Tipo | Descripción |
 |----------|---------|------|-------------|
@@ -188,16 +229,26 @@ openssl rand -hex 32
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
+Los valores de marcador de posición publicados en `.env.example`
+(`change_this_to_a_random_secret_key`, `changeme`, `secret`, ...) se tratan
+como "no configurados" en tiempo de ejecución: con un `SECRET_KEY` de
+marcador la API no emite JWT y marca la autenticación como deshabilitada
+(#1393). La misma denegación aplica a `INTERNAL_API_TOKEN`.
+
 ---
 
-### 2.6 Puertos
+### 2.7 Puertos
 
 | Variable | Default | Descripción |
 |----------|---------|-------------|
 | FRONTEND_PORT | 3000 | Puerto del frontend |
 | API_PORT | 8000 | Puerto de la API |
-| AI_SERVICE_PORT | 8002 | Puerto del AI service |
-| WORKER_PORT | 8001 | Puerto del worker |
+| BIND_ADDR | 127.0.0.1 | Dirección de enlace de los puertos publicados (frontend, api). `0.0.0.0` expone Joidy en la LAN |
+
+Desde #1277, ai-service (8002) y worker (8001) no publican puerto al host —
+solo son accesibles en la red interna de Docker Compose. Las llamadas de la
+API al ai-service se autentican con `INTERNAL_SECRET` (cabecera
+`X-Internal-Secret`).
 
 **Cambiar si hay conflictos:**
 
@@ -226,7 +277,7 @@ class Settings(BaseSettings):
     worker_url: str = "http://worker:8001"
 
     # Security
-    secret_key: str = "dev_secret_change_me"
+    secret_key: str = ""
 
     # Environment
     app_env: str = "development"

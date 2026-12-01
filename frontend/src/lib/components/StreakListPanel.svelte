@@ -1,7 +1,11 @@
 <script lang="ts">
-  import { Plus, Archive, Search, Flame } from 'lucide-svelte';
+  import Plus from 'lucide-svelte/icons/plus';
+  import Archive from 'lucide-svelte/icons/archive';
+  import Search from 'lucide-svelte/icons/search';
+  import Flame from 'lucide-svelte/icons/flame';
   import StreakListItem from './StreakListItem.svelte';
   import EmptyState from './EmptyState.svelte';
+  import { rise, staggerDelay } from '$lib/utils/motion';
   import type { PersonalStreak } from '$lib/api';
   import { t } from 'svelte-i18n';
 
@@ -52,9 +56,13 @@
       <div>
         <h1 class="list-title">{$t('streakList.title')}</h1>
         <span class="list-sub mono">
-          {#if loading}cargando...
-          {:else if showArchived}{filteredStreaks.length} archivadas
-          {:else}{doneCount}/{filteredStreaks.length} hoy
+          {#if loading}{$t('streakList.loading')}
+          {:else if showArchived}{$t('streakList.archivedCount', {
+            values: { count: filteredStreaks.length },
+          })}
+          {:else}{$t('streakList.todayProgress', {
+            values: { done: doneCount, total: filteredStreaks.length },
+          })}
           {/if}
         </span>
       </div>
@@ -63,8 +71,10 @@
           class="header-action-btn"
           class:active={showArchived}
           onclick={onToggleArchive}
-          title={showArchived ? 'Volver a activas' : 'Ver archivadas'}
-          aria-label={showArchived ? 'Volver a rachas activas' : 'Ver rachas archivadas'}
+          title={showArchived ? $t('streakList.showActive') : $t('streakList.showArchived')}
+          aria-label={showArchived
+            ? $t('streakList.showActiveLabel')
+            : $t('streakList.showArchivedLabel')}
         >
           <Archive size={13} />
         </button>
@@ -80,6 +90,7 @@
         class="search-input"
         bind:value={searchQuery}
         placeholder={$t('streakList.searchPlaceholder')}
+        aria-label={$t('streakList.searchPlaceholder')}
       />
     </div>
   </div>
@@ -90,22 +101,32 @@
     {:else if loading}
       <div class="empty-state mono">{$t('streakList.loading')}</div>
     {:else if filteredStreaks.length === 0}
-      <EmptyState message="No hay rachas. ¡Crea una para comenzar!" actionLabel="Crear una nueva" onAction={onCreate}>
+      <EmptyState
+        message={$t('streakList.emptyMessage')}
+        actionLabel={$t('streakList.emptyAction')}
+        onAction={onCreate}
+      >
         {#snippet icon()}<Flame size={24} />{/snippet}
       </EmptyState>
     {:else}
-      {#each filteredStreaks as streak (streak.id)}
-        <StreakListItem
-          {streak}
-          selected={selectedId === streak.id}
-          {streakLabel}
-          {freqLabel}
-          {isStreakCompleted}
-          {getDaysForCompletion}
-          on:select={(e) => onSelect(e.detail)}
-          on:edit={(e) => onEdit(e.detail)}
-          on:delete={(e) => onDelete(e.detail)}
-        />
+      {#each filteredStreaks as streak, i (streak.id)}
+        <!-- Staggered rise entrance (shared motion system, #1657). -->
+        <div
+          class="streak-slot"
+          in:rise={{ delay: staggerDelay(i, { step: 25 }), duration: 260 }}
+        >
+          <StreakListItem
+            {streak}
+            selected={selectedId === streak.id}
+            {streakLabel}
+            {freqLabel}
+            {isStreakCompleted}
+            {getDaysForCompletion}
+            on:select={(e) => onSelect(e.detail)}
+            on:edit={(e) => onEdit(e.detail)}
+            on:delete={(e) => onDelete(e.detail)}
+          />
+        </div>
       {/each}
     {/if}
   </div>
@@ -168,6 +189,10 @@
   }
   .search-row:focus-within { border-color: var(--text-muted); }
 
+  .search-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
   .search-input {
     flex: 1; background: none; border: none; outline: none;
     color: var(--text-primary); font-size: 12px;
@@ -176,5 +201,10 @@
   .list-body {
     flex: 1; overflow: hidden; padding: 8px;
     display: flex; flex-direction: column; gap: 4px;
+  }
+  /* Entrance wrapper — keeps rows full-size inside the flex column. */
+  .streak-slot {
+    flex-shrink: 0;
+    min-width: 0;
   }
 </style>

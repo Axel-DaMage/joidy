@@ -4,23 +4,24 @@
   import { t } from 'svelte-i18n';
 
   // wilted if no activity for 3+ days — passed as prop
-  export let wilted = false;
-  export let size = 200;
+  let { wilted = false, size = 200 }: { wilted?: boolean; size?: number } = $props();
 
   // Map 1-100 level to 0-6 visual stages (100 / 7 ≈ 14.3)
-  $: stage = Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)));
-  $: stageName = $plantStageName;
+  let stage = $derived(Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7))));
+  let stageName = $derived($plantStageName);
 
-  $: colors = $accentColors;
-  $: c1 = colors[0] || 'var(--plant)';
-  $: c2 = colors[1] || colors[0] || 'var(--plant-2)';
-  $: c3 = colors[2] || colors[1] || colors[0] || 'var(--plant-3)';
+  let colors = $derived($accentColors);
+  let c1 = $derived(colors[0] || 'var(--plant)');
+  let c2 = $derived(colors[1] || colors[0] || 'var(--plant-2)');
+  let c3 = $derived(colors[2] || colors[1] || colors[0] || 'var(--plant-3)');
 </script>
 
 <div
   class="plant-container"
   class:wilted
   style="width:{size}px; height:{size}px;"
+  role="img"
+  aria-label={$t('plant.stageLabel', { values: { stage: stageName, level: $globalLevel } })}
   title={$t('plant.stageLabel', { values: { stage: stageName, level: $globalLevel } })}
 >
   <svg
@@ -28,6 +29,8 @@
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
     class="plant-svg"
+    aria-hidden="true"
+    focusable="false"
   >
     <!-- Stage 0: Seed -->
     {#if stage === 0}
@@ -167,6 +170,14 @@
   .wilted .plant-svg {
     animation: wilt 6s ease-in-out infinite;
     opacity: 0.6;
+  }
+
+  /* Continuous animations disabled under prefers-reduced-motion (#1309) */
+  @media (prefers-reduced-motion: reduce) {
+    .plant-svg,
+    .wilted .plant-svg {
+      animation: none;
+    }
   }
 
   @keyframes breathe {

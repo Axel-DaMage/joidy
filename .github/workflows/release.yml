@@ -16,25 +16,119 @@ on:
         required: false
         default: true
 
-permissions:
-  contents: write
+# Fail closed: every job must declare its own permissions explicitly.
+permissions: {}
 
 jobs:
   release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # actions:read — the pre-tag gate queries the CI workflow runs for
+      # this commit via the REST API (#1464).
+      actions: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Validate dispatch inputs
+        env:
+          # Inputs mapped to env — ${{ }} interpolation inside run: expands
+          # before the shell parses the line, so a crafted input could break
+          # quoting and inject arbitrary commands (#1295).
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          # Repo tags are always 'vMAJOR.MINOR.PATCH' with optional
+          # '-prerelease.N' suffix (e.g. v1.1.0-beta.8).
+          if [ -n "$INPUT_VERSION" ] && [[ ! "$INPUT_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Invalid version '$INPUT_VERSION' — expected a tag like v1.2.3 or v1.2.3-beta.4"
+            exit 1
+          fi
+          if [ -n "$INPUT_PRERELEASE" ] && [[ ! "$INPUT_PRERELEASE" =~ ^(true|false)$ ]]; then
+            echo "::error::Invalid prerelease value '$INPUT_PRERELEASE' — expected true or false"
+            exit 1
+          fi
+          echo "Dispatch inputs are valid"
+
+      # Release gate (#1464): never tag a commit whose CI is red, cancelled
+      # or missing. A push to main fires CI and this workflow at the same
+      # time, so the gate POLLS until this commit's latest CI run reaches
+      # a completed state and then requires conclusion=success — this
+      # works identically for merge, squash and direct commits, unlike a
+      # "check the development run" lookup that misses fresh merge
+      # commits. A cancelled/timed-out/failed run refuses the release;
+      # get CI green first, then re-push or re-dispatch (the gate
+      # re-evaluates the same commit). See docs/ci-pipeline.md.
+      - name: Verify CI is green on this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          DEADLINE=$((SECONDS + 2700))   # 45 min cap — CI should take ~10
+          NONE_POLLS=0
+          API_ERRORS=0
+          while :; do
+            if ! RESP="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${HEAD_SHA}&per_page=10" \
+              --jq '(.workflow_runs | sort_by([.created_at, .run_attempt]) | .[-1]) // empty | [(.status // "-"), (.conclusion // "-"), (.html_url // "-")] | @tsv')"; then
+              # Transient API blips shouldn't kill a release, but a
+              # persistent failure (e.g. missing actions:read) must.
+              API_ERRORS=$((API_ERRORS + 1))
+              if [ "$API_ERRORS" -ge 10 ]; then
+                echo "::error::CI runs API query failed 10 times in a row — check the job's 'actions: read' permission and GH_TOKEN."
+                exit 1
+              fi
+              echo "CI API query failed (attempt $API_ERRORS) — retrying in 30s..."
+              sleep 30
+              continue
+            fi
+            API_ERRORS=0
+            STATUS="$(printf '%s' "$RESP" | cut -f1)"
+            CONCL="$(printf '%s' "$RESP" | cut -f2)"
+            URL="$(printf '%s' "$RESP" | cut -f3)"
+
+            if [ "$STATUS" = "completed" ]; then
+              if [ "$CONCL" = "success" ]; then
+                echo "CI run green on $HEAD_SHA — proceeding to release ($URL)"
+                exit 0
+              fi
+              echo "::error::Latest CI run for $HEAD_SHA completed with '$CONCL' ($URL). Refusing to release."
+              exit 1
+            fi
+
+            if [ -z "$STATUS" ] || [ "$STATUS" = "-" ]; then
+              # No CI run exists for this commit yet. Brief grace for the
+              # push-triggered run to register, then fail — a commit with
+              # no CI must not be released.
+              NONE_POLLS=$((NONE_POLLS + 1))
+              if [ "$NONE_POLLS" -ge 8 ]; then
+                echo "::error::No CI run found for $HEAD_SHA after ~4 minutes. Refusing to release a commit with no CI signal."
+                exit 1
+              fi
+            fi
+
+            if [ "$SECONDS" -ge "$DEADLINE" ]; then
+              echo "::error::Timed out after 45 min waiting for the CI run on $HEAD_SHA to complete (status=$STATUS). Refusing to release."
+              exit 1
+            fi
+
+            echo "CI on $HEAD_SHA: status=${STATUS:-none} — waiting 30s ($(( (DEADLINE - SECONDS) / 60 )) min left)..."
+            sleep 30
+          done
+
       - name: Determine version
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
-            VERSION="${{ inputs.version }}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
           else
             # Auto-bump: find the latest tag overall (including pre-releases).
             # If the latest tag is a pre-release (contains `-`), continue the
@@ -72,8 +166,8 @@ jobs:
           echo "version_clean=${VERSION_CLEAN}" >> "$GITHUB_OUTPUT"
           # Auto-detect prerelease: anything with a hyphen suffix (alpha/beta/rc)
           # is a pre-release. Manual dispatch can override via input.
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            PRERELEASE="${{ inputs.prerelease }}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            PRERELEASE="$INPUT_PRERELEASE"
           else
             case "$VERSION" in
               *-*) PRERELEASE=true ;;
@@ -83,60 +177,32 @@ jobs:
           echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Bump version strings
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          VERSION_CLEAN="${{ steps.version.outputs.version_clean }}"
-          TODAY=$(date +%Y-%m-%d)
-
-          # README badge. Consume everything up to the closing quote and
-          # re-append the color: the old pattern ([0-9a-z.\-]*-[0-9A-Fa-f]*)
-          # matched only "-b" of "-blue" ('l' is not a hex char), leaving
-          # "lue" behind and accumulating junk like "v1.1.0-beta.7ta.6..."
-          # on every release.
-          sed -i "s|badge/JOIDY-v[^?\"]*|badge/JOIDY-v${VERSION_CLEAN}-blue|" README.md
-
-          # AUR PKGBUILD & .SRCINFO (Arch package version forbids hyphens)
-          VERSION_AUR="${VERSION_CLEAN//-/_}"
-          sed -i "s|^pkgver=.*|pkgver=${VERSION_AUR}|" aur/PKGBUILD
-          sed -i "s|archive/v[0-9a-z.\-_]*\.tar\.gz|archive/v${VERSION_CLEAN}.tar.gz|" aur/PKGBUILD
-
-          # .SRCINFO fields are TAB-indented (makepkg format), so anchors
-          # without \t never matched and the file shipped a stale pkgver +
-          # source URL to the AUR (it published 1.1.0_beta.0 during the
-          # v1.1.0-beta.6 release while PKGBUILD was correct).
-          sed -i "s|^\tpkgver = .*|\tpkgver = ${VERSION_AUR}|" aur/.SRCINFO
-          sed -i "s|^\tsource = https://github.com/Axel-DaMage/joidy/archive/v[0-9a-z.\-_]*\.tar\.gz|\tsource = https://github.com/Axel-DaMage/joidy/archive/v${VERSION_CLEAN}.tar.gz|" aur/.SRCINFO
-
-          # docs metadata (index.md, api.md, architecture.md)
-          for f in docs/index.md docs/api.md docs/architecture.md; do
-            [ -f "$f" ] && sed -i "s|^version: [0-9a-z.\-]*|version: ${VERSION_CLEAN}|" "$f"
-          done
-
-          # docs/troubleshooting.md
-          sed -i "s|^last_updated: .*|last_updated: ${TODAY}|" docs/troubleshooting.md
-          sed -i "s|^version: [0-9a-z.\-]*|version: ${VERSION_CLEAN}|" docs/troubleshooting.md
-
-          # frontend/package.json + package-lock.json (previously never
-          # bumped by releases)
-          sed -i "s|\"version\": \"[0-9a-z.\-]*\"|\"version\": \"${VERSION_CLEAN}\"|" frontend/package.json
-          # bump the "version" line that follows each "name": "joidy-frontend" occurrence
-          # (braces are required: an unaddressed s/// would rewrite every
-          # dependency version in the lockfile)
-          sed -i '/"name": "joidy-frontend",/{N;s/"version": "[0-9a-z.\-]*"/"version": "${VERSION_CLEAN}"/;}' frontend/package-lock.json
-
-          # CHANGELOG.md: move [Unreleased] body to new version section
-          # This is handled manually for major releases; for auto-bump
-          # patch releases the [Unreleased] section stays as-is and the
-          # new tag is referenced at the bottom.
-          # Update compare links
-          sed -i "s|\[unreleased\]: .*/compare/v[0-9a-z.\-]*\.\.\.HEAD|[unreleased]: https://github.com/Axel-DaMage/joidy/compare/v${VERSION_CLEAN}...HEAD|" CHANGELOG.md
-
-          # Show what changed
+          # Single-source versioning (#1258): VERSION is canonical;
+          # scripts/release_bump.sh regenerates every dependent —
+          # VERSION itself, pyproject.toml, frontend package.json +
+          # lockfile, aur/PKGBUILD + makepkg-generated .SRCINFO,
+          # docker-compose.release.yml, README badge, pinned installer
+          # URLs, docs metadata, CHANGELOG compare link — and verifies
+          # they all agree before returning. No more per-file seds.
+          bash scripts/release_bump.sh "$VERSION"
           git diff --stat
 
-      - name: Commit version bump
+      - name: Verify version consistency
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
+          # Post-bump assertion (#1258): fail loudly if any versioned file
+          # disagrees with the release version — the silent-drift failure
+          # mode this replaces used to ship wrong versions to users.
+          bash scripts/release_bump.sh --check "$VERSION"
+
+      - name: Commit version bump
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
           git add -A
@@ -145,20 +211,92 @@ jobs:
             git push
           fi
 
-      - name: Create tag and release
+      - name: Create tag
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_PAT }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          PRERELEASE="${{ steps.version.outputs.prerelease }}"
           # Tag the commit with the version bump.
           git tag "$VERSION"
           git push origin "$VERSION"
+
+      - name: Inject release checksums
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # The tag now exists — download the exact source tarball users
+          # (and makepkg on AUR installs) will fetch and record its sha256
+          # (#1296, #1394). Retry: GitHub generates the archive on first
+          # request, so a brand-new tag can 404 briefly.
+          TARBALL_URL="https://github.com/Axel-DaMage/joidy/archive/${VERSION}.tar.gz"
+          echo "Computing sha256 of ${TARBALL_URL}"
+          ok=0
+          for i in 1 2 3 4 5; do
+            if curl -fsSL "$TARBALL_URL" -o /tmp/joidy-src.tar.gz; then
+              ok=1
+              break
+            fi
+            echo "Download attempt $i failed — retrying in 10s..."
+            sleep 10
+          done
+          if [ "$ok" != "1" ] || [ ! -s /tmp/joidy-src.tar.gz ]; then
+            echo "::error::Could not download ${TARBALL_URL} after 5 attempts"
+            exit 1
+          fi
+          TARBALL_SHA=$(sha256sum /tmp/joidy-src.tar.gz | cut -d' ' -f1)
+          INSTALL_SHA=$(sha256sum aur/joidy.install | cut -d' ' -f1)
+          if [[ ! "$TARBALL_SHA" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$INSTALL_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Failed to compute valid sha256 checksums"
+            exit 1
+          fi
+
+          # Inject the real sums into the repo copies of the AUR files so
+          # main carries verifiable checksums even though the tagged commit
+          # itself must keep SKIP (a tag cannot contain its own tarball hash).
+          sed -i "s|^sha256sums=(.*|sha256sums=('${TARBALL_SHA}' '${INSTALL_SHA}')|" aur/PKGBUILD
+          awk -v tarball="${TARBALL_SHA}" -v install="${INSTALL_SHA}" '
+            /^\tsha256sums = / {
+              n++
+              $0 = "\tsha256sums = " (n == 1 ? tarball : install)
+            }
+            { print }
+          ' aur/.SRCINFO > aur/.SRCINFO.new && mv aur/.SRCINFO.new aur/.SRCINFO
+          grep -n 'sha256sums' aur/PKGBUILD aur/.SRCINFO
+
+          git add aur/PKGBUILD aur/.SRCINFO
+          if ! git diff --quiet --cached; then
+            git config user.name "github-actions"
+            git config user.email "github-actions@github.com"
+            git commit -m "chore: inject AUR source sha256sums for ${VERSION}"
+            # Same credentials as the version-bump push (GITHUB_TOKEN) —
+            # pushes made with it do not retrigger this workflow.
+            git push
+          fi
+
+          # SHA256SUMS.txt covers every file end users download: the source
+          # tarball, the one-shot installers and the pinned compose overlay.
+          mkdir -p release-assets
+          awk -v sha="${TARBALL_SHA}" -v name="${VERSION}.tar.gz" \
+            'BEGIN { print sha "  " name }' > release-assets/SHA256SUMS.txt
+          (cd scripts && sha256sum install.sh install.ps1) >> release-assets/SHA256SUMS.txt
+          sha256sum docker-compose.release.yml >> release-assets/SHA256SUMS.txt
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Create release
+        env:
+          # GH_PAT should be a fine-grained PAT scoped to Axel-DaMage/joidy
+          # (and Axel-DaMage/homebrew-tap, also consumed by publish.yml)
+          # with "Contents: Read and write" — not a classic PAT (#1297).
+          GITHUB_TOKEN: ${{ secrets.GH_PAT }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
           ARGS=(--title "Joidy ${VERSION}" --generate-notes --verify-tag)
           if [ "$PRERELEASE" = "true" ]; then
             ARGS+=(--prerelease)
           fi
-          gh release create "$VERSION" "${ARGS[@]}"
+          gh release create "$VERSION" "${ARGS[@]}" \
+            release-assets/SHA256SUMS.txt \
+            docker-compose.release.yml
           # Prepend pre-release warning (gh CLI on runners doesn't support --notes-prepend)
           if [ "$PRERELEASE" = "true" ]; then
             PREPEND=$(printf '## ⚠️ Pre-Release — Non-Production Ready\n\nThis is a **pre-release**. Expect breaking changes, bugs, and incomplete features. Do **not** use in production.\n\n')

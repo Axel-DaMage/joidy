@@ -21,8 +21,13 @@
   class:clickable
   role={clickable ? 'button' : undefined}
   tabindex={clickable ? 0 : undefined}
-  aria-label={clickable ? 'Card' : undefined}
-  onkeydown={(e) => clickable && (e.key === 'Enter' || e.key === ' ') && e.currentTarget.click()}
+  onkeydown={(e) => {
+    if (!clickable) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.currentTarget.click();
+    }
+  }}
 >
   {@render children?.()}
 </div>
@@ -43,6 +48,8 @@
   .hoverable:hover {
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent);
+    /* Shared hover-lift beat (motion system, #1657). */
+    transform: translateY(-2px);
   }
 
   .clickable {

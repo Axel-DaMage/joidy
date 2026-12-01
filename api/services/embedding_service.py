@@ -1,19 +1,18 @@
 import asyncio
 import logging
-import time
+import re
 from datetime import UTC, datetime, timedelta
 
 from config import settings
 from database import SessionLocal
 from models.note import EmbeddingFailure, Note
+from services.ai_status import ai_service_health
 from services.embedding_retry import compute_retry_delay_seconds
 from services.http_client import http_client
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-_EMBEDDING_HEALTH_TTL = 60.0
-_embedding_health_cache: tuple[bool, float] | None = None
 _embedding_semaphore = asyncio.Semaphore(8)
 
 
@@ -23,24 +22,14 @@ def _session_or_none(db: Session | None) -> Session:
 
 
 async def _embeddings_available() -> bool:
-    """Check (cached) whether the ai-service can produce embeddings."""
+    """Check (cached, shared probe) whether the ai-service can produce embeddings."""
     if not settings.ai_service_enabled:
         return False
-    global _embedding_health_cache
-    now = time.monotonic()
-    if _embedding_health_cache is not None and now - _embedding_health_cache[1] < _EMBEDDING_HEALTH_TTL:
-        return _embedding_health_cache[0]
-    available = False
-    try:
-        async with http_client(timeout=3.0) as client:
-            r = await client.get(f"{settings.ai_service_url}/health")
-            if r.status_code == 200:
-                body = r.json()
-                available = bool((body.get("provider") or {}).get("embedding", {}).get("available"))
-    except Exception:
-        logger.warning("[embedding] ai-service health check failed, assuming unavailable", exc_info=True)
-    _embedding_health_cache = (available, now)
-    return available
+    body = await ai_service_health()
+    # Since #1291 the provider inventory is only returned to internal callers;
+    # ``embedding_available`` is the minimal public signal. The provider path
+    # stays for compatibility with older ai-service versions.
+    return bool(body.get("embedding_available") or (body.get("provider") or {}).get("embedding", {}).get("available"))
 
 
 async def trigger_embedding(note_id: int, content: str, db: Session | None = None) -> None:
@@ -84,6 +73,14 @@ def _record_embedding_failure_sync(note_id: int, error_message: str, db: Session
 
 
 def record_embedding_failure(db: Session, note_id: int, error_message: str) -> None:
+    # embedding_failures.note_id FKs to notes(id). The failure record can run
+    # on a session where the note is not yet visible — trigger_embedding uses
+    # a fresh SessionLocal and may execute before the creating transaction
+    # commits. Recording must degrade to a no-op, not raise IntegrityError
+    # (#1463).
+    if db.get(Note, note_id) is None:
+        logger.debug("[embedding] failure not recorded — note_id=%s not visible in this session", note_id)
+        return
     failure = db.query(EmbeddingFailure).filter(EmbeddingFailure.note_id == note_id).first()
     if failure is None:
         failure = EmbeddingFailure(note_id=note_id, attempts=0)
@@ -146,6 +143,22 @@ def get_retryable_embedding_notes(db: Session, limit: int = 20) -> list[Note]:
     return notes
 
 
+_URL_RE = re.compile(r"https?://\S+")
+_PATH_RE = re.compile(r"(?<![\w.])(?:/[\w.\-]+){2,}/?")
+
+
+def _redact_error(text: str) -> str:
+    """Strip URLs and absolute paths from a stored exception string.
+
+    The full detail stays in the ``embedding_failures`` row and the logs,
+    but the value is reflected back through the API — raw ``str(exc)``
+    (e.g. an httpx error) can embed internal hosts or file paths and act
+    as an existence oracle (#1332).
+    """
+    text = _URL_RE.sub("<url>", text)
+    return _PATH_RE.sub("<path>", text)
+
+
 def get_dead_letter_entries(db: Session, limit: int = 50) -> list[dict]:
     """Get embedding failures that exceeded max retry attempts (dead letter queue)."""
     max_attempts = settings.embedding_retry_max_attempts
@@ -160,7 +173,7 @@ def get_dead_letter_entries(db: Session, limit: int = 50) -> list[dict]:
         {
             "note_id": f.note_id,
             "attempts": f.attempts,
-            "last_error": f.last_error[:500],
+            "last_error": _redact_error(f.last_error or "")[:500],
             "updated_at": f.updated_at.isoformat() if f.updated_at else None,
         }
         for f in failures

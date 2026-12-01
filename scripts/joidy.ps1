@@ -131,6 +131,20 @@ if ($EnvFile -and (Test-Path $EnvFile)) {
     $changed = $true
   }
 
+  # INTERNAL_SECRET - shared secret for API -> ai-service auth (#1277).
+  # .env files predating #1277 may not contain the line at all: append it
+  # when missing instead of relying on -replace alone.
+  if ($envContent -notmatch '(?m)^INTERNAL_SECRET=\S') {
+    $newIs = Generate-Secret 32
+    if ($envContent -match '(?m)^#?INTERNAL_SECRET=') {
+      $envContent = $envContent -replace '(?m)^#?INTERNAL_SECRET=.*', "INTERNAL_SECRET=$newIs"
+    } else {
+      $envContent = $envContent.TrimEnd() + "`nINTERNAL_SECRET=$newIs`n"
+    }
+    Write-Ok "Generated INTERNAL_SECRET"
+    $changed = $true
+  }
+
   # GRAFANA_ADMIN_PASSWORD
   if ($envContent -match '(?m)^GRAFANA_ADMIN_PASSWORD=(\s*|0+)\s*$') {
     $newGrafanaPw = Generate-Secret 24
@@ -184,21 +198,28 @@ function Test-Command($Cmd) {
 
 $script:containerComposeCmd = "docker compose"
 
-if (Test-Command "docker") {
-  if (Test-Command "docker-compose") {
-    $script:containerComposeCmd = "docker-compose"
+# Only commands that drive the compose stack require a container engine —
+# `joidy help` and usage errors must work on a bare machine: install.ps1
+# lets users install Docker Desktop *after* the CLI is on PATH, and help is
+# the first thing they reach for.
+$stackCommands = @('up','down','sleep','wake','restart','status','pull','logs','idle','backup','restore')
+if ($stackCommands -contains $Command) {
+  if (Test-Command "docker") {
+    if (Test-Command "docker-compose") {
+      $script:containerComposeCmd = "docker-compose"
+    } else {
+      $script:containerComposeCmd = "docker compose"
+    }
+  } elseif (Test-Command "podman") {
+    if (Test-Command "podman-compose") {
+      $script:containerComposeCmd = "podman-compose"
+    } else {
+      $script:containerComposeCmd = "podman compose"
+    }
   } else {
-    $script:containerComposeCmd = "docker compose"
+    Write-Err "Neither Docker nor Podman is installed or in PATH"
+    exit 1
   }
-} elseif (Test-Command "podman") {
-  if (Test-Command "podman-compose") {
-    $script:containerComposeCmd = "podman-compose"
-  } else {
-    $script:containerComposeCmd = "podman compose"
-  }
-} else {
-  Write-Err "Neither Docker nor Podman is installed or in PATH"
-  exit 1
 }
 
 function Test-ContainerEngineReady {
@@ -395,7 +416,7 @@ function Write-IdleLog($msg) {
 }
 
 function Get-IdleRunningServices {
-  $profile = Get-AiProfileArgs
+  $profile = Get-ProfileArgs
   $out = Invoke-ComposeCommand @EnvFileArg @profile ps --services --filter status=running 2>$null
   return @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
 }
@@ -409,12 +430,12 @@ function Test-IdleWatcherAlive {
 }
 
 # Signal 1: an established TCP connection on a published service port.
+# Only api/frontend publish to the host; ai-service and worker are
+# internal-only since #1277.
 function Test-IdleTcp {
   $ports = @(
     [int](Get-IdleEnv 'FRONTEND_PORT' '3000'),
-    [int](Get-IdleEnv 'API_PORT' '8000'),
-    [int](Get-IdleEnv 'AI_SERVICE_PORT' '8002'),
-    [int](Get-IdleEnv 'WORKER_PORT' '8001')
+    [int](Get-IdleEnv 'API_PORT' '8000')
   )
   foreach ($p in $ports) {
     if (Get-NetTCPConnection -LocalPort $p -State Established -ErrorAction SilentlyContinue) { return $true }
@@ -464,7 +485,7 @@ function Invoke-IdleSleep($HibernateDb) {
   $running | Set-Content (Join-Path $IdleDir "pre_sleep_services")
   Write-IdleLog "idle timeout — sleeping (was running: $($running -join ' '), hibernate_db=$HibernateDb)"
   Invoke-Sleep
-  $profile = Get-AiProfileArgs
+  $profile = Get-ProfileArgs
   if ($running -contains 'frontend') {
     Invoke-ComposeCommand @EnvFileArg @profile stop frontend 2>$null | Out-Null
     Write-IdleLog "stopped frontend"
@@ -479,7 +500,7 @@ function Invoke-IdleSleep($HibernateDb) {
 function Restore-IdleState {
   $file = Join-Path $IdleDir "pre_sleep_services"
   if (-not (Test-Path $file)) { return }
-  $profile = Get-AiProfileArgs
+  $profile = Get-ProfileArgs
   $running = Get-IdleRunningServices
   $recorded = Get-Content $file | ForEach-Object { $_.Trim() } | Where-Object { $_ }
   foreach ($svc in @('postgres','api','frontend','worker','ai-service') + ($recorded | Where-Object { $_ -notin @('postgres','api','frontend','worker','ai-service') })) {
@@ -761,7 +782,7 @@ function Show-Help {
   Write-Host "data\backups (or JOIDY_BACKUP_DIR). Set BACKUP_ENABLED=false to opt out."
   Write-Host ""
   Write-Host "On first run, .env is auto-created from .env.example with generated"
-  Write-Host "POSTGRES_PASSWORD, SECRET_KEY, and GRAFANA_ADMIN_PASSWORD."
+  Write-Host "POSTGRES_PASSWORD, SECRET_KEY, INTERNAL_SECRET, and GRAFANA_ADMIN_PASSWORD."
   Write-Host "For system installs (read-only project dir), .env is stored in"
   Write-Host "~/.config/joidy/.env. Edit it to add GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, etc."
   Write-Host ""

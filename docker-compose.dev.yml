@@ -4,6 +4,9 @@ services:
   # api/data/logs, etc. — are owned by the host user and never need sudo to
   # clean, even when the host UID is not 1000 (#886).
   frontend:
+    # Tag dev builds joidy-*:dev so `docker compose build` never overwrites
+    # the release :latest tag that `joidy up` runs (#1481).
+    image: joidy-frontend:dev
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -19,6 +22,16 @@ services:
       - NODE_ENV=development
       - FRONTEND_PORT=${FRONTEND_PORT:-3000}
       - VITE_API_URL=http://localhost:${API_PORT:-8000}
+      # Same runtime API-port resolution path as production (#1487) — vite dev
+      # reads PUBLIC_* live, so the browser exercises branch (a) of
+      # utils/apiBase.resolveBrowserApiBase instead of the baked VITE_API_URL.
+      - PUBLIC_API_PORT=${API_PORT:-8000}
+      # Same full-URL escape hatch as production (#1582) — set PUBLIC_API_URL
+      # in .env to point the SPA at a reverse-proxied API. Empty = unset.
+      - PUBLIC_API_URL=${PUBLIC_API_URL:-}
+      # Commit sha for the dev-mode status-bar version (.git is not bind-
+      # mounted into /app — the Makefile exports GIT_SHA from the host repo).
+      - VITE_GIT_SHA=${GIT_SHA:-}
       - VITE_INTERNAL_API_URL=http://api:8000
       # esbuild OOM hardening (#860): `vite dev` spawns the Go esbuild service,
       # which scales its parallelism (and peak RSS) with GOMAXPROCS. Capping
@@ -49,11 +62,16 @@ services:
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
-      timeout: 3s
+      # Cold Vite dev SSR can take >3s per request during dep re-optimization,
+      # which flipped the healthcheck permanently unhealthy (#1481).
+      timeout: 10s
       retries: 5
-      start_period: 15s
+      start_period: 30s
 
   api:
+    # Tag dev builds joidy-*:dev so `docker compose build` never overwrites
+    # the release :latest tag that `joidy up` runs (#1481).
+    image: joidy-api:dev
     build:
       context: ./api
       dockerfile: Dockerfile
@@ -82,8 +100,12 @@ services:
     command: sh -c "mkdir -p /app/data/logs 2>/dev/null || true; exec uvicorn main:app --host 0.0.0.0 --port 8000 --reload --reload-include '*.py' --reload-exclude '__pycache__/*' --reload-exclude '*.pyc'"
 
   ai-service:
-    # Clear the production profile so the AI service always starts in dev.
-    profiles: []
+    # The production `profiles: ["ai"]` merges across compose files and cannot
+    # be cleared with `profiles: []` — ai-service starts in dev because every
+    # Makefile dev target passes `--profile ai` (#1486).
+    # Tag dev builds joidy-*:dev so `docker compose build` never overwrites
+    # the release :latest tag that `joidy up` runs (#1481).
+    image: joidy-ai-service:dev
     build:
       context: ./ai-service
       dockerfile: Dockerfile
@@ -100,6 +122,9 @@ services:
     command: uvicorn main:app --host 0.0.0.0 --port 8002 --reload
 
   worker:
+    # Tag dev builds joidy-*:dev so `docker compose build` never overwrites
+    # the release :latest tag that `joidy up` runs (#1481).
+    image: joidy-worker:dev
     build:
       context: ./worker
       dockerfile: Dockerfile
@@ -109,11 +134,16 @@ services:
         # Dev image ships test/lint tooling so tests run in-container (#999)
         INSTALL_DEV: "true"
     user: ${UID:-1000}:${GID:-1000}
-    ports:
-      - "${WORKER_PORT:-8001}:8001"
     volumes:
       - ./worker:/app
       - ./data/db:/data/db
-      - ./.env:/app/.env
-      - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault
+      # Same mount as production (#1720): file logging writes /data/logs —
+      # without it the path is root-owned container fs even in dev.
+      - ./data/logs:/data/logs
+      # Read-only like production and ai-service — the worker never writes
+      # to .env (#1332); env writes go through the API's write_env().
+      - ./.env:/app/.env:ro
+      # Read-only like production — the worker never writes to the vault
+      # (#1300); vault writes go through the API's joidy_vault_writer.
+      - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:ro
     command: watchfiles "python main.py" /app

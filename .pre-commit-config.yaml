@@ -6,11 +6,33 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.0
+    # Must match the ruff pin in requirements-dev.txt (canonical parity
+    # source at the repo root) — enforced by the version-sync gate in
+    # scripts/lint.sh (#1586).
+    rev: v0.17.6
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [ --fix ]
       - id: ruff-format
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      # Error severity matches the CI gate (dist-smoke.yml: `shellcheck -S
+      # error`). Warning/info findings in the existing scripts are a known
+      # baseline — tighten the level once they are ratcheted down (#1290).
+      - id: shellcheck
+        args: [ --severity=error ]
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: [ --baseline, .secrets.baseline ]
+  - repo: https://github.com/fsfe/reuse-tool
+    rev: v6.3.0
+    hooks:
+      # Copyright + license info for every file, via in-file SPDX headers or
+      # REUSE.toml (#1384). Same version as the CI gate (reuse.yml).
+      - id: reuse
   - repo: local
     hooks:
       - id: svelte-check
@@ -25,9 +47,6 @@ repos:
         language: system
         files: ^frontend/.*\.(svelte|ts|js)$
         pass_filenames: false
-      - id: prettier
-        name: prettier (check)
-        entry: bash -c 'cd frontend && npm run format:check'
-        language: system
-        files: ^frontend/.*\.(svelte|ts|js|css|json)$
-        pass_filenames: false
+      # NOTE: prettier was removed from the frontend toolchain (#1257) — the
+      # tree was never prettier-clean and nothing ran it, so the config was
+      # dead weight. eslint + svelte-check remain the frontend gates.

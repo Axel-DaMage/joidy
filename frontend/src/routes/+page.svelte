@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { dev } from '$app/env';
   import { fly } from 'svelte/transition';
-  import DynamicIcon from '$lib/components/DynamicIcon.svelte';
+  import { ChevronLeft, ChevronRight } from 'lucide-svelte';
   import Plant from '$lib/components/Plant.svelte';
   import GalaxyModule from '$lib/components/GalaxyModule.svelte';
   import MountainModule from '$lib/components/MountainModule.svelte';
@@ -15,20 +16,19 @@
   import WeatherWidget from '$lib/components/WeatherWidget.svelte';
   import Widget from '$lib/components/Widget.svelte';
   import GithubWidget from '$lib/components/GithubWidget.svelte';
+  import SpotifyWidget from '$lib/components/spotify/DashboardWidget.svelte';
   import DailyRecap from '$lib/components/DailyRecap.svelte';
   import {
     totalXP,
     currentStreak,
     lastActivity,
     nextStageXP,
-    globalLevel,
   } from '$lib/stores/gamification';
-  import { openShare } from '$lib/stores/shareAchievement';
-  import { Share2 } from 'lucide-svelte';
   import { notes, loadNotes, notesLoadedOnce } from '$lib/stores/notes';
   import { dashboardLayout } from '$lib/stores/layout';
-  import { accentColors } from '$lib/stores/settings';
+  import { accentColors, devMode } from '$lib/stores/settings';
   import { api } from '$lib/api';
+  import { getGithubStatus } from '$lib/stores/github';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { routeCache } from '$lib/stores/routeCache';
@@ -140,14 +140,23 @@
     }
   }
 
+  // Generation counter: a stale response must never overwrite the state of
+  // a newer filter selection (rapid clicks race otherwise), and the 15s
+  // abort guarantee keeps githubLoading — and the filters — from sticking
+  // if a request stalls behind a busy API (#1512 follow-up).
+  let ghReqSeq = 0;
+
   async function loadGitHubData(filter: string = 'created') {
     if (!githubConnected) return;
+    const seq = ++ghReqSeq;
+    const signal = AbortSignal.timeout(15_000);
     githubLoading = true;
     try {
       const [issuesRes, pullsRes] = await Promise.all([
-        api.github.issues(filter, GH_FETCH_LIMIT, 'all'),
-        api.github.pulls(filter, GH_FETCH_LIMIT, 'all'),
+        api.github.issues(filter, GH_FETCH_LIMIT, 'all', { signal, silent: true }),
+        api.github.pulls(filter, GH_FETCH_LIMIT, 'all', { signal, silent: true }),
       ]);
+      if (seq !== ghReqSeq) return;
       githubIssues = issuesRes.issues || [];
       issueStats = issuesRes.stats || { open: 0, total: 0 };
       githubPRs = pullsRes.pulls || [];
@@ -164,11 +173,12 @@
         ts: Date.now(),
       });
     } catch (e) {
+      if (seq !== ghReqSeq) return;
       logger.error('GitHub error:', e);
       githubIssues = [];
       githubPRs = [];
     } finally {
-      githubLoading = false;
+      if (seq === ghReqSeq) githubLoading = false;
     }
   }
 
@@ -178,22 +188,31 @@
   }
 
   function setGhType(t: string) {
+    // Purely presentational: loadGitHubData already fetches issues AND pulls,
+    // so switching type must be instant — no refetch (#1512 follow-up).
     ghType = t;
-    loadGitHubData(ghFilter);
   }
 
   // #1164 — persistir los filtros de GitHub (sin TTL, a diferencia del
-  // cache de datos). ghSearch escribe por tecla: misma técnica que
-  // notesUi.search.
+  // cache de datos).
   $effect(() => {
     patchUserSettings({
       dashboard: {
         githubFilter: ghFilter,
         githubType: ghType,
         githubState: ghState,
-        githubSearch: ghSearch,
       },
     });
+  });
+
+  // ghSearch escribe por tecla — debounce como goals.editorSearch para no
+  // serializar el blob completo de user-settings por keystroke (#1311).
+  $effect(() => {
+    const query = ghSearch;
+    const timer = setTimeout(() => {
+      patchUserSettings({ dashboard: { githubSearch: query } });
+    }, 300);
+    return () => clearTimeout(timer);
   });
 
   function setActivityTab(tab: 'github' | 'recent-notes') {
@@ -213,10 +232,16 @@
    *  connects/disconnects GitHub from the Settings panel). */
   async function refreshGithubFromEvent() {
     try {
-      const status = await api.github.status();
+      // The dispatcher (Settings panel) always force-refreshes the shared
+      // status cache before emitting joidy:github-*, so this is a cache hit
+      // with the fresh state — no extra request (#1545).
+      const status = await getGithubStatus();
       githubConnected = status.connected;
       if (githubConnected) {
-        const [reposRes] = await Promise.all([api.github.repos(), loadGitHubData(ghFilter)]);
+        const [reposRes] = await Promise.all([
+          api.github.repos({ silent: true }),
+          loadGitHubData(ghFilter),
+        ]);
         repoColors = Object.fromEntries(
           (reposRes.repos || []).map((r: any) => [r.full_name, r.color || 'var(--accent)'])
         );
@@ -274,18 +299,51 @@
     if (savedDash?.githubSearch !== undefined) ghSearch = savedDash.githubSearch;
     modulePrefsReady = true;
 
+    // #1662 — deep-link from the status-bar GitHub pills:
+    // /?activity=github&ghType=issues|prs&ghFilter=assigned&ghState=open.
+    // Params win over persisted dashboard prefs and are consumed once.
+    const ghParams = page.url.searchParams;
+    if (ghParams.get('activity') === 'github') {
+      activityTab = 'github';
+    }
+    const qpType = ghParams.get('ghType');
+    if (qpType === 'issues' || qpType === 'prs' || qpType === 'all') ghType = qpType;
+    const qpFilter = ghParams.get('ghFilter');
+    if (qpFilter === 'assigned' || qpFilter === 'created') ghFilter = qpFilter;
+    // A fresh cache was fetched with the OLD filter — if the URL overrides
+    // it, the cached payload is for the wrong assignment scope and must be
+    // refetched below instead of skipped.
+    const ghFilterOverride =
+      (qpFilter === 'assigned' || qpFilter === 'created') && qpFilter !== cached?.filter;
+    const qpState = ghParams.get('ghState');
+    if (qpState === 'open' || qpState === 'closed' || qpState === 'merged' || qpState === 'all') {
+      ghState = qpState;
+    }
+    if (ghParams.get('activity') || qpType || qpFilter || qpState) {
+      const clean = new URL(page.url.href);
+      for (const key of ['activity', 'ghType', 'ghFilter', 'ghState']) {
+        clean.searchParams.delete(key);
+      }
+      window.history.replaceState(window.history.state, '', clean);
+    }
+
     if (!$notesLoadedOnce) {
       loadNotes();
     }
 
     requestAnimationFrame(async () => {
       try {
-        const status = await api.github.status();
+        // Shared cached status — the always-mounted status bar probes the
+        // same endpoint on load; this rides its result instead of firing a
+        // second request (#1545).
+        const status = await getGithubStatus();
         githubConnected = status.connected;
         if (githubConnected) {
           const [reposRes] = await Promise.all([
-            api.github.repos(),
-            !cached || !isGithubCacheFresh(cached) ? loadGitHubData(ghFilter) : Promise.resolve(),
+            api.github.repos({ silent: true }),
+            !cached || !isGithubCacheFresh(cached) || ghFilterOverride
+              ? loadGitHubData(ghFilter)
+              : Promise.resolve(),
           ]);
           repoColors = Object.fromEntries(
             (reposRes.repos || []).map((r: any) => [r.full_name, r.color || 'var(--accent)'])
@@ -318,6 +376,13 @@
     window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('joidy:github-connected', refreshGithubFromEvent);
     window.addEventListener('joidy:github-disconnected', refreshGithubFromEvent);
+  });
+
+  // #1512 — without this, every SPA navigation back to `/` stacked another
+  // listener pair and connect events re-fetched the GitHub fan-out N times.
+  onDestroy(() => {
+    window.removeEventListener('joidy:github-connected', refreshGithubFromEvent);
+    window.removeEventListener('joidy:github-disconnected', refreshGithubFromEvent);
   });
 
   function handleBeforeUnload() {
@@ -388,19 +453,8 @@
     return () => window.removeEventListener('resize', updateModuleSize);
   });
 
-  // Level milestones that warrant a shareable achievement card.
-  const LEVEL_MILESTONES = [10, 25, 50, 75, 100];
-  let isLevelMilestone = $derived(LEVEL_MILESTONES.includes($globalLevel));
-
-  function shareLevel() {
-    openShare({
-      title: $t('home.levelReached'),
-      icon: 'TrendingUp',
-      value: `NVL ${$globalLevel}`,
-      subtitle: `${$totalXP.toLocaleString()} XP`,
-      color: 'var(--xp)',
-    });
-  }
+  // Share-level button removed per user request — TODO(#1513) re-enable.
+  // The share infrastructure lives in lib/stores/shareAchievement.ts.
 </script>
 
 {#snippet renderWidget(wid: string)}
@@ -411,7 +465,7 @@
           class="nav-arrow"
           onclick={prevModule}
           title={$t('common.previous')}
-          aria-label={$t('common.previous')}><DynamicIcon name="ChevronLeft" size={14} /></button
+          aria-label={$t('common.previous')}><ChevronLeft size={14} /></button
         >
         <span class="module-label mono"
           >{$t(`home.modules.${MODULES[moduleIdx].label}`).toUpperCase()}</span
@@ -420,7 +474,7 @@
           class="nav-arrow"
           onclick={nextModule}
           title={$t('common.next')}
-          aria-label={$t('common.next')}><DynamicIcon name="ChevronRight" size={14} /></button
+          aria-label={$t('common.next')}><ChevronRight size={14} /></button
         >
       </div>
       <div class="module-viewport">
@@ -477,17 +531,7 @@
           <span class="stat-label label">{$t('home.notes')}</span>
         </div>
       </div>
-      {#if isLevelMilestone}
-        <button
-          class="level-share-btn"
-          onclick={shareLevel}
-          title={$t('home.shareLevel')}
-          aria-label="{$t('home.shareLevel')} {$globalLevel}"
-        >
-          <Share2 size={11} />
-          <span>{$t('home.shareLevel')}</span>
-        </button>
-      {/if}
+      <!-- share-level button removed per user request — TODO(#1513) re-enable -->
     </div>
   {:else if wid === 'time-widget'}
     <TimeWidget />
@@ -521,6 +565,8 @@
       onTabChange={setActivityTab}
       {recentNotes}
     />
+  {:else if wid === 'spotify-now-playing'}
+    <SpotifyWidget />
   {/if}
 {/snippet}
 
@@ -528,9 +574,10 @@
   <DailyRecap />
 
   <!-- ── Left panel ─────────────────────────────────────────────────────────── -->
-  <section class="plant-section">
+  <!-- role=list: child <Widget> elements expose role=listitem (#1309) -->
+  <section class="plant-section" role="list">
     {#each $dashboardLayout.left as wid, i (wid)}
-      <Widget id={wid}>
+      <Widget id={wid} index={i}>
         {@render renderWidget(wid)}
       </Widget>
     {/each}
@@ -540,11 +587,14 @@
   <div class="resize-handle static"></div>
 
   <!-- ── Right panel ────────────────────────────────────────────────────────── -->
-  <section class="activity-section">
+  <section class="activity-section" role="list">
     {#each $dashboardLayout.right as wid, i (wid)}
-      <Widget id={wid}>
-        {@render renderWidget(wid)}
-      </Widget>
+      <!-- spotify-now-playing is dev-gated like the /spotify nav item (#1492) -->
+      {#if wid !== 'spotify-now-playing' || $devMode}
+        <Widget id={wid} index={i}>
+          {@render renderWidget(wid)}
+        </Widget>
+      {/if}
     {/each}
   </section>
 </div>
@@ -678,26 +728,6 @@
     max-width: 240px;
   }
 
-  .level-share-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 10px;
-    font-family: var(--font-sans);
-    cursor: pointer;
-    transition: all var(--t-fast);
-  }
-
-  .level-share-btn:hover {
-    border-color: var(--xp);
-    color: var(--xp);
-  }
-
   .stat {
     display: flex;
     flex-direction: column;
@@ -717,11 +747,14 @@
     background: var(--border);
   }
 
-  /* ── Right panel — identical to original ── */
+  /* ── Right panel — view-body spacing per the Panel Border Standard:
+       boxed widget panels get --s3 breathing room and a uniform gap (#1670) ── */
   .activity-section {
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+    padding: var(--s3);
+    gap: var(--s3);
   }
 
   /* #1095 — el widget de GitHub estira su contenedor para que el cuerpo
@@ -737,6 +770,12 @@
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
+  }
+  /* #1670 — while the widget's filter popover is open it must escape the
+     .widget clip (Widget.svelte sets overflow: hidden), otherwise short
+     panels cut the menu off. */
+  .activity-section :global(.widget:has(.gh-filter-menu)) {
+    overflow: visible;
   }
 
   /* ── Responsive ── */

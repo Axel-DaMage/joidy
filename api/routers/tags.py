@@ -1,9 +1,10 @@
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Response
 from models.note import Note, NoteLink, NoteTag, Tag, TagCooccurrence
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from services.gamification_engine import process_event
-from services.response_cache import clear_api_caches, register_cache_clearer, ttl_cache
+from services.response_cache import invalidate_cache_groups, register_cache_clearer, ttl_cache
+from services.sanitizer import MAX_TAG_LENGTH, sanitize_tag
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -11,8 +12,16 @@ router = APIRouter(prefix="/tags", tags=["tags"])
 
 
 class TagCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=MAX_TAG_LENGTH)
     parent_id: int | None = None
+
+    @field_validator("name")
+    @classmethod
+    def name_is_sanitized(cls, v: str) -> str:
+        cleaned = sanitize_tag(v)
+        if not cleaned:
+            raise ValueError("Tag name is empty after sanitization")
+        return cleaned
 
 
 @ttl_cache(ignore_params={"db"})
@@ -26,7 +35,7 @@ def _tags_with_note_counts(db: Session):
     )
 
 
-register_cache_clearer(_tags_with_note_counts.cache_clear)  # type: ignore[attr-defined]
+register_cache_clearer(_tags_with_note_counts.cache_clear, groups={"tags", "notes"})
 
 
 @router.get("/")
@@ -44,7 +53,7 @@ def list_tags(db: Session = Depends(get_db)):
 
 @router.post("/", status_code=201)
 def create_tag(data: TagCreate, db: Session = Depends(get_db)):
-    existing = db.query(Tag).filter(Tag.name == data.name.lower().strip()).first()
+    existing = db.query(Tag).filter(Tag.name == data.name).first()
     if existing:
         raise HTTPException(status_code=409, detail="Tag already exists")
     # A brand-new tag can't form a cycle (it has no id yet), but the parent
@@ -53,13 +62,19 @@ def create_tag(data: TagCreate, db: Session = Depends(get_db)):
         parent = db.query(Tag).filter(Tag.id == data.parent_id).first()
         if not parent:
             raise HTTPException(status_code=400, detail="Parent tag no existe")
-    tag = Tag(name=data.name.lower().strip(), parent_id=data.parent_id)
+    tag = Tag(name=data.name, parent_id=data.parent_id)
     db.add(tag)
     db.commit()
     db.refresh(tag)
-    clear_api_caches()
+    invalidate_cache_groups("tags")
     if data.parent_id is not None:
-        process_event(db, "topic_connected", {"child_id": tag.id, "parent_id": data.parent_id})
+        # #1320 — topic_connected is awarded once per (child, parent) pair.
+        process_event(
+            db,
+            "topic_connected",
+            {"child_id": tag.id, "parent_id": data.parent_id},
+            dedup_key=f"tag_parent:{tag.id}:{data.parent_id}",
+        )
     return {"id": tag.id, "name": tag.name, "parent_id": tag.parent_id}
 
 
@@ -76,7 +91,7 @@ def set_parent(tag_id: int, parent_id: int | None, db: Session = Depends(get_db)
     # Detect cycles: walk up the parent chain from parent_id
     if parent_id is not None:
         visited = {tag_id}
-        current = parent_id
+        current: int | None = parent_id
         while current is not None:
             if current in visited:
                 raise HTTPException(status_code=400, detail="Setting this parent would create a circular hierarchy")
@@ -87,9 +102,16 @@ def set_parent(tag_id: int, parent_id: int | None, db: Session = Depends(get_db)
     old_parent_id = tag.parent_id
     tag.parent_id = parent_id
     db.commit()
-    clear_api_caches()
+    invalidate_cache_groups("tags")
     if parent_id is not None and parent_id != old_parent_id:
-        process_event(db, "topic_connected", {"child_id": tag.id, "parent_id": parent_id})
+        # #1320 — re-parent toggling must not farm XP: each distinct
+        # (child, parent) connection awards once, ever.
+        process_event(
+            db,
+            "topic_connected",
+            {"child_id": tag.id, "parent_id": parent_id},
+            dedup_key=f"tag_parent:{tag.id}:{parent_id}",
+        )
     return {"id": tag.id, "name": tag.name, "parent_id": tag.parent_id}
 
 
@@ -132,6 +154,10 @@ def _cached_tag_graph(db: Session):
                 "type": "note",
                 "title": note.title,
                 "path": note.source_path,
+                # Exposed so the frontend timeline filter can compare against
+                # a real date field — the old path-prefix compare was a
+                # lexicographic no-op (#1305).
+                "updated_at": note.updated_at.isoformat() if note.updated_at else None,
                 "tags": [nt.tag.name for nt in note.tags if nt.tag],
                 "group": "note",
             }
@@ -210,11 +236,11 @@ def _cached_tag_graph(db: Session):
     return {"nodes": nodes, "edges": edges}
 
 
-register_cache_clearer(_cached_tag_graph.cache_clear)  # type: ignore[attr-defined]
+register_cache_clearer(_cached_tag_graph.cache_clear, groups={"tags", "notes"})
 
 
 @router.get("/graph")
-def get_tag_graph(db: Session = Depends(get_db), response: Response = None):
+def get_tag_graph(response: Response, db: Session = Depends(get_db)):
     data = _cached_tag_graph(db)
     if response is not None:
         response.headers["X-Total-Nodes"] = str(len(data.get("nodes", [])))
