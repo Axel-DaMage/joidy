@@ -261,11 +261,11 @@
             {#each visiblePRs as pr (pr.id)}
               {@const prInfo = getPrBadgeInfo(pr)}
               <a href={pr.url} target="_blank" rel="noopener" class="gh-item" style="--repo-color: {repoColors[pr.repo] || accentColor}" title="{pr.repo} #{pr.number} — {pr.title}">
+                <span class="gh-badge-icon"><DynamicIcon name={prInfo.icon} size={14} color={prInfo.color} /></span>
+                <span class="gh-meta mono">{pr.repo} #{pr.number}</span>
                 <span class="gh-identity">
                   <span class="gh-title truncate">{pr.title}</span>
-                  <span class="gh-meta mono">{pr.repo} #{pr.number}</span>
                 </span>
-                <span class="gh-badge-icon"><DynamicIcon name={prInfo.icon} size={14} color={prInfo.color} /></span>
               </a>
             {/each}
           {/if}
@@ -273,11 +273,11 @@
             {#each visibleIssues as issue (issue.id)}
               {@const issueInfo = getIssueInfo(issue)}
               <a href={issue.url} target="_blank" rel="noopener" class="gh-item" style="--repo-color: {repoColors[issue.repo] || accentColor}" title="{issue.repo} #{issue.number} — {issue.title}">
+                <span class="gh-badge-icon"><DynamicIcon name={issueInfo.icon} size={14} color={issueInfo.color} /></span>
+                <span class="gh-meta mono">{issue.repo} #{issue.number}</span>
                 <span class="gh-identity">
                   <span class="gh-title truncate">{issue.title}</span>
-                  <span class="gh-meta mono">{issue.repo} #{issue.number}</span>
                 </span>
-                <span class="gh-badge-icon"><DynamicIcon name={issueInfo.icon} size={14} color={issueInfo.color} /></span>
               </a>
             {/each}
           {/if}
@@ -599,7 +599,7 @@
     display: flex; align-items: baseline; gap: 6px;
   }
   .gh-title { flex: 1 1 auto; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .gh-meta { flex-shrink: 0; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+  .gh-meta { flex-shrink: 0; width: 120px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
   .gh-badge-icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 
   /* ── Recent notes — lean rows sharing the gh-item hierarchy ── */
