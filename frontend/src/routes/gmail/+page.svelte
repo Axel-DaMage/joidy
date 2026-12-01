@@ -311,8 +311,15 @@
         .then((msg) => {
           details.set(id, msg);
         })
-        .catch(() => {
-          /* hydration is best-effort — the row keeps its snippet */
+        .catch((e) => {
+          /* hydration is best-effort — the row keeps its snippet. On an
+             auth failure every queued detail 403s the same way, so drain
+             the queue and re-check status instead of spamming 30 requests
+             that leave sender cells stuck on "…". */
+          if (isGmailAuthError(e)) {
+            hydrateQueue.length = 0;
+            void loadStatus(false);
+          }
         })
         .finally(() => {
           detailInflight.delete(id);

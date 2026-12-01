@@ -102,6 +102,9 @@ export const kitOptions: Config = {
       // 'self' (same-origin fetches + service worker) + the API origin +
       // api.open-meteo.com (weather widget) + data: (html-to-image).
       'connect-src': ['self', 'data:', 'https://api.open-meteo.com', ...apiConnectSources],
+      // data: covers the embedded pomodoro beep (data:audio/mp3 in
+      // lib/stores/pomodoro.ts); blob: covers generated media blobs.
+      'media-src': ['self', 'data:', 'blob:'],
       'worker-src': ['self', 'blob:'],
       'manifest-src': ['self'],
       'object-src': ['none'],
