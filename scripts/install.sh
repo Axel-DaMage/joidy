@@ -5,10 +5,10 @@
 # script itself is an immutable artifact (#1394). Check the README or the
 # releases page for the latest tag; SHA256SUMS.txt is attached to every
 # release if you want to verify the script before piping it to bash:
-#   curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.0/scripts/install.sh | bash
 #
 # Windows (PowerShell) — separate installer:
-#   irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.0/scripts/install.ps1 | iex
 #
 # What it does:
 #   1. Checks git and a container engine (Docker/Podman). If the engine is
@@ -117,7 +117,7 @@ OS=$(detect_os)
 if [ "$OS" = "unknown" ]; then
   err "Unsupported OS. On Windows, use the PowerShell installer:"
   echo ""
-  echo "  irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.ps1 | iex"
+  echo "  irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.0/scripts/install.ps1 | iex"
   echo ""
   exit 1
 fi

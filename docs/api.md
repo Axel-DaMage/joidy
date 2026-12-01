@@ -3,7 +3,7 @@
 ## Metadata
 
 ```yaml
-version: 1.1.0-beta.9
+version: 2.0.0-beta.0
 base_url: http://localhost:8000
 docs_url: http://localhost:8000/docs
 framework: FastAPI
