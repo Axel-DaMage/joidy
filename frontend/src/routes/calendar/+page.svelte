@@ -45,7 +45,6 @@
     type EventEditorSave,
     type GoogleEventSave,
   } from '$lib/components/calendar/EventEditor.svelte';
-  import DayBadges from '$lib/components/calendar/DayBadges.svelte';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
   import ChevronDown from 'lucide-svelte/icons/chevron-down';
@@ -264,7 +263,6 @@
   let selectedDayItems = $derived(
     selectedDay ? (itemsByDay.get(selectedDay) ?? []) : []
   );
-  let selectedDayMetrics = $derived(selectedDay ? metricsMap.get(selectedDay) : undefined);
 
   // Google event → quick goal creation (#goal-from-event)
   let goalFromEventSeed = $state<GoalEventSeed | null>(null);
@@ -399,7 +397,12 @@
         api.google.calendarStatus(),
         api.calendarTasks.list({ start: fetchRange.start, end: fetchRange.end }),
         api.calendarTasks.list({ unscheduled: true }),
-        api.calendarTasks.dayMetrics({ start: fetchRange.start, end: fetchRange.end }),
+        api.calendarTasks.dayMetrics({
+          start: fetchRange.start,
+          // Backend caps day-metrics at 370 days — year view + agenda
+          // spill can exceed it; clamp instead of failing the whole load.
+          end: [fetchRange.end, addDays(fetchRange.start, 369)].sort()[0],
+        }),
       ]);
       events = evts;
       status = st;
@@ -1490,22 +1493,6 @@
               })}
             </h4>
           {/if}
-          {#if showMetrics && selectedDayMetrics}
-            <div class="metrics-detail">
-              <DayBadges metrics={selectedDayMetrics} compact={false} />
-              <span class="caption metrics-line">
-                {$t('calendar.metrics.detail', {
-                  values: {
-                    focus: selectedDayMetrics.focus_minutes,
-                    pomodoros: selectedDayMetrics.pomodoros,
-                    xp: selectedDayMetrics.xp,
-                    notes: selectedDayMetrics.notes,
-                    goals: selectedDayMetrics.goals_completed,
-                  },
-                })}
-              </span>
-            </div>
-          {/if}
           {#if selectedDayItems.length === 0}
             <span class="caption">{$t('calendar.noEventsDay')}</span>
           {:else}
@@ -1643,45 +1630,47 @@
               maxlength="500"
               disabled={addingTask}
             />
-            <input
-              class="input quick-time"
-              type="time"
-              bind:value={quickAddTime}
-              aria-label={$t('calendar.startTime')}
-              disabled={addingTask}
-            />
-            <select
-              class="input quick-prio"
-              bind:value={quickAddPriority}
-              disabled={addingTask}
-              aria-label={$t('calendar.priority')}
-            >
-              {#each PRIORITIES as p}
-                <option value={p}>{p}</option>
-              {/each}
-            </select>
-            <select
-              class="input quick-prio"
-              bind:value={quickAddRecurrence}
-              disabled={addingTask}
-              aria-label={$t('calendar.recurrence')}
-              title={$t('calendar.recurrence')}
-            >
-              {#each RECURRENCE_OPTIONS as opt (opt.labelKey)}
-                <option value={opt.value}>{$t(`calendar.${opt.labelKey}`)}</option>
-              {/each}
-            </select>
-            <select
-              class="input quick-prio"
-              bind:value={quickAddReminder}
-              disabled={addingTask}
-              aria-label={$t('calendar.reminder')}
-              title={$t('calendar.reminder')}
-            >
-              {#each REMINDER_OPTIONS as opt (opt.labelKey)}
-                <option value={opt.minutes}>{$t(`calendar.${opt.labelKey}`)}</option>
-              {/each}
-            </select>
+            <div class="quick-secondary">
+              <input
+                class="input quick-time"
+                type="time"
+                bind:value={quickAddTime}
+                aria-label={$t('calendar.startTime')}
+                disabled={addingTask}
+              />
+              <select
+                class="input quick-prio"
+                bind:value={quickAddPriority}
+                disabled={addingTask}
+                aria-label={$t('calendar.priority')}
+              >
+                {#each PRIORITIES as p}
+                  <option value={p}>{p}</option>
+                {/each}
+              </select>
+              <select
+                class="input quick-prio"
+                bind:value={quickAddRecurrence}
+                disabled={addingTask}
+                aria-label={$t('calendar.recurrence')}
+                title={$t('calendar.recurrence')}
+              >
+                {#each RECURRENCE_OPTIONS as opt (opt.labelKey)}
+                  <option value={opt.value}>{$t(`calendar.${opt.labelKey}`)}</option>
+                {/each}
+              </select>
+              <select
+                class="input quick-prio"
+                bind:value={quickAddReminder}
+                disabled={addingTask}
+                aria-label={$t('calendar.reminder')}
+                title={$t('calendar.reminder')}
+              >
+                {#each REMINDER_OPTIONS as opt (opt.labelKey)}
+                  <option value={opt.minutes}>{$t(`calendar.${opt.labelKey}`)}</option>
+                {/each}
+              </select>
+            </div>
             <button
               type="submit"
               class="btn btn-icon quick-submit"
@@ -1746,7 +1735,7 @@
 
   .planner-body {
     display: grid;
-    grid-template-columns: 200px 1fr minmax(260px, 320px);
+    grid-template-columns: 200px 1fr minmax(300px, 380px);
     gap: 12px;
     flex: 1;
     min-height: 0;
@@ -2040,19 +2029,6 @@
     text-transform: capitalize;
   }
 
-  .metrics-detail {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 6px 8px;
-    border: 1px solid var(--border);
-    border-radius: calc(var(--r) * 0.6);
-    background: var(--elevated, rgba(255, 255, 255, 0.02));
-  }
-
-  .metrics-line {
-    font-variant-numeric: tabular-nums;
-  }
 
   .event-list {
     display: flex;
@@ -2206,36 +2182,39 @@
   }
 
   .quick-add {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 30px;
     gap: 6px;
     margin-top: auto;
     padding-top: var(--s2);
     border-top: 1px solid var(--border);
     flex-shrink: 0;
-    flex-wrap: wrap;
   }
 
   .quick-input {
-    flex: 1;
-    min-width: 120px;
+    min-width: 0;
     padding: var(--s2) var(--s3);
     font-size: 12px;
   }
 
-  .quick-time,
-  .quick-prio {
-    width: auto;
-    flex-shrink: 0;
-    padding: var(--s2) var(--s2);
-    font-size: 12px;
+  .quick-secondary {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
   }
 
+  .quick-time,
   .quick-prio {
-    max-width: 90px;
+    width: 100%;
+    min-width: 0;
+    padding: var(--s1_5) var(--s2);
+    font-size: 11px;
   }
 
   .quick-submit {
-    flex-shrink: 0;
+    grid-column: 2;
+    grid-row: 1;
     width: 30px;
     height: 30px;
     padding: 0;
@@ -2315,7 +2294,7 @@
 
   @media (max-width: 1000px) {
     .planner-body {
-      grid-template-columns: 1fr minmax(260px, 320px);
+      grid-template-columns: 1fr minmax(300px, 380px);
     }
 
     .planner-rail {

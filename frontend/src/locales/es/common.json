@@ -173,8 +173,7 @@
       "goals": "Metas completadas",
       "mood": "Ánimo",
       "streak": "Día de racha",
-      "tooltip": "Enfoque {focus} · {xp} XP · {notes} notas",
-      "detail": "Enfoque {focus}m ({pomodoros} 🍅) · {xp} XP · {notes} notas · {goals} metas"
+      "tooltip": "Enfoque {focus} · {xp} XP · {notes} notas"
     },
     "editor": {
       "newEvent": "Nuevo evento",
