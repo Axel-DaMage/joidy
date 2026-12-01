@@ -189,7 +189,9 @@
   <div class="row-label">
     <GithubLogoIcon size={13} />
     <span>GitHub</span>
-    {#if githubConnected}<span class="configured-badge">✓</span>{/if}
+    <span class="intg-status" class:on={githubConnected} class:off={!githubConnected}>
+      <span class="dot"></span>{githubConnected ? 'Conectado' : 'No conectado'}
+    </span>
   </div>
   {#if githubAuthLoading}
     <span class="mono" style="font-size:12px; color: var(--text-muted);">
@@ -205,10 +207,10 @@
   {:else if githubConnected}
     <div style="display:flex; align-items:center; gap:8px;">
       <span class="mono" style="font-size:12px; color: var(--xp);">@{githubUsername}</span>
-      <button class="link-btn disconnect-btn" onclick={disconnectGithub}>Desconectar</button>
+      <button class="intg-btn ghost" onclick={disconnectGithub}>Desconectar</button>
     </div>
   {:else}
-    <button class="link-btn" onclick={startGithubAuth} disabled={githubAuthLoading}
+    <button class="intg-btn" onclick={startGithubAuth} disabled={githubAuthLoading}
       >Conectar OAuth</button
     >
   {/if}
@@ -230,8 +232,8 @@
       }}
     />
     <button
-      class="link-btn"
-      style="white-space: nowrap; padding: 6px 14px;"
+      class="intg-btn"
+      style="white-space: nowrap;"
       onclick={connectGithubByUsername}
       disabled={githubConnectingUsername || !githubUsernameInput.trim()}
     >
@@ -309,12 +311,6 @@
     outline-offset: 2px;
   }
 
-  .configured-badge {
-    font-size: 10px;
-    color: var(--success);
-    margin-left: 4px;
-  }
-
   /* Restaurado: se perdió en el split #1067 (vivía en SettingsPanel). */
   .toggle {
     background: none;
@@ -336,28 +332,4 @@
     border-color: var(--text-muted);
   }
 
-  .link-btn {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
-  }
-  .link-btn:hover {
-    opacity: 0.9;
-  }
-
-  .disconnect-btn {
-    background: transparent;
-    color: var(--text-secondary);
-    border: 1px solid var(--border);
-  }
-  .disconnect-btn:hover {
-    background: var(--hover);
-    border-color: var(--text-muted);
-    color: var(--text-primary);
-  }
 </style>

@@ -5,6 +5,7 @@
   // consent — users granted before the scope bump must re-consent once for
   // write access; reads keep working with contacts.readonly).
   import { onMount, onDestroy } from 'svelte';
+  import { resolve } from '$app/paths';
   import { contactsStatus, loadContactsStatus } from '$lib/stores/contacts';
   import { startGoogleConnect, type GoogleConnectHandle } from '$lib/utils/googleConnect';
   import { api } from '$lib/api';
@@ -77,21 +78,21 @@
   }
 </script>
 
-<div class="row settings-contacts">
+<div class="settings-contacts">
   <div class="row-label">
     <span>Google Contacts</span>
     {#if fullyReady}
-      <span class="status-badge ok">{$t('contacts.settings.connected')}</span>
+      <span class="intg-status on"><span class="dot"></span>{$t('contacts.settings.connected')}</span>
     {:else if readOnly}
-      <span class="status-badge warn">{$t('contacts.settings.readOnly')}</span>
+      <span class="intg-status warn"><span class="dot"></span>{$t('contacts.settings.readOnly')}</span>
     {:else if needsReadScope}
-      <span class="status-badge warn">{$t('contacts.settings.noScope')}</span>
+      <span class="intg-status warn"><span class="dot"></span>{$t('contacts.settings.noScope')}</span>
     {:else if isConnected}
-      <span class="status-badge">{$t('contacts.settings.connected')}</span>
+      <span class="intg-status on"><span class="dot"></span>{$t('contacts.settings.connected')}</span>
     {:else if $contactsStatus === null}
-      <span class="status-badge muted">…</span>
+      <span class="intg-status off"><span class="dot"></span>…</span>
     {:else}
-      <span class="status-badge muted">{$t('contacts.settings.disconnected')}</span>
+      <span class="intg-status off"><span class="dot"></span>{$t('contacts.settings.disconnected')}</span>
     {/if}
   </div>
   <div class="row-actions">
@@ -100,11 +101,11 @@
     {:else if !isConfigured('google_client_id') && !isConnected}
       <span class="connecting-hint">{$t('contacts.settings.needsGoogleConfig')}</span>
     {:else if !isConnected || needsReadScope || readOnly}
-      <button class="link-btn" onclick={connect}>
+      <button class="intg-btn" onclick={connect}>
         {isConnected ? $t('contacts.settings.reconnect') : $t('contacts.settings.connect')}
       </button>
     {:else}
-      <a class="link-btn link-btn-ghost" href="/contactos">{$t('contacts.settings.open')}</a>
+      <a class="intg-btn ghost" href={resolve('/contactos')}>{$t('contacts.settings.open')}</a>
     {/if}
   </div>
 </div>
@@ -113,66 +114,29 @@
 {/if}
 
 <style>
-  /* The `row` class is unstyled in this component (it lives in each sibling
-     section's scoped CSS) — this needs its own display:flex or the
-     direction/gap below are no-ops and label/actions collapse together. */
+  /* Same row convention as the other integration rows: label + status chip on
+     the left, action(s) on the right. */
   .settings-contacts {
     display: flex;
-    flex-direction: column;
-    align-items: stretch;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
+    padding: 6px 0;
+    flex-wrap: wrap;
+  }
+
+  .row-label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--text-secondary);
   }
 
   .row-actions {
     display: flex;
     gap: 8px;
     align-items: center;
-  }
-
-  .status-badge {
-    font-size: 10px;
-    font-family: var(--font-mono);
-    padding: 2px 7px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    color: var(--text-muted);
-  }
-
-  .status-badge.ok {
-    color: var(--success);
-    border-color: color-mix(in srgb, var(--success) 40%, transparent);
-  }
-
-  .status-badge.warn {
-    color: var(--xp, #c8a96e);
-    border-color: color-mix(in srgb, var(--xp, #c8a96e) 40%, transparent);
-  }
-
-  .status-badge.muted {
-    opacity: 0.7;
-  }
-
-  .link-btn {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
-    text-decoration: none;
-    display: inline-block;
-  }
-
-  .link-btn:hover {
-    opacity: 0.9;
-  }
-
-  .link-btn-ghost {
-    background: transparent;
-    color: var(--accent);
-    border: 1px solid var(--border);
   }
 
   .connecting-hint {

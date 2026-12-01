@@ -138,7 +138,11 @@
   <div class="row-label">
     <Music size={13} />
     <span>Spotify</span>
-    {#if isConnected}<span class="configured-badge">✓</span>{/if}
+    <span class="intg-status" class:on={isConnected} class:off={!isConnected}>
+      <span class="dot"></span>{isConnected
+        ? $t('settings.status.connected')
+        : $t('settings.status.disconnected')}
+    </span>
   </div>
   {#if connecting}
     <span class="mono" style="font-size:12px; color: var(--text-muted);">
@@ -149,17 +153,17 @@
       {#if accountLabel}
         <span class="mono" style="font-size:12px; color: var(--xp);">{accountLabel}</span>
       {/if}
-      <button class="link-btn disconnect-btn" onclick={disconnect} disabled={disconnecting}>
+      <button class="intg-btn ghost" onclick={disconnect} disabled={disconnecting}>
         {$t('spotify.disconnect')}
       </button>
     </div>
   {:else if status?.configured}
-    <button class="link-btn" onclick={startOAuth} disabled={connecting}>
+    <button class="intg-btn" onclick={startOAuth} disabled={connecting}>
       {$t('spotify.connect')}
     </button>
   {:else if status}
     <button
-      class="link-btn"
+      class="intg-btn"
       onclick={() => {
         showAdvanced = true;
         showNotification($t('spotify.notConfiguredHint'), 'info');
@@ -168,7 +172,7 @@
       {$t('spotify.configure')}
     </button>
   {:else}
-    <button class="link-btn" onclick={checkStatus}>{$t('common.retry')}</button>
+    <button class="intg-btn" onclick={checkStatus}>{$t('common.retry')}</button>
   {/if}
 </div>
 
@@ -206,11 +210,11 @@
         autocomplete="off"
         bind:value={tokenDraft}
       />
-      <button class="link-btn" style="white-space: nowrap;" onclick={applyToken}>
+      <button class="intg-btn" style="white-space: nowrap;" onclick={applyToken}>
         {$t('common.save')}
       </button>
       {#if token}
-        <button class="link-btn disconnect-btn" style="white-space: nowrap;" onclick={() => { tokenDraft = ''; applyToken(); }}>
+        <button class="intg-btn ghost" style="white-space: nowrap;" onclick={() => { tokenDraft = ''; applyToken(); }}>
           {$t('common.delete')}
         </button>
       {/if}
@@ -257,12 +261,6 @@
     outline-offset: 2px;
   }
 
-  .configured-badge {
-    font-size: 10px;
-    color: var(--success);
-    margin-left: 4px;
-  }
-
   .toggle {
     background: none;
     border: 1px solid var(--border);
@@ -283,28 +281,4 @@
     border-color: var(--text-muted);
   }
 
-  .link-btn {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
-  }
-  .link-btn:hover {
-    opacity: 0.9;
-  }
-
-  .disconnect-btn {
-    background: transparent;
-    color: var(--text-secondary);
-    border: 1px solid var(--border);
-  }
-  .disconnect-btn:hover {
-    background: var(--hover);
-    border-color: var(--text-muted);
-    color: var(--text-primary);
-  }
 </style>

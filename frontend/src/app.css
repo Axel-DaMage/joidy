@@ -522,6 +522,101 @@ a.btn {
   justify-content: center;
 }
 
+/* ── Integration rows (Settings → Integraciones) ─────────────────────────────
+   Shared primitives so every provider row looks identical: a status chip with
+   a colored dot, and compact mono buttons (primary = accent, .ghost = outline).
+   Local per-component copies of link-btn/configured-badge were removed in
+   favor of these. */
+.intg-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.intg-status .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.intg-status.on {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 40%, transparent);
+}
+
+.intg-status.on .dot {
+  background: var(--success);
+}
+
+.intg-status.off {
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+
+.intg-status.off .dot {
+  background: var(--text-muted);
+}
+
+.intg-status.warn {
+  color: var(--xp);
+  border-color: color-mix(in srgb, var(--xp) 40%, transparent);
+}
+
+.intg-status.warn .dot {
+  background: var(--xp);
+}
+
+.intg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: var(--r);
+  border: none;
+  background: var(--accent);
+  color: var(--xp-contrast-text, var(--bg));
+  font-size: 11px;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    opacity var(--t-fast),
+    background var(--t-fast),
+    border-color var(--t-fast),
+    color var(--t-fast);
+}
+
+.intg-btn:hover {
+  opacity: 0.9;
+}
+
+.intg-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.intg-btn.ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.intg-btn.ghost:hover {
+  background: var(--hover);
+  border-color: var(--text-muted);
+  color: var(--text-primary);
+}
+
 /* ── Cards ───────────────────────────────────────────────────────────────────── */
 .card {
   background: var(--surface);

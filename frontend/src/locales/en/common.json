@@ -529,6 +529,10 @@
       "loggedOut": "Signed out",
       "hint": "Log out to go back to the login screen."
     },
+    "status": {
+      "connected": "Connected",
+      "disconnected": "Not connected"
+    },
     "accentContrastWarn": "Low contrast in {theme} mode"
   },
   "quickCapture": {
