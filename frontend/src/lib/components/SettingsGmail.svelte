@@ -155,16 +155,20 @@
 <div class="gmail-settings">
   <div class="row-label">
     <span>{$t('gmail.settings.title')}</span>
-    {#if connected}
-      <span class="configured-badge">✓</span>
-    {/if}
+    <span class="intg-status" class:on={connected} class:off={!connected}>
+      <span class="dot"></span>{connected
+        ? $t('settings.status.connected')
+        : $t('settings.status.disconnected')}
+    </span>
   </div>
 
   {#if loading}
     <p class="hint">{$t('gmail.loading')}</p>
-  {:else if !connected && accounts.length === 0}
-    <p class="hint">{$t('gmail.settings.notConnectedHint')}</p>
   {:else}
+    {#if !connected && accounts.length === 0}
+      <p class="hint">{$t('gmail.settings.notConnectedHint')}</p>
+    {/if}
+
     {#if connected}
       <div class="cap-row">
       <span class="cap" class:cap-ok={status?.gmail_read === true} class:cap-miss={status?.gmail_read === false}>
@@ -182,12 +186,13 @@
     {#if missingCaps}
       <p class="hint warn">{$t('gmail.settings.missingCaps')}</p>
       {#if onReconnect}
-        <button class="link-btn" onclick={onReconnect}>{$t('gmail.reconnect')}</button>
+        <button class="intg-btn" onclick={onReconnect}>{$t('gmail.reconnect')}</button>
       {/if}
     {/if}
 
     <!-- Connected mailboxes (#1659) — each account holds its own OAuth grant,
-         sync cursor and watch registration. -->
+         sync cursor and watch registration. The block always renders once the
+         status fetch resolves so the user can add a mailbox in any state. -->
     <div class="accounts-block">
       <span class="watch-title">{$t('gmail.accounts.title')}</span>
       {#if accounts.length === 0}
@@ -197,22 +202,32 @@
           <div class="account-row">
             <span class="account-name" class:inactive={!account.is_active}>{accountLabel(account)}</span>
             <span class="account-actions">
-              <button class="link-btn ghost" onclick={() => void disconnectAccount(account)} disabled={busyAccountId !== null}>
+              <button class="intg-btn ghost" onclick={() => void disconnectAccount(account)} disabled={busyAccountId !== null}>
                 {busyAccountId === account.id ? $t('gmail.accounts.disconnecting') : $t('gmail.accounts.disconnect')}
               </button>
             </span>
           </div>
         {/each}
       {/if}
-      <button class="link-btn ghost" onclick={() => void connectAccount()} disabled={connectBusy}>
+      <button class="intg-btn ghost" onclick={() => void connectAccount()} disabled={connectBusy}>
         {connectBusy ? $t('gmail.connecting') : $t('gmail.accounts.connect')}
       </button>
     </div>
 
-    {#if connected}
+    {#if status}
+      <!-- Push watch (#42): always visible once status is known — an
+           unconfigured backend (missing GOOGLE_GMAIL_PUBSUB_TOPIC) or a
+           disconnected account must still show a state, not hide the block. -->
       <div class="watch-block">
       <span class="watch-title">{$t('gmail.settings.watchTitle')}</span>
-      {#if status?.watch.configured}
+      {#if !status.watch.configured}
+        <span class="hint">{$t('gmail.settings.watchNotConfigured')}</span>
+      {:else if !connected}
+        <span class="hint">{$t('gmail.settings.notConnectedHint')}</span>
+        <span class="watch-actions">
+          <button class="intg-btn ghost" disabled>{$t('gmail.settings.watchRegister')}</button>
+        </span>
+      {:else}
         {#if watchState?.expiration}
           <span class="hint">
             {$t('gmail.settings.watchActive', {
@@ -224,17 +239,15 @@
         {/if}
         <span class="watch-actions">
           {#if watchState}
-            <button class="link-btn ghost" onclick={stopWatch} disabled={watchBusy}>
+            <button class="intg-btn ghost" onclick={stopWatch} disabled={watchBusy}>
               {$t('gmail.settings.watchStop')}
             </button>
           {:else}
-            <button class="link-btn ghost" onclick={registerWatch} disabled={watchBusy}>
+            <button class="intg-btn ghost" onclick={registerWatch} disabled={watchBusy}>
               {$t('gmail.settings.watchRegister')}
             </button>
           {/if}
         </span>
-      {:else}
-        <span class="hint">{$t('gmail.settings.watchNotConfigured')}</span>
       {/if}
       </div>
     {/if}
@@ -270,11 +283,6 @@
     color: var(--xp, #c8a96e);
   }
 
-  .configured-badge {
-    font-size: 10px;
-    color: var(--success);
-  }
-
   .cap-row {
     display: flex;
     flex-wrap: wrap;
@@ -297,38 +305,6 @@
   .cap-miss {
     color: var(--xp, #c8a96e);
     border-color: color-mix(in srgb, var(--xp, #c8a96e) 40%, transparent);
-  }
-
-  .link-btn {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
-    align-self: flex-start;
-  }
-
-  .link-btn:hover {
-    opacity: 0.9;
-  }
-
-  .link-btn.ghost {
-    background: transparent;
-    color: var(--text-secondary);
-    border: 1px solid var(--border);
-  }
-
-  .link-btn.ghost:hover {
-    background: var(--hover);
-    color: var(--text-primary);
-  }
-
-  .link-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
 
   .accounts-block {
@@ -367,7 +343,7 @@
     flex-shrink: 0;
   }
 
-  .accounts-block > .link-btn {
+  .accounts-block > .intg-btn {
     align-self: flex-start;
   }
 

@@ -120,9 +120,11 @@
   <div class="row-label">
     <span>Strava</span>
     {#if connected}
-      <span class="configured-badge">✓</span>
+      <span class="intg-status on"><span class="dot"></span>{$t('strava.settings.connected')}</span>
     {:else if configured}
-      <span class="configured-badge muted">+ {$t('strava.settings.configuredBadge')}</span>
+      <span class="intg-status warn"><span class="dot"></span>+ {$t('strava.settings.configuredBadge')}</span>
+    {:else}
+      <span class="intg-status off"><span class="dot"></span>{$t('settings.status.disconnected')}</span>
     {/if}
   </div>
 
@@ -135,12 +137,12 @@
       <span class="athlete-name" title={athleteName()}>
         {athleteName() || $t('strava.settings.connected')}
       </span>
-      <a class="link-btn ghost" href={resolve('/strava')}>{$t('strava.settings.openPage')}</a>
-      <button class="link-btn disconnect-btn" onclick={disconnect} disabled={disconnecting}>
+      <a class="intg-btn ghost" href={resolve('/strava')}>{$t('strava.settings.openPage')}</a>
+      <button class="intg-btn ghost" onclick={disconnect} disabled={disconnecting}>
         {disconnecting ? $t('strava.settings.disconnecting') : $t('strava.settings.disconnect')}
       </button>
     {:else if configured}
-      <button class="link-btn" onclick={startConnect}>
+      <button class="intg-btn" onclick={startConnect}>
         {$t('strava.settings.connect')}
       </button>
     {:else}
@@ -200,47 +202,5 @@
   }
   .hint.error {
     color: var(--error);
-  }
-  .configured-badge {
-    font-size: 10px;
-    color: var(--success);
-    margin-left: 4px;
-  }
-  .configured-badge.muted {
-    color: var(--text-muted);
-  }
-  .link-btn {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
-    text-decoration: none;
-    display: inline-flex;
-    align-items: center;
-  }
-  .link-btn:hover {
-    opacity: 0.9;
-  }
-  .link-btn.ghost {
-    background: transparent;
-    color: var(--accent);
-    border: 1px solid var(--border);
-  }
-  .link-btn.ghost:hover {
-    border-color: var(--accent);
-  }
-  .disconnect-btn {
-    background: transparent;
-    color: var(--text-secondary);
-    border: 1px solid var(--border);
-  }
-  .disconnect-btn:hover {
-    background: var(--hover);
-    border-color: var(--text-muted);
-    color: var(--text-primary);
   }
 </style>

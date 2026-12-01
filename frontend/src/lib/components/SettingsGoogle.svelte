@@ -133,9 +133,11 @@
   <div class="row-label">
     <span>Google (Calendar · Tasks · Gmail · Contacts)</span>
     {#if googleConnected}
-      <span class="configured-badge">✓</span>
+      <span class="intg-status on"><span class="dot"></span>Conectado</span>
     {:else if isConfigured('google_client_id')}
-      <span class="configured-badge" style="color:var(--text-muted)">+ configurado</span>
+      <span class="intg-status warn"><span class="dot"></span>+ configurado</span>
+    {:else}
+      <span class="intg-status off"><span class="dot"></span>No conectado</span>
     {/if}
   </div>
 
@@ -145,15 +147,15 @@
         Abre la ventana de Google y da permiso… (esperando hasta 5 min)
       </span>
     {:else if googleConnected}
-      <button class="link-btn" onclick={testGmail} disabled={testingGmail}>
+      <button class="intg-btn ghost" onclick={testGmail} disabled={testingGmail}>
         {testingGmail ? 'Probando...' : 'Probar Gmail'}
       </button>
-      <button class="link-btn disconnect-btn" onclick={disconnectGoogle}>Desconectar</button>
+      <button class="intg-btn ghost" onclick={disconnectGoogle}>Desconectar</button>
     {:else if isConfigured('google_client_id')}
-      <button class="link-btn" onclick={startGoogleAuth}>Conectar con Google</button>
+      <button class="intg-btn" onclick={startGoogleAuth}>Conectar con Google</button>
     {:else}
       <button
-        class="link-btn"
+        class="intg-btn"
         onclick={() => {
           showAdvancedGoogle = true;
           showNotification('Pega tu Client ID y Secret de Google y guarda', 'info');
@@ -297,29 +299,6 @@
     font-size: 10px;
     color: var(--success);
     margin-left: 4px;
-  }
-  .link-btn {
-    background: var(--accent);
-    color: white;
-    border: none;
-    padding: 6px 12px;
-    border-radius: var(--r);
-    font-size: 11px;
-    cursor: pointer;
-    font-family: var(--font-mono);
-  }
-  .link-btn:hover {
-    opacity: 0.9;
-  }
-  .disconnect-btn {
-    background: transparent;
-    color: var(--text-secondary);
-    border: 1px solid var(--border);
-  }
-  .disconnect-btn:hover {
-    background: var(--hover);
-    border-color: var(--text-muted);
-    color: var(--text-primary);
   }
   .external-setting-link {
     display: inline-flex;

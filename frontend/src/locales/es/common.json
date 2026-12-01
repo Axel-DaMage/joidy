@@ -529,6 +529,10 @@
       "loggedOut": "Sesión cerrada",
       "hint": "Cierra la sesión para volver a la pantalla de inicio de sesión."
     },
+    "status": {
+      "connected": "Conectado",
+      "disconnected": "No conectado"
+    },
     "accentContrastWarn": "Contraste bajo en modo {theme}"
   },
   "quickCapture": {
