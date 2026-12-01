@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/JOIDY-v1.1.0-beta.8-blue?style=for-the-badge" alt="Joidy">
+  <img src="https://img.shields.io/badge/JOIDY-v1.1.0-beta.9-blue?style=for-the-badge" alt="Joidy">
 </p>
 
 <p align="center">
@@ -15,7 +15,6 @@
   <a href="https://github.com/Axel-DaMage/joidy/discussions">
     <img src="https://img.shields.io/badge/Discussions-join-5865F2?style=for-the-badge&logo=github" alt="Discussions">
   </a>
-  <a href="https://scorecard.dev/viewer/?uri=github.com/Axel-DaMage/joidy"><img src="https://api.scorecard.dev/projects/github.com/Axel-DaMage/joidy/badge?style=for-the-badge" alt="OpenSSF Scorecard"></a>
 </p>
 
 <p align="center">
@@ -41,7 +40,7 @@ Personal knowledge management system with gamification. Manage notes, goals, str
 ### Linux / macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.8/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.sh | bash
 ```
 
 Clona el repo, genera secretos automáticamente e instala el comando `joidy`. Luego:
@@ -59,10 +58,10 @@ Docker Desktop en Windows requiere WSL2. El camino más simple:
 # 1. Instala WSL2 con Ubuntu (como Administrador, una sola vez):
 wsl --install
 # 2. Reinicia y abre Ubuntu desde el menú de inicio, luego pega:
-#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.8/scripts/install.sh | bash
+#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.sh | bash
 ```
 
-> PowerShell nativo (sin WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.8/scripts/install.ps1 | iex`
+> PowerShell nativo (sin WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.ps1 | iex`
 
 ### Otros métodos
 
@@ -73,8 +72,8 @@ brew tap Axel-DaMage/homebrew-tap && brew install joidy
 # AUR (Arch Linux)
 yay -S joidy
 
-# Manual (clona la última release publicada)
-git clone --depth 1 --branch "$(curl -fsSL https://api.github.com/repos/Axel-DaMage/joidy/releases?per_page=1 | grep -m1 '"tag_name"' | cut -d'"' -f4)" https://github.com/Axel-DaMage/joidy.git && cd joidy && cp .env.example .env && docker compose up -d
+# Manual
+git clone https://github.com/Axel-DaMage/joidy.git && cd joidy && cp .env.example .env && docker compose up -d
 ```
 
 → Guía completa de instalación: [INSTALL.md](INSTALL.md)
@@ -106,9 +105,8 @@ Optional:
 ```env
 GITHUB_TOKEN=          # GitHub sync
 GITHUB_USERNAME=
-TELEGRAM_BOT_TOKEN=    # Telegram quick-capture bot
+TELEGRAM_BOT_TOKEN=    # Notifications
 TELEGRAM_ALLOWED_USER_ID=
-TELEGRAM_WEBHOOK_SECRET=
 ```
 
 ---
@@ -229,50 +227,6 @@ POST http://localhost:8000/webhook/obsidian?secret=YOUR_SECRET
 
 ---
 
-### Telegram Bot (quick capture)
-
-Joidy exposes a Telegram bot webhook (`POST /telegram/webhook`) for quick
-capture from your phone: notes land in your vault, goals and mood check-ins
-are stored in the database, and `/ask` answers questions over your notes via
-RAG.
-
-#### Setup
-
-1. In Telegram, open `@BotFather` → `/newbot` → copy the bot token.
-2. Set it in `.env` (or Settings → Integrations → Telegram Bot):
-
-   ```env
-   TELEGRAM_BOT_TOKEN=123456:ABC-DEF...
-   TELEGRAM_ALLOWED_USER_ID=123456789   # optional; get it from @userinfobot
-   TELEGRAM_WEBHOOK_SECRET=any-random-string  # optional, recommended
-   ```
-
-3. Expose the API over HTTPS (reverse proxy or tunnel) and register the
-   webhook — either `PUT /telegram/webhook` with `{"url": "https://example.com/telegram/webhook"}`
-   (JWT required), or directly against the Bot API:
-
-   ```bash
-   curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
-     -d url=https://example.com/telegram/webhook \
-     -d secret_token=<TELEGRAM_WEBHOOK_SECRET>
-   ```
-
-#### Commands
-
-| Command | Effect |
-|---------|--------|
-| `/note <text>` | Creates a note persisted to `<vault>/Telegram/<date>-<slug>.md` |
-| `/goal <text>` | Creates an active goal |
-| `/checkin <1-5> [note]` | Records today's mood entry |
-| `/ask <question>` | Answers over your notes via ai-service RAG |
-| `/status` | XP, plant stage, streaks, mood and today's goals |
-| `/help` | Command list |
-
-Every incoming update is persisted to the `telegram_events` table (command,
-sender, status, response) for auditing and webhook retry de-duplication.
-
----
-
 ## Architecture
 
 ```
@@ -314,15 +268,13 @@ See [QUICKSTART.md](QUICKSTART.md) for a step-by-step dev onboarding guide.
 ## Documentation
 
 - [Instalación detallada](./INSTALL.md)
-- [Terminal CLI (`joidy`)](./cli/README.md) — interactive picker + agent-native `--json`/`--jq` interface
 - [Architecture](./docs/architecture.md)
 - [Architecture Decision Records](./docs/adr/README.md)
 - [Frontend Architecture](./docs/frontend.md)
 - [Database](./docs/database.md)
 - [Troubleshooting](./docs/troubleshooting.md)
-- [Privacy Policy](./PRIVACY.md)
 - [Full docs index](./docs/index.md)
 
 ## License
 
-GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+GNU General Public License v3.0. See [LICENSE](LICENSE).

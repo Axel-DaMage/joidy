@@ -5,7 +5,7 @@
 ```yaml
 project: Joidy
 type: Sistema de Gestión del Conocimiento con Gamificación
-version: 1.1.0-beta.8
+version: 1.1.0-beta.9
 framework: Monorepo Docker
 docs_version: 2.0
 ```
@@ -51,17 +51,12 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 14 | [Monitoring](MONITORING.md) | Métricas Prometheus, endpoint `/metrics`, Grafana |
 | 15 | [Comunidad](COMMUNITY.md) | Canales de participación, contribuciones, código de conducta |
 | 16 | [Real-Time & Security](realtime-security.md) | WebSockets, error handling, rate limiting, seguridad |
-| 17 | [SBOM y Licencias](sbom.md) | SBOM SPDX/CycloneDX, THIRD-PARTY-NOTICES, política de licencias |
-| 18 | [Política de Privacidad](../PRIVACY.md) | Datos accedidos por integración, almacenamiento, retención y procesadores externos |
-| 19 | [Transparencia de IA](ai-transparency.md) | Qué datos se envían a cada proveedor de IA, procesamiento en segundo plano y opt-out (EU AI Act art. 50) |
-| 20 | [Pipeline de CI](ci-pipeline.md) | Estructura del pipeline, sharding de Playwright, política de concurrencia y release gate |
-| 21 | [Backup y Rollback de Release](rollback.md) | Runbook: backup pre-release, verificación de restore, secuencia de rollback |
 
 ### Architecture Decision Records
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 21 | [ADRs](adr/README.md) | Índice de Architecture Decision Records (0001–0006) |
+| 17 | [ADRs](adr/README.md) | Índice de Architecture Decision Records (0001–0006) |
 
 ---
 
@@ -87,11 +82,8 @@ powershell -ExecutionPolicy Bypass -File start.ps1
 |----------|--------|-----------|-------------|
 | Frontend | 3000 | SvelteKit | Interfaz de usuario |
 | API | 8000 | FastAPI | Backend REST |
-| AI Service | 8002 (interno) | FastAPI | Embeddings y clasificación |
-| Worker | 8001 (interno) | Python asyncio | Tareas background |
-
-Solo frontend y API publican puerto al host (loopback por defecto, `BIND_ADDR`
-en `.env` para exponer en LAN); ai-service y worker son internos (#1277).
+| AI Service | 8002 | FastAPI | Embeddings y clasificación |
+| Worker | 8001 | Python asyncio | Tareas background |
 
 ---
 
@@ -102,7 +94,6 @@ en `.env` para exponer en LAN); ai-service y worker son internos (#1277).
 | Web App | http://localhost:3000 |
 | API Docs | http://localhost:8000/docs |
 | GitHub | https://github.com/Axel-DaMage/joidy |
-| Cumplimiento de seguridad | [security-compliance.md](security-compliance.md) |
 
 ---
 

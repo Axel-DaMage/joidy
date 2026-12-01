@@ -5,7 +5,7 @@
 ```yaml
 project: Joidy
 type: Sistema de Gestión del Conocimiento con Gamificación
-version: 1.1.0-beta.8
+version: 1.1.0-beta.9
 framework: Monorepo Docker
 services: 4
 database: PostgreSQL 16 + pgvector
@@ -215,7 +215,7 @@ xp_table_json: str = ""
 
 | Atributo | Valor |
 |----------|-------|
-| Puerto | 8002 (solo red interna, sin publicar al host) |
+| Puerto | 8002 |
 | Framework | FastAPI (Python 3.12) |
 | Puerto interno | 8002 |
 | Dependencias | API (service_healthy) |
@@ -253,7 +253,7 @@ ai-service/
 
 | Atributo | Valor |
 |----------|-------|
-| Puerto | 8001 (solo red interna, sin publicar al host) |
+| Puerto | 8001 |
 | Framework | Python asyncio |
 | Puerto interno | 8001 |
 | Dependencias | API (service_healthy) |
