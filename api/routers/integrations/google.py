@@ -11,6 +11,7 @@ param, where credentials would leak into logs (same hardening as
 ``X-Spotify-Token``/``X-Strava-Token``, #1372).
 """
 
+import logging
 from datetime import datetime
 from typing import Any
 
@@ -26,6 +27,8 @@ from services import google_token_service as gts
 from services import oauth_flow, oauth_state
 from services.auth_service import get_current_user, get_current_user_or_internal
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/integrations/google", tags=["integrations"])
 
@@ -418,4 +421,7 @@ async def google_calendar_delete_event(
         raise HTTPException(status_code=403, detail=str(exc))
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Google API error")
+    except Exception as exc:
+        logger.exception("[google] Failed to delete calendar event %s", google_event_id)
+        raise HTTPException(status_code=502, detail="Google Calendar delete failed") from exc
     return {"status": "deleted", "google_id": google_event_id}
