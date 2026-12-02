@@ -23,7 +23,10 @@
     currentStreak,
     lastActivity,
     nextStageXP,
+    globalLevel,
   } from '$lib/stores/gamification';
+  import { openShare } from '$lib/stores/shareAchievement';
+  import Share2 from 'lucide-svelte/icons/share-2';
   import { notes, loadNotes, notesLoadedOnce } from '$lib/stores/notes';
   import { dashboardLayout } from '$lib/stores/layout';
   import { accentColors, devMode } from '$lib/stores/settings';
@@ -453,8 +456,19 @@
     return () => window.removeEventListener('resize', updateModuleSize);
   });
 
-  // Share-level button removed per user request — TODO(#1513) re-enable.
-  // The share infrastructure lives in lib/stores/shareAchievement.ts.
+  // Level milestones that warrant a shareable achievement card.
+  const LEVEL_MILESTONES = [10, 25, 50, 75, 100];
+  let isLevelMilestone = $derived(LEVEL_MILESTONES.includes($globalLevel));
+
+  function shareLevel() {
+    openShare({
+      title: $t('home.levelReached'),
+      icon: 'TrendingUp',
+      value: `NVL ${$globalLevel}`,
+      subtitle: `${$totalXP.toLocaleString()} XP`,
+      color: 'var(--xp)',
+    });
+  }
 </script>
 
 {#snippet renderWidget(wid: string)}
@@ -531,7 +545,17 @@
           <span class="stat-label label">{$t('home.notes')}</span>
         </div>
       </div>
-      <!-- share-level button removed per user request — TODO(#1513) re-enable -->
+      {#if isLevelMilestone}
+        <button
+          class="level-share-btn"
+          onclick={shareLevel}
+          title={$t('home.shareLevel')}
+          aria-label="{$t('home.shareLevel')} {$globalLevel}"
+        >
+          <Share2 size={11} />
+          <span>{$t('home.shareLevel')}</span>
+        </button>
+      {/if}
     </div>
   {:else if wid === 'time-widget'}
     <TimeWidget />
@@ -726,6 +750,26 @@
     gap: var(--s4);
     width: 100%;
     max-width: 240px;
+  }
+
+  .level-share-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10px;
+    font-family: var(--font-sans);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+
+  .level-share-btn:hover {
+    border-color: var(--xp);
+    color: var(--xp);
   }
 
   .stat {
