@@ -27,6 +27,17 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // Bail out of a melting-down leg instead of burning the whole job
+  // timeout (#1701): when the shard's stack is systematically broken or
+  // starved, every test would spend timeout × (retries+1) until the job
+  // cap cancelled the leg — leaving a red check with zero artifacts.
+  // Since Playwright 1.48 a test counts toward maxFailures only after
+  // its retries are exhausted, so flaky-but-recovered tests never abort
+  // a leg; 8 truly-failed tests (~9-10 min of timeouts at 30s+retry)
+  // means the leg's signal is already red and stopping early just saves
+  // runner time and preserves the artifacts upload. Local runs stay
+  // unbounded.
+  maxFailures: process.env.CI ? 8 : 0,
   workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? 'github' : 'html',
   use: {

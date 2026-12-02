@@ -49,11 +49,12 @@ Two separate problems were conflated as "every run gets cancelled":
 - **`e2e-plan`** computes the diff for the event and emits `run`,
   `specs`, `shards` (JSON matrix array).
 - **Push to `main`/`development`**: always the **full suite** — post-merge
-  verification stays complete — split across `SHARD_COUNT` (default 8)
+  verification stays complete — split across `SHARD_COUNT` (default 12)
   parallel legs via `npx playwright test --shard=n/M`. Each shard boots
   its **own** docker stack + Postgres, so tests remain serial per shard
   (`workers: 1`, matching the config's CI posture) and fully isolated.
-- **Pull requests**: smoke + route-scoped specs on a **single** leg
+- **Pull requests**: smoke + route-scoped specs on **1-4 legs** (one leg
+  per spec file, capped at 4 — #1701)
   (`src/routes/<dir>/` → `e2e/<dir>.spec.ts`, same mapping as #1255),
   unless shared frontend code changed (`src/lib`, root layout, `e2e/`,
   playwright config, package files) **or** the workflows/actions
@@ -78,14 +79,20 @@ Two separate problems were conflated as "every run gets cancelled":
 
 ### Tuning
 
-Measured on run `44833334196` (2026-11-20): ~55-60 min of total serial
-test time — shard legs ran 3-10 min of tests plus ~2.5 min setup.
-`SHARD_COUNT: 8` keeps a typical leg around ~10 min wall clock including
-retry inflation when tests fail. If a shard leg starts approaching ~10
-min again, raise `SHARD_COUNT` in `e2e-plan` — do **not** raise
-Playwright `workers`: tests share the shard's API + DB and are only
-guaranteed serially safe. `timeout-minutes: 30` on the job stays as the
-hard bound.
+Measured on run `45883923669` (2026-11-20): ~15-16 min of tests total —
+~2 min of tests per leg plus ~4 min fixed setup (image build + stack
+boot dominates each leg). Legs measure ~4 min healthy and stretch to ~9
+min under runner load. If a shard leg starts approaching the step bound,
+raise `SHARD_COUNT` in `e2e-plan` — do **not** raise Playwright
+`workers`: tests share the shard's API + DB and are only guaranteed
+serially safe.
+
+Failure bounds (#1701): `maxFailures: 8` (CI only, counts a test only
+after its retries are exhausted) stops a systematically-broken leg after
+~9-10 min of timeouts instead of running to the job cap; the e2e step's
+`timeout-minutes: 15` sits under the job's `timeout-minutes: 20` so a
+runaway leg **fails** — artifacts upload, stack tears down — rather than
+being **cancelled** with zero diagnostics.
 
 Artifacts are per-shard (`playwright-report-<n>`) because
 `upload-artifact` v4+ rejects duplicate names across parallel legs.
