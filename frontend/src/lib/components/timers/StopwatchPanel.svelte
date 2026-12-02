@@ -15,6 +15,31 @@
     type Lap,
   } from '$lib/stores/timers';
 
+  /* The shared engine ticks at 250ms — fine for timers/alarms but a real
+     stopwatch needs centiseconds sweeping at frame rate (#1762). While
+     running, drive the visible digits with a local rAF loop computed from
+     absolute timestamps; when paused fall back to the store-derived value. */
+  let rafMs = $state<number | null>(null);
+  const displayMs = $derived(
+    $stopwatch.running && rafMs !== null ? rafMs : $stopwatchElapsed
+  );
+
+  $effect(() => {
+    if (!$stopwatch.running || $stopwatch.startedAt === null) {
+      rafMs = null;
+      return;
+    }
+    const startedAt = $stopwatch.startedAt;
+    const baseMs = $stopwatch.baseMs;
+    let raf: number;
+    const loop = () => {
+      rafMs = baseMs + (Date.now() - startedAt);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  });
+
   const laps = $derived($stopwatch.laps);
   const bestWorst = $derived.by(() => {
     if (laps.length < 2) return { fastest: null as number | null, slowest: null as number | null };
@@ -39,7 +64,7 @@
   /** Live segment in progress — time since the last recorded lap. */
   const currentLapMs = $derived.by(() => {
     const last = laps.length ? laps[laps.length - 1].totalMs : 0;
-    return Math.max(0, $stopwatchElapsed - last);
+    return Math.max(0, displayMs - last);
   });
 
   const idle = $derived(!$stopwatch.running && $stopwatch.baseMs === 0 && laps.length === 0);
@@ -60,7 +85,7 @@
 <div class="stopwatch-panel">
   <div class="display">
     <span class="sw-time mono" class:running={$stopwatch.running}>
-      {formatStopwatch($stopwatchElapsed)}
+      {formatStopwatch(displayMs)}
     </span>
     <div class="controls">
       {#if !$stopwatch.running}
@@ -111,7 +136,7 @@
               </td>
               <td class="mono">—</td>
               <td class="mono">{formatStopwatch(currentLapMs)}</td>
-              <td class="mono">{formatStopwatch($stopwatchElapsed)}</td>
+              <td class="mono">{formatStopwatch(displayMs)}</td>
             </tr>
           {/if}
           {#each [...laps].reverse() as lap (lap.n)}
