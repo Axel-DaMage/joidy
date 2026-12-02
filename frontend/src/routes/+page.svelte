@@ -67,10 +67,12 @@
   let issueStats = $state({ open: 0, total: 0 });
   let prStats = $state({ open: 0, total: 0 });
   let ghFilter = $state('created');
-  let ghType = $state('all');
+  // #1497 — default to issues+open (less noise); persisted user prefs still
+  // override these on mount below.
+  let ghType = $state('issues');
   // #1164 — ghState/ghSearch viven aquí (no en el widget) para persistirlos
   // en UserSettings junto a ghFilter/ghType y que sobrevivan a salir/entrar.
-  let ghState = $state('all');
+  let ghState = $state('open');
   let ghSearch = $state('');
   let activityTab = $state<'github' | 'recent-notes'>('recent-notes');
   // #1095 — sin tope artificial de 9: el backend devuelve hasta 30 (per_page)
