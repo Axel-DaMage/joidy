@@ -12,6 +12,7 @@
   import OrbitModule from '$lib/components/OrbitModule.svelte';
   import XPBar from '$lib/components/XPBar.svelte';
   import PomodoroWidget from '$lib/components/PomodoroWidget.svelte';
+  import MoodWidget from '$lib/components/MoodWidget.svelte';
   import TimeWidget from '$lib/components/TimeWidget.svelte';
   import WeatherWidget from '$lib/components/WeatherWidget.svelte';
   import Widget from '$lib/components/Widget.svelte';
@@ -542,7 +543,7 @@
   {:else if wid === 'quick-capture'}
     <!-- quick-capture widget moved to notes page -->
   {:else if wid === 'mood-tracker'}
-    <!-- mood-tracker widget removed from dashboard per user request -->
+    <MoodWidget />
   {:else if wid === 'recent-notes'}
     <!-- recent-notes widget removed from dashboard per user request -->
   {:else if wid === 'github-issues'}

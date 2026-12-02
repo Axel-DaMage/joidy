@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { scaleLinear, max } from 'd3';
   import Smile from 'lucide-svelte/icons/smile';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
+  import MoodPicker from '../MoodPicker.svelte';
   import type { AnalyticsOverview } from '$lib/api';
+  import { ensureMoodLoaded, todayMood } from '$lib/stores/mood';
   import { parseLocalDate } from '$lib/utils/date';
   import { getLocale } from '$lib/stores/locale';
   import { t } from 'svelte-i18n';
@@ -12,10 +15,16 @@
   // stacked points stay readable), y = XP earned that day. The tick on each
   // mood column is the mean XP of that mood. Pearson r comes precomputed from
   // /analytics/overview. With no mood entries a ghost preview of the chart is
-  // shown with a pointer to where mood is logged.
+  // shown with the one-tap picker inline (#1510) — logging right here is the
+  // CTA, so the empty state itself becomes the entry point.
   type MoodActivity = AnalyticsOverview['mood_activity'];
 
   let { mood }: { mood?: MoodActivity } = $props();
+
+  // Surface today's already-logged score in the inline picker (#1510).
+  onMount(() => {
+    ensureMoodLoaded();
+  });
 
   let W = $state(0);
   let H = $state(0);
@@ -169,7 +178,10 @@
           <Smile size={20} />
           <span class="mp-empty-title">{$t('analyticsPage.mood.emptyTitle')}</span>
           <span class="mp-empty-body">{$t('analyticsPage.mood.empty')}</span>
-          <a class="mp-cta" href="/">{$t('analyticsPage.mood.cta')}</a>
+          <span class="mp-cta-label"
+            >{$todayMood ? $t('mood.loggedToday') : $t('analyticsPage.mood.cta')}</span
+          >
+          <MoodPicker />
         </div>
       {/if}
 
@@ -297,20 +309,11 @@
     font-size: 11px;
     line-height: 1.5;
   }
-  .mp-cta {
-    margin-top: var(--s2);
-    padding: 5px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
+  .mp-cta-label {
+    margin-top: var(--s1);
     font-size: 11px;
     font-weight: 600;
     color: var(--text-secondary);
-    text-decoration: none;
-    transition: all 0.15s;
-  }
-  .mp-cta:hover {
-    color: var(--xp);
-    border-color: var(--xp);
   }
   @keyframes mp-fade {
     from {

@@ -552,7 +552,9 @@
     "avg": "average",
     "streak": "streak",
     "saved": "Mood saved",
-    "error": "Failed to save mood"
+    "error": "Failed to save mood",
+    "hint": "How do you feel today?",
+    "loggedToday": "Logged for today — tap to change"
   },
   "sync": {
     "syncedFromVault": "Synced from vault: \"{title}\"",

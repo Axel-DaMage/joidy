@@ -552,7 +552,9 @@
     "avg": "promedio",
     "streak": "racha",
     "saved": "Ánimo guardado",
-    "error": "Error al guardar el ánimo"
+    "error": "Error al guardar el ánimo",
+    "hint": "¿Cómo te sientes hoy?",
+    "loggedToday": "Registrado hoy — toca para cambiar"
   },
   "sync": {
     "syncedFromVault": "Sincronizado desde la bóveda: \"{title}\"",
