@@ -142,6 +142,7 @@ syft_scan() {
     if [ "$USE_DOCKER" = "1" ]; then
         docker run --rm --user "$(id -u):$(id -g)" \
             -v "$REPO_ROOT:/src:ro" -v "$OUT_ABS:/out:rw" -w /src \
+            -e HOME=/out -e TMPDIR=/out -e SYFT_CACHE_DIR=/out/.syft-cache \
             "anchore/syft:v${SYFT_VERSION}" \
             "$src" \
             -o "spdx-json=/out/${name}.spdx.json" \
