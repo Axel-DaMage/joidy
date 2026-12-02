@@ -60,7 +60,12 @@
     devMode,
     themeMode,
   } from '$lib/stores/settings';
-  import { getCachedData, setCachedData } from '$lib/utils/userSettings';
+  import {
+    ensureUserSettingsHydrated,
+    getCachedData,
+    setCachedData,
+    userSettingsHydrated,
+  } from '$lib/utils/userSettings';
   import {
     pickTopStreak,
     streakTierFor,
@@ -143,6 +148,12 @@
   // app. Only starts once authenticated — it pulls persisted alarms from the
   // API, which 401s (and force-logs-out) on the login screen otherwise.
   $: if (browser && $isAuthenticated) initTimersEngine();
+
+  // Remote-backed UI preferences (#1764): hydrate the /user-settings blob
+  // into the localStorage render cache before the app shell mounts, so
+  // boot-time persistence effects cannot overwrite saved preferences with
+  // defaults. Idempotent + non-blocking (settles on failure too).
+  $: if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
 
   // Push subscription sync (#1546): the push endpoints require auth, so
   // running this on the login screen 401s → forced logout + a spurious
@@ -802,6 +813,14 @@
 {:else if !$isAuthenticated}
   <Login />
   <Toast />
+{:else if !$userSettingsHydrated}
+  <!-- #1764 — hold the shell until remote-backed UI preferences are merged
+       into the localStorage render cache; mounting earlier lets boot-time
+       persistence effects write defaults over remotely-saved settings. -->
+  <div class="boot-screen" role="status" aria-live="polite">
+    <div class="boot-spinner" aria-hidden="true"></div>
+    <span class="boot-text">{$t('layout.loading')}</span>
+  </div>
 {:else}
   <div class="app-shell">
     <!-- Skip link: first tab stop on every route (#1268). The click handler

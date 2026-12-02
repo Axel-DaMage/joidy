@@ -12,6 +12,7 @@
   import OrbitModule from '$lib/components/OrbitModule.svelte';
   import XPBar from '$lib/components/XPBar.svelte';
   import PomodoroWidget from '$lib/components/PomodoroWidget.svelte';
+  import MoodWidget from '$lib/components/MoodWidget.svelte';
   import TimeWidget from '$lib/components/TimeWidget.svelte';
   import WeatherWidget from '$lib/components/WeatherWidget.svelte';
   import Widget from '$lib/components/Widget.svelte';
@@ -29,7 +30,11 @@
   import { accentColors, devMode } from '$lib/stores/settings';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
-  import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
+  import {
+    loadUserSettings,
+    patchUserSettings,
+    userSettingsHydrated,
+  } from '$lib/utils/userSettings';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { routeCache } from '$lib/stores/routeCache';
   import { logger } from '$lib/utils/logger';
@@ -67,10 +72,12 @@
   let issueStats = $state({ open: 0, total: 0 });
   let prStats = $state({ open: 0, total: 0 });
   let ghFilter = $state('created');
-  let ghType = $state('all');
+  // #1497 — default to issues+open (less noise); persisted user prefs still
+  // override these on mount below.
+  let ghType = $state('issues');
   // #1164 — ghState/ghSearch viven aquí (no en el widget) para persistirlos
   // en UserSettings junto a ghFilter/ghType y que sobrevivan a salir/entrar.
-  let ghState = $state('all');
+  let ghState = $state('open');
   let ghSearch = $state('');
   let activityTab = $state<'github' | 'recent-notes'>('recent-notes');
   // #1095 — sin tope artificial de 9: el backend devuelve hasta 30 (per_page)
@@ -194,8 +201,10 @@
   }
 
   // #1164 — persistir los filtros de GitHub (sin TTL, a diferencia del
-  // cache de datos).
+  // cache de datos). #1764 — gate on remote hydration so restored
+  // preferences are never overwritten by boot defaults.
   $effect(() => {
+    if (!$userSettingsHydrated) return;
     patchUserSettings({
       dashboard: {
         githubFilter: ghFilter,
@@ -209,6 +218,7 @@
   // serializar el blob completo de user-settings por keystroke (#1311).
   $effect(() => {
     const query = ghSearch;
+    if (!$userSettingsHydrated) return;
     const timer = setTimeout(() => {
       patchUserSettings({ dashboard: { githubSearch: query } });
     }, 300);
@@ -217,6 +227,7 @@
 
   function setActivityTab(tab: 'github' | 'recent-notes') {
     activityTab = tab;
+    if (!$userSettingsHydrated) return;
     patchUserSettings({ dashboard: { activityTab: tab } });
   }
 
@@ -397,7 +408,7 @@
   }
 
   $effect(() => {
-    if (modulePrefsReady && MODULES[moduleIdx]) {
+    if (modulePrefsReady && $userSettingsHydrated && MODULES[moduleIdx]) {
       patchUserSettings({
         dashboard: {
           moduleId: MODULES[moduleIdx].id,
@@ -542,7 +553,7 @@
   {:else if wid === 'quick-capture'}
     <!-- quick-capture widget moved to notes page -->
   {:else if wid === 'mood-tracker'}
-    <!-- mood-tracker widget removed from dashboard per user request -->
+    <MoodWidget />
   {:else if wid === 'recent-notes'}
     <!-- recent-notes widget removed from dashboard per user request -->
   {:else if wid === 'github-issues'}

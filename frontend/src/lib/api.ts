@@ -2091,19 +2091,19 @@ export const api = {
   // Generic per-user JSON settings persisted in the DB (#969). Values are
   // namespaced server-side; `key` must match /^[a-z][a-z0-9_-]{0,62}$/.
   userSettings: {
-    get: <T = unknown>(key: string) =>
+    get: <T = unknown>(key: string, opts?: RequestOptions) =>
       req<{ key: string; value: T | null }>(
         'GET',
         `/user-settings/${encodeURIComponent(key)}`,
         undefined,
-        { silent: true }
+        { silent: true, ...opts }
       ),
-    set: (key: string, value: unknown) =>
+    set: (key: string, value: unknown, opts?: RequestOptions) =>
       req<{ key: string; value: unknown }>(
         'PUT',
         `/user-settings/${encodeURIComponent(key)}`,
         { value },
-        { silent: true }
+        { silent: true, ...opts }
       ),
   },
 
