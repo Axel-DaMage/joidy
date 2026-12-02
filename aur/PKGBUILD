@@ -11,7 +11,7 @@ depends=('docker')
 install=joidy.install
 source=("https://github.com/Axel-DaMage/joidy/archive/v${_tag}.tar.gz"
         "joidy.install")
-sha256sums=('SKIP' 'SKIP')
+sha256sums=('5e1bdfdc4ea697b860a631a8cfff7651dcc33113499511859bc3962cab37fcfe' '1e450ad23eb90939a47e1c3e9c97e19fc20f41293843744bfc61ccedb67d049c')
 
 package() {
   cd "${srcdir}/joidy-${_tag}"
