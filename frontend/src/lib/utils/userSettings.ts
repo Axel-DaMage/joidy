@@ -1,3 +1,8 @@
+import { writable } from 'svelte/store';
+import { browser } from '$app/env';
+import { api } from '$lib/api';
+import { getToken, SESSION_RESET_EVENT } from '$lib/stores/session';
+import { logger } from './logger';
 import type { ClockStyleId } from './clock';
 
 export interface UserSettings {
@@ -131,27 +136,222 @@ export function loadUserSettings(): UserSettings {
   }
 }
 
+/**
+ * Deep-merge `overlay` into `base`, one level per section (plus
+ * `calendarUi.layers`). Fields defined in `overlay` win; fields it leaves
+ * undefined keep their `base` value. Shared by `patchUserSettings` (local
+ * edits) and remote hydration (#1764), where the fetched blob overlays the
+ * render cache.
+ */
+export function mergeUserSettings(
+  base: UserSettings,
+  overlay: Partial<UserSettings>
+): UserSettings {
+  return {
+    ...base,
+    ...overlay,
+    appearance: { ...base.appearance, ...overlay.appearance },
+    dashboard: { ...base.dashboard, ...overlay.dashboard },
+    pomodoro: { ...base.pomodoro, ...overlay.pomodoro },
+    notesUi: { ...base.notesUi, ...overlay.notesUi },
+    streaksUi: { ...base.streaksUi, ...overlay.streaksUi },
+    goalsUi: { ...base.goalsUi, ...overlay.goalsUi },
+    statusBarUi: { ...base.statusBarUi, ...overlay.statusBarUi },
+    executionUi: { ...base.executionUi, ...overlay.executionUi },
+    analyticsUi: { ...base.analyticsUi, ...overlay.analyticsUi },
+    calendarUi: {
+      ...base.calendarUi,
+      ...overlay.calendarUi,
+      layers: { ...base.calendarUi?.layers, ...overlay.calendarUi?.layers },
+    },
+    editorUi: { ...base.editorUi, ...overlay.editorUi },
+  };
+}
+
 export function patchUserSettings(patch: Partial<UserSettings>): void {
   if (typeof localStorage === 'undefined') return;
-  const current = loadUserSettings();
-  const next: UserSettings = {
-    ...current,
-    ...patch,
-    appearance: { ...current.appearance, ...patch.appearance },
-    dashboard: { ...current.dashboard, ...patch.dashboard },
-    pomodoro: { ...current.pomodoro, ...patch.pomodoro },
-    notesUi: { ...current.notesUi, ...patch.notesUi },
-    streaksUi: { ...current.streaksUi, ...patch.streaksUi },
-    goalsUi: { ...current.goalsUi, ...patch.goalsUi },
-    statusBarUi: { ...current.statusBarUi, ...patch.statusBarUi },
-    executionUi: { ...current.executionUi, ...patch.executionUi },
-    analyticsUi: { ...current.analyticsUi, ...patch.analyticsUi },
-    calendarUi: {
-      ...current.calendarUi,
-      ...patch.calendarUi,
-      layers: { ...current.calendarUi?.layers, ...patch.calendarUi?.layers },
-    },
-    editorUi: { ...current.editorUi, ...patch.editorUi },
-  };
+  const next = mergeUserSettings(loadUserSettings(), patch);
   localStorage.setItem(KEY, JSON.stringify(next));
+  scheduleRemotePersist();
+}
+
+// ── Remote persistence (#1764) ──────────────────────────────────────────────
+// The localStorage blob stays the instant render cache; the same blob is also
+// mirrored to `PUT /user-settings/<REMOTE_SETTINGS_KEY>` (the generic per-user
+// JSON store from #969) so UI preferences survive the session-reset purge and
+// follow the account across devices. Once a remote blob exists it is the
+// source of truth — same contract as the alarm store (stores/timers.ts).
+
+export const REMOTE_SETTINGS_KEY = 'ui-preferences';
+
+/**
+ * `true` once the boot hydration attempt has settled — success or failure.
+ * The authenticated app shell and boot-time persistence effects gate on this
+ * so defaults cannot overwrite remotely-saved preferences. NOTE: this flag
+ * does NOT mean remote state is safe to write — that is tracked separately
+ * (`remoteSynced`) so a failed boot fetch can never lead to a blind PUT over
+ * the durable remote blob.
+ */
+export const userSettingsHydrated = writable(false);
+
+const HYDRATE_TIMEOUT_MS = 10_000;
+const REMOTE_PERSIST_DEBOUNCE_MS = 1_000;
+// After a failed remote read, a patch triggers at most one reconcile attempt
+// per this window — never a write — so a persistent outage can't be hammered.
+const RECONCILE_MIN_INTERVAL_MS = 30_000;
+
+let hydrateSettled = false;
+// Remote writes are enabled only after a successful remote read/merge —
+// including a successful `value: null` response (review follow-up on #1764:
+// a transient boot failure must never PUT an unreconciled local blob over
+// the durable remote state).
+let remoteSynced = false;
+let hydratePromise: Promise<void> | null = null;
+let reconcilePromise: Promise<void> | null = null;
+let lastReconcileAt = 0;
+// Generation guard: a hydrate in flight across a session reset must neither
+// re-create the purged blob nor mark the (new) generation as hydrated.
+let hydrateGen = 0;
+let remotePersistTimer: ReturnType<typeof setTimeout> | null = null;
+let remotePersistPending = false;
+
+/** Merge a fetched remote blob over the local render cache (remote wins per
+ * field; local-only fields survive). Non-object values are ignored. */
+function applyRemoteBlob(remote: unknown): void {
+  if (remote && typeof remote === 'object' && !Array.isArray(remote)) {
+    const merged = mergeUserSettings(loadUserSettings(), remote as Partial<UserSettings>);
+    localStorage.setItem(KEY, JSON.stringify(merged));
+  }
+}
+
+function flushRemotePersist(): void {
+  remotePersistTimer = null;
+  // Unauthenticated (login screen / expired session): keep the local cache
+  // only — a 401 here would burn a token refresh for nothing.
+  if (!getToken()) return;
+  remotePersistPending = false;
+  api.userSettings.set(REMOTE_SETTINGS_KEY, loadUserSettings()).catch((e: unknown) => {
+    // Re-mark so the next patch retries the push.
+    remotePersistPending = true;
+    logger.warn('[userSettings] remote persist failed:', e);
+  });
+}
+
+function scheduleRemotePersist(): void {
+  if (!browser) return;
+  remotePersistPending = true;
+  if (!hydrateSettled) {
+    // Writes that land before hydration are replayed once the merge settles —
+    // pushing a pre-merge blob would clobber remotely-saved preferences with
+    // boot-time defaults (#1764).
+    return;
+  }
+  if (!remoteSynced) {
+    // Hydration settled but no successful remote read ever happened — never
+    // PUT blindly. Retry a bounded read-before-write reconcile instead.
+    if (Date.now() - lastReconcileAt >= RECONCILE_MIN_INTERVAL_MS) {
+      void reconcileRemote();
+    }
+    return;
+  }
+  if (remotePersistTimer) clearTimeout(remotePersistTimer);
+  remotePersistTimer = setTimeout(flushRemotePersist, REMOTE_PERSIST_DEBOUNCE_MS);
+}
+
+/**
+ * Bounded read-before-write retry used when the boot hydrate failed: fetch
+ * the remote blob, merge it, and only then allow queued writes to flush.
+ * Never rejects — a persistent failure leaves the session local-only.
+ */
+function reconcileRemote(): Promise<void> {
+  if (remoteSynced) return Promise.resolve();
+  if (reconcilePromise) return reconcilePromise;
+  if (!getToken()) return Promise.resolve();
+  lastReconcileAt = Date.now();
+  const gen = hydrateGen;
+  reconcilePromise = api.userSettings
+    .get<UserSettings>(REMOTE_SETTINGS_KEY, {
+      signal: AbortSignal.timeout(HYDRATE_TIMEOUT_MS),
+    })
+    .then((res) => {
+      if (gen !== hydrateGen) return; // session reset mid-flight — drop
+      applyRemoteBlob(res?.value);
+      remoteSynced = true;
+    })
+    .catch((e: unknown) => logger.warn('[userSettings] remote reconcile failed:', e))
+    .finally(() => {
+      reconcilePromise = null;
+      if (gen !== hydrateGen || !remoteSynced) return;
+      if (remotePersistPending) scheduleRemotePersist();
+    });
+  return reconcilePromise;
+}
+
+/**
+ * Fetch the remote settings blob once per session, deep-merge it over the
+ * localStorage cache, and flush any pre-hydration writes back to the server.
+ * Idempotent (in-flight dedup) and never rejects — failures still flag
+ * `userSettingsHydrated` so boot is never blocked, but leave `remoteSynced`
+ * false so no unreconciled blob is ever PUT (a later patch retries via a
+ * bounded read-before-write reconcile).
+ */
+export function ensureUserSettingsHydrated(): Promise<void> {
+  if (!browser) return Promise.resolve();
+  if (hydratePromise) return hydratePromise;
+  // No session → nothing to fetch; flag hydrated so consumers that gate on
+  // it never deadlock. `remoteSynced` stays false — nothing may be written.
+  if (!getToken()) {
+    hydrateSettled = true;
+    userSettingsHydrated.set(true);
+    return Promise.resolve();
+  }
+  // A previous unauthenticated call may have short-circuited the flag —
+  // close the gate again while the real remote read is in flight so
+  // persistence effects can't race reconciliation.
+  hydrateSettled = false;
+  userSettingsHydrated.set(false);
+  const gen = ++hydrateGen;
+  hydratePromise = api.userSettings
+    .get<UserSettings>(REMOTE_SETTINGS_KEY, {
+      signal: AbortSignal.timeout(HYDRATE_TIMEOUT_MS),
+    })
+    .then((res) => {
+      if (gen !== hydrateGen) return; // session reset mid-flight — drop
+      applyRemoteBlob(res?.value);
+      // A successful read (including `value: null`, which seeds remote from
+      // local on flush) is the only thing that enables remote writes.
+      remoteSynced = true;
+    })
+    .catch((e: unknown) =>
+      logger.warn('[userSettings] remote hydrate failed, using local cache:', e)
+    )
+    .finally(() => {
+      if (gen !== hydrateGen) return;
+      hydrateSettled = true;
+      userSettingsHydrated.set(true);
+      // Flush queued writes only when a remote read actually succeeded —
+      // on failure they wait for the next bounded reconcile.
+      if (remoteSynced && remotePersistPending) scheduleRemotePersist();
+    });
+  return hydratePromise;
+}
+
+// Session reset purges the localStorage blob (USER_DATA_KEYS in session.ts);
+// drop the module's remote-sync state with it so a re-login re-hydrates and a
+// pending debounced write can never push stale data into the next session.
+if (browser) {
+  window.addEventListener(SESSION_RESET_EVENT, () => {
+    if (remotePersistTimer) {
+      clearTimeout(remotePersistTimer);
+      remotePersistTimer = null;
+    }
+    remotePersistPending = false;
+    hydratePromise = null;
+    reconcilePromise = null;
+    lastReconcileAt = 0;
+    hydrateGen++;
+    hydrateSettled = false;
+    remoteSynced = false;
+    userSettingsHydrated.set(false);
+  });
 }
