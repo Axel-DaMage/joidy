@@ -39,7 +39,6 @@ export async function initPushNotifications(): Promise<void> {
 
     const { publicKey } = await api.push.vapidPublicKey();
     if (!publicKey) {
-      logger.warn('[push] VAPID public key not configured');
       return;
     }
 

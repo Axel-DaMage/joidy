@@ -43,6 +43,23 @@ export function isAllowedLinkUrl(url: string): boolean {
   }
 }
 
+/**
+ * Safe external navigation target for data-backed links. Unlike markdown
+ * editor links, these are expected to be absolute web URLs; anything else
+ * (notably file:) is suppressed so app content can never emit a file:/// anchor.
+ */
+export function safeExternalUrl(url: string | null | undefined): string | null {
+  const trimmed = url?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
 // Applies a format action to a WysiwygEditor instance. `wysiwygRef` is the
 // component instance (typed loosely — exposes toggle* helpers). `linkUrl` is
 // the URL collected by the caller's dialog (window.prompt() was removed for
