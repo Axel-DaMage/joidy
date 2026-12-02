@@ -497,8 +497,11 @@ async def delete_google_event(
     try:
         await gs.delete_event(token, calendar_id, google_event_id)
     except httpx.HTTPStatusError as exc:
-        if exc.response.status_code == 404:
-            # Already gone remotely — just drop the local cache row.
+        if exc.response.status_code in (404, 410):
+            # Already gone remotely — 404 for unknown ids, 410 for Google's
+            # tombstoned events (deleted events keep returning 410 Gone
+            # rather than 404). Either way the target state is reached, so
+            # just drop the stale local cache row instead of erroring.
             pass
         else:
             _reconsent_if_needed(exc)
