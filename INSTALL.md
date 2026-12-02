@@ -19,7 +19,7 @@ Joidy corre en Docker. Instálalo antes de comenzar:
 ### Linux / macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.1/scripts/install.sh | bash
 ```
 
 > La URL apunta a un **tag de release** (inmutable), no a una rama — el
@@ -49,14 +49,14 @@ Reinicia cuando lo pida.
 
 **Paso 2 — Abrir Ubuntu** desde el menú de inicio y ejecutar el instalador Linux:
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.1/scripts/install.sh | bash
 ```
 
 > **Alternativa: PowerShell nativo** (sin WSL2)
 >
 > Solo si WSL2 no está disponible (ej. entorno corporativo):
 > ```powershell
-> irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.0/scripts/install.ps1 | iex
+> irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.1/scripts/install.ps1 | iex
 > ```
 
 ---

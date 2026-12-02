@@ -5,7 +5,7 @@
 ```yaml
 project: Joidy
 type: Sistema de Gestión del Conocimiento con Gamificación
-version: 2.0.0-beta.0
+version: 2.0.0-beta.1
 framework: Monorepo Docker
 services: 4
 database: PostgreSQL 16 + pgvector
