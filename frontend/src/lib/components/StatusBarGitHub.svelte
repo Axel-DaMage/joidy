@@ -33,6 +33,10 @@
   let connected = $state(false);
   let issues = $state<Issue[]>([]);
   let prs = $state<PR[]>([]);
+  // Backend totals (stats.open) — authoritative counts for the pills; the
+  // popover lists only ever hold the first page of items (#1764).
+  let openIssueCount = $state<number | null>(null);
+  let openPRCount = $state<number | null>(null);
   let loading = $state(false);
   let error = $state('');
 
@@ -46,59 +50,88 @@
     });
   });
 
-  // #1512 — only the connection check is eager; the issue/PR lists fan out
-  // into upstream GitHub calls, so they load on first popover open.
-  let listsLoaded = $state(false);
+  // #1764 — the pills must reflect assigned open counts without waiting for
+  // a popover open, so the issues/pulls fan-out is eager once connected.
+  // Refreshes on GitHub connect/disconnect, window focus/visibility return,
+  // and a conservative periodic cadence; concurrent triggers share one
+  // in-flight run and focus-driven ones respect a 30s floor.
+  const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+  const MIN_REFETCH_MS = 30 * 1000;
+  let lastFetchAt = 0;
+  let inflight: Promise<void> | null = null;
 
-  async function loadAll() {
-    loading = true;
-    error = '';
-    try {
-      const status = await getGithubStatus();
-      connected = status.connected;
-      if (!connected) {
-        issues = [];
-        prs = [];
+  function loadAll(force = false): Promise<void> {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return Promise.resolve();
+    }
+    const now = Date.now();
+    if (!force && now - lastFetchAt < MIN_REFETCH_MS) return Promise.resolve();
+    if (inflight) return inflight;
+    lastFetchAt = now;
+    inflight = (async () => {
+      loading = true;
+      error = '';
+      try {
+        const status = await getGithubStatus();
+        connected = status.connected;
+        if (!connected) {
+          issues = [];
+          prs = [];
+          openIssueCount = null;
+          openPRCount = null;
+          return;
+        }
+        const [issuesRes, prsRes] = await Promise.all([
+          api.github.issues('assigned', 30, 'all', { silent: true }),
+          api.github.pulls('assigned', 30, 'all', { silent: true }),
+        ]);
+        issues = issuesRes.issues ?? [];
+        prs = prsRes.pulls ?? [];
+        openIssueCount =
+          issuesRes.stats?.open ?? issues.filter((i) => i.state === 'open').length;
+        openPRCount = prsRes.stats?.open ?? prs.filter((p) => p.state === 'open').length;
+      } catch (e: any) {
+        error = e?.message || 'Failed to load GitHub data';
+      } finally {
+        loading = false;
       }
-    } catch (e: any) {
-      error = e?.message || 'Failed to load GitHub data';
-    } finally {
-      loading = false;
-    }
-  }
-
-  async function ensureLists() {
-    if (listsLoaded || !connected) return;
-    listsLoaded = true;
-    loading = true;
-    error = '';
-    try {
-      const [issuesRes, prsRes] = await Promise.all([
-        api.github.issues('assigned', 30, 'all', { silent: true }),
-        api.github.pulls('assigned', 30, 'all', { silent: true }),
-      ]);
-      issues = issuesRes.issues ?? [];
-      prs = prsRes.pulls ?? [];
-    } catch (e: any) {
-      listsLoaded = false;
-      error = e?.message || 'Failed to load GitHub data';
-    } finally {
-      loading = false;
-    }
+    })().finally(() => {
+      inflight = null;
+    });
+    return inflight;
   }
 
   function toggleIssues() {
     showIssues = !showIssues;
-    if (showIssues) ensureLists();
   }
 
   function togglePRs() {
     showPRs = !showPRs;
-    if (showPRs) ensureLists();
   }
 
   onMount(() => {
-    loadAll();
+    void loadAll(true);
+
+    // The Settings dispatcher force-refreshes the shared status cache before
+    // emitting joidy:github-*, so this reads the fresh state (#1545).
+    const onGithubChanged = () => void loadAll(true);
+    const onFocus = () => void loadAll();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void loadAll();
+    };
+    window.addEventListener('joidy:github-connected', onGithubChanged);
+    window.addEventListener('joidy:github-disconnected', onGithubChanged);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const interval = setInterval(() => void loadAll(), REFRESH_INTERVAL_MS);
+
+    return () => {
+      window.removeEventListener('joidy:github-connected', onGithubChanged);
+      window.removeEventListener('joidy:github-disconnected', onGithubChanged);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(interval);
+    };
   });
 
   let openIssues = $derived(issues.filter((i) => i.state === 'open'));
@@ -141,7 +174,7 @@
       aria-controls="sb-gh-issues-popover"
     >
       <CircleDot size={12} color="var(--accent)" />
-      <span class="sb-gh-count">{listsLoaded ? openIssues.length : '–'}</span>
+      <span class="sb-gh-count">{openIssueCount ?? '–'}</span>
       <span class="sb-gh-label">{$t('widgets.ghIssues')}</span>
     </button>
     {#if showIssues}
@@ -201,7 +234,7 @@
       aria-controls="sb-gh-prs-popover"
     >
       <GitPullRequest size={12} color="var(--success)" />
-      <span class="sb-gh-count">{listsLoaded ? openPRs.length : '–'}</span>
+      <span class="sb-gh-count">{openPRCount ?? '–'}</span>
       <span class="sb-gh-label">PRs</span>
     </button>
     {#if showPRs}

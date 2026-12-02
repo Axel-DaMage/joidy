@@ -29,7 +29,11 @@
   import { accentColors, devMode } from '$lib/stores/settings';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
-  import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
+  import {
+    loadUserSettings,
+    patchUserSettings,
+    userSettingsHydrated,
+  } from '$lib/utils/userSettings';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { routeCache } from '$lib/stores/routeCache';
   import { logger } from '$lib/utils/logger';
@@ -194,8 +198,10 @@
   }
 
   // #1164 — persistir los filtros de GitHub (sin TTL, a diferencia del
-  // cache de datos).
+  // cache de datos). #1764 — gate on remote hydration so restored
+  // preferences are never overwritten by boot defaults.
   $effect(() => {
+    if (!$userSettingsHydrated) return;
     patchUserSettings({
       dashboard: {
         githubFilter: ghFilter,
@@ -209,6 +215,7 @@
   // serializar el blob completo de user-settings por keystroke (#1311).
   $effect(() => {
     const query = ghSearch;
+    if (!$userSettingsHydrated) return;
     const timer = setTimeout(() => {
       patchUserSettings({ dashboard: { githubSearch: query } });
     }, 300);
@@ -217,6 +224,7 @@
 
   function setActivityTab(tab: 'github' | 'recent-notes') {
     activityTab = tab;
+    if (!$userSettingsHydrated) return;
     patchUserSettings({ dashboard: { activityTab: tab } });
   }
 
@@ -397,7 +405,7 @@
   }
 
   $effect(() => {
-    if (modulePrefsReady && MODULES[moduleIdx]) {
+    if (modulePrefsReady && $userSettingsHydrated && MODULES[moduleIdx]) {
       patchUserSettings({
         dashboard: {
           moduleId: MODULES[moduleIdx].id,
