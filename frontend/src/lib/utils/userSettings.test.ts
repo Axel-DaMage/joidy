@@ -205,8 +205,82 @@ describe('remote persistence sync (#1764)', () => {
     expect(get(userSettingsHydrated)).toBe(true);
   });
 
+  it('never pushes an unreconciled blob after a failed hydration', async () => {
+    apiMock.userSettings.get.mockRejectedValue(new Error('boom'));
+    patchUserSettings({ dashboard: { activityTab: 'github' } });
+    await ensureUserSettingsHydrated();
+
+    // Boot gate settles so the app is not blocked…
+    expect(get(userSettingsHydrated)).toBe(true);
+    // …but no remote write may happen — not on flush…
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(apiMock.userSettings.set).not.toHaveBeenCalled();
+
+    // …and not after later patches either (read-before-write only).
+    patchUserSettings({ dashboard: { githubFilter: 'assigned' } });
+    patchUserSettings({ notesUi: { search: 'x' } });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(apiMock.userSettings.set).not.toHaveBeenCalled();
+  });
+
+  it('reconciles read-before-write on a later patch once the API recovers', async () => {
+    apiMock.userSettings.get.mockRejectedValueOnce(new Error('boom'));
+    await ensureUserSettingsHydrated();
+    expect(get(userSettingsHydrated)).toBe(true);
+    expect(apiMock.userSettings.set).not.toHaveBeenCalled();
+
+    // API recovers: the next patch fires a reconcile GET, merges remote,
+    // then is allowed to flush the reconciled blob.
+    apiMock.userSettings.get.mockResolvedValue({
+      key: REMOTE_SETTINGS_KEY,
+      value: { dashboard: { githubType: 'prs' } },
+    });
+    patchUserSettings({ dashboard: { githubFilter: 'assigned' } });
+
+    await vi.advanceTimersByTimeAsync(0); // reconcile read settles
+    await vi.advanceTimersByTimeAsync(1100); // debounced PUT fires
+
+    expect(apiMock.userSettings.get).toHaveBeenCalledTimes(2);
+    expect(apiMock.userSettings.set).toHaveBeenCalledTimes(1);
+    expect(apiMock.userSettings.set).toHaveBeenCalledWith(
+      REMOTE_SETTINGS_KEY,
+      expect.objectContaining({
+        dashboard: expect.objectContaining({
+          githubFilter: 'assigned', // local edit kept…
+          githubType: 'prs', // …and remote field merged in
+        }),
+      })
+    );
+  });
+
+  it('re-gates hydration when authentication appears after an unauthenticated call', async () => {
+    localStorage.removeItem(SESSION_KEY);
+    await ensureUserSettingsHydrated();
+    expect(get(userSettingsHydrated)).toBe(true);
+    expect(apiMock.userSettings.get).not.toHaveBeenCalled();
+
+    // Login: the next call performs the real remote read and closes the
+    // gate while it is in flight so writes cannot race reconciliation.
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ token: 'tok' }));
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    let resolveGet: (v: unknown) => void = () => {};
+    apiMock.userSettings.get.mockReturnValue(
+      new Promise((resolve) => {
+        resolveGet = resolve;
+      })
+    );
+    const pending = ensureUserSettingsHydrated();
+    expect(get(userSettingsHydrated)).toBe(false);
+
+    resolveGet({ key: REMOTE_SETTINGS_KEY, value: { statusBarUi: { showAssignedPRs: true } } });
+    await pending;
+    expect(get(userSettingsHydrated)).toBe(true);
+    expect(loadUserSettings().statusBarUi?.showAssignedPRs).toBe(true);
+  });
+
   it('does not resurrect the purged blob after a session reset mid-hydrate', async () => {
-    let resolveGet: (_v: unknown) => void = () => {};
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    let resolveGet: (v: unknown) => void = () => {};
     apiMock.userSettings.get.mockReturnValue(
       new Promise((resolve) => {
         resolveGet = resolve;
