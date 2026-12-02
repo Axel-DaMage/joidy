@@ -4,6 +4,7 @@ from typing import Literal
 
 from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from models.calendar_task import CalendarTask
 from models.goal import (
     Goal,
     GoalContext,
@@ -14,6 +15,7 @@ from models.goal import (
 )
 from models.note import Note
 from pydantic import BaseModel, field_validator
+from services import task_google_sync
 from services.gamification_engine import no_award_result, process_event
 from services.goal_service import (
     get_bulk_goal_progress,
@@ -449,10 +451,27 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)):
     if "tag_id" in update_data:
         _validate_tag_exists(db, update_data["tag_id"])
 
+    previous_title = goal.title
     for field, value in update_data.items():
         setattr(goal, field, value)
 
+    if "title" in update_data and goal.title != previous_title:
+        # Keep pristine planning mirrors aligned with the goal they represent.
+        # Customized tasks keep both their local and remote user-chosen title,
+        # so only mirrors whose payload actually changed need a Google sync.
+        linked_tasks = db.query(CalendarTask).filter(CalendarTask.goal_id == goal.id).all()
+        synced_tasks = []
+        for task in linked_tasks:
+            if task.title == previous_title:
+                task.title = goal.title
+                synced_tasks.append(task)
+    else:
+        synced_tasks = []
+
     db.commit()
+
+    for task in synced_tasks:
+        task_google_sync.sync_task(db, task)
 
     if content is not None:
         metadata = {
@@ -835,6 +854,26 @@ def delete_goal(goal_id: int, db: Session = Depends(get_db)):
         delete_goal_file(goal_id)
     except Exception as e:
         logger.warning("Failed to delete goal file: %s", e)
+
+    # Goal-linked calendar tasks own mirrored Google events. Remove the remote
+    # copy first, then either delete pristine planning mirrors or orphan
+    # customized tasks so Google never keeps a duplicate of the deleted goal.
+    linked_tasks = db.query(CalendarTask).filter(CalendarTask.goal_id == goal.id).all()
+    for task in linked_tasks:
+        task_google_sync.unpublish_task(db, task)
+        if (
+            task.title == goal.title
+            and task.start_time is None
+            and task.end_time is None
+            and task.recurrence.value == "NONE"
+            and task.reminder_minutes is None
+            and task.color is None
+            and not task.done
+        ):
+            db.delete(task)
+        else:
+            task.goal_id = None
+            task.google_event_id = None
     db.delete(goal)
     db.commit()
 

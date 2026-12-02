@@ -10,6 +10,7 @@ Vault writes are redirected to ``tmp_path`` where exercised.
 from datetime import datetime
 
 import pytest
+from models.calendar_task import CalendarTask
 from models.goal import Goal, GoalContext, GoalFailConfig, GoalState, GoalTemporality
 from models.note import Note, Tag
 from sqlalchemy.orm import sessionmaker
@@ -393,6 +394,44 @@ def test_fail_and_delete_goal(client, db_session, monkeypatch, tmp_path):
     assert resp.status_code == 204
     assert client.get(f"/goals/{goal.id}").status_code == 404
     assert client.delete("/goals/999999").status_code == 404
+
+
+def test_update_goal_renames_pristine_calendar_mirror(client, db_session, monkeypatch):
+    goal = _goal(db_session, title="old title")
+    pristine = CalendarTask(title="old title", goal_id=goal.id, google_event_id="gcal-1")
+    custom = CalendarTask(title="custom title", goal_id=goal.id, google_event_id="gcal-2")
+    db_session.add_all([pristine, custom])
+    db_session.commit()
+    calls = []
+    monkeypatch.setattr("services.task_google_sync.sync_task", lambda db, task: calls.append(task.id))
+
+    resp = client.put(f"/goals/{goal.id}", json={"title": "new title"})
+
+    assert resp.status_code == 200
+    db_session.expire_all()
+    assert db_session.get(CalendarTask, pristine.id).title == "new title"
+    assert db_session.get(CalendarTask, custom.id).title == "custom title"
+    assert calls == [pristine.id]
+
+
+def test_delete_goal_unpublishes_and_resolves_calendar_tasks(client, db_session, monkeypatch):
+    goal = _goal(db_session, title="delete-linked")
+    pristine = CalendarTask(title="delete-linked", goal_id=goal.id, google_event_id="gcal-pristine")
+    custom = CalendarTask(title="custom", goal_id=goal.id, google_event_id="gcal-custom", reminder_minutes=15)
+    db_session.add_all([pristine, custom])
+    db_session.commit()
+    calls = []
+    monkeypatch.setattr("services.task_google_sync.unpublish_task", lambda db, task: calls.append(task.id))
+
+    resp = client.delete(f"/goals/{goal.id}")
+
+    assert resp.status_code == 204
+    assert set(calls) == {pristine.id, custom.id}
+    assert db_session.get(CalendarTask, pristine.id) is None
+    orphaned = db_session.get(CalendarTask, custom.id)
+    assert orphaned is not None
+    assert orphaned.goal_id is None
+    assert orphaned.google_event_id is None
 
 
 def test_resolve_removal_actions(client, db_session):
