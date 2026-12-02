@@ -10,6 +10,7 @@
     Plus,
     Repeat,
     RotateCcw,
+    SkipForward,
     Sparkles,
     Target,
     Timer,
@@ -17,6 +18,15 @@
   } from 'lucide-svelte';
   import { t } from 'svelte-i18n';
   import { api, type Goal, type Note } from '$lib/api';
+  import {
+    phase as pomodoroPhase,
+    resetTimer as resetPomodoro,
+    running as pomodoroRunning,
+    secondsLeft as pomodoroSecondsLeft,
+    skipTimer as skipPomodoro,
+    toggleTimer as togglePomodoro,
+    totalSec as pomodoroTotalSec,
+  } from '$lib/stores/pomodoro';
   import { logger } from '$lib/utils/logger';
   import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
   import {
@@ -157,6 +167,18 @@
     return map;
   });
 
+  // The pomodoro engine lives outside the generic timers store so its session
+  // survives navigation and footer controls. Mirror its live state here instead
+  // of duplicating it as a second countdown.
+  const pomodoroActive = $derived(
+    $pomodoroRunning || $pomodoroSecondsLeft !== $pomodoroTotalSec
+  );
+  const pomodoroProgress = $derived(
+    $pomodoroTotalSec > 0
+      ? Math.max(0, Math.min(1, $pomodoroSecondsLeft / $pomodoroTotalSec))
+      : 0
+  );
+
   // SVG ring geometry
   const R = 34;
   const CIRC = 2 * Math.PI * R;
@@ -221,7 +243,7 @@
       />
       <button
         type="button"
-        class="btn btn-primary"
+        class="btn"
         disabled={durationMs < 1000}
         onclick={startCustom}
       >
@@ -289,13 +311,72 @@
     </div>
   </div>
 
-  {#if $timers.length === 0}
+  {#if $timers.length === 0 && !pomodoroActive}
     <div class="empty">
       <Timer size={26} strokeWidth={1.5} />
       <p class="muted">{$t('timers.timer.empty')}</p>
     </div>
   {:else}
     <div class="timer-grid">
+      {#if pomodoroActive}
+        <div class="timer-card pomodoro-card">
+          <div class="ring-wrap">
+            <svg viewBox="0 0 80 80" class="ring" aria-hidden="true">
+              <circle cx="40" cy="40" r={R} class="ring-bg" />
+              <circle
+                cx="40"
+                cy="40"
+                r={R}
+                class="ring-fg"
+                stroke-dasharray={CIRC}
+                stroke-dashoffset={CIRC * (1 - pomodoroProgress)}
+              />
+            </svg>
+            <span class="ring-time mono">{formatHMS($pomodoroSecondsLeft * 1000)}</span>
+          </div>
+          <span class="timer-label">{$t('timers.timer.pomodoro')}</span>
+          <div class="timer-tags">
+            <span class="tag xp">
+              <Sparkles size={10} />
+              {$t(`executionPage.phase.${$pomodoroPhase}`)}
+            </span>
+            <span class="tag">
+              {$pomodoroRunning
+                ? $t('timers.timer.running')
+                : $t('timers.timer.paused')}
+            </span>
+          </div>
+          <div class="timer-actions">
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon"
+              aria-label={$pomodoroRunning
+                ? $t('timers.timer.pause')
+                : $t('timers.timer.resume')}
+              title={$pomodoroRunning
+                ? $t('timers.timer.pause')
+                : $t('timers.timer.resume')}
+              onclick={togglePomodoro}
+            >
+              {#if $pomodoroRunning}<Pause size={14} />{:else}<Play size={14} />{/if}
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon"
+              aria-label={$t('timers.timer.restart')}
+              title={$t('timers.timer.restart')}
+              onclick={skipPomodoro}><SkipForward size={14} /></button
+            >
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon"
+              aria-label={$t('timers.timer.reset')}
+              title={$t('timers.timer.reset')}
+              onclick={resetPomodoro}><RotateCcw size={14} /></button
+            >
+          </div>
+        </div>
+      {/if}
       {#each $timers as tm (tm.id)}
         {@const remaining = $timersRemaining.get(tm.id) ?? tm.remainingMs}
         <div
@@ -607,6 +688,9 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
     gap: var(--s2);
+  }
+  .pomodoro-card .ring-fg {
+    stroke: var(--xp);
   }
   .timer-card {
     position: relative;

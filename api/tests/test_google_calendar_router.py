@@ -134,3 +134,58 @@ def test_calendar_events_resolves_color(client, db_session):
 def test_calendar_events_requires_auth(client_no_auth):
     resp = client_no_auth.get("/integrations/google/calendar/events")
     assert resp.status_code in (401, 403)
+
+
+def test_calendar_delete_event_success_clears_cache(client, db_session):
+    now = datetime.now(UTC)
+    db_session.add(
+        GoogleCalendarEvent(
+            user_id=1,
+            calendar_id="primary",
+            google_id="ev-delete",
+            status="confirmed",
+            start_at=now + timedelta(days=1),
+        )
+    )
+    db_session.commit()
+
+    with (
+        patch("routers.integrations.google._access_token", new=AsyncMock(return_value="tok")),
+        patch("services.google_calendar_service.gs.delete_event", new=AsyncMock(return_value=None)),
+    ):
+        resp = client.delete("/integrations/google/calendar/events/ev-delete?calendar_id=primary")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "deleted"
+    assert db_session.query(GoogleCalendarEvent).filter(GoogleCalendarEvent.google_id == "ev-delete").count() == 0
+
+
+def test_calendar_delete_event_remote_404_still_clears_cache(client, db_session):
+    import httpx
+
+    now = datetime.now(UTC)
+    db_session.add(
+        GoogleCalendarEvent(
+            user_id=1,
+            calendar_id="primary",
+            google_id="ev-stale",
+            status="confirmed",
+            start_at=now + timedelta(days=1),
+        )
+    )
+    db_session.commit()
+    request = httpx.Request("DELETE", "https://example.invalid/event")
+    response = httpx.Response(404, request=request)
+
+    def raise_404(*_args, **_kwargs):
+        raise httpx.HTTPStatusError("missing", request=request, response=response)
+
+    with (
+        patch("routers.integrations.google._access_token", new=AsyncMock(return_value="tok")),
+        patch("services.google_calendar_service.gs.delete_event", new=AsyncMock(side_effect=raise_404)),
+    ):
+        resp = client.delete("/integrations/google/calendar/events/ev-stale?calendar_id=primary")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "deleted"
+    assert db_session.query(GoogleCalendarEvent).filter(GoogleCalendarEvent.google_id == "ev-stale").count() == 0
