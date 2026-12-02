@@ -78,33 +78,35 @@ export function initPomodoroSettings() {
 }
 
 let timerInterval: ReturnType<typeof setInterval> | null = null;
-let beepAudio: HTMLAudioElement | null = null;
+let audioContext: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const Ctor =
+      window.AudioContext ||
+      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    audioContext ??= new Ctor();
+    return audioContext;
+  } catch {
+    return null;
+  }
+}
 
 export function initAudio() {
-  if (typeof window === 'undefined' || beepAudio) return;
-  const beepB64 = "data:audio/mp3;base64,//O0XAAAAANIAAAAAExBTUUzLjEwMKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIg==";
-  beepAudio = new Audio(beepB64);
-  beepAudio.load();
+  const ctx = getAudioContext();
+  if (ctx?.state === 'suspended') {
+    ctx.resume().catch(() => {
+      // Audio unlock is best-effort; the visual transition still completes.
+    });
+  }
 }
 
 function playBeep() {
-  if (typeof window === 'undefined') return;
-  // Try pre-loaded HTMLAudioElement first (works even if AudioContext is suspended)
-  if (beepAudio) {
-    beepAudio.currentTime = 0;
-    beepAudio.play().catch(() => {
-      // Fallback: try AudioContext if HTMLAudioElement fails
-      playBeepOscillator();
-    });
-    return;
-  }
-  playBeepOscillator();
-}
-
-function playBeepOscillator() {
-  if (typeof window === 'undefined') return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
   try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
@@ -245,7 +247,11 @@ export function stopTimer() {
 }
 
 export function toggleTimer() {
-  get(running) ? stopTimer() : startTimer();
+  if (get(running)) {
+    stopTimer();
+  } else {
+    startTimer();
+  }
 }
 
 export function resetTimer() {

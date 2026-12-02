@@ -80,6 +80,7 @@
   import GoalStatsRail from '$lib/components/GoalStatsRail.svelte';
   import GoalUpcoming from '$lib/components/GoalUpcoming.svelte';
   import { inboxCount } from '$lib/utils/goalTriage';
+  import { safeExternalUrl } from '$lib/utils/markdownFormat';
   import { localDayKey } from '$lib/utils/date';
   import {
     buildHistoryEvents,
@@ -2769,10 +2770,10 @@
         {/if}
       </dl>
       {#snippet footer()}
-        {#if detail.kind === 'event' && detail.event.html_link}
+        {#if detail.kind === 'event' && safeExternalUrl(detail.event.html_link)}
           <a
             class="btn btn-ghost"
-            href={detail.event.html_link}
+            href={safeExternalUrl(detail.event.html_link)}
             target="_blank"
             rel="noopener noreferrer">{$t('goalsPage.openInGoogle')}</a
           >

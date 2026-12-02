@@ -19,6 +19,7 @@
   import NotebookPen from 'lucide-svelte/icons/notebook-pen';
   import ExternalLink from 'lucide-svelte/icons/external-link';
   import { t } from 'svelte-i18n';
+  import { safeExternalUrl } from '$lib/utils/markdownFormat';
 
   export interface EventEditorSave {
     title: string;
@@ -373,11 +374,11 @@
             </button>
           {/if}
         </div>
-      {:else if mode === 'edit-google' && googleEvent?.html_link}
+      {:else if mode === 'edit-google' && safeExternalUrl(googleEvent?.html_link)}
         <div class="editor-secondary">
           <a
             class="btn btn-ghost editor-btn"
-            href={googleEvent.html_link}
+            href={safeExternalUrl(googleEvent?.html_link)}
             target="_blank"
             rel="noopener noreferrer"
           >

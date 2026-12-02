@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isAllowedLinkUrl } from './markdownFormat';
+import { isAllowedLinkUrl, safeExternalUrl } from './markdownFormat';
 
 describe('isAllowedLinkUrl — scheme allowlist (#1331)', () => {
   it('accepts https URLs', () => {
@@ -54,5 +54,24 @@ describe('isAllowedLinkUrl — scheme allowlist (#1331)', () => {
 
   it('rejects URLs that fail to parse', () => {
     expect(isAllowedLinkUrl('https://')).toBe(false);
+  });
+});
+
+
+describe('safeExternalUrl — app-owned external anchors (#1767)', () => {
+  it('accepts absolute http(s) URLs', () => {
+    expect(safeExternalUrl('https://calendar.google.com/event')).toBe(
+      'https://calendar.google.com/event'
+    );
+    expect(safeExternalUrl('http://example.com')).toBe('http://example.com');
+  });
+
+  it('suppresses file:, relative, malformed and empty URLs', () => {
+    expect(safeExternalUrl('file:///')).toBeNull();
+    expect(safeExternalUrl('file:///etc/passwd')).toBeNull();
+    expect(safeExternalUrl('/local/path')).toBeNull();
+    expect(safeExternalUrl('not a url')).toBeNull();
+    expect(safeExternalUrl('')).toBeNull();
+    expect(safeExternalUrl(null)).toBeNull();
   });
 });
