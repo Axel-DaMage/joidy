@@ -1,4 +1,8 @@
 fastapi==0.165.0
+# fastapi 0.165.0 telemetry calls opentelemetry get_logger() positionally;
+# 1.46.0 made those params keyword-only -> every request raises TypeError (#1794).
+# Transitive dep pin; revisit when fastapi ships a compatible release.
+opentelemetry-api<1.46.0
 uvicorn[standard]==0.54.0
 sqlalchemy==2.1.9
 alembic==1.20.1
