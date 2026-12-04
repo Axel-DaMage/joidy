@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
+  GOAL_PRIORITY_OPTIONS,
   INBOX_PRIORITY_VALUES,
   goalPriorityLabel,
+  goalPriorityScore,
+  goalPrioritySelection,
   inboxGoals,
   inboxCount,
   suggestedInboxPriority,
@@ -77,6 +80,31 @@ describe('goalTriage — priority labels', () => {
     expect(goalPriorityLabel(50)).toBe('P1');
     expect(goalPriorityLabel(10)).toBe('P2');
     expect(goalPriorityLabel(1)).toBe('P3');
+  });
+});
+
+
+describe('goalTriage — priority selection mapping', () => {
+  it('maps coarse UI selections onto canonical numeric scores', () => {
+    expect(goalPriorityScore('NONE')).toBe(0);
+    expect(goalPriorityScore('P0')).toBe(90);
+    expect(goalPriorityScore('P1')).toBe(50);
+    expect(goalPriorityScore('P2')).toBe(10);
+    expect(goalPriorityScore('P3')).toBe(1);
+  });
+
+  it('derives the coarse selection from stored numeric priority', () => {
+    expect(goalPrioritySelection(99)).toBe('P0');
+    expect(goalPrioritySelection(50)).toBe('P1');
+    expect(goalPrioritySelection(10)).toBe('P2');
+    expect(goalPrioritySelection(1)).toBe('P3');
+    expect(goalPrioritySelection(0)).toBe('NONE');
+    expect(goalPrioritySelection(null)).toBe('NONE');
+    expect(goalPrioritySelection(undefined)).toBe('NONE');
+  });
+
+  it('exposes no-priority plus P0-P3 as the editor options', () => {
+    expect(GOAL_PRIORITY_OPTIONS).toEqual(['NONE', 'P0', 'P1', 'P2', 'P3']);
   });
 });
 

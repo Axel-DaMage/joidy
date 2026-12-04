@@ -10,15 +10,20 @@ import type { Goal, GoalContext } from '$lib/api';
  */
 
 export type GoalPriorityLabel = 'P0' | 'P1' | 'P2' | 'P3';
+export type GoalPrioritySelection = 'NONE' | GoalPriorityLabel;
 export type InboxPriority = GoalPriorityLabel;
 
-/** Coarse triage levels → numeric `priority` (higher = more urgent). */
-export const INBOX_PRIORITY_VALUES: Record<InboxPriority, number> = {
+/** Coarse priority levels → numeric `priority` (higher = more urgent). */
+export const GOAL_PRIORITY_VALUES: Record<GoalPriorityLabel, number> = {
   P0: 90,
   P1: 50,
   P2: 10,
   P3: 1,
 };
+
+export const INBOX_PRIORITY_VALUES = GOAL_PRIORITY_VALUES;
+
+export const GOAL_PRIORITY_OPTIONS: GoalPrioritySelection[] = ['NONE', 'P0', 'P1', 'P2', 'P3'];
 
 export const GOAL_CONTEXTS: GoalContext[] = ['ANY', 'MORNING', 'NIGHT'];
 export const INBOX_PRIORITIES: InboxPriority[] = ['P0', 'P1', 'P2', 'P3'];
@@ -41,6 +46,14 @@ export function goalPriorityLabel(priority: number | null | undefined): GoalPrio
   if (p >= 30) return 'P1';
   if (p >= 6) return 'P2';
   return 'P3';
+}
+
+export function goalPrioritySelection(priority: number | null | undefined): GoalPrioritySelection {
+  return (priority ?? 0) > 0 ? goalPriorityLabel(priority) : 'NONE';
+}
+
+export function goalPriorityScore(priority: GoalPrioritySelection): number {
+  return priority === 'NONE' ? 0 : GOAL_PRIORITY_VALUES[priority];
 }
 
 /** Suggested triage priority for an inbox goal, reflecting its stored value. */
