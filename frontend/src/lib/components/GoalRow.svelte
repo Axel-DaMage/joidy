@@ -18,6 +18,7 @@
   import StreakIcon from './StreakIcon.svelte';
   import ProgressBar from './ProgressBar.svelte';
   import { getGoalContext } from '$lib/stores/goalContext';
+  import { goalPriorityLabel } from '$lib/utils/goalTriage';
   import type { Goal, GoalContext } from '$lib/api';
   import { t } from 'svelte-i18n';
 
@@ -133,7 +134,7 @@
           >{ctx.TEMPORALITY_LABELS[goal.temporality] || goal.temporality}</span
         >
         {#if goal.priority > 0}
-          <span class="gm-chip gm-prio" title="P{goal.priority}">P{goal.priority}</span>
+          <span class="gm-chip gm-prio" title={goalPriorityLabel(goal.priority)}>{goalPriorityLabel(goal.priority)}</span>
         {/if}
         {#if contextMeta}
           {@const CtxIcon = contextMeta.icon}

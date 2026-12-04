@@ -175,9 +175,10 @@ describe('GoalRow — meta chips', () => {
     expect(container.querySelector('.gm-temp')?.textContent?.trim()).toBe('Semanal');
   });
 
-  it('shows priority chip only when priority > 0', () => {
-    const { container } = renderGoal(baseGoal({ priority: 3 }));
-    expect(container.querySelector('.gm-prio')?.textContent?.trim()).toBe('P3');
+  it('shows the coarse priority chip only when priority > 0', () => {
+    const { container } = renderGoal(baseGoal({ priority: 99 }));
+    expect(container.querySelector('.gm-prio')?.textContent?.trim()).toBe('P0');
+    expect(container.querySelector('.gm-prio')?.getAttribute('title')).toBe('P0');
     cleanup();
     const { container: c2 } = renderGoal(baseGoal({ priority: 0 }));
     expect(c2.querySelector('.gm-prio')).toBeNull();

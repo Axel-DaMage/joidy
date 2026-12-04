@@ -19,6 +19,12 @@
   import StreakIcon from '$lib/components/StreakIcon.svelte';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { GOALS_SPECIFIC_COLOR_PRESETS, DEFAULT_GOAL_COLOR } from '$lib/utils/goalColors';
+  import {
+    GOAL_PRIORITY_OPTIONS,
+    goalPriorityScore,
+    goalPrioritySelection,
+    type GoalPrioritySelection,
+  } from '$lib/utils/goalTriage';
   import { t } from 'svelte-i18n';
 
   // Lazy-load the heavy GoalEditor (461 lines, pulls in marked, dompurify,
@@ -80,6 +86,8 @@
   let editColor = DEFAULT_GOAL_COLOR;
   let editMaxAssignmentDays: number | null = null;
   let editPriority = 0;
+  let editPrioritySelection: GoalPrioritySelection = 'NONE';
+  let editPriorityChanged = false;
   let editNoteId: number | null = null;
   let editTagId: number | null = null;
   let editUseFailIcon = false;
@@ -169,6 +177,8 @@
     editColor = goal.color || DEFAULT_GOAL_COLOR;
     editMaxAssignmentDays = goal.max_assignment_days ?? null;
     editPriority = goal.priority ?? 0;
+    editPrioritySelection = goalPrioritySelection(editPriority);
+    editPriorityChanged = false;
     editNoteId = goal.note_id ?? null;
     editTagId = goal.tag_id ?? null;
 
@@ -214,7 +224,7 @@
         note_id: editNoteId,
         tag_id: editTagId,
         max_assignment_days: editMaxAssignmentDays,
-        priority: editPriority,
+        priority: editPriorityChanged ? goalPriorityScore(editPrioritySelection) : editPriority,
       });
       goal = result;
       showSettings = false;
@@ -456,9 +466,14 @@
               </div>
               <div class="form-field" style="width: 140px;">
                 <label for="edit-goal-priority" class="label">{$t('goalDetail.priority')}</label>
-                <select id="edit-goal-priority" class="input w-full" bind:value={editPriority}>
-                  {#each [0, 1, 2, 3, 4, 5] as p}
-                    <option value={p}>{p === 0 ? $t('goalDetail.priorityNone') : $t('goalDetail.priorityLevel', { values: { level: p } })}</option>
+                <select
+                  id="edit-goal-priority"
+                  class="input w-full"
+                  bind:value={editPrioritySelection}
+                  onchange={() => (editPriorityChanged = true)}
+                >
+                  {#each GOAL_PRIORITY_OPTIONS as p (p)}
+                    <option value={p}>{p === 'NONE' ? $t('goalDetail.priorityNone') : $t('goalDetail.priorityLevel', { values: { level: p } })}</option>
                   {/each}
                 </select>
               </div>

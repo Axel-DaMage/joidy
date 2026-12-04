@@ -60,20 +60,14 @@
     );
   }
 
-  function setContext(goalId: number, context: GoalContext) {
-    const current = triage[goalId] ?? {
-      context: 'ANY' as GoalContext,
-      priority: 'P1' as InboxPriority,
-    };
-    triage = { ...triage, [goalId]: { ...current, context } };
+  function setContext(goal: Goal, context: GoalContext) {
+    const current = triageFor(goal);
+    triage = { ...triage, [goal.id]: { ...current, context } };
   }
 
-  function setPriority(goalId: number, priority: InboxPriority) {
-    const current = triage[goalId] ?? {
-      context: 'ANY' as GoalContext,
-      priority: 'P1' as InboxPriority,
-    };
-    triage = { ...triage, [goalId]: { ...current, priority } };
+  function setPriority(goal: Goal, priority: InboxPriority) {
+    const current = triageFor(goal);
+    triage = { ...triage, [goal.id]: { ...current, priority } };
   }
 
   function setBusy(goalId: number, busy: boolean) {
@@ -186,7 +180,7 @@
                   type="button"
                   class="triage-chip"
                   class:active={sel.context === ctx}
-                  onclick={() => setContext(goal.id, ctx)}
+                  onclick={() => setContext(goal, ctx)}
                   title={$t(`goalsPage.${CONTEXT_HINTS[ctx]}`)}
                   aria-pressed={sel.context === ctx}
                 >
@@ -205,7 +199,7 @@
                   type="button"
                   class="triage-chip prio-chip"
                   class:active={sel.priority === p}
-                  onclick={() => setPriority(goal.id, p)}
+                  onclick={() => setPriority(goal, p)}
                   aria-pressed={sel.priority === p}>{p}</button
                 >
               {/each}

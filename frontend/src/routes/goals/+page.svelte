@@ -79,7 +79,12 @@
   import GoalList from '$lib/components/GoalList.svelte';
   import GoalStatsRail from '$lib/components/GoalStatsRail.svelte';
   import GoalUpcoming from '$lib/components/GoalUpcoming.svelte';
-  import { inboxCount } from '$lib/utils/goalTriage';
+  import {
+    GOAL_PRIORITY_OPTIONS,
+    goalPriorityScore,
+    inboxCount,
+    type GoalPrioritySelection,
+  } from '$lib/utils/goalTriage';
   import { safeExternalUrl } from '$lib/utils/markdownFormat';
   import { localDayKey } from '$lib/utils/date';
   import {
@@ -402,7 +407,7 @@
   let newFailIcon = $state('Activity');
   let newGoalColor = $state(DEFAULT_GOAL_COLOR);
   let newMaxAssignmentDays = $state<number | null>(null);
-  let newPriority = $state(0);
+  let newPriority = $state<GoalPrioritySelection>('NONE');
   let useFailIcon = $state(false);
   // #1092 — la elección manual del usuario no se sobreescribe
   let newFailEmojiManual = $state(false);
@@ -768,7 +773,7 @@
         tag_id: newTagId,
         note_id: newNoteId,
         max_assignment_days: newMaxAssignmentDays,
-        priority: newPriority,
+        priority: goalPriorityScore(newPriority),
       });
       goals = [g, ...goals];
       showAddForm = false;
@@ -780,7 +785,7 @@
       newTagId = null;
       newNoteId = null;
       newMaxAssignmentDays = null;
-      newPriority = 0;
+      newPriority = 'NONE';
       // #1142 — permanecer en la vista general; el objetivo ya aparece en la lista
     } catch (e) {
       addError = 'Error al crear el objetivo.';
@@ -2345,15 +2350,15 @@
               <div class="form-field">
                 <span class="label">{$t('goalsPage.priority')}</span>
                 <div class="ng-priority-row">
-                  {#each [0, 1, 2, 3, 4, 5] as p}
+                  {#each GOAL_PRIORITY_OPTIONS as p (p)}
                     <button
                       class="ng-priority-btn"
                       class:active={newPriority === p}
                       aria-pressed={newPriority === p}
                       onclick={() => (newPriority = p)}
-                      title={p === 0 ? $t('goalsPage.priorityNone') : $t('goalsPage.priorityLevel', { values: { level: p } })}
+                      title={p === 'NONE' ? $t('goalsPage.priorityNone') : $t('goalsPage.priorityLevel', { values: { level: p } })}
                     >
-                      {p}
+                      {p === 'NONE' ? '—' : p}
                     </button>
                   {/each}
                 </div>
