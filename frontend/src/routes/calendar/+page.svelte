@@ -1578,20 +1578,22 @@
                     >
                       {item.task.priority.slice(0, 1)}
                     </button>
-                    <button
-                      class="event-summary event-open"
-                      title={taskChipTitle(item.task)}
-                      onclick={() => openItem(item)}
-                    >
-                      {#if item.task.recurrence !== 'NONE'}<Repeat size={10} class="recur-icon" />{/if}
-                      {item.task.title}
-                      {#if item.task.note_id}<NotebookPen size={10} class="lock-icon" />{/if}
-                    </button>
-                    {#if item.task.goal_title}
-                      <span class="goal-tag" title={item.task.goal_title}
-                        ><Target size={9} />{item.task.goal_title}</span
+                    <span class="task-main">
+                      <button
+                        class="event-summary event-open"
+                        title={taskChipTitle(item.task)}
+                        onclick={() => openItem(item)}
                       >
-                    {/if}
+                        {#if item.task.recurrence !== 'NONE'}<Repeat size={10} class="recur-icon" />{/if}
+                        {item.task.title}
+                        {#if item.task.note_id}<NotebookPen size={10} class="lock-icon" />{/if}
+                      </button>
+                      {#if item.task.goal_title}
+                        <span class="goal-tag" title={item.task.goal_title}
+                          ><Target size={9} />{item.task.goal_title}</span
+                        >
+                      {/if}
+                    </span>
                     <span class="task-actions">
                       <button
                         class="btn btn-ghost icon-btn"
@@ -2108,13 +2110,26 @@
     flex: 1;
   }
 
+  .task-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .task-main .event-open {
+    flex: none;
+    width: 100%;
+  }
+
   .goal-tag {
     display: inline-flex;
     align-items: center;
     gap: 3px;
     flex-shrink: 1;
     min-width: 0;
-    max-width: 40%;
+    max-width: 100%;
     color: var(--link);
     font-size: 11px;
     font-weight: 400;
