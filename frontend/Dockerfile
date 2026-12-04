@@ -1,6 +1,6 @@
 # Base image pinned by multi-arch index digest (#1391). Dependabot (docker
 # ecosystem) bumps tag + digest together.
-FROM node:25-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS base
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS base
 WORKDIR /app
 
 FROM base AS deps
