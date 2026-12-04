@@ -12,7 +12,7 @@
     taskQueueKey,
     type ExecutionItem,
   } from '$lib/utils/executionQueue';
-  import { inboxGoals } from '$lib/utils/goalTriage';
+  import { goalPriorityLabel, inboxGoals } from '$lib/utils/goalTriage';
   import { running as pomRunning, secondsLeft, toggleTimer } from '$lib/stores/pomodoro';
   import { isActive as focusActive, startFocusMode, stopFocusMode } from '$lib/stores/focusMode';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
@@ -98,7 +98,7 @@
   }
 
   function prioLabel(item: ExecutionItem): string {
-    if (item.kind === 'goal') return `P${item.goal.priority}`;
+    if (item.kind === 'goal') return goalPriorityLabel(item.goal.priority);
     return $t(`executionPage.prio.${item.task.priority.toLowerCase()}`);
   }
 
