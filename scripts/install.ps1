@@ -5,7 +5,7 @@
 # script itself is an immutable artifact (#1394). Check the releases page for
 # the latest tag; SHA256SUMS.txt is attached to every release for verifying
 # the script before running it:
-#   irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.0.0-beta.2/scripts/install.ps1 | iex
 #
 # What it does:
 #   1. Checks git and Docker Desktop. If Docker is missing or not running it
