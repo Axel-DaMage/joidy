@@ -217,6 +217,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - _Nothing yet_
 
+## [2.1.0] - 2026-12-04
+
+First stable release of the 2.x series. Consolidates the beta line and ships
+the priority-UX overhaul, calendar readability fixes and security patches.
+
+### Changed
+
+- **Goal priority UX unified** — one coarse `P0`–`P3` scale across inbox triage,
+  the goals page, goal detail and the properties panel; display never leaks raw
+  internal scores anymore (`P90`/`P99` rendering is gone) (#1783)
+- **Dependabot hardening** — python docker runtime major/minor bumps are now
+  ignored: base-image runtime jumps are deliberate decisions, while digest
+  security updates for the pinned `python:3.12-slim` tag keep flowing (#1786)
+
+### Fixed
+
+- **Calendar sidebar readability** — goal-linked tasks rendered two truncated
+  titles competing inline; the task title now owns the full first line and the
+  linked goal renders as a caption beneath it (#1787)
+- **Inbox triage** — changing only the energy/context of a goal no longer
+  clobbers its stored priority suggestion with the `P1` fallback (#1783)
+- **CI resilience** — pinned `opentelemetry-api<1.46.0`: the upstream 1.46.0
+  release broke fastapi 0.165.0 telemetry (every HTTP request raised
+  `TypeError`), failing the entire backend suite with zero code changes on our
+  side (#1794)
+
+### Security
+
+- **dompurify** — bumped past the vulnerable 3.4.x line
+  (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j), unblocking the security gate
+  (#1783)
+- **Base images** — `python:3.12-slim` digest updates across api, ai-service
+  and worker (#1789–#1791); routine dependency updates across npm, pip,
+  docker-compose and GitHub Actions
+
+## [2.0.0-beta.2] - 2026-12-02
+
+### Added
+
+- **Mood logging** — one-tap mood logging entry points (#1510)
+- **GitHub widget** — defaults to issues+open instead of all+all
+
+### Fixed
+
+- **Calendar sync** — Google 410 tombstones treated as idempotent deletes
+- **Settings durability** — remote writes gated on a successful remote read;
+  GitHub status-bar counts and UI preference autosave corrected
+- **E2E CI** — shard legs bounded to fail fast with artifacts under load
+
+## [2.0.0-beta.1] - 2026-12-02
+
+### Fixed
+
+- **Timers** — active pomodoro sessions mirrored correctly; stopwatch display
+  driven by rAF with real centisecond sweep
+- **Calendar** — goal mirror deletion drift resolved
+- **Frontend** — optional-feature console noise removed
+
 ## [2.0.0-beta.0] - 2026-12-01
 
 First beta of the 2.0 series: the goals planning suite, native integrations and the redesigned UI land together. Culminates the `v1.1.0-beta` cycle (beta.0–beta.9).
@@ -459,6 +517,9 @@ First beta of the 2.0 series: the goals planning suite, native integrations and 
 - CI pipeline: API tests, frontend typecheck, Docker build smoke test.
 
 [unreleased]: https://github.com/Axel-DaMage/joidy/compare/v1.1.0-beta.9...HEAD
+[2.1.0]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.2...v2.1.0
+[2.0.0-beta.2]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.1...v2.0.0-beta.2
+[2.0.0-beta.1]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.0...v2.0.0-beta.1
 [2.0.0-beta.0]: https://github.com/Axel-DaMage/joidy/compare/v1.1.0-beta.9...v2.0.0-beta.0
 [1.0.0-beta.3]: https://github.com/Axel-DaMage/joidy/compare/v1.0.0-beta.2...v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/Axel-DaMage/joidy/compare/v1.0.0-beta.1...v1.0.0-beta.2
