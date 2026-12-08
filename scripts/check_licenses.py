@@ -99,6 +99,36 @@ def canon(token: str) -> str:
     return t
 
 
+# Distro package ecosystems (deb/rpm/apk/...) ship as unmodified binaries in
+# the container base image. That is "mere aggregation" in GPL-2.0 §2 terms —
+# the application neither links nor derives from them, and Debian itself
+# distributes GPL-2.0-only and GPL-3.0 works side by side this way. The
+# GPL-2.0-only denial targets *application dependencies* (python/npm/…),
+# where combining with our GPLv3 code is real. AGPL/SSPL stay denied even
+# for distro packages out of caution.
+DISTRO_TYPES = {"deb", "rpm", "apk", "alpm", "db", "portage"}
+
+
+def ecosystem_of(component: dict) -> str:
+    for prop in component.get("properties") or []:
+        if prop.get("name") == "syft:package:type":
+            return prop.get("value") or ""
+    purl = component.get("purl") or ""
+    m = re.match(r"pkg:(\w+)/", purl)
+    return m.group(1) if m else ""
+
+
+def classify_scoped(token: str, ecosystem: str) -> str:
+    verdict = classify(token)
+    if (
+        verdict == DENY
+        and ecosystem in DISTRO_TYPES
+        and re.match(r"^GPL-2\.0-ONLY", token)
+    ):
+        return ALLOWED
+    return verdict
+
+
 def classify(token: str) -> str:
     if token in UNKNOWN_TOKENS:
         return UNKNOWN
@@ -120,10 +150,13 @@ def split_expression(expr: str) -> list[list[str]]:
     """
     flat = expr.replace("(", " ").replace(")", " ")
     alternatives = []
-    for alt in re.split(r"\bOR\b", flat, flags=re.IGNORECASE):
+    # SPDX operators are whitespace-delimited tokens. A \b-word-boundary split
+    # would also match the OR inside license ids like GPL-2.0-OR-LATER (hyphens
+    # are non-word chars), mangling every dual-licensing expression (#1801).
+    for alt in re.split(r"\s+OR\s+", flat, flags=re.IGNORECASE):
         tokens = [
             canon(part)
-            for part in re.split(r"\bAND\b|\bWITH\b", alt, flags=re.IGNORECASE)
+            for part in re.split(r"\s+AND\s+|\s+WITH\s+", alt, flags=re.IGNORECASE)
             if part.strip("() \t")
         ]
         alternatives.append(tokens)
@@ -137,7 +170,9 @@ def component_verdict(component: dict) -> tuple[str, str]:
         return UNKNOWN, "NOASSERTION"
 
     display = []
+    verdicts: list[str] = []
     worst = ALLOWED
+    ecosystem = ecosystem_of(component)
     for entry in licenses:
         if "expression" in entry:
             expr = entry["expression"]
@@ -146,15 +181,23 @@ def component_verdict(component: dict) -> tuple[str, str]:
             # permissive alternative, so take the best alternative's verdict.
             alt_verdicts = []
             for tokens in split_expression(expr):
-                alt_verdicts.append(max((classify(t) for t in tokens), key=_SEVERITY.get, default=UNKNOWN))
+                alt_verdicts.append(max((classify_scoped(t, ecosystem) for t in tokens), key=_SEVERITY.get, default=UNKNOWN))
             verdict = min(alt_verdicts, key=_SEVERITY.get, default=UNKNOWN)
         else:
             lic = entry.get("license") or {}
             token = canon(lic.get("id") or lic.get("name") or "")
             display.append(token or "NOASSERTION")
-            verdict = classify(token or "NOASSERTION")
-            # AND semantics: every listed license must be acceptable.
-        worst = max(worst, verdict, key=_SEVERITY.get)
+            verdict = classify_scoped(token or "NOASSERTION", ecosystem)
+        verdicts.append(verdict)
+    # The licenses[] array is a licensing CHOICE per the CycloneDX spec
+    # ("EITHER (list of SPDX licenses and/or named licenses) OR (tuple of one
+    # SPDX License Expression)") — scanners like syft emit dual-licensed
+    # Debian packages as separate entries (GPL-2.0-only + GPL-2.0-or-later),
+    # and the recipient elects whichever alternative applies. Worst-of (AND)
+    # semantics would deny components that are explicitly distributable under
+    # an allowed alternative (#1801).
+    if verdicts:
+        worst = min(verdicts, key=_SEVERITY.get)
     return worst, " OR ".join(display)
 
 

@@ -303,7 +303,23 @@ jobs:
           DIGEST="sha256:$(docker buildx imagetools inspect "${IMG}:${TAG}" --raw | sha256sum | cut -d' ' -f1)"
           # Fulcio certs bind the workflow identity; consumers verify with
           # the same issuer + a repo-scoped identity regexp.
-          cosign verify \
-            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "https://github.com/Axel-DaMage/joidy/.*" \
-            "${IMG}@${DIGEST}"
+          # Retry with backoff: cosign v3 pushes signatures as OCI 1.1
+          # referrers and Docker Hub's referrers index is eventually
+          # consistent — verifying immediately after the push used to fail
+          # with "no signatures found" even though the signature landed
+          # (#1801). 6 attempts x 20s rides out the propagation lag while
+          # keeping a genuinely broken signature bounded.
+          for attempt in 1 2 3 4 5 6; do
+            if cosign verify \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+              --certificate-identity-regexp "https://github.com/Axel-DaMage/joidy/.*" \
+              "${IMG}@${DIGEST}"; then
+              break
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "::error::cosign verify still failing after 6 attempts — signature for ${IMG}@${DIGEST} never became visible."
+              exit 1
+            fi
+            echo "cosign verify attempt $attempt failed — retrying in 20s..."
+            sleep 20
+          done
