@@ -1714,6 +1714,8 @@
       "ciudad": "City",
       "orbita": "Orbit"
     },
+    "stagePreview": "stage",
+    "stagePreviewLabel": "Stage {n}",
     "days": "days",
     "xp": "xp",
     "notes": "notes",
