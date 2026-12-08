@@ -50,6 +50,8 @@
     googleEvent = null,
     initialDate = null,
     initialTime = null,
+    initialGoalId = null,
+    initialTitle = null,
     goals = [],
     connected = false,
     saving = false,
@@ -66,6 +68,10 @@
     googleEvent?: CalendarEvent | null;
     initialDate?: string | null;
     initialTime?: string | null;
+    /** Create-mode seed: prefill the goal link (locked ritual placement, #1812). */
+    initialGoalId?: number | null;
+    /** Create-mode seed: prefill the title. */
+    initialTitle?: string | null;
     goals?: Goal[];
     connected?: boolean;
     saving?: boolean;
@@ -150,7 +156,7 @@
       goalId = null;
       publishToGoogle = false;
     } else {
-      title = '';
+      title = initialTitle ?? '';
       date = initialDate ?? '';
       startTime = initialTime?.slice(0, 5) ?? '';
       endTime = '';
@@ -161,7 +167,7 @@
       description = '';
       location = '';
       attendees = '';
-      goalId = null;
+      goalId = initialGoalId;
       publishToGoogle = false;
     }
   });

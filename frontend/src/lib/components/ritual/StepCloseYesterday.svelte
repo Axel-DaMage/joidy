@@ -1,0 +1,110 @@
+<script lang="ts">
+  /**
+   * Step 0 — Close yesterday (#1809): only rendered when the previous
+   * session is still open. The user decides what happens to its pending
+   * items; "carry over" is the default so Enter advances.
+   */
+  import { t } from 'svelte-i18n';
+  import { popIn } from '$lib/utils/motion';
+  import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
+
+  let {
+    pendingCount = 0,
+    carryOver = $bindable(true),
+  }: {
+    pendingCount: number;
+    carryOver: boolean;
+  } = $props();
+</script>
+
+<div class="step-close">
+  <h2 class="step-title">{$t('ritual.steps.close_yesterday.title')}</h2>
+  <p class="step-hint">
+    {$t('ritual.steps.close_yesterday.hint', { values: { count: pendingCount } })}
+  </p>
+
+  <div class="close-options" role="radiogroup" aria-label={$t('ritual.steps.close_yesterday.title')}>
+    <label class="close-option" class:selected={carryOver} in:popIn>
+      <input type="radio" name="ritual-carry" bind:group={carryOver} value={true} />
+      <RotateCcw size={15} />
+      <span class="close-option-text">
+        <strong>{$t('ritual.steps.close_yesterday.carry')}</strong>
+        <span class="caption">{$t('ritual.steps.close_yesterday.carryHint')}</span>
+      </span>
+    </label>
+    <label class="close-option" class:selected={!carryOver} in:popIn={{ delay: 60 }}>
+      <input type="radio" name="ritual-carry" bind:group={carryOver} value={false} />
+      <Trash2 size={15} />
+      <span class="close-option-text">
+        <strong>{$t('ritual.steps.close_yesterday.drop')}</strong>
+        <span class="caption">{$t('ritual.steps.close_yesterday.dropHint')}</span>
+      </span>
+    </label>
+  </div>
+</div>
+
+<style>
+  .step-close {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+  }
+
+  .step-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .step-hint {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+    max-width: 60ch;
+  }
+
+  .close-options {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    max-width: 520px;
+  }
+
+  .close-option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s2);
+    padding: var(--s3);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    cursor: pointer;
+    color: var(--text-secondary);
+    transition:
+      border-color var(--t-fast),
+      background var(--t-fast);
+  }
+
+  .close-option:hover {
+    background: var(--hover);
+  }
+
+  .close-option.selected {
+    border-color: var(--xp);
+    color: var(--text-primary);
+  }
+
+  .close-option input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .close-option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 13px;
+  }
+</style>

@@ -1,0 +1,387 @@
+<script lang="ts">
+  /**
+   * Step 3 — Choose (#1809 + #1810): pick 1 primary + up to `limit` secondary
+   * goals from the deterministic shortlist, plus unlimited light tasks.
+   * When `GET /ritual/shortlist` 404s the component degrades to the top
+   * active goals by priority with a sensible base limit.
+   */
+  import { t } from 'svelte-i18n';
+  import type { Goal, RitualShortlist } from '$lib/api';
+  import { popIn, staggerDelay } from '$lib/utils/motion';
+  import type { RitualContext } from './pipeline';
+  import Star from 'lucide-svelte/icons/star';
+  import Plus from 'lucide-svelte/icons/plus';
+  import X from 'lucide-svelte/icons/x';
+  import Feather from 'lucide-svelte/icons/feather';
+
+  let {
+    ctx,
+    shortlist,
+    shortlistFailed,
+    goals,
+    lightTasks = $bindable<string[]>([]),
+  }: {
+    ctx: RitualContext;
+    shortlist: RitualShortlist | null;
+    shortlistFailed: boolean;
+    goals: Goal[];
+    lightTasks: string[];
+  } = $props();
+
+  interface Candidate {
+    goal: Goal;
+    reasons: string[];
+    score: number;
+  }
+
+  // Ranked candidates: the server's shortlist, else the top active goals by
+  // priority (the documented fallback for a missing #1810 backend).
+  let candidates = $derived.by((): Candidate[] => {
+    if (shortlist) return shortlist.items;
+    return [...goals]
+      .sort((a, b) => b.priority - a.priority)
+      .slice(0, 8)
+      .map((goal) => ({ goal, reasons: [], score: goal.priority }));
+  });
+
+  function reasonLabel(reason: string): string {
+    const key = `ritual.choose.reasons.${reason}`;
+    const translated = $t(key);
+    // svelte-i18n echoes the key back when it's missing — fall through to a
+    // generic label so unknown reason codes still read sensibly.
+    return translated === key ? $t('ritual.choose.reasons.other') : translated;
+  }
+
+  function selectPrimary(goalId: number): void {
+    if (ctx.primaryGoalId === goalId) return;
+    ctx.primaryGoalId = goalId;
+    // A goal can't be primary AND secondary at once.
+    ctx.secondaryGoalIds = ctx.secondaryGoalIds.filter((id) => id !== goalId);
+  }
+
+  function toggleSecondary(goalId: number): void {
+    if (ctx.primaryGoalId === goalId) return;
+    if (ctx.secondaryGoalIds.includes(goalId)) {
+      ctx.secondaryGoalIds = ctx.secondaryGoalIds.filter((id) => id !== goalId);
+    } else if (ctx.secondaryGoalIds.length < ctx.secondaryLimit) {
+      ctx.secondaryGoalIds = [...ctx.secondaryGoalIds, goalId];
+    }
+  }
+
+  // Keep the ordering list used by degraded scheduling in sync with picks.
+  $effect(() => {
+    ctx.orderedGoalIds = [
+      ...(ctx.primaryGoalId !== null ? [ctx.primaryGoalId] : []),
+      ...ctx.secondaryGoalIds,
+    ];
+  });
+
+  let lightDraft = $state('');
+
+  function addLightTask(): void {
+    const title = lightDraft.trim();
+    if (!title) return;
+    lightTasks = [...lightTasks, title];
+    lightDraft = '';
+  }
+
+  function removeLightTask(index: number): void {
+    lightTasks = lightTasks.filter((_, i) => i !== index);
+  }
+</script>
+
+<div class="step-choose">
+  <h2 class="step-title">{$t('ritual.steps.choose.title')}</h2>
+  <p class="step-hint">
+    {$t('ritual.steps.choose.hint', { values: { limit: ctx.secondaryLimit } })}
+    <span class="limit-source caption">
+      {$t(`ritual.choose.limitSource.${shortlist?.limit_source ?? 'base'}`)}
+    </span>
+  </p>
+
+  <div class="choose-list" role="listbox" aria-label={$t('ritual.steps.choose.title')} aria-multiselectable="true">
+    {#each candidates as cand, i (cand.goal.id)}
+      {@const isPrimary = ctx.primaryGoalId === cand.goal.id}
+      {@const isSecondary = ctx.secondaryGoalIds.includes(cand.goal.id)}
+      {@const secondaryFull =
+        !isSecondary && ctx.secondaryGoalIds.length >= ctx.secondaryLimit}
+      <div
+        class="choose-item"
+        class:primary={isPrimary}
+        class:secondary={isSecondary}
+        in:popIn={{ delay: staggerDelay(i) }}
+      >
+        <button
+          type="button"
+          class="choose-primary-btn"
+          role="radio"
+          aria-checked={isPrimary}
+          title={$t('ritual.choose.makePrimary')}
+          aria-label={$t('ritual.choose.makePrimary')}
+          onclick={() => selectPrimary(cand.goal.id)}
+        >
+          <Star size={14} fill={isPrimary ? 'currentColor' : 'none'} />
+        </button>
+        <span class="choose-main">
+          <span class="choose-title">
+            {cand.goal.title}
+            {#if isPrimary}<span class="choose-badge primary-badge">{$t('ritual.choose.primary')}</span>{/if}
+            {#if isSecondary}<span class="choose-badge">{$t('ritual.choose.secondary')}</span>{/if}
+          </span>
+          {#if cand.reasons.length > 0}
+            <span class="choose-reasons caption">
+              {cand.reasons.map(reasonLabel).join(' · ')}
+            </span>
+          {/if}
+        </span>
+        <button
+          type="button"
+          class="btn btn-ghost choose-secondary-btn"
+          disabled={!isSecondary && (isPrimary || secondaryFull)}
+          aria-pressed={isSecondary}
+          onclick={() => toggleSecondary(cand.goal.id)}
+        >
+          {#if isSecondary}
+            <X size={12} />
+            {$t('ritual.choose.removeSecondary')}
+          {:else}
+            <Plus size={12} />
+            {$t('ritual.choose.addSecondary')}
+          {/if}
+        </button>
+      </div>
+    {:else}
+      <p class="caption choose-empty">
+        {shortlistFailed ? $t('ritual.choose.noGoalsFallback') : $t('ritual.choose.noGoals')}
+      </p>
+    {/each}
+  </div>
+
+  <div class="light-block">
+    <span class="checkin-label">
+      <Feather size={11} />
+      {$t('ritual.choose.lightTasks')}
+    </span>
+    <form
+      class="light-add"
+      onsubmit={(e) => {
+        e.preventDefault();
+        addLightTask();
+      }}
+    >
+      <input
+        class="input light-input"
+        type="text"
+        bind:value={lightDraft}
+        placeholder={$t('ritual.choose.lightPlaceholder')}
+        aria-label={$t('ritual.choose.lightPlaceholder')}
+        maxlength="200"
+      />
+      <button type="submit" class="btn btn-ghost" disabled={!lightDraft.trim()} aria-label={$t('ritual.choose.addLight')}>
+        <Plus size={14} />
+      </button>
+    </form>
+    {#if lightTasks.length > 0}
+      <ul class="light-list">
+        {#each lightTasks as task, i (i)}
+          <li class="light-item">
+            <span class="light-title">{task}</span>
+            <button
+              type="button"
+              class="btn btn-ghost triage-btn"
+              aria-label={$t('common.delete')}
+              onclick={() => removeLightTask(i)}
+            >
+              <X size={12} />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .step-choose {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+    min-height: 0;
+  }
+
+  .step-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .step-hint {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+    max-width: 60ch;
+  }
+
+  .limit-source {
+    font-style: italic;
+  }
+
+  .choose-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    overflow-y: auto;
+  }
+
+  .choose-item {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s2) var(--s3);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    transition: border-color var(--t-fast);
+  }
+
+  .choose-item.primary {
+    border-color: var(--xp);
+  }
+
+  .choose-item.secondary {
+    border-color: var(--link);
+  }
+
+  .choose-primary-btn {
+    display: inline-flex;
+    padding: 5px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: var(--r);
+    flex-shrink: 0;
+  }
+
+  .choose-primary-btn:hover {
+    color: var(--xp);
+    background: var(--hover);
+  }
+
+  .choose-item.primary .choose-primary-btn {
+    color: var(--xp);
+  }
+
+  .choose-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .choose-title {
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .choose-badge {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--link) 15%, transparent);
+    color: var(--link);
+    flex-shrink: 0;
+  }
+
+  .choose-badge.primary-badge {
+    background: color-mix(in srgb, var(--xp) 18%, transparent);
+    color: var(--xp);
+  }
+
+  .choose-reasons {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .choose-secondary-btn {
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .choose-empty {
+    margin: 0;
+    font-style: italic;
+  }
+
+  .light-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    padding: var(--s3);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+  }
+
+  .checkin-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .light-add {
+    display: flex;
+    gap: var(--s2);
+  }
+
+  .light-input {
+    flex: 1;
+    font-size: 13px;
+  }
+
+  .light-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .light-item {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font-size: 12px;
+    padding: 2px 0;
+  }
+
+  .light-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .triage-btn {
+    padding: 4px;
+  }
+</style>
