@@ -237,6 +237,7 @@ def evaluate_active_goals(db: Session):
     never inside a GET endpoint.
     """
     now = datetime.now(UTC)
+    # Local midnight is deliberate (#1818 audit): goal expiry/rot/weekly review are calendar-deadline semantics.
     today = get_local_today()
     active_goals = GoalRepository(db).get_active()
 

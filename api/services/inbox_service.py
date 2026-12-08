@@ -633,6 +633,7 @@ def _assign_goal_to_today(db: Session, goal: Goal) -> None:
     from routers.planning import _mirror_new_assignments_to_tasks
     from services import task_google_sync
 
+    # Local midnight is deliberate (#1818 audit): planning assignments mirror external calendar dates.
     today = get_local_today()
     exists = (
         db.query(PlanningAssignment)

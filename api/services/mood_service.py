@@ -3,13 +3,15 @@
 from datetime import date, timedelta
 
 from models.mood_entry import MoodEntry
-from services.timezone_utils import get_local_today
+from services.timezone_utils import get_logical_today
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 
 def _today() -> date:
-    return get_local_today()
+    # Mood entries are user-activity attribution — the cutoff-aware logical
+    # day (#1818), so a check-in at 02:00 belongs to the evening's day.
+    return get_logical_today()
 
 
 def create_or_update_mood(db: Session, user_id: int, score: int, note: str | None = None) -> MoodEntry:

@@ -8,7 +8,7 @@ compute_streak and backfill_streak_history.
 import sys
 import types
 import unittest
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
@@ -24,6 +24,7 @@ from services.personal_streak_service import (
     backfill_streak_history,
     compute_streak,
 )
+from services.timezone_utils import get_logical_today
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
@@ -49,7 +50,18 @@ class PersonalStreakTestBase(unittest.TestCase):
         self.engine.dispose()
 
     def _today(self) -> date:
-        return datetime.now(UTC).date()
+        # compute_streak derives against the logical (cutoff-aware) day since
+        # #1818 — use the same definition or the suite flakes between 00:00
+        # and the 04:00 cutoff.
+        return get_logical_today()
+
+    def _created_today(self) -> datetime:
+        """A created_at timestamp inside the current logical day.
+
+        Backfill fills up to ``created_at.date()``; using the logical day here
+        keeps the fill window consistent no matter the wall-clock hour.
+        """
+        return datetime.combine(self._today(), time(12, 0))
 
     def _create_streak(self, db, **kwargs) -> PersonalStreak:
         defaults = {
@@ -148,7 +160,7 @@ class BackfillStreakHistoryTest(PersonalStreakTestBase):
         start = self._today() - timedelta(days=5)
         streak = self._create_streak(db, start_date=start)
         # Set created_at to today so backfill covers start..yesterday.
-        streak.created_at = datetime.now(UTC)
+        streak.created_at = self._created_today()
         db.commit()
         db.refresh(streak)
 
@@ -171,7 +183,7 @@ class BackfillStreakHistoryTest(PersonalStreakTestBase):
         db = self.Session()
         start = self._today() - timedelta(days=6)
         streak = self._create_streak(db, start_date=start, frequency="every_n", frequency_days=2)
-        streak.created_at = datetime.now(UTC)
+        streak.created_at = self._created_today()
         db.commit()
         db.refresh(streak)
 
@@ -189,7 +201,7 @@ class BackfillStreakHistoryTest(PersonalStreakTestBase):
         db = self.Session()
         start = self._today() - timedelta(days=2000)
         streak = self._create_streak(db, start_date=start)
-        streak.created_at = datetime.now(UTC)
+        streak.created_at = self._created_today()
         db.commit()
         db.refresh(streak)
 
@@ -208,7 +220,7 @@ class BackfillStreakHistoryTest(PersonalStreakTestBase):
         db = self.Session()
         start = self._today() - timedelta(days=30)
         streak = self._create_streak(db, start_date=start)
-        streak.created_at = datetime.now(UTC)
+        streak.created_at = self._created_today()
         db.commit()
         db.refresh(streak)
 
@@ -233,7 +245,7 @@ class BackfillStreakHistoryTest(PersonalStreakTestBase):
         db = self.Session()
         start = self._today() - timedelta(days=3)
         streak = self._create_streak(db, start_date=start)
-        streak.created_at = datetime.now(UTC)
+        streak.created_at = self._created_today()
         db.commit()
         db.refresh(streak)
 
