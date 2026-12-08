@@ -1,0 +1,385 @@
+"""Daily ritual session tests (#1808).
+
+Covers the once-per-ritual-day invariants: lazy exactly-once creation
+(unique constraint + upsert), step resume, idempotent complete/skip/close,
+skipped → completed within the same ritual day, and the lazy/bulk auto-close
+of stale sessions.
+"""
+
+import threading
+from datetime import date, timedelta
+
+import pytest
+from fastapi import HTTPException
+from models.daily_session import DailySession
+from models.goal import Goal, GoalState
+from services import ritual_service
+from services.timezone_utils import get_ritual_day
+from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
+
+USER = 1
+
+
+def _today() -> date:
+    return get_ritual_day()
+
+
+def _seed_session(db_session, *, day: date, status: str = "completed", closed: bool = False) -> DailySession:
+    """Insert a session row directly for a given ritual day."""
+    from datetime import UTC, datetime
+
+    session = DailySession(
+        user_id=USER,
+        day=day,
+        startup_status=status,
+        closed_at=datetime.now(UTC) if closed else None,
+        close_mode="manual" if closed else None,
+    )
+    db_session.add(session)
+    db_session.commit()
+    return session
+
+
+def _count_sessions(db_session) -> int:
+    count: int = db_session.query(DailySession).filter(DailySession.user_id == USER).count()
+    return count
+
+
+class TestLazyCreation:
+    def test_get_today_creates_pending_session(self, db_session):
+        session, previous_open, ritual_day = ritual_service.get_today_state(db_session, USER)
+        assert session.day == ritual_day == _today()
+        assert session.startup_status == "pending"
+        assert session.startup_step is None
+        assert previous_open is None
+
+    def test_get_today_is_idempotent(self, db_session):
+        first, _, _ = ritual_service.get_today_state(db_session, USER)
+        second, _, _ = ritual_service.get_today_state(db_session, USER)
+        assert second.id == first.id
+        assert _count_sessions(db_session) == 1
+
+
+class TestExactlyOnce:
+    @pytest.mark.real_commit
+    def test_unique_constraint_blocks_duplicate_day(self, db_session):
+        db_session.add(DailySession(user_id=USER, day=_today(), startup_status="pending"))
+        db_session.commit()
+        db_session.add(DailySession(user_id=USER, day=_today(), startup_status="pending"))
+        with pytest.raises(IntegrityError):
+            db_session.flush()
+        db_session.rollback()
+
+    def test_get_or_create_recovers_from_insert_race(self, db_session, monkeypatch):
+        """A racing peer's insert wins between our SELECT and our flush: the
+        unique constraint fires and we return the winner's row (#1808)."""
+        existing = ritual_service.get_or_create_session(db_session, USER, _today())
+        db_session.commit()
+
+        calls = 0
+        real_get = ritual_service._get_session
+
+        def stale_first_read(db, user_id, day):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return None  # the peer's row was not visible yet
+            return real_get(db, user_id, day)
+
+        monkeypatch.setattr(ritual_service, "_get_session", stale_first_read)
+        session = ritual_service.get_or_create_session(db_session, USER, _today())
+
+        assert session.id == existing.id
+        assert session.day == _today()
+        assert _count_sessions(db_session) == 1
+
+    def test_concurrent_creation_yields_one_row(self, tmp_path):
+        """N devices hitting the lazy creation at once produce exactly one
+        session row for the ritual day."""
+        engine = create_engine(f"sqlite:///{tmp_path}/ritual.db")
+        DailySession.__table__.create(engine)
+        make_session = sessionmaker(bind=engine)
+
+        barrier = threading.Barrier(4)
+        errors: list[BaseException] = []
+        ids: list[int] = []
+        day = _today()
+
+        def worker():
+            try:
+                barrier.wait(timeout=10)
+                with make_session() as session:
+                    row = ritual_service.get_or_create_session(session, USER, day)
+                    session.commit()
+                    ids.append(row.id)
+            except BaseException as exc:  # noqa: BLE001 — collect and assert below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+
+        assert errors == []
+        assert len(ids) == 4
+        assert len(set(ids)) == 1
+        with make_session() as check:
+            assert check.query(DailySession).filter(DailySession.day == day).count() == 1
+
+
+class TestRecordStep:
+    def test_step_sets_in_progress_and_pointer(self, db_session):
+        session = ritual_service.record_step(db_session, USER, "checkin")
+        assert session.startup_status == "in_progress"
+        assert session.startup_step == "checkin"
+        assert session.startup_started_at is not None
+
+    def test_step_resume_keeps_started_at(self, db_session):
+        first = ritual_service.record_step(db_session, USER, "checkin")
+        second = ritual_service.record_step(db_session, USER, "choose")
+        assert second.startup_step == "choose"
+        assert second.startup_started_at == first.startup_started_at
+
+    def test_step_after_completed_is_noop(self, db_session):
+        goal = Goal(title="Primary")
+        db_session.add(goal)
+        db_session.commit()
+        ritual_service.complete_startup(db_session, USER, goal.id, [], [])
+        session = ritual_service.record_step(db_session, USER, "checkin")
+        assert session.startup_status == "completed"
+        assert session.startup_step == "launch"
+
+
+class TestSkipAndComplete:
+    def _goal(self, db_session, title="G", state=GoalState.ACTIVE) -> Goal:
+        goal = Goal(title=title, state=state)
+        db_session.add(goal)
+        db_session.commit()
+        return goal
+
+    def test_skip_marks_skipped(self, db_session):
+        session = ritual_service.skip_startup(db_session, USER)
+        assert session.startup_status == "skipped"
+        assert session.skipped_at is not None
+
+    def test_skip_is_idempotent(self, db_session):
+        first = ritual_service.skip_startup(db_session, USER)
+        second = ritual_service.skip_startup(db_session, USER)
+        assert second.startup_status == "skipped"
+        assert second.skipped_at == first.skipped_at
+
+    def test_skip_then_step_resumes(self, db_session):
+        ritual_service.skip_startup(db_session, USER)
+        session = ritual_service.record_step(db_session, USER, "choose")
+        assert session.startup_status == "in_progress"
+        assert session.startup_step == "choose"
+        # skipped_at is preserved — it records that the skip happened.
+        assert session.skipped_at is not None
+
+    def test_skipped_then_completed_same_day(self, db_session):
+        goal = self._goal(db_session)
+        ritual_service.skip_startup(db_session, USER)
+        session = ritual_service.complete_startup(db_session, USER, goal.id, [], [])
+        assert session.startup_status == "completed"
+        assert session.startup_completed_at is not None
+        assert session.plan_json["primary_goal_id"] == goal.id
+
+    def test_complete_is_idempotent(self, db_session):
+        goal = self._goal(db_session)
+        first = ritual_service.complete_startup(db_session, USER, goal.id, [goal.id], [])
+        assert first.plan_json["secondary_goal_ids"] == []  # primary deduped out
+        # A second call — even with a different plan — leaves the day untouched.
+        other = self._goal(db_session, title="Other")
+        second = ritual_service.complete_startup(db_session, USER, other.id, [], [])
+        assert second.startup_completed_at == first.startup_completed_at
+        assert second.plan_json["primary_goal_id"] == goal.id
+
+    def test_complete_stores_normalized_plan(self, db_session):
+        p = self._goal(db_session, "P")
+        s1 = self._goal(db_session, "S1")
+        s2 = self._goal(db_session, "S2")
+        session = ritual_service.complete_startup(db_session, USER, p.id, [s1.id, s2.id, s1.id], [])
+        assert session.plan_json == {
+            "primary_goal_id": p.id,
+            "secondary_goal_ids": [s1.id, s2.id],
+            "light_task_ids": [],
+        }
+
+    def test_complete_rejects_missing_goal(self, db_session):
+        with pytest.raises(HTTPException) as exc:
+            ritual_service.complete_startup(db_session, USER, 999999, [], [])
+        assert exc.value.status_code == 422
+
+    def test_complete_rejects_terminal_goal(self, db_session):
+        goal = self._goal(db_session, "Done", state=GoalState.COMPLETED)
+        with pytest.raises(HTTPException) as exc:
+            ritual_service.complete_startup(db_session, USER, goal.id, [], [])
+        assert exc.value.status_code == 422
+
+    def test_skip_after_completed_is_noop(self, db_session):
+        goal = self._goal(db_session)
+        ritual_service.complete_startup(db_session, USER, goal.id, [], [])
+        session = ritual_service.skip_startup(db_session, USER)
+        assert session.startup_status == "completed"
+        assert session.skipped_at is None
+
+
+class TestClose:
+    def test_close_today_is_manual(self, db_session):
+        session = ritual_service.close_session(db_session, USER)
+        assert session.day == _today()
+        assert session.closed_at is not None
+        assert session.close_mode == "manual"
+
+    def test_close_is_idempotent(self, db_session):
+        first = ritual_service.close_session(db_session, USER)
+        second = ritual_service.close_session(db_session, USER)
+        assert second.closed_at == first.closed_at
+        assert second.close_mode == "manual"
+
+    def test_close_records_retro_and_carry_over(self, db_session):
+        session = ritual_service.close_session(
+            db_session,
+            USER,
+            retro_line="Shipped the plan",
+            carry_over_goal_ids=[7, 7, 9],
+            dropped_goal_ids=[3],
+        )
+        assert session.retro_line == "Shipped the plan"
+        assert session.plan_json["carry_over_goal_ids"] == [7, 9]
+        assert session.plan_json["dropped_goal_ids"] == [3]
+
+    def test_close_past_day_is_auto(self, db_session):
+        yesterday = _today() - timedelta(days=1)
+        stale = _seed_session(db_session, day=yesterday, status="skipped")
+        session = ritual_service.close_session(db_session, USER, day=yesterday)
+        assert session.id == stale.id
+        assert session.closed_at is not None
+        assert session.close_mode == "auto"
+
+    def test_close_future_day_rejected(self, db_session):
+        with pytest.raises(HTTPException) as exc:
+            ritual_service.close_session(db_session, USER, day=_today() + timedelta(days=1))
+        assert exc.value.status_code == 422
+
+    def test_close_missing_past_day_404(self, db_session):
+        with pytest.raises(HTTPException) as exc:
+            ritual_service.close_session(db_session, USER, day=_today() - timedelta(days=5))
+        assert exc.value.status_code == 404
+
+
+class TestAutoClose:
+    def test_stale_sessions_auto_closed_in_bulk(self, db_session):
+        today = _today()
+        old1 = _seed_session(db_session, day=today - timedelta(days=3), status="skipped")
+        old2 = _seed_session(db_session, day=today - timedelta(days=2), status="completed")
+        yesterday = _seed_session(db_session, day=today - timedelta(days=1), status="completed")
+
+        _, previous_open, _ = ritual_service.get_today_state(db_session, USER)
+
+        db_session.refresh(old1)
+        db_session.refresh(old2)
+        db_session.refresh(yesterday)
+        # Older than yesterday → sealed in bulk, no prompt per missed day.
+        assert old1.closed_at is not None and old1.close_mode == "auto"
+        assert old2.closed_at is not None and old2.close_mode == "auto"
+        # Yesterday stays open so the UI can resolve it in step 0.
+        assert yesterday.closed_at is None
+        assert previous_open is not None and previous_open.id == yesterday.id
+
+    def test_closed_sessions_are_untouched(self, db_session):
+        today = _today()
+        already = _seed_session(db_session, day=today - timedelta(days=3), closed=True)
+        original_closed_at = already.closed_at
+        ritual_service.get_today_state(db_session, USER)
+        db_session.refresh(already)
+        assert already.closed_at == original_closed_at
+        assert already.close_mode == "manual"
+
+    def test_yesterday_open_drives_applicable_steps(self, db_session):
+        today = _today()
+        _seed_session(db_session, day=today - timedelta(days=1))
+        _, previous_open, _ = ritual_service.get_today_state(db_session, USER)
+        steps = ritual_service.applicable_steps(previous_open)
+        assert steps[0] == "close_yesterday"
+
+    def test_no_open_yesterday_drops_step_zero(self, db_session):
+        ritual_service.get_today_state(db_session, USER)
+        steps = ritual_service.applicable_steps(None)
+        assert "close_yesterday" not in steps
+
+
+class TestRouter:
+    def test_get_today_shape(self, client):
+        resp = client.get("/ritual/today")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["session"]["startup_status"] == "pending"
+        assert body["ritual_day"] == _today().isoformat()
+        assert body["cutoff_hour"] == 4
+        assert body["yesterday_open"] is False
+        assert body["previous_session"] is None
+        assert "close_yesterday" not in body["steps"]
+
+    def test_get_today_requires_auth(self, client_no_auth):
+        assert client_no_auth.get("/ritual/today").status_code == 401
+
+    def test_step_endpoint(self, client):
+        resp = client.post("/ritual/startup/step", json={"step": "checkin"})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["startup_status"] == "in_progress"
+        assert body["startup_step"] == "checkin"
+
+    def test_step_endpoint_validates_slug(self, client):
+        assert client.post("/ritual/startup/step", json={"step": "bad step!"}).status_code == 422
+        assert client.post("/ritual/startup/step", json={"step": ""}).status_code == 422
+
+    def test_skip_endpoint(self, client):
+        resp = client.post("/ritual/startup/skip")
+        assert resp.status_code == 200
+        assert resp.json()["startup_status"] == "skipped"
+
+    def test_complete_endpoint(self, client, db_session):
+        goal = Goal(title="Primary")
+        db_session.add(goal)
+        db_session.commit()
+        resp = client.post(
+            "/ritual/startup/complete",
+            json={"plan": {"primary_goal_id": goal.id, "secondary_goal_ids": [], "light_task_ids": []}},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["startup_status"] == "completed"
+        assert body["plan"]["primary_goal_id"] == goal.id
+
+    def test_complete_endpoint_rejects_unknown_goal(self, client):
+        resp = client.post("/ritual/startup/complete", json={"plan": {"primary_goal_id": 424242}})
+        assert resp.status_code == 422
+
+    def test_close_endpoint(self, client):
+        resp = client.post("/ritual/close", json={"retro_line": "Good day"})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["closed_at"] is not None
+        assert body["close_mode"] == "manual"
+        assert body["retro_line"] == "Good day"
+
+    def test_close_endpoint_empty_body(self, client):
+        resp = client.post("/ritual/close")
+        assert resp.status_code == 200
+        assert resp.json()["close_mode"] == "manual"
+
+    def test_full_flow_skip_to_complete(self, client, db_session):
+        goal = Goal(title="P")
+        db_session.add(goal)
+        db_session.commit()
+        client.post("/ritual/startup/step", json={"step": "checkin"})
+        assert client.post("/ritual/startup/skip").json()["startup_status"] == "skipped"
+        # "Do Startup" re-entry resumes, then completes the same ritual day.
+        assert client.post("/ritual/startup/step", json={"step": "choose"}).json()["startup_status"] == "in_progress"
+        resp = client.post("/ritual/startup/complete", json={"plan": {"primary_goal_id": goal.id}})
+        assert resp.json()["startup_status"] == "completed"

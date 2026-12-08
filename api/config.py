@@ -108,5 +108,11 @@ class Settings(BaseSettings):
     # so behaviour is unchanged when not configured. See issue #650.
     user_timezone: str = "UTC"
 
+    # Local hour (0-23) at which the daily-ritual day rolls over (#1808).
+    # Sits next to user_timezone: both are inputs to
+    # services.timezone_utils.get_ritual_day(). The default 04:00 keeps work
+    # past midnight inside the same ritual day; env var RITUAL_DAY_CUTOFF_HOUR.
+    ritual_day_cutoff_hour: int = 4
+
 
 settings = Settings()
