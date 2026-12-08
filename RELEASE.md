@@ -34,6 +34,7 @@ Release branches are not required for this project; tags on `main` are enough.
 1. Make sure `main` is green (CI passes).
 2. Update `CHANGELOG.md`: move `[Unreleased]` body to a new `[X.Y.Z] - YYYY-MM-DD` section, add a fresh empty `[Unreleased]`.
 3. Trigger the release workflow manually via `workflow_dispatch` with the desired version tag (e.g. `v0.3.0`, `v0.3.0-alpha.1`).
+   The push-triggered auto-run that fires on the same merge **yields automatically**: while waiting for the CI gate it polls for a manual dispatch on the same commit and exits without tagging when one exists — no manual cancellation needed (before this, the auto-run had to be cancelled by hand for v2.1.0/v2.1.1 or it would tag a spurious auto-bump version first).
 4. The workflow bumps version strings via `scripts/release_bump.sh`, commits, tags, and creates the release.
 5. `publish.yml` handles Docker/Homebrew/AUR publishing automatically.
 
