@@ -376,15 +376,27 @@ def _make_daily_sessions(db_session, rows: list[tuple[int, str, str]]):
     here: user_id, day, plan_json) so the reflected reader can be tested."""
     from sqlalchemy import text
 
+    # INTEGER PRIMARY KEY auto-assigns rowids on SQLite but NOT on
+    # PostgreSQL — there the column must be an IDENTITY or every INSERT
+    # without an explicit id violates not-null (this exact divergence hid
+    # behind the sqlite fallback before CI ran the real pg suite).
+    pk = (
+        "INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
+        if db_session.get_bind().dialect.name == "postgresql"
+        else "INTEGER PRIMARY KEY"
+    )
     db_session.execute(
         text(
             "CREATE TABLE IF NOT EXISTS daily_sessions ("
-            "id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, day DATE NOT NULL, plan_json JSON)"
+            # startup_status mirrors the real #1808 schema (NOT NULL) so
+            # this harness also works against databases where the real
+            # migration already created the table.
+            f"id {pk}, user_id INTEGER NOT NULL, day DATE NOT NULL, plan_json JSON, startup_status VARCHAR(16) NOT NULL)"
         )
     )
     for user_id, day, plan in rows:
         db_session.execute(
-            text("INSERT INTO daily_sessions (user_id, day, plan_json) VALUES (:u, :d, :p)"),
+            text("INSERT INTO daily_sessions (user_id, day, plan_json, startup_status) VALUES (:u, :d, :p, 'pending')"),
             {"u": user_id, "d": day, "p": plan},
         )
     db_session.commit()
@@ -434,7 +446,10 @@ def test_carry_over_candidate_boost(db_session):
     """A carried-over goal lands in the pool even when paused and off-context."""
     _make_daily_sessions(
         db_session,
-        [(1, (TODAY - timedelta(days=1)).isoformat(), '{"carry_over_goal_ids": [__GID__]}')],
+        # Valid placeholder JSON — the UPDATE below rewrites it with the
+        # real goal id (an invalid literal like __GID__ makes PostgreSQL
+        # reject the row before the UPDATE ever runs).
+        [(1, (TODAY - timedelta(days=1)).isoformat(), '{"carry_over_goal_ids": [0]}')],
     )
     carried = _goal(
         db_session,
