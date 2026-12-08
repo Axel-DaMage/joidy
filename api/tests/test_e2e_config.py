@@ -6,8 +6,10 @@ Regression coverage for #199: POST /config used to raise NameError because
 
 from unittest.mock import patch
 
+import pytest
 import routers.config as config_router
 from fastapi.testclient import TestClient
+from services.env_file import read_env
 
 
 def test_get_config_returns_200(client: TestClient):
@@ -46,3 +48,40 @@ def test_post_config_returns_200_not_500(client: TestClient, monkeypatch):
     assert written["OBSIDIAN_VAULT_PATH"] == "/tmp/new_vault"
     # monkeypatch restores settings.obsidian_vault_path on teardown (checked
     # by the vault-domain normalization tests running after this one).
+
+
+# ── ritual_day_cutoff_hour (#1819) ─────────────────────────────────────────
+
+
+def test_get_config_ritual_cutoff_null_when_unset(client: TestClient):
+    """Unset key is reported as null (it is a public, non-secret setting)."""
+    resp = client.get("/config")
+    assert resp.status_code == 200
+    assert resp.json()["ritual_day_cutoff_hour"] is None
+
+
+def test_get_config_exposes_ritual_cutoff(client: TestClient, persisted_env):
+    persisted_env.write_text("RITUAL_DAY_CUTOFF_HOUR=3\n")
+    resp = client.get("/config")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ritual_day_cutoff_hour"] == "3"
+    assert "ritual_day_cutoff_hour" in data["configured_keys"]
+
+
+@pytest.mark.parametrize("hour", ["0", "23"])
+def test_post_config_accepts_ritual_cutoff_bounds(client: TestClient, persisted_env, hour):
+    """The cutoff is an hour of day: both inclusive bounds are valid."""
+    resp = client.post("/config", json={"ritual_day_cutoff_hour": hour})
+    assert resp.status_code == 200
+    assert read_env()["RITUAL_DAY_CUTOFF_HOUR"] == hour
+
+
+@pytest.mark.parametrize("hour", ["-1", "24", "abc", "4.5", "4h"])
+def test_post_config_rejects_invalid_ritual_cutoff(client: TestClient, persisted_env, hour):
+    """Non-digit values and out-of-range hours fail with the normal 400 path."""
+    resp = client.post("/config", json={"ritual_day_cutoff_hour": hour})
+    assert resp.status_code == 400
+    assert "ritual_day_cutoff_hour" in resp.json()["detail"]
+    # Nothing may be persisted for the rejected value.
+    assert "RITUAL_DAY_CUTOFF_HOUR" not in read_env()

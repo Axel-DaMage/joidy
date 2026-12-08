@@ -25,6 +25,7 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from config import settings
+from services.env_file import get_persisted
 
 # Cache the ZoneInfo object — constructing it on every call is wasteful and the
 # setting rarely changes at runtime.
@@ -72,18 +73,51 @@ def get_local_today() -> date:
 DEFAULT_RITUAL_CUTOFF_HOUR = 4
 
 
+def _clamp_cutoff_hour(hour: int) -> int:
+    """Clamp a parsed cutoff hour into the valid 0-23 range."""
+    return min(max(hour, 0), 23)
+
+
+def _cutoff_hour_from_settings() -> int:
+    """Cutoff hour from the process-local ``settings`` object."""
+    try:
+        return _clamp_cutoff_hour(int(settings.ritual_day_cutoff_hour))
+    except (TypeError, ValueError):
+        return DEFAULT_RITUAL_CUTOFF_HOUR
+
+
 def get_ritual_cutoff_hour() -> int:
     """Return the local hour (0-23) at which the ritual day rolls over.
 
-    Reads ``settings.ritual_day_cutoff_hour``; a missing or malformed value
-    falls back to ``DEFAULT_RITUAL_CUTOFF_HOUR`` (04:00) and out-of-range
-    values are clamped, so a broken env can never wedge the ritual.
+    Reads the persisted ``.env`` value first — the same cross-worker pattern
+    ``auth_service`` uses for ``AUTH_PASSWORD``/``SECRET_KEY`` (#1819).
+    ``POST /config`` now writes ``RITUAL_DAY_CUTOFF_HOUR`` through
+    ``write_env()`` but only updates the in-memory ``settings`` of the uvicorn
+    worker that served the request; reading the file (via the stat-keyed
+    ``read_env`` cache, so each call costs one ``stat()``) keeps every worker
+    on the same cutoff without a restart.
+
+    Precedence:
+
+    1. Persisted ``RITUAL_DAY_CUTOFF_HOUR`` that parses as an int — clamped
+       to 0-23 (a hand-edited out-of-range file value degrades the same way
+       a bad ``settings`` value does instead of falling through).
+    2. Otherwise ``settings.ritual_day_cutoff_hour`` (absent, empty or
+       malformed persisted value → the process value is the last-known-good
+       loaded at startup).
+    3. ``DEFAULT_RITUAL_CUTOFF_HOUR`` (04:00) when both are unusable.
+
+    A broken env can therefore never wedge the ritual.
     """
-    try:
-        hour = int(settings.ritual_day_cutoff_hour)
-    except (TypeError, ValueError):
-        return DEFAULT_RITUAL_CUTOFF_HOUR
-    return min(max(hour, 0), 23)
+    persisted = get_persisted("RITUAL_DAY_CUTOFF_HOUR")
+    if persisted:
+        try:
+            return _clamp_cutoff_hour(int(persisted))
+        except ValueError:
+            # Malformed persisted value (hand edit, corrupt write): fall
+            # through to the process value like an unset key does.
+            pass
+    return _cutoff_hour_from_settings()
 
 
 def get_logical_today(now: datetime | None = None, cutoff_hour: int | None = None) -> date:

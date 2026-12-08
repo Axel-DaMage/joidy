@@ -7,13 +7,15 @@
   import { getLocale } from '$lib/stores/locale';
   import { themeMode, type ThemeMode } from '$lib/stores/settings';
   import { workMins, breakMins } from '$lib/stores/pomodoro';
+import { refreshRitual } from '$lib/stores/ritual';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
   import {
     ONBOARDING_STEP_IDS,
-    DEFAULT_VAULT_FOLDERS,
     isValidFolderPath,
+    duplicateFolderFields,
     resolveVaultFolders,
     resolveRitualPrefs,
+    backendPrefill,
     loadOnboardingState,
     firstIncompleteStepIndex,
     markOnboardingPending,
@@ -26,6 +28,7 @@
     type RitualPrefs,
     type VaultFolderNames,
   } from '$lib/utils/onboardingPrefs';
+  import { focusTrap } from '$lib/actions/focusTrap';
   import { enter } from '$lib/utils/motion';
   import { logger } from '$lib/utils/logger';
   import { CircleCheckBig, FolderRoot, Moon, Sparkles, Sun, X } from 'lucide-svelte';
@@ -59,6 +62,10 @@
   let stepIndex = 0;
   $: step = steps[stepIndex];
   $: isOptionalStep = (ONBOARDING_STEP_IDS as readonly string[]).includes(step);
+  // Once POST /config/setup succeeds the core steps cannot be replayed —
+  // the endpoint rejects a second setup, so Back stops at the first
+  // personalization step instead of trapping the user on a dead vault step.
+  $: canGoBack = stepIndex > 0 && !(mode === 'setup' && step === 'folders');
 
   // ── Core setup state ────────────────────────────────────────────────────
   let password = '';
@@ -85,6 +92,11 @@
   let themeChoice: ThemeMode = get(themeMode);
   let applying = false;
   let doneMarked = false;
+  /** Per-step edit guards: backend hydration must never clobber input the
+   *  user already typed while the fetch was in flight (#1819). */
+  let foldersEdited = false;
+  let ritualEdited = false;
+  let hydrationPromise: Promise<void> | null = null;
 
   // Folder detection (authenticated only — GET /folders requires a session).
   let existingFolders: Set<string> = new Set();
@@ -101,7 +113,65 @@
     }
     authed = !!getToken();
     maybeDetectFolders();
+    if (authed) void hydrateFromBackend();
   });
+
+  /**
+   * Best-effort backend hydration (#1819): the ui-preferences blob is only
+   * a cache and can be stale on re-run, so each value with a first-class
+   * backend home is re-fetched and merged over the local state. Runs once
+   * per mount — kicked off on mount (re-run, already authed) and again
+   * right after the first-run auto-login. Next/Skip await the in-flight
+   * hydration so a stale cache cannot clobber newer backend values.
+   * Per-step edit guards keep a resolved response from overwriting input
+   * the user already typed while the fetch was in flight.
+   */
+  function hydrateFromBackend(): Promise<void> {
+    if (!authed) return Promise.resolve();
+    if (!hydrationPromise) {
+      hydrationPromise = (async () => {
+        const [cfg, review, secLimit, startLock] = await Promise.allSettled([
+          api.config.get({ silent: true }),
+          api.goals.reviewStatus({ silent: true }),
+          api.userSettings.get<unknown>('ritual_secondary_limit'),
+          api.userSettings.get<unknown>('ritual_startup_lock'),
+        ]);
+        const pre = backendPrefill({
+          vaultInboxFolder: cfg.status === 'fulfilled' ? cfg.value.vault_inbox_folder : undefined,
+          dailyNotesFolder: cfg.status === 'fulfilled' ? cfg.value.daily_notes_folder : undefined,
+          cutoffHour: cfg.status === 'fulfilled' ? cfg.value.ritual_day_cutoff_hour : undefined,
+          reviewWeekday: review.status === 'fulfilled' ? review.value.review_weekday : undefined,
+          secondaryLimit: secLimit.status === 'fulfilled' ? secLimit.value.value : undefined,
+          startupLock: startLock.status === 'fulfilled' ? startLock.value.value : undefined,
+        });
+        if (Object.keys(pre.vaultFolders).length > 0) {
+          const hydratedFolders = resolveVaultFolders({ ...folderNames, ...pre.vaultFolders });
+          // Always align the cache, even when the user has typed: those edits
+          // are unsaved, so a later Skip (which discards them) must fall back
+          // to the backend-hydrated answer rather than the stale pre-hydration
+          // blob.
+          saveVaultFolders(hydratedFolders);
+          if (!foldersEdited) folderNames = hydratedFolders;
+        }
+        if (Object.keys(pre.ritual).length > 0) {
+          const hydratedRitual = resolveRitualPrefs({ ...ritual, ...pre.ritual });
+          saveRitualPrefs(hydratedRitual);
+          if (!ritualEdited) {
+            ritual = hydratedRitual;
+            secondaryMode = typeof ritual.secondaryGoalLimit === 'number' ? 'manual' : 'auto';
+            if (typeof ritual.secondaryGoalLimit === 'number') {
+              secondaryManualLimit = ritual.secondaryGoalLimit;
+            }
+          }
+        }
+      })().catch((e: unknown) => {
+        // Hydration is best-effort by contract: a localStorage/blob failure
+        // must not make Next/Skip permanently dead on this mount.
+        logger.warn('[setupWizard] backend hydration failed:', e);
+      });
+    }
+    return hydrationPromise;
+  }
 
   /** Lazy vault-folder listing — fired once per mount when the folders step
    *  becomes visible (detectExistingFolders guards on 'idle' itself). */
@@ -129,11 +199,13 @@
     }
   }
 
+  $: folderDupFields = duplicateFolderFields(folderNames);
   $: foldersValid =
     isValidFolderPath(folderNames.inbox) &&
     isValidFolderPath(folderNames.objectives) &&
     isValidFolderPath(folderNames.dailyNotes) &&
-    isValidFolderPath(folderNames.skills);
+    isValidFolderPath(folderNames.skills) &&
+    folderDupFields.size === 0;
 
   function validatePassword(): boolean {
     if (password.length < MIN_PASSWORD_LENGTH) {
@@ -178,11 +250,13 @@
           : $t('setupWizard.strengthStrong');
 
   const dayFmt = new Intl.DateTimeFormat(getLocale(), { weekday: 'long' });
-  // 2024-01-07 was a Sunday — weekday labels come from Intl so they follow
-  // the active locale without duplicating day names in the locale files.
+  // Backend convention is `date.weekday()`: 0 = Monday … 6 = Sunday
+  // (review_weekday in PUT /goals/review/settings). 2024-01-01 was a
+  // Monday — weekday labels come from Intl so they follow the active
+  // locale without duplicating day names in the locale files.
   const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6].map((d) => ({
     value: d,
-    label: dayFmt.format(new Date(2024, 0, 7 + d)),
+    label: dayFmt.format(new Date(2024, 0, 1 + d)),
   }));
 
   async function handleSetup() {
@@ -194,7 +268,7 @@
     loading = true;
     try {
       const res = await api.config.setup(password, vaultPath || undefined);
-      showNotification('¡Configuración completada!', 'success');
+      showNotification($t('setupWizard.setupSuccess'), 'success');
       restartNotice = res.requires_restart ? res.restart_reason || '' : '';
       // Flag the personalization pass as pending *before* moving on — an
       // interrupted run auto-resumes on the next authenticated boot (#1819).
@@ -202,8 +276,9 @@
       await tryAutoLogin();
       stepIndex++;
       maybeDetectFolders();
-    } catch (e: any) {
-      showNotification(e.message || 'Error al configurar el sistema', 'error');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '';
+      showNotification(message || $t('setupWizard.setupError'), 'error');
     } finally {
       loading = false;
     }
@@ -222,6 +297,7 @@
         createdAt: new Date().toISOString(),
       });
       authed = true;
+      void hydrateFromBackend();
     } catch (e) {
       // Non-fatal: personalization still writes the user-settings blob and
       // the reload lands on the normal login screen as before (#1819).
@@ -231,21 +307,26 @@
   }
 
   /** Persist the folder names and, when a session exists, push them to the
-   *  backend: `daily_notes_folder` via POST /config (the only name with a
-   *  first-class key today) + best-effort creation of the managed folders.
-   *  Sanitized through resolveVaultFolders so a skipped step never stores
-   *  an invalid name. */
+   *  backend: `daily_notes_folder` + `vault_inbox_folder` via POST /config —
+   *  the inbox key owns its rename/adopt/create matrix server-side (#1811),
+   *  so the inbox is deliberately NOT pre-created here. The remaining
+   *  managed folders are still created best-effort. Sanitized through
+   *  resolveVaultFolders so a skipped step never stores an invalid name. */
   async function applyFolderChoices() {
     const names = resolveVaultFolders(folderNames);
     folderNames = names;
     saveVaultFolders(names);
     if (!authed) return;
     try {
-      await api.config.update({ daily_notes_folder: names.dailyNotes });
+      await api.config.update({
+        daily_notes_folder: names.dailyNotes,
+        vault_inbox_folder: names.inbox,
+      });
     } catch (e) {
-      logger.warn('[setupWizard] daily_notes_folder update failed:', e);
+      logger.warn('[setupWizard] vault folder config update failed:', e);
+      showNotification($t('setupWizard.backendSyncError'), 'error');
     }
-    for (const name of Object.values(names)) {
+    for (const name of [names.objectives, names.dailyNotes, names.skills]) {
       if (existingFolders.has(name)) continue;
       try {
         await api.folders.create(name);
@@ -257,12 +338,47 @@
     }
   }
 
-  function applyRitualPrefs() {
+  /** Persist the ritual prefs to the ui-preferences blob (the wizard's
+   *  prefill/cache) and, when a session exists, write each value to its
+   *  first-class backend — the functional source (#1807):
+   *    cutoff hour      → POST /config `ritual_day_cutoff_hour`
+   *    weekly review    → PUT /goals/review/settings `review_weekday`
+   *                       (date.weekday() convention: 0 = Monday … 6 = Sunday)
+   *    secondary limit  → PUT /user-settings/ritual_secondary_limit
+   *                       (number for a manual cap, null to return to auto)
+   *    startup lock     → PUT /user-settings/ritual_startup_lock (boolean)
+   *  All writes are best-effort — a failure never blocks the wizard. */
+  async function applyRitualPrefs() {
     ritual = resolveRitualPrefs({
       ...ritual,
       secondaryGoalLimit: secondaryMode === 'auto' ? 'auto' : secondaryManualLimit,
     });
     saveRitualPrefs(ritual);
+    if (!authed) return;
+    const results = await Promise.allSettled([
+      api.config.update({ ritual_day_cutoff_hour: String(ritual.dayCutoffHour) }),
+      api.goals.updateReviewSettings({ review_weekday: ritual.weeklyReviewDay }),
+      api.userSettings.set(
+        'ritual_secondary_limit',
+        ritual.secondaryGoalLimit === 'auto' ? null : ritual.secondaryGoalLimit
+      ),
+      api.userSettings.set('ritual_startup_lock', ritual.startupLock),
+    ]);
+    let failedWrites = 0;
+    for (const r of results) {
+      if (r.status === 'rejected') {
+        failedWrites++;
+        logger.warn('[setupWizard] ritual backend write failed:', r.reason);
+      }
+    }
+    if (failedWrites > 0) {
+      showNotification($t('setupWizard.backendSyncError'), 'error');
+    }
+    // The lock flag lives on the GET /ritual/today envelope, not on the
+    // bare session mutations — refresh it now so disabling the lock in a
+    // re-run releases an already-rendered takeover as soon as the wizard
+    // closes instead of waiting for the next focus/visibility poll.
+    await refreshRitual(true);
   }
 
   function applyWorkstyle() {
@@ -277,6 +393,9 @@
     patchUserSettings({ pomodoro: { workMins: w, breakMins: b } });
   }
 
+  /** Theme buttons only stage `themeChoice` — the live `themeMode` store
+   *  (which persists + repaints) is only written here, on apply/skip, so a
+   *  skip or dismissal can never leave a half-chosen theme behind. */
   function applyAppearance() {
     themeMode.set(themeChoice);
   }
@@ -285,13 +404,14 @@
     if (applying) return;
     applying = true;
     try {
+      await hydrateFromBackend();
       if (step === 'folders') {
         if (!foldersValid) return;
         markStepCompleted('folders');
         await applyFolderChoices();
       } else if (step === 'ritual') {
         markStepCompleted('ritual');
-        applyRitualPrefs();
+        await applyRitualPrefs();
       } else if (step === 'workstyle') {
         markStepCompleted('workstyle');
         applyWorkstyle();
@@ -306,33 +426,48 @@
     }
   }
 
-  /** Individual skip: the step is marked answered and its strong defaults
-   *  are persisted — "make every decision mechanically, with good
-   *  defaults" (#1819). */
+  /** Individual skip = "keep the current saved/default answer for this
+   *  step": the fields are reset to their persisted values (unsaved edits
+   *  are ignored), the step is marked answered, and that answer is applied
+   *  — so skipping is functionally identical to pressing Next without
+   *  touching anything (#1819). For appearance the live theme is restored
+   *  (theme buttons only stage `themeChoice`; the real `themeMode.set`
+   *  happens on apply/skip), and for workstyle the live pomodoro stores
+   *  are the saved answer. */
   async function skipStep() {
     if (!isOptionalStep || applying) return;
-    markStepCompleted(step as OnboardingStepId);
-    if (step === 'folders') {
-      folderNames = { ...DEFAULT_VAULT_FOLDERS };
-      applying = true;
-      try {
+    applying = true;
+    try {
+      await hydrateFromBackend();
+      markStepCompleted(step as OnboardingStepId);
+      if (step === 'folders') {
+        folderNames = resolveVaultFolders(loadUserSettings().vaultFolders);
         await applyFolderChoices();
-      } finally {
-        applying = false;
+      } else if (step === 'ritual') {
+        ritual = resolveRitualPrefs(loadUserSettings().ritual);
+        secondaryMode = typeof ritual.secondaryGoalLimit === 'number' ? 'manual' : 'auto';
+        if (typeof ritual.secondaryGoalLimit === 'number') {
+          secondaryManualLimit = ritual.secondaryGoalLimit;
+        }
+        await applyRitualPrefs();
+      } else if (step === 'workstyle') {
+        workMinsVal = get(workMins);
+        breakMinsVal = get(breakMins);
+        applyWorkstyle();
+      } else if (step === 'appearance') {
+        themeChoice = get(themeMode);
+        applyAppearance();
       }
-    } else if (step === 'ritual') {
-      applyRitualPrefs();
-    } else if (step === 'workstyle') {
-      applyWorkstyle();
-    } else if (step === 'appearance') {
-      applyAppearance();
+      if (stepIndex < steps.length - 1) stepIndex++;
+      if (steps[stepIndex] === 'done') finishWizard();
+    } finally {
+      applying = false;
     }
-    if (stepIndex < steps.length - 1) stepIndex++;
-    if (steps[stepIndex] === 'done') finishWizard();
   }
 
   function prevStep() {
-    if (stepIndex > 0) stepIndex--;
+    if (!canGoBack) return;
+    stepIndex--;
     maybeDetectFolders();
   }
 
@@ -363,7 +498,20 @@
 </script>
 
 <div class="setup-wrapper" class:overlay={mode === 'rerun'}>
-  <div class="setup-card">
+  <!-- In rerun mode the card is a modal dialog over the app shell: trapped
+       focus + Escape → closeOverlay (same path as the X button). In
+       first-run 'setup' mode it is the whole document — the trap is
+       harmless and Escape/role stay inert. -->
+  <div
+    class="setup-card"
+    role={mode === 'rerun' ? 'dialog' : undefined}
+    aria-modal={mode === 'rerun' ? 'true' : undefined}
+    aria-label={mode === 'rerun' ? $t('setupWizard.dialogLabel') : undefined}
+    use:focusTrap={{
+      onEscape: mode === 'rerun' ? closeOverlay : undefined,
+      restoreFocus: mode === 'rerun',
+    }}
+  >
     <div class="card-top">
       <div class="logo mono">JOIDY</div>
       <span class="step-indicator mono"
@@ -386,7 +534,7 @@
           <div class="icon-wrap">
             <Sparkles size={32} color="var(--xp)" />
           </div>
-          <h2 class="title">¡Bienvenido a Joidy!</h2>
+          <h2 class="title">{$t('setupWizard.welcomeTitle')}</h2>
           <p class="desc">{$t('setupWizard.introDesc')}</p>
           <button class="btn btn-primary" onclick={() => stepIndex++}
             >{$t('setupWizard.startSetup')}</button
@@ -468,7 +616,7 @@
             {/if}
 
             <div class="actions">
-              <button type="button" class="btn btn-ghost" onclick={prevStep}
+              <button type="button" class="btn btn-ghost" onclick={prevStep} disabled={!canGoBack}
                 >{$t('setupWizard.back')}</button
               >
               <button type="submit" class="btn btn-primary" disabled={!canProceed}
@@ -493,12 +641,9 @@
                 type="text"
                 bind:value={vaultPath}
                 class="input mono"
-                placeholder="~/Documentos/notas/mi-vault"
+                placeholder={$t('setupWizard.vaultPathPlaceholder')}
               />
-              <span class="field-hint mono"
-                >Ej: ~/Documentos/notas/mi-vault — <code>joidy up</code> expande
-                <code>~</code> automáticamente</span
-              >
+              <span class="field-hint mono">{$t('setupWizard.vaultPathHint')}</span>
             </div>
 
             <div class="actions">
@@ -506,7 +651,7 @@
                 type="button"
                 class="btn btn-ghost"
                 onclick={prevStep}
-                disabled={loading}>{$t('setupWizard.back')}</button
+                disabled={loading || !canGoBack}>{$t('setupWizard.back')}</button
               >
               <button type="submit" class="btn btn-primary" disabled={loading}>
                 {loading ? $t('setupWizard.saving') : $t('setupWizard.next')}
@@ -533,12 +678,16 @@
                 type="text"
                 class="input mono"
                 bind:value={folderNames.inbox}
-                aria-invalid={!isValidFolderPath(folderNames.inbox)}
+                oninput={() => (foldersEdited = true)}
+                aria-invalid={!isValidFolderPath(folderNames.inbox) ||
+                  folderDupFields.has('inbox')}
               />
-              {#if existingFolders.has(folderNames.inbox)}
-                <span class="field-hint exists">{$t('setupWizard.folderExists')}</span>
-              {:else if !isValidFolderPath(folderNames.inbox)}
+              {#if !isValidFolderPath(folderNames.inbox)}
                 <span class="field-error">{$t('setupWizard.folderInvalid')}</span>
+              {:else if folderDupFields.has('inbox')}
+                <span class="field-error">{$t('setupWizard.folderDuplicate')}</span>
+              {:else if existingFolders.has(folderNames.inbox)}
+                <span class="field-hint exists">{$t('setupWizard.folderExists')}</span>
               {/if}
             </div>
             <div class="field">
@@ -548,12 +697,16 @@
                 type="text"
                 class="input mono"
                 bind:value={folderNames.objectives}
-                aria-invalid={!isValidFolderPath(folderNames.objectives)}
+                oninput={() => (foldersEdited = true)}
+                aria-invalid={!isValidFolderPath(folderNames.objectives) ||
+                  folderDupFields.has('objectives')}
               />
-              {#if existingFolders.has(folderNames.objectives)}
-                <span class="field-hint exists">{$t('setupWizard.folderExists')}</span>
-              {:else if !isValidFolderPath(folderNames.objectives)}
+              {#if !isValidFolderPath(folderNames.objectives)}
                 <span class="field-error">{$t('setupWizard.folderInvalid')}</span>
+              {:else if folderDupFields.has('objectives')}
+                <span class="field-error">{$t('setupWizard.folderDuplicate')}</span>
+              {:else if existingFolders.has(folderNames.objectives)}
+                <span class="field-hint exists">{$t('setupWizard.folderExists')}</span>
               {/if}
             </div>
             <div class="field">
@@ -563,12 +716,16 @@
                 type="text"
                 class="input mono"
                 bind:value={folderNames.dailyNotes}
-                aria-invalid={!isValidFolderPath(folderNames.dailyNotes)}
+                oninput={() => (foldersEdited = true)}
+                aria-invalid={!isValidFolderPath(folderNames.dailyNotes) ||
+                  folderDupFields.has('dailyNotes')}
               />
-              {#if existingFolders.has(folderNames.dailyNotes)}
-                <span class="field-hint exists">{$t('setupWizard.folderExists')}</span>
-              {:else if !isValidFolderPath(folderNames.dailyNotes)}
+              {#if !isValidFolderPath(folderNames.dailyNotes)}
                 <span class="field-error">{$t('setupWizard.folderInvalid')}</span>
+              {:else if folderDupFields.has('dailyNotes')}
+                <span class="field-error">{$t('setupWizard.folderDuplicate')}</span>
+              {:else if existingFolders.has(folderNames.dailyNotes)}
+                <span class="field-hint exists">{$t('setupWizard.folderExists')}</span>
               {/if}
             </div>
             <div class="field">
@@ -578,12 +735,16 @@
                 type="text"
                 class="input mono"
                 bind:value={folderNames.skills}
-                aria-invalid={!isValidFolderPath(folderNames.skills)}
+                oninput={() => (foldersEdited = true)}
+                aria-invalid={!isValidFolderPath(folderNames.skills) ||
+                  folderDupFields.has('skills')}
               />
-              {#if existingFolders.has(folderNames.skills)}
-                <span class="field-hint exists">{$t('setupWizard.folderExists')}</span>
-              {:else if !isValidFolderPath(folderNames.skills)}
+              {#if !isValidFolderPath(folderNames.skills)}
                 <span class="field-error">{$t('setupWizard.folderInvalid')}</span>
+              {:else if folderDupFields.has('skills')}
+                <span class="field-error">{$t('setupWizard.folderDuplicate')}</span>
+              {:else if existingFolders.has(folderNames.skills)}
+                <span class="field-hint exists">{$t('setupWizard.folderExists')}</span>
               {/if}
             </div>
 
@@ -592,7 +753,7 @@
             {/if}
 
             <div class="actions">
-              <button type="button" class="btn btn-ghost" onclick={prevStep} disabled={applying}
+              <button type="button" class="btn btn-ghost" onclick={prevStep} disabled={applying || !canGoBack}
                 >{$t('setupWizard.back')}</button
               >
               <button
@@ -625,13 +786,19 @@
                 min="0"
                 max="23"
                 bind:value={ritual.dayCutoffHour}
+                oninput={() => (ritualEdited = true)}
               />
               <span class="field-hint">{$t('setupWizard.cutoffHourHint')}</span>
             </div>
 
             <div class="field">
               <label for="ob-review-day">{$t('setupWizard.weeklyReviewDay')}</label>
-              <select id="ob-review-day" class="input" bind:value={ritual.weeklyReviewDay}>
+              <select
+                id="ob-review-day"
+                class="input"
+                bind:value={ritual.weeklyReviewDay}
+                onchange={() => (ritualEdited = true)}
+              >
                 {#each WEEKDAYS as d (d.value)}
                   <option value={d.value}>{d.label}</option>
                 {/each}
@@ -647,24 +814,31 @@
                   type="button"
                   class="seg"
                   class:active={secondaryMode === 'auto'}
-                  onclick={() => (secondaryMode = 'auto')}
+                  onclick={() => {
+                    secondaryMode = 'auto';
+                    ritualEdited = true;
+                  }}
                   >{$t('setupWizard.secondaryAuto')}</button
                 >
                 <button
                   type="button"
                   class="seg"
                   class:active={secondaryMode === 'manual'}
-                  onclick={() => (secondaryMode = 'manual')}
+                  onclick={() => {
+                    secondaryMode = 'manual';
+                    ritualEdited = true;
+                  }}
                   >{$t('setupWizard.secondaryManual')}</button
                 >
                 {#if secondaryMode === 'manual'}
                   <input
                     type="number"
                     class="input seg-input"
-                    min="1"
+                    min="0"
                     max="20"
                     aria-label={$t('setupWizard.secondaryLimit')}
                     bind:value={secondaryManualLimit}
+                    oninput={() => (ritualEdited = true)}
                   />
                 {/if}
               </div>
@@ -681,22 +855,28 @@
                 role="switch"
                 aria-checked={ritual.startupLock}
                 aria-label={$t('setupWizard.startupLock')}
-                onclick={() => (ritual = { ...ritual, startupLock: !ritual.startupLock })}
+                onclick={() => {
+                  ritual = { ...ritual, startupLock: !ritual.startupLock };
+                  ritualEdited = true;
+                }}
               >
                 <span class="knob" class:on={ritual.startupLock}></span>
               </button>
             </div>
 
             <div class="actions">
-              <button type="button" class="btn btn-ghost" onclick={prevStep}
+              <button type="button" class="btn btn-ghost" onclick={prevStep} disabled={applying || !canGoBack}
                 >{$t('setupWizard.back')}</button
               >
               <button
                 type="button"
                 class="btn btn-ghost skip-btn"
-                onclick={() => void skipStep()}>{$t('setupWizard.skip')}</button
+                onclick={() => void skipStep()}
+                disabled={applying}>{$t('setupWizard.skip')}</button
               >
-              <button type="submit" class="btn btn-primary">{$t('setupWizard.next')}</button>
+              <button type="submit" class="btn btn-primary" disabled={applying}>
+                {$t('setupWizard.next')}
+              </button>
             </div>
           </form>
         {:else if step === 'workstyle'}
@@ -735,15 +915,18 @@
             </div>
 
             <div class="actions">
-              <button type="button" class="btn btn-ghost" onclick={prevStep}
+              <button type="button" class="btn btn-ghost" onclick={prevStep} disabled={applying || !canGoBack}
                 >{$t('setupWizard.back')}</button
               >
               <button
                 type="button"
                 class="btn btn-ghost skip-btn"
-                onclick={() => void skipStep()}>{$t('setupWizard.skip')}</button
+                onclick={() => void skipStep()}
+                disabled={applying}>{$t('setupWizard.skip')}</button
               >
-              <button type="submit" class="btn btn-primary">{$t('setupWizard.next')}</button>
+              <button type="submit" class="btn btn-primary" disabled={applying}>
+                {$t('setupWizard.next')}
+              </button>
             </div>
           </form>
         {:else if step === 'appearance'}
@@ -756,6 +939,10 @@
               void nextStep();
             }}
           >
+            <!-- Selecting a theme only stages `themeChoice` — the live
+                 `themeMode` store is written on Next/Skip
+                 (applyAppearance), so a skipped step never leaves a
+                 half-chosen theme behind. -->
             <div class="theme-options" role="radiogroup" aria-label={$t('setupWizard.appearanceTitle')}>
               <button
                 type="button"
@@ -765,7 +952,6 @@
                 aria-checked={themeChoice === 'dark'}
                 onclick={() => {
                   themeChoice = 'dark';
-                  themeMode.set('dark');
                 }}
               >
                 <Moon size={18} />
@@ -779,7 +965,6 @@
                 aria-checked={themeChoice === 'light'}
                 onclick={() => {
                   themeChoice = 'light';
-                  themeMode.set('light');
                 }}
               >
                 <Sun size={18} />
@@ -788,15 +973,16 @@
             </div>
 
             <div class="actions">
-              <button type="button" class="btn btn-ghost" onclick={prevStep}
+              <button type="button" class="btn btn-ghost" onclick={prevStep} disabled={applying || !canGoBack}
                 >{$t('setupWizard.back')}</button
               >
               <button
                 type="button"
                 class="btn btn-ghost skip-btn"
-                onclick={() => void skipStep()}>{$t('setupWizard.skip')}</button
+                onclick={() => void skipStep()}
+                disabled={applying}>{$t('setupWizard.skip')}</button
               >
-              <button type="submit" class="btn btn-primary">
+              <button type="submit" class="btn btn-primary" disabled={applying}>
                 {mode === 'setup' ? $t('setupWizard.finishSetup') : $t('setupWizard.next')}
               </button>
             </div>
@@ -805,7 +991,7 @@
           <div class="icon-wrap">
             <CircleCheckBig size={40} color="var(--success)" />
           </div>
-          <h2 class="title" style="color: var(--success);">¡Todo Listo!</h2>
+          <h2 class="title" style="color: var(--success);">{$t('setupWizard.doneTitle')}</h2>
           <p class="desc">
             {mode === 'setup' ? $t('setupWizard.doneDesc') : $t('setupWizard.doneRerun')}
           </p>
@@ -1005,15 +1191,6 @@
     font-size: 11px;
     color: var(--text-muted);
     white-space: nowrap;
-  }
-
-  .field-hint code {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--text-secondary);
-    background: var(--elevated);
-    padding: 1px 4px;
-    border-radius: 3px;
   }
 
   .input {

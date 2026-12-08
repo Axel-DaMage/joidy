@@ -1243,6 +1243,10 @@ export interface RitualToday {
   session: RitualSession;
   ritual_day: string;
   cutoff_hour: number;
+  /** Whether the mandatory Startup lock is enabled server-side (#1819).
+   * Optional for backwards compatibility: an older backend omits the field,
+   * which consumers must treat as `true` (locked). */
+  startup_lock_enabled?: boolean;
   /** Applicable Startup step ids in canonical order (`close_yesterday` is
    * omitted when no previous session is left open). */
   steps: RitualStepId[];
@@ -2074,7 +2078,7 @@ export const api = {
         obsidian_vault_path,
       }),
 
-    get: () =>
+    get: (opts?: RequestOptions) =>
       req<{
         gemini_api_key: string | null;
         obsidian_vault_path: string | null;
@@ -2091,8 +2095,9 @@ export const api = {
         embedding_model: string | null;
         app_env: string | null;
         vault_inbox_folder: string | null;
+        ritual_day_cutoff_hour: string | null;
         configured_keys: string[];
-      }>('GET', '/config/'),
+      }>('GET', '/config/', undefined, opts),
     update: (data: {
       gemini_api_key?: string;
       obsidian_vault_path?: string;
@@ -2111,6 +2116,7 @@ export const api = {
       embedding_model?: string;
       telegram_bot_token?: string;
       telegram_allowed_user_id?: string;
+      ritual_day_cutoff_hour?: string;
     }) =>
       req<{
         status: string;

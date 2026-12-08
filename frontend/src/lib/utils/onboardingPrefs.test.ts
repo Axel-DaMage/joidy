@@ -19,8 +19,10 @@ import {
   DEFAULT_RITUAL_PREFS,
   DEFAULT_VAULT_FOLDERS,
   ONBOARDING_STEP_IDS,
+  backendPrefill,
   completeOnboarding,
   dismissOnboarding,
+  duplicateFolderFields,
   firstIncompleteStepIndex,
   isValidFolderPath,
   loadOnboardingState,
@@ -59,11 +61,64 @@ describe('resolveVaultFolders', () => {
     expect(resolved.dailyNotes).toBe('Diario');
     expect(resolved.skills).toBe('Custom/Skills');
   });
+
+  it('falls back to the default when a stored name duplicates an earlier field', () => {
+    const resolved = resolveVaultFolders({
+      inbox: 'Shared',
+      objectives: ' shared ',
+      skills: 'Shared',
+    });
+    expect(resolved.inbox).toBe('Shared');
+    expect(resolved.objectives).toBe('Objetivos'); // collided → default
+    expect(resolved.skills).toBe('Habilidades'); // collided → default
+    expect(resolved.dailyNotes).toBe('Diario');
+  });
+});
+
+describe('duplicateFolderFields', () => {
+  it('returns an empty set when every name is distinct', () => {
+    expect(duplicateFolderFields(DEFAULT_VAULT_FOLDERS).size).toBe(0);
+    expect(
+      duplicateFolderFields({
+        inbox: 'A',
+        objectives: 'B',
+        dailyNotes: 'C',
+        skills: 'D',
+      }).size
+    ).toBe(0);
+  });
+
+  it('flags every field involved in a collision, case-insensitive after trim', () => {
+    const dups = duplicateFolderFields({
+      inbox: 'Shared',
+      objectives: ' shared ',
+      dailyNotes: 'Otro',
+      skills: 'SHARED',
+    });
+    expect(dups).toEqual(new Set(['inbox', 'objectives', 'skills']));
+  });
+
+  it('ignores blank names — they are rejected by isValidFolderPath instead', () => {
+    const dups = duplicateFolderFields({
+      inbox: '',
+      objectives: '   ',
+      dailyNotes: 'C',
+      skills: 'D',
+    });
+    expect(dups.size).toBe(0);
+  });
 });
 
 describe('resolveRitualPrefs', () => {
   it('returns defaults when nothing is stored', () => {
     expect(resolveRitualPrefs(null)).toEqual(DEFAULT_RITUAL_PREFS);
+  });
+
+  it('defaults the weekly review to Monday in the backend convention', () => {
+    // review_weekday follows date.weekday(): 0 = Monday … 6 = Sunday —
+    // the same convention as PUT /goals/review/settings.
+    expect(DEFAULT_RITUAL_PREFS.weeklyReviewDay).toBe(0);
+    expect(resolveRitualPrefs(null).weeklyReviewDay).toBe(0);
   });
 
   it('clamps out-of-range numbers and normalizes the goal limit', () => {
@@ -81,9 +136,89 @@ describe('resolveRitualPrefs', () => {
     });
   });
 
+  it('rejects tilde-prefixed folder names like the backend', () => {
+    expect(isValidFolderPath('~inbox')).toBe(false);
+    expect(isValidFolderPath('~/Inbox')).toBe(false);
+    expect(isValidFolderPath('valid~name')).toBe(true);
+  });
+
+  it('uses a collision-free fallback when a default would duplicate an earlier field', () => {
+    const resolved = resolveVaultFolders({ inbox: 'Objetivos' });
+    expect(resolved.inbox).toBe('Objetivos');
+    expect(resolved.objectives).toBe('Objetivos 2');
+    expect(duplicateFolderFields(resolved).size).toBe(0);
+  });
+
   it('treats a non-numeric secondaryGoalLimit as auto', () => {
     expect(resolveRitualPrefs({ secondaryGoalLimit: 'many' }).secondaryGoalLimit).toBe('auto');
     expect(resolveRitualPrefs({ secondaryGoalLimit: 4 }).secondaryGoalLimit).toBe(4);
+    expect(resolveRitualPrefs({ secondaryGoalLimit: 0 }).secondaryGoalLimit).toBe(0);
+  });
+});
+
+describe('backendPrefill', () => {
+  it('emits no overrides for empty input', () => {
+    expect(backendPrefill({})).toEqual({ vaultFolders: {}, ritual: {} });
+  });
+
+  it('maps non-empty config folder names and skips blank/missing ones', () => {
+    const pre = backendPrefill({
+      vaultInboxFolder: '  Entrada  ',
+      dailyNotesFolder: '   ',
+    });
+    expect(pre.vaultFolders).toEqual({ inbox: 'Entrada' });
+    expect(pre.vaultFolders.dailyNotes).toBeUndefined();
+  });
+
+  it('parses the cutoff hour string into an int and rejects out-of-range', () => {
+    expect(backendPrefill({ cutoffHour: '6' }).ritual.dayCutoffHour).toBe(6);
+    expect(backendPrefill({ cutoffHour: '99' }).ritual.dayCutoffHour).toBeUndefined();
+    expect(backendPrefill({ cutoffHour: 'abc' }).ritual.dayCutoffHour).toBeUndefined();
+    // null/absent must not collapse into 0 via Number(null).
+    expect(backendPrefill({ cutoffHour: null }).ritual.dayCutoffHour).toBeUndefined();
+    expect(backendPrefill({ cutoffHour: '' }).ritual.dayCutoffHour).toBeUndefined();
+  });
+
+  it('keeps the backend Monday=0 weekday convention', () => {
+    expect(backendPrefill({ reviewWeekday: 5 }).ritual.weeklyReviewDay).toBe(5);
+    expect(backendPrefill({ reviewWeekday: 7 }).ritual.weeklyReviewDay).toBeUndefined();
+  });
+
+  it('maps the secondary limit: number → manual cap, null → auto, malformed → no override', () => {
+    expect(backendPrefill({ secondaryLimit: 3 }).ritual.secondaryGoalLimit).toBe(3);
+    // 0 is a valid backend manual cap: no secondary goals for the day.
+    expect(backendPrefill({ secondaryLimit: 0 }).ritual.secondaryGoalLimit).toBe(0);
+    expect(backendPrefill({ secondaryLimit: null }).ritual.secondaryGoalLimit).toBe('auto');
+    expect(backendPrefill({ secondaryLimit: 'many' }).ritual.secondaryGoalLimit).toBeUndefined();
+    expect(backendPrefill({ secondaryLimit: 99 }).ritual.secondaryGoalLimit).toBeUndefined();
+    // undefined = fetch failed / key absent from the payload → no override.
+    expect(backendPrefill({ secondaryLimit: undefined }).ritual.secondaryGoalLimit).toBeUndefined();
+  });
+
+  it('only honors a real boolean for the startup lock', () => {
+    expect(backendPrefill({ startupLock: false }).ritual.startupLock).toBe(false);
+    expect(backendPrefill({ startupLock: 'yes' }).ritual.startupLock).toBeUndefined();
+  });
+
+  it('feeds the resolvers: sanitized names, clamped ritual, no stale leftovers', () => {
+    const pre = backendPrefill({
+      vaultInboxFolder: 'Inbox BE',
+      dailyNotesFolder: 'bad:name',
+      cutoffHour: '2',
+      reviewWeekday: 4,
+      secondaryLimit: 5,
+      startupLock: false,
+    });
+    const folders = resolveVaultFolders({ ...DEFAULT_VAULT_FOLDERS, ...pre.vaultFolders });
+    expect(folders.inbox).toBe('Inbox BE');
+    expect(folders.dailyNotes).toBe('Diario'); // invalid backend name → default
+    const ritual = resolveRitualPrefs({ ...DEFAULT_RITUAL_PREFS, ...pre.ritual });
+    expect(ritual).toEqual({
+      dayCutoffHour: 2,
+      weeklyReviewDay: 4,
+      secondaryGoalLimit: 5,
+      startupLock: false,
+    });
   });
 });
 

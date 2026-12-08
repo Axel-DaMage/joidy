@@ -81,6 +81,7 @@ def get_today(
         "session": _serialize_session(session),
         "ritual_day": ritual_day.isoformat(),
         "cutoff_hour": ritual_service.cutoff_hour(),
+        "startup_lock_enabled": ritual_service.startup_lock_enabled(db),
         "steps": list(ritual_service.applicable_steps(previous_open)),
         "yesterday_open": previous_open is not None,
         "previous_session": _serialize_session(previous_open) if previous_open is not None else None,

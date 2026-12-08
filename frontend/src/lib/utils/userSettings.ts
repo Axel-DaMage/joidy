@@ -113,7 +113,8 @@ export interface UserSettings {
     templatesFolder?: string;
     /** Hour (0–23) when the day rolls over for the daily ritual (#1807). */
     dayCutoffHour?: number;
-    /** Weekday of the weekly review (0 = Sunday … 6 = Saturday). */
+    /** Weekday of the weekly review — backend `date.weekday()` convention:
+     * 0 = Monday … 6 = Sunday. */
     weeklyReviewDay?: number;
     /** Max concurrent secondary goals: 'auto' or a manual cap (#1807). */
     secondaryGoalLimit?: 'auto' | number;
@@ -225,6 +226,15 @@ export const REMOTE_SETTINGS_KEY = 'ui-preferences';
  */
 export const userSettingsHydrated = writable(false);
 
+/**
+ * `true` only after a successful remote read/merge of `ui-preferences` —
+ * the exact point where derived writes become safe. Separate mirrors (for
+ * example `user_settings:pomodoro`) must gate on this, not merely on
+ * authentication, so a stale boot cache can never overwrite the durable
+ * remote state before reconciliation (#1764).
+ */
+export const userSettingsRemoteSynced = writable(false);
+
 const HYDRATE_TIMEOUT_MS = 10_000;
 const REMOTE_PERSIST_DEBOUNCE_MS = 1_000;
 // After a failed remote read, a patch triggers at most one reconcile attempt
@@ -308,6 +318,7 @@ function reconcileRemote(): Promise<void> {
       if (gen !== hydrateGen) return; // session reset mid-flight — drop
       applyRemoteBlob(res?.value);
       remoteSynced = true;
+      userSettingsRemoteSynced.set(true);
     })
     .catch((e: unknown) => logger.warn('[userSettings] remote reconcile failed:', e))
     .finally(() => {
@@ -333,6 +344,7 @@ export function ensureUserSettingsHydrated(): Promise<void> {
   // it never deadlock. `remoteSynced` stays false — nothing may be written.
   if (!getToken()) {
     hydrateSettled = true;
+    userSettingsRemoteSynced.set(false);
     userSettingsHydrated.set(true);
     return Promise.resolve();
   }
@@ -352,6 +364,7 @@ export function ensureUserSettingsHydrated(): Promise<void> {
       // A successful read (including `value: null`, which seeds remote from
       // local on flush) is the only thing that enables remote writes.
       remoteSynced = true;
+      userSettingsRemoteSynced.set(true);
     })
     .catch((e: unknown) =>
       logger.warn('[userSettings] remote hydrate failed, using local cache:', e)
@@ -383,6 +396,7 @@ if (browser) {
     hydrateGen++;
     hydrateSettled = false;
     remoteSynced = false;
+    userSettingsRemoteSynced.set(false);
     userSettingsHydrated.set(false);
   });
 }

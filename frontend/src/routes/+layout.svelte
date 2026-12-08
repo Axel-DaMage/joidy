@@ -107,7 +107,7 @@
     initRitualPolling,
     refreshRitual,
     requestStartup,
-    ritualSkippedToday,
+    ritualDoStartupAvailable,
     ritualTakeoverOpen,
   } from '$lib/stores/ritual';
   import { close as closeCommandPalette } from '$lib/stores/commandPalette';
@@ -169,15 +169,19 @@
   // boot-time persistence effects cannot overwrite saved preferences with
   // defaults. Idempotent + non-blocking (settles on failure too).
   $: if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
+  // The pomodoro stores initialize on mount for the login/setup screens too;
+  // once the remote-backed blob has merged, re-read it so a fresher device
+  // wins before any dependent mirror write or pomodoro UI renders (#1764).
+  $: if (browser && $isAuthenticated && $userSettingsHydrated) initPomodoroSettings();
 
   // Daily Startup ritual lock (#1809): first read on init/login; refocus
   // polling is wired in onMount via initRitualPolling(). While the session
   // reports pending/in_progress only the takeover renders.
   $: if (browser && $isAuthenticated) void refreshRitual();
 
-  // The palette must never navigate while the ritual takeover owns the
-  // screen — close it proactively when the lock engages.
-  $: if ($ritualTakeoverOpen) closeCommandPalette();
+  // The palette must never navigate while the ritual takeover or the setup
+  // wizard owns the screen — close it proactively when either engages.
+  $: if ($ritualTakeoverOpen || $setupWizardOpen) closeCommandPalette();
 
   // Interrupted first-run resume (#1819): once the remote-backed settings
   // blob has hydrated, an `onboarding.pending` flag re-opens the wizard
@@ -748,9 +752,10 @@
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 
     // Command palette toggle (Cmd/Ctrl+K). Inert while the ritual takeover
-    // owns the screen — palette navigation would bypass the lock (#1809).
+    // or the setup wizard owns the screen — palette navigation would bypass
+    // the lock (#1809).
     const handleCommandPaletteKey = (e: KeyboardEvent) => {
-      if ($ritualTakeoverOpen) return;
+      if ($ritualTakeoverOpen || $setupWizardOpen) return;
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         toggleCommandPalette();
@@ -858,7 +863,13 @@
     <span class="boot-text">{$t('layout.loading')}</span>
   </div>
 {:else}
-  {#if $ritualTakeoverOpen}
+  {#if $ritualTakeoverOpen && $setupWizardOpen}
+    <!-- Onboarding beats the ritual lock (#1819): an interrupted first-run /
+         re-run wizard owns the screen — the lock stays engaged underneath
+         and the takeover renders again as soon as the wizard closes. -->
+    <SetupWizard mode="rerun" onClose={closeSetupWizard} />
+    <Toast />
+  {:else if $ritualTakeoverOpen}
     <!-- Ritual lock (#1809): the takeover replaces the ENTIRE app shell —
          sidebar, header tabs, status-bar actions, palette and the routed
          page are all unmounted, so no navigation is reachable by mouse,
@@ -883,9 +894,10 @@
     <header class="app-header">
       <span class="logo mono">JOIDY</span>
 
-      <!-- #1809 — after "Skip today" a persistent entry stays in the header
-           for the rest of the ritual day, until completed or day rollover. -->
-      {#if $ritualSkippedToday}
+      <!-- #1809/#1819 — persistent "Do Startup" entry: after a skip, or
+           while the session is pending/in_progress with the startup lock
+           disabled — until completed or day rollover. -->
+      {#if $ritualDoStartupAvailable}
         <button
           type="button"
           class="btn btn-primary ritual-resume"
