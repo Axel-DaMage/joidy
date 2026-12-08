@@ -1216,6 +1216,28 @@ export interface RitualSession {
   updated_at: string | null;
 }
 
+/** Optional end-of-day metadata returned by `POST /ritual/close` when the
+ * backend includes it. The base contract is the serialized session; these
+ * fields are additive so older backends simply leave them undefined. */
+export interface RitualCloseSummaryPayload {
+  completed_goals?: number;
+  pending_goals?: number;
+  xp_awarded?: number;
+  /** Count of stale sessions bulk-closed while closing today (#1813). */
+  auto_closed_sessions?: number;
+}
+
+/** `POST /ritual/close` response — the serialized session plus optional
+ * close-summary metadata. */
+export type RitualCloseResponse = RitualSession & {
+  summary?: RitualCloseSummaryPayload;
+  completed_goals?: number;
+  pending_goals?: number;
+  xp_awarded?: number;
+  auto_closed_sessions?: number;
+  gamification?: Pick<GamificationResult, 'xp_awarded'>;
+};
+
 /** `GET /ritual/today` — session for the current ritual day plus step context. */
 export interface RitualToday {
   session: RitualSession;
@@ -1334,10 +1356,12 @@ export const api = {
       req<GamificationResult>('POST', '/gamification/pomodoro', data, { silent: true }),
     history: (days = 30) =>
       req<{ date: string; xp: number }[]>('GET', `/gamification/streak-history?days=${days}`),
-    events: (limit = 20) =>
+    events: (limit = 20, opts?: RequestOptions) =>
       req<{ type: string; xp: number; at: string }[]>(
         'GET',
-        `/gamification/recent-events?limit=${limit}`
+        `/gamification/recent-events?limit=${limit}`,
+        undefined,
+        opts
       ),
   },
 
@@ -2412,12 +2436,15 @@ export const api = {
     /** Close a ritual day. `day` defaults to the current ritual day (manual
      * close); passing a past day's date resolves that still-open session with
      * close_mode=auto — the Startup step-0 path. Carry-over is the default. */
-    close: (input?: {
-      day?: string;
-      retro_line?: string;
-      carry_over_goal_ids?: number[];
-      dropped_goal_ids?: number[];
-    }) => req<RitualSession>('POST', '/ritual/close', input ?? {}),
+    close: (
+      input?: {
+        day?: string;
+        retro_line?: string;
+        carry_over_goal_ids?: number[];
+        dropped_goal_ids?: number[];
+      },
+      opts?: RequestOptions
+    ) => req<RitualCloseResponse>('POST', '/ritual/close', input ?? {}, opts),
     /** Ranked candidates for the Choose step (#1810). May 404 until that
      * backend lands — callers fall back to top active goals by priority. */
     shortlist: () =>

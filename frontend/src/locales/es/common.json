@@ -1552,7 +1552,9 @@
       "toggleTheme": "Toggle tema",
       "toggleDevMode": "Toggle dev mode",
       "exportNotes": "Exportar notas",
-      "exportHint": "Exportar"
+      "exportHint": "Exportar",
+      "closeDay": "Cerrar día",
+      "closeDayHint": "Ritual"
     }
   },
   "topicClusters": {
@@ -2275,6 +2277,26 @@
     "completeError": "No se pudo completar el ritual. Inténtalo de nuevo.",
     "timerHint": "El ritual está en curso — termina u omite para volver a la app.",
     "quickCapture": "Captura rápida",
+    "close": {
+      "button": "Cerrar día",
+      "buttonTitle": "Cerrar el día de hoy",
+      "confirmTitle": "¿Cerrar el día?",
+      "confirmMessage": "Esto marcará el día ritual como cerrado y otorgará la XP de cierre una sola vez. No bloquea la app: puedes seguir trabajando y la actividad posterior seguirá contando. Los pendientes podrán retomarse en el próximo arranque.",
+      "retroLabel": "Retrospectiva de una línea (opcional)",
+      "retroPlaceholder": "¿Qué te llevas de hoy?",
+      "confirm": "Cerrar día",
+      "closing": "Cerrando…",
+      "error": "No se pudo cerrar el día. Inténtalo de nuevo.",
+      "summaryTitle": "Día cerrado",
+      "summaryIntro": "Resumen breve del cierre de hoy.",
+      "completedGoals": "Metas completadas",
+      "pendingGoals": "Metas pendientes",
+      "xp": "XP de cierre",
+      "xpUnknown": "Se reflejará al otorgarse",
+      "autoClosed": "Sesiones anteriores cerradas automáticamente",
+      "nonBlocking": "Puedes seguir trabajando: cerrar el día no bloquea la app ni detiene el registro de actividad.",
+      "done": "Listo"
+    },
     "steps": {
       "close_yesterday": {
         "label": "Cerrar ayer",
