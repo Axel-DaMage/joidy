@@ -54,6 +54,7 @@
 
 <div
   class="streak-item"
+  data-system={streak.is_system ? 'true' : undefined}
   class:theme-gradient={streak.theme === 'gradient'}
   class:theme-glow={streak.theme === 'glow'}
   class:theme-minimal={streak.theme === 'minimal'}
