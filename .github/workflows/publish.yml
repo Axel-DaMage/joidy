@@ -201,6 +201,18 @@ jobs:
       - name: Generate THIRD-PARTY-NOTICES
         run: python3 scripts/generate_notices.py --output THIRD-PARTY-NOTICES.txt sbom/*.cdx.json
 
+      - name: Upload SBOM assets to the GitHub release
+        if: github.event_name == 'release' || inputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" sbom/joidy-*.json THIRD-PARTY-NOTICES.txt --clobber
+
+      # Release assets upload FIRST: the SBOMs on the GitHub release are
+      # the user-facing artifact. The OCI-referrer attach below depends on
+      # registry reachability and must not block it (v2.1.1: runner DNS
+      # flakes killed the attach step three times before the upload ever
+      # ran).
       - name: Attach SBOMs + notices as OCI referrers
         run: |
           set -euo pipefail
@@ -239,13 +251,6 @@ jobs:
               exit 1
             fi
           done
-
-      - name: Upload SBOM assets to the GitHub release
-        if: github.event_name == 'release' || inputs.version != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
-        run: gh release upload "$RELEASE_TAG" sbom/joidy-*.json THIRD-PARTY-NOTICES.txt --clobber
 
       # Artifact attestation (#1297): bind the SBOMs + license notices to
       # this workflow run in GitHub's attestation store. Consumers verify
