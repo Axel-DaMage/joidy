@@ -305,6 +305,14 @@ def test_shortlist_capacity_partial_day(db_session, monkeypatch):
     db_session.commit()
     monkeypatch.setattr("services.shortlist_service.google_token_service.is_connected", lambda db: True)
 
+    # Freeze the clock inside the busy block — the free minutes must be
+    # exactly the 50-minute tail after the event ends. Any other "now" flakes
+    # by time of day: before the block there is extra free time, inside the
+    # tail there is less.
+    real_now = svc.get_local_now()
+    fixed_now = real_now.replace(hour=svc.WORKDAY_END_HOUR - 2, minute=0, second=0, microsecond=0)
+    monkeypatch.setattr(svc, "get_local_now", lambda: fixed_now)
+
     # Block everything except ~50 minutes at the end of the window.
     now_local = svc.get_local_now()
     window_end = datetime.combine(now_local.date(), time(svc.WORKDAY_END_HOUR), tzinfo=now_local.tzinfo)
