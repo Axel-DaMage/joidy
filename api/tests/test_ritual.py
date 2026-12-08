@@ -43,7 +43,8 @@ def _seed_session(db_session, *, day: date, status: str = "completed", closed: b
 
 
 def _count_sessions(db_session) -> int:
-    return db_session.query(DailySession).filter(DailySession.user_id == USER).count()
+    count: int = db_session.query(DailySession).filter(DailySession.user_id == USER).count()
+    return count
 
 
 class TestLazyCreation:
