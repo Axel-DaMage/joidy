@@ -26,6 +26,7 @@
     { value: null, key: 'all' },
     { value: 'PINNED', key: 'pinned' },
     { value: 'ACTIVE', key: 'active' },
+    { value: 'PAUSED', key: 'paused' },
     { value: 'COMPLETED', key: 'completed' },
     { value: 'CANCELLED', key: 'archived' },
     { value: 'FAILED', key: 'failed' },
