@@ -99,6 +99,36 @@ def canon(token: str) -> str:
     return t
 
 
+# Distro package ecosystems (deb/rpm/apk/...) ship as unmodified binaries in
+# the container base image. That is "mere aggregation" in GPL-2.0 §2 terms —
+# the application neither links nor derives from them, and Debian itself
+# distributes GPL-2.0-only and GPL-3.0 works side by side this way. The
+# GPL-2.0-only denial targets *application dependencies* (python/npm/…),
+# where combining with our GPLv3 code is real. AGPL/SSPL stay denied even
+# for distro packages out of caution.
+DISTRO_TYPES = {"deb", "rpm", "apk", "alpm", "db", "portage"}
+
+
+def ecosystem_of(component: dict) -> str:
+    for prop in component.get("properties") or []:
+        if prop.get("name") == "syft:package:type":
+            return prop.get("value") or ""
+    purl = component.get("purl") or ""
+    m = re.match(r"pkg:(\w+)/", purl)
+    return m.group(1) if m else ""
+
+
+def classify_scoped(token: str, ecosystem: str) -> str:
+    verdict = classify(token)
+    if (
+        verdict == DENY
+        and ecosystem in DISTRO_TYPES
+        and re.match(r"^GPL-2\.0-ONLY", token)
+    ):
+        return ALLOWED
+    return verdict
+
+
 def classify(token: str) -> str:
     if token in UNKNOWN_TOKENS:
         return UNKNOWN
@@ -142,6 +172,7 @@ def component_verdict(component: dict) -> tuple[str, str]:
     display = []
     verdicts: list[str] = []
     worst = ALLOWED
+    ecosystem = ecosystem_of(component)
     for entry in licenses:
         if "expression" in entry:
             expr = entry["expression"]
@@ -150,13 +181,13 @@ def component_verdict(component: dict) -> tuple[str, str]:
             # permissive alternative, so take the best alternative's verdict.
             alt_verdicts = []
             for tokens in split_expression(expr):
-                alt_verdicts.append(max((classify(t) for t in tokens), key=_SEVERITY.get, default=UNKNOWN))
+                alt_verdicts.append(max((classify_scoped(t, ecosystem) for t in tokens), key=_SEVERITY.get, default=UNKNOWN))
             verdict = min(alt_verdicts, key=_SEVERITY.get, default=UNKNOWN)
         else:
             lic = entry.get("license") or {}
             token = canon(lic.get("id") or lic.get("name") or "")
             display.append(token or "NOASSERTION")
-            verdict = classify(token or "NOASSERTION")
+            verdict = classify_scoped(token or "NOASSERTION", ecosystem)
         verdicts.append(verdict)
     # The licenses[] array is a licensing CHOICE per the CycloneDX spec
     # ("EITHER (list of SPDX licenses and/or named licenses) OR (tuple of one
