@@ -1,15 +1,26 @@
 import { test, expect, authGoto } from './helpers/auth';
+import type { Page } from '@playwright/test';
 
 /**
  * Streak Interactions — comprehensive E2E tests.
  * Covers: select streak, detail panel, check-in, create modal, edit modal,
  * delete confirmation, bulk check-in, random streak.
+ *
+ * NOTE (#1815): the system "Ritual Diario" streak is pinned first and has
+ * locked controls (no delete, no manual check-in). Tests must therefore
+ * target USER streaks — `.streak-item:not([data-system])` skips the pinned
+ * system row. Scoping action buttons to the hovered row also matters: a
+ * non-hovered row keeps `pointer-events: none` on `.item-actions`, so a
+ * page-wide `.first()` can match a button Playwright cannot click.
  */
+const userStreakRow = (page: Page) => page.locator('.streak-item:not([data-system])').first();
+const userStreakMain = (page: Page) => userStreakRow(page).locator('.streak-item-main');
+
 test.describe('Streaks — selection and detail panel', () => {
   test('selecting a streak shows the detail panel', async ({ page }) => {
     await authGoto(page, '/streaks');
-    await expect(page.locator('.streak-item-main').first()).toBeVisible({ timeout: 15000 });
-    await page.locator('.streak-item-main').first().click();
+    await expect(userStreakMain(page)).toBeVisible({ timeout: 15000 });
+    await userStreakMain(page).click();
     // Detail panel should appear
     await expect(page.locator('.detail-panel')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('.counter-title')).toBeVisible({ timeout: 5000 });
@@ -25,8 +36,8 @@ test.describe('Streaks — selection and detail panel', () => {
 
   test('can exit detail panel', async ({ page }) => {
     await authGoto(page, '/streaks');
-    await expect(page.locator('.streak-item-main').first()).toBeVisible({ timeout: 15000 });
-    await page.locator('.streak-item-main').first().click();
+    await expect(userStreakMain(page)).toBeVisible({ timeout: 15000 });
+    await userStreakMain(page).click();
     await expect(page.locator('.detail-panel')).toBeVisible({ timeout: 5000 });
     const exitBtn = page.locator('.detail-exit-btn[aria-label="Volver al menú"]');
     await exitBtn.click();
@@ -39,8 +50,8 @@ test.describe('Streaks — selection and detail panel', () => {
 test.describe('Streaks — check-in', () => {
   test('can perform check-in', async ({ page }) => {
     await authGoto(page, '/streaks');
-    await expect(page.locator('.streak-item-main').first()).toBeVisible({ timeout: 15000 });
-    await page.locator('.streak-item-main').first().click();
+    await expect(userStreakMain(page)).toBeVisible({ timeout: 15000 });
+    await userStreakMain(page).click();
     // Counter ring is the check-in button
     const checkinBtn = page.locator('.counter-ring');
     await expect(checkinBtn).toBeVisible({ timeout: 5000 });
@@ -81,43 +92,56 @@ test.describe('Streaks — create modal', () => {
 test.describe('Streaks — edit modal', () => {
   test('can open edit modal', async ({ page }) => {
     await authGoto(page, '/streaks');
-    await expect(page.locator('.streak-item-main').first()).toBeVisible({ timeout: 15000 });
-    // Hover over first streak to reveal edit button
-    await page.locator('.streak-item-main').first().hover();
-    const editBtn = page.locator('button[aria-label*="Editar racha"]').first();
-    const editVisible = await editBtn
-      .waitFor({ state: 'visible', timeout: 2000 })
-      .then(() => true)
-      .catch(() => false);
-    if (editVisible) {
-      await editBtn.click();
-      // Edit modal should appear
-      await expect(page.locator('text=EDITAR RACHA')).toBeVisible({ timeout: 3000 });
-    }
+    const row = userStreakRow(page);
+    await expect(row.locator('.streak-item-main')).toBeVisible({ timeout: 15000 });
+    // Hover over the first USER streak to reveal its edit button
+    await row.locator('.streak-item-main').hover();
+    const editBtn = row.locator('button[aria-label*="Editar racha"]');
+    await expect(editBtn).toBeVisible({ timeout: 3000 });
+    await editBtn.click();
+    // Edit modal should appear
+    await expect(page.locator('text=EDITAR RACHA')).toBeVisible({ timeout: 3000 });
   });
 });
 
 test.describe('Streaks — delete flow', () => {
   test('delete button opens confirmation modal', async ({ page }) => {
     await authGoto(page, '/streaks');
-    await expect(page.locator('.streak-item-main').first()).toBeVisible({ timeout: 15000 });
-    // Hover over first streak to reveal delete button
-    await page.locator('.streak-item-main').first().hover();
-    const deleteBtn = page.locator('button[aria-label*="Eliminar racha"]').first();
-    const deleteVisible = await deleteBtn
-      .waitFor({ state: 'visible', timeout: 2000 })
-      .then(() => true)
-      .catch(() => false);
-    if (deleteVisible) {
-      await deleteBtn.click();
-      // Confirmation modal should appear
-      await expect(page.locator('.delete-modal')).toBeVisible({ timeout: 3000 });
-      await expect(page.locator('text=Eliminar racha')).toBeVisible();
-      await expect(page.locator('text="Esta acción no se puede deshacer."')).toBeVisible();
-      // Cancel
-      await page.locator('.btn-cancel:has-text("Cancelar")').click();
-      await expect(page.locator('.delete-modal')).not.toBeVisible({ timeout: 3000 });
-    }
+    const row = userStreakRow(page);
+    await expect(row.locator('.streak-item-main')).toBeVisible({ timeout: 15000 });
+    // Hover over the first USER streak to reveal its delete button — the
+    // pinned system streak has a locked delete instead (#1815).
+    await row.locator('.streak-item-main').hover();
+    const deleteBtn = row.locator('button[aria-label*="Eliminar racha"]');
+    await expect(deleteBtn).toBeVisible({ timeout: 3000 });
+    await deleteBtn.click();
+    // Confirmation modal should appear
+    await expect(page.locator('.delete-modal')).toBeVisible({ timeout: 3000 });
+    await expect(page.locator('text=Eliminar racha')).toBeVisible();
+    await expect(page.locator('text="Esta acción no se puede deshacer."')).toBeVisible();
+    // Cancel
+    await page.locator('.btn-cancel:has-text("Cancelar")').click();
+    await expect(page.locator('.delete-modal')).not.toBeVisible({ timeout: 3000 });
+  });
+});
+
+test.describe('Streaks — system streak (#1815)', () => {
+  test('system streak is pinned first with SYSTEM badge and locked controls', async ({ page }) => {
+    await authGoto(page, '/streaks');
+    // Pinned at the top of the list.
+    const firstRow = page.locator('.streak-item').first();
+    await expect(firstRow).toBeVisible({ timeout: 15000 });
+    await expect(firstRow).toHaveAttribute('data-system', 'true');
+    // SYSTEM badge shown; no actionable delete control exists.
+    await expect(firstRow.locator('.system-badge')).toBeVisible();
+    await expect(firstRow.locator('button[aria-label*="Eliminar racha"]')).toHaveCount(0);
+    // The locked delete placeholder is rendered disabled.
+    await firstRow.locator('.streak-item-main').hover();
+    await expect(firstRow.locator('.item-action-btn.locked')).toBeDisabled();
+    // Selecting it opens the detail panel with a disabled check-in ring.
+    await firstRow.locator('.streak-item-main').click();
+    await expect(page.locator('.detail-panel')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('.counter-ring')).toBeDisabled({ timeout: 5000 });
   });
 });
 

@@ -20,9 +20,12 @@ test.describe('Streaks — page structure', () => {
 test.describe('Streaks — list interactions', () => {
   test('streak items render with edit and delete buttons', async ({ page }) => {
     await authGoto(page, '/streaks');
-    // Wait for streak items to render (API returns 50 streaks)
-    const streakItems = page.locator('.streak-item-main');
-    const firstStreak = streakItems.first();
+    // Wait for streak items to render (API returns 50 streaks). Target a
+    // USER streak: the system streak pinned first (#1815) has a locked
+    // delete button without the "Eliminar racha" label.
+    const firstStreak = page
+      .locator('.streak-item:not([data-system]) .streak-item-main')
+      .first();
     await expect(firstStreak).toBeVisible({ timeout: 15000 });
     // Edit and delete buttons are siblings of the streak item
     const streakContainer = firstStreak.locator('..');
@@ -32,7 +35,9 @@ test.describe('Streaks — list interactions', () => {
 
   test('clicking a streak selects it and shows details', async ({ page }) => {
     await authGoto(page, '/streaks');
-    const firstStreak = page.locator('.streak-item-main').first();
+    const firstStreak = page
+      .locator('.streak-item:not([data-system]) .streak-item-main')
+      .first();
     await expect(firstStreak).toBeVisible({ timeout: 15000 });
     await firstStreak.click();
     // Detail panel should appear

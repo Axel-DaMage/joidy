@@ -12,6 +12,7 @@
 <script lang="ts">
   import X from 'lucide-svelte/icons/x';
   import Calendar from 'lucide-svelte/icons/calendar';
+  import Lock from 'lucide-svelte/icons/lock';
   import Snowflake from 'lucide-svelte/icons/snowflake';
   import Target from 'lucide-svelte/icons/target';
   import Clock from 'lucide-svelte/icons/clock';
@@ -197,6 +198,10 @@
   }
 
   let isEdit = $derived(!!editStreak);
+  // System streaks (e.g. daily_ritual): only cosmetics are editable — the
+  // streak's rules (name, frequency, dates, freezes, snowball) are locked
+  // server-side and rendered read-only here (#1815).
+  const isSystem = $derived(!!editStreak?.is_system);
   let canSave = $derived(name.trim().length > 0);
 
   // #1092 — sugerencia automática de icono/emoji al escribir el nombre
@@ -250,13 +255,20 @@
         <button class="close-btn" onclick={close} aria-label={$t('streakCreateModal.close')}><X size={14} /></button>
       </div>
 
+      {#if isSystem}
+        <div class="system-lock-hint" role="note">
+          <Lock size={12} />
+          <span>{$t('streakCreateModal.systemLockedHint')}</span>
+        </div>
+      {/if}
+
       <div class="modal-body">
         <div class="modal-grid">
           <!-- Left column: hard data -->
           <div class="modal-col modal-col-data">
             <div class="field">
               <label for="streak-modal-name">{$t('streakCreateModal.name')}</label>
-              <input id="streak-modal-name" bind:value={name} placeholder={$t('streakCreateModal.namePlaceholder')} />
+              <input id="streak-modal-name" bind:value={name} placeholder={$t('streakCreateModal.namePlaceholder')} disabled={isSystem} />
             </div>
 
             <div class="field">
@@ -267,17 +279,17 @@
             <div class="field">
               <span class="field-label">{$t('streakCreateModal.frequency')}</span>
               <div class="freq-row">
-                <button class="freq-btn" class:selected={frequency === 'daily'} aria-pressed={frequency === 'daily'} onclick={() => { frequency = 'daily'; frequencyDays = 1; }}>{$t('streakCreateModal.daily')}</button>
-                <button class="freq-btn" class:selected={frequency === 'weekly'} aria-pressed={frequency === 'weekly'} onclick={() => { frequency = 'weekly'; frequencyDays = 1; }}>{$t('streakCreateModal.weekly')}</button>
-                <button class="freq-btn" class:selected={frequency === 'monthly'} aria-pressed={frequency === 'monthly'} onclick={() => { frequency = 'monthly'; frequencyDays = 1; }}>{$t('streakCreateModal.monthly')}</button>
-                <button class="freq-btn" class:selected={frequency === 'every_n'} aria-pressed={frequency === 'every_n'} onclick={() => { frequency = 'every_n'; }}>{$t('streakCreateModal.everyN')}</button>
+                <button class="freq-btn" class:selected={frequency === 'daily'} aria-pressed={frequency === 'daily'} disabled={isSystem} onclick={() => { frequency = 'daily'; frequencyDays = 1; }}>{$t('streakCreateModal.daily')}</button>
+                <button class="freq-btn" class:selected={frequency === 'weekly'} aria-pressed={frequency === 'weekly'} disabled={isSystem} onclick={() => { frequency = 'weekly'; frequencyDays = 1; }}>{$t('streakCreateModal.weekly')}</button>
+                <button class="freq-btn" class:selected={frequency === 'monthly'} aria-pressed={frequency === 'monthly'} disabled={isSystem} onclick={() => { frequency = 'monthly'; frequencyDays = 1; }}>{$t('streakCreateModal.monthly')}</button>
+                <button class="freq-btn" class:selected={frequency === 'every_n'} aria-pressed={frequency === 'every_n'} disabled={isSystem} onclick={() => { frequency = 'every_n'; }}>{$t('streakCreateModal.everyN')}</button>
               </div>
             </div>
 
             {#if frequency === 'every_n'}
               <div class="freq-n-row">
                 <span class="freq-n-label">{$t('streakCreateModal.every')}</span>
-                <input type="number" bind:value={frequencyDays} min="1" max="365" class="freq-n-input" aria-label={$t('streakCreateModal.everyNDays')} />
+                <input type="number" bind:value={frequencyDays} min="1" max="365" class="freq-n-input" disabled={isSystem} aria-label={$t('streakCreateModal.everyNDays')} />
                 <span class="freq-n-label">{$t('streakCreateModal.days')}</span>
               </div>
             {/if}
@@ -289,7 +301,7 @@
 
             <div class="field">
               <label for="streak-modal-target-date"><Target size={11} /> Fecha objetivo <span class="optional">(op.)</span></label>
-              <input id="streak-modal-target-date" type="date" bind:value={targetDate} />
+              <input id="streak-modal-target-date" type="date" bind:value={targetDate} disabled={isSystem} />
             </div>
 
             <div class="field">
@@ -300,13 +312,13 @@
 
             <div class="field">
               <label for="streak-modal-freezes"><Snowflake size={11} /> Freezes (escudos)</label>
-              <input id="streak-modal-freezes" type="number" bind:value={freezeCount} min="0" max="30" />
+              <input id="streak-modal-freezes" type="number" bind:value={freezeCount} min="0" max="30" disabled={isSystem} />
               <span class="field-hint">{$t('streakCreateModal.freezeHint')}</span>
             </div>
 
             <div class="field">
               <label class="checkbox-label">
-                <input type="checkbox" bind:checked={snowballMode} class="snowball-checkbox" />
+                <input type="checkbox" bind:checked={snowballMode} class="snowball-checkbox" disabled={isSystem} />
                 <span>Modo persistente / Bola de nieve (nunca falla)</span>
               </label>
               <span class="field-hint">Si omites algún día, la racha nunca se reinicia ni se rompe; se conserva para seguir acumulando.</span>
@@ -416,7 +428,7 @@
       </div>
 
       <div class="modal-footer" class:theme-sketch={theme === 'sketch'} class:theme-glow={theme === 'glow'} class:theme-gradient={theme === 'gradient'} class:theme-neon={theme === 'neon'}>
-        {#if isEdit}
+        {#if isEdit && !isSystem}
           <button class="btn-archive" onclick={archive} title={editStreak?.is_archived ? 'Desarchivar racha' : 'Archivar racha'}>
             <Archive size={14} />
             {editStreak?.is_archived ? 'Desarchivar' : 'Archivar'}
@@ -463,6 +475,15 @@
     cursor: pointer; padding: 4px; display: flex; border-radius: var(--r);
   }
   .close-btn:hover { color: var(--text-primary); }
+
+  .system-lock-hint {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 20px;
+    font-size: 11px;
+    color: var(--text-muted);
+    background: color-mix(in srgb, var(--xp) 7%, var(--surface));
+    border-bottom: 1px solid var(--border);
+  }
 
   .modal-body {
     overflow-y: auto;

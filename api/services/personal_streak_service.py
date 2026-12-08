@@ -7,6 +7,41 @@ from services.timezone_utils import get_local_today
 from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
+# ── System streaks (#1815) ──────────────────────────────────────────────────────
+#
+# A "system" streak (``is_system=True``, unique ``system_key``) is managed by
+# product flows rather than by the user: it cannot be deleted, archived,
+# manually checked in, undone or frozen (the router enforces all of this), and
+# only cosmetic fields (emoji/icon, color, theme, description) stay editable.
+#
+# The first and currently only system streak is ``daily_ritual``: completing
+# the Daily Ritual check-in flow writes a StreakCheckIn here via
+# ``record_system_checkin`` — that is the *only* write path for check-ins.
+#
+# Reset semantics: like every other streak, ``current_streak`` is *derived*
+# from check-in dates (there is no stored counter), so the reset does not
+# need a stored write at all — ``compute_system_streak`` applies strict
+# daily semantics and a missed day simply yields 0. ``best_streak`` and
+# ``total_checkins`` are stored and are never reset. This deliberately fits
+# the existing streak logic: user streaks share the same derivation, only
+# with the lenient "most recent check-in" fallback that would hide breaks —
+# system streaks must not inherit it.
+DAILY_RITUAL_SYSTEM_KEY = "daily_ritual"
+
+# Defaults used when the seeded system streak has to be (re)created outside
+# the Alembic migration — e.g. the test suite (which builds the schema with
+# create_all and never runs migrations) or a future vault import path.
+_SYSTEM_STREAK_DEFAULTS: dict[str, dict] = {
+    DAILY_RITUAL_SYSTEM_KEY: {
+        "name": "Ritual Diario",
+        "emoji": "🌅",
+        "color": "#f59e0b",
+        "theme": "glow",
+        "category": "habito",
+        "description": ("Racha permanente del ritual diario. Se reinicia si un día ritual termina sin completarse."),
+    },
+}
+
 # Per-request cap on the auto-backfill window (#1321). Without it, a streak
 # whose start_date is absurdly old (e.g. 0001-01-01 — previously accepted, or
 # already stored in pre-validation databases) iterated day-by-day and inserted
@@ -153,3 +188,141 @@ def compute_streak(
                 run = 1
 
         return current, longest
+
+
+def compute_system_streak(
+    checkin_dates: list[date],
+    today: date | None = None,
+) -> tuple[int, int]:
+    """Strict (current, longest) streak math for system streaks (#1815).
+
+    Unlike ``compute_streak``, there is no lenient "most recent check-in"
+    fallback: the current run must end today or yesterday, so a day that
+    passes without a check-in resets the counter to 0 — the required "missed
+    ritual day breaks the streak" semantics. ``longest`` is the best
+    consecutive-day run ever recorded in the check-in dates.
+    """
+    if not checkin_dates:
+        return 0, 0
+
+    dates_set = set(checkin_dates)
+    today = today or get_local_today()
+
+    # Current run: consecutive days ending today (already checked in) or
+    # yesterday (still alive until today's cutoff passes).
+    cursor = today if today in dates_set else today - timedelta(days=1)
+    current = 0
+    while cursor in dates_set:
+        current += 1
+        cursor -= timedelta(days=1)
+
+    sorted_dates = sorted(dates_set)
+    longest = 1
+    run = 1
+    for i in range(1, len(sorted_dates)):
+        if (sorted_dates[i] - sorted_dates[i - 1]).days == 1:
+            run += 1
+            longest = max(longest, run)
+        else:
+            run = 1
+
+    return current, longest
+
+
+def get_system_streak(db: Session, system_key: str) -> PersonalStreak | None:
+    """Look up a system streak by its unique ``system_key``."""
+    return db.query(PersonalStreak).filter(PersonalStreak.system_key == system_key).first()
+
+
+def ensure_system_streak(db: Session, system_key: str) -> PersonalStreak:
+    """Get-or-create a system streak (idempotent).
+
+    The Alembic migration seeds ``daily_ritual`` on real databases; this
+    exists so that environments without migrations (test create_all schema)
+    and future import/restore paths can safely recreate the row, and so the
+    unique ``system_key`` contract holds even if the seed was lost.
+    """
+    streak = get_system_streak(db, system_key)
+    if streak is not None:
+        return streak
+
+    defaults = _SYSTEM_STREAK_DEFAULTS.get(system_key, {})
+    streak = PersonalStreak(
+        name=defaults.get("name", system_key),
+        emoji=defaults.get("emoji", "🔥"),
+        icon=defaults.get("icon", ""),
+        description=defaults.get("description", ""),
+        color=defaults.get("color", ""),
+        theme=defaults.get("theme", "solid"),
+        category=defaults.get("category", "general"),
+        start_date=get_local_today(),
+        frequency="daily",
+        frequency_days=1,
+        snowball_mode=False,
+        is_system=True,
+        system_key=system_key,
+    )
+    db.add(streak)
+    db.commit()
+    db.refresh(streak)
+    return streak
+
+
+def record_system_checkin(
+    db: Session,
+    system_key: str,
+    day: date,
+    note: str = "",
+    mood: int | None = None,
+) -> PersonalStreak:
+    """Write a check-in for a system streak — the ONLY check-in write path.
+
+    Called by the ritual-completion flow (``POST /ritual/startup/complete``
+    must call this with the logical ritual day once the ritual completes —
+    including after "Skip today"), never by user-facing endpoints.
+
+    Idempotent per (streak, day): a repeated completion for the same day
+    updates note/mood instead of inserting a second row. ``total_checkins``
+    and ``best_streak`` are maintained and are never reset.
+    """
+    streak = ensure_system_streak(db, system_key)
+
+    existing = (
+        db.query(StreakCheckIn)
+        .filter(
+            StreakCheckIn.streak_id == streak.id,
+            StreakCheckIn.check_date == day,
+        )
+        .first()
+    )
+    if existing:
+        if note:
+            existing.note = note  # type: ignore[assignment]
+        if mood is not None:
+            existing.mood = mood  # type: ignore[assignment]
+        db.commit()
+    else:
+        db.add(
+            StreakCheckIn(
+                streak_id=streak.id,
+                check_date=day,
+                note=note,
+                mood=mood,
+            )
+        )
+        # Instrumented Column attribute: stores a plain int at runtime.
+        streak.total_checkins = (streak.total_checkins or 0) + 1  # type: ignore[assignment]
+        db.commit()
+
+    db.refresh(streak)
+
+    # best_streak only ever grows (#1815: resets never touch it). Tracking
+    # ``longest`` — not ``current`` — also covers a late check-in that
+    # extends a historical run no longer ending today/yesterday.
+    _current, longest = compute_system_streak([c.check_date for c in streak.checkins])
+    if longest > (streak.best_streak or 0):
+        streak.best_streak = longest  # type: ignore[assignment]
+        db.commit()
+        db.refresh(streak)
+
+    return streak

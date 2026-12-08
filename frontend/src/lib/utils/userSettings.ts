@@ -92,6 +92,11 @@ export interface UserSettings {
     /** Vim-style modal editing in the note editor (#1666); default off. */
     vimMode?: boolean;
   };
+  ritual?: {
+    /** Vault folder holding routine templates the Startup's Schedule step can
+     * attach to a block (read-only reference, #1812). */
+    templatesFolder?: string;
+  };
 }
 
 const KEY = 'joidy-user-settings-v1';

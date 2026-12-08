@@ -100,18 +100,21 @@
 
   $: visibleStreaks = streaks.filter((s) => (showArchived ? s.is_archived : !s.is_archived));
 
-  $: filteredStreaks = visibleStreaks.filter((s) => {
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
-    }
-    return true;
-  });
+  $: filteredStreaks = visibleStreaks
+    .filter((s) => {
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
+      }
+      return true;
+    })
+    // System streaks (e.g. the Daily Ritual) pin to the top (#1815).
+    .sort((a, b) => Number(b.is_system ?? false) - Number(a.is_system ?? false));
 
   $: pendingCount = filteredStreaks.filter((s) => !s.today_checked && !s.is_archived).length;
   $: doneCount = filteredStreaks.filter((s) => s.today_checked).length;
   $: activeCheckinCandidates = streaks.filter(
-    (s) => !s.is_archived && !s.today_checked && !isStreakCompleted(s)
+    (s) => !s.is_archived && !s.today_checked && !s.is_system && !isStreakCompleted(s)
   );
 
   // ── Modal ─────────────────────────────────────────────────────────────────
@@ -534,23 +537,29 @@
                       : selected.color || 'var(--xp)'};"
                     onclick={() =>
                       !selected.is_archived &&
+                      !selected.is_system &&
                       !selected.today_checked &&
                       !isStreakCompleted(selected) &&
                       checkin(selected.id)}
                     disabled={selected.is_archived ||
+                      selected.is_system ||
                       selected.today_checked ||
                       busy.has(selected.id) ||
                       isStreakCompleted(selected)}
-                    title={isStreakCompleted(selected)
-                      ? $t('streaks.streakCompleted')
-                      : selected.today_checked
-                        ? $t('streaks.alreadyCheckedIn')
-                        : $t('streaks.checkIn')}
-                    aria-label={isStreakCompleted(selected)
-                      ? $t('streaks.streakCompleted')
-                      : selected.today_checked
-                        ? $t('streaks.alreadyCheckedIn')
-                        : $t('streaks.checkIn')}
+                    title={selected.is_system
+                      ? $t('streaks.systemCheckinBlocked')
+                      : isStreakCompleted(selected)
+                        ? $t('streaks.streakCompleted')
+                        : selected.today_checked
+                          ? $t('streaks.alreadyCheckedIn')
+                          : $t('streaks.checkIn')}
+                    aria-label={selected.is_system
+                      ? $t('streaks.systemCheckinBlocked')
+                      : isStreakCompleted(selected)
+                        ? $t('streaks.streakCompleted')
+                        : selected.today_checked
+                          ? $t('streaks.alreadyCheckedIn')
+                          : $t('streaks.checkIn')}
                   >
                     {#if isStreakCompleted(selected)}
                       <span class="counter-num mono" style="color: var(--target);">✓</span>

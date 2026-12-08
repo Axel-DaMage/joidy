@@ -1263,6 +1263,7 @@
     "visualTheme": "Tema visual",
     "offsetPlaceholder": "Calculado automáticamente",
     "freezeHint": "Protegen tu racha si fallas un día.",
+    "systemLockedHint": "Racha del sistema: solo puedes personalizar el icono, el color, el tema y la descripción.",
     "cancel": "Cancelar",
     "update": "Actualizar",
     "create": "Crear Racha",
@@ -1581,7 +1582,9 @@
     "showActiveLabel": "Volver a rachas activas",
     "showArchivedLabel": "Ver rachas archivadas",
     "emptyMessage": "No hay rachas. ¡Crea una para comenzar!",
-    "emptyAction": "Crear una nueva"
+    "emptyAction": "Crear una nueva",
+    "systemBadge": "SISTEMA",
+    "systemNoDelete": "Racha del sistema — no se puede eliminar"
   },
   "streakHeatmap": {
     "week": "Semana",
@@ -1749,7 +1752,8 @@
     "unitDays": "DÍAS",
     "unitWeeks": "SEMANAS",
     "unitMonths": "MESES",
-    "completedDays": "Finalizado {progress} días"
+    "completedDays": "Finalizado {progress} días",
+    "systemCheckinBlocked": "La racha del ritual se marca al completar el ritual diario"
   },
   "home": {
     "modules": {
@@ -2253,6 +2257,119 @@
       "BOOLEAN": "Hecho / No hecho",
       "COUNT": "Cuenta numérica",
       "PERCENT": "Porcentaje"
+    }
+  },
+  "ritual": {
+    "title": "Ritual de arranque",
+    "loading": "Cargando tu ritual…",
+    "noSteps": "No hay pasos pendientes hoy.",
+    "progress": "Progreso",
+    "stepOf": "Paso {current} de {total}",
+    "continue": "Continuar",
+    "skipToday": "Omitir hoy",
+    "doStartup": "Hacer ritual",
+    "skipConfirmTitle": "¿Omitir el ritual de hoy?",
+    "skipConfirmMessage": "Podrás retomarlo en cualquier momento desde el botón «Hacer ritual» en la cabecera.",
+    "skipConfirm": "Sí, omitir hoy",
+    "skipError": "No se pudo omitir el ritual. Inténtalo de nuevo.",
+    "completeError": "No se pudo completar el ritual. Inténtalo de nuevo.",
+    "timerHint": "El ritual está en curso — termina u omite para volver a la app.",
+    "quickCapture": "Captura rápida",
+    "steps": {
+      "close_yesterday": {
+        "label": "Cerrar ayer",
+        "title": "Cerrar el día de ayer",
+        "hint": "Revisa lo que quedó abierto ayer y decide qué hacer con cada pendiente.",
+        "carry": "Llevar a hoy",
+        "carryHint": "El pendiente se mantiene activo para hoy.",
+        "drop": "Soltar",
+        "dropHint": "El pendiente se descarta sin penalización."
+      },
+      "checkin": {
+        "label": "Check-in",
+        "title": "¿Cómo llegas hoy?",
+        "hint": "Un registro rápido de tu estado para ajustar las sugerencias del día.",
+        "energy": "Energía"
+      },
+      "empty": {
+        "label": "Vaciar bandeja",
+        "title": "Vaciar la bandeja de entrada",
+        "hint": "Clasifica cada elemento: a una meta, a hoy, a una nota o elimínalo."
+      },
+      "choose": {
+        "label": "Elegir enfoque",
+        "title": "Elige el enfoque del día",
+        "hint": "Una meta principal y hasta unas pocas secundarias. Las tareas ligeras nunca cuentan para el límite."
+      },
+      "schedule": {
+        "label": "Agendar",
+        "title": "Agenda tu día",
+        "hint": "Coloca las metas elegidas en tu calendario de hoy.",
+        "hintCalendar": "Arrastra cada meta al calendario o usa los botones para agendarla.",
+        "hintOrder": "Ordena las metas para el día; la primera es tu prioridad.",
+        "orderList": "Orden del día",
+        "moveUp": "Subir",
+        "moveDown": "Bajar"
+      },
+      "launch": {
+        "label": "Lanzar",
+        "title": "Lanza tu día",
+        "hint": "Todo listo. Un último vistazo y entra en modo foco."
+      }
+    },
+    "choose": {
+      "primary": "Meta principal",
+      "makePrimary": "Hacer principal",
+      "secondary": "Metas secundarias",
+      "addSecondary": "Añadir secundaria",
+      "removeSecondary": "Quitar",
+      "lightTasks": "Tareas ligeras",
+      "addLight": "Añadir tarea ligera",
+      "lightPlaceholder": "Nombre de la tarea ligera…",
+      "noGoals": "No tienes metas activas.",
+      "noGoalsFallback": "Crea una meta primero y vuelve al ritual.",
+      "reasons": {
+        "other": "Sugerida"
+      },
+      "limitSource": {
+        "manual": "Límite manual",
+        "base": "Límite base",
+        "adaptive": "Límite adaptativo",
+        "capacity": "Según tu capacidad"
+      }
+    },
+    "schedule": {
+      "placeTitle": "Metas por agendar",
+      "scheduledAt": "Agendada a las {time}",
+      "noFixedTime": "Sin hora fija",
+      "pending": "Pendiente",
+      "addBlock": "Agendar bloque",
+      "template": "Plantilla",
+      "noTemplate": "Sin plantilla",
+      "railHint": "Arrastra una meta al calendario o agéndala sin hora fija.",
+      "lockedNote": "Modo ritual: solo puedes agendar las metas elegidas."
+    },
+    "empty": {
+      "dumpBtn": "Descargar todo",
+      "dumpPlaceholder": "Escribe rápido, clasifica después…",
+      "toGoal": "A meta",
+      "toToday": "A hoy",
+      "keepNote": "Guardar nota",
+      "delete": "Eliminar",
+      "allTriaged": "Bandeja vacía. ¡Buen trabajo!",
+      "triageError": "No se pudo clasificar el elemento.",
+      "origin": {
+        "note": "Nota",
+        "goal": "Meta",
+        "vault_note": "Nota del vault"
+      }
+    },
+    "launch": {
+      "blocks": "Bloques agendados",
+      "lights": "Tareas ligeras",
+      "secondary": "Secundarias",
+      "focusNote": "Nota de enfoque",
+      "launchBtn": "Entrar en modo foco"
     }
   }
 }
