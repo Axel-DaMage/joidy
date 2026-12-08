@@ -25,11 +25,30 @@ from models.daily_session import (
     DailySession,
 )
 from models.goal import Goal, GoalState
+from services import personal_streak_service as _streak_service
+from services.gamification_engine import award_ritual_event
 from services.timezone_utils import get_ritual_cutoff_hour, get_ritual_day
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
+
+# TODO(#1815): the system-streak check-in helpers land with #1815
+# (``feat/1815-ritual-system-streak``). Until they merge, the streak hook
+# below is a no-op guarded by ``record_system_checkin is None`` — do NOT
+# reimplement the helper here. Resolved dynamically via getattr so this
+# module works both before and after the helpers exist (and mypy stays happy
+# on the not-yet-merged names).
+DAILY_RITUAL_SYSTEM_KEY = getattr(_streak_service, "DAILY_RITUAL_SYSTEM_KEY", "daily_ritual")
+record_system_checkin = getattr(_streak_service, "record_system_checkin", None)
+compute_system_streak = getattr(_streak_service, "compute_system_streak", None)
+
+# Completing Startup under this elapsed time pays the ``ritual_startup_fast``
+# bonus on top of ``ritual_startup_completed`` (#1816).
+STARTUP_FAST_THRESHOLD = timedelta(minutes=10)
+
+# Ritual streak lengths that pay a ``ritual_streak_milestone_<n>`` XP bonus.
+RITUAL_STREAK_MILESTONES = (7, 30, 100, 365)
 
 # Canonical Startup step ids in pipeline order (#1807). The frontend owns
 # per-step applicability (``isApplicable(ctx)``); the API reports the full
@@ -47,6 +66,29 @@ RITUAL_STEPS: tuple[str, ...] = (
 # Goal states that may be planned for a ritual day. Terminal states
 # (completed/failed/cancelled) are rejected on Startup completion.
 _PLANNABLE_GOAL_STATES = (GoalState.INBOX, GoalState.ACTIVE, GoalState.PAUSED)
+
+
+def _checkin_ritual_streak(db: Session, ritual_day: date) -> None:
+    """Check in the ``daily_ritual`` system streak and award milestone XP.
+
+    TODO(#1815): no-op until ``record_system_checkin`` merges — the guarded
+    import above keeps this wiring already in place. Once it lands, a
+    completed Startup checks in the session's ritual day (deduped per
+    (streak, day) inside the helper) and any reached streak milestone pays
+    ``ritual_streak_milestone_<n>`` once per ritual day (dedup-keyed).
+    """
+    if record_system_checkin is None or compute_system_streak is None:
+        return
+    streak = record_system_checkin(db, DAILY_RITUAL_SYSTEM_KEY, ritual_day)
+    current, _longest = compute_system_streak([c.check_date for c in streak.checkins])
+    for milestone in RITUAL_STREAK_MILESTONES:
+        if current >= milestone:
+            award_ritual_event(
+                db,
+                f"ritual_streak_milestone_{milestone}",
+                ritual_day,
+                metadata={"current_streak": current},
+            )
 
 
 def _get_session(db: Session, user_id: int, day: date) -> DailySession | None:
@@ -218,10 +260,39 @@ def complete_startup(
         session.plan_json = plan
     db.commit()
     db.refresh(session)
-    # Hook point (#1815/#1816): check in the ``daily_ritual`` system streak
-    # and award ``ritual_startup_completed`` XP here — both dedup-keyed per
-    # ritual day so retries and second devices stay exactly-once.
+    # XP wiring (#1816): ``ritual_startup_completed`` pays once per ritual
+    # day — the dedup key makes replays, second devices and the
+    # ``skipped → completed`` path all collapse into a single award. The
+    # ``ritual_startup_fast`` bonus applies when the elapsed time from the
+    # first recorded step (or completion, if none was persisted) is under
+    # STARTUP_FAST_THRESHOLD.
+    award_ritual_event(db, "ritual_startup_completed", session.day)
+    started = session.startup_started_at
+    completed = session.startup_completed_at
+    if started is not None and completed is not None and completed - started < STARTUP_FAST_THRESHOLD:
+        award_ritual_event(db, "ritual_startup_fast", session.day)
+    _checkin_ritual_streak(db, session.day)
     return session
+
+
+def award_primary_completion(db: Session, goal_id: int, user_id: int | None = None) -> None:
+    """Award ``ritual_primary_completed`` when ``goal_id`` is today's planned primary (#1816).
+
+    Called from the goal-completion flow — the ritual day comes from the
+    session, not the wall clock, so a completion after midnight still counts
+    for the day it was planned. Only a completed Startup pays; pending /
+    in-progress / skipped sessions never do. Dedup-keyed per ritual day.
+    """
+    ritual_day = get_ritual_day()
+    query = db.query(DailySession).filter(DailySession.day == ritual_day)
+    if user_id is not None:
+        query = query.filter(DailySession.user_id == user_id)
+    session = query.first()
+    if session is None or session.startup_status != STARTUP_COMPLETED:
+        return
+    plan = session.plan_json or {}
+    if plan.get("primary_goal_id") == goal_id:
+        award_ritual_event(db, "ritual_primary_completed", session.day, metadata={"goal_id": goal_id})
 
 
 def skip_startup(db: Session, user_id: int) -> DailySession:
@@ -282,8 +353,11 @@ def close_session(
         session.plan_json = plan
     db.commit()
     db.refresh(session)
-    # Hook point (#1816): award ``ritual_day_closed`` XP here, once per ritual
-    # day and only when close_mode == manual (dedup-keyed).
+    # XP wiring (#1816): manual closes of the current ritual day pay
+    # ``ritual_day_closed`` once per day (dedup-keyed); ``close_mode=auto``
+    # (Startup step-0 resolution, bulk stale close) never pays.
+    if session.close_mode == CLOSE_MODE_MANUAL:
+        award_ritual_event(db, "ritual_day_closed", session.day)
     return session
 
 
