@@ -391,7 +391,8 @@ def _make_daily_sessions(db_session, rows: list[tuple[int, str, str]]):
             # startup_status mirrors the real #1808 schema (NOT NULL) so
             # this harness also works against databases where the real
             # migration already created the table.
-            f"id {pk}, user_id INTEGER NOT NULL, day DATE NOT NULL, plan_json JSON, startup_status VARCHAR(16) NOT NULL)"
+            f"id {pk}, user_id INTEGER NOT NULL, day DATE NOT NULL, plan_json JSON, "
+            "startup_status VARCHAR(16) NOT NULL)"
         )
     )
     for user_id, day, plan in rows:
