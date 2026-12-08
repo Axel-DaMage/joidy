@@ -18,10 +18,15 @@ from pydantic import BaseModel, field_validator
 from services import task_google_sync
 from services.gamification_engine import no_award_result, process_event
 from services.goal_service import (
+    MAX_ACTIVE_GOAL_CAP,
     get_bulk_goal_progress,
     get_goal_progress,
+    get_goal_review_status,
     get_goal_streak,
+    mark_goal_review_done,
+    record_goal_review_decision,
     resolve_pending_removal,
+    update_goal_review_settings,
     validate_goal_parent,
 )
 from services.joidy_vault_writer import (
@@ -598,6 +603,122 @@ def get_execution_queue(
         "generated_at": datetime.now(UTC).isoformat(),
         "items": items,
     }
+
+
+# ─── Weekly goal review (#1817) ────────────────────────────────────────────
+# Review scheduling state is persisted in the ``user_settings:goal-review``
+# blob (see services/goal_service.py). These routes must stay declared BEFORE
+# ``/{goal_id}`` or "review" would be parsed as a goal id.
+
+
+class GoalReviewSettingsUpdate(BaseModel):
+    """Configurable review schedule. ``review_weekday`` follows the
+    ``date.weekday()`` convention (0 = Monday … 6 = Sunday)."""
+
+    review_weekday: int | None = None
+    ritual_active_goal_cap: int | None = None
+
+    @field_validator("review_weekday")
+    @classmethod
+    def weekday_range(cls, v: int | None) -> int | None:
+        if v is not None and not 0 <= v <= 6:
+            raise ValueError("review_weekday must be between 0 (Monday) and 6 (Sunday)")
+        return v
+
+    @field_validator("ritual_active_goal_cap")
+    @classmethod
+    def cap_range(cls, v: int | None) -> int | None:
+        if v is not None and not 1 <= v <= MAX_ACTIVE_GOAL_CAP:
+            raise ValueError(f"ritual_active_goal_cap must be between 1 and {MAX_ACTIVE_GOAL_CAP}")
+        return v
+
+
+class GoalReviewDecision(BaseModel):
+    goal_id: int
+
+
+class GoalReviewComplete(BaseModel):
+    # Skipping is a first-class outcome: it clears the weekly due flag with
+    # no penalty, so the user is never forced through the walk (#1817).
+    skipped: bool = False
+
+
+@router.get("/review/status")
+def goal_review_status(db: Session = Depends(get_db)):
+    return get_goal_review_status(db)
+
+
+@router.put("/review/settings")
+def goal_review_settings(data: GoalReviewSettingsUpdate, db: Session = Depends(get_db)):
+    status = update_goal_review_settings(
+        db,
+        review_weekday=data.review_weekday,
+        ritual_active_goal_cap=data.ritual_active_goal_cap,
+    )
+    db.commit()
+    return status
+
+
+@router.post("/review/decision")
+def goal_review_decision(data: GoalReviewDecision, db: Session = Depends(get_db)):
+    status = record_goal_review_decision(db, data.goal_id)
+    db.commit()
+    return status
+
+
+@router.post("/review/complete")
+def goal_review_complete(data: GoalReviewComplete, db: Session = Depends(get_db)):
+    status = mark_goal_review_done(db, skipped=data.skipped)
+    db.commit()
+    return status
+
+
+# Non-terminal state transitions with side-effect symmetry to /fail:
+# allowed only between ACTIVE and PAUSED — terminal states still require
+# their dedicated endpoints (or PUT for un-complete, per #1319 semantics).
+_GOAL_PAUSE_SOURCES = frozenset({GoalState.ACTIVE, GoalState.PAUSED})
+
+
+def _set_goal_pause_state(db: Session, goal_id: int, target: GoalState) -> Goal:
+    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+    if not goal:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    if goal.state == target:
+        return goal  # Idempotent — replaying pause/resume is a no-op.
+    if goal.state not in _GOAL_PAUSE_SOURCES:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot {target.value.lower()} a goal in state {goal.state.value}",
+        )
+    goal.state = target
+    goal.current_value = get_goal_progress(goal, db)
+    db.commit()
+    db.refresh(goal)
+
+    # #1478 — goal-file sync is best-effort (same guard as fail_goal).
+    try:
+        obj_dir = get_objectives_dir()
+        if obj_dir:
+            write_goal_file(db, goal, obj_dir)
+            db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.warning("Failed to write goal file: %s", e)
+
+    return goal
+
+
+@router.post("/{goal_id}/pause")
+def pause_goal(goal_id: int, db: Session = Depends(get_db)):
+    """ACTIVE → PAUSED: drops the goal out of the execution queue and every
+    active listing without cancelling it (#1817)."""
+    return _serialize_goal(_set_goal_pause_state(db, goal_id, GoalState.PAUSED), db)
+
+
+@router.post("/{goal_id}/resume")
+def resume_goal(goal_id: int, db: Session = Depends(get_db)):
+    """PAUSED → ACTIVE (#1817)."""
+    return _serialize_goal(_set_goal_pause_state(db, goal_id, GoalState.ACTIVE), db)
 
 
 @router.get("/{goal_id}")

@@ -8,6 +8,7 @@
   import Check from 'lucide-svelte/icons/check';
   import ChevronDown from 'lucide-svelte/icons/chevron-down';
   import Calendar from 'lucide-svelte/icons/calendar';
+  import CalendarClock from 'lucide-svelte/icons/calendar-clock';
   import CalendarDays from 'lucide-svelte/icons/calendar-days';
   import Clock from 'lucide-svelte/icons/clock';
   import Pencil from 'lucide-svelte/icons/pencil';
@@ -39,6 +40,7 @@
     type CalendarTask,
     type Goal,
     type GoalContext,
+    type GoalReviewStatus,
     type Tag as TagType,
     type Note,
     type PersonalStreak,
@@ -190,10 +192,22 @@
   // Energy-context filter for the editor list (#1200); persisted in goalsUi.
   let goalContextFilter = $state<GoalContext | null>(null);
   // Matches the states rendered by GoalFilters.svelte (null = "Todos")
-  const VALID_EDITOR_FILTERS = ['PINNED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'FAILED', 'INBOX'] as const;
+  const VALID_EDITOR_FILTERS = [
+    'PINNED',
+    'ACTIVE',
+    'PAUSED',
+    'COMPLETED',
+    'CANCELLED',
+    'FAILED',
+    'INBOX',
+  ] as const;
   const VALID_POOL_FILTERS = ['recent', 'active', 'completed', 'failed'] as const;
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
   let inboxBadgeCount = $derived(inboxCount(goals));
+  // Weekly goal review (#1817) — null until the status call lands; the
+  // editor-tab banner shows only while `due`.
+  let reviewStatus = $state<GoalReviewStatus | null>(null);
+  let reviewSkipBusy = $state(false);
   let pinnedGoals = $state<Set<number>>(new Set());
   // Last goal opened in the goal editor (/goals/[id]) — persisted so the
   // editor list can highlight it across sessions (#1673).
@@ -740,6 +754,14 @@
       }
     }
 
+    // Weekly review banner (#1817) — independent fetch so an outage can
+    // never break the goals load; silent option keeps failures quiet.
+    try {
+      reviewStatus = await api.goals.reviewStatus({ silent: true });
+    } catch (e) {
+      logger.debug('[goals] review status unavailable:', e);
+    }
+
     })();
 
     // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
@@ -839,6 +861,20 @@
     }
   }
 
+  // Weekly review entry point (#1817): the banner asks at most once per week;
+  // skipping marks the cycle done with no penalty.
+  async function skipWeeklyReview() {
+    if (reviewSkipBusy) return;
+    reviewSkipBusy = true;
+    try {
+      reviewStatus = await api.goals.reviewComplete(true);
+    } catch (e) {
+      logger.error('[goals] review skip failed:', e);
+    } finally {
+      reviewSkipBusy = false;
+    }
+  }
+
   function confirmDeleteGoal(goal: Goal) {
     goalToDelete = goal;
   }
@@ -921,7 +957,11 @@
   let mirrorToCalendar = $state(false);
 
   let filteredUnassignedGoals = $derived.by(() => {
-    let unassigned = goals.filter((g) => isListGoal(g) && !isAssigned(g.id, selDay));
+    // PAUSED goals are shelved — they stay out of the assignment pool just
+    // like they stay out of the execution queue (#1817).
+    let unassigned = goals.filter(
+      (g) => isListGoal(g) && g.state !== 'PAUSED' && !isAssigned(g.id, selDay)
+    );
     if (poolFilter === 'active') {
       unassigned = unassigned.filter((g) => g.state === 'ACTIVE');
     } else if (poolFilter === 'completed') {
@@ -2189,6 +2229,26 @@
     {/if}
     {#if currentTab === 'editor'}
       <div class="tab-content fade-in editor-tab">
+        {#if reviewStatus?.due}
+          <!-- Weekly review prompt (#1817): offered at most once per week.
+               Standalone for now — the daily-startup ritual (#1807) will embed
+               the same GoalReviewFlow component in its locked UI. -->
+          <div class="review-banner" role="note">
+            <CalendarClock size={16} aria-hidden="true" />
+            <div class="review-banner-text">
+              <span class="review-banner-title">{$t('goalReview.bannerTitle')}</span>
+              <span class="review-banner-sub">
+                {$t('goalReview.bannerSub', { values: { active: reviewStatus.active_count } })}
+              </span>
+            </div>
+            <a class="btn btn-primary review-banner-cta" href={resolve('/goals/review')}>
+              {$t('goalReview.bannerCta')}
+            </a>
+            <button class="btn btn-ghost" onclick={skipWeeklyReview} disabled={reviewSkipBusy}>
+              {$t('goalReview.bannerSkip')}
+            </button>
+          </div>
+        {/if}
         <div class="editor-toolbar">
           <GoalFilters
             bind:query={goalSearchQuery}
@@ -3561,6 +3621,45 @@
     overflow: hidden;
     box-sizing: border-box;
   }
+  /* Weekly review prompt (#1817) — boxed interior panel above the toolbar. */
+  .review-banner {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    margin: 10px 0 0;
+    padding: var(--s2) var(--s3);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--accent);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .review-banner-text {
+    flex: 1;
+    min-width: 160px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .review-banner-title {
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text-primary);
+  }
+  .review-banner-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .review-banner-cta {
+    height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .editor-toolbar {
     display: flex;
     align-items: center;

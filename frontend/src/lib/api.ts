@@ -326,6 +326,26 @@ export interface Goal {
   updated_at: string;
 }
 
+/** Weekly goal review status (#1817). Scheduling state lives in the
+ *  ``user_settings:goal-review`` blob; the API computes due-ness and the
+ *  active-vs-cap counts. */
+export interface GoalReviewStatus {
+  due: boolean;
+  /** ISO date of the current cycle's scheduled day. */
+  scheduled_for: string;
+  last_weekly_review_at: string | null;
+  /** ``date.weekday()`` convention: 0 = Monday … 6 = Sunday. */
+  review_weekday: number;
+  ritual_active_goal_cap: number;
+  active_count: number;
+  paused_count: number;
+  over_cap: boolean;
+  /** Goal ids already decided in the current cycle (resume support). */
+  decided_ids: number[];
+  /** Present only on the POST /review/complete response. */
+  skipped?: boolean;
+}
+
 export interface GraphNode {
   id: number | string;
   type: 'tag' | 'note' | 'unresolved';
@@ -1293,6 +1313,16 @@ export const api = {
     complete: (id: number) =>
       req<{ goal: Goal; gamification: GamificationResult }>('POST', `/goals/${id}/complete`),
     fail: (id: number) => req<Goal>('POST', `/goals/${id}/fail`),
+    pause: (id: number) => req<Goal>('POST', `/goals/${id}/pause`),
+    resume: (id: number) => req<Goal>('POST', `/goals/${id}/resume`),
+    reviewStatus: (opts?: RequestOptions) =>
+      req<GoalReviewStatus>('GET', '/goals/review/status', undefined, opts),
+    reviewDecision: (goalId: number) =>
+      req<GoalReviewStatus>('POST', '/goals/review/decision', { goal_id: goalId }),
+    reviewComplete: (skipped = false) =>
+      req<GoalReviewStatus>('POST', '/goals/review/complete', { skipped }),
+    updateReviewSettings: (data: { review_weekday?: number; ritual_active_goal_cap?: number }) =>
+      req<GoalReviewStatus>('PUT', '/goals/review/settings', data),
     delete: (id: number) => req<void>('DELETE', `/goals/${id}`),
     streak: () => req<{ current_streak: number; best_streak: number }>('GET', '/goals/streak'),
     resolveRemoval: (id: number, action: 'delete' | 'manual' | 'cancel') =>
