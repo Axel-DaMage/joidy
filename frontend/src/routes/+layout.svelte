@@ -96,6 +96,15 @@
   import { syncStore } from '$lib/stores/sync';
   import { toggle as toggleCommandPalette } from '$lib/stores/commandPalette';
   import ConflictResolutionModal from '$lib/components/ConflictResolutionModal.svelte';
+  import RitualTakeover from '$lib/components/ritual/RitualTakeover.svelte';
+  import {
+    initRitualPolling,
+    refreshRitual,
+    requestStartup,
+    ritualSkippedToday,
+    ritualTakeoverOpen,
+  } from '$lib/stores/ritual';
+  import { close as closeCommandPalette } from '$lib/stores/commandPalette';
   import OfflineIndicator from '$lib/components/OfflineIndicator.svelte';
   import AlertOverlay from '$lib/components/timers/AlertOverlay.svelte';
   import { initOfflineSync } from '$lib/stores/offlineSync';
@@ -154,6 +163,15 @@
   // boot-time persistence effects cannot overwrite saved preferences with
   // defaults. Idempotent + non-blocking (settles on failure too).
   $: if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
+
+  // Daily Startup ritual lock (#1809): first read on init/login; refocus
+  // polling is wired in onMount via initRitualPolling(). While the session
+  // reports pending/in_progress only the takeover renders.
+  $: if (browser && $isAuthenticated) void refreshRitual();
+
+  // The palette must never navigate while the ritual takeover owns the
+  // screen — close it proactively when the lock engages.
+  $: if ($ritualTakeoverOpen) closeCommandPalette();
 
   // Push subscription sync (#1546): the push endpoints require auth, so
   // running this on the login screen 401s → forced logout + a spurious
@@ -312,6 +330,10 @@
     // Internal usage tracking (#250) — only records while the app is in the
     // foreground. Starts a session on mount and ends it on cleanup.
     const cleanupUsage = initUsageTracking();
+
+    // Ritual lock polling (#1809): re-reads /ritual/today on window focus and
+    // tab-visible so completions on other devices unlock (or re-lock) here.
+    const cleanupRitual = initRitualPolling();
     if ($isAuthenticated) {
       trackSessionStart();
     }
@@ -714,8 +736,10 @@
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 
-    // Command palette toggle (Cmd/Ctrl+K)
+    // Command palette toggle (Cmd/Ctrl+K). Inert while the ritual takeover
+    // owns the screen — palette navigation would bypass the lock (#1809).
     const handleCommandPaletteKey = (e: KeyboardEvent) => {
+      if ($ritualTakeoverOpen) return;
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         toggleCommandPalette();
@@ -767,6 +791,7 @@
       if (cleanupTheme) cleanupTheme();
       if (cleanupKeyboard) cleanupKeyboard();
       if (cleanupConnection) cleanupConnection();
+      cleanupRitual();
       if (cleanupOfflineSync) cleanupOfflineSync();
       cleanupChunkRecovery();
       if (cleanupUsage) cleanupUsage();
@@ -822,6 +847,14 @@
     <span class="boot-text">{$t('layout.loading')}</span>
   </div>
 {:else}
+  {#if $ritualTakeoverOpen}
+    <!-- Ritual lock (#1809): the takeover replaces the ENTIRE app shell —
+         sidebar, header tabs, status-bar actions, palette and the routed
+         page are all unmounted, so no navigation is reachable by mouse,
+         keyboard shortcut, command palette or direct URL. -->
+    <RitualTakeover />
+    <Toast />
+  {:else}
   <div class="app-shell">
     <!-- Skip link: first tab stop on every route (#1268). The click handler
          moves focus explicitly because SPA hash navigation does not reliably
@@ -838,6 +871,19 @@
     <!-- Header -->
     <header class="app-header">
       <span class="logo mono">JOIDY</span>
+
+      <!-- #1809 — after "Skip today" a persistent entry stays in the header
+           for the rest of the ritual day, until completed or day rollover. -->
+      {#if $ritualSkippedToday}
+        <button
+          type="button"
+          class="btn btn-primary ritual-resume"
+          onclick={() => requestStartup()}
+        >
+          <DynamicIcon name="Sunrise" size={13} />
+          {$t('ritual.doStartup')}
+        </button>
+      {/if}
 
       {#if $appHeaderTabs}
         <div
@@ -1184,6 +1230,7 @@
   <ConflictResolutionModal />
   <OfflineIndicator />
   <ShareAchievementModal />
+  {/if}
 {/if}
 
 <!-- Stale-chunk prompt (#1459): shown when a lazy import failed after the
@@ -1854,5 +1901,15 @@
     opacity: 1;
     pointer-events: auto;
     transform: translateY(0);
+  }
+
+  /* #1809 — "Do Startup" re-entry while today's ritual was skipped. */
+  .ritual-resume {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 10px;
+    font-size: 12px;
+    padding: 4px 12px;
   }
 </style>

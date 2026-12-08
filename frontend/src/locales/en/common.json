@@ -2207,5 +2207,118 @@
       "COUNT": "Numeric count",
       "PERCENT": "Percentage"
     }
+  },
+  "ritual": {
+      "title": "Startup ritual",
+      "loading": "Loading your ritual…",
+      "noSteps": "No steps left for today.",
+      "progress": "Progress",
+      "stepOf": "Step {current} of {total}",
+      "continue": "Continue",
+      "skipToday": "Skip today",
+      "doStartup": "Do Startup",
+      "skipConfirmTitle": "Skip today's ritual?",
+      "skipConfirmMessage": "You can pick it back up anytime from the “Do Startup” button in the header.",
+      "skipConfirm": "Yes, skip today",
+      "skipError": "Couldn't skip the ritual. Please try again.",
+      "completeError": "Couldn't complete the ritual. Please try again.",
+      "timerHint": "The ritual is in progress — finish or skip to return to the app.",
+      "quickCapture": "Quick capture",
+      "steps": {
+        "close_yesterday": {
+          "label": "Close yesterday",
+          "title": "Close out yesterday",
+          "hint": "Review what's still open from yesterday and decide what to do with each item.",
+          "carry": "Carry to today",
+          "carryHint": "The item stays active for today.",
+          "drop": "Drop",
+          "dropHint": "The item is dropped with no penalty."
+        },
+        "checkin": {
+          "label": "Check-in",
+          "title": "How are you arriving today?",
+          "hint": "A quick state check to tune today's suggestions.",
+          "energy": "Energy"
+        },
+        "empty": {
+          "label": "Empty inbox",
+          "title": "Empty the inbox",
+          "hint": "Triage each item: to a goal, to today, keep as a note, or delete it."
+        },
+        "choose": {
+          "label": "Choose focus",
+          "title": "Choose today's focus",
+          "hint": "One primary goal and a few secondary ones. Light tasks never count toward the limit."
+        },
+        "schedule": {
+          "label": "Schedule",
+          "title": "Schedule your day",
+          "hint": "Place the chosen goals on today's calendar.",
+          "hintCalendar": "Drag each goal onto the calendar or use the buttons to schedule it.",
+          "hintOrder": "Order the goals for the day; the first is your priority.",
+          "orderList": "Order for the day",
+          "moveUp": "Move up",
+          "moveDown": "Move down"
+        },
+        "launch": {
+          "label": "Launch",
+          "title": "Launch your day",
+          "hint": "All set. One last look and enter focus mode."
+        }
+      },
+      "choose": {
+        "primary": "Primary goal",
+        "makePrimary": "Make primary",
+        "secondary": "Secondary goals",
+        "addSecondary": "Add secondary",
+        "removeSecondary": "Remove",
+        "lightTasks": "Light tasks",
+        "addLight": "Add light task",
+        "lightPlaceholder": "Light task name…",
+        "noGoals": "You have no active goals.",
+        "noGoalsFallback": "Create a goal first, then come back to the ritual.",
+        "reasons": {
+          "other": "Suggested"
+        },
+        "limitSource": {
+          "manual": "Manual limit",
+          "base": "Base limit",
+          "adaptive": "Adaptive limit",
+          "capacity": "Based on your capacity"
+        }
+      },
+      "schedule": {
+        "placeTitle": "Goals to schedule",
+        "scheduledAt": "Scheduled at {time}",
+        "noFixedTime": "No fixed time",
+        "pending": "Pending",
+        "addBlock": "Schedule block",
+        "template": "Template",
+        "noTemplate": "No template",
+        "railHint": "Drag a goal onto the calendar or schedule it with no fixed time.",
+        "lockedNote": "Ritual mode: you can only schedule the chosen goals."
+      },
+      "empty": {
+        "dumpBtn": "Dump everything",
+        "dumpPlaceholder": "Write fast, triage later…",
+        "toGoal": "To goal",
+        "toToday": "To today",
+        "keepNote": "Keep as note",
+        "delete": "Delete",
+        "allTriaged": "Inbox zero. Nice work!",
+        "triageError": "Couldn't triage the item.",
+        "origin": {
+          "note": "Note",
+          "goal": "Goal",
+          "vault_note": "Vault note"
+        }
+      },
+      "launch": {
+        "blocks": "Scheduled blocks",
+        "lights": "Light tasks",
+        "secondary": "Secondary",
+        "focusNote": "Focus note",
+        "launchBtn": "Enter focus mode"
+      }
   }
 }
