@@ -20,6 +20,7 @@
   import { parseLocalDate } from '$lib/utils/date';
   import { showNotification } from '$lib/stores/notifications';
   import { appHeaderTabs } from '$lib/stores/appHeader';
+  import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
   import {
     dueTaskReminders,
     fireTaskNotification,
@@ -62,6 +63,7 @@
   import Check from 'lucide-svelte/icons/check';
   import Repeat from 'lucide-svelte/icons/repeat';
   import Sparkles from 'lucide-svelte/icons/sparkles';
+  import Star from 'lucide-svelte/icons/star';
   import Search from 'lucide-svelte/icons/search';
   import Flame from 'lucide-svelte/icons/flame';
   import EyeOff from 'lucide-svelte/icons/eye-off';
@@ -97,6 +99,24 @@
 
   const AGENDA_DAYS = 14;
 
+  /**
+   * Locked scheduling mode for the Startup takeover (#1812): the SAME view,
+   * pinned to today's day column — navigation chrome, view tabs, search,
+   * layer toggles, AI planning and free-form task creation are hidden, and
+   * the left rail offers only the goals chosen in the previous step for
+   * placement. Route components cannot declare props, so the lock contract
+   * arrives via `ritualCalendarLock` (set by the takeover's Schedule step
+   * before embedding this view). Blocks created here are normal
+   * `calendar_tasks`, so Google write-back still works when connected.
+   */
+  let lockState = $derived($ritualCalendarLock);
+  let locked = $derived(lockState !== null);
+  let lockedGoals = $derived(lockState?.goals ?? []);
+  let lockedPrimaryId = $derived(lockState?.primaryId ?? null);
+  let lockedTemplates = $derived(lockState?.templates ?? []);
+  let templateNoteIds = $derived(lockState?.templateNoteIds ?? {});
+  let onScheduledChange = $derived(lockState?.onScheduledChange);
+
   // ── Persisted view preferences (#1658) ─────────────────────────────────────
   const prefs = loadCalendarPrefs();
 
@@ -110,7 +130,9 @@
   let loadError = $state(false);
   let syncing = $state(false);
 
-  let currentView = $state<CalendarView>(prefs.view);
+  // svelte-ignore state_referenced_locally
+  // `locked` is fixed for the mount — the takeover never toggles it mid-life.
+  let currentView = $state<CalendarView>(locked ? 'day' : prefs.view);
   let heatmap = $state(prefs.heatmap);
   let showMetrics = $state(prefs.showMetrics);
   let trayCollapsed = $state(prefs.trayCollapsed);
@@ -122,19 +144,25 @@
 
   // Single navigation anchor: every view derives its range from this day.
   // Persisted across sessions as `joidy.calendar.cursor` (#1673).
+  // svelte-ignore state_referenced_locally
   let anchorKey = $state(
-    loadPref<string | null>('calendar', 'cursor', null, {
-      isValid: (v) => v === null || (typeof v === 'string' && ISO_DAY.test(v)),
-    }) ??
-      (() => {
-        const d = new Date();
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      })()
+    locked
+      ? currentDayKey()
+      : (loadPref<string | null>('calendar', 'cursor', null, {
+            isValid: (v) => v === null || (typeof v === 'string' && ISO_DAY.test(v)),
+          }) ??
+          (() => {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          })())
   );
+  // svelte-ignore state_referenced_locally
   let selectedDay = $state<string | null>(
-    loadPref<string | null>('calendar', 'selectedDay', null, {
-      isValid: (v) => v === null || (typeof v === 'string' && ISO_DAY.test(v)),
-    })
+    locked
+      ? currentDayKey()
+      : loadPref<string | null>('calendar', 'selectedDay', null, {
+          isValid: (v) => v === null || (typeof v === 'string' && ISO_DAY.test(v)),
+        })
   );
 
   // Quick-add state (day panel)
@@ -154,6 +182,9 @@
   let editorGoogleEvent = $state<CalendarEvent | null>(null);
   let editorInitialDate = $state<string | null>(null);
   let editorInitialTime = $state<string | null>(null);
+  // Locked-mode prefill (#1812): which chosen goal + title seed the editor.
+  let editorInitialGoalId = $state<number | null>(null);
+  let editorInitialTitle = $state<string | null>(null);
   let editorSaving = $state(false);
 
   // Tasks already reminded this page session (#1238) — plain Set is fine,
@@ -189,6 +220,8 @@
     const prev = todayKey;
     todayKey = next;
     if (selectedDay === prev) selectedDay = next;
+    // Locked mode stays pinned to the (new) day across a midnight rollover.
+    if (locked) anchorKey = next;
     return true;
   }
 
@@ -203,12 +236,15 @@
   }
 
   function setView(view: CalendarView): void {
+    if (locked) return; // locked mode is pinned to the day view (#1812)
     currentView = view;
     persistPrefs();
   }
 
-  // Page tabs live in the global app header (cleared on unmount).
+  // Page tabs live in the global app header (cleared on unmount). In locked
+  // ritual mode (#1812) there is no view switching — no tabs are published.
   $effect(() => {
+    if (locked) return;
     appHeaderTabs.set({
       label: $t('calendar.viewsLabel'),
       activeId: currentView,
@@ -274,11 +310,13 @@
 
   // Persist the navigation anchor + selected day across sessions (#1673);
   // view/heatmap/metrics/tray prefs persist via persistPrefs() (#1658).
+  // Locked mode never writes these — the ritual's forced "today" anchor must
+  // not clobber the user's real calendar position.
   $effect(() => {
-    savePref('calendar', 'cursor', anchorKey);
+    if (!locked) savePref('calendar', 'cursor', anchorKey);
   });
   $effect(() => {
-    savePref('calendar', 'selectedDay', selectedDay);
+    if (!locked) savePref('calendar', 'selectedDay', selectedDay);
   });
 
   // Union of every view's visible day range — bounds the cached-events and
@@ -642,6 +680,8 @@
     editorGoogleEvent = null;
     editorInitialDate = dayKey ?? selectedDay ?? todayKey;
     editorInitialTime = null;
+    editorInitialGoalId = null;
+    editorInitialTitle = null;
     editorOpen = true;
   }
 
@@ -836,7 +876,7 @@
   }
 
   function onCellDragOver(event: DragEvent, cellKey: string): void {
-    if (!draggedTask) return;
+    if (!draggedTask && !draggedLockedGoal) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     dropTargetKey = cellKey;
@@ -849,6 +889,14 @@
   function onCellDrop(event: DragEvent, cellKey: string): void {
     event.preventDefault();
     dropTargetKey = null;
+    if (draggedLockedGoal) {
+      // A chosen goal dropped onto the day column opens the editor prefilled
+      // so the user picks the block's time (#1812).
+      const goal = draggedLockedGoal;
+      draggedLockedGoal = null;
+      openLockedGoalEditor(goal);
+      return;
+    }
     const task = draggedTask;
     draggedTask = null;
     if (!task || task.date === cellKey) return;
@@ -908,6 +956,72 @@
       tasks = tasks.map((t) => (t.id === task.id ? { ...t, date: previousDate } : t));
       showNotification($t('calendar.taskUpdateError'), 'error');
     }
+  }
+
+  // ── Locked ritual scheduling (#1812) ─────────────────────────────────────
+  // Only the goals chosen in the Startup's Choose step are placeable. A goal
+  // is satisfied once a normal calendar task with its goal_id exists today —
+  // timed block or explicit all-day "no fixed time".
+  const lockedGoalIdSet = $derived(new Set(lockedGoals.map((g) => g.id)));
+  let draggedLockedGoal = $state<Goal | null>(null);
+
+  function lockedTaskForGoal(goalId: number): CalendarTask | null {
+    return tasks.find((t) => t.goal_id === goalId && t.date === todayKey) ?? null;
+  }
+
+  const scheduledLockedIds = $derived(
+    tasks
+      .filter(
+        (t) =>
+          t.goal_id !== null && t.date === todayKey && lockedGoalIdSet.has(t.goal_id)
+      )
+      .map((t) => t.goal_id as number)
+  );
+
+  let lastScheduledEmit = '';
+  $effect(() => {
+    if (!locked || !onScheduledChange) return;
+    const ids = [...scheduledLockedIds].sort((a, b) => a - b);
+    const key = ids.join(',');
+    if (key === lastScheduledEmit) return;
+    lastScheduledEmit = key;
+    onScheduledChange(ids);
+  });
+
+  // Mark "no fixed time": a real all-day task dated today (#1812).
+  async function scheduleLockedGoalAllDay(goal: Goal): Promise<void> {
+    try {
+      const task = await api.calendarTasks.create({
+        title: goal.title,
+        date: todayKey,
+        goal_id: goal.id,
+      });
+      tasks = [...tasks, task];
+    } catch (e) {
+      logger.error(e);
+      showNotification($t('calendar.taskAddError'), 'error');
+    }
+  }
+
+  function openLockedGoalEditor(goal: Goal): void {
+    editorMode = 'create';
+    editorTask = null;
+    editorGoogleEvent = null;
+    editorInitialDate = todayKey;
+    editorInitialTime = null;
+    editorInitialGoalId = goal.id;
+    editorInitialTitle = goal.title;
+    editorOpen = true;
+  }
+
+  function onLockedGoalDragStart(event: DragEvent, goal: Goal): void {
+    draggedLockedGoal = goal;
+    event.dataTransfer?.setData('text/plain', `goal:${goal.id}`);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  }
+
+  function onLockedGoalDragEnd(): void {
+    draggedLockedGoal = null;
   }
 
   function priorityClass(priority: CalendarTaskPriority): string {
@@ -1010,6 +1124,7 @@
 
   // ── Keyboard shortcuts (#1658) ─────────────────────────────────────────────
   function onGlobalKeydown(e: KeyboardEvent): void {
+    if (locked) return; // the takeover owns keyboard flow (#1812)
     const el = e.target as HTMLElement | null;
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
     if (editorOpen) return;
@@ -1063,6 +1178,7 @@
   function consumeDateParam(
     url: Pick<URL, 'href'> & { searchParams: Pick<URLSearchParams, 'get'> }
   ): void {
+    if (locked) return; // embedded in the takeover — owns no URL state (#1812)
     const dateParam = url.searchParams.get('date');
     if (!dateParam || !ISO_DAY.test(dateParam) || url.href === lastDeepLinkHref) return;
     lastDeepLinkHref = url.href;
@@ -1133,7 +1249,7 @@
         {#snippet icon()}<RefreshCw size={44} />{/snippet}
       </EmptyState>
     </div>
-  {:else if status && !status.connected && googleCalendars.length === 0 && events.length === 0 && tasks.length === 0}
+  {:else if !locked && status && !status.connected && googleCalendars.length === 0 && events.length === 0 && tasks.length === 0}
     <div class="empty-wrap">
       <EmptyState
         title={$t('calendar.notConnected')}
@@ -1146,8 +1262,104 @@
     </div>
   {:else}
     <div class="planner-body">
-      <!-- Left rail: calendar filters + unscheduled tray -->
-      <aside class="planner-rail">
+      <!-- Left rail: calendar filters + unscheduled tray (normal mode), or
+           the ritual's chosen-goal placement list (locked mode, #1812). -->
+      <aside class="planner-rail" class:locked-rail={locked}>
+        {#if locked}
+          <div class="rail-section locked-goals">
+            <span class="rail-title caption">{$t('ritual.schedule.placeTitle')}</span>
+            {#each lockedGoals as goal (goal.id)}
+              {@const block = lockedTaskForGoal(goal.id)}
+              <div
+                class="locked-goal"
+                class:scheduled={block !== null}
+                draggable={block === null}
+                role="button"
+                tabindex="0"
+                ondragstart={(e) => onLockedGoalDragStart(e, goal)}
+                ondragend={onLockedGoalDragEnd}
+                onkeydown={(e) => {
+                  if (e.key === 'Enter' && block === null) openLockedGoalEditor(goal);
+                }}
+              >
+                <div class="locked-goal-main">
+                  <span class="locked-goal-title">
+                    {#if goal.id === lockedPrimaryId}
+                      <Star size={11} class="locked-star" fill="currentColor" />
+                    {/if}
+                    {goal.title}
+                  </span>
+                  {#if block}
+                    <span class="locked-goal-state caption">
+                      {block.start_time
+                        ? `${$t('ritual.schedule.scheduledAt')} ${block.start_time.slice(0, 5)}`
+                        : $t('ritual.schedule.noFixedTime')}
+                    </span>
+                  {:else}
+                    <span class="locked-goal-state caption pending">
+                      {$t('ritual.schedule.pending')}
+                    </span>
+                  {/if}
+                </div>
+                {#if block}
+                  <button
+                    type="button"
+                    class="btn btn-ghost icon-btn"
+                    title={$t('calendar.delete')}
+                    aria-label={$t('calendar.delete')}
+                    onclick={() => removeTask(block)}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                {:else}
+                  <div class="locked-goal-actions">
+                    <button
+                      type="button"
+                      class="btn btn-ghost locked-action"
+                      onclick={() => openLockedGoalEditor(goal)}
+                    >
+                      {$t('ritual.schedule.addBlock')}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost locked-action"
+                      onclick={() => void scheduleLockedGoalAllDay(goal)}
+                    >
+                      {$t('ritual.schedule.noFixedTime')}
+                    </button>
+                    {#if lockedTemplates.length > 0}
+                      <select
+                        class="input locked-template"
+                        aria-label={$t('ritual.schedule.template')}
+                        value={templateNoteIds[goal.id] ?? ''}
+                        onchange={(e) => {
+                          const v = (e.currentTarget as HTMLSelectElement).value;
+                          ritualCalendarLock.update((s) =>
+                            s
+                              ? {
+                                  ...s,
+                                  templateNoteIds: {
+                                    ...s.templateNoteIds,
+                                    [goal.id]: v === '' ? 0 : Number(v),
+                                  },
+                                }
+                              : s
+                          );
+                        }}
+                      >
+                        <option value="">{$t('ritual.schedule.noTemplate')}</option>
+                        {#each lockedTemplates as tpl (tpl.id)}
+                          <option value={tpl.id}>{tpl.title}</option>
+                        {/each}
+                      </select>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+            {/each}
+            <span class="caption locked-hint">{$t('ritual.schedule.railHint')}</span>
+          </div>
+        {:else}
         {#if googleCalendars.length > 0}
           <div class="rail-section">
             <span class="rail-title caption">{$t('calendar.myCalendars')}</span>
@@ -1283,11 +1495,17 @@
             </form>
           {/if}
         </div>
+        {/if}
       </aside>
 
       <!-- Main view card -->
       <div class="calendar-card">
         <div class="calendar-toolbar">
+          {#if locked}
+            <!-- Locked mode (#1812): a bare label, zero navigation chrome. -->
+            <span class="month-label">{rangeLabel}</span>
+            <span class="caption locked-toolbar-note">{$t('ritual.schedule.lockedNote')}</span>
+          {:else}
           <button
             class="btn btn-ghost nav-btn"
             onclick={prevRange}
@@ -1362,6 +1580,7 @@
           >
             <Plus size={14} />
           </button>
+          {/if}
         </div>
 
         {#if currentView === 'month'}
@@ -1462,7 +1681,7 @@
 
       <!-- Day detail panel -->
       <aside class="day-detail">
-        {#if planSuggestions.length > 0}
+        {#if !locked && planSuggestions.length > 0}
           <div class="plan-bar">
             <span class="plan-bar-title caption">
               <Sparkles size={11} />{$t('calendar.planPending', {
@@ -1521,7 +1740,7 @@
                     {#if item.location}
                       <span class="event-location caption"><MapPin size={9} /> {item.location}</span>
                     {/if}
-                    {#if selectedDay}
+                    {#if !locked && selectedDay}
                       <button
                         type="button"
                         class="event-goal-btn"
@@ -1616,6 +1835,9 @@
             </div>
           {/if}
 
+          <!-- Free-form creation stays out of locked mode (#1812): only the
+               chosen goals are placeable, via the left rail. -->
+          {#if !locked}
           <form
             class="quick-add"
             onsubmit={(e) => {
@@ -1686,6 +1908,7 @@
             <Plus size={12} />
             {$t('calendar.editor.openFull')}
           </button>
+          {/if}
         {:else}
           <h4>{$t('calendar.pickDay')}</h4>
           <span class="caption">{$t('calendar.pickDayHint')}</span>
@@ -1700,7 +1923,9 @@
       googleEvent={editorGoogleEvent}
       initialDate={editorInitialDate}
       initialTime={editorInitialTime}
-      {goals}
+      initialGoalId={editorInitialGoalId}
+      initialTitle={editorInitialTitle}
+      goals={locked ? lockedGoals : goals}
       connected={status?.connected ?? false}
       saving={editorSaving}
       onClose={closeEditor}
@@ -2307,6 +2532,83 @@
     }
   }
 
+  /* ── Locked ritual mode (#1812) ───────────────────────────────────────── */
+  .locked-toolbar-note {
+    margin-left: auto;
+    font-style: italic;
+  }
+
+  .locked-goals {
+    gap: 6px;
+  }
+
+  .locked-goal {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    cursor: grab;
+  }
+
+  .locked-goal.scheduled {
+    border-color: color-mix(in srgb, var(--xp) 40%, var(--border));
+    cursor: default;
+  }
+
+  .locked-goal-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .locked-goal-title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .locked-star {
+    color: var(--xp);
+    flex-shrink: 0;
+  }
+
+  .locked-goal-state.pending {
+    color: var(--warning, #f59e0b);
+  }
+
+  .locked-goal-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .locked-action {
+    font-size: 10px;
+    padding: 3px 8px;
+    white-space: nowrap;
+  }
+
+  .locked-template {
+    font-size: 10px;
+    padding: 2px 4px;
+    max-width: 130px;
+  }
+
+  .locked-hint {
+    padding: 0 4px;
+    font-size: 9px;
+  }
+
   @media (max-width: 1000px) {
     .planner-body {
       grid-template-columns: 1fr minmax(300px, 380px);
@@ -2314,6 +2616,11 @@
 
     .planner-rail {
       display: none;
+    }
+
+    /* The locked rail carries the placement list — it must never collapse. */
+    .planner-rail.locked-rail {
+      display: flex;
     }
   }
 
