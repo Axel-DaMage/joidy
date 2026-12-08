@@ -1,7 +1,7 @@
 """add is_system + system_key to personal_streaks, seed daily_ritual (#1815)
 
 Revision ID: j1k2l3m4n5o6
-Revises: i3j4k5l6m7n8
+Revises: d418080a1b2c
 Create Date: 2026-12-16 00:00:00.000000
 
 The Daily Ritual gets one permanent system streak: undeletable, locked
@@ -21,7 +21,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "j1k2l3m4n5o6"
-down_revision: str | None = "i3j4k5l6m7n8"
+down_revision: str | None = "d418080a1b2c"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
