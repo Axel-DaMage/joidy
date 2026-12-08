@@ -217,6 +217,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - _Nothing yet_
 
+## [2.1.1] - 2026-12-08
+
+Patch release: repairs the publish pipeline that shipped broken since
+v2.0.0-beta.1 — no SBOM/third-party notices were attached and container
+images were not cosign-signed in the last three releases. No application
+code changes.
+
+### Fixed
+
+- ci(publish): license gate now applies correct CycloneDX OR semantics
+  (license arrays are alternatives, not conjunctions) and no longer splits
+  SPDX expressions on `OR` inside identifiers like `GPL-2.0-OR-LATER` (#1801)
+- ci(publish): GPL-2.0-only denial scoped to application dependencies —
+  unmodified distro packages in the container base image are mere
+  aggregation under GPL-2.0 §2 (#1801)
+- ci(publish): cosign verification retries with backoff instead of racing
+  the registry referrer index propagation (#1801)
+
 ## [2.1.0] - 2026-12-04
 
 First stable release of the 2.x series. Consolidates the beta line and ships
@@ -516,7 +534,7 @@ First beta of the 2.0 series: the goals planning suite, native integrations and 
 - Responsive base layout and mobile streak actions.
 - CI pipeline: API tests, frontend typecheck, Docker build smoke test.
 
-[unreleased]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.2...HEAD
+[unreleased]: https://github.com/Axel-DaMage/joidy/compare/v2.1.0...HEAD
 [2.1.0]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.2...v2.1.0
 [2.0.0-beta.2]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.1...v2.0.0-beta.2
 [2.0.0-beta.1]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.0...v2.0.0-beta.1
