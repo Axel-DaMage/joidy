@@ -81,6 +81,11 @@
   import { initI18n } from '$lib/i18n';
   import { t } from 'svelte-i18n';
   import OnboardingTour from '$lib/components/OnboardingTour.svelte';
+  import {
+    setupWizardOpen,
+    closeSetupWizard,
+    maybeResumeSetupWizard,
+  } from '$lib/stores/setupWizard';
   import { achievements } from '$lib/stores/achievements';
   import { initConnectionStore } from '$lib/stores/connection';
   import { loadNotes } from '$lib/stores/notes';
@@ -173,6 +178,11 @@
   // The palette must never navigate while the ritual takeover owns the
   // screen — close it proactively when the lock engages.
   $: if ($ritualTakeoverOpen) closeCommandPalette();
+
+  // Interrupted first-run resume (#1819): once the remote-backed settings
+  // blob has hydrated, an `onboarding.pending` flag re-opens the wizard
+  // overlay at its first unanswered step. One-shot per page load.
+  $: if (browser && $isAuthenticated && $userSettingsHydrated) maybeResumeSetupWizard();
 
   // Push subscription sync (#1546): the push endpoints require auth, so
   // running this on the login screen 401s → forced logout + a spurious
@@ -1233,6 +1243,11 @@
        overlay must render from any route, not only /timers. -->
   <AlertOverlay />
   <OnboardingTour />
+  <!-- Setup wizard re-run (#1819): Settings re-entry point + auto-resume of
+       a first-run interrupted after the core setup POST. -->
+  {#if $setupWizardOpen}
+    <SetupWizard mode="rerun" onClose={closeSetupWizard} />
+  {/if}
   <ConflictResolutionModal />
   <OfflineIndicator />
   <ShareAchievementModal />

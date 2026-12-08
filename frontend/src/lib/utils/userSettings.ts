@@ -92,10 +92,33 @@ export interface UserSettings {
     /** Vim-style modal editing in the note editor (#1666); default off. */
     vimMode?: boolean;
   };
+  onboarding?: {
+    /** Optional wizard steps already answered or skipped (#1819). */
+    completedSteps?: string[];
+    /** True while a first-run pass was interrupted after core setup (#1819). */
+    pending?: boolean;
+    /** ISO timestamp of a fully completed wizard pass. */
+    completedAt?: string;
+  };
+  vaultFolders?: {
+    /** Joidy-managed vault folder names chosen during onboarding (#1819). */
+    inbox?: string;
+    objectives?: string;
+    dailyNotes?: string;
+    skills?: string;
+  };
   ritual?: {
     /** Vault folder holding routine templates the Startup's Schedule step can
      * attach to a block (read-only reference, #1812). */
     templatesFolder?: string;
+    /** Hour (0–23) when the day rolls over for the daily ritual (#1807). */
+    dayCutoffHour?: number;
+    /** Weekday of the weekly review (0 = Sunday … 6 = Saturday). */
+    weeklyReviewDay?: number;
+    /** Max concurrent secondary goals: 'auto' or a manual cap (#1807). */
+    secondaryGoalLimit?: 'auto' | number;
+    /** Whether the mandatory Startup lock is enabled (#1807). */
+    startupLock?: boolean;
   };
 }
 
@@ -170,6 +193,9 @@ export function mergeUserSettings(
       layers: { ...base.calendarUi?.layers, ...overlay.calendarUi?.layers },
     },
     editorUi: { ...base.editorUi, ...overlay.editorUi },
+    onboarding: { ...base.onboarding, ...overlay.onboarding },
+    vaultFolders: { ...base.vaultFolders, ...overlay.vaultFolders },
+    ritual: { ...base.ritual, ...overlay.ritual },
   };
 }
 

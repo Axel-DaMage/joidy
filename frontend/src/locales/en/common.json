@@ -536,7 +536,12 @@
       "connected": "Connected",
       "disconnected": "Not connected"
     },
-    "accentContrastWarn": "Low contrast in {theme} mode"
+    "accentContrastWarn": "Low contrast in {theme} mode",
+    "onboarding": {
+      "title": "Setup wizard",
+      "rerun": "Re-open",
+      "hint": "Walk through the setup decisions again (vault folders, ritual, pomodoro, theme)."
+    }
   },
   "quickCapture": {
     "placeholder": "Capture a quick idea...",
@@ -1485,7 +1490,40 @@
     "strengthWeak": "Weak",
     "strengthFair": "Fair",
     "strengthGood": "Good",
-    "strengthStrong": "Strong"
+    "strengthStrong": "Strong",
+    "stepIndicator": "Step {current} of {total}",
+    "skip": "Skip",
+    "close": "Close",
+    "saving": "Saving...",
+    "finishSetup": "Finish Setup",
+    "foldersTitle": "Vault structure",
+    "foldersDesc": "Joidy organizes your vault with a handful of folders. Rename them as you like — they are created automatically when you continue.",
+    "folderInbox": "Inbox",
+    "folderObjectives": "Objectives",
+    "folderDailyNotes": "Daily notes",
+    "folderSkills": "Skills overview",
+    "folderExists": "Already exists in the vault",
+    "folderInvalid": "Invalid folder name",
+    "foldersDetectionFailed": "Could not read the vault — these names will be used anyway.",
+    "ritualTitle": "Your daily ritual",
+    "ritualDesc": "Preferences for Joidy's daily ritual. You can change them later in Settings.",
+    "cutoffHour": "Day cutoff hour",
+    "cutoffHourHint": "Before this hour, the ritual still counts as the previous day.",
+    "weeklyReviewDay": "Weekly review day",
+    "secondaryLimit": "Secondary-goal limit",
+    "secondaryAuto": "Automatic",
+    "secondaryManual": "Manual",
+    "startupLock": "Mandatory Startup lock",
+    "startupLockHint": "Requires completing the Startup ritual before using the app.",
+    "workstyleTitle": "Your work style",
+    "workstyleDesc": "Your Pomodoro session lengths. Adjustable later.",
+    "workMinutes": "Work minutes",
+    "breakMinutes": "Break minutes",
+    "appearanceTitle": "Appearance",
+    "appearanceDesc": "Choose the Joidy theme.",
+    "themeDark": "Dark",
+    "themeLight": "Light",
+    "doneRerun": "Your preferences have been saved."
   },
   "folderPicker": {
     "title": "Move note to folder",

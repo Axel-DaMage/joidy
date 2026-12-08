@@ -536,7 +536,12 @@
       "connected": "Conectado",
       "disconnected": "No conectado"
     },
-    "accentContrastWarn": "Contraste bajo en modo {theme}"
+    "accentContrastWarn": "Contraste bajo en modo {theme}",
+    "onboarding": {
+      "title": "Asistente de inicio",
+      "rerun": "Reabrir",
+      "hint": "Vuelve a recorrer las decisiones de configuración (carpetas del vault, ritual, pomodoro, tema)."
+    }
   },
   "quickCapture": {
     "placeholder": "Captura una idea rápida...",
@@ -1485,7 +1490,40 @@
     "strengthWeak": "Débil",
     "strengthFair": "Aceptable",
     "strengthGood": "Buena",
-    "strengthStrong": "Fuerte"
+    "strengthStrong": "Fuerte",
+    "stepIndicator": "Paso {current} de {total}",
+    "skip": "Omitir",
+    "close": "Cerrar",
+    "saving": "Guardando...",
+    "finishSetup": "Finalizar Configuración",
+    "foldersTitle": "Estructura del vault",
+    "foldersDesc": "Joidy organiza tu bóveda con unas pocas carpetas. Renómbralas a tu gusto — se crean automáticamente al continuar.",
+    "folderInbox": "Bandeja de entrada",
+    "folderObjectives": "Objetivos",
+    "folderDailyNotes": "Notas diarias",
+    "folderSkills": "Resumen de habilidades",
+    "folderExists": "Ya existe en el vault",
+    "folderInvalid": "Nombre de carpeta inválido",
+    "foldersDetectionFailed": "No se pudo leer el vault — estos nombres se usarán igualmente.",
+    "ritualTitle": "Tu ritual diario",
+    "ritualDesc": "Preferencias para el ritual diario de Joidy. Puedes cambiarlas después en Ajustes.",
+    "cutoffHour": "Hora de corte del día",
+    "cutoffHourHint": "Antes de esta hora, el ritual sigue contando como el día anterior.",
+    "weeklyReviewDay": "Día de revisión semanal",
+    "secondaryLimit": "Límite de metas secundarias",
+    "secondaryAuto": "Automático",
+    "secondaryManual": "Manual",
+    "startupLock": "Bloqueo de inicio obligatorio",
+    "startupLockHint": "Exige completar el ritual de inicio antes de usar la app.",
+    "workstyleTitle": "Tu estilo de trabajo",
+    "workstyleDesc": "Duración de tus sesiones Pomodoro. Ajustable después.",
+    "workMinutes": "Minutos de trabajo",
+    "breakMinutes": "Minutos de descanso",
+    "appearanceTitle": "Apariencia",
+    "appearanceDesc": "Elige el tema de Joidy.",
+    "themeDark": "Oscuro",
+    "themeLight": "Claro",
+    "doneRerun": "Tus preferencias se han guardado."
   },
   "folderPicker": {
     "title": "Mover nota a carpeta",
