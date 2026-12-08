@@ -60,7 +60,7 @@
     devMode,
     themeMode,
   } from '$lib/stores/settings';
-  import { initPalettes } from '$lib/stores/palettes';
+  import { initPalettes, syncPalettesFromSettings } from '$lib/stores/palettes';
   import {
     ensureUserSettingsHydrated,
     getCachedData,
@@ -165,6 +165,20 @@
   // boot-time persistence effects cannot overwrite saved preferences with
   // defaults. Idempotent + non-blocking (settles on failure too).
   $: if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
+  // Palette boot uses the local render cache so the first paint is immediate;
+  // once the remote ui-preferences blob has been reconciled, hot-apply the
+  // authoritative palette instead of waiting for a reload or manual edit.
+  let palettesSyncedAfterHydration = false;
+  $: if (!$isAuthenticated) palettesSyncedAfterHydration = false;
+  $: if (
+    browser &&
+    $isAuthenticated &&
+    $userSettingsHydrated &&
+    !palettesSyncedAfterHydration
+  ) {
+    palettesSyncedAfterHydration = true;
+    syncPalettesFromSettings();
+  }
 
   // Daily Startup ritual lock (#1809): first read on init/login; refocus
   // polling is wired in onMount via initRitualPolling(). While the session

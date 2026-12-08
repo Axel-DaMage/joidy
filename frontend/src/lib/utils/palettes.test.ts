@@ -32,6 +32,7 @@ import {
   setWeekdaySlot,
   toggleRotatePoolPreset,
   resetAccentsToPreset,
+  syncPalettesFromSettings,
 } from '$lib/stores/palettes';
 import { loadUserSettings } from './userSettings';
 
@@ -308,6 +309,23 @@ describe('palette engine (#1820)', () => {
     const snap = JSON.parse(localStorage.getItem('joidy-palette-snapshot')!);
     expect(snap.theme).toBe('dark');
     expect(snap.tokens['--bg']).toBe('#000000');
+  });
+
+  it('syncPalettesFromSettings hot-applies a reconciled remote palette blob', () => {
+    boot();
+    expect(get(paletteResolution).presetId).toBe('joidy');
+
+    // Simulate the #1764 hydration merge: the authoritative remote blob lands
+    // in localStorage after the engine has already booted from the cache.
+    localStorage.setItem(
+      'joidy-user-settings-v1',
+      JSON.stringify({ appearance: { palette: { presetId: 'ocean', switchMode: 'fixed' } } })
+    );
+    syncPalettesFromSettings();
+
+    expect(get(paletteResolution)).toEqual({ presetId: 'ocean', theme: 'dark' });
+    expect(token('--bg')).toBe('#0a1017');
+    expect(get(palettePrefs).presetId).toBe('ocean');
   });
 
   it('a pre-existing hand-picked accent trio is treated as custom and kept', async () => {

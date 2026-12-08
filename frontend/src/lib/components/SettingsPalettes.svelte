@@ -40,6 +40,27 @@
     ? $palettePrefs.rotatePool
     : PALETTE_PRESETS.map((p) => p.id);
 
+  // WAI-ARIA radiogroup keyboard behavior for the custom preset cards:
+  // arrows/Home/End move selection and focus together. Native radio inputs
+  // already handle this for the switching-mode selector below.
+  function onPresetGroupKeydown(e: KeyboardEvent) {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+    const list = Array.from(
+      (e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button[role="radio"]')
+    );
+    if (!list.length) return;
+    e.preventDefault();
+    const idx = list.findIndex((b) => b === document.activeElement);
+    const cur = idx >= 0 ? idx : 0;
+    let next = cur;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (cur + 1) % list.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (cur - 1 + list.length) % list.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = list.length - 1;
+    list[next]?.click();
+    list[next]?.focus();
+  }
+
   function onSlotTheme(id: TimeSlotId, e: Event) {
     const v = (e.target as HTMLSelectElement).value;
     setTimeSlot(id, { theme: v === 'auto' ? undefined : (v as PaletteTheme) });
@@ -70,7 +91,7 @@
   </div>
 
   <!-- Preset gallery: mini preview renders the variant of the resolved theme -->
-  <div class="preset-grid" role="radiogroup" aria-labelledby="sp-palettes-label">
+  <div class="preset-grid" role="radiogroup" aria-labelledby="sp-palettes-label" tabindex="-1" onkeydown={onPresetGroupKeydown}>
     {#each PALETTE_PRESETS as preset (preset.id)}
       {@const v = preset[$paletteResolution.theme]}
       <button

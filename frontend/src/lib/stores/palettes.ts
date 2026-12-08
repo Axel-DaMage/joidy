@@ -264,6 +264,32 @@ export function resetAccentsToPreset(): void {
   commitPrefs(p);
 }
 
+function inferCustomAccents(prefs: NormalizedPalettePrefs): void {
+  // First run for a user with pre-existing accent picks: their trio counts
+  // as custom unless it happens to be a preset/default trio — preset accents
+  // must never silently destroy hand-picked colors.
+  if (prefs.customAccents !== undefined) return;
+  const stored = get(accentColors);
+  const variant = getPalettePreset(prefs.presetId)[resolvePalette(prefs, buildContext()).theme];
+  prefs.customAccents =
+    !arraysEqual(stored, DEFAULT_ACCENT_COLORS) && !arraysEqual(stored, variant.accents);
+  persistPrefs(prefs);
+}
+
+/**
+ * Re-read the shared settings blob after remote ui-preferences hydration and
+ * apply the reconciled palette. Boot necessarily starts from the local render
+ * cache; without this pass a newer cross-device palette would be merged into
+ * localStorage but would not hot-apply until the next reload or manual edit.
+ */
+export function syncPalettesFromSettings(): void {
+  if (!browser || !initialized) return;
+  const prefs = loadPrefs();
+  inferCustomAccents(prefs);
+  palettePrefs.set(prefs);
+  applyResolution(resolvePalette(prefs, buildContext()), false);
+}
+
 /**
  * Boot the engine: register interpolable tokens, apply the persisted
  * resolution instantly (the app.html snapshot already painted it), then arm
@@ -276,16 +302,7 @@ export function initPalettes(): () => void {
   if (!browser) return () => {};
   const prefs = loadPrefs();
 
-  // First run for a user with pre-existing accent picks: their trio counts
-  // as custom unless it happens to be a preset/default trio — preset accents
-  // must never silently destroy hand-picked colors.
-  if (prefs.customAccents === undefined) {
-    const stored = get(accentColors);
-    const variant = getPalettePreset(prefs.presetId)[resolvePalette(prefs, buildContext()).theme];
-    prefs.customAccents =
-      !arraysEqual(stored, DEFAULT_ACCENT_COLORS) && !arraysEqual(stored, variant.accents);
-    persistPrefs(prefs);
-  }
+  inferCustomAccents(prefs);
   palettePrefs.set(prefs);
 
   registerPaletteProperties(ANIMATABLE_TOKENS);
