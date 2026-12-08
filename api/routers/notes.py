@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import UTC, datetime
 
@@ -52,6 +53,8 @@ from services.sanitizer import MAX_TAG_LENGTH, sanitize_content, sanitize_tag, s
 from services.vault_paths import normalize_source_path, resolve_confined_source_path
 from sqlalchemy import text
 from sqlalchemy.orm import Session, defer, selectinload
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/notes", tags=["notes"])
 
@@ -412,6 +415,18 @@ def create_note(
     bulk_import = internal and _is_truthy_header(x_bulk_import)
     # Internal-only provenance is clamped to "joidy" for regular clients.
     source = data.source if internal or data.source not in _INTERNAL_SOURCES else "joidy"
+    # Quick-capture routing (#1811): a note captured with the ``inbox`` tag
+    # and no explicit file target lands inside the managed vault inbox folder
+    # instead of staying folderless. Without a vault — or for watcher traffic
+    # that already carries a path — this is a no-op; older folderless
+    # ``inbox`` notes remain valid and still appear in the unified inbox.
+    if data.source_path is None and not from_vault and "inbox" in data.tags:
+        try:
+            from services.inbox_service import next_inbox_capture_path
+
+            data.source_path = next_inbox_capture_path(db, data.title)
+        except Exception:
+            logger.exception("Failed to route inbox capture to the managed folder")
     _validated_source_path(
         db,
         data.source_path,

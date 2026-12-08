@@ -493,6 +493,10 @@
       "developer": "Repository and development mode."
     },
     "saveHint": "Save applies all configuration changes. Empty secret fields never overwrite existing values.",
+    "vault": {
+      "inboxFolder": "Vault inbox folder",
+      "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from Obsidian land. Created automatically; changing the name renames (or adopts) the folder without deleting anything."
+    },
     "appearance": "Appearance",
     "theme": "Theme",
     "dark": "dark",

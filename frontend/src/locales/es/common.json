@@ -493,6 +493,10 @@
       "developer": "Repositorio y modo desarrollo."
     },
     "saveHint": "Guardar aplica todos los cambios de configuración. Los campos secretos vacíos no sobrescriben los valores existentes.",
+    "vault": {
+      "inboxFolder": "Carpeta de Inbox del vault",
+      "inboxFolderHint": "Carpeta gestionada dentro de tu vault donde aterrizan las capturas rápidas y las notas que sueltes desde Obsidian. Se crea automáticamente; al cambiar el nombre se renombra (o adopta) sin borrar nada."
+    },
     "appearance": "Apariencia",
     "theme": "Tema",
     "dark": "oscuro",
