@@ -30,7 +30,7 @@ _SEED_SQL = """
 INSERT INTO personal_streaks (
     name, emoji, icon, description, color, theme, category,
     start_date, frequency, frequency_days, snowball_mode,
-    is_archived, offset, best_streak, total_checkins,
+    is_archived, "offset", best_streak, total_checkins,
     freeze_count, freeze_used, is_system, system_key, created_at
 )
 SELECT
