@@ -35,6 +35,7 @@ from routers import (
     planning,
     push,
     ritual,
+    shortlist,
     skills,
     stats,
     sync,
@@ -390,6 +391,9 @@ app.include_router(ai.router, dependencies=[Depends(get_current_user)])
 app.include_router(planning.router, dependencies=[Depends(get_current_user)])
 app.include_router(ritual.router, dependencies=[Depends(get_current_user)])
 app.include_router(calendar_tasks.router, dependencies=[Depends(get_current_user)])
+# /ritual/shortlist lives in its own router while routers/ritual.py (#1808)
+# is built in parallel — disjoint routes under the shared /ritual prefix.
+app.include_router(shortlist.router, dependencies=[Depends(get_current_user)])
 app.include_router(websocket.router)
 app.include_router(obsidian.router)
 # Telegram's servers call /telegram/webhook without a JWT; the webhook
