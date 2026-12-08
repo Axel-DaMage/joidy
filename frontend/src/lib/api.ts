@@ -456,6 +456,8 @@ export interface PersonalStreak {
   frequency: string;
   frequency_days: number;
   snowball_mode?: boolean;
+  is_system?: boolean;
+  system_key?: string | null;
   is_archived: boolean;
   current_streak: number;
   longest_streak: number;

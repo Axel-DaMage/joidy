@@ -1263,6 +1263,7 @@
     "visualTheme": "Visual theme",
     "offsetPlaceholder": "Calculated automatically",
     "freezeHint": "Protects your streak if you miss a day.",
+    "systemLockedHint": "System streak: only the icon, color, theme and description can be customized.",
     "cancel": "Cancel",
     "update": "Update",
     "create": "Create Streak",
@@ -1581,7 +1582,9 @@
     "showActiveLabel": "Back to active streaks",
     "showArchivedLabel": "View archived streaks",
     "emptyMessage": "No streaks yet. Create one to get started!",
-    "emptyAction": "Create a new one"
+    "emptyAction": "Create a new one",
+    "systemBadge": "SYSTEM",
+    "systemNoDelete": "System streak — cannot be deleted"
   },
   "streakHeatmap": {
     "week": "Week",
@@ -1749,7 +1752,8 @@
     "unitDays": "DAYS",
     "unitWeeks": "WEEKS",
     "unitMonths": "MONTHS",
-    "completedDays": "Completed {progress} days"
+    "completedDays": "Completed {progress} days",
+    "systemCheckinBlocked": "The ritual streak is checked in when you complete the daily ritual"
   },
   "home": {
     "modules": {

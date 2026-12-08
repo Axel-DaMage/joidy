@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
   import Check from 'lucide-svelte/icons/check';
+  import Lock from 'lucide-svelte/icons/lock';
   import Settings from 'lucide-svelte/icons/settings';
   import X from 'lucide-svelte/icons/x';
   import StreakIcon from './StreakIcon.svelte';
@@ -64,6 +65,7 @@
   class:selected
   class:checked={streak.today_checked}
   class:archived={streak.is_archived}
+  class:system={streak.is_system}
   class:completed={isStreakCompleted(streak)}
   style="--theme-ac: {streak.color || 'var(--xp)'};"
   use:liquidGlass={{ enabled: streak.theme === 'glass' }}
@@ -83,6 +85,9 @@
     <div class="item-info">
       <span class="item-name">{streak.name}</span>
       <span class="item-meta mono">
+        {#if streak.is_system}
+          <span class="system-badge">{$t('streakList.systemBadge')}</span>
+        {/if}
         {#if isStreakCompleted(streak)}
           {$t('streaks.completedDays', { values: { progress: getDaysForCompletion(streak) } })}
         {:else}
@@ -111,14 +116,27 @@
     >
       <Settings size={12} />
     </button>
-    <button
-      class="item-action-btn danger"
-      onclick={(e) => { e.stopPropagation(); emitDelete(); }}
-      title={$t('streakList.deleteStreak')}
-      aria-label={$t('streakList.deleteStreakName', { values: { name: streak.name } })}
-    >
-      <X size={12} />
-    </button>
+    {#if streak.is_system}
+      <!-- System streaks are permanent — the lock signals a disabled
+           delete with an explanatory tooltip (#1815). -->
+      <button
+        class="item-action-btn locked"
+        disabled
+        title={$t('streakList.systemNoDelete')}
+        aria-label={$t('streakList.systemNoDelete')}
+      >
+        <Lock size={12} />
+      </button>
+    {:else}
+      <button
+        class="item-action-btn danger"
+        onclick={(e) => { e.stopPropagation(); emitDelete(); }}
+        title={$t('streakList.deleteStreak')}
+        aria-label={$t('streakList.deleteStreakName', { values: { name: streak.name } })}
+      >
+        <X size={12} />
+      </button>
+    {/if}
   </div>
 </div>
 
@@ -276,6 +294,35 @@
   .streak-item.completed .item-count { color: var(--target); }
 
   .streak-item.archived { opacity: 0.5; }
+
+  /* System streaks (e.g. daily_ritual) — pinned first, distinct accent
+     edge so they read as built-in rather than user-created (#1815). */
+  .streak-item.system {
+    border-left: 3px solid var(--theme-ac);
+    background: color-mix(in srgb, var(--theme-ac) 6%, var(--surface));
+  }
+  .streak-item.system:hover { background: color-mix(in srgb, var(--theme-ac) 10%, var(--surface)); }
+
+  .system-badge {
+    display: inline-block;
+    padding: 0 4px;
+    margin-right: 4px;
+    font-size: 8px;
+    letter-spacing: 0.08em;
+    color: var(--theme-ac);
+    border: 1px solid color-mix(in srgb, var(--theme-ac) 45%, transparent);
+    border-radius: 3px;
+    vertical-align: middle;
+  }
+
+  .item-action-btn.locked {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  .item-action-btn.locked:hover {
+    border-color: var(--border);
+    color: var(--text-muted);
+  }
 
   .streak-item.theme-gradient:hover,
   .streak-item.theme-glow:hover,

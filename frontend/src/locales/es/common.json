@@ -1263,6 +1263,7 @@
     "visualTheme": "Tema visual",
     "offsetPlaceholder": "Calculado automáticamente",
     "freezeHint": "Protegen tu racha si fallas un día.",
+    "systemLockedHint": "Racha del sistema: solo puedes personalizar el icono, el color, el tema y la descripción.",
     "cancel": "Cancelar",
     "update": "Actualizar",
     "create": "Crear Racha",
@@ -1581,7 +1582,9 @@
     "showActiveLabel": "Volver a rachas activas",
     "showArchivedLabel": "Ver rachas archivadas",
     "emptyMessage": "No hay rachas. ¡Crea una para comenzar!",
-    "emptyAction": "Crear una nueva"
+    "emptyAction": "Crear una nueva",
+    "systemBadge": "SISTEMA",
+    "systemNoDelete": "Racha del sistema — no se puede eliminar"
   },
   "streakHeatmap": {
     "week": "Semana",
@@ -1749,7 +1752,8 @@
     "unitDays": "DÍAS",
     "unitWeeks": "SEMANAS",
     "unitMonths": "MESES",
-    "completedDays": "Finalizado {progress} días"
+    "completedDays": "Finalizado {progress} días",
+    "systemCheckinBlocked": "La racha del ritual se marca al completar el ritual diario"
   },
   "home": {
     "modules": {

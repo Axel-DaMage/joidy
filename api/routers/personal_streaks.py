@@ -8,6 +8,7 @@ from services.pagination import add_pagination_headers
 from services.personal_streak_service import (
     backfill_streak_history,
     compute_streak,
+    compute_system_streak,
 )
 from services.timezone_utils import get_local_today
 from sqlalchemy.orm import Session, selectinload
@@ -72,16 +73,76 @@ def _require_nonblank_name(v: str | None) -> str | None:
     return v
 
 
+def _is_system(streak: PersonalStreak) -> bool:
+    """True for system-managed streaks (e.g. 'daily_ritual') — see #1815."""
+    return bool(getattr(streak, "is_system", False))
+
+
+def _forbid_system(streak: PersonalStreak, action: str) -> None:
+    """Reject a mutation that system streaks do not allow."""
+    if _is_system(streak):
+        raise HTTPException(status_code=403, detail=f"System streaks cannot be {action}")
+
+
+# Fields that define the streak's rules and are frozen for system streaks.
+# Cosmetic fields (emoji, icon, color, theme, description) stay editable.
+SYSTEM_LOCKED_FIELDS = (
+    "name",
+    "category",
+    "frequency",
+    "frequency_days",
+    "snowball_mode",
+    "offset",
+    "start_date",
+    "target_date",
+    # freeze_count is locked too: system streaks have no freezes ("no
+    # freezes, no grace day") and POST /freeze is forbidden for them.
+    "freeze_count",
+)
+
+
+def _assert_system_fields_unchanged(streak: PersonalStreak, data: "StreakUpdate") -> None:
+    """403 when a PUT would change a locked field on a system streak.
+
+    Values equal to the stored ones are allowed — the edit form always
+    re-sends the whole payload, so only actual *changes* are rejected.
+    """
+    for field in SYSTEM_LOCKED_FIELDS:
+        incoming = getattr(data, field, None)
+        if incoming is None:
+            continue
+        if field == "name":
+            incoming = incoming.strip()
+        if field == "frequency_days":
+            incoming = max(1, incoming)
+        current = getattr(streak, field, None)
+        if field in ("snowball_mode",):
+            if bool(incoming) != bool(current):
+                raise HTTPException(status_code=403, detail=f"'{field}' is locked on system streaks")
+            continue
+        if incoming != current:
+            raise HTTPException(
+                status_code=403,
+                detail=f"'{field}' is locked on system streaks",
+            )
+
+
 def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
     today = get_local_today()
     checkin_dates = [c.check_date for c in streak.checkins]
     checkin_map = {c.check_date: c for c in streak.checkins}
-    current, longest = compute_streak(
-        checkin_dates,
-        streak.frequency or "daily",
-        streak.frequency_days or 1,
-        snowball_mode=bool(getattr(streak, "snowball_mode", False)),
-    )
+    if _is_system(streak):
+        # Strict semantics: a day passing without a check-in resets the
+        # counter to 0 — the lenient "most recent check-in" fallback in
+        # compute_streak would wrongly keep the old run alive (#1815).
+        current, longest = compute_system_streak(checkin_dates)
+    else:
+        current, longest = compute_streak(
+            checkin_dates,
+            streak.frequency or "daily",
+            streak.frequency_days or 1,
+            snowball_mode=bool(getattr(streak, "snowball_mode", False)),
+        )
 
     # Apply offset
     effective_current = current + streak.offset
@@ -149,6 +210,8 @@ def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
         "frequency": streak.frequency or "daily",
         "frequency_days": streak.frequency_days or 1,
         "snowball_mode": bool(getattr(streak, "snowball_mode", False)),
+        "is_system": _is_system(streak),
+        "system_key": getattr(streak, "system_key", None),
         "is_archived": streak.is_archived or False,
         "current_streak": effective_current,
         "longest_streak": effective_longest,
@@ -349,7 +412,8 @@ def list_streaks(
     if category and category != "all":
         q = q.filter(PersonalStreak.category == category)
     total = q.count()
-    streaks = q.order_by(PersonalStreak.created_at).offset(offset).limit(limit).all()
+    # System streaks (e.g. daily_ritual) pin to the top of the list (#1815).
+    streaks = q.order_by(PersonalStreak.is_system.desc(), PersonalStreak.created_at).offset(offset).limit(limit).all()
     add_pagination_headers(response, total=total, limit=limit, offset=offset)
     return [_streak_to_dict(s, days_history=days_history if include_history else 0) for s in streaks]
 
@@ -389,6 +453,13 @@ def update_streak(streak_id: int, data: StreakUpdate, db: Session = Depends(get_
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
 
+    if _is_system(streak):
+        # #1815: archive is forbidden and the streak's rule fields are
+        # locked; only cosmetic fields may change.
+        if data.is_archived is not None and bool(data.is_archived) != bool(streak.is_archived):
+            raise HTTPException(status_code=403, detail="System streaks cannot be archived")
+        _assert_system_fields_unchanged(streak, data)
+
     updatable = [
         "name",
         "emoji",
@@ -418,8 +489,10 @@ def update_streak(streak_id: int, data: StreakUpdate, db: Session = Depends(get_
 
     # Backfill legacy streaks whose stored start_date is already in the past
     # (start_date itself is create-only and cannot be moved on update). The
-    # service caps each backfill at MAX_BACKFILL_DAYS (#1321).
-    if streak.start_date and streak.start_date < get_local_today():
+    # service caps each backfill at MAX_BACKFILL_DAYS (#1321). System streaks
+    # never backfill — auto-generated check-ins would fake ritual
+    # completions (#1815).
+    if not _is_system(streak) and streak.start_date and streak.start_date < get_local_today():
         backfill_streak_history(db, streak)
 
     return _streak_to_dict(streak)
@@ -430,6 +503,7 @@ def delete_streak(streak_id: int, db: Session = Depends(get_db)):
     streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
+    _forbid_system(streak, "deleted")
     db.delete(streak)
     db.commit()
 
@@ -442,6 +516,9 @@ def checkin(streak_id: int, data: CheckInData = None, db: Session = Depends(get_
     streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
+    # Check-ins for system streaks are written only by the ritual flow via
+    # services.personal_streak_service.record_system_checkin (#1815).
+    _forbid_system(streak, "checked in manually")
 
     today = data.check_date or get_local_today()
     existing = (
@@ -489,6 +566,7 @@ def undo_checkin(streak_id: int, db: Session = Depends(get_db)):
     streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
+    _forbid_system(streak, "unchecked in")
 
     today = get_local_today()
     ci = (
@@ -515,6 +593,8 @@ def use_freeze(streak_id: int, db: Session = Depends(get_db)):
     streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
+    # No freezes, no grace day for system streaks (#1815).
+    _forbid_system(streak, "frozen")
 
     available = (streak.freeze_count or 0) - (streak.freeze_used or 0)
     if available <= 0:
