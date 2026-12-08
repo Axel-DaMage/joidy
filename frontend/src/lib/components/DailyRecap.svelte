@@ -3,29 +3,41 @@
   import { api } from '$lib/api';
   import { Sparkles } from 'lucide-svelte';
   import AiDisclosure from './AiDisclosure.svelte';
+  import { ritualClosedToday } from '$lib/stores/ritual';
   import { t } from 'svelte-i18n';
 
-  let recap = $state<{ status: string; recap: string; suggestions: string[] } | null>(null);
+  let recap = $state<{
+    status: string;
+    recap: string;
+    suggestions: string[];
+  } | null>(null);
   let loading = $state(true);
   let dismissed = $state(false);
 
-  // Show the recap only after 20:00 local time and if not already dismissed today
+  // #1813 — the manual Close day flow is the end-of-day trigger. The recap no
+  // longer appears just because a fixed clock time (previously 20:00) passed.
   const STORAGE_KEY = 'joidy-daily-recap-dismissed';
   const today = new Date().toISOString().slice(0, 10);
+  let recapRequested = false;
 
   onMount(() => {
-    const hour = new Date().getHours();
     const dismissedDate = localStorage.getItem(STORAGE_KEY);
     if (dismissedDate === today) {
       dismissed = true;
       loading = false;
       return;
     }
-    if (hour >= 20) {
-      void loadRecap();
-    } else {
-      loading = false;
-    }
+
+    return ritualClosedToday.subscribe((closed) => {
+      if (!closed) {
+        loading = false;
+        return;
+      }
+      if (!recapRequested) {
+        recapRequested = true;
+        void loadRecap();
+      }
+    });
   });
 
   async function loadRecap() {
@@ -49,7 +61,12 @@
     <div class="recap-header">
       <Sparkles size={16} />
       <span class="recap-title">{$t('widgets.dailyRecap')}</span>
-      <button class="recap-dismiss" onclick={dismiss} title={$t('widgets.close')} aria-label={$t('widgets.closeSummary')}>✕</button>
+      <button
+        class="recap-dismiss"
+        onclick={dismiss}
+        title={$t('widgets.close')}
+        aria-label={$t('widgets.closeSummary')}>✕</button
+      >
     </div>
     <p class="recap-text">{recap.recap}</p>
     {#if recap.suggestions.length > 0}
