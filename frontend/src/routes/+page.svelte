@@ -304,6 +304,8 @@
     // #1164 — restaurar filtros de GitHub guardados (después del cache de
     // datos: las prefs del usuario tienen prioridad sobre el cache TTL).
     const savedDash = savedUserSettings.dashboard;
+    const savedModuleIdx = MODULES.findIndex((m) => m.id === savedDash?.moduleId);
+    if (savedModuleIdx >= 0) moduleIdx = savedModuleIdx;
     if (savedDash?.githubFilter) ghFilter = savedDash.githubFilter;
     if (savedDash?.githubType) ghType = savedDash.githubType;
     if (savedDash?.githubState) ghState = savedDash.githubState;
