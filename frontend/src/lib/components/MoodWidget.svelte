@@ -8,7 +8,7 @@
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import MoodPicker from './MoodPicker.svelte';
-  import { ensureMoodLoaded, moodHistory, moodStats } from '$lib/stores/mood';
+  import { ensureMoodLoaded, moodHistory } from '$lib/stores/mood';
   import { moodEmoji, moodSlots } from '$lib/utils/mood';
   import { parseLocalDate } from '$lib/utils/date';
   import { getLocale } from '$lib/stores/locale';
@@ -19,7 +19,6 @@
 
   let slots = $derived(moodSlots($moodHistory, 7));
   let weekdayFmt = $derived(new Intl.DateTimeFormat(getLocale(), { weekday: 'narrow' }));
-  let hasEntries = $derived($moodStats.total_entries > 0);
 </script>
 
 <div class="mood-widget">
@@ -35,15 +34,6 @@
       </span>
     {/each}
   </div>
-
-  {#if hasEntries}
-    <span class="mw-stats caption"
-      >{$moodStats.average.toFixed(1)} {$t('mood.avg')} · {$moodStats.streak}
-      {$t('mood.streak')}</span
-    >
-  {:else}
-    <span class="mw-stats caption">{$t('mood.hint')}</span>
-  {/if}
 </div>
 
 <style>
@@ -81,8 +71,5 @@
     letter-spacing: 0.05em;
     color: var(--text-muted);
     text-transform: uppercase;
-  }
-  .mw-stats {
-    text-align: center;
   }
 </style>
