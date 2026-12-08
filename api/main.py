@@ -33,6 +33,7 @@ from routers import (
     personal_streaks,
     planning,
     push,
+    ritual,
     skills,
     stats,
     sync,
@@ -370,6 +371,7 @@ app.include_router(vault.router, dependencies=[Depends(get_current_user_or_inter
 app.include_router(folders.router, dependencies=[Depends(get_current_user)])
 app.include_router(ai.router, dependencies=[Depends(get_current_user)])
 app.include_router(planning.router, dependencies=[Depends(get_current_user)])
+app.include_router(ritual.router, dependencies=[Depends(get_current_user)])
 app.include_router(calendar_tasks.router, dependencies=[Depends(get_current_user)])
 app.include_router(websocket.router)
 app.include_router(obsidian.router)
