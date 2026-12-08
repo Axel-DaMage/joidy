@@ -201,13 +201,27 @@ jobs:
       - name: Generate THIRD-PARTY-NOTICES
         run: python3 scripts/generate_notices.py --output THIRD-PARTY-NOTICES.txt sbom/*.cdx.json
 
+      - name: Upload SBOM assets to the GitHub release
+        if: github.event_name == 'release' || inputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" sbom/joidy-*.json THIRD-PARTY-NOTICES.txt --clobber
+
+      # Release assets upload FIRST: the SBOMs on the GitHub release are
+      # the user-facing artifact. The OCI-referrer attach below depends on
+      # registry reachability and must not block it (v2.1.1: runner DNS
+      # flakes killed the attach step three times before the upload ever
+      # ran).
       - name: Attach SBOMs + notices as OCI referrers
         run: |
           set -euo pipefail
-          for svc in api ai-service worker frontend; do
-            IMG="${DOCKERHUB_USER}/joidy-${svc}"
+
+          attach_svc() {
+            local svc="$1"
+            local IMG="${DOCKERHUB_USER}/joidy-${svc}"
             # Subject digest = sha256 of the pushed manifest/index content.
-            DIGEST="sha256:$(docker buildx imagetools inspect "${IMG}:${{ steps.tag.outputs.tag }}" --raw | sha256sum | cut -d' ' -f1)"
+            local DIGEST="sha256:$(docker buildx imagetools inspect "${IMG}:${{ steps.tag.outputs.tag }}" --raw | sha256sum | cut -d' ' -f1)"
             oras attach --artifact-type application/spdx+json \
               "${IMG}@${DIGEST}" "sbom/joidy-${svc}.spdx.json:application/spdx+json"
             oras attach --artifact-type application/vnd.cyclonedx+json \
@@ -215,14 +229,28 @@ jobs:
             oras attach --artifact-type text/plain \
               "${IMG}@${DIGEST}" "THIRD-PARTY-NOTICES.txt:text/plain"
             oras discover "${IMG}@${DIGEST}" -o tree || true
-          done
+          }
 
-      - name: Upload SBOM assets to the GitHub release
-        if: github.event_name == 'release' || inputs.version != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
-        run: gh release upload "$RELEASE_TAG" sbom/joidy-*.json THIRD-PARTY-NOTICES.txt --clobber
+          # Every operation above hits the registry; a single transient DNS
+          # or network hiccup (runner systemd-resolved "server misbehaving"
+          # flakes hit v2.1.1 twice in a row) otherwise kills the whole job.
+          # Retry each service independently with linear backoff — attaches
+          # are idempotent, so a retry after a partial failure is safe.
+          for svc in api ai-service worker frontend; do
+            ok=0
+            for attempt in 1 2 3 4 5; do
+              if attach_svc "$svc"; then
+                ok=1
+                break
+              fi
+              echo "::warning::attach attempt ${attempt} for ${svc} failed — retrying in $((attempt * 15))s"
+              sleep $((attempt * 15))
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::error::oras attach failed for ${svc} after 5 attempts"
+              exit 1
+            fi
+          done
 
       # Artifact attestation (#1297): bind the SBOMs + license notices to
       # this workflow run in GitHub's attestation store. Consumers verify
