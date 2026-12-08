@@ -18,10 +18,10 @@
 
 services:
   api:
-    image: d4mag3/joidy-api:2.0.0-beta.2
+    image: d4mag3/joidy-api:2.1.1
   ai-service:
-    image: d4mag3/joidy-ai-service:2.0.0-beta.2
+    image: d4mag3/joidy-ai-service:2.1.1
   worker:
-    image: d4mag3/joidy-worker:2.0.0-beta.2
+    image: d4mag3/joidy-worker:2.1.1
   frontend:
-    image: d4mag3/joidy-frontend:2.0.0-beta.2
+    image: d4mag3/joidy-frontend:2.1.1
