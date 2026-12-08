@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Clock, Clock3, Languages, Moon, Shapes, Sparkles, Sun } from 'lucide-svelte';
   import SettingsAccentColors from './SettingsAccentColors.svelte';
+  import SettingsPalettes from './SettingsPalettes.svelte';
   import {
     activeIconPack,
     use24HourClock,
@@ -112,6 +113,9 @@
     </select>
     <p class="hint" style="margin-top: 2px;">{$t('settings.languageHint')}</p>
   </div>
+
+  <!-- Palette presets + dynamic switching (#1820) -->
+  <SettingsPalettes />
 
   <SettingsAccentColors />
 

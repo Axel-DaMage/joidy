@@ -4,10 +4,13 @@ import { api } from '$lib/api';
 import { getToken, SESSION_RESET_EVENT } from '$lib/stores/session';
 import { logger } from './logger';
 import type { ClockStyleId } from './clock';
+import type { PalettePrefs } from './palettes';
 
 export interface UserSettings {
   appearance?: {
     clockStyle?: ClockStyleId;
+    /** Palette preset + dynamic switching preferences (#1820). */
+    palette?: PalettePrefs;
   };
   dashboard?: {
     moduleId?: string;

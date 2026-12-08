@@ -536,7 +536,49 @@
       "connected": "Connected",
       "disconnected": "Not connected"
     },
-    "accentContrastWarn": "Low contrast in {theme} mode"
+    "accentContrastWarn": "Low contrast in {theme} mode",
+    "palettes": {
+      "title": "Palettes",
+      "hint": "Full visual styles — surfaces, text, borders and accents. Your custom accent colors apply on top.",
+      "presets": {
+        "joidy": "Joidy",
+        "ember": "Ember",
+        "ocean": "Ocean",
+        "forest": "Forest",
+        "rose": "Rose",
+        "nebula": "Nebula",
+        "graphite": "Graphite"
+      },
+      "mode": "Switching",
+      "modes": {
+        "fixed": "Fixed",
+        "system": "System",
+        "time": "Time of day",
+        "weekday": "Day of week",
+        "rotate": "Daily rotation"
+      },
+      "modeHints": {
+        "fixed": "The selected palette stays active until you change it.",
+        "system": "The palette follows your system's light/dark preference.",
+        "time": "The palette shifts between dawn, day, dusk and night slots.",
+        "weekday": "A palette per day of the week; unset days use the fixed preset.",
+        "rotate": "A different palette every day, cycling through the rotation pool."
+      },
+      "slotHour": "From",
+      "slotPreset": "Palette",
+      "slotTheme": "Theme",
+      "themeAuto": "Auto",
+      "inherit": "Default",
+      "slots": {
+        "dawn": "Dawn",
+        "day": "Day",
+        "dusk": "Dusk",
+        "night": "Night"
+      },
+      "rotatePool": "Rotation pool",
+      "customAccents": "Your custom accent colors override the preset accents.",
+      "resetAccents": "Use preset accents"
+    }
   },
   "quickCapture": {
     "placeholder": "Capture a quick idea...",

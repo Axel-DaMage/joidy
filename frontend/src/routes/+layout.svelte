@@ -60,6 +60,7 @@
     devMode,
     themeMode,
   } from '$lib/stores/settings';
+  import { initPalettes } from '$lib/stores/palettes';
   import {
     ensureUserSettingsHydrated,
     getCachedData,
@@ -316,6 +317,10 @@
     activeIconPack.init();
     themeMode.init();
     const cleanupTheme = initTheme();
+    // Palette engine (#1820): resolves preset + theme (fixed/system/time/
+    // weekday/rotate) and applies tokens. Runs after accentColors.init()
+    // so legacy custom accent trios are detected before presets apply.
+    const cleanupPalettes = initPalettes();
     initPomodoroSettings();
     initFocusModeConfig();
     const cleanupKeyboard = initKeyboardNavigation();
@@ -790,6 +795,7 @@
       if (pillTimeout) clearTimeout(pillTimeout);
       if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
       if (cleanupTheme) cleanupTheme();
+      if (cleanupPalettes) cleanupPalettes();
       if (cleanupKeyboard) cleanupKeyboard();
       if (cleanupConnection) cleanupConnection();
       cleanupRitual();
