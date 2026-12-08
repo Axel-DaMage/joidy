@@ -1552,7 +1552,9 @@
       "toggleTheme": "Toggle theme",
       "toggleDevMode": "Toggle dev mode",
       "exportNotes": "Export notes",
-      "exportHint": "Export"
+      "exportHint": "Export",
+      "closeDay": "Close day",
+      "closeDayHint": "Ritual"
     }
   },
   "topicClusters": {
@@ -2275,6 +2277,26 @@
       "completeError": "Couldn't complete the ritual. Please try again.",
       "timerHint": "The ritual is in progress — finish or skip to return to the app.",
       "quickCapture": "Quick capture",
+      "close": {
+        "button": "Close day",
+        "buttonTitle": "Close today",
+        "confirmTitle": "Close the day?",
+        "confirmMessage": "This marks the ritual day as closed and awards close XP once. It does not lock the app: you can keep working and later activity still counts. Pending items can be picked up in the next Startup.",
+        "retroLabel": "One-line retrospective (optional)",
+        "retroPlaceholder": "What are you taking away from today?",
+        "confirm": "Close day",
+        "closing": "Closing…",
+        "error": "Couldn't close the day. Please try again.",
+        "summaryTitle": "Day closed",
+        "summaryIntro": "A quick recap of today's close.",
+        "completedGoals": "Completed goals",
+        "pendingGoals": "Pending goals",
+        "xp": "Close XP",
+        "xpUnknown": "Appears when awarded",
+        "autoClosed": "Previous sessions auto-closed",
+        "nonBlocking": "You can keep working: closing the day does not lock the app or stop activity tracking.",
+        "done": "Done"
+      },
       "steps": {
         "close_yesterday": {
           "label": "Close yesterday",

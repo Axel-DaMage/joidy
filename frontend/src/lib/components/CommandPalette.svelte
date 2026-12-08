@@ -12,6 +12,8 @@
   import { t } from 'svelte-i18n';
   import { createTimerRegistry } from '$lib/utils/timer';
   import { focusTrap } from '$lib/actions/focusTrap';
+  import { ritualCloseAvailable } from '$lib/stores/ritual';
+  import { CLOSE_DAY_REQUEST_EVENT } from './ritual/closeDay';
 
   // Component-scoped timers: cleared on destroy so callbacks can't fire after
   // unmount (#1003).
@@ -230,9 +232,23 @@
 
     const items: Command[] = [];
 
+    // Manual close is contextual (#1813): it appears only once today's
+    // Startup is completed/skipped and disappears after the session closes.
+    const closeDayCommands: Command[] = $ritualCloseAvailable
+      ? [
+          {
+            type: 'commandPalette.groups.actions',
+            title: 'commandPalette.items.closeDay',
+            icon: 'Sunset',
+            hint: 'commandPalette.items.closeDayHint',
+            action: () => window.dispatchEvent(new CustomEvent(CLOSE_DAY_REQUEST_EVENT)),
+          },
+        ]
+      : [];
+
     // Command defs store i18n keys — resolve them here so search/sort/grouping
     // operate on the localized strings (#1272).
-    const allCommands = [...navCommands, ...actionCommands].map((c) => ({
+    const allCommands = [...navCommands, ...actionCommands, ...closeDayCommands].map((c) => ({
       ...c,
       type: $t(c.type),
       title: $t(c.title),

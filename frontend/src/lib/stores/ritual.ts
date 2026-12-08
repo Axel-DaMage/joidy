@@ -44,6 +44,23 @@ export const ritualSkippedToday = derived(
   ($s) => $s?.session.startup_status === 'skipped'
 );
 
+/** Today already has a close recorded — the Close day entry disappears for
+ * the rest of the ritual day, but the app itself remains fully usable. */
+export const ritualClosedToday = derived(ritualSession, ($s) =>
+  Boolean($s?.session.closed_at)
+);
+
+/** Manual close is offered only after the Startup was completed or skipped —
+ * never while the locked takeover still owns the first-run flow (#1813). */
+export const ritualCloseAvailable = derived(ritualSession, ($s) => {
+  const status = $s?.session.startup_status;
+  return Boolean(
+    $s &&
+      (status === 'completed' || status === 'skipped') &&
+      !$s.session.closed_at
+  );
+});
+
 /** Whether the takeover overlay is on screen (lock OR manual re-entry). */
 export const ritualTakeoverOpen = derived(
   [ritualLocked, takeoverRequested, ritualSession],

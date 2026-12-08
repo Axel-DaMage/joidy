@@ -97,6 +97,7 @@
   import { toggle as toggleCommandPalette } from '$lib/stores/commandPalette';
   import ConflictResolutionModal from '$lib/components/ConflictResolutionModal.svelte';
   import RitualTakeover from '$lib/components/ritual/RitualTakeover.svelte';
+  import CloseDayControls from '$lib/components/ritual/CloseDayControls.svelte';
   import {
     initRitualPolling,
     refreshRitual,
@@ -884,6 +885,11 @@
           {$t('ritual.doStartup')}
         </button>
       {/if}
+
+      <!-- #1813 — manual close stays reachable from every route once the
+           Startup is completed/skipped; the component also owns confirm and
+           end-of-day summary modals. -->
+      <CloseDayControls />
 
       {#if $appHeaderTabs}
         <div
