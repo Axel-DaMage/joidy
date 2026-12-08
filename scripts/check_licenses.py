@@ -120,10 +120,13 @@ def split_expression(expr: str) -> list[list[str]]:
     """
     flat = expr.replace("(", " ").replace(")", " ")
     alternatives = []
-    for alt in re.split(r"\bOR\b", flat, flags=re.IGNORECASE):
+    # SPDX operators are whitespace-delimited tokens. A \b-word-boundary split
+    # would also match the OR inside license ids like GPL-2.0-OR-LATER (hyphens
+    # are non-word chars), mangling every dual-licensing expression (#1801).
+    for alt in re.split(r"\s+OR\s+", flat, flags=re.IGNORECASE):
         tokens = [
             canon(part)
-            for part in re.split(r"\bAND\b|\bWITH\b", alt, flags=re.IGNORECASE)
+            for part in re.split(r"\s+AND\s+|\s+WITH\s+", alt, flags=re.IGNORECASE)
             if part.strip("() \t")
         ]
         alternatives.append(tokens)
@@ -137,6 +140,7 @@ def component_verdict(component: dict) -> tuple[str, str]:
         return UNKNOWN, "NOASSERTION"
 
     display = []
+    verdicts: list[str] = []
     worst = ALLOWED
     for entry in licenses:
         if "expression" in entry:
@@ -153,8 +157,16 @@ def component_verdict(component: dict) -> tuple[str, str]:
             token = canon(lic.get("id") or lic.get("name") or "")
             display.append(token or "NOASSERTION")
             verdict = classify(token or "NOASSERTION")
-            # AND semantics: every listed license must be acceptable.
-        worst = max(worst, verdict, key=_SEVERITY.get)
+        verdicts.append(verdict)
+    # The licenses[] array is a licensing CHOICE per the CycloneDX spec
+    # ("EITHER (list of SPDX licenses and/or named licenses) OR (tuple of one
+    # SPDX License Expression)") — scanners like syft emit dual-licensed
+    # Debian packages as separate entries (GPL-2.0-only + GPL-2.0-or-later),
+    # and the recipient elects whichever alternative applies. Worst-of (AND)
+    # semantics would deny components that are explicitly distributable under
+    # an allowed alternative (#1801).
+    if verdicts:
+        worst = min(verdicts, key=_SEVERITY.get)
     return worst, " OR ".join(display)
 
 
