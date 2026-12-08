@@ -65,6 +65,7 @@ jobs:
       # get CI green first, then re-push or re-dispatch (the gate
       # re-evaluates the same commit). See docs/ci-pipeline.md.
       - name: Verify CI is green on this commit
+        id: ci_gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.sha }}
@@ -84,7 +85,28 @@ jobs:
                 exit 1
               fi
               echo "CI API query failed (attempt $API_ERRORS) — retrying in 30s..."
-              sleep 30
+              # Manual-dispatch yield (#1801 follow-up): a push to main and a
+            # human workflow_dispatch race for the same commit — v2.1.0 and
+            # v2.1.1 both required cancelling the push-triggered auto-run by
+            # hand before it tagged the wrong version. The human dispatch is
+            # always the intended release, so when one exists for this same
+            # head_sha (running or already succeeded) the push-triggered run
+            # yields gracefully BEFORE any mutation. The check lives inside
+            # this polling loop because the dispatch typically registers
+            # seconds after the push — too late for a one-shot pre-gate
+            # check — while the gate itself waits minutes for CI.
+            if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+              if DISPATCHES=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs?head_sha=${HEAD_SHA}&event=workflow_dispatch&per_page=5" \
+                --jq '[.workflow_runs[] | select(.status != "completed" or .conclusion == "success")] | length' 2>/dev/null); then
+                if [ "$DISPATCHES" -gt 0 ]; then
+                  echo "Manual workflow_dispatch run detected for $HEAD_SHA — the human-driven release wins; this auto-run yields without tagging."
+                  echo "yield=true" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+              fi
+            fi
+
+            sleep 30
               continue
             fi
             API_ERRORS=0
@@ -122,6 +144,7 @@ jobs:
           done
 
       - name: Determine version
+        if: steps.ci_gate.outputs.yield != 'true'
         id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -177,6 +200,7 @@ jobs:
           echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Bump version strings
+        if: steps.ci_gate.outputs.yield != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -191,6 +215,7 @@ jobs:
           git diff --stat
 
       - name: Verify version consistency
+        if: steps.ci_gate.outputs.yield != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -200,6 +225,7 @@ jobs:
           bash scripts/release_bump.sh --check "$VERSION"
 
       - name: Commit version bump
+        if: steps.ci_gate.outputs.yield != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -212,6 +238,7 @@ jobs:
           fi
 
       - name: Create tag
+        if: steps.ci_gate.outputs.yield != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -220,6 +247,7 @@ jobs:
           git push origin "$VERSION"
 
       - name: Inject release checksums
+        if: steps.ci_gate.outputs.yield != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -282,6 +310,7 @@ jobs:
           cat release-assets/SHA256SUMS.txt
 
       - name: Create release
+        if: steps.ci_gate.outputs.yield != 'true'
         env:
           # GH_PAT should be a fine-grained PAT scoped to Axel-DaMage/joidy
           # (and Axel-DaMage/homebrew-tap, also consumed by publish.yml)
