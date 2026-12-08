@@ -1951,12 +1951,14 @@ export const api = {
         llm_model: string | null;
         embedding_model: string | null;
         app_env: string | null;
+        vault_inbox_folder: string | null;
         configured_keys: string[];
       }>('GET', '/config/'),
     update: (data: {
       gemini_api_key?: string;
       obsidian_vault_path?: string;
       daily_notes_folder?: string;
+      vault_inbox_folder?: string;
       github_token?: string;
       github_username?: string;
       github_client_id?: string;

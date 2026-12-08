@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { _ } from 'svelte-i18n';
   import { FolderRoot } from 'lucide-svelte';
   import { writeInObsidian } from '$lib/stores/settings';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
@@ -58,6 +59,29 @@
         bind:value={systemConfig.daily_notes_folder}
       />
     </div>
+  </div>
+  <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
+    <div class="row-label">
+      <span id="sv-inbox-folder-label">{$_('settings.vault.inboxFolder')}</span>
+      {#if isConfigured('vault_inbox_folder')}<span class="configured-badge">✓</span>{/if}
+    </div>
+    <div
+      style="display: flex; align-items: center; gap: 2px; padding: 0 10px; background: var(--elevated); border: 1px solid var(--border); border-radius: var(--r);"
+      class="input-wrapper"
+    >
+      <input
+        type="text"
+        class="setting-input mono"
+        style="border: none; background: transparent; flex: 1; padding-left: 2px;"
+        placeholder="0 - Inbox"
+        aria-labelledby="sv-inbox-folder-label"
+        autocomplete="off"
+        bind:value={systemConfig.vault_inbox_folder}
+      />
+    </div>
+    <p class="hint">
+      {$_('settings.vault.inboxFolderHint')}
+    </p>
   </div>
   <div class="row">
     <div class="row-label">
