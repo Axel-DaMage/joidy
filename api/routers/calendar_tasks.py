@@ -353,6 +353,7 @@ def execution_queue(date: str | None = None, db: Session = Depends(get_db)):
     (timeless tasks last), then created_at. Consumed by the Modo Ejecución
     view (#1201).
     """
+    # Local midnight is deliberate (#1818 audit): calendar tasks are calendar-domain entities.
     day = _parse_date(date) if date else get_local_today()
     tasks = (
         db.query(CalendarTask)

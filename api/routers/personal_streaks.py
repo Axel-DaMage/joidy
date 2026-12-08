@@ -10,7 +10,7 @@ from services.personal_streak_service import (
     compute_streak,
     compute_system_streak,
 )
-from services.timezone_utils import get_local_today
+from services.timezone_utils import get_logical_today
 from sqlalchemy.orm import Session, selectinload
 
 router = APIRouter(prefix="/personal-streaks", tags=["personal-streaks"])
@@ -44,7 +44,7 @@ def _validate_date_window(v: date | None, *, max_future_days: int, field: str) -
     """Reject dates outside [today - MAX_STREAK_HISTORY_DAYS, today + max_future_days]."""
     if v is None:
         return v
-    today = get_local_today()
+    today = get_logical_today()
     if v < today - timedelta(days=MAX_STREAK_HISTORY_DAYS):
         raise ValueError(f"{field} cannot be more than ~5 years in the past")
     if v > today + timedelta(days=max_future_days):
@@ -128,7 +128,7 @@ def _assert_system_fields_unchanged(streak: PersonalStreak, data: "StreakUpdate"
 
 
 def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
-    today = get_local_today()
+    today = get_logical_today()
     checkin_dates = [c.check_date for c in streak.checkins]
     checkin_map = {c.check_date: c for c in streak.checkins}
     if _is_system(streak):
@@ -362,7 +362,7 @@ def global_stats(db: Session = Depends(get_db)):
         total_checkins += len(checkin_dates)
 
     # Check-in rate for active streaks in last 30 days
-    today = get_local_today()
+    today = get_logical_today()
     thirty_ago = today - timedelta(days=30)
     possible_checkins = 0
     actual_checkins = 0
@@ -428,7 +428,7 @@ def create_streak(data: StreakCreate, db: Session = Depends(get_db)):
         color=data.color,
         theme=data.theme,
         category=data.category,
-        start_date=data.start_date or get_local_today(),
+        start_date=data.start_date or get_logical_today(),
         target_date=data.target_date,
         offset=data.offset,
         frequency=data.frequency,
@@ -441,7 +441,7 @@ def create_streak(data: StreakCreate, db: Session = Depends(get_db)):
     db.refresh(streak)
 
     # Automatically backfill if start_date is in the past
-    if streak.start_date and streak.start_date < get_local_today():
+    if streak.start_date and streak.start_date < get_logical_today():
         backfill_streak_history(db, streak)
 
     return _streak_to_dict(streak)
@@ -492,7 +492,7 @@ def update_streak(streak_id: int, data: StreakUpdate, db: Session = Depends(get_
     # service caps each backfill at MAX_BACKFILL_DAYS (#1321). System streaks
     # never backfill — auto-generated check-ins would fake ritual
     # completions (#1815).
-    if not _is_system(streak) and streak.start_date and streak.start_date < get_local_today():
+    if not _is_system(streak) and streak.start_date and streak.start_date < get_logical_today():
         backfill_streak_history(db, streak)
 
     return _streak_to_dict(streak)
@@ -520,7 +520,10 @@ def checkin(streak_id: int, data: CheckInData = None, db: Session = Depends(get_
     # services.personal_streak_service.record_system_checkin (#1815).
     _forbid_system(streak, "checked in manually")
 
-    today = data.check_date or get_local_today()
+    # Default check-in day is the logical (cutoff-aware) day (#1818): a
+    # check-in at 02:00 belongs to the previous day. An explicit browser-sent
+    # check_date is honored as-is — the client owns its day semantics there.
+    today = data.check_date or get_logical_today()
     existing = (
         db.query(StreakCheckIn)
         .filter(
@@ -568,7 +571,7 @@ def undo_checkin(streak_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Streak not found")
     _forbid_system(streak, "unchecked in")
 
-    today = get_local_today()
+    today = get_logical_today()
     ci = (
         db.query(StreakCheckIn)
         .filter(
@@ -601,7 +604,7 @@ def use_freeze(streak_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="No freezes available")
 
     # Check if already checked in today
-    today = get_local_today()
+    today = get_logical_today()
     already = (
         db.query(StreakCheckIn)
         .filter(
@@ -640,7 +643,7 @@ def get_history(
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
 
-    today = get_local_today()
+    today = get_logical_today()
     since = today - timedelta(days=days)
     checkins = (
         db.query(StreakCheckIn)

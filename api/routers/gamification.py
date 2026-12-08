@@ -10,7 +10,7 @@ from services.gamification_engine import (
     process_event,
 )
 from services.response_cache import invalidate_cache_groups, register_cache_clearer, ttl_cache
-from services.timezone_utils import get_local_today
+from services.timezone_utils import get_logical_today
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/gamification", tags=["gamification"])
@@ -31,8 +31,13 @@ def _cached_stats(db: Session):
     stage_name = PLANT_STAGES[stats.plant_stage][1] if stats.plant_stage < len(PLANT_STAGES) else PLANT_STAGES[-1][1]
     next_stage_xp = PLANT_STAGES[stats.plant_stage + 1][0] if stats.plant_stage + 1 < len(PLANT_STAGES) else None
 
-    # Heal: active today but streak still at 0 (written by old buggy engine)
-    if stats.current_streak == 0 and stats.last_activity_date == get_local_today():
+    # Heal: active today but streak still at 0 (written by old buggy engine).
+    # ``>=`` covers the #1818 switch-over window, same as the engine itself.
+    if (
+        stats.current_streak == 0
+        and stats.last_activity_date is not None
+        and stats.last_activity_date >= get_logical_today()
+    ):
         stats.current_streak = 1
         if stats.longest_streak < 1:
             stats.longest_streak = 1

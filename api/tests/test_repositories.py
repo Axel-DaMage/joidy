@@ -17,7 +17,7 @@ from models.goal import Goal, GoalState, GoalTemporality
 from models.note import Note, Tag
 from models.personal_streaks import PersonalStreak, StreakCheckIn
 from models.skill import Skill
-from services.timezone_utils import get_local_today
+from services.timezone_utils import get_logical_today
 
 
 def _note(db, title="Repo note", **kwargs) -> Note:
@@ -104,7 +104,7 @@ def test_xp_event_repo_find_by_dedup_key(db_session):
 
 def test_streak_record_repo_get_today(db_session):
     repo = repositories.StreakRecordRepository(db_session)
-    today = get_local_today()
+    today = get_logical_today()
     record = StreakRecord(activity_date=today, xp_earned=15)
     db_session.add(record)
     db_session.flush()
@@ -184,7 +184,7 @@ def test_streak_checkin_repo_crud(db_session):
     streak = PersonalStreak(name="ci-streak")
     db_session.add(streak)
     db_session.flush()
-    ci = repo.add(StreakCheckIn(streak_id=streak.id, check_date=get_local_today()))
+    ci = repo.add(StreakCheckIn(streak_id=streak.id, check_date=get_logical_today()))
     assert ci.id is not None
     assert repo.count() >= 1
 

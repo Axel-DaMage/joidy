@@ -14,7 +14,7 @@ Covers:
 """
 
 import importlib.util
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -28,6 +28,7 @@ from services.personal_streak_service import (
     ensure_system_streak,
     record_system_checkin,
 )
+from services.timezone_utils import get_logical_today
 from sqlalchemy import create_engine, inspect, text
 
 MIGRATION_PATH = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "j1k2l3m4n5o6_add_system_streaks.py"
@@ -55,7 +56,7 @@ def test_ensure_system_streak_creates_and_is_idempotent(db_session):
 
 
 def test_record_system_checkin_creates_checkin(db_session):
-    today = date.today()
+    today = get_logical_today()
     streak = record_system_checkin(db_session, DAILY_RITUAL_SYSTEM_KEY, today)
 
     checkins = db_session.query(StreakCheckIn).filter_by(streak_id=streak.id).all()
@@ -66,7 +67,7 @@ def test_record_system_checkin_creates_checkin(db_session):
 
 
 def test_record_system_checkin_idempotent_same_day(db_session):
-    today = date.today()
+    today = get_logical_today()
     streak = record_system_checkin(db_session, DAILY_RITUAL_SYSTEM_KEY, today, note="first")
     streak = record_system_checkin(db_session, DAILY_RITUAL_SYSTEM_KEY, today, note="second")
 
@@ -77,7 +78,7 @@ def test_record_system_checkin_idempotent_same_day(db_session):
 
 
 def test_record_system_checkin_accumulates_and_tracks_best(db_session):
-    today = date.today()
+    today = get_logical_today()
     for i in range(3):
         streak = record_system_checkin(db_session, DAILY_RITUAL_SYSTEM_KEY, today - timedelta(days=i))
     assert streak.total_checkins == 3
@@ -85,7 +86,7 @@ def test_record_system_checkin_accumulates_and_tracks_best(db_session):
 
 
 def test_compute_system_streak_reset_on_missed_day():
-    today = date.today()
+    today = get_logical_today()
     # Run of 3 days ending the day before yesterday → today's run is dead.
     dates = [today - timedelta(days=d) for d in (2, 3, 4)]
     current, longest = compute_system_streak(dates, today=today)
@@ -106,7 +107,7 @@ def test_compute_system_streak_reset_on_missed_day():
 
 
 def test_reset_never_touches_best_or_total(db_session):
-    today = date.today()
+    today = get_logical_today()
     # 5-day run ending 2 days ago → the counter is now broken.
     for i in range(2, 7):
         record_system_checkin(db_session, DAILY_RITUAL_SYSTEM_KEY, today - timedelta(days=i))
@@ -221,7 +222,7 @@ def test_update_system_streak_allows_unchanged_locked_fields(client: TestClient,
 def test_checkin_system_streak_forbidden(client: TestClient, system_streak_id, db_session):
     resp = client.post(
         f"/personal-streaks/{system_streak_id}/checkin",
-        json={"check_date": date.today().isoformat()},
+        json={"check_date": get_logical_today().isoformat()},
     )
     assert resp.status_code == 403
     assert db_session.query(StreakCheckIn).filter_by(streak_id=system_streak_id).count() == 0
@@ -229,7 +230,7 @@ def test_checkin_system_streak_forbidden(client: TestClient, system_streak_id, d
 
 def test_undo_checkin_system_streak_forbidden(client: TestClient, system_streak_id, db_session):
     # Even with a real check-in present, undo stays forbidden.
-    record_system_checkin(db_session, DAILY_RITUAL_SYSTEM_KEY, date.today())
+    record_system_checkin(db_session, DAILY_RITUAL_SYSTEM_KEY, get_logical_today())
     resp = client.delete(f"/personal-streaks/{system_streak_id}/checkin")
     assert resp.status_code == 403
     assert db_session.query(StreakCheckIn).filter_by(streak_id=system_streak_id).count() == 1
@@ -242,7 +243,7 @@ def test_freeze_system_streak_forbidden(client: TestClient, system_streak_id):
 
 def test_system_streak_current_resets_in_response(client: TestClient, system_streak_id, db_session):
     """A run that ended before yesterday must surface current_streak=0."""
-    today = date.today()
+    today = get_logical_today()
     for i in range(2, 5):
         record_system_checkin(db_session, DAILY_RITUAL_SYSTEM_KEY, today - timedelta(days=i))
 
@@ -263,7 +264,7 @@ def test_normal_streak_unaffected_by_guards(client: TestClient):
     assert (
         client.post(
             f"/personal-streaks/{streak_id}/checkin",
-            json={"check_date": date.today().isoformat()},
+            json={"check_date": get_logical_today().isoformat()},
         ).status_code
         == 200
     )

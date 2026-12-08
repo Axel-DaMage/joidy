@@ -6,7 +6,7 @@ Uses in-memory SQLite and stubs sqlite_vec (matches conftest pattern).
 import sys
 import types
 import unittest
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
@@ -22,6 +22,7 @@ from services.mood_service import (
     get_mood_stats,
     get_today_mood,
 )
+from services.timezone_utils import get_logical_today
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
@@ -49,7 +50,10 @@ class MoodServiceTestBase(unittest.TestCase):
         self.engine.dispose()
 
     def _today(self) -> date:
-        return datetime.now(UTC).date()
+        # The service writes entries against the logical (cutoff-aware) day
+        # since #1818 — the helper must use the same definition or every test
+        # here flakes between 00:00 and the 04:00 cutoff.
+        return get_logical_today()
 
 
 class CreateOrUpdateMoodTest(MoodServiceTestBase):

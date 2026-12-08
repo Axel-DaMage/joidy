@@ -18,7 +18,7 @@ from config import settings
 from models.gamification import StreakRecord, UserStats, XPEvent
 from repositories import ConfigRepository, StreakRecordRepository, UserStatsRepository, XPEventRepository
 from services.response_cache import invalidate_cache_groups
-from services.timezone_utils import get_local_today
+from services.timezone_utils import get_logical_today
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -216,13 +216,15 @@ RITUAL_PLANNING_EVENT_TYPES = frozenset(
 
 
 def _today_utc() -> date:
-    """Return today's date in the configured user timezone.
+    """Return the current logical day (cutoff-aware) for XP/streak attribution.
 
-    Despite the legacy name, this now respects ``settings.user_timezone`` so
-    streak day-boundaries follow the user-local calendar day instead of the
-    server UTC day. See issue #650.
+    Despite the legacy name, this is the canonical logical day since #1818:
+    it respects both ``settings.user_timezone`` (#650) and the configurable
+    day cutoff (``settings.ritual_day_cutoff_hour``, default 04:00), so
+    activity between midnight and the cutoff still counts for the previous
+    logical day. See ``services.timezone_utils.get_logical_today``.
     """
-    return get_local_today()
+    return get_logical_today()
 
 
 @dataclass
@@ -279,7 +281,13 @@ def _compute_streak(db: Session, stats: UserStats) -> tuple[int, bool]:
     if last is None:
         return 1, True  # First-ever activity: start streak at 1
 
-    if last == today:
+    if last >= today:
+        # ``last == today``: already active on this logical day — no-op.
+        # ``last > today`` can only happen across the #1818 switch-over (a
+        # row written by the midnight boundary inside the 00:00–cutoff window)
+        # or after the cutoff hour is increased — the stored date then sits in
+        # the logical "future". Treating it as same-day keeps the transition
+        # data-safe: no duplicate daily_activity XP, no streak reset.
         return stats.current_streak, False
 
     days_since = (today - last).days
@@ -334,8 +342,10 @@ def process_event(
             message="¡Ya has alcanzado el máximo de XP! 🌟",
         )
 
-    # daily_activity is idempotent — only award XP once per day
-    if event_type == "daily_activity" and stats.last_activity_date == today:
+    # daily_activity is idempotent — only award XP once per logical day. The
+    # ``>=`` covers the switch-over/cutoff-increase window where the stored
+    # date can sit ahead of the logical today (#1818, see _compute_streak).
+    if event_type == "daily_activity" and stats.last_activity_date is not None and stats.last_activity_date >= today:
         # Heal: if active today but streak is 0, it was written by the old buggy engine
         if stats.current_streak == 0:
             stats.current_streak = 1
@@ -368,9 +378,11 @@ def process_event(
     # Add XP
     stats.total_xp += xp
 
-    # Update streak
+    # Update streak. A future-dated last_activity_date (switch-over window or
+    # cutoff increase, #1818) is NOT a new day — otherwise the transition
+    # would re-award the daily bonus and rewrite the streak.
     new_streak, streak_changed = _compute_streak(db, stats)
-    is_new_day = stats.last_activity_date != today
+    is_new_day = stats.last_activity_date is None or stats.last_activity_date < today
 
     if is_new_day:
         stats.current_streak = new_streak

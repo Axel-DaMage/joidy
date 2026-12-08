@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 from models.personal_streaks import PersonalStreak, StreakCheckIn
-from services.timezone_utils import get_local_today
+from services.timezone_utils import get_logical_today
 from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
@@ -56,7 +56,7 @@ def backfill_streak_history(db: Session, streak: PersonalStreak) -> None:
     if not streak.start_date:
         return
 
-    today = get_local_today()
+    today = get_logical_today()
     end_date = streak.created_at.date() if streak.created_at else today
     # Clamp the fill start so a single call never iterates more than
     # MAX_BACKFILL_DAYS days; the every_n anchor below still uses the real
@@ -115,7 +115,7 @@ def compute_streak(
     snowball.
 
     Uses the most recent check-in date as the reference point when today is
-    not in the check-in set, instead of relying solely on get_local_today().
+    not in the check-in set, instead of relying solely on get_logical_today().
     This avoids timezone mismatches between the frontend (which sends local
     browser dates) and the backend (which defaults to UTC). See issue #864.
     """
@@ -127,7 +127,7 @@ def compute_streak(
     if snowball_mode:
         count = len(dates_set)
         return count, count
-    today = get_local_today()
+    today = get_logical_today()
     # Use the most recent check-in date as the reference "today" when the
     # server's today is not in the check-in set. This handles the case where
     # the user's local date differs from the server's UTC date.
@@ -206,7 +206,11 @@ def compute_system_streak(
         return 0, 0
 
     dates_set = set(checkin_dates)
-    today = today or get_local_today()
+    # Logical (cutoff-aware) day (#1818): the ritual streak lives and dies by
+    # the same day boundary as the ritual itself — before the cutoff the
+    # logical day is still yesterday, so the streak is alive until the cutoff
+    # passes, exactly like the ritual session it mirrors.
+    today = today or get_logical_today()
 
     # Current run: consecutive days ending today (already checked in) or
     # yesterday (still alive until today's cutoff passes).
@@ -255,7 +259,7 @@ def ensure_system_streak(db: Session, system_key: str) -> PersonalStreak:
         color=defaults.get("color", ""),
         theme=defaults.get("theme", "solid"),
         category=defaults.get("category", "general"),
-        start_date=get_local_today(),
+        start_date=get_logical_today(),
         frequency="daily",
         frequency_days=1,
         snowball_mode=False,
