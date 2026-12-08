@@ -1149,6 +1149,89 @@ export interface ContactWriteInput {
   etag?: string | null;
 }
 
+// ── Daily Startup ritual ("Arranque") — #1809/#1812 ──────────────────────────
+// CONTRACT: the backend lands with #1808 (feat/1808-daily-ritual-session) and
+// is NOT on development yet — every ritual call lives in the `api.ritual`
+// namespace below so the merge-time reconciliation is a one-file diff.
+
+export type RitualStartupStatus = 'pending' | 'in_progress' | 'completed' | 'skipped';
+
+/** Canonical Startup step ids in pipeline order (`api/services/ritual_service.py`). */
+export type RitualStepId =
+  | 'close_yesterday'
+  | 'checkin'
+  | 'empty'
+  | 'choose'
+  | 'schedule'
+  | 'launch';
+
+/** The day's plan stored in `plan_json` (validated server-side on completion). */
+export interface RitualPlan {
+  primary_goal_id?: number;
+  secondary_goal_ids?: number[];
+  light_task_ids?: number[];
+  carry_over_goal_ids?: number[];
+  dropped_goal_ids?: number[];
+}
+
+/** Serialized `DailySession` row — the response shape of `POST /ritual/*`. */
+export interface RitualSession {
+  id: number;
+  user_id: number;
+  /** ISO date (YYYY-MM-DD) of the ritual day (post-cutoff). */
+  day: string;
+  startup_status: RitualStartupStatus;
+  /** Resume pointer the takeover reopens at — a step id string. */
+  startup_step: string | null;
+  startup_started_at: string | null;
+  startup_completed_at: string | null;
+  skipped_at: string | null;
+  closed_at: string | null;
+  close_mode: 'manual' | 'auto' | null;
+  plan: RitualPlan | null;
+  retro_line: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** `GET /ritual/today` — session for the current ritual day plus step context. */
+export interface RitualToday {
+  session: RitualSession;
+  ritual_day: string;
+  cutoff_hour: number;
+  /** Applicable Startup step ids in canonical order (`close_yesterday` is
+   * omitted when no previous session is left open). */
+  steps: RitualStepId[];
+  /** Yesterday's session is still open → the takeover prepends a close step. */
+  yesterday_open: boolean;
+  previous_session: RitualSession | null;
+}
+
+/** `GET /ritual/shortlist` item (#1810) — ranked candidate + why it was picked. */
+export interface RitualShortlistItem {
+  goal: Goal;
+  reasons: string[];
+  score: number;
+}
+
+export type RitualShortlistLimitSource = 'manual' | 'base' | 'adaptive' | 'capacity';
+
+export interface RitualShortlist {
+  items: RitualShortlistItem[];
+  /** Cap on secondary goals for the day (light tasks never count). */
+  limit: number;
+  limit_source: RitualShortlistLimitSource;
+}
+
+/** `GET /ritual/inbox` item (#1811) — one row of the unified triage list. */
+export interface RitualInboxItem {
+  id: number;
+  kind: 'note' | 'goal' | 'vault_note';
+  title: string;
+  preview: string;
+  origin: string;
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
@@ -2269,5 +2352,45 @@ export const api = {
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       return req<ContactGroupList>('GET', `/integrations/contacts/groups${suffix}`, undefined, { providerAuth: true });
     },
+  },
+
+  // ── Daily Startup ritual ("Arranque") — #1809/#1812 ──────────────────────
+  // Backend: api/routers/ritual.py (#1808) — NOT on development yet. Reads are
+  // silent: while the backend is absent every call 404s and the takeover
+  // simply never engages. Reconciliation = this block only.
+  ritual: {
+    /** Lazily creates/returns today's session — drives the app-wide lock. */
+    today: () => req<RitualToday>('GET', '/ritual/today', undefined, { silent: true }),
+    /** Persist the resume pointer (step id) so a reload or a second device
+     * resumes in place. Idempotent; a completed Startup is terminal. */
+    startupStep: (step: RitualStepId) =>
+      req<RitualSession>('POST', '/ritual/startup/step', { step }),
+    /** Server-validated, idempotent completion of the Startup. The plan is
+     * required: a primary goal plus optional secondaries and light tasks. */
+    startupComplete: (plan: {
+      primary_goal_id: number;
+      secondary_goal_ids?: number[];
+      light_task_ids?: number[];
+    }) => req<RitualSession>('POST', '/ritual/startup/complete', { plan }),
+    /** "Skip today" — unlocks the app; a "Do Startup" entry stays available
+     * until completed or the ritual day rolls over. */
+    startupSkip: () => req<RitualSession>('POST', '/ritual/startup/skip'),
+    /** Close a ritual day. `day` defaults to the current ritual day (manual
+     * close); passing a past day's date resolves that still-open session with
+     * close_mode=auto — the Startup step-0 path. Carry-over is the default. */
+    close: (input?: {
+      day?: string;
+      retro_line?: string;
+      carry_over_goal_ids?: number[];
+      dropped_goal_ids?: number[];
+    }) => req<RitualSession>('POST', '/ritual/close', input ?? {}),
+    /** Ranked candidates for the Choose step (#1810). May 404 until that
+     * backend lands — callers fall back to top active goals by priority. */
+    shortlist: () =>
+      req<RitualShortlist>('GET', '/ritual/shortlist', undefined, { silent: true }),
+    /** Unified triage list (#1811). May 404 until that backend lands — the
+     * Empty step then reports itself not applicable and is auto-skipped. */
+    inbox: () =>
+      req<RitualInboxItem[]>('GET', '/ritual/inbox', undefined, { silent: true }),
   },
 };
