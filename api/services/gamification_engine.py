@@ -39,11 +39,25 @@ DEFAULT_XP_TABLE = {
     "note_imported_obsidian": 2,
     "calendar_task_completed": 5,
     "calendar_task_completed_no_time": 3,
+    # Despite the name, day_fully_planned fires on *execution* — completing
+    # the last open task of the day — not on planning (#1235). #1816 keeps
+    # the key and value for backwards compat: xp_events rows are historical
+    # and the `xp_day_fully_planned` config key is already deployable.
     "day_fully_planned": 15,
     # Strava integration (#44): +5 XP per synced activity, +25 once per ISO
     # week. Both are dedup-keyed so re-syncs/replays never double-award.
     "strava_activity": 5,
     "strava_weekly_bonus": 25,
+    # Daily ritual (#1816): rewards favour execution over planning. Every
+    # event is dedup-keyed per ritual day via award_ritual_event(), so
+    # retries, device switches and auto-close replays can never double-award.
+    "ritual_startup_completed": 10,
+    "ritual_startup_fast": 5,
+    "ritual_primary_completed": 40,
+    "ritual_day_closed": 10,
+    "ritual_streak_milestone_7": 100,
+    "ritual_streak_milestone_30": 100,
+    "ritual_streak_milestone_100": 100,
 }
 
 DEFAULT_PLANT_STAGES = [
@@ -170,6 +184,35 @@ PLANT_STAGES = DEFAULT_PLANT_STAGES  # Default fallback
 
 STREAK_MILESTONES = {7, 30, 100, 365}
 GRACE_PERIOD_DAYS = 1  # One missed day forgiven per week
+
+# Daily ritual XP events (#1816). award_ritual_event() rejects anything
+# outside this set so callers cannot smuggle non-ritual events under the
+# per-ritual-day dedup scheme.
+RITUAL_EVENT_TYPES = frozenset(
+    {
+        "ritual_startup_completed",
+        "ritual_startup_fast",
+        "ritual_primary_completed",
+        "ritual_day_closed",
+        "ritual_streak_milestone_7",
+        "ritual_streak_milestone_30",
+        "ritual_streak_milestone_100",
+    }
+)
+
+# Planning/administrative-side awards of a ritual day. The issue-1816
+# invariant is: sum(planning XP for a day) <= ritual_primary_completed —
+# executing the primary goal must always pay at least as much as the whole
+# planning loop combined. Encoded as a test in
+# api/tests/test_ritual_xp_events.py.
+RITUAL_PLANNING_EVENT_TYPES = frozenset(
+    {
+        "day_fully_planned",
+        "ritual_startup_completed",
+        "ritual_startup_fast",
+        "ritual_day_closed",
+    }
+)
 
 
 def _today_utc() -> date:
@@ -401,3 +444,43 @@ def _build_message(event_type: str, xp: int, stage_name: str, milestone: int | N
     if milestone:
         parts.append(f"{milestone} días de racha!")
     return " · ".join(parts)
+
+
+def _ritual_day_str(ritual_day: date | str) -> str:
+    """Normalize a ritual day to its ISO ``YYYY-MM-DD`` string form."""
+    if isinstance(ritual_day, date):
+        return ritual_day.isoformat()
+    return str(ritual_day)
+
+
+def ritual_dedup_key(event_type: str, ritual_day: date | str) -> str:
+    """Idempotency key for a ritual XP event: one award per event per ritual day."""
+    return f"ritual:{_ritual_day_str(ritual_day)}:{event_type}"
+
+
+def award_ritual_event(
+    db: Session,
+    event_type: str,
+    ritual_day: date | str,
+    metadata: dict | None = None,
+) -> GamificationResult:
+    """Award a daily-ritual XP event — at most once per ritual day (#1816).
+
+    ``ritual_day`` is the session's ``daily_sessions.day`` (the user-local day
+    that rolls over at the configurable cutoff, see #1808), NOT the wall-clock
+    date — callers must pass the day of the session they are acting on so a
+    Startup completed after midnight still counts for its own ritual day.
+
+    Idempotency is enforced by the (event_type, dedup_key) unique index on
+    xp_events: retried requests, replays and second devices acting on the same
+    ritual day collapse into a single award and return a zero-award result.
+    """
+    if event_type not in RITUAL_EVENT_TYPES:
+        raise ValueError(f"Not a ritual XP event: {event_type!r}")
+    day = _ritual_day_str(ritual_day)
+    return process_event(
+        db,
+        event_type,
+        {**(metadata or {}), "ritual_day": day},
+        dedup_key=ritual_dedup_key(event_type, day),
+    )
