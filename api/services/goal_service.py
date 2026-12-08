@@ -1,5 +1,7 @@
+import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 from fastapi import HTTPException
 from models.goal import (
@@ -10,8 +12,8 @@ from models.goal import (
     GoalTemporality,
 )
 from models.note import Note, NoteTag
-from repositories import GoalRepository
-from services.timezone_utils import get_local_today
+from repositories import ConfigRepository, GoalRepository
+from services.timezone_utils import get_local_now, get_local_today
 from sqlalchemy.orm import Session
 
 
@@ -398,3 +400,147 @@ def get_goal_streak(db: Session) -> dict:
             run = 1
 
     return {"current_streak": current_streak, "best_streak": best_streak}
+
+
+# ─── Weekly goal review (#1817) ────────────────────────────────────────────
+#
+# Scheduling state lives in the generic per-user settings store
+# (``system_config`` namespaced under ``user_settings:``, the same mechanism
+# ``routers/user_settings.py`` exposes) under the ``goal-review`` key, so the
+# standalone /goals/review page — and later the daily-startup ritual step
+# (#1807) — share one source of truth. The blob carries its own defaults, so
+# no migration is needed.
+
+GOAL_REVIEW_SETTINGS_KEY = "user_settings:goal-review"
+# ``date.weekday()`` convention: 0 = Monday … 6 = Sunday.
+DEFAULT_REVIEW_WEEKDAY = 0
+DEFAULT_ACTIVE_GOAL_CAP = 7
+MAX_ACTIVE_GOAL_CAP = 99
+
+_DEFAULT_REVIEW_STATE: dict[str, Any] = {
+    "last_weekly_review_at": None,
+    "review_weekday": DEFAULT_REVIEW_WEEKDAY,
+    "ritual_active_goal_cap": DEFAULT_ACTIVE_GOAL_CAP,
+    # ``review_cycle`` is the scheduled date (ISO) the ``decided_ids`` belong
+    # to; ids already decided this cycle let an interrupted review resume
+    # where it left off. A stale cycle resets on the next status read/write.
+    "review_cycle": None,
+    "decided_ids": [],
+}
+
+
+def get_goal_review_state(db: Session) -> dict[str, Any]:
+    """Return the persisted review blob merged over the defaults."""
+    raw = ConfigRepository(db).get(GOAL_REVIEW_SETTINGS_KEY)
+    state = dict(_DEFAULT_REVIEW_STATE)
+    if raw:
+        try:
+            stored = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            stored = None
+        if isinstance(stored, dict):
+            for key in _DEFAULT_REVIEW_STATE:
+                if key in stored:
+                    state[key] = stored[key]
+    # Sanitize types a hand-edited blob could break.
+    if not isinstance(state["decided_ids"], list):
+        state["decided_ids"] = []
+    return state
+
+
+def _save_goal_review_state(db: Session, state: dict[str, Any]) -> None:
+    ConfigRepository(db).set(GOAL_REVIEW_SETTINGS_KEY, json.dumps(state))
+
+
+def _scheduled_review_date(review_weekday: int, today: date) -> date:
+    """Most recent date <= ``today`` matching the configured weekday."""
+    return today - timedelta(days=(today.weekday() - review_weekday) % 7)
+
+
+def _parse_review_ts(raw: Any) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def get_goal_review_status(db: Session) -> dict[str, Any]:
+    """Computed review status: due-ness, schedule and active-vs-cap counts."""
+    state = get_goal_review_state(db)
+    today = get_local_today()
+    scheduled = _scheduled_review_date(state["review_weekday"], today)
+
+    last = _parse_review_ts(state["last_weekly_review_at"])
+    # Due once the configured weekday of the current week has been reached
+    # and no completion/skip has been recorded on or after that date.
+    due = last is None or last.date() < scheduled
+
+    # Decisions only carry over within the same cycle (resumability); a new
+    # scheduled week starts with a clean slate.
+    decided_ids = state["decided_ids"] if state["review_cycle"] == scheduled.isoformat() else []
+
+    active_count = db.query(Goal).filter(Goal.state == GoalState.ACTIVE, Goal.is_completed.is_(False)).count()
+    paused_count = db.query(Goal).filter(Goal.state == GoalState.PAUSED).count()
+    cap = state["ritual_active_goal_cap"]
+
+    return {
+        "due": due,
+        "scheduled_for": scheduled.isoformat(),
+        "last_weekly_review_at": state["last_weekly_review_at"],
+        "review_weekday": state["review_weekday"],
+        "ritual_active_goal_cap": cap,
+        "active_count": active_count,
+        "paused_count": paused_count,
+        "over_cap": active_count > cap,
+        "decided_ids": decided_ids,
+    }
+
+
+def record_goal_review_decision(db: Session, goal_id: int) -> dict[str, Any]:
+    """Mark ``goal_id`` as decided in the current cycle (resumability)."""
+    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+    if goal is None:
+        raise HTTPException(status_code=404, detail="Goal not found")
+
+    state = get_goal_review_state(db)
+    scheduled = _scheduled_review_date(state["review_weekday"], get_local_today())
+    if state["review_cycle"] != scheduled.isoformat():
+        state["review_cycle"] = scheduled.isoformat()
+        state["decided_ids"] = []
+    if goal_id not in state["decided_ids"]:
+        state["decided_ids"].append(goal_id)
+    _save_goal_review_state(db, state)
+    return get_goal_review_status(db)
+
+
+def mark_goal_review_done(db: Session, skipped: bool = False) -> dict[str, Any]:
+    """Record the weekly review as completed (or skipped) for this cycle.
+
+    Skipping is a first-class outcome — it clears ``due`` exactly like a
+    completed review and carries no penalty (#1817 acceptance criteria).
+    """
+    state = get_goal_review_state(db)
+    state["last_weekly_review_at"] = get_local_now().isoformat()
+    state["decided_ids"] = []
+    _save_goal_review_state(db, state)
+    status = get_goal_review_status(db)
+    status["skipped"] = skipped
+    return status
+
+
+def update_goal_review_settings(
+    db: Session,
+    *,
+    review_weekday: int | None = None,
+    ritual_active_goal_cap: int | None = None,
+) -> dict[str, Any]:
+    """Update the configurable parts of the review schedule."""
+    state = get_goal_review_state(db)
+    if review_weekday is not None:
+        state["review_weekday"] = review_weekday
+    if ritual_active_goal_cap is not None:
+        state["ritual_active_goal_cap"] = ritual_active_goal_cap
+    _save_goal_review_state(db, state)
+    return get_goal_review_status(db)

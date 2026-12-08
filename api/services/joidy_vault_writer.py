@@ -1,6 +1,8 @@
 """
 Joidy Vault Writer — writes Joidy-owned files into _joidy/ inside the Obsidian vault.
-Joidy NEVER modifies files outside of _joidy/.
+Joidy NEVER modifies files outside of _joidy/ and its explicitly configured
+managed folders (#1811 — e.g. the vault inbox folder from ``vault_inbox_folder``;
+``Objetivos/`` is the existing precedent).
 """
 
 from datetime import UTC, date, datetime

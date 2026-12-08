@@ -26,6 +26,7 @@ from routers import (
     folders,
     gamification,
     goals,
+    inbox,
     metrics,
     mood,
     notes,
@@ -34,6 +35,7 @@ from routers import (
     planning,
     push,
     ritual,
+    shortlist,
     skills,
     stats,
     sync,
@@ -209,6 +211,20 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.exception("Failed to auto-restore goals from vault")
 
+    # Managed vault inbox folder (#1811): create it on startup when a vault
+    # is configured — never overwrites/empties an existing one. Best-effort
+    # like the goal auto-restore above and skipped under APP_ENV=test.
+    if settings.app_env != "test":
+        try:
+            from database import SessionLocal
+            from services.inbox_service import ensure_inbox_folder
+
+            with SessionLocal() as db:
+                if ensure_inbox_folder(db):
+                    logger.info("Vault inbox folder ensured")
+        except Exception:
+            logger.exception("Failed to ensure vault inbox folder")
+
     # Periodic goal evaluation (#1519): expirations, rollovers, snowball
     # spawns and the vault-file sync they trigger happen here instead of
     # inside GET /goals. Skipped under APP_ENV=test like the vault
@@ -287,6 +303,7 @@ app = FastAPI(
         {"name": "notes", "description": "Note CRUD, tags, WikiLinks, and AI embeddings"},
         {"name": "tags", "description": "Tag management and knowledge graph"},
         {"name": "goals", "description": "Goal tracking with temporal and failure modes"},
+        {"name": "inbox", "description": "Unified inbox triage and managed vault inbox folder"},
         {"name": "gamification", "description": "XP, streaks, plant stages, and activity tracking"},
         {"name": "skills", "description": "Auto-generated skill tree from tag usage"},
         {"name": "config", "description": "Application configuration management"},
@@ -338,6 +355,7 @@ app.include_router(mood.router, dependencies=[Depends(get_current_user)])
 app.include_router(tags.router, dependencies=[Depends(get_current_user)])
 app.include_router(skills.router, dependencies=[Depends(get_current_user)])
 app.include_router(goals.router, dependencies=[Depends(get_current_user)])
+app.include_router(inbox.router, dependencies=[Depends(get_current_user)])
 app.include_router(gamification.router, dependencies=[Depends(get_current_user)])
 app.include_router(achievements.router, dependencies=[Depends(get_current_user)])
 app.include_router(personal_streaks.router, dependencies=[Depends(get_current_user)])
@@ -373,6 +391,9 @@ app.include_router(ai.router, dependencies=[Depends(get_current_user)])
 app.include_router(planning.router, dependencies=[Depends(get_current_user)])
 app.include_router(ritual.router, dependencies=[Depends(get_current_user)])
 app.include_router(calendar_tasks.router, dependencies=[Depends(get_current_user)])
+# /ritual/shortlist lives in its own router while routers/ritual.py (#1808)
+# is built in parallel — disjoint routes under the shared /ritual prefix.
+app.include_router(shortlist.router, dependencies=[Depends(get_current_user)])
 app.include_router(websocket.router)
 app.include_router(obsidian.router)
 # Telegram's servers call /telegram/webhook without a JWT; the webhook

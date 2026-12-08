@@ -53,6 +53,9 @@
   let moduleIdx = $state(0);
   let slideDir = $state(1);
   let modulePrefsReady = $state(false);
+  // #1822 — dev-mode stage preview: force any module stage (0-6, incl. max)
+  // without needing the XP. null = real progression.
+  let previewStage = $state<number | null>(null);
 
   function prevModule() {
     slideDir = -1;
@@ -304,6 +307,8 @@
     // #1164 — restaurar filtros de GitHub guardados (después del cache de
     // datos: las prefs del usuario tienen prioridad sobre el cache TTL).
     const savedDash = savedUserSettings.dashboard;
+    const savedModuleIdx = MODULES.findIndex((m) => m.id === savedDash?.moduleId);
+    if (savedModuleIdx >= 0) moduleIdx = savedModuleIdx;
     if (savedDash?.githubFilter) ghFilter = savedDash.githubFilter;
     if (savedDash?.githubType) ghType = savedDash.githubType;
     if (savedDash?.githubState) ghState = savedDash.githubState;
@@ -492,15 +497,15 @@
         {#key moduleIdx}
           <div class="module-slide" in:fly={{ x: slideDir * 40, duration: 220, opacity: 0 }}>
             {#if MODULES[moduleIdx].id === 'planta'}
-              <Plant size={moduleSize} wilted={isWilted} />
+              <Plant size={moduleSize} wilted={isWilted} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'galaxia'}
-              <GalaxyModule size={moduleSize} />
+              <GalaxyModule size={moduleSize} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'montana'}
-              <MountainModule size={moduleSize} />
+              <MountainModule size={moduleSize} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'ciudad'}
-              <CityModule size={moduleSize} />
+              <CityModule size={moduleSize} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'orbita'}
-              <OrbitModule size={moduleSize} />
+              <OrbitModule size={moduleSize} {previewStage} />
             {/if}
           </div>
         {/key}
@@ -518,6 +523,21 @@
           ></button>
         {/each}
       </div>
+      {#if $devMode}
+        <!-- #1822 — dev-only stage preview, incl. the max stage (6) -->
+        <div class="stage-preview">
+          <span class="stage-preview-label mono">{$t('home.stagePreview')}</span>
+          {#each [0, 1, 2, 3, 4, 5, 6] as s (s)}
+            <button
+              class="stage-btn mono"
+              class:active={previewStage === s}
+              onclick={() => (previewStage = previewStage === s ? null : s)}
+              aria-label={$t('home.stagePreviewLabel', { values: { n: s } })}
+              title={$t('home.stagePreviewLabel', { values: { n: s } })}
+            >{s}</button>
+          {/each}
+        </div>
+      {/if}
     </div>
   {:else if wid === 'stats-xp'}
     <div class="widget-centered">
@@ -718,6 +738,45 @@
     background: var(--text-secondary);
     width: 14px;
     border-radius: 3px;
+  }
+
+  /* #1822 — dev-mode stage preview row */
+  .stage-preview {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .stage-preview-label {
+    font-size: 8px;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    margin-right: 2px;
+    text-transform: uppercase;
+  }
+
+  .stage-btn {
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--text-muted);
+    font-size: 8px;
+    padding: 0;
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .stage-btn:hover {
+    border-color: var(--text-muted);
+    color: var(--text-secondary);
+  }
+  .stage-btn.active {
+    border-color: var(--text-secondary);
+    color: var(--text-primary);
   }
 
 

@@ -4,6 +4,7 @@ export interface SystemConfig {
   gemini_api_key: string;
   obsidian_vault_path: string;
   daily_notes_folder: string;
+  vault_inbox_folder: string;
   github_token: string;
   github_username: string;
   github_client_id: string;
