@@ -30,7 +30,8 @@ def _goal(db_session, title="G", state=GoalState.ACTIVE) -> Goal:
 
 
 def _xp_events(db_session, event_type: str) -> list[XPEvent]:
-    return db_session.query(XPEvent).filter(XPEvent.event_type == event_type).all()
+    events: list[XPEvent] = db_session.query(XPEvent).filter(XPEvent.event_type == event_type).all()
+    return events
 
 
 def _xp_count(db_session, event_type: str) -> int:
@@ -172,7 +173,7 @@ class TestStreakMilestones:
 
     def _stub_checkin(self, monkeypatch, current_streak: int):
         class _FakeStreak:
-            checkins = []
+            checkins: list = []
 
         monkeypatch.setattr(
             ritual_service,
@@ -211,7 +212,7 @@ class TestStreakMilestones:
         calls = []
 
         class _FakeStreak:
-            checkins = []
+            checkins: list = []
 
         def fake_checkin(db, system_key, day):
             calls.append((system_key, day))
