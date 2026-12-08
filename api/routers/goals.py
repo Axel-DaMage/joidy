@@ -15,7 +15,7 @@ from models.goal import (
 )
 from models.note import Note
 from pydantic import BaseModel, field_validator
-from services import task_google_sync
+from services import ritual_service, task_google_sync
 from services.gamification_engine import no_award_result, process_event
 from services.goal_service import (
     MAX_ACTIVE_GOAL_CAP,
@@ -914,6 +914,9 @@ def complete_goal(
         dedup_key=f"goal:{goal_id}",
     )
     db.commit()
+    # Ritual wiring (#1816): if this goal is the primary of today's completed
+    # Startup plan, pay ``ritual_primary_completed`` (dedup-keyed per ritual day).
+    ritual_service.award_primary_completion(db, goal_id=goal_id)
     db.refresh(goal)
     if child:
         db.refresh(child)
