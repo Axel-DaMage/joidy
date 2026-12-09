@@ -730,6 +730,11 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
 
     carried = plan.get("carry_over_goal_ids") or []
     dropped = plan.get("dropped_goal_ids") or []
+
+    def planned_goal_title(goal_id: int) -> str:
+        goal = goals.get(goal_id)
+        return goal.title if goal is not None else f"Objetivo #{goal_id}"
+
     if session is not None and session.closed_at is not None:
         close_label = "manual" if session.close_mode == CLOSE_MODE_MANUAL else "automático"
         result_lines = [
@@ -746,7 +751,7 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
                 [
                     "",
                     "### Arrastrados",
-                    *[f"- {goals.get(gid).title if goals.get(gid) else f'Objetivo #{gid}'}" for gid in carried],
+                    *[f"- {planned_goal_title(gid)}" for gid in carried],
                 ]
             )
         if dropped:
@@ -754,7 +759,7 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
                 [
                     "",
                     "### Descartados",
-                    *[f"- {goals.get(gid).title if goals.get(gid) else f'Objetivo #{gid}'}" for gid in dropped],
+                    *[f"- {planned_goal_title(gid)}" for gid in dropped],
                 ]
             )
     else:
