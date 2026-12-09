@@ -1,12 +1,13 @@
 """
-Writes _joidy/ files into the Obsidian vault daily.
-Runs once at startup, then every day at midnight.
+Writes generated vault files daily.
+Runs once at startup, then at the user-local ritual-day cutoff.
 """
 
 import asyncio
 import logging
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import auth as shared_auth
 import httpx
@@ -32,7 +33,7 @@ async def _get_auth_token(client: httpx.AsyncClient) -> str | None:
 
 
 async def write_joidy_files():
-    """Call the API to trigger writing of all _joidy/ files."""
+    """Call the API to trigger writing of all generated files."""
     cid = set_correlation_id(f"writer-{uuid.uuid4().hex[:12]}")
     async with httpx.AsyncClient(timeout=30.0) as client:
         try:
@@ -48,20 +49,37 @@ async def write_joidy_files():
                 return_exceptions=True,
             )
 
-            logger.info("[writer] _joidy/ files updated at %s", datetime.now(UTC).isoformat())
+            logger.info("[writer] generated vault files updated at %s", datetime.now().astimezone().isoformat())
         except Exception as e:
-            logger.exception("[writer] Failed to write _joidy/ files: %s", e)
+            logger.exception("[writer] Failed to write generated vault files: %s", e)
+
+
+def _user_zone() -> ZoneInfo:
+    try:
+        return ZoneInfo(settings.user_timezone or "UTC")
+    except ZoneInfoNotFoundError:
+        return ZoneInfo("UTC")
+
+
+def _seconds_until_next_cutoff() -> float:
+    """Seconds until the next user-local ritual-day rollover."""
+    tz = _user_zone()
+    now = datetime.now(tz)
+    hour = min(max(int(settings.ritual_day_cutoff_hour), 0), 23)
+    cutoff = datetime.combine(now.date(), time(hour=hour), tzinfo=tz)
+    if cutoff <= now:
+        cutoff += timedelta(days=1)
+    return (cutoff - now).total_seconds()
 
 
 async def schedule_daily_writes():
-    """Run write_joidy_files at startup and then every day at midnight."""
-    # Run immediately on startup
+    """Run writes at startup and then at each user-local ritual-day cutoff."""
+    # Run immediately on startup as a fallback for event-driven writes missed
+    # while the stack was down.
     await write_joidy_files()
 
     while True:
-        now = datetime.now(UTC)
-        tomorrow_midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
-        seconds_until_midnight = (tomorrow_midnight - now).total_seconds()
-        logger.info("[writer] Next _joidy/ update in %.0fs", seconds_until_midnight)
-        await asyncio.sleep(seconds_until_midnight)
+        seconds_until_cutoff = _seconds_until_next_cutoff()
+        logger.info("[writer] Next generated-files update in %.0fs", seconds_until_cutoff)
+        await asyncio.sleep(seconds_until_cutoff)
         await write_joidy_files()

@@ -76,6 +76,20 @@ _PLANNABLE_GOAL_STATES = (GoalState.INBOX, GoalState.ACTIVE, GoalState.PAUSED)
 STARTUP_LOCK_STORAGE_KEY = "user_settings:ritual_startup_lock"
 
 
+def _refresh_daily_note(db: Session, ritual_day: date) -> None:
+    """Best-effort event-driven daily-note refresh (#1814).
+
+    Vault availability must never change ritual semantics, so write failures
+    are logged and swallowed here; the worker fallback rewrites the note later.
+    """
+    try:
+        from services.joidy_vault_writer import write_daily
+
+        write_daily(db, target_date=ritual_day)
+    except Exception:
+        logger.warning("Failed to refresh daily note for %s", ritual_day, exc_info=True)
+
+
 def _checkin_ritual_streak(db: Session, ritual_day: date) -> None:
     """Check in the ``daily_ritual`` system streak and award milestone XP.
 
@@ -280,6 +294,7 @@ def complete_startup(
     if started is not None and completed is not None and completed - started < STARTUP_FAST_THRESHOLD:
         award_ritual_event(db, "ritual_startup_fast", session.day)
     _checkin_ritual_streak(db, session.day)
+    _refresh_daily_note(db, session.day)
     return session
 
 
@@ -316,6 +331,7 @@ def skip_startup(db: Session, user_id: int) -> DailySession:
         session.skipped_at = datetime.now(UTC)
     db.commit()
     db.refresh(session)
+    _refresh_daily_note(db, session.day)
     return session
 
 
@@ -366,6 +382,7 @@ def close_session(
     # (Startup step-0 resolution, bulk stale close) never pays.
     if session.close_mode == CLOSE_MODE_MANUAL:
         award_ritual_event(db, "ritual_day_closed", session.day)
+    _refresh_daily_note(db, session.day)
     return session
 
 

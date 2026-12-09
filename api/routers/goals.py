@@ -917,6 +917,12 @@ def complete_goal(
     # Ritual wiring (#1816): if this goal is the primary of today's completed
     # Startup plan, pay ``ritual_primary_completed`` (dedup-keyed per ritual day).
     ritual_service.award_primary_completion(db, goal_id=goal_id)
+    try:
+        from services.joidy_vault_writer import write_daily
+
+        write_daily(db)
+    except Exception:
+        logger.warning("Failed to refresh daily note after goal completion", exc_info=True)
     db.refresh(goal)
     if child:
         db.refresh(child)

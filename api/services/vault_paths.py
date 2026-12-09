@@ -31,9 +31,8 @@ from services.env_file import read_env
 # ``/vault/C:/...`` target.
 _DRIVE_ABSOLUTE = re.compile(r"^[A-Za-z]:/")
 
-# Joidy-managed subtree inside the vault. Notes must never read or write it —
-# it holds Joidy-owned state files, not user notes (mirrors the worker-side
-# ``_is_joidy_file`` filter and the folders router's pruning).
+# Legacy generated subtree. It is no longer written, but note/conflict APIs keep
+# it quarantined while installations migrate away from it (#1821).
 JOIDY_VAULT_DIR = "_joidy"
 
 
@@ -132,7 +131,7 @@ def resolve_confined_source_path(
       planted inside the vault pointing outside (#1287);
     - the path is the vault root itself rather than a file inside it;
     - a path component is hidden (leading ``.`` — covers ``.obsidian``,
-      ``.git``, dot-files) or is ``_joidy`` (#1314);
+      ``.git``, dot-files);
     - ``require_markdown`` is set and the filename does not end in ``.md``.
 
     Both the vault root and the candidate are compared via

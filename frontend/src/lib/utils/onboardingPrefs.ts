@@ -66,7 +66,7 @@ export const DEFAULT_RITUAL_PREFS: RitualPrefs = {
 };
 
 // Mirrors api/routers/folders.py — _INVALID_NAME_CHARS +
-// _is_hidden_or_internal — so the wizard never proposes a name the folder
+// hidden-segment validation — so the wizard never proposes a name the folder
 // API would reject on create.
 const INVALID_NAME_CHARS = /[\\/:*?"<>|]/;
 const INTERNAL_DIR = '_joidy';
@@ -75,7 +75,7 @@ const MAX_SEGMENT_LENGTH = 255;
 /**
  * True when `path` is a vault-relative folder path the folders API accepts:
  * every segment non-empty, not "." / "..", free of Obsidian-forbidden
- * characters, and neither hidden (leading dot) nor internal (_joidy).
+ * characters, hidden (leading dot), or reserved for legacy migration.
  */
 export function isValidFolderPath(path: string): boolean {
   if (!path || typeof path !== 'string') return false;

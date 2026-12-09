@@ -363,7 +363,15 @@ def _restore_mutable_settings(monkeypatch):
     """
     import config as _config
 
-    for attr in ("obsidian_vault_path", "auth_password", "secret_key", "ritual_day_cutoff_hour"):
+    for attr in (
+        "obsidian_vault_path",
+        "auth_password",
+        "secret_key",
+        "ritual_day_cutoff_hour",
+        "daily_notes_folder",
+        "vault_objectives_folder",
+        "vault_skills_folder",
+    ):
         monkeypatch.setattr(_config.settings, attr, getattr(_config.settings, attr))
 
 

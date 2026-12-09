@@ -2,7 +2,7 @@
 goal file CRUD, daily journal writing, and goal restoration from vault.
 
 The vault writer is the core integration between Joidy and Obsidian: it writes
-Joidy-owned files into _joidy/ and Objetivos/ inside the vault. Bugs here could
+Joidy-owned files into configurable managed folders inside the vault. Bugs here could
 corrupt user vault files or lose goal data (#402). All filesystem operations use
 tempfile.TemporaryDirectory so tests never touch a real vault.
 """
@@ -30,8 +30,7 @@ from models.goal import Goal
 from models.note import Tag
 from models.skill import Skill
 from services.joidy_vault_writer import (
-    JOIDY_DIR,
-    JOIDY_HEADER,
+    GENERATED_HEADER,
     OBJECTIVES_DIR,
     _parse_goal_content,
     delete_goal_file,
@@ -52,8 +51,14 @@ class VaultWriterTestBase(unittest.TestCase):
 
     def setUp(self) -> None:
         self._orig_vault = settings.obsidian_vault_path
+        self._orig_daily = settings.daily_notes_folder
+        self._orig_objectives = settings.vault_objectives_folder
+        self._orig_skills = settings.vault_skills_folder
         self._tmpdir = tempfile.TemporaryDirectory()
         settings.obsidian_vault_path = self._tmpdir.name
+        settings.daily_notes_folder = "Diario"
+        settings.vault_objectives_folder = OBJECTIVES_DIR
+        settings.vault_skills_folder = "Habilidades"
 
         self.engine = create_engine("sqlite:///:memory:")
         Base.metadata.create_all(self.engine)
@@ -72,6 +77,9 @@ class VaultWriterTestBase(unittest.TestCase):
 
     def tearDown(self) -> None:
         settings.obsidian_vault_path = self._orig_vault
+        settings.daily_notes_folder = self._orig_daily
+        settings.vault_objectives_folder = self._orig_objectives
+        settings.vault_skills_folder = self._orig_skills
         self._tmpdir.cleanup()
         self.engine.dispose()
 
@@ -158,7 +166,7 @@ class UpdateGoalFileTest(VaultWriterTestBase):
         self.assertEqual(len(files), 1)
         content = files[0].read_text(encoding="utf-8")
         self.assertIn("goal_id: 1", content)
-        self.assertIn("joidy_managed: True", content)
+        self.assertIn("joidy_managed: true", content)
         self.assertIn("# My Goal", content)
         self.assertIn("Description", content)
 
@@ -288,10 +296,10 @@ class WriteDailyTest(VaultWriterTestBase):
             result = write_daily(db, target_date=target)
             self.assertTrue(result)
 
-        daily_path = Path(settings.obsidian_vault_path) / JOIDY_DIR / "daily" / "2025-06-15.md"
+        daily_path = Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md"
         self.assertTrue(daily_path.exists())
         content = daily_path.read_text(encoding="utf-8")
-        self.assertIn(JOIDY_HEADER, content)
+        self.assertIn(GENERATED_HEADER, content)
         self.assertIn("date: 2025-06-15", content)
         self.assertIn("Daily Journal", content)
         self.assertIn("XP ganado: **0**", content)
@@ -305,7 +313,7 @@ class WriteDailyTest(VaultWriterTestBase):
             db.commit()
             write_daily(db, target_date=target)
 
-        content = (Path(settings.obsidian_vault_path) / JOIDY_DIR / "daily" / "2025-06-15.md").read_text("utf-8")
+        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text("utf-8")
         self.assertIn("xp_earned: 25", content)
         self.assertIn("XP ganado: **25**", content)
 
@@ -327,10 +335,10 @@ class WriteSkillsTest(VaultWriterTestBase):
             result = write_skills(db)
             self.assertTrue(result)
 
-        skills_path = Path(settings.obsidian_vault_path) / JOIDY_DIR / "skills.md"
+        skills_path = Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md"
         self.assertTrue(skills_path.exists())
         content = skills_path.read_text(encoding="utf-8")
-        self.assertIn(JOIDY_HEADER, content)
+        self.assertIn(GENERATED_HEADER, content)
         self.assertIn("Árbol de Habilidades", content)
         self.assertIn("python", content)
 
@@ -338,7 +346,7 @@ class WriteSkillsTest(VaultWriterTestBase):
         with self.Session() as db:
             write_skills(db)
 
-        content = (Path(settings.obsidian_vault_path) / JOIDY_DIR / "skills.md").read_text("utf-8")
+        content = (Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
         self.assertIn("Sin habilidades aún", content)
 
     def test_returns_false_when_no_vault(self) -> None:
@@ -422,18 +430,51 @@ class FilePathHandlingTest(VaultWriterTestBase):
         self.assertEqual(len(files), 1)
         self.assertIn("my-complex-goal-title", files[0].name)
 
-    def test_joidy_dir_created_on_daily_write(self) -> None:
+    def test_daily_dir_created_on_daily_write(self) -> None:
         with self.Session() as db:
             write_daily(db, target_date=date(2025, 1, 1))
-        joidy_dir = Path(settings.obsidian_vault_path) / JOIDY_DIR
-        self.assertTrue(joidy_dir.exists())
-        self.assertTrue((joidy_dir / "daily").exists())
+        daily_dir = Path(settings.obsidian_vault_path) / "Diario"
+        self.assertTrue(daily_dir.exists())
 
-    def test_joidy_dir_created_on_skills_write(self) -> None:
+    def test_skills_dir_created_on_skills_write(self) -> None:
         with self.Session() as db:
             write_skills(db)
-        joidy_dir = Path(settings.obsidian_vault_path) / JOIDY_DIR
-        self.assertTrue(joidy_dir.exists())
+        skills_dir = Path(settings.obsidian_vault_path) / "Habilidades"
+        self.assertTrue(skills_dir.exists())
+
+
+class GeneratedNoteSafetyTest(VaultWriterTestBase):
+    def test_preserves_user_text_outside_managed_sections(self) -> None:
+        target = date(2025, 6, 15)
+        with self.Session() as db:
+            write_daily(db, target_date=target)
+        path = Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md"
+        content = path.read_text(encoding="utf-8")
+        path.write_text(content + "\nMi texto personal\n", encoding="utf-8")
+        with self.Session() as db:
+            write_daily(db, target_date=target)
+        self.assertIn("Mi texto personal", path.read_text(encoding="utf-8"))
+
+    def test_never_overwrites_user_note_collision(self) -> None:
+        target = date(2025, 6, 15)
+        daily = Path(settings.obsidian_vault_path) / "Diario"
+        daily.mkdir(parents=True)
+        path = daily / "2025-06-15.md"
+        path.write_text("# My own note\n", encoding="utf-8")
+        with self.Session() as db:
+            self.assertFalse(write_daily(db, target_date=target))
+        self.assertEqual(path.read_text(encoding="utf-8"), "# My own note\n")
+
+    def test_migrates_legacy_generated_files(self) -> None:
+        legacy = Path(settings.obsidian_vault_path) / "_joidy"
+        (legacy / "daily").mkdir(parents=True)
+        (legacy / "daily" / "2025-06-15.md").write_text("---\njoidy_managed: true\n---\n# old\n", encoding="utf-8")
+        (legacy / "skills.md").write_text("---\njoidy_managed: true\n---\n# skills\n", encoding="utf-8")
+        with self.Session() as db:
+            write_daily(db, target_date=date(2025, 6, 16))
+        self.assertTrue((Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").exists())
+        self.assertTrue((Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").exists())
+        self.assertFalse(legacy.exists())
 
 
 if __name__ == "__main__":

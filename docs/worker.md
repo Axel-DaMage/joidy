@@ -165,7 +165,7 @@ Escribe resúmenes diarios en el vault de Joidy.
 ### 5.3 Ubicación del Archivo
 
 ```
-vault/_joidy/daily/YYYY-MM-DD.md
+vault/<daily-notes-folder>/YYYY-MM-DD.md
 ```
 
 (Según configuración `writeInObsidian` del usuario)
@@ -344,7 +344,7 @@ make dev-reset
 ### 10.1 Permisos
 
 - El worker tiene acceso de **lectura** al vault original
-- Escribe en `_joidy/daily/` del vault (si `writeInObsidian` habilitado)
+- Escribe en la carpeta configurada de notas diarias del vault
 - **No modifica** notas existentes del usuario
 
 ### 10.2 Performance

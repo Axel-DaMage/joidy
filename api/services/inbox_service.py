@@ -21,7 +21,7 @@ already exists it is adopted as-is and the old folder is left untouched —
 never merged or deleted silently.
 
 Vault-write rule update (#1811): Joidy never modifies files outside
-``_joidy/`` and its explicitly configured managed folders — this module is the
+its explicitly configured managed folders — this module is the
 managed-folder implementation. Every filesystem access goes through the same
 confinement boundary the folders router uses
 (``resolve_confined_source_path``) plus an ``_is_hidden_or_internal``-style
@@ -110,7 +110,7 @@ def _validate_rel_folder(name: str, *, allow_root: bool = False) -> str:
     Mirrors ``routers.folders._validate_folder_name`` +
     ``_is_hidden_or_internal`` on every segment: no empty/``.``/``..``
     segments, no Obsidian-invalid characters, ≤255 chars per segment, no
-    hidden (``.foo``) or internal (``_joidy``) dirs, and no absolute paths.
+    hidden (``.foo``) dirs, and no absolute paths.
     ``allow_root`` admits ``""`` — the vault root itself — for triage move
     targets (never for the managed folder name).
     """

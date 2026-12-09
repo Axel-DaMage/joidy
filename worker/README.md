@@ -56,7 +56,7 @@ The worker runs two concurrent asyncio tasks from `main.py`:
 - **`watch_vault()`** — watches `/vault/*.md` for changes (2s debounce) and
   pushes new/updated notes to the API via `POST /notes`.
 - **`schedule_daily_writes()`** — at midnight, writes daily summary files into
-  the vault's `_joidy/` directory.
+  the configured managed folders in the vault.
 
 The `:8001` HTTP server (`metrics_server.py`) exposes only `/metrics` and
 `/health` for the Docker healthcheck and Prometheus scraping. It is reachable

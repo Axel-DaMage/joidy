@@ -1,7 +1,5 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n';
-  import { FolderRoot } from 'lucide-svelte';
-  import { writeInObsidian } from '$lib/stores/settings';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
   interface Props {
@@ -62,6 +60,46 @@
   </div>
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
+      <span id="sv-objectives-folder-label">Carpeta de objetivos</span>
+      {#if isConfigured('vault_objectives_folder')}<span class="configured-badge">✓</span>{/if}
+    </div>
+    <div
+      style="display: flex; align-items: center; gap: 2px; padding: 0 10px; background: var(--elevated); border: 1px solid var(--border); border-radius: var(--r);"
+      class="input-wrapper"
+    >
+      <input
+        type="text"
+        class="setting-input mono"
+        style="border: none; background: transparent; flex: 1; padding-left: 2px;"
+        placeholder="Objetivos"
+        aria-labelledby="sv-objectives-folder-label"
+        autocomplete="off"
+        bind:value={systemConfig.vault_objectives_folder}
+      />
+    </div>
+  </div>
+  <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
+    <div class="row-label">
+      <span id="sv-skills-folder-label">Carpeta de habilidades</span>
+      {#if isConfigured('vault_skills_folder')}<span class="configured-badge">✓</span>{/if}
+    </div>
+    <div
+      style="display: flex; align-items: center; gap: 2px; padding: 0 10px; background: var(--elevated); border: 1px solid var(--border); border-radius: var(--r);"
+      class="input-wrapper"
+    >
+      <input
+        type="text"
+        class="setting-input mono"
+        style="border: none; background: transparent; flex: 1; padding-left: 2px;"
+        placeholder="Habilidades"
+        aria-labelledby="sv-skills-folder-label"
+        autocomplete="off"
+        bind:value={systemConfig.vault_skills_folder}
+      />
+    </div>
+  </div>
+  <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
+    <div class="row-label">
       <span id="sv-inbox-folder-label">{$_('settings.vault.inboxFolder')}</span>
       {#if isConfigured('vault_inbox_folder')}<span class="configured-badge">✓</span>{/if}
     </div>
@@ -83,29 +121,8 @@
       {$_('settings.vault.inboxFolderHint')}
     </p>
   </div>
-  <div class="row">
-    <div class="row-label">
-      <FolderRoot size={13} />
-      <span>Escribir en Vault nativo</span>
-    </div>
-    <button
-      class="toggle"
-      role="switch"
-      aria-checked={$writeInObsidian}
-      aria-label="Escribir en Vault nativo"
-      onclick={() => writeInObsidian.toggle()}
-    >
-      <span class:active={!$writeInObsidian}>aislado</span>
-      <span class="sep">/</span>
-      <span class:active={$writeInObsidian}>nativo</span>
-    </button>
-  </div>
   <p class="hint">
-    {#if !$writeInObsidian}
-      Joidy escribe en <code>_joidy/</code>. No modifica notas nativas.
-    {:else}
-      Joidy creará las notas directamente en la raíz de tu Vault.
-    {/if}
+    Joidy escribe sus archivos generados en las carpetas configuradas arriba. Las notas de usuario nunca se sobrescriben.
   </p>
 </div>
 
@@ -140,30 +157,7 @@
     border-radius: 2px;
   }
 
-  .toggle {
-    background: none;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: 3px 8px;
-    font-size: 11px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-    transition: border-color var(--t-fast);
-  }
-  .toggle:hover {
-    border-color: var(--text-muted);
-  }
-  .toggle .active {
-    color: var(--text-primary);
-  }
-  .toggle .sep {
-    color: var(--border);
-  }
+
   .setting-input {
     background: var(--elevated);
     border: 1px solid var(--border);

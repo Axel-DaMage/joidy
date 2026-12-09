@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     # Obsidian
     obsidian_webhook_secret: str | None = None  # Optional secret for /webhook/obsidian
     obsidian_vault_path: str = "/vault"  # Container-internal mount path of the Obsidian vault
+    daily_notes_folder: str = "Diario"  # Vault-relative folder for generated daily notes
+    vault_objectives_folder: str = "Objetivos"  # Vault-relative folder for managed goal files
+    vault_skills_folder: str = "Habilidades"  # Vault-relative folder for the generated skills overview
 
     # Google OAuth (Calendar, Tasks, Gmail, Contacts)
     google_client_id: str = ""

@@ -1,7 +1,7 @@
 """
 Obsidian Vault Watcher
 
-Monitors the vault directory for .md file changes (excluding _joidy/).
+Monitors the vault directory for user-editable .md file changes.
 On change: imports the note via the API → triggers AI classification.
 
 Uses debouncing: waits 2s after the last change to a file before processing,
@@ -25,7 +25,6 @@ from watchfiles import Change, awatch
 
 logger = logging.getLogger(__name__)
 
-JOIDY_DIR = "_joidy"
 DEBOUNCE_SECONDS = 2.0
 QUEUE_FLUSH_INTERVAL = 0.5
 SHUTDOWN_TIMEOUT = 15.0  # seconds to let in-flight writes finish on shutdown
@@ -341,10 +340,6 @@ async def get_auth_token(client: httpx.AsyncClient, *, force: bool = False) -> s
     return await shared_auth.get_auth_token(client, force=force)
 
 
-def _is_joidy_file(path: str) -> bool:
-    return JOIDY_DIR in Path(path).parts
-
-
 def _log_name(path: str | Path) -> str:
     """Log-safe display name for a vault path.
 
@@ -404,14 +399,12 @@ def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bo
     integrity check, so an injected row like ``("/app/.env", "added")``
     would otherwise be read and exfiltrated into a note on next startup.
 
-    Checks: ``.md`` suffix, ``_joidy/`` exclusion, containment under
+    Checks: ``.md`` suffix, containment under
     ``vault_root`` after symlink resolution, and — for events that will read
     the file — non-symlink regular file. ``deleted`` events skip the
     existence checks: the file is already gone by definition.
     """
     if not path.endswith(".md"):
-        return False
-    if _is_joidy_file(path):
         return False
     try:
         root = vault_root.resolve()
@@ -491,6 +484,16 @@ def _parse_frontmatter(content: str) -> tuple[dict, str]:
                     key, _, value = line.partition(":")
                     frontmatter[key.strip()] = value.strip()
     return frontmatter, body
+
+
+def _is_generated_file(frontmatter: dict) -> bool:
+    """Machine-owned generated files are never imported as user notes.
+
+    ``joidy_managed`` remains user-editable (goal files), while
+    ``joidy_generated`` marks machine-owned daily/skills files whose watcher
+    events must not award XP or trigger embedding churn (#1821).
+    """
+    return str(frontmatter.get("joidy_generated", "")).lower() == "true"
 
 
 def _extract_tags_from_content(content: str, frontmatter: dict) -> list[str]:
@@ -612,6 +615,9 @@ async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncCli
             return True
         content, size = read
         frontmatter, body = _parse_frontmatter(content)
+        if _is_generated_file(frontmatter):
+            logger.info("[vault] Skipping generated file: %s", _log_name(new_path))
+            return True
         title = frontmatter.get("title") or new_path.stem.replace("-", " ").replace("_", " ").title()
         tags = _extract_tags_from_content(content, frontmatter)
 
@@ -720,6 +726,9 @@ async def import_or_update_note(
             return True
         content, size = read
         frontmatter, body = _parse_frontmatter(content)
+        if _is_generated_file(frontmatter):
+            logger.info("[vault] Skipping generated file: %s", _log_name(filepath))
+            return True
         title = frontmatter.get("title") or filepath.stem.replace("-", " ").replace("_", " ").title()
         tags = _extract_tags_from_content(content, frontmatter)
 
@@ -873,7 +882,7 @@ async def _fetch_known_source_paths(client: httpx.AsyncClient) -> set[str] | Non
 
 
 async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str):
-    """On startup, import all .md files not in _joidy/."""
+    """On startup, import all user-editable .md files."""
     # Same validation as live events: skips dirs named *.md and symlinks
     # (Obsidian does not index them either) and anything resolving outside
     # the vault root (#1294).

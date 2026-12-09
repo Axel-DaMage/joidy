@@ -26,9 +26,7 @@ def _is_hidden_or_internal(name: str) -> bool:
 
     Single source of truth shared by _list_vault_folders (traversal pruning)
     and _get_safe_path (create/delete denylist, #1313): any hidden directory
-    (".obsidian", ".git", ".trash", …) plus the internal "_joidy/" state dir,
-    at any depth. ``JOIDY_VAULT_DIR`` is the canonical name from
-    ``services.vault_paths``.
+    (".obsidian", ".git", ".trash", …) at any depth.
     """
     return name.startswith(".") or name == JOIDY_VAULT_DIR
 
@@ -44,7 +42,7 @@ def _get_safe_path(vault: str, requested: str) -> str:
       decoded by the router) resolve to ``vault`` — and DELETE would rmtree
       the whole vault;
     - any hidden/internal segment, mirroring _list_vault_folders pruning, so
-      directories the API hides (".obsidian", ".git", ".trash", "_joidy", …)
+      directories the API hides (".obsidian", ".git", ".trash", …)
       cannot be created or deleted either;
     - anything else (traversal, prefix confusion, symlink escape).
     """
@@ -72,7 +70,7 @@ def _validate_folder_name(path: str) -> None:
 def _list_vault_folders(vault: str) -> list[str]:
     """Recursively list vault directories as vault-relative posix paths.
 
-    Prunes hidden dirs (".obsidian", ".git", …) and the internal "_joidy/"
+    Prunes hidden dirs (".obsidian", ".git", …)
     directory from traversal so they never reach the tree.
     """
     base = os.path.realpath(vault)
