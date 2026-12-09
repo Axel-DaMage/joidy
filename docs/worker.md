@@ -168,7 +168,6 @@ Escribe resúmenes diarios en el vault de Joidy.
 vault/<daily-notes-folder>/YYYY-MM-DD.md
 ```
 
-(Según configuración `writeInObsidian` del usuario)
 
 ### 5.4 Contenido del Resumen
 

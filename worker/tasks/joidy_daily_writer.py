@@ -32,7 +32,7 @@ async def _get_auth_token(client: httpx.AsyncClient) -> str | None:
     return token
 
 
-async def write_joidy_files():
+async def write_generated_files():
     """Call the API to trigger writing of all generated files."""
     cid = set_correlation_id(f"writer-{uuid.uuid4().hex[:12]}")
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -76,10 +76,10 @@ async def schedule_daily_writes():
     """Run writes at startup and then at each user-local ritual-day cutoff."""
     # Run immediately on startup as a fallback for event-driven writes missed
     # while the stack was down.
-    await write_joidy_files()
+    await write_generated_files()
 
     while True:
         seconds_until_cutoff = _seconds_until_next_cutoff()
         logger.info("[writer] Next generated-files update in %.0fs", seconds_until_cutoff)
         await asyncio.sleep(seconds_until_cutoff)
-        await write_joidy_files()
+        await write_generated_files()

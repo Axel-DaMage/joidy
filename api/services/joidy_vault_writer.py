@@ -110,20 +110,14 @@ def validate_managed_folder(value: str | None, default: str) -> str:
 
     Invalid persisted values never reach the filesystem: callers receive the
     safe default instead. Hidden segments stay forbidden even though generated
-    files now live in the real vault; the legacy generated root is rejected so
-    configuration cannot resurrect it.
+    files now live in the real vault.
     """
     clean = (value or "").strip() or default
     if clean.startswith(("/", "~")) or _DRIVE_ABSOLUTE.match(clean):
         return default
     parts = clean.split("/")
     if any(
-        not part
-        or part in (".", "..")
-        or part.startswith(".")
-        or part == LEGACY_GENERATED_DIR
-        or len(part) > 255
-        or _INVALID_FOLDER_CHARS.search(part)
+        not part or part in (".", "..") or part.startswith(".") or len(part) > 255 or _INVALID_FOLDER_CHARS.search(part)
         for part in parts
     ):
         return default
@@ -397,9 +391,18 @@ def goal_file_source_path(filepath: Path) -> str:
     persisting the path of a file written via ``update_goal_file``.
     """
     vault = get_vault_path()
-    if vault is None:
+    if vault is not None:
+        try:
+            return str(filepath.relative_to(vault))
+        except ValueError:
+            # Tests and recovery tooling may pass an ad-hoc objectives dir
+            # outside the currently configured vault; preserve the historical
+            # parent-of-objectives fallback for that repair path.
+            pass
+    try:
+        return str(filepath.relative_to(filepath.parents[1]))
+    except (IndexError, ValueError):
         return filepath.name
-    return str(filepath.relative_to(vault))
 
 
 def update_goal_file(goal_id: int, title: str, content: str, metadata: dict) -> Path | None:
@@ -600,8 +603,10 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     notes_today = _get_notes_created_today(db, today)
     top_tags = _get_top_tags_week(db)
 
+    from models.calendar_task import CalendarTask
     from models.daily_session import CLOSE_MODE_MANUAL, STARTUP_COMPLETED, STARTUP_SKIPPED, DailySession
     from models.gamification import XPEvent
+    from models.mood_entry import MoodEntry
 
     session = db.query(DailySession).filter(DailySession.day == today).first()
     plan = dict(session.plan_json or {}) if session is not None else {}
@@ -610,7 +615,8 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
         for goal_id in [
             plan.get("primary_goal_id"),
             *(plan.get("secondary_goal_ids") or []),
-            *(plan.get("light_task_ids") or []),
+            *(plan.get("carry_over_goal_ids") or []),
+            *(plan.get("dropped_goal_ids") or []),
         ]
         if isinstance(goal_id, int)
     }
@@ -626,9 +632,51 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     primary_id = plan.get("primary_goal_id")
     primary_lines = [goal_line(primary_id)] if isinstance(primary_id, int) else ["- (sin objetivo principal)"]
     secondary_lines = [goal_line(gid) for gid in plan.get("secondary_goal_ids") or []] or ["- (sin secundarios)"]
-    light_lines = [goal_line(gid) for gid in plan.get("light_task_ids") or []] or ["- (sin tareas ligeras)"]
+
+    light_task_ids = [gid for gid in plan.get("light_task_ids") or [] if isinstance(gid, int)]
+    if light_task_ids:
+        from sqlalchemy import or_
+
+        task_filter = or_(CalendarTask.date == today, CalendarTask.id.in_(light_task_ids))
+    else:
+        task_filter = CalendarTask.date == today
+    calendar_tasks = (
+        db.query(CalendarTask)
+        .filter(task_filter)
+        .order_by(CalendarTask.start_time.asc(), CalendarTask.created_at.asc())
+        .all()
+    )
+    tasks_by_id = {task.id: task for task in calendar_tasks}
+
+    def task_text(task: CalendarTask) -> str:
+        mark = "x" if task.done else " "
+        if task.start_time:
+            end = f"–{task.end_time.strftime('%H:%M')}" if task.end_time else ""
+            when = f"{task.start_time.strftime('%H:%M')}{end}"
+        else:
+            when = "todo el día"
+        return f"- [{mark}] {when} — {task.title}"
+
+    light_lines = []
+    for task_id in light_task_ids:
+        task = tasks_by_id.get(task_id)
+        light_lines.append(task_text(task) if task is not None else goal_line(task_id))
+    if not light_lines:
+        light_lines = ["- (sin tareas ligeras)"]
+    block_lines = [task_text(task) for task in calendar_tasks] or ["- (sin bloques agendados)"]
+
+    mood_entry = None
+    if session is not None:
+        mood_entry = (
+            db.query(MoodEntry).filter(MoodEntry.user_id == session.user_id, MoodEntry.entry_date == today).first()
+        )
+    mood_text = f"{mood_entry.score}/5" if mood_entry is not None else "sin registrar"
     plan_text = "\n".join(
         [
+            "### Estado",
+            f"- Ánimo: **{mood_text}**",
+            "- Energía: **sin registrar**",
+            "",
             "### Objetivo principal",
             *primary_lines,
             "",
@@ -637,6 +685,9 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
             "",
             "### Tareas ligeras",
             *light_lines,
+            "",
+            "### Bloques de tiempo",
+            *block_lines,
         ]
     )
     if session is None:
@@ -688,10 +739,24 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
         ]
         if session.retro_line:
             result_lines.append(f"- Retrospectiva: {session.retro_line}")
+        if done_goals:
+            result_lines.extend(["", "### Hechos", *[f"- {g.title}" for g in done_goals]])
         if carried:
-            result_lines.append(f"- Arrastrados: {len(carried)}")
+            result_lines.extend(
+                [
+                    "",
+                    "### Arrastrados",
+                    *[f"- {goals.get(gid).title if goals.get(gid) else f'Objetivo #{gid}'}" for gid in carried],
+                ]
+            )
         if dropped:
-            result_lines.append(f"- Descartados: {len(dropped)}")
+            result_lines.extend(
+                [
+                    "",
+                    "### Descartados",
+                    *[f"- {goals.get(gid).title if goals.get(gid) else f'Objetivo #{gid}'}" for gid in dropped],
+                ]
+            )
     else:
         result_lines = ["- Día abierto — el resultado se sella al cerrar el día."]
     result_text = "\n".join(result_lines)

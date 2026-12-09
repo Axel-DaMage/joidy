@@ -16,6 +16,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException
+from models.calendar_task import CalendarTask
 from models.daily_session import (
     CLOSE_MODE_AUTO,
     CLOSE_MODE_MANUAL,
@@ -238,7 +239,7 @@ def _validate_plan(
     """
     secondary = [g for g in _dedupe_ids(secondary_goal_ids) if g != primary_goal_id]
     light = _dedupe_ids(light_task_ids)
-    goal_ids = {primary_goal_id, *secondary, *light}
+    goal_ids = {primary_goal_id, *secondary}
     goals = {g.id: g for g in db.query(Goal).filter(Goal.id.in_(goal_ids)).all()}
     for goal_id in goal_ids:
         goal = goals.get(goal_id)
@@ -249,6 +250,11 @@ def _validate_plan(
                 status_code=422,
                 detail=f"Goal {goal_id} is not plannable (state={goal.state.value})",
             )
+    if light:
+        existing_tasks = {task.id for task in db.query(CalendarTask).filter(CalendarTask.id.in_(light)).all()}
+        for task_id in light:
+            if task_id not in existing_tasks:
+                raise HTTPException(status_code=422, detail=f"Light task {task_id} does not exist")
     return {
         "primary_goal_id": primary_goal_id,
         "secondary_goal_ids": secondary,

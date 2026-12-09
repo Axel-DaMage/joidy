@@ -31,10 +31,6 @@ from services.env_file import read_env
 # ``/vault/C:/...`` target.
 _DRIVE_ABSOLUTE = re.compile(r"^[A-Za-z]:/")
 
-# Legacy generated subtree. It is no longer written, but note/conflict APIs keep
-# it quarantined while installations migrate away from it (#1821).
-JOIDY_VAULT_DIR = "_joidy"
-
 
 def _clean_separators(path: str) -> str:
     """Normalize backslashes so Windows-style host paths can match."""
@@ -152,7 +148,7 @@ def resolve_confined_source_path(
     parts = [p for p in rel.split(os.sep) if p not in ("", ".")]
     if not parts:
         return None
-    if any(p == ".." or p == JOIDY_VAULT_DIR or p.startswith(".") for p in parts):
+    if any(p == ".." or p.startswith(".") for p in parts):
         return None
     if require_markdown and not resolved.lower().endswith(".md"):
         return None

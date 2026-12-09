@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from services.auth_service import get_current_user
 from services.vault_paths import (
-    JOIDY_VAULT_DIR,
     get_effective_vault_path,
     resolve_confined_source_path,
 )
@@ -28,7 +27,7 @@ def _is_hidden_or_internal(name: str) -> bool:
     and _get_safe_path (create/delete denylist, #1313): any hidden directory
     (".obsidian", ".git", ".trash", …) at any depth.
     """
-    return name.startswith(".") or name == JOIDY_VAULT_DIR
+    return name.startswith(".")
 
 
 def _get_safe_path(vault: str, requested: str) -> str:

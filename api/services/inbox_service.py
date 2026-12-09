@@ -60,7 +60,6 @@ from services.skill_tree import sync_skills_for_tags
 from services.tag_graph import sync_tag_cooccurrences_for_tags
 from services.timezone_utils import get_local_today
 from services.vault_paths import (
-    JOIDY_VAULT_DIR,
     get_effective_vault_path,
     resolve_confined_source_path,
 )
@@ -128,7 +127,7 @@ def _validate_rel_folder(name: str, *, allow_root: bool = False) -> str:
             raise InboxValidationError("Invalid folder name")
         if len(part) > 255:
             raise InboxValidationError("Folder name too long")
-        if part.startswith(".") or part == JOIDY_VAULT_DIR:
+        if part.startswith("."):
             raise InboxValidationError("Folder is hidden or internal")
     return clean
 
@@ -437,7 +436,7 @@ def list_inbox(db: Session) -> dict:
     # to touch.
     if vault is not None and inbox_dir is not None and os.path.isdir(inbox_dir):
         for root, dirs, files in os.walk(inbox_dir):
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d != JOIDY_VAULT_DIR]
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
             for filename in files:
                 if filename.startswith(".") or not filename.lower().endswith(".md"):
                     continue

@@ -152,8 +152,6 @@ def test_set_inbox_folder_validation_matrix(db_session, tmp_path, monkeypatch):
         "a/../b",
         ".hidden",
         "a/.h",
-        "_joidy",
-        "x/_joidy",
         ".",
         "..",
         "/absolute",
@@ -184,7 +182,7 @@ def test_config_endpoint_roundtrip(client, db_session, tmp_path, monkeypatch):
 
 def test_config_endpoint_rejects_invalid_inbox_folder(client, tmp_path, monkeypatch):
     _vault(tmp_path, monkeypatch)
-    for bad in ("../escape", ".hidden", "_joidy", "/absolute"):
+    for bad in ("../escape", ".hidden", "/absolute"):
         resp = client.post("/config/", json={"vault_inbox_folder": bad})
         assert resp.status_code == 400, f"expected 400 for {bad!r}"
 

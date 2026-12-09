@@ -8,7 +8,7 @@ Covers:
 - ``resolve_conflict(keep_remote)`` — read-exfil through a symlink or a
   denylisted path, plus the no-oracle generic error string;
 - ``POST/PUT /notes`` — router-level ``source_path`` validation (``.obsidian``
-  ``_joidy``, outside-vault, clobbering an unclaimed existing file);
+  outside-vault, clobbering an unclaimed existing file);
 - ``POST /webhook/obsidian`` + ``/legacy`` — conflict-flag writes are
   fail-closed unless ``OBSIDIAN_WEBHOOK_SECRET`` is configured and presented.
 """
@@ -110,12 +110,12 @@ def test_confined_obsidian_dir_refused(vault):
     assert resolve_confined_source_path(str(target)) is None
 
 
-def test_confined_joidy_dir_refused(vault):
-    joidy_dir = vault / "_joidy"
-    joidy_dir.mkdir()
-    target = joidy_dir / "daily.md"
+def test_confined_nonhidden_underscore_dir_allowed(vault):
+    folder = vault / "_archive"
+    folder.mkdir()
+    target = folder / "daily.md"
     target.write_text("state")
-    assert resolve_confined_source_path(str(target)) is None
+    assert resolve_confined_source_path(str(target)) == os.path.realpath(target)
 
 
 def test_confined_hidden_dir_and_dotfile_refused(vault):
@@ -205,9 +205,9 @@ def test_write_to_vault_obsidian_dir_refused(db_session, vault):
     assert not target.exists()
 
 
-def test_write_to_vault_joidy_dir_refused(db_session, vault):
-    note = _note_with_path(db_session, str(vault / "_joidy" / "state.md"))
-    assert write_to_vault(note) is False
+def test_write_to_vault_nonhidden_underscore_dir_allowed(db_session, vault):
+    note = _note_with_path(db_session, str(vault / "_archive" / "state.md"))
+    assert write_to_vault(note) is True
 
 
 # ── resolve_conflict(keep_remote) — read exfil ────────────────────────────────
@@ -290,17 +290,16 @@ def test_post_note_obsidian_path_rejected(client: TestClient, db_session, vault)
     assert db_session.query(Note).filter(Note.title == "evil-obsidian-check").first() is None
 
 
-def test_post_note_joidy_dir_rejected(client: TestClient, db_session, vault):
+def test_post_note_nonhidden_underscore_dir_allowed(client: TestClient, db_session, vault):
     resp = client.post(
         "/notes/",
         json={
             "title": "evil",
             "content": "x",
-            "source_path": str(vault / "_joidy" / "state.md"),
+            "source_path": str(vault / "_archive" / "state.md"),
         },
     )
-    assert resp.status_code == 400
-    assert not (vault / "_joidy").exists()
+    assert resp.status_code in (200, 201)
 
 
 def test_post_note_outside_vault_rejected(client: TestClient, db_session, vault, tmp_path):
@@ -737,7 +736,6 @@ def test_webhook_bad_path_rejected(client: TestClient, db_session, monkeypatch, 
     for bad in (
         f"{vault}/.obsidian/app.json",
         f"{vault}/../../etc/passwd",
-        f"{vault}/_joidy/state.md",
         f"{vault}/file.txt",
     ):
         resp = client.post(
