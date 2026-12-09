@@ -1,10 +1,23 @@
 <script lang="ts">
-  import { Code, EyeOff, Tag, Trash2 } from 'lucide-svelte';
+  import { Code, EyeOff, RotateCcw, Tag, Trash2 } from 'lucide-svelte';
   import { showFrontmatter, showTrash, showHiddenFiles, hideTagsLine } from '$lib/stores/settings';
+  import { openSetupWizard } from '$lib/stores/setupWizard';
+  import { t } from 'svelte-i18n';
 </script>
 
 <!-- Avanzado — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
 <div class="section-content">
+  <div class="row">
+    <div class="row-label">
+      <RotateCcw size={13} />
+      <span>{$t('settings.onboarding.title')}</span>
+    </div>
+    <button class="toggle" onclick={() => openSetupWizard()}>
+      {$t('settings.onboarding.rerun')}
+    </button>
+  </div>
+  <p class="hint">{$t('settings.onboarding.hint')}</p>
+
   <div class="row">
     <div class="row-label">
       <Code size={13} />
@@ -93,5 +106,12 @@
   }
   .toggle .sep {
     color: var(--border);
+  }
+
+  .hint {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.6;
+    margin-top: 4px;
   }
 </style>

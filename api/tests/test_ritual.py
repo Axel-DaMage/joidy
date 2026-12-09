@@ -11,6 +11,7 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi import HTTPException
+from models.config import SystemConfig
 from models.daily_session import DailySession
 from models.goal import Goal, GoalState
 from services import ritual_service
@@ -326,6 +327,28 @@ class TestRouter:
 
     def test_get_today_requires_auth(self, client_no_auth):
         assert client_no_auth.get("/ritual/today").status_code == 401
+
+    def test_get_today_startup_lock_defaults_true(self, client):
+        """Startup lock defaults to ON when no preference is stored (#1819)."""
+        assert client.get("/ritual/today").json()["startup_lock_enabled"] is True
+
+    def test_get_today_startup_lock_reads_stored_false(self, client, db_session):
+        db_session.add(SystemConfig(key=ritual_service.STARTUP_LOCK_STORAGE_KEY, value="false"))
+        db_session.commit()
+        assert client.get("/ritual/today").json()["startup_lock_enabled"] is False
+
+    def test_get_today_startup_lock_reads_stored_true(self, client, db_session):
+        db_session.add(SystemConfig(key=ritual_service.STARTUP_LOCK_STORAGE_KEY, value="true"))
+        db_session.commit()
+        assert client.get("/ritual/today").json()["startup_lock_enabled"] is True
+
+    @pytest.mark.parametrize("raw", ["not-json{", "0", '"yes"', "null"])
+    def test_get_today_startup_lock_fails_closed(self, client, db_session, raw):
+        """Malformed or non-boolean stored values resolve to the default:
+        locked — a corrupt blob can never silently unlock the app (#1819)."""
+        db_session.add(SystemConfig(key=ritual_service.STARTUP_LOCK_STORAGE_KEY, value=raw))
+        db_session.commit()
+        assert client.get("/ritual/today").json()["startup_lock_enabled"] is True
 
     def test_step_endpoint(self, client):
         resp = client.post("/ritual/startup/step", json={"step": "checkin"})

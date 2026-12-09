@@ -6,7 +6,9 @@
    * active goals by priority with a sensible base limit.
    */
   import { t } from 'svelte-i18n';
-  import type { Goal, RitualShortlist } from '$lib/api';
+  import { api, type Goal, type RitualShortlist } from '$lib/api';
+  import { logger } from '$lib/utils/logger';
+  import { showNotification } from '$lib/stores/notifications';
   import { popIn, staggerDelay } from '$lib/utils/motion';
   import type { RitualContext } from './pipeline';
   import Star from 'lucide-svelte/icons/star';
@@ -15,17 +17,17 @@
   import Feather from 'lucide-svelte/icons/feather';
 
   let {
-    ctx,
+    ctx = $bindable<RitualContext>(),
     shortlist,
-    shortlistFailed,
     goals,
     lightTasks = $bindable<string[]>([]),
+    onGoalCreated,
   }: {
     ctx: RitualContext;
     shortlist: RitualShortlist | null;
-    shortlistFailed: boolean;
     goals: Goal[];
     lightTasks: string[];
+    onGoalCreated?: (goal: Goal) => void;
   } = $props();
 
   interface Candidate {
@@ -34,14 +36,27 @@
     score: number;
   }
 
-  // Ranked candidates: the server's shortlist, else the top active goals by
-  // priority (the documented fallback for a missing #1810 backend).
+  // Goals created inline during this step were not part of the shortlist
+  // computed when the takeover opened. Keep them visible at the top so a
+  // fresh user is never hard-locked by an empty active-goal list.
+  let createdCandidates = $state<Candidate[]>([]);
+
+  // Ranked candidates: inline-created goals first, then the server's
+  // shortlist, else the top active goals by priority (the documented fallback
+  // for a missing #1810 backend).
   let candidates = $derived.by((): Candidate[] => {
-    if (shortlist) return shortlist.items;
-    return [...goals]
-      .sort((a, b) => b.priority - a.priority)
-      .slice(0, 8)
-      .map((goal) => ({ goal, reasons: [], score: goal.priority }));
+    const base = shortlist
+      ? shortlist.candidates.flatMap((item) => {
+          const goal = goals.find((g) => g.id === item.goal_id);
+          return goal ? [{ goal, reasons: item.reasons, score: item.priority }] : [];
+        })
+      : [...goals]
+          .filter((goal) => goal.state === 'ACTIVE' && !goal.is_completed)
+          .sort((a, b) => b.priority - a.priority)
+          .slice(0, 8)
+          .map((goal) => ({ goal, reasons: [], score: goal.priority }));
+    const listed = new Set(base.map((cand) => cand.goal.id));
+    return [...createdCandidates.filter((cand) => !listed.has(cand.goal.id)), ...base];
   });
 
   function reasonLabel(reason: string): string {
@@ -87,6 +102,32 @@
 
   function removeLightTask(index: number): void {
     lightTasks = lightTasks.filter((_, i) => i !== index);
+  }
+
+  let goalDraft = $state('');
+  let creatingGoal = $state(false);
+
+  async function createPrimaryGoal(): Promise<void> {
+    const title = goalDraft.trim();
+    if (!title || creatingGoal) return;
+    creatingGoal = true;
+    try {
+      const goal = await api.goals.create({
+        title,
+        temporality: 'ONEOFF',
+        context: 'ANY',
+        state: 'ACTIVE',
+      });
+      createdCandidates = [{ goal, reasons: [], score: goal.priority }, ...createdCandidates];
+      selectPrimary(goal.id);
+      onGoalCreated?.(goal);
+      goalDraft = '';
+    } catch (e) {
+      logger.error('[ritual] create primary goal failed:', e);
+      showNotification($t('ritual.choose.createError'), 'error');
+    } finally {
+      creatingGoal = false;
+    }
   }
 </script>
 
@@ -151,9 +192,33 @@
         </button>
       </div>
     {:else}
-      <p class="caption choose-empty">
-        {shortlistFailed ? $t('ritual.choose.noGoalsFallback') : $t('ritual.choose.noGoals')}
-      </p>
+      <div class="choose-empty-panel">
+        <p class="caption choose-empty">{$t('ritual.choose.noGoals')}</p>
+        <p class="caption choose-create-hint">{$t('ritual.choose.createFirstHint')}</p>
+        <form
+          class="goal-create"
+          onsubmit={(e) => {
+            e.preventDefault();
+            void createPrimaryGoal();
+          }}
+        >
+          <input
+            class="input goal-input"
+            type="text"
+            bind:value={goalDraft}
+            placeholder={$t('ritual.choose.createPlaceholder')}
+            aria-label={$t('ritual.choose.createPlaceholder')}
+            maxlength="200"
+          />
+          <button
+            type="submit"
+            class="btn btn-primary goal-create-btn"
+            disabled={!goalDraft.trim() || creatingGoal}
+          >
+            {$t('ritual.choose.createAction')}
+          </button>
+        </form>
+      </div>
     {/each}
   </div>
 
@@ -321,9 +386,45 @@
     flex-shrink: 0;
   }
 
+  .choose-empty-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    padding: var(--s3);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+  }
+
   .choose-empty {
     margin: 0;
     font-style: italic;
+  }
+
+  .choose-create-hint {
+    margin: 0;
+    color: var(--text-secondary);
+  }
+
+  .goal-create {
+    display: flex;
+    gap: var(--s2);
+  }
+
+  .goal-input {
+    flex: 1;
+    font-size: 13px;
+  }
+
+  .goal-create-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 560px) {
+    .goal-create {
+      flex-direction: column;
+    }
   }
 
   .light-block {

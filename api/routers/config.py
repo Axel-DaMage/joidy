@@ -42,6 +42,7 @@ CONFIG_KEYS = {
     "secret_key": "SECRET_KEY",
     "app_env": "APP_ENV",
     "ai_service_enabled": "AI_SERVICE_ENABLED",
+    "ritual_day_cutoff_hour": "RITUAL_DAY_CUTOFF_HOUR",
 }
 
 # Keys where an empty string is a deliberate "clear" request (e.g. the GitHub
@@ -76,6 +77,7 @@ PUBLIC_KEYS = {
     "secret_key": False,
     "app_env": True,
     "ai_service_enabled": True,
+    "ritual_day_cutoff_hour": True,
 }
 
 
@@ -105,6 +107,7 @@ class ConfigResponse(BaseModel):
     llm_model: str | None = None
     embedding_model: str | None = None
     app_env: str | None = None
+    ritual_day_cutoff_hour: str | None = None
     vault_inbox_folder: str | None = None
     configured_keys: list[str]
 
@@ -130,6 +133,7 @@ class ConfigUpdate(BaseModel):
     telegram_allowed_user_id: str | None = None
     telegram_webhook_secret: str | None = None
     secret_key: str | None = None
+    ritual_day_cutoff_hour: str | None = None
 
 
 @router.get("", response_model=ConfigResponse, dependencies=[Depends(get_current_user)])
@@ -277,6 +281,7 @@ def get_key_description(key: str) -> str:
         "telegram_webhook_secret": "Secret token Telegram sends on each webhook call",
         "secret_key": "Session signing secret key",
         "app_env": "Application environment (development/production)",
+        "ritual_day_cutoff_hour": "Local hour (0-23) at which the ritual day rolls over (default 4)",
     }
     return descriptions.get(key, "")
 

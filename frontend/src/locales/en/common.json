@@ -536,7 +536,12 @@
       "connected": "Connected",
       "disconnected": "Not connected"
     },
-    "accentContrastWarn": "Low contrast in {theme} mode"
+    "accentContrastWarn": "Low contrast in {theme} mode",
+    "onboarding": {
+      "title": "Setup wizard",
+      "rerun": "Re-open",
+      "hint": "Walk through the setup decisions again (vault folders, ritual, pomodoro, theme)."
+    }
   },
   "quickCapture": {
     "placeholder": "Capture a quick idea...",
@@ -1464,6 +1469,8 @@
     "skip": "Skip"
   },
   "setupWizard": {
+    "welcomeTitle": "Welcome to Joidy!",
+    "dialogLabel": "Joidy setup wizard",
     "introDesc": "It looks like this is your first time here. Let's do a quick setup to secure your system before getting started.",
     "startSetup": "Start Setup",
     "secureTitle": "Secure your system",
@@ -1475,7 +1482,12 @@
     "vaultTitle": "Connect your Vault (Optional)",
     "vaultDesc": "If you use Obsidian, enter the path to your vault (e.g. ~/Documents/notes/my-vault). Otherwise, leave it blank and Joidy will use its internal storage.",
     "vaultPath": "Vault Path (e.g. ~/Documents/notes/my-vault)",
+    "vaultPathPlaceholder": "~/Documents/notes/my-vault",
+    "vaultPathHint": "Example: ~/Documents/notes/my-vault — joidy up expands ~ automatically",
+    "doneTitle": "All Set!",
     "doneDesc": "Your environment has been secured and configured successfully. Redirecting to the system...",
+    "setupSuccess": "Setup complete!",
+    "setupError": "Error configuring the system",
     "errorMismatch": "Passwords do not match",
     "errorTooShort": "Password must be at least 4 characters",
     "passwordHint": "Minimum {min} characters — a passphrase is stronger than a complex word.",
@@ -1485,7 +1497,42 @@
     "strengthWeak": "Weak",
     "strengthFair": "Fair",
     "strengthGood": "Good",
-    "strengthStrong": "Strong"
+    "strengthStrong": "Strong",
+    "stepIndicator": "Step {current} of {total}",
+    "skip": "Skip",
+    "close": "Close",
+    "saving": "Saving...",
+    "finishSetup": "Finish Setup",
+    "foldersTitle": "Vault structure",
+    "foldersDesc": "Joidy organizes your vault with a handful of folders. Rename them as you like — they are created automatically when you continue.",
+    "folderInbox": "Inbox",
+    "folderObjectives": "Objectives",
+    "folderDailyNotes": "Daily notes",
+    "folderSkills": "Skills overview",
+    "folderExists": "Already exists in the vault",
+    "folderInvalid": "Invalid folder name",
+    "folderDuplicate": "Another folder already uses this name",
+    "backendSyncError": "Some preferences could not be saved to the backend. You can re-open setup to retry.",
+    "foldersDetectionFailed": "Could not read the vault — these names will be used anyway.",
+    "ritualTitle": "Your daily ritual",
+    "ritualDesc": "Preferences for Joidy's daily ritual. You can change them later in Settings.",
+    "cutoffHour": "Day cutoff hour",
+    "cutoffHourHint": "Before this hour, the ritual still counts as the previous day.",
+    "weeklyReviewDay": "Weekly review day",
+    "secondaryLimit": "Secondary-goal limit",
+    "secondaryAuto": "Automatic",
+    "secondaryManual": "Manual",
+    "startupLock": "Mandatory Startup lock",
+    "startupLockHint": "Requires completing the Startup ritual before using the app.",
+    "workstyleTitle": "Your work style",
+    "workstyleDesc": "Your Pomodoro session lengths. Adjustable later.",
+    "workMinutes": "Work minutes",
+    "breakMinutes": "Break minutes",
+    "appearanceTitle": "Appearance",
+    "appearanceDesc": "Choose the Joidy theme.",
+    "themeDark": "Dark",
+    "themeLight": "Light",
+    "doneRerun": "Your preferences have been saved."
   },
   "folderPicker": {
     "title": "Move note to folder",
@@ -2350,6 +2397,10 @@
         "lightPlaceholder": "Light task name…",
         "noGoals": "You have no active goals.",
         "noGoalsFallback": "Create a goal first, then come back to the ritual.",
+        "createFirstHint": "Create your first goal here without leaving the ritual.",
+        "createPlaceholder": "Your primary goal name…",
+        "createAction": "Create and choose",
+        "createError": "Could not create the goal.",
         "reasons": {
           "other": "Suggested"
         },

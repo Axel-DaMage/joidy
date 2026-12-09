@@ -536,7 +536,12 @@
       "connected": "Conectado",
       "disconnected": "No conectado"
     },
-    "accentContrastWarn": "Contraste bajo en modo {theme}"
+    "accentContrastWarn": "Contraste bajo en modo {theme}",
+    "onboarding": {
+      "title": "Asistente de inicio",
+      "rerun": "Reabrir",
+      "hint": "Vuelve a recorrer las decisiones de configuración (carpetas del vault, ritual, pomodoro, tema)."
+    }
   },
   "quickCapture": {
     "placeholder": "Captura una idea rápida...",
@@ -1464,6 +1469,8 @@
     "skip": "Saltar"
   },
   "setupWizard": {
+    "welcomeTitle": "¡Bienvenido a Joidy!",
+    "dialogLabel": "Asistente de configuración de Joidy",
     "introDesc": "Parece que es tu primera vez aquí. Vamos a realizar una configuración rápida para asegurar tu sistema antes de comenzar.",
     "startSetup": "Comenzar Setup",
     "secureTitle": "Asegura tu sistema",
@@ -1475,7 +1482,12 @@
     "vaultTitle": "Conecta tu Vault (Opcional)",
     "vaultDesc": "Si usas Obsidian, introduce la ruta a tu bóveda (ej: ~/Documentos/notas/mi-vault). Si no, déjalo en blanco y Joidy usará su almacenamiento interno.",
     "vaultPath": "Ruta del Vault (ej: ~/Documentos/notas/mi-vault)",
+    "vaultPathPlaceholder": "~/Documentos/notas/mi-vault",
+    "vaultPathHint": "Ej: ~/Documentos/notas/mi-vault — joidy up expande ~ automáticamente",
+    "doneTitle": "¡Todo Listo!",
     "doneDesc": "Tu entorno ha sido asegurado y configurado con éxito. Redirigiendo al sistema...",
+    "setupSuccess": "¡Configuración completada!",
+    "setupError": "Error al configurar el sistema",
     "errorMismatch": "Las contraseñas no coinciden",
     "errorTooShort": "La contraseña debe tener al menos 4 caracteres",
     "passwordHint": "Mínimo {min} caracteres — una frase de paso es más fuerte que una palabra compleja.",
@@ -1485,7 +1497,42 @@
     "strengthWeak": "Débil",
     "strengthFair": "Aceptable",
     "strengthGood": "Buena",
-    "strengthStrong": "Fuerte"
+    "strengthStrong": "Fuerte",
+    "stepIndicator": "Paso {current} de {total}",
+    "skip": "Omitir",
+    "close": "Cerrar",
+    "saving": "Guardando...",
+    "finishSetup": "Finalizar Configuración",
+    "foldersTitle": "Estructura del vault",
+    "foldersDesc": "Joidy organiza tu bóveda con unas pocas carpetas. Renómbralas a tu gusto — se crean automáticamente al continuar.",
+    "folderInbox": "Bandeja de entrada",
+    "folderObjectives": "Objetivos",
+    "folderDailyNotes": "Notas diarias",
+    "folderSkills": "Resumen de habilidades",
+    "folderExists": "Ya existe en el vault",
+    "folderInvalid": "Nombre de carpeta inválido",
+    "folderDuplicate": "Otra carpeta ya usa este nombre",
+    "backendSyncError": "No se pudieron guardar algunas preferencias en el backend. Puedes reabrir el setup para reintentarlo.",
+    "foldersDetectionFailed": "No se pudo leer el vault — estos nombres se usarán igualmente.",
+    "ritualTitle": "Tu ritual diario",
+    "ritualDesc": "Preferencias para el ritual diario de Joidy. Puedes cambiarlas después en Ajustes.",
+    "cutoffHour": "Hora de corte del día",
+    "cutoffHourHint": "Antes de esta hora, el ritual sigue contando como el día anterior.",
+    "weeklyReviewDay": "Día de revisión semanal",
+    "secondaryLimit": "Límite de metas secundarias",
+    "secondaryAuto": "Automático",
+    "secondaryManual": "Manual",
+    "startupLock": "Bloqueo de inicio obligatorio",
+    "startupLockHint": "Exige completar el ritual de inicio antes de usar la app.",
+    "workstyleTitle": "Tu estilo de trabajo",
+    "workstyleDesc": "Duración de tus sesiones Pomodoro. Ajustable después.",
+    "workMinutes": "Minutos de trabajo",
+    "breakMinutes": "Minutos de descanso",
+    "appearanceTitle": "Apariencia",
+    "appearanceDesc": "Elige el tema de Joidy.",
+    "themeDark": "Oscuro",
+    "themeLight": "Claro",
+    "doneRerun": "Tus preferencias se han guardado."
   },
   "folderPicker": {
     "title": "Mover nota a carpeta",
@@ -2350,6 +2397,10 @@
       "lightPlaceholder": "Nombre de la tarea ligera…",
       "noGoals": "No tienes metas activas.",
       "noGoalsFallback": "Crea una meta primero y vuelve al ritual.",
+      "createFirstHint": "Crea tu primera meta aquí, sin salir del ritual.",
+      "createPlaceholder": "Nombre de tu meta principal…",
+      "createAction": "Crear y elegir",
+      "createError": "No se pudo crear la meta.",
       "reasons": {
         "other": "Sugerida"
       },

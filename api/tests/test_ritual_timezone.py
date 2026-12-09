@@ -106,3 +106,55 @@ class TestCutoffHourConfig:
     def test_malformed_falls_back_to_default(self, monkeypatch):
         monkeypatch.setattr(settings, "ritual_day_cutoff_hour", "not-a-number")
         assert get_ritual_cutoff_hour() == timezone_utils.DEFAULT_RITUAL_CUTOFF_HOUR
+
+
+class TestCutoffHourPersisted:
+    """Cross-worker read of RITUAL_DAY_CUTOFF_HOUR (#1819).
+
+    ``POST /config`` persists the cutoff through ``write_env()`` but only
+    updates the in-memory ``settings`` of the uvicorn worker that served the
+    request, so ``get_ritual_cutoff_hour()`` reads the persisted ``.env``
+    first (same pattern as ``AUTH_PASSWORD``/``SECRET_KEY`` in
+    ``auth_service``). Precedence: a persisted value that parses wins and is
+    clamped; an absent/empty/malformed persisted value falls back to
+    ``settings.ritual_day_cutoff_hour``, and when both are unusable the
+    ``DEFAULT_RITUAL_CUTOFF_HOUR`` applies.
+    """
+
+    def test_persisted_wins_over_settings(self, persisted_env, monkeypatch):
+        persisted_env.write_text("RITUAL_DAY_CUTOFF_HOUR=7\n")
+        monkeypatch.setattr(settings, "ritual_day_cutoff_hour", 4)
+        assert get_ritual_cutoff_hour() == 7
+
+    def test_persisted_zero_is_a_real_value(self, persisted_env):
+        # "0" must not be swallowed as falsy — midnight rollover is a
+        # legitimate configured cutoff.
+        persisted_env.write_text("RITUAL_DAY_CUTOFF_HOUR=0\n")
+        assert get_ritual_cutoff_hour() == 0
+
+    def test_persisted_drives_ritual_day(self, persisted_env):
+        """A value written by another worker takes effect without restart."""
+        persisted_env.write_text("RITUAL_DAY_CUTOFF_HOUR=6\n")
+        assert get_ritual_day(datetime(2026, 3, 10, 5, 59, tzinfo=UTC)) == date(2026, 3, 9)
+        assert get_ritual_day(datetime(2026, 3, 10, 6, 0, tzinfo=UTC)) == date(2026, 3, 10)
+
+    def test_persisted_out_of_range_is_clamped(self, persisted_env):
+        persisted_env.write_text("RITUAL_DAY_CUTOFF_HOUR=99\n")
+        assert get_ritual_cutoff_hour() == 23
+        persisted_env.write_text("RITUAL_DAY_CUTOFF_HOUR=-3\n")
+        assert get_ritual_cutoff_hour() == 0
+
+    def test_malformed_persisted_falls_back_to_settings(self, persisted_env, monkeypatch):
+        persisted_env.write_text("RITUAL_DAY_CUTOFF_HOUR=not-a-number\n")
+        monkeypatch.setattr(settings, "ritual_day_cutoff_hour", 6)
+        assert get_ritual_cutoff_hour() == 6
+
+    def test_empty_persisted_falls_back_to_settings(self, persisted_env, monkeypatch):
+        persisted_env.write_text("RITUAL_DAY_CUTOFF_HOUR=\nOTHER_KEY=1\n")
+        monkeypatch.setattr(settings, "ritual_day_cutoff_hour", 9)
+        assert get_ritual_cutoff_hour() == 9
+
+    def test_malformed_persisted_and_settings_use_default(self, persisted_env, monkeypatch):
+        persisted_env.write_text("RITUAL_DAY_CUTOFF_HOUR=bogus\n")
+        monkeypatch.setattr(settings, "ritual_day_cutoff_hour", "junk")
+        assert get_ritual_cutoff_hour() == timezone_utils.DEFAULT_RITUAL_CUTOFF_HOUR
