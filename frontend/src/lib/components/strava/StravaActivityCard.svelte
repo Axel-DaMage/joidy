@@ -1,6 +1,6 @@
 <script lang="ts">
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
-  import { Flame, Gauge, Route, Timer, TrendingUp } from 'lucide-svelte';
+  import { Flame, Gauge, Route, Timer, TrendingUp } from '$lib/icons';
   import {
     formatActivityDate,
     formatDistance,

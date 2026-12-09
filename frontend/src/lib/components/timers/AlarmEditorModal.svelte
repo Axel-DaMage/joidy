@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { backdropIn, dialogIn } from '$lib/utils/motion';
-  import { ChevronDown, ChevronUp, X } from 'lucide-svelte';
+  import { ChevronDown, ChevronUp, X } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { focusTrap } from '$lib/actions/focusTrap';
   import type { Alarm } from '$lib/stores/timers';

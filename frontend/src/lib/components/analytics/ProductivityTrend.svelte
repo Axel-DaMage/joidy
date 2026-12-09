@@ -10,7 +10,7 @@
     bisector,
     curveMonotoneX,
   } from 'd3';
-  import ChartLine from 'lucide-svelte/icons/chart-line';
+  import { ChartLine } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';

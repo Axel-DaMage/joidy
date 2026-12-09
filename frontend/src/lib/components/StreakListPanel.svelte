@@ -1,9 +1,6 @@
 <script lang="ts">
-  import Plus from 'lucide-svelte/icons/plus';
-  import Archive from 'lucide-svelte/icons/archive';
-  import Search from 'lucide-svelte/icons/search';
-  import Flame from 'lucide-svelte/icons/flame';
-  import StreakListItem from './StreakListItem.svelte';
+  import { Plus, Archive, Search, Flame } from '$lib/icons';
+        import StreakListItem from './StreakListItem.svelte';
   import EmptyState from './EmptyState.svelte';
   import { rise, staggerDelay } from '$lib/utils/motion';
   import type { PersonalStreak } from '$lib/api';

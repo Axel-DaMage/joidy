@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
-  import { Activity, RefreshCw, TriangleAlert, Unlink, UserRound } from 'lucide-svelte';
+  import { Activity, RefreshCw, TriangleAlert, Unlink, UserRound } from '$lib/icons';
   import EmptyState from '$lib/components/EmptyState.svelte';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
   import StravaActivityCard from '$lib/components/strava/StravaActivityCard.svelte';

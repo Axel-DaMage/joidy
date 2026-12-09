@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleBand, scaleLinear, stack, max, type SeriesPoint } from 'd3';
-  import GitPullRequest from 'lucide-svelte/icons/git-pull-request';
+  import { GitPullRequest } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';

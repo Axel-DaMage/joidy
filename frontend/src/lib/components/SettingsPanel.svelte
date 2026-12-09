@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { browser } from '$app/env';
-  import { ArrowLeft, CircleCheckBig, Save, TriangleAlert } from 'lucide-svelte';
+  import { ArrowLeft, CircleCheckBig, Save, TriangleAlert } from '$lib/icons';
   import DynamicIcon from './DynamicIcon.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import SettingsAppearance from './SettingsAppearance.svelte';

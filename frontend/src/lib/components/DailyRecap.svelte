@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
-  import { Sparkles } from 'lucide-svelte';
+  import { Sparkles } from '$lib/icons';
   import AiDisclosure from './AiDisclosure.svelte';
   import { ritualClosedToday } from '$lib/stores/ritual';
   import { t } from 'svelte-i18n';

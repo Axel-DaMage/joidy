@@ -6,8 +6,7 @@
    */
   import { t } from 'svelte-i18n';
   import { popIn } from '$lib/utils/motion';
-  import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
+  import { RotateCcw, Trash2 } from '$lib/icons';
 
   let {
     pendingCount = 0,

@@ -3,11 +3,7 @@
   import type { GmailMessage, GmailMessageSummary } from '$lib/api';
   import { senderLabel, formatEmailDate } from '$lib/utils/gmail';
   import { t } from 'svelte-i18n';
-  import MailOpen from 'lucide-svelte/icons/mail-open';
-  import Archive from 'lucide-svelte/icons/archive';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import ArchiveRestore from 'lucide-svelte/icons/archive-restore';
-  import Star from 'lucide-svelte/icons/star';
+  import { MailOpen, Archive, Trash2, ArchiveRestore, Star } from '$lib/icons';
 
   interface Props {
     messages: GmailMessageSummary[];

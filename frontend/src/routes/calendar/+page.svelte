@@ -46,31 +46,8 @@
     type EventEditorSave,
     type GoogleEventSave,
   } from '$lib/components/calendar/EventEditor.svelte';
-  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
-  import CalendarDays from 'lucide-svelte/icons/calendar-days';
-  import CalendarRange from 'lucide-svelte/icons/calendar-range';
-  import CalendarClock from 'lucide-svelte/icons/calendar-clock';
-  import ListTodo from 'lucide-svelte/icons/list-todo';
-  import Calendar from 'lucide-svelte/icons/calendar';
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
-  import Settings from 'lucide-svelte/icons/settings';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Plus from 'lucide-svelte/icons/plus';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import Check from 'lucide-svelte/icons/check';
-  import Repeat from 'lucide-svelte/icons/repeat';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import Star from 'lucide-svelte/icons/star';
-  import Search from 'lucide-svelte/icons/search';
-  import Flame from 'lucide-svelte/icons/flame';
-  import EyeOff from 'lucide-svelte/icons/eye-off';
-  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
-  import MapPin from 'lucide-svelte/icons/map-pin';
-  import Target from 'lucide-svelte/icons/target';
-  import EmptyState from '$lib/components/EmptyState.svelte';
+  import { ChevronLeft, ChevronRight, ChevronDown, CalendarDays, CalendarRange, CalendarClock, ListTodo, Calendar, Inbox, RefreshCw, Settings, Lock, Plus, Trash2, Check, Repeat, Sparkles, Star, Search, Flame, EyeOff, NotebookPen, MapPin, Target } from '$lib/icons';
+                                                import EmptyState from '$lib/components/EmptyState.svelte';
   import { popIn, staggerDelay } from '$lib/utils/motion';
   import GoalFromEventModal, { type GoalEventSeed } from '$lib/components/GoalFromEventModal.svelte';
   import { t } from 'svelte-i18n';

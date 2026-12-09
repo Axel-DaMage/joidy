@@ -3,7 +3,7 @@
   // controls (#1820). Presets are token data (lib/utils/palettes.ts) applied
   // through the existing CSS custom properties; the accent trio stays
   // user-overridable on top (customAccents flag in lib/stores/palettes.ts).
-  import { Palette } from 'lucide-svelte';
+  import { Palette } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import {
     PALETTE_PRESETS,

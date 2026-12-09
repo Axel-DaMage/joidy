@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AtSign, LogOut } from 'lucide-svelte';
+  import { AtSign, LogOut } from '$lib/icons';
   import { session } from '$lib/stores/session';
   import { showNotification } from '$lib/stores/notifications';
   import { t } from 'svelte-i18n';

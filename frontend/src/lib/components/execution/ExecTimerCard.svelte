@@ -1,11 +1,6 @@
 <script lang="ts">
-  import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
-  import SkipForward from 'lucide-svelte/icons/skip-forward';
-  import TimerIcon from 'lucide-svelte/icons/timer';
-  import Crosshair from 'lucide-svelte/icons/crosshair';
-  import Play from 'lucide-svelte/icons/play';
-  import Square from 'lucide-svelte/icons/square';
-  import {
+  import { RotateCcw, SkipForward, Timer as TimerIcon, Crosshair, Play, Square } from '$lib/icons';
+            import {
     phase,
     running,
     secondsLeft,

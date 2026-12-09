@@ -7,15 +7,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { t } from 'svelte-i18n';
-  import {
-    BellRing,
-    ClockPlus,
-    Hourglass,
-    Pause,
-    Play,
-    RotateCcw,
-    X,
-  } from 'lucide-svelte';
+  import { BellRing, ClockPlus, Hourglass, Pause, Play, RotateCcw, X } from '$lib/icons';
   import {
     activeAlert,
     dismissAlert,

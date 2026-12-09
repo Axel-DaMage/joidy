@@ -4,7 +4,7 @@
   // event's day (no calendar-task mirror — the Google event is already the
   // calendar entry; a mirror would publish a duplicate all-day event).
   import { t } from 'svelte-i18n';
-  import Target from 'lucide-svelte/icons/target';
+  import { Target } from '$lib/icons';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
   import { api, type Goal } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';

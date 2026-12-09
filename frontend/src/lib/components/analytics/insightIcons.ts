@@ -1,37 +1,4 @@
-import Activity from 'lucide-svelte/icons/activity';
-import Archive from 'lucide-svelte/icons/archive';
-import Award from 'lucide-svelte/icons/award';
-import Briefcase from 'lucide-svelte/icons/briefcase';
-import Calendar from 'lucide-svelte/icons/calendar';
-import CalendarCheck from 'lucide-svelte/icons/calendar-check';
-import CircleCheck from 'lucide-svelte/icons/circle-check';
-import Clock from 'lucide-svelte/icons/clock';
-import CloudRain from 'lucide-svelte/icons/cloud-rain';
-import Database from 'lucide-svelte/icons/database';
-import Flame from 'lucide-svelte/icons/flame';
-import Focus from 'lucide-svelte/icons/focus';
-import GitCommitHorizontal from 'lucide-svelte/icons/git-commit-horizontal';
-import GitPullRequest from 'lucide-svelte/icons/git-pull-request';
-import GitMerge from 'lucide-svelte/icons/git-merge';
-import CodeXml from 'lucide-svelte/icons/code-xml';
-import Heart from 'lucide-svelte/icons/heart';
-import Lightbulb from 'lucide-svelte/icons/lightbulb';
-import Medal from 'lucide-svelte/icons/medal';
-import Minus from 'lucide-svelte/icons/minus';
-import PartyPopper from 'lucide-svelte/icons/party-popper';
-import Pencil from 'lucide-svelte/icons/pencil';
-import ChartPie from 'lucide-svelte/icons/chart-pie';
-import Shuffle from 'lucide-svelte/icons/shuffle';
-import Smile from 'lucide-svelte/icons/smile';
-import Sparkles from 'lucide-svelte/icons/sparkles';
-import Sprout from 'lucide-svelte/icons/sprout';
-import Sun from 'lucide-svelte/icons/sun';
-import Target from 'lucide-svelte/icons/target';
-import ThumbsUp from 'lucide-svelte/icons/thumbs-up';
-import Trophy from 'lucide-svelte/icons/trophy';
-import TrendingDown from 'lucide-svelte/icons/trending-down';
-import TrendingUp from 'lucide-svelte/icons/trending-up';
-import Zap from 'lucide-svelte/icons/zap';
+import { Activity, Archive, Award, Briefcase, Calendar, CalendarCheck, CircleCheck, Clock, CloudRain, Database, Flame, Focus, GitCommitHorizontal, GitPullRequest, GitMerge, CodeXml, Heart, Lightbulb, Medal, Minus, PartyPopper, Pencil, ChartPie, Shuffle, Smile, Sparkles, Sprout, Sun, Target, ThumbsUp, Trophy, TrendingDown, TrendingUp, Zap } from '$lib/icons';
 
 /**
  * Icons the insight rules can emit (lib/utils/insights.ts), imported

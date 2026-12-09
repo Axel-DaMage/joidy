@@ -18,12 +18,8 @@
   } from 'd3';
   import type { SkillTree, SkillNode } from '$lib/api';
   import { displayTagName } from '$lib/utils/format';
-  import Star from 'lucide-svelte/icons/star';
-  import Hash from 'lucide-svelte/icons/hash';
-  import Zap from 'lucide-svelte/icons/zap';
-  import Shield from 'lucide-svelte/icons/shield';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import { t } from 'svelte-i18n';
+  import { Star, Hash, Zap, Shield, Sparkles } from '$lib/icons';
+          import { t } from 'svelte-i18n';
 
   interface Props {
     data?: SkillTree;
@@ -71,7 +67,7 @@
 
   function render() {
     if (!svgEl || data.nodes.length === 0) return;
-    
+
     // Clear previous
     select(svgEl).selectAll('*').remove();
     if (simulation) simulation.stop();
@@ -194,7 +190,7 @@
   $effect(() => {
     if (data && svgEl) untrack(render);
   });
-  
+
   onMount(() => {
     width = svgEl.clientWidth;
     height = svgEl.clientHeight;

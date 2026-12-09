@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { StreakStats } from '$lib/api';
-  import ChartNoAxesColumn from 'lucide-svelte/icons/chart-no-axes-column';
-  import Calendar from 'lucide-svelte/icons/calendar';
-  import { t } from 'svelte-i18n';
+  import { ChartNoAxesColumn, Calendar } from '$lib/icons';
+    import { t } from 'svelte-i18n';
 
   let { stats = null }: { stats?: StreakStats | null } = $props();
 </script>

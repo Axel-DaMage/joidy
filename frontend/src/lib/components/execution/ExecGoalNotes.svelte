@@ -1,11 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import StickyNote from 'lucide-svelte/icons/sticky-note';
-  import CalendarClock from 'lucide-svelte/icons/calendar-clock';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
-  import Plus from 'lucide-svelte/icons/plus';
-  import ExternalLink from 'lucide-svelte/icons/external-link';
-  import { api, type Goal, type Note } from '$lib/api';
+  import { StickyNote, CalendarClock, ChevronDown, Plus, ExternalLink } from '$lib/icons';
+          import { api, type Goal, type Note } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
   import { createNote } from '$lib/stores/notes';

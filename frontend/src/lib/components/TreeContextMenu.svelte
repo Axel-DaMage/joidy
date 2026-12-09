@@ -1,12 +1,8 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte';
   import type { FlatNode } from '$lib/utils/fileTree';
-  import SquarePen from 'lucide-svelte/icons/square-pen';
-  import MoveRight from 'lucide-svelte/icons/move-right';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import FilePlus from 'lucide-svelte/icons/file-plus';
-  import FolderX from 'lucide-svelte/icons/folder-x';
-  import { menuNav } from '$lib/actions/menuNav';
+  import { SquarePen, MoveRight, Trash2, FilePlus, FolderX } from '$lib/icons';
+          import { menuNav } from '$lib/actions/menuNav';
   import { t } from 'svelte-i18n';
 
   interface Props {

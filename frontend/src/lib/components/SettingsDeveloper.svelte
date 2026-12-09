@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Wrench } from 'lucide-svelte';
+  import { Wrench } from '$lib/icons';
   import { devMode } from '$lib/stores/settings';
 </script>
 

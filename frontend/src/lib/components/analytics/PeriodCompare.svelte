@@ -1,9 +1,6 @@
 <script lang="ts">
-  import GitCompare from 'lucide-svelte/icons/git-compare';
-  import ArrowUp from 'lucide-svelte/icons/arrow-up';
-  import ArrowDown from 'lucide-svelte/icons/arrow-down';
-  import Minus from 'lucide-svelte/icons/minus';
-  import ChartCard from './ChartCard.svelte';
+  import { GitCompare, ArrowUp, ArrowDown, Minus } from '$lib/icons';
+        import ChartCard from './ChartCard.svelte';
   import type { AnalyticsOverview } from '$lib/api';
   import { t } from 'svelte-i18n';
 

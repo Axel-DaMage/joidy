@@ -1,21 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import {
-    ChevronDown,
-    ChevronUp,
-    FileText,
-    Pause,
-    Play,
-    Plus,
-    Repeat,
-    RotateCcw,
-    SkipForward,
-    Sparkles,
-    Target,
-    Timer,
-    X,
-  } from 'lucide-svelte';
+  import { ChevronDown, ChevronUp, FileText, Pause, Play, Plus, Repeat, RotateCcw, SkipForward, Sparkles, Target, Timer, X } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { api, type Goal, type Note } from '$lib/api';
   import {

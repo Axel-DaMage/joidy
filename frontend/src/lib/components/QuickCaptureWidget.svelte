@@ -5,8 +5,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { showXPGain } from '$lib/stores/gamification';
   import { logger } from '$lib/utils/logger';
-  import Send from 'lucide-svelte/icons/send';
-  import Inbox from 'lucide-svelte/icons/inbox';
+  import { Send, Inbox } from '$lib/icons';
 
   let text = $state('');
   let submitting = $state(false);
