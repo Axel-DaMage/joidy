@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Download } from 'lucide-svelte';
+  import { Download } from '$lib/icons';
   import { deferredPrompt, isAppInstalled, showInstallBanner } from '$lib/stores/pwa';
 </script>
 

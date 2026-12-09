@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { History } from 'lucide-svelte';
+  import { History } from '$lib/icons';
   import { evaluateExpression } from '$lib/utils/mathEval';
 
   let calcInput = $state('');

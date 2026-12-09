@@ -131,11 +131,12 @@ Two concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounc
 - Flat divider lines (`border-right`/`border-bottom` on one edge) are only for the app shell chrome; interior panels are always boxed.
 - Page tabs belong in the global app header via `$lib/stores/appHeader.ts` (tabs + trailing controls), not in in-page header bars.
 
-#### Icon Usage Convention (#257)
-- **Static UI icons** (always the same icon, e.g. close button, search): Import directly from `lucide-svelte` — `import { Search, X } from 'lucide-svelte'`. This is tree-shakeable and more efficient.
-- **Dynamic icons** (icon name comes from data/config, e.g. streak icon, folder icon, nav item icon): Use `<DynamicIcon name={iconName} />` — supports runtime lookup, kebab-to-PascalCase conversion, and icon pack switching (Lucide/Phosphor/Material).
-- **Streak icons**: Use `<StreakIcon name={streak.icon} />` — optimized for streak items with emoji fallback.
-- Never use `<DynamicIcon name="StaticName" />` with a hardcoded string — import the icon directly instead.
+#### Icon Usage Convention (#257, pack-reactive since #icon-packs-global)
+- **All icons** — static or dynamic: import from `$lib/icons` — `import { Search, X } from '$lib/icons'`. Never import from `lucide-svelte` directly in app code: the wrappers are reactive to the active icon pack (Lucide/Phosphor) and swap globally when the user switches in Settings → Appearance.
+- The wrappers are drop-in replacements for the lucide exports: same names, same props (`size`, `color`, `strokeWidth`, …), and they keep working as component values (`icon: Moon` in config objects).
+- **Dynamic icons** (icon name comes from data/config): use `<DynamicIcon name={iconName} />` or `<StreakIcon name={streak.icon} />` — both resolve through the same pack-reactive layer with emoji fallback.
+- Never use `<DynamicIcon name="StaticName" />` with a hardcoded string — import the wrapper from `$lib/icons` instead.
+- Implementation: `lib/icons/IconBase.svelte` resolves canonical lucide names per pack; `lucideSet.gen.ts`/`phosphorSet.gen.ts`/`wrappers/` are GENERATED — re-run `python3 scripts/generate_icon_sets.py` after adding any new icon import. Phosphor loads as a single lazy chunk on first activation; unmapped names fall back to lucide per-icon.
 
 #### Motion System (#1657)
 - Shared animation language extracted from `lib/components/analytics/`. Two layers, both in `lib/utils/motion.ts` (Svelte transitions + JS helpers) and `app.css` (CSS utilities, section "Motion system").

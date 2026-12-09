@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { dev } from '$app/env';
   import { fly } from 'svelte/transition';
-  import { ChevronLeft, ChevronRight } from 'lucide-svelte';
+  import { ChevronLeft, ChevronRight } from '$lib/icons';
   import Plant from '$lib/components/Plant.svelte';
   import GalaxyModule from '$lib/components/GalaxyModule.svelte';
   import MountainModule from '$lib/components/MountainModule.svelte';

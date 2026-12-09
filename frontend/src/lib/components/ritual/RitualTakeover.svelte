@@ -52,10 +52,7 @@
     type RitualStepDef,
     type RitualStepId,
   } from './pipeline';
-  import Sunrise from 'lucide-svelte/icons/sunrise';
-  import Rocket from 'lucide-svelte/icons/rocket';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import PenLine from 'lucide-svelte/icons/pen-line';
+  import { Sunrise, Rocket, ChevronRight, PenLine } from '$lib/icons';
 
   // ── Wizard context (the pipeline's decision surface) ─────────────────────
   let ctx = $state<RitualContext>({

@@ -4,37 +4,8 @@
   import { page } from '$app/state';
   import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import Plus from 'lucide-svelte/icons/plus';
-  import Check from 'lucide-svelte/icons/check';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
-  import Calendar from 'lucide-svelte/icons/calendar';
-  import CalendarClock from 'lucide-svelte/icons/calendar-clock';
-  import CalendarDays from 'lucide-svelte/icons/calendar-days';
-  import Clock from 'lucide-svelte/icons/clock';
-  import Pencil from 'lucide-svelte/icons/pencil';
-  import X from 'lucide-svelte/icons/x';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
-  import Settings from 'lucide-svelte/icons/settings';
-  import Palette from 'lucide-svelte/icons/palette';
-  import Hexagon from 'lucide-svelte/icons/hexagon';
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
-  import FilePen from 'lucide-svelte/icons/file-pen';
-  import Tag from 'lucide-svelte/icons/tag';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import Pin from 'lucide-svelte/icons/pin';
-  import PinOff from 'lucide-svelte/icons/pin-off';
-  import Zap from 'lucide-svelte/icons/zap';
-  import List from 'lucide-svelte/icons/list';
-  import HistoryIcon from 'lucide-svelte/icons/history';
-  import Ban from 'lucide-svelte/icons/ban';
-  import Flame from 'lucide-svelte/icons/flame';
-  import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
-  import Percent from 'lucide-svelte/icons/percent';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Target from 'lucide-svelte/icons/target';
-  import {
+  import { Plus, Check, ChevronDown, Calendar, CalendarClock, CalendarDays, Clock, Pencil, X, ChevronRight, ChevronLeft, Settings, Palette, Hexagon, Inbox, TriangleAlert, FilePen, Tag, FileText, Pin, PinOff, Zap, List, History as HistoryIcon, Ban, Flame, SlidersHorizontal, Percent, Lock, Target } from '$lib/icons';
+                                                            import {
     api,
     type CalendarEvent,
     type CalendarTask,

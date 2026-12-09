@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Sparkles } from 'lucide-svelte';
+  import { Sparkles } from '$lib/icons';
   import { t } from 'svelte-i18n';
 
   interface Props {

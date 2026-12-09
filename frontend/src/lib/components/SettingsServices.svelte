@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { LoaderCircle, Moon, Power, Sun, TriangleAlert } from 'lucide-svelte';
+  import { LoaderCircle, Moon, Power, Sun, TriangleAlert } from '$lib/icons';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
 

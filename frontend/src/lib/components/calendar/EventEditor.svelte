@@ -14,11 +14,8 @@
     CalendarTaskRecurrence,
   } from '$lib/api';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import Copy from 'lucide-svelte/icons/copy';
-  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
-  import ExternalLink from 'lucide-svelte/icons/external-link';
-  import { t } from 'svelte-i18n';
+  import { Trash2, Copy, NotebookPen, ExternalLink } from '$lib/icons';
+        import { t } from 'svelte-i18n';
   import { safeExternalUrl } from '$lib/utils/markdownFormat';
 
   export interface EventEditorSave {

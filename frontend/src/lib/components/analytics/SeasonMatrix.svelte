@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleQuantize } from 'd3';
-  import Grid3x3 from 'lucide-svelte/icons/grid-3x3';
+  import { Grid3x3 } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';

@@ -11,11 +11,8 @@
   import CalendarPage from '../../../routes/calendar/+page.svelte';
   import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
   import type { RitualContext } from './pipeline';
-  import ArrowUp from 'lucide-svelte/icons/arrow-up';
-  import ArrowDown from 'lucide-svelte/icons/arrow-down';
-  import GripVertical from 'lucide-svelte/icons/grip-vertical';
-  import Star from 'lucide-svelte/icons/star';
-  import { popIn, staggerDelay } from '$lib/utils/motion';
+  import { ArrowUp, ArrowDown, GripVertical, Star } from '$lib/icons';
+        import { popIn, staggerDelay } from '$lib/utils/motion';
 
   let {
     ctx = $bindable<RitualContext>(),

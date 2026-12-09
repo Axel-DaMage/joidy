@@ -2,12 +2,8 @@
   // GoalFilters — slim toolbar for the goals editor tab: search, state filter
   // chips and energy-context chips. No page title (the tab already labels the
   // view) and no Inbox state chip (the dedicated Inbox tab owns triage).
-  import Search from 'lucide-svelte/icons/search';
-  import Sun from 'lucide-svelte/icons/sun';
-  import Moon from 'lucide-svelte/icons/moon';
-  import Zap from 'lucide-svelte/icons/zap';
-  import X from 'lucide-svelte/icons/x';
-  import { t } from 'svelte-i18n';
+  import { Search, Sun, Moon, Zap, X } from '$lib/icons';
+          import { t } from 'svelte-i18n';
   import type { GoalContext } from '$lib/api';
 
   interface Props {

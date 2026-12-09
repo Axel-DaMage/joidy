@@ -11,10 +11,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { popIn, staggerDelay } from '$lib/utils/motion';
   import type { RitualContext } from './pipeline';
-  import Star from 'lucide-svelte/icons/star';
-  import Plus from 'lucide-svelte/icons/plus';
-  import X from 'lucide-svelte/icons/x';
-  import Feather from 'lucide-svelte/icons/feather';
+  import { Star, Plus, X, Feather } from '$lib/icons';
 
   let {
     ctx = $bindable<RitualContext>(),

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { backdropIn, dialogIn } from '$lib/utils/motion';
-  import X from 'lucide-svelte/icons/x';
+  import { X } from '$lib/icons';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
 

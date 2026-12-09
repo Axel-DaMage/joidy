@@ -31,7 +31,7 @@ import { refreshRitual } from '$lib/stores/ritual';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { enter } from '$lib/utils/motion';
   import { logger } from '$lib/utils/logger';
-  import { CircleCheckBig, FolderRoot, Moon, Sparkles, Sun, X } from 'lucide-svelte';
+  import { CircleCheckBig, FolderRoot, Moon, Sparkles, Sun, X } from '$lib/icons';
   import { t } from 'svelte-i18n';
 
   /**

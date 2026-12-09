@@ -6,7 +6,7 @@
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
-  import { CircleDot, GitPullRequest } from 'lucide-svelte';
+  import { CircleDot, GitPullRequest } from '$lib/icons';
 
   type Issue = {
     id: number;

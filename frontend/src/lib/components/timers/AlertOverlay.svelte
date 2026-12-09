@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scale, fade } from 'svelte/transition';
-  import { AlarmClock, BellRing, ClockPlus, RotateCcw, Timer, Plus } from 'lucide-svelte';
+  import { AlarmClock, BellRing, ClockPlus, RotateCcw, Timer, Plus } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { focusTrap } from '$lib/actions/focusTrap';
   import {

@@ -8,10 +8,8 @@
   import type { DayItem, GridCell } from './types';
   import { densityScore, moodGlyph } from './types';
   import DayBadges from './DayBadges.svelte';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Repeat from 'lucide-svelte/icons/repeat';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import { t } from 'svelte-i18n';
+  import { Lock, Repeat, Sparkles } from '$lib/icons';
+      import { t } from 'svelte-i18n';
   import { popIn, staggerDelay } from '$lib/utils/motion';
 
   let {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { scaleLinear, max } from 'd3';
-  import Smile from 'lucide-svelte/icons/smile';
+  import { Smile } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import MoodPicker from '../MoodPicker.svelte';

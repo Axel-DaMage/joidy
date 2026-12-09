@@ -1,8 +1,7 @@
 <script lang="ts">
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
-  import Search from 'lucide-svelte/icons/search';
-  import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
-  import { goto } from '$app/navigation';
+  import { Search, SlidersHorizontal } from '$lib/icons';
+    import { goto } from '$app/navigation';
   import type { Note } from '$lib/api';
   import { folderMetaStore } from '$lib/stores/settings';
   import { extractFrontmatter, getFileIcon } from '$lib/utils/fileTree';

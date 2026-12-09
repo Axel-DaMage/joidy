@@ -464,7 +464,7 @@ export const accentColor = {
   init: () => accentColors.init(),
 };
 
-export type IconPack = 'lucide' | 'phosphor' | 'material';
+export type IconPack = 'lucide' | 'phosphor';
 
 function createIconPackStore() {
   // Start with 'lucide' for SSR — set() applies the real value client-side
@@ -473,7 +473,9 @@ function createIconPackStore() {
     subscribe,
     init() {
       if (browser) {
-        const saved = (localStorage.getItem('joidy-icon-pack') as IconPack) || 'lucide';
+        const raw = localStorage.getItem('joidy-icon-pack');
+        // 'material' was never implemented — sanitize legacy values.
+        const saved: IconPack = raw === 'phosphor' ? 'phosphor' : 'lucide';
         set(saved);
       }
     },

@@ -8,12 +8,8 @@
    */
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
-  import Sunset from 'lucide-svelte/icons/sunset';
-  import CircleCheck from 'lucide-svelte/icons/circle-check';
-  import ListTodo from 'lucide-svelte/icons/list-todo';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import History from 'lucide-svelte/icons/history';
-  import { api, type Goal, type RitualPlan } from '$lib/api';
+  import { Sunset, CircleCheck, ListTodo, Sparkles, History } from '$lib/icons';
+          import { api, type Goal, type RitualPlan } from '$lib/api';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';

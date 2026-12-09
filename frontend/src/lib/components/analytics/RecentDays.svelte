@@ -1,5 +1,5 @@
 <script lang="ts">
-  import History from 'lucide-svelte/icons/history';
+  import { History } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import type { AnalyticsOverview } from '$lib/api';
   import { parseLocalDate } from '$lib/utils/date';

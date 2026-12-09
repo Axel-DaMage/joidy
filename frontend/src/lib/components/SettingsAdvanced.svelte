@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Code, EyeOff, RotateCcw, Tag, Trash2 } from 'lucide-svelte';
+  import { Code, EyeOff, RotateCcw, Tag, Trash2 } from '$lib/icons';
   import { showFrontmatter, showTrash, showHiddenFiles, hideTagsLine } from '$lib/stores/settings';
   import { openSetupWizard } from '$lib/stores/setupWizard';
   import { t } from 'svelte-i18n';

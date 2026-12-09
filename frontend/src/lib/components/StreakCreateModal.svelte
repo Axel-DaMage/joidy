@@ -10,14 +10,8 @@
 </script>
 
 <script lang="ts">
-  import X from 'lucide-svelte/icons/x';
-  import Calendar from 'lucide-svelte/icons/calendar';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Snowflake from 'lucide-svelte/icons/snowflake';
-  import Target from 'lucide-svelte/icons/target';
-  import Clock from 'lucide-svelte/icons/clock';
-  import Archive from 'lucide-svelte/icons/archive';
-  import StreakIcon from '$lib/components/StreakIcon.svelte';
+  import { X, Calendar, Lock, Snowflake, Target, Clock, Archive } from '$lib/icons';
+              import StreakIcon from '$lib/components/StreakIcon.svelte';
   import LazyIconPicker from '$lib/components/LazyIconPicker.svelte';
   import type { PersonalStreak } from '$lib/api';
   import { suggestEmoji, suggestIcon, suggestIconKey } from '$lib/utils/iconSuggest';

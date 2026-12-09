@@ -8,9 +8,8 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { t } from 'svelte-i18n';
-  import ArrowLeft from 'lucide-svelte/icons/arrow-left';
-  import SettingsIcon from 'lucide-svelte/icons/settings';
-  import { api, type GoalReviewStatus } from '$lib/api';
+  import { ArrowLeft, Settings as SettingsIcon } from '$lib/icons';
+    import { api, type GoalReviewStatus } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import GoalReviewFlow from '$lib/components/GoalReviewFlow.svelte';
 

@@ -7,8 +7,7 @@
   import { t } from 'svelte-i18n';
   import type { Goal } from '$lib/api';
   import { popIn } from '$lib/utils/motion';
-  import Rocket from 'lucide-svelte/icons/rocket';
-  import Star from 'lucide-svelte/icons/star';
+  import { Rocket, Star } from '$lib/icons';
 
   let {
     primaryGoal,

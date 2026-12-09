@@ -10,12 +10,8 @@
   // decision record), which makes the flow resumable: reopening it resumes
   // at the first undecided goal of the current cycle.
   import { onMount } from 'svelte';
-  import Pause from 'lucide-svelte/icons/pause';
-  import Archive from 'lucide-svelte/icons/archive';
-  import Check from 'lucide-svelte/icons/check';
-  import CalendarClock from 'lucide-svelte/icons/calendar-clock';
-  import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
-  import { t } from 'svelte-i18n';
+  import { Pause, Archive, Check, CalendarClock, TriangleAlert } from '$lib/icons';
+          import { t } from 'svelte-i18n';
   import { api, type Goal, type GoalReviewStatus } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { formatRelativeDate } from '$lib/utils/date';

@@ -4,12 +4,8 @@
   import { resolve } from '$app/paths';
   import { replaceState } from '$app/navigation';
   import { scale } from 'svelte/transition';
-  import X from 'lucide-svelte/icons/x';
-  import Snowflake from 'lucide-svelte/icons/snowflake';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import Shuffle from 'lucide-svelte/icons/shuffle';
-  import CheckCheck from 'lucide-svelte/icons/check-check';
-  import StreakListItem from '$lib/components/StreakListItem.svelte';
+  import { X, Snowflake, ChevronRight, Shuffle, CheckCheck, Share2 } from '$lib/icons';
+          import StreakListItem from '$lib/components/StreakListItem.svelte';
   import StreakStatsPanel from '$lib/components/StreakStatsPanel.svelte';
   import StreakListPanel from '$lib/components/StreakListPanel.svelte';
   import { api, type PersonalStreak, type StreakStats } from '$lib/api';
@@ -27,8 +23,7 @@
   import { focusTrap } from '$lib/actions/focusTrap';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
-  import Share2 from 'lucide-svelte/icons/share-2';
-  import { t } from 'svelte-i18n';
+    import { t } from 'svelte-i18n';
 
   // Lazy-load heavy components so they are split into separate chunks and
   // only downloaded when actually needed (#347). Failed chunks surface an

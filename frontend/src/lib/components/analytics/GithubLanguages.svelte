@@ -1,6 +1,6 @@
 <script lang="ts">
   import ChartCard from './ChartCard.svelte';
-  import CodeXml from 'lucide-svelte/icons/code-xml';
+  import { CodeXml } from '$lib/icons';
   import type { GithubSummary } from '$lib/api';
   import { t } from 'svelte-i18n';
 

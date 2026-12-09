@@ -3,7 +3,7 @@
   // calendar (#1660). Backed by lib/stores/planningCalendar — state persists
   // under `calendarUi` in the shared user-settings blob.
   import { t } from 'svelte-i18n';
-  import ListFilter from 'lucide-svelte/icons/list-filter';
+  import { ListFilter } from '$lib/icons';
   import {
     CALENDAR_LAYERS,
     CHIP_DENSITY_ORDER,

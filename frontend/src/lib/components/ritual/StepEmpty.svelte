@@ -7,13 +7,7 @@
   import { t } from 'svelte-i18n';
   import type { RitualInboxItem } from '$lib/api';
   import { popIn, staggerDelay } from '$lib/utils/motion';
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import CalendarClock from 'lucide-svelte/icons/calendar-clock';
-  import Target from 'lucide-svelte/icons/target';
-  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import Goal from 'lucide-svelte/icons/goal';
+  import { Inbox, CalendarClock, Target, NotebookPen, Trash2, FileText, Goal } from '$lib/icons';
 
   let {
     items,

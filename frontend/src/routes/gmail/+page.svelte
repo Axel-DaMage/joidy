@@ -20,11 +20,7 @@
   import GmailComposeDialog from '$lib/components/gmail/GmailComposeDialog.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
   import { t } from 'svelte-i18n';
-  import Search from 'lucide-svelte/icons/search';
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
-  import Send from 'lucide-svelte/icons/send';
-  import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
+  import { Search, Inbox, RefreshCw, Send, TriangleAlert } from '$lib/icons';
 
   // ── Gmail system labels exposed as filter chips ────────────────────────────
   const LABEL_FILTERS = [
