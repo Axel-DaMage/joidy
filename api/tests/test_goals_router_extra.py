@@ -8,6 +8,8 @@ Vault writes are redirected to ``tmp_path`` where exercised.
 """
 
 from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from models.calendar_task import CalendarTask
@@ -138,6 +140,7 @@ def test_update_goal_fk_checks(client, db_session):
 def test_update_goal_content_mirrors_linked_note(client, db_session, monkeypatch, tmp_path):
     """PUT with ``content`` writes the goal file AND mirrors into the linked note."""
     monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     note = _note(db_session, content="old body")
     goal = _goal(db_session, title="linked", note_id=note.id)
     db_session.commit()
@@ -219,6 +222,7 @@ def test_get_goal_content_linked_note_and_file(client, db_session, monkeypatch, 
     # Unlinked goal → falls back to the vault goal file when present
     plain = _goal(db_session, title="plain")
     monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     obj_dir = tmp_path / "Objetivos"
     obj_dir.mkdir(parents=True)
     (obj_dir / f"{plain.id}_plain.md").write_text(
@@ -277,6 +281,7 @@ def _content_payload(goal, **over):
 
 def test_save_goal_content(client, db_session, monkeypatch, tmp_path):
     monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     note = _note(db_session)
     tag = _tag(db_session)
     goal = _goal(db_session, title="editable")
@@ -328,8 +333,10 @@ def test_complete_and_refail_idempotent(client, db_session):
     goal = _goal(db_session, title="finish-me", target_value=1.0, current_value=1.0)
     db_session.commit()
 
-    resp = client.post(f"/goals/{goal.id}/complete")
+    with patch("services.joidy_vault_writer.write_daily", return_value=True) as mock_write:
+        resp = client.post(f"/goals/{goal.id}/complete")
     assert resp.status_code == 200, resp.text
+    mock_write.assert_called_once()
     data = resp.json()
     assert data["goal"]["state"] == "COMPLETED"
     assert data["goal"]["is_completed"] is True
@@ -346,6 +353,7 @@ def test_complete_and_refail_idempotent(client, db_session):
 def test_complete_failed_snowball_adjusts_child(client, db_session, monkeypatch, tmp_path):
     """Completing a late FAILED snowball goal shrinks the accumulated child."""
     monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     parent = _goal(
         db_session,
         title="snow-parent",
@@ -379,6 +387,7 @@ def test_complete_failed_snowball_adjusts_child(client, db_session, monkeypatch,
 
 def test_fail_and_delete_goal(client, db_session, monkeypatch, tmp_path):
     monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     goal = _goal(db_session, title="fail-me")
     db_session.commit()
 
@@ -522,7 +531,7 @@ def test_create_goal_writes_vault_file(client, db_session, tmp_path, monkeypatch
     files = list((tmp_path / "isolated-vault" / "Objetivos").glob(f"{data['id']}_*.md"))
     assert len(files) == 1
     body = files[0].read_text(encoding="utf-8")
-    assert "joidy_managed: True" in body
+    assert "joidy_managed: true" in body
     assert "# vault-goal" in body
 
     # #1597 — a commit must have run while the path was already assigned;

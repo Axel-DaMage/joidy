@@ -21,7 +21,7 @@ already exists it is adopted as-is and the old folder is left untouched —
 never merged or deleted silently.
 
 Vault-write rule update (#1811): Joidy never modifies files outside
-``_joidy/`` and its explicitly configured managed folders — this module is the
+its explicitly configured managed folders — this module is the
 managed-folder implementation. Every filesystem access goes through the same
 confinement boundary the folders router uses
 (``resolve_confined_source_path``) plus an ``_is_hidden_or_internal``-style
@@ -60,7 +60,6 @@ from services.skill_tree import sync_skills_for_tags
 from services.tag_graph import sync_tag_cooccurrences_for_tags
 from services.timezone_utils import get_local_today
 from services.vault_paths import (
-    JOIDY_VAULT_DIR,
     get_effective_vault_path,
     resolve_confined_source_path,
 )
@@ -110,7 +109,7 @@ def _validate_rel_folder(name: str, *, allow_root: bool = False) -> str:
     Mirrors ``routers.folders._validate_folder_name`` +
     ``_is_hidden_or_internal`` on every segment: no empty/``.``/``..``
     segments, no Obsidian-invalid characters, ≤255 chars per segment, no
-    hidden (``.foo``) or internal (``_joidy``) dirs, and no absolute paths.
+    hidden (``.foo``) dirs, and no absolute paths.
     ``allow_root`` admits ``""`` — the vault root itself — for triage move
     targets (never for the managed folder name).
     """
@@ -128,7 +127,7 @@ def _validate_rel_folder(name: str, *, allow_root: bool = False) -> str:
             raise InboxValidationError("Invalid folder name")
         if len(part) > 255:
             raise InboxValidationError("Folder name too long")
-        if part.startswith(".") or part == JOIDY_VAULT_DIR:
+        if part.startswith("."):
             raise InboxValidationError("Folder is hidden or internal")
     return clean
 
@@ -437,7 +436,7 @@ def list_inbox(db: Session) -> dict:
     # to touch.
     if vault is not None and inbox_dir is not None and os.path.isdir(inbox_dir):
         for root, dirs, files in os.walk(inbox_dir):
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d != JOIDY_VAULT_DIR]
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
             for filename in files:
                 if filename.startswith(".") or not filename.lower().endswith(".md"):
                     continue

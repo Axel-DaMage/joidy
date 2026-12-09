@@ -1,3 +1,5 @@
+import logging
+
 from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends
 from models.gamification import StreakRecord, UserStats, XPEvent
@@ -14,6 +16,7 @@ from services.timezone_utils import get_logical_today
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/gamification", tags=["gamification"])
+logger = logging.getLogger(__name__)
 
 MIN_POMODORO_XP_MINUTES = 20
 
@@ -168,6 +171,13 @@ def complete_pomodoro(data: PomodoroCompleteRequest, db: Session = Depends(get_d
         )
         status = "awarded" if gami.xp_awarded > 0 else "duplicate"
     invalidate_cache_groups("gamification")
+    if status == "awarded":
+        try:
+            from services.joidy_vault_writer import write_daily
+
+            write_daily(db)
+        except Exception:
+            logger.warning("Failed to refresh daily note after pomodoro", exc_info=True)
 
     stats = db.query(UserStats).filter_by(id=1).first()
     return {"status": status, **_enriched_stats_response(gami, stats)}

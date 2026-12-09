@@ -1,10 +1,19 @@
 """
-Joidy Vault Writer — writes Joidy-owned files into _joidy/ inside the Obsidian vault.
-Joidy NEVER modifies files outside of _joidy/ and its explicitly configured
-managed folders (#1811 — e.g. the vault inbox folder from ``vault_inbox_folder``;
-``Objetivos/`` is the existing precedent).
+Joidy Vault Writer — writes Joidy-owned files into configurable managed folders
+inside the real Obsidian vault.
+
+Generated machine-owned files are marked with ``joidy_generated: true`` so the
+vault watcher never re-imports them. User-editable managed files (notably goal
+files) keep the pre-existing ``joidy_managed: true`` marker and continue to
+sync normally.
 """
 
+import json
+import logging
+import os
+import re
+import shutil
+import tempfile
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -14,11 +23,21 @@ from models.goal import Goal
 from models.note import NoteTag, Tag
 from models.skill import Skill
 from services.timezone_utils import get_logical_today
+from services.vault_paths import resolve_confined_source_path
 from sqlalchemy.orm import Session
 
-JOIDY_DIR = "_joidy"
-JOIDY_HEADER = "joidy_managed: true"
+GENERATED_HEADER = "joidy_generated: true"
+MANAGED_HEADER = "joidy_managed: true"
+# Backwards-compatible name used by tests and older callers; this is now only
+# the default, not a hard-coded location.
 OBJECTIVES_DIR = "Objetivos"
+LEGACY_GENERATED_DIR = "_joidy"
+logger = logging.getLogger(__name__)
+
+_INVALID_FOLDER_CHARS = re.compile(r'[\\/:*?"<>|]')
+_DRIVE_ABSOLUTE = re.compile(r"^[A-Za-z]:[/\\]")
+_SECTION_BEGIN = re.compile(r"^<!-- joidy:begin id=([a-z0-9_-]+) -->$")
+_SECTION_END = "<!-- joidy:end -->"
 
 
 def _serialize_value(value):
@@ -31,6 +50,8 @@ def _serialize_value(value):
 
     if isinstance(value, enum.Enum):
         return value.value
+    if isinstance(value, bool):
+        return "true" if value else "false"
     return value
 
 
@@ -47,7 +68,7 @@ def _frontmatter_scalar(value) -> str:
 
     Values are written as raw ``key: value`` lines and parsed back with a
     naive per-line ``key.partition(":")`` split — a value containing a line
-    break would smuggle extra keys into ``_joidy`` files (#1332). Collapse
+    break would smuggle extra keys into generated files (#1332). Collapse
     embedded newlines/CRs to spaces so one value always stays on one line.
     """
     return str(_serialize_value(value)).replace("\r", " ").replace("\n", " ")
@@ -84,13 +105,235 @@ def get_vault_path() -> Path | None:
     return p if p.exists() else None
 
 
-def get_objectives_dir() -> Path | None:
+def validate_managed_folder(value: str | None, default: str) -> str:
+    """Validate a configurable vault-relative managed folder.
+
+    Invalid persisted values never reach the filesystem: callers receive the
+    safe default instead. Hidden segments stay forbidden even though generated
+    files now live in the real vault.
+    """
+    clean = (value or "").strip() or default
+    if clean.startswith(("/", "~")) or _DRIVE_ABSOLUTE.match(clean):
+        return default
+    parts = clean.split("/")
+    if any(
+        not part or part in (".", "..") or part.startswith(".") or len(part) > 255 or _INVALID_FOLDER_CHARS.search(part)
+        for part in parts
+    ):
+        return default
+    return clean
+
+
+def _managed_dir(value: str | None, default: str) -> Path | None:
+    """Create and return a configured managed folder, confined to the vault."""
     vault = get_vault_path()
     if not vault:
         return None
-    obj_dir = vault / OBJECTIVES_DIR
-    obj_dir.mkdir(parents=True, exist_ok=True)
-    return obj_dir
+    rel = validate_managed_folder(value, default)
+    candidate = os.path.join(str(vault), rel)
+    resolved = resolve_confined_source_path(candidate, require_markdown=False)
+    if resolved is None:
+        logger.warning("Refusing managed vault folder outside confinement: %s", rel)
+        return None
+    path = Path(resolved)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        logger.warning("Could not create managed vault folder: %s", rel)
+        return None
+    return path
+
+
+def get_daily_dir() -> Path | None:
+    return _managed_dir(settings.daily_notes_folder, "Diario")
+
+
+def get_skills_dir() -> Path | None:
+    return _managed_dir(settings.vault_skills_folder, "Habilidades")
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    """Write ``content`` atomically so a crash never leaves a partial note."""
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp:
+            tmp.write(content)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _split_frontmatter(content: str) -> tuple[dict[str, str], str]:
+    if not content.startswith("---"):
+        return {}, content
+    end = content.find("\n---", 3)
+    if end == -1:
+        return {}, content
+    raw = content[3:end].strip()
+    rest = content[end + 4 :].lstrip("\n")
+    data: dict[str, str] = {}
+    for line in raw.splitlines():
+        if ":" in line:
+            key, _, value = line.partition(":")
+            data[key.strip()] = value.strip()
+    return data, rest
+
+
+def _is_generated_content(content: str) -> bool:
+    fm, _ = _split_frontmatter(content)
+    return fm.get("joidy_generated", "").lower() == "true" or fm.get("joidy_managed", "").lower() == "true"
+
+
+def _extract_user_chunks(body: str) -> list[str]:
+    """Return user text outside managed section markers, in original order."""
+    chunks: list[str] = []
+    outside: list[str] = []
+    inside = False
+    for line in body.splitlines():
+        if _SECTION_BEGIN.match(line.strip()):
+            if outside:
+                chunk = "\n".join(outside).strip("\n")
+                if chunk.strip():
+                    chunks.append(chunk)
+                outside = []
+            inside = True
+            continue
+        if line.strip() == _SECTION_END:
+            inside = False
+            continue
+        if not inside:
+            outside.append(line)
+    if outside:
+        chunk = "\n".join(outside).strip("\n")
+        if chunk.strip():
+            chunks.append(chunk)
+    # Drop the generated H1 from the preserved user chunks — it is regenerated.
+    if chunks:
+        lines = chunks[0].splitlines()
+        if lines and lines[0].startswith("# "):
+            lines = lines[1:]
+            first = "\n".join(lines).strip("\n")
+            if first.strip():
+                chunks[0] = first
+            else:
+                chunks.pop(0)
+    return chunks
+
+
+def _render_generated_document(
+    *,
+    title: str,
+    frontmatter: dict,
+    sections: dict[str, str],
+    existing: str | None,
+) -> str:
+    """Render a generated note while preserving user text outside markers.
+
+    Joidy owns only the contents between ``joidy:begin``/``joidy:end`` markers.
+    Unknown frontmatter keys and every body fragment outside those markers are
+    carried forward; edits inside markers are regenerated by design.
+    """
+    existing_fm: dict[str, str] = {}
+    user_chunks: list[str] = []
+    if existing:
+        existing_fm, existing_body = _split_frontmatter(existing)
+        user_chunks = _extract_user_chunks(existing_body)
+    controlled = {str(k) for k in frontmatter} | {"joidy_generated", "joidy_managed", "date"}
+    merged_fm = {k: v for k, v in existing_fm.items() if k not in controlled}
+    merged_fm.update(frontmatter)
+
+    lines = ["---"]
+    for key, value in merged_fm.items():
+        safe_key = _frontmatter_key(key)
+        if safe_key is not None:
+            lines.append(f"{safe_key}: {_frontmatter_scalar(value)}")
+    lines.extend(["---", "", f"# {title}", ""])
+    for section_id, body in sections.items():
+        lines.extend([f"<!-- joidy:begin id={section_id} -->", body.rstrip(), _SECTION_END, ""])
+    if user_chunks:
+        lines.extend(user_chunks)
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _write_generated_note(path: Path, *, title: str, frontmatter: dict, sections: dict[str, str]) -> bool:
+    """Collision-safe generated-note write. Never overwrites a user note."""
+    existing = path.read_text(encoding="utf-8") if path.exists() else None
+    if existing is not None and not _is_generated_content(existing):
+        logger.warning("Skipping generated note collision with user file: %s", path)
+        return False
+    content = _render_generated_document(title=title, frontmatter=frontmatter, sections=sections, existing=existing)
+    _atomic_write_text(path, content)
+    return True
+
+
+def _retire_legacy_file(src: Path, target_dir: Path) -> None:
+    """Move one legacy generated file without ever overwriting user content."""
+    if not src.exists() or not src.is_file():
+        return
+    target = target_dir / src.name
+    if target.exists():
+        stem, suffix = src.stem, src.suffix
+        n = 1
+        while target.exists():
+            target = target_dir / f"{stem}-joidy-{n}{suffix}"
+            n += 1
+    try:
+        content = src.read_text(encoding="utf-8")
+        if "joidy_generated:" not in content:
+            if "joidy_managed: true" in content:
+                content = content.replace("joidy_managed: true", "joidy_generated: true\njoidy_managed: true", 1)
+            elif content.startswith("---"):
+                content = content.replace("---\n", "---\njoidy_generated: true\n", 1)
+        tmp = src.with_name(src.name + ".migrating")
+        tmp.write_text(content, encoding="utf-8")
+        shutil.move(str(tmp), str(target))
+        src.unlink(missing_ok=True)
+        logger.info("Migrated generated vault file %s -> %s", src, target)
+    except OSError:
+        logger.exception("Failed to migrate generated vault file %s", src)
+
+
+def migrate_legacy_generated_files() -> None:
+    """Move legacy generated files into the configured real-vault folders.
+
+    Idempotent and non-destructive: collisions are renamed with a suffix, and
+    the legacy directory is removed only when it is completely empty.
+    """
+    vault = get_vault_path()
+    if not vault:
+        return
+    legacy = vault / LEGACY_GENERATED_DIR
+    if not legacy.exists() or not legacy.is_dir():
+        return
+    daily_dir = get_daily_dir()
+    skills_dir = get_skills_dir()
+    legacy_daily = legacy / "daily"
+    if daily_dir and legacy_daily.exists():
+        for src in sorted(legacy_daily.glob("*.md")):
+            _retire_legacy_file(src, daily_dir)
+    skills_src = legacy / "skills.md"
+    if skills_dir and skills_src.exists():
+        _retire_legacy_file(skills_src, skills_dir)
+    # Remove only empty directories; any unmigrated or user-created content is
+    # left exactly where it was.
+    for directory in sorted((p for p in legacy.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+    try:
+        legacy.rmdir()
+    except OSError:
+        pass
+
+
+def get_objectives_dir() -> Path | None:
+    return _managed_dir(settings.vault_objectives_folder, OBJECTIVES_DIR)
 
 
 def read_goal_file(goal_id: int) -> dict | None:
@@ -142,12 +385,24 @@ def _parse_goal_content(content: str) -> dict:
 def goal_file_source_path(filepath: Path) -> str:
     """Vault-relative ``source_path`` for a goal file under ``Objetivos/`` (#1583).
 
-    ``filepath.parents[0]`` is ``Objetivos/`` and ``parents[1]`` the vault
-    root, so the stored domain is ``Objetivos/<id>_<slug>.md``. Shared by
-    ``write_goal_file``, ``restore_goals_from_vault`` and routers persisting
-    the path of a file written via ``update_goal_file``.
+    The objectives folder is configurable and may be nested, so derive the
+    stored domain from the vault root rather than assuming a top-level folder.
+    Shared by ``write_goal_file``, ``restore_goals_from_vault`` and routers
+    persisting the path of a file written via ``update_goal_file``.
     """
-    return str(filepath.relative_to(filepath.parents[1]))
+    vault = get_vault_path()
+    if vault is not None:
+        try:
+            return str(filepath.relative_to(vault))
+        except ValueError:
+            # Tests and recovery tooling may pass an ad-hoc objectives dir
+            # outside the currently configured vault; preserve the historical
+            # parent-of-objectives fallback for that repair path.
+            pass
+    try:
+        return str(filepath.relative_to(filepath.parents[1]))
+    except (IndexError, ValueError):
+        return filepath.name
 
 
 def update_goal_file(goal_id: int, title: str, content: str, metadata: dict) -> Path | None:
@@ -326,15 +581,19 @@ def _apply_restored_goal_refs(db: Session, pending_refs: list[tuple[int, dict]])
 
 
 def write_daily(db: Session, target_date: date | None = None) -> bool:
-    vault = get_vault_path()
-    if not vault:
+    """Write the event-driven daily note for a logical ritual day.
+
+    The note is machine-owned only inside explicit section markers. Regeneration
+    is idempotent and atomic, and user text outside those markers is preserved.
+    """
+    migrate_legacy_generated_files()
+    daily_dir = get_daily_dir()
+    if not daily_dir:
         return False
 
     # The daily note belongs to the logical (cutoff-aware) day (#1818) —
     # same definition of "today" as XP, streaks, mood and the ritual.
     today = target_date or get_logical_today()
-    daily_dir = vault / JOIDY_DIR / "daily"
-    daily_dir.mkdir(parents=True, exist_ok=True)
     filepath = daily_dir / f"{today.isoformat()}.md"
 
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
@@ -344,29 +603,205 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     notes_today = _get_notes_created_today(db, today)
     top_tags = _get_top_tags_week(db)
 
-    content = f"""---
-{JOIDY_HEADER}
-date: {today.isoformat()}
-xp_earned: {xp_today}
-streak_day: {stats.current_streak if stats else 0}
----
+    from models.calendar_task import CalendarTask
+    from models.daily_session import CLOSE_MODE_MANUAL, STARTUP_COMPLETED, STARTUP_SKIPPED, DailySession
+    from models.gamification import XPEvent
+    from models.mood_entry import MoodEntry
 
-# Daily Journal — {today.strftime("%B %d, %Y")}
+    session = db.query(DailySession).filter(DailySession.day == today).first()
+    plan = dict(session.plan_json or {}) if session is not None else {}
+    goal_ids = {
+        goal_id
+        for goal_id in [
+            plan.get("primary_goal_id"),
+            *(plan.get("secondary_goal_ids") or []),
+            *(plan.get("carry_over_goal_ids") or []),
+            *(plan.get("dropped_goal_ids") or []),
+        ]
+        if isinstance(goal_id, int)
+    }
+    goals = {g.id: g for g in db.query(Goal).filter(Goal.id.in_(goal_ids)).all()} if goal_ids else {}
 
-## Actividad de hoy
-- XP ganado: **{xp_today}**
-- Racha: **{stats.current_streak if stats else 0} días**
-- XP total: **{stats.total_xp if stats else 0}**
+    def goal_line(goal_id: int) -> str:
+        goal = goals.get(goal_id)
+        if goal is None:
+            return f"- Objetivo #{goal_id} (no disponible)"
+        mark = "x" if goal.is_completed else " "
+        return f"- [{mark}] {goal.title}"
 
-## Notas creadas hoy
-{_format_note_list(notes_today)}
+    primary_id = plan.get("primary_goal_id")
+    primary_lines = [goal_line(primary_id)] if isinstance(primary_id, int) else ["- (sin objetivo principal)"]
+    secondary_lines = [goal_line(gid) for gid in plan.get("secondary_goal_ids") or []] or ["- (sin secundarios)"]
 
-## Tags más activos esta semana
-{_format_tag_list(top_tags)}
-"""
+    light_task_ids = [gid for gid in plan.get("light_task_ids") or [] if isinstance(gid, int)]
+    if light_task_ids:
+        from sqlalchemy import or_
 
-    filepath.write_text(content, encoding="utf-8")
-    return True
+        task_filter = or_(CalendarTask.date == today, CalendarTask.id.in_(light_task_ids))
+    else:
+        task_filter = CalendarTask.date == today
+    calendar_tasks = (
+        db.query(CalendarTask)
+        .filter(task_filter)
+        .order_by(CalendarTask.start_time.asc(), CalendarTask.created_at.asc())
+        .all()
+    )
+    tasks_by_id = {task.id: task for task in calendar_tasks}
+
+    def task_text(task: CalendarTask) -> str:
+        mark = "x" if task.done else " "
+        if task.start_time:
+            end = f"–{task.end_time.strftime('%H:%M')}" if task.end_time else ""
+            when = f"{task.start_time.strftime('%H:%M')}{end}"
+        else:
+            when = "todo el día"
+        return f"- [{mark}] {when} — {task.title}"
+
+    light_lines = []
+    for task_id in light_task_ids:
+        task = tasks_by_id.get(task_id)
+        light_lines.append(task_text(task) if task is not None else goal_line(task_id))
+    if not light_lines:
+        light_lines = ["- (sin tareas ligeras)"]
+    block_lines = [task_text(task) for task in calendar_tasks] or ["- (sin bloques agendados)"]
+
+    mood_entry = None
+    if session is not None:
+        mood_entry = (
+            db.query(MoodEntry).filter(MoodEntry.user_id == session.user_id, MoodEntry.entry_date == today).first()
+        )
+    mood_text = f"{mood_entry.score}/5" if mood_entry is not None else "sin registrar"
+    plan_text = "\n".join(
+        [
+            "### Estado",
+            f"- Ánimo: **{mood_text}**",
+            "- Energía: **sin registrar**",
+            "",
+            "### Objetivo principal",
+            *primary_lines,
+            "",
+            "### Secundarios",
+            *secondary_lines,
+            "",
+            "### Tareas ligeras",
+            *light_lines,
+            "",
+            "### Bloques de tiempo",
+            *block_lines,
+        ]
+    )
+    if session is None:
+        plan_text += "\n\nStartup aún no iniciado."
+    elif session.startup_status == STARTUP_SKIPPED:
+        plan_text += "\n\nStartup marcado como omitido; puede completarse más tarde hoy."
+    elif session.startup_status != STARTUP_COMPLETED:
+        plan_text += "\n\nStartup en curso."
+
+    # Progress is derived from current goal state and pomodoro XP events whose
+    # UTC timestamps map onto this cutoff-aware ritual day.
+    planned_goals = list(goals.values())
+    done_goals = [g for g in planned_goals if g.is_completed]
+    pomodoro_count = 0
+    focus_minutes = 0
+    events = db.query(XPEvent).filter(XPEvent.event_type == "pomodoro_completed").all()
+    for event in events:
+        created = event.created_at
+        if created is None:
+            continue
+        aware = created.replace(tzinfo=UTC) if created.tzinfo is None else created
+        if get_logical_today(aware) != today:
+            continue
+        pomodoro_count += 1
+        try:
+            metadata = json.loads(event.metadata_json or "{}")
+            focus_minutes += int(metadata.get("duration_minutes") or 0)
+        except (ValueError, TypeError):
+            pass
+    progress_lines = [
+        f"- Objetivos del plan completados: **{len(done_goals)}/{len(planned_goals)}**"
+        if planned_goals
+        else "- Sin plan registrado todavía",
+        f"- Pomodoros completados: **{pomodoro_count}**",
+        f"- Minutos de foco: **{focus_minutes}**",
+    ]
+    if done_goals:
+        progress_lines.extend(["", "### Completados", *[f"- {g.title}" for g in done_goals]])
+    progress_text = "\n".join(progress_lines)
+
+    carried = plan.get("carry_over_goal_ids") or []
+    dropped = plan.get("dropped_goal_ids") or []
+
+    def planned_goal_title(goal_id: int) -> str:
+        goal = goals.get(goal_id)
+        return goal.title if goal is not None else f"Objetivo #{goal_id}"
+
+    if session is not None and session.closed_at is not None:
+        close_label = "manual" if session.close_mode == CLOSE_MODE_MANUAL else "automático"
+        result_lines = [
+            f"- Cierre: **{close_label}**",
+            f"- XP del día: **{xp_today}**",
+            f"- Minutos de foco: **{focus_minutes}**",
+        ]
+        if session.retro_line:
+            result_lines.append(f"- Retrospectiva: {session.retro_line}")
+        if done_goals:
+            result_lines.extend(["", "### Hechos", *[f"- {g.title}" for g in done_goals]])
+        if carried:
+            result_lines.extend(
+                [
+                    "",
+                    "### Arrastrados",
+                    *[f"- {planned_goal_title(gid)}" for gid in carried],
+                ]
+            )
+        if dropped:
+            result_lines.extend(
+                [
+                    "",
+                    "### Descartados",
+                    *[f"- {planned_goal_title(gid)}" for gid in dropped],
+                ]
+            )
+    else:
+        result_lines = ["- Día abierto — el resultado se sella al cerrar el día."]
+    result_text = "\n".join(result_lines)
+
+    activity_text = "\n".join(
+        [
+            f"- XP ganado: **{xp_today}**",
+            f"- Racha: **{stats.current_streak if stats else 0} días**",
+            f"- XP total: **{stats.total_xp if stats else 0}**",
+            "",
+            "### Notas creadas hoy",
+            _format_note_list(notes_today),
+            "",
+            "### Tags más activos esta semana",
+            _format_tag_list(top_tags),
+        ]
+    )
+
+    startup_value = session.startup_status if session is not None else "open"
+    closed_value = session.close_mode if session is not None and session.close_mode else "open"
+    frontmatter = {
+        "joidy_generated": True,
+        "date": today.isoformat(),
+        "xp_earned": xp_today,
+        "streak_day": stats.current_streak if stats else 0,
+        "startup": startup_value,
+        "closed": closed_value,
+        "primary_goal": primary_id if isinstance(primary_id, int) else "",
+    }
+    return _write_generated_note(
+        filepath,
+        title=f"Daily Journal — {today.strftime('%B %d, %Y')}",
+        frontmatter=frontmatter,
+        sections={
+            "plan": f"## Plan\n\n{plan_text}",
+            "progress": f"## Progreso\n\n{progress_text}",
+            "activity": f"## Actividad de hoy\n\n{activity_text}",
+            "result": f"## Resultado\n\n{result_text}",
+        },
+    )
 
 
 def write_objectives(db: Session) -> bool:
@@ -438,18 +873,15 @@ def slugify(text: str) -> str:
 
 
 def write_skills(db: Session) -> bool:
-    vault = get_vault_path()
-    if not vault:
+    migrate_legacy_generated_files()
+    skills_dir = get_skills_dir()
+    if not skills_dir:
         return False
-
-    joidy_dir = vault / JOIDY_DIR
-    joidy_dir.mkdir(parents=True, exist_ok=True)
-    filepath = joidy_dir / "skills.md"
+    filepath = skills_dir / "skills.md"
 
     skills = db.query(Skill).filter(Skill.level != "locked").order_by(Skill.note_count.desc()).all()
     tags = {t.id: t for t in db.query(Tag).all()}
 
-    # Build tree
     lines = []
     root_skills = [s for s in skills if tags.get(s.tag_id) and tags[s.tag_id].parent_id is None]
     for skill in root_skills:
@@ -458,17 +890,12 @@ def write_skills(db: Session) -> bool:
         _write_skill_children(skill.tag_id, skills, tags, lines, indent=1)
 
     skills_text = "\n".join(lines) if lines else "Sin habilidades aún. Crea notas y agrega tags para comenzar."
-    content = f"""---
-{JOIDY_HEADER}
----
-
-# Árbol de Habilidades
-
-{skills_text}
-"""
-
-    filepath.write_text(content, encoding="utf-8")
-    return True
+    return _write_generated_note(
+        filepath,
+        title="Árbol de Habilidades",
+        frontmatter={"joidy_generated": True},
+        sections={"skills": skills_text},
+    )
 
 
 def _get_notes_created_today(db: Session, today: date) -> list:

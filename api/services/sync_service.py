@@ -117,7 +117,7 @@ def resolve_conflict(
         # Accept remote content — read from the vault file. The source path is
         # confined exactly like write_to_vault (#1287, #1314): realpath +
         # commonpath against the vault root, ``.md`` only, no hidden dirs or
-        # ``_joidy/`` — so a stored path can never exfiltrate a file outside
+        # hidden directories — so a stored path can never exfiltrate a file outside
         # the vault (e.g. through a planted symlink). Every failure below
         # returns the same generic message: distinguishing "outside vault"
         # from "does not exist" would leak a file-existence oracle (#1314).

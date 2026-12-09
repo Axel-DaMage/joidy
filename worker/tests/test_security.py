@@ -166,14 +166,14 @@ class TestReplayPathValidation(unittest.TestCase):
             outside.write_text("secret", encoding="utf-8")
             assert not _is_valid_vault_path(str(root / ".." / "sneaky.md"), Change.added, root)
 
-    def test_joidy_dir_rejected(self):
+    def test_nonhidden_underscore_dir_path_is_not_location_filtered(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._vault(tmp)
-            jdir = root / "_joidy"
+            jdir = root / "_archive"
             jdir.mkdir()
             internal = jdir / "daily.md"
             internal.write_text("x", encoding="utf-8")
-            assert not _is_valid_vault_path(str(internal), Change.added, root)
+            assert _is_valid_vault_path(str(internal), Change.added, root)
 
     def test_non_md_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

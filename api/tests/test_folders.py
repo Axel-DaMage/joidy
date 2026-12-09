@@ -97,7 +97,6 @@ def test_list_folders_returns_nested_and_skips_internal(client, monkeypatch, tmp
     vault = str(tmp_path / "vault")
     os.makedirs(os.path.join(vault, "Proyectos", "Sub"), exist_ok=True)
     os.makedirs(os.path.join(vault, "Notas"), exist_ok=True)
-    os.makedirs(os.path.join(vault, "_joidy", "daily"), exist_ok=True)
     os.makedirs(os.path.join(vault, ".obsidian"), exist_ok=True)
     monkeypatch.setattr(settings, "obsidian_vault_path", vault)
 
@@ -160,11 +159,11 @@ def test_delete_folder_vault_root_rejected(client, monkeypatch, tmp_path):
 def test_delete_folder_hidden_or_internal_rejected(client, monkeypatch, tmp_path):
     """Dirs pruned from listing must be undeletable through the API (#1313).
 
-    _list_vault_folders hides dot-dirs and "_joidy" at any depth; allowing
+    _list_vault_folders hides dot-dirs at any depth; allowing
     DELETE on them would let the API destroy Obsidian config, git history or
-    internal state it never exposes.
+    hidden state it never exposes.
     """
-    protected = (".obsidian", ".git", ".trash", "_joidy", "parent/.hidden", "sub/_joidy")
+    protected = (".obsidian", ".git", ".trash", "parent/.hidden", "sub/.hidden")
     vault = str(tmp_path / "vault")
     for rel in protected:
         os.makedirs(os.path.join(vault, rel), exist_ok=True)
@@ -201,7 +200,7 @@ def test_create_folder_hidden_or_internal_rejected(client, monkeypatch, tmp_path
     os.makedirs(vault, exist_ok=True)
     monkeypatch.setattr(settings, "obsidian_vault_path", vault)
 
-    for bad in (".obsidian", "_joidy", "parent/.hidden"):
+    for bad in (".obsidian", ".git", "parent/.hidden"):
         resp = client.post("/folders/", json={"path": bad})
         assert resp.status_code == 400, f"expected 400 for {bad!r}"
         assert not os.path.exists(os.path.join(vault, bad))

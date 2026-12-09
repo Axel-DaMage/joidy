@@ -31,11 +31,6 @@ from services.env_file import read_env
 # ``/vault/C:/...`` target.
 _DRIVE_ABSOLUTE = re.compile(r"^[A-Za-z]:/")
 
-# Joidy-managed subtree inside the vault. Notes must never read or write it —
-# it holds Joidy-owned state files, not user notes (mirrors the worker-side
-# ``_is_joidy_file`` filter and the folders router's pruning).
-JOIDY_VAULT_DIR = "_joidy"
-
 
 def _clean_separators(path: str) -> str:
     """Normalize backslashes so Windows-style host paths can match."""
@@ -132,7 +127,7 @@ def resolve_confined_source_path(
       planted inside the vault pointing outside (#1287);
     - the path is the vault root itself rather than a file inside it;
     - a path component is hidden (leading ``.`` — covers ``.obsidian``,
-      ``.git``, dot-files) or is ``_joidy`` (#1314);
+      ``.git``, dot-files);
     - ``require_markdown`` is set and the filename does not end in ``.md``.
 
     Both the vault root and the candidate are compared via
@@ -153,7 +148,7 @@ def resolve_confined_source_path(
     parts = [p for p in rel.split(os.sep) if p not in ("", ".")]
     if not parts:
         return None
-    if any(p == ".." or p == JOIDY_VAULT_DIR or p.startswith(".") for p in parts):
+    if any(p == ".." or p.startswith(".") for p in parts):
         return None
     if require_markdown and not resolved.lower().endswith(".md"):
         return None

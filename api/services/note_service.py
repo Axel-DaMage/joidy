@@ -37,7 +37,7 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
     Confinement (#1287, #1314): the target is resolved with
     ``resolve_confined_source_path`` — realpath + commonpath against the
     effective vault root, ``.md`` only, and no hidden dirs (``.obsidian`` …)
-    or ``_joidy/`` — so prefix confusion (``/vault_evil``) and planted
+    or hidden directories — so prefix confusion (``/vault_evil``) and planted
     symlinks can never redirect the write outside the vault.
     """
     if from_vault:

@@ -229,13 +229,12 @@ describe('isValidFolderPath', () => {
     expect(isValidFolderPath('Areas/Diario')).toBe(true);
   });
 
-  it('rejects empty, traversal, hidden and internal segments', () => {
+  it('rejects empty, traversal and hidden segments', () => {
     expect(isValidFolderPath('')).toBe(false);
     expect(isValidFolderPath('.')).toBe(false);
     expect(isValidFolderPath('..')).toBe(false);
     expect(isValidFolderPath('a/../b')).toBe(false);
     expect(isValidFolderPath('.obsidian')).toBe(false);
-    expect(isValidFolderPath('_joidy')).toBe(false);
     expect(isValidFolderPath('a//b')).toBe(false);
     expect(isValidFolderPath('bad:name')).toBe(false);
     expect(isValidFolderPath('bad\\name')).toBe(false);

@@ -16,6 +16,7 @@ from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
     write_env,
 )
 from services.inbox_service import InboxConflictError, InboxValidationError
+from services.joidy_vault_writer import validate_managed_folder
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/config", tags=["config"])
@@ -24,6 +25,8 @@ CONFIG_KEYS = {
     "gemini_api_key": "GEMINI_API_KEY",
     "obsidian_vault_path": "OBSIDIAN_VAULT_PATH",
     "daily_notes_folder": "DAILY_NOTES_FOLDER",
+    "vault_objectives_folder": "VAULT_OBJECTIVES_FOLDER",
+    "vault_skills_folder": "VAULT_SKILLS_FOLDER",
     "github_token": "GITHUB_TOKEN",
     "github_username": "GITHUB_USERNAME",
     "github_client_id": "GITHUB_CLIENT_ID",
@@ -59,6 +62,8 @@ PUBLIC_KEYS = {
     "gemini_api_key": False,
     "obsidian_vault_path": True,
     "daily_notes_folder": True,
+    "vault_objectives_folder": True,
+    "vault_skills_folder": True,
     "github_token": False,
     "github_username": True,
     "github_client_id": False,
@@ -96,6 +101,8 @@ class ConfigResponse(BaseModel):
     gemini_api_key: str | None = None
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
+    vault_objectives_folder: str | None = None
+    vault_skills_folder: str | None = None
     github_username: str | None = None
     github_token: str | None = None
     github_client_id: str | None = None
@@ -116,6 +123,8 @@ class ConfigUpdate(BaseModel):
     gemini_api_key: str | None = None
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
+    vault_objectives_folder: str | None = None
+    vault_skills_folder: str | None = None
     vault_inbox_folder: str | None = None
     github_token: str | None = None
     github_username: str | None = None
@@ -199,10 +208,22 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
     new_vault = update_data.get("obsidian_vault_path", "")
     vault_changed = bool(new_vault) and new_vault != old_vault
 
+    managed_folder_defaults = {
+        "daily_notes_folder": "Diario",
+        "vault_objectives_folder": "Objetivos",
+        "vault_skills_folder": "Habilidades",
+    }
     for short_key, env_key in CONFIG_KEYS.items():
         if short_key in update_data:
             value = update_data[short_key]
             if value is not None:
+                if short_key in managed_folder_defaults and value.strip():
+                    default = managed_folder_defaults[short_key]
+                    if validate_managed_folder(value, default) != value.strip():
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Invalid value for '{short_key}': folder must be a safe vault-relative path",
+                        )
                 try:
                     env_vars[env_key] = validate_env_value(env_key, value)
                 except ValueError as exc:
@@ -271,6 +292,8 @@ def get_key_description(key: str) -> str:
         "gemini_api_key": "API key for Google Gemini AI",
         "obsidian_vault_path": "Path to your Obsidian vault (supports ~ for home-relative, expanded by `joidy up`)",
         "daily_notes_folder": "Relative folder inside your vault for daily notes",
+        "vault_objectives_folder": "Relative folder inside your vault for managed goal files",
+        "vault_skills_folder": "Relative folder inside your vault for the generated skills overview",
         "github_token": "GitHub Personal Access Token",
         "github_username": "GitHub username",
         "github_client_id": "GitHub OAuth App client ID",

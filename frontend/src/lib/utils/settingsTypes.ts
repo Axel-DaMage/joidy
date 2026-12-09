@@ -5,6 +5,8 @@ export interface SystemConfig {
   obsidian_vault_path: string;
   daily_notes_folder: string;
   vault_inbox_folder: string;
+  vault_objectives_folder: string;
+  vault_skills_folder: string;
   github_token: string;
   github_username: string;
   github_client_id: string;

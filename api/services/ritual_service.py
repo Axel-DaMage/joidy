@@ -16,6 +16,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException
+from models.calendar_task import CalendarTask
 from models.daily_session import (
     CLOSE_MODE_AUTO,
     CLOSE_MODE_MANUAL,
@@ -74,6 +75,20 @@ _PLANNABLE_GOAL_STATES = (GoalState.INBOX, GoalState.ACTIVE, GoalState.PAUSED)
 # defaults to ON: an unset, malformed or non-boolean value must never
 # silently unlock the app (#1819).
 STARTUP_LOCK_STORAGE_KEY = "user_settings:ritual_startup_lock"
+
+
+def _refresh_daily_note(db: Session, ritual_day: date) -> None:
+    """Best-effort event-driven daily-note refresh (#1814).
+
+    Vault availability must never change ritual semantics, so write failures
+    are logged and swallowed here; the worker fallback rewrites the note later.
+    """
+    try:
+        from services.joidy_vault_writer import write_daily
+
+        write_daily(db, target_date=ritual_day)
+    except Exception:
+        logger.warning("Failed to refresh daily note for %s", ritual_day, exc_info=True)
 
 
 def _checkin_ritual_streak(db: Session, ritual_day: date) -> None:
@@ -224,7 +239,7 @@ def _validate_plan(
     """
     secondary = [g for g in _dedupe_ids(secondary_goal_ids) if g != primary_goal_id]
     light = _dedupe_ids(light_task_ids)
-    goal_ids = {primary_goal_id, *secondary, *light}
+    goal_ids = {primary_goal_id, *secondary}
     goals = {g.id: g for g in db.query(Goal).filter(Goal.id.in_(goal_ids)).all()}
     for goal_id in goal_ids:
         goal = goals.get(goal_id)
@@ -235,6 +250,11 @@ def _validate_plan(
                 status_code=422,
                 detail=f"Goal {goal_id} is not plannable (state={goal.state.value})",
             )
+    if light:
+        existing_tasks = {task.id for task in db.query(CalendarTask).filter(CalendarTask.id.in_(light)).all()}
+        for task_id in light:
+            if task_id not in existing_tasks:
+                raise HTTPException(status_code=422, detail=f"Light task {task_id} does not exist")
     return {
         "primary_goal_id": primary_goal_id,
         "secondary_goal_ids": secondary,
@@ -280,6 +300,7 @@ def complete_startup(
     if started is not None and completed is not None and completed - started < STARTUP_FAST_THRESHOLD:
         award_ritual_event(db, "ritual_startup_fast", session.day)
     _checkin_ritual_streak(db, session.day)
+    _refresh_daily_note(db, session.day)
     return session
 
 
@@ -316,6 +337,7 @@ def skip_startup(db: Session, user_id: int) -> DailySession:
         session.skipped_at = datetime.now(UTC)
     db.commit()
     db.refresh(session)
+    _refresh_daily_note(db, session.day)
     return session
 
 
@@ -366,6 +388,7 @@ def close_session(
     # (Startup step-0 resolution, bulk stale close) never pays.
     if session.close_mode == CLOSE_MODE_MANUAL:
         award_ritual_event(db, "ritual_day_closed", session.day)
+    _refresh_daily_note(db, session.day)
     return session
 
 

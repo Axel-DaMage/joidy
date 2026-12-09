@@ -114,7 +114,7 @@ Internal comms:
 Factory pattern (`clients/`) for 6 providers (Gemini, OpenAI, Anthropic, Cohere, Ollama, OpenRouter). Endpoints: `/embed`, `/classify`, `/rag`. Tests in `ai-service/tests/`.
 
 ### Worker
-Two concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounce) + `schedule_daily_writes()` (writes _joidy/ files at midnight). Lightweight HTTP server on port 8001 exposes `/metrics` and `/health`. Tests in `worker/tests/`.
+Two concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounce) + `schedule_daily_writes()` (writes generated vault files at the ritual-day cutoff). Lightweight HTTP server on port 8001 exposes `/metrics` and `/health`. Tests in `worker/tests/`.
 
 ### Frontend (`frontend/src/`)
 - `routes/`: SvelteKit pages (notes, goals, graph, skills, streaks, ai, etc.)
@@ -179,7 +179,7 @@ When working as an autonomous coding agent on this codebase:
 7. ~~Vault watcher can leave orphaned tasks~~ — **Fixed**: `worker/watchers/vault_watcher.py` has `PersistentEventLog` for crash recovery, `_in_flight` task tracking, graceful two-phase shutdown with `asyncio.shield`, and per-file locks.
 8. ai-service `/cluster` endpoint had connection leak + SQL injection — **Fixed** (#610).
 9. ai-service database engine missing `pool_pre_ping`/`pool_recycle` — **Fixed** (#611).
-10. `DELETE /folders/{path}` could rmtree the vault root (`.`, `a/..`, `%2e%2e`) and hidden/internal dirs (`.obsidian`, `.git`, `_joidy`) — **Fixed** (#1313): `_get_safe_path` rejects vault-root resolution and any segment matching `_is_hidden_or_internal` (shared with `_list_vault_folders`), and delete now runs `_validate_folder_name` like create.
+10. `DELETE /folders/{path}` could rmtree the vault root (`.`, `a/..`, `%2e%2e`) and hidden dirs (`.obsidian`, `.git`) — **Fixed** (#1313): `_get_safe_path` rejects vault-root resolution and any segment matching `_is_hidden_or_internal` (shared with `_list_vault_folders`), and delete now runs `_validate_folder_name` like create.
 
 ## System Install (AUR) vs Git Clone
 
@@ -244,7 +244,7 @@ on. With the flag off, `/system/power` mutation routes are not registered and
   per-table row counts. Needs a running stack.
 
 ## Constraints
-- Joidy never modifies vault files outside `_joidy/` and its explicitly
+- Joidy never modifies vault files outside its explicitly
   configured managed folders (#1811: the vault inbox folder configured via the
   `vault_inbox_folder` `system_config` key — `Objetivos/` is the precedent)
 - Never commit `.env` or `data/` (in `.gitignore`)

@@ -134,12 +134,14 @@ class TestVaultFilesystemMock(unittest.TestCase):
             _write_md(md, "Deep", "Nested note")
             assert md.exists()
 
-    def test_temp_vault_joidy_dir_excluded(self):
+    def test_temp_vault_generated_marker_detected(self):
         with tempfile.TemporaryDirectory() as vault:
             vault_path = Path(vault)
-            joidy_md = vault_path / "_joidy" / "daily.md"
-            _write_md(joidy_md, "Daily", "Internal")
-            assert vault_watcher._is_joidy_file(str(joidy_md))
+            generated_md = vault_path / "Diario" / "daily.md"
+            _write_md(generated_md, "Daily", "Internal")
+            fm, _ = vault_watcher._parse_frontmatter(generated_md.read_text(encoding="utf-8"))
+            assert not vault_watcher._is_generated_file(fm)
+            assert vault_watcher._is_generated_file({"joidy_generated": "true"})
 
 
 class TestVaultWatcherIntegration(unittest.IsolatedAsyncioTestCase):
@@ -408,12 +410,11 @@ class TestVaultConflictEdgeCases(unittest.IsolatedAsyncioTestCase):
             assert client.delete.call_count == 0
             assert client.post.call_count == 0
 
-    async def test_joidy_dir_events_not_processed(self):
-        """Events for files inside _joidy/ are filtered by the watcher loop,
-        not by the consumer. Verify the filter helper used by watch_vault."""
-        assert vault_watcher._is_joidy_file("/vault/_joidy/daily.md")
-        assert vault_watcher._is_joidy_file("/vault/notes/_joidy/x.md")
-        assert not vault_watcher._is_joidy_file("/vault/notes/real.md")
+    async def test_generated_marker_events_not_processed(self):
+        """Machine-owned generated files are skipped after frontmatter parsing."""
+        assert vault_watcher._is_generated_file({"joidy_generated": "true"})
+        assert not vault_watcher._is_generated_file({"joidy_managed": "true"})
+        assert not vault_watcher._is_generated_file({})
 
     async def test_modify_then_delete_same_batch_deletes(self):
         """A modify followed by a delete in the same batch: last-write-wins

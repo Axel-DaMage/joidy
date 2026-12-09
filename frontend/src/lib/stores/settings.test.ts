@@ -12,7 +12,6 @@ import {
   showFrontmatter,
   showTrash,
   showHiddenFiles,
-  writeInObsidian,
   use24HourClock,
   hideTagsLine,
   devMode,
@@ -61,7 +60,6 @@ describe('settings store — initial values', () => {
     expect(get(showTrash)).toBe(true);
     expect(get(showFrontmatter)).toBe(false);
     expect(get(showHiddenFiles)).toBe(false);
-    expect(get(writeInObsidian)).toBe(false);
   });
 
   it('use24HourClock defaults to true, hideTagsLine true', () => {

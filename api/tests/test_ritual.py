@@ -8,6 +8,7 @@ of stale sessions.
 
 import threading
 from datetime import date, timedelta
+from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
@@ -370,14 +371,16 @@ class TestRouter:
         goal = Goal(title="Primary")
         db_session.add(goal)
         db_session.commit()
-        resp = client.post(
-            "/ritual/startup/complete",
-            json={"plan": {"primary_goal_id": goal.id, "secondary_goal_ids": [], "light_task_ids": []}},
-        )
+        with patch("services.joidy_vault_writer.write_daily", return_value=True) as mock_write:
+            resp = client.post(
+                "/ritual/startup/complete",
+                json={"plan": {"primary_goal_id": goal.id, "secondary_goal_ids": [], "light_task_ids": []}},
+            )
         assert resp.status_code == 200
         body = resp.json()
         assert body["startup_status"] == "completed"
         assert body["plan"]["primary_goal_id"] == goal.id
+        mock_write.assert_called_once()
 
     def test_complete_endpoint_rejects_unknown_goal(self, client):
         resp = client.post("/ritual/startup/complete", json={"plan": {"primary_goal_id": 424242}})

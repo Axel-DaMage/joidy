@@ -17,8 +17,9 @@ from models.config import SystemConfig
 from models.goal import Goal, GoalContext, GoalState, GoalTemporality
 from models.planning import PlanningAssignment
 from services import shortlist_service as svc
+from services.timezone_utils import get_ritual_day
 
-TODAY = date.today()
+TODAY = get_ritual_day()
 
 
 def _goal(db, **kwargs) -> Goal:
@@ -244,7 +245,7 @@ def test_shortlist_adaptive_raise(db_session):
             title=f"done-{i}",
             state=GoalState.COMPLETED,
             is_completed=True,
-            completed_at=datetime.now(UTC) - timedelta(days=1),
+            completed_at=datetime.combine(TODAY - timedelta(days=1), time(12), tzinfo=UTC),
         )
         db_session.add(PlanningAssignment(date=TODAY - timedelta(days=1), goal_id=g.id))
     _active(db_session, 11)  # base 3

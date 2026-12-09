@@ -18,7 +18,7 @@ from watchers.vault_watcher import (
     _extract_tags_from_content,
     _Fingerprint,
     _fingerprint,
-    _is_joidy_file,
+    _is_generated_file,
     _is_safe_vault_file,
     _parse_frontmatter,
     delete_note_by_path,
@@ -63,9 +63,10 @@ class TestVaultParsing(unittest.TestCase):
         assert "idea" in tags
         assert "meeting" in tags
 
-    def test_is_joidy_file(self):
-        assert _is_joidy_file("/vault/_joidy/sync.md")
-        assert not _is_joidy_file("/vault/notes/page.md")
+    def test_is_generated_file(self):
+        assert _is_generated_file({"joidy_generated": "true"})
+        assert not _is_generated_file({"joidy_managed": "true"})
+        assert not _is_generated_file({})
 
     def test_fingerprint_stable_and_distinct(self):
         assert _fingerprint("abc") == _fingerprint("abc")

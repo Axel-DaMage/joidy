@@ -307,7 +307,7 @@ import { refreshRitual } from '$lib/stores/ritual';
   }
 
   /** Persist the folder names and, when a session exists, push them to the
-   *  backend: `daily_notes_folder` + `vault_inbox_folder` via POST /config —
+   *  backend: `daily_notes_folder` + managed-folder keys via POST /config —
    *  the inbox key owns its rename/adopt/create matrix server-side (#1811),
    *  so the inbox is deliberately NOT pre-created here. The remaining
    *  managed folders are still created best-effort. Sanitized through
@@ -321,6 +321,8 @@ import { refreshRitual } from '$lib/stores/ritual';
       await api.config.update({
         daily_notes_folder: names.dailyNotes,
         vault_inbox_folder: names.inbox,
+        vault_objectives_folder: names.objectives,
+        vault_skills_folder: names.skills,
       });
     } catch (e) {
       logger.warn('[setupWizard] vault folder config update failed:', e);
