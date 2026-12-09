@@ -2397,6 +2397,10 @@
         "lightPlaceholder": "Light task name…",
         "noGoals": "You have no active goals.",
         "noGoalsFallback": "Create a goal first, then come back to the ritual.",
+        "createFirstHint": "Create your first goal here without leaving the ritual.",
+        "createPlaceholder": "Your primary goal name…",
+        "createAction": "Create and choose",
+        "createError": "Could not create the goal.",
         "reasons": {
           "other": "Suggested"
         },

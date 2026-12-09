@@ -132,7 +132,7 @@
     const [inboxRes, shortlistRes, goalsRes, calRes, notesRes] = await Promise.allSettled([
       api.ritual.inbox(),
       api.ritual.shortlist(),
-      api.goals.list(undefined, undefined, { state: 'ACTIVE' }, { silent: true }),
+      api.goals.list(undefined, undefined, undefined, { silent: true }),
       api.google.calendarStatus(),
       api.notes.list(),
     ]);
@@ -203,6 +203,12 @@
   }
 
   let yesterdayPendingCount = $derived(yesterdayPlanGoalIds().length);
+
+  /** A goal created inline in Choose joins the entity cache immediately so
+   * scheduling and launch can resolve it without refetching the list. */
+  function handleGoalCreated(goal: Goal): void {
+    goals = [...goals.filter((g) => g.id !== goal.id), goal];
+  }
 
   // ── Step actions ─────────────────────────────────────────────────────────
   async function materializeLightTasks(): Promise<void> {
@@ -450,7 +456,11 @@
 
       <section class="ritual-body" aria-live="polite">
         {#key currentStep.id}
-          <div class="ritual-step" in:enter={{ duration: 220, x: 14 }}>
+          <div
+            class="ritual-step"
+            class:calendar-step={currentStep.id === 'schedule' && ctx.calendarAvailable}
+            in:enter={{ duration: 220, x: 14 }}
+          >
             {#if currentStep.id === 'close_yesterday'}
               <StepCloseYesterday
                 pendingCount={yesterdayPendingCount}
@@ -465,10 +475,10 @@
                 onDump={dump}
               />
             {:else if currentStep.id === 'choose'}
-              <StepChoose {ctx} {shortlist} {shortlistFailed} {goals} bind:lightTasks />
+              <StepChoose bind:ctx {shortlist} {goals} bind:lightTasks onGoalCreated={handleGoalCreated} />
             {:else if currentStep.id === 'schedule'}
               <StepSchedule
-                {ctx}
+                bind:ctx
                 {chosenGoals}
                 {templateNotes}
                 onScheduledChange={(ids) => (ctx.scheduledGoalIds = new Set(ids))}
@@ -701,15 +711,29 @@
     background: var(--bg);
     display: flex;
     flex-direction: column;
+    padding: var(--s4);
   }
 
+  /* Keep short steps optically centered without clipping tall ones: auto
+     margins absorb spare space, but collapse to zero once the content needs
+     the full height and the body starts scrolling. */
   .ritual-step {
-    flex: 1;
+    width: min(820px, 100%);
+    margin: auto;
+    flex: none;
     display: flex;
     flex-direction: column;
+    overflow: visible;
+  }
+
+  /* The embedded real calendar needs the whole body surface to remain
+     operable; the compact ordering fallback still uses the centered measure. */
+  .ritual-step.calendar-step {
+    width: 100%;
+    height: 100%;
     min-height: 0;
-    padding: var(--s4);
-    overflow-y: auto;
+    margin: 0;
+    overflow: hidden;
   }
 
   .ritual-foot {

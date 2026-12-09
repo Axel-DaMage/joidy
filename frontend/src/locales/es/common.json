@@ -2397,6 +2397,10 @@
       "lightPlaceholder": "Nombre de la tarea ligera…",
       "noGoals": "No tienes metas activas.",
       "noGoalsFallback": "Crea una meta primero y vuelve al ritual.",
+      "createFirstHint": "Crea tu primera meta aquí, sin salir del ritual.",
+      "createPlaceholder": "Nombre de tu meta principal…",
+      "createAction": "Crear y elegir",
+      "createError": "No se pudo crear la meta.",
       "reasons": {
         "other": "Sugerida"
       },

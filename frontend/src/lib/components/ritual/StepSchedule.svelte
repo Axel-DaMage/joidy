@@ -18,7 +18,7 @@
   import { popIn, staggerDelay } from '$lib/utils/motion';
 
   let {
-    ctx,
+    ctx = $bindable<RitualContext>(),
     chosenGoals,
     templateNotes = [],
     onScheduledChange,

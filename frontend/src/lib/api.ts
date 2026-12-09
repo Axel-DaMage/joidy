@@ -1255,17 +1255,23 @@ export interface RitualToday {
   previous_session: RitualSession | null;
 }
 
-/** `GET /ritual/shortlist` item (#1810) — ranked candidate + why it was picked. */
+/** `GET /ritual/shortlist` candidate (#1810) — shallow ranked goal reference
+ * plus why it was picked. Consumers resolve `goal_id` against the goals list.
+ */
 export interface RitualShortlistItem {
-  goal: Goal;
+  goal_id: number;
+  title: string;
+  state: GoalState;
+  context: GoalContext;
+  temporality: Goal['temporality'];
+  priority: number;
   reasons: string[];
-  score: number;
 }
 
 export type RitualShortlistLimitSource = 'manual' | 'base' | 'adaptive' | 'capacity';
 
 export interface RitualShortlist {
-  items: RitualShortlistItem[];
+  candidates: RitualShortlistItem[];
   /** Cap on secondary goals for the day (light tasks never count). */
   limit: number;
   limit_source: RitualShortlistLimitSource;
@@ -2455,9 +2461,9 @@ export const api = {
      * backend lands — callers fall back to top active goals by priority. */
     shortlist: () =>
       req<RitualShortlist>('GET', '/ritual/shortlist', undefined, { silent: true }),
-    /** Unified triage list (#1811). May 404 until that backend lands — the
-     * Empty step then reports itself not applicable and is auto-skipped. */
+    /** Unified triage list (#1811). Lives outside the ritual namespace so
+     * the same inbox stays usable outside the ritual flow. */
     inbox: () =>
-      req<RitualInboxItem[]>('GET', '/ritual/inbox', undefined, { silent: true }),
+      req<RitualInboxItem[]>('GET', '/inbox', undefined, { silent: true }),
   },
 };
