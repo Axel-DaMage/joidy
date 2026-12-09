@@ -1,7 +1,12 @@
 import { writable, get, derived } from 'svelte/store';
 import { api } from '$lib/api';
+import { getToken } from '$lib/stores/session';
 import { logger } from '$lib/utils/logger';
-import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
+import {
+  loadUserSettings,
+  patchUserSettings,
+  userSettingsRemoteSynced,
+} from '$lib/utils/userSettings';
 import { showNotification } from './gamification';
 
 export type Phase = 'work' | 'break' | 'longBreak';
@@ -52,13 +57,54 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
-function persistPomodoroPrefs() {
-  patchUserSettings({
-    pomodoro: {
-      workMins: get(workMins),
-      breakMins: get(breakMins),
-    }
+let remoteMirrorSubscription: (() => void) | null = null;
+
+function writePomodoroMirror() {
+  // Read the blob at write time rather than capturing the store values: when
+  // this fires after remote hydration, the blob has already been reconciled
+  // and is the authoritative render cache (#1764).
+  const saved = loadUserSettings().pomodoro;
+  const prefs = {
+    workMins: clampInt(saved?.workMins ?? get(workMins), 1, 180, 25),
+    breakMins: clampInt(saved?.breakMins ?? get(breakMins), 1, 120, 5),
+  };
+  api.userSettings.set('pomodoro', prefs).catch((e: unknown) => {
+    logger.warn('[pomodoro] remote prefs mirror failed:', e);
   });
+}
+
+function queuePomodoroMirror() {
+  if (!getToken()) return;
+  if (get(userSettingsRemoteSynced)) {
+    writePomodoroMirror();
+    return;
+  }
+  // Never write before the ui-preferences blob has been read and merged —
+  // a stale boot cache would otherwise clobber the durable remote state.
+  // When sync completes (including a later reconcile), flush once using the
+  // post-merge blob.
+  if (remoteMirrorSubscription) return;
+  remoteMirrorSubscription = userSettingsRemoteSynced.subscribe((synced) => {
+    if (!synced) return;
+    remoteMirrorSubscription?.();
+    remoteMirrorSubscription = null;
+    if (getToken()) writePomodoroMirror();
+  });
+}
+
+function persistPomodoroPrefs() {
+  const prefs = {
+    workMins: get(workMins),
+    breakMins: get(breakMins),
+  };
+  patchUserSettings({ pomodoro: prefs });
+  // Best-effort mirror under its own user-settings key so backend readers
+  // (e.g. the ritual shortlist capacity check, #1819) can resolve the
+  // configured durations without parsing the whole UI blob. Silent — the
+  // local blob stays the render cache and never blocks on this write. Skip
+  // while unauthenticated: a 401 here would trip the global expired-session
+  // handling during first-run setup, before the wizard's auto-login exists.
+  queuePomodoroMirror();
 }
 
 export function initPomodoroSettings() {

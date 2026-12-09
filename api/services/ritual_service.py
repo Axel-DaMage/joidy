@@ -11,6 +11,7 @@ eagerly in bulk (sessions older than yesterday) or lazily when the Startup
 step 0 resolves yesterday.
 """
 
+import json
 import logging
 from datetime import UTC, date, datetime, timedelta
 
@@ -25,6 +26,7 @@ from models.daily_session import (
     DailySession,
 )
 from models.goal import Goal, GoalState
+from repositories import ConfigRepository
 from services import personal_streak_service as _streak_service
 from services.gamification_engine import award_ritual_event
 from services.timezone_utils import get_ritual_cutoff_hour, get_ritual_day
@@ -66,6 +68,12 @@ RITUAL_STEPS: tuple[str, ...] = (
 # Goal states that may be planned for a ritual day. Terminal states
 # (completed/failed/cancelled) are rejected on Startup completion.
 _PLANNABLE_GOAL_STATES = (GoalState.INBOX, GoalState.ACTIVE, GoalState.PAUSED)
+
+# Stored via ``PUT /user-settings/ritual_startup_lock`` — the value column
+# holds ``json.dumps`` of the payload, i.e. a JSON boolean. The Startup lock
+# defaults to ON: an unset, malformed or non-boolean value must never
+# silently unlock the app (#1819).
+STARTUP_LOCK_STORAGE_KEY = "user_settings:ritual_startup_lock"
 
 
 def _checkin_ritual_streak(db: Session, ritual_day: date) -> None:
@@ -364,3 +372,21 @@ def close_session(
 def cutoff_hour() -> int:
     """The effective ritual-day cutoff hour (0-23) for this deployment."""
     return get_ritual_cutoff_hour()
+
+
+def startup_lock_enabled(db: Session) -> bool:
+    """Whether the Startup lock preference is on — default True (#1819).
+
+    Reads ``user_settings:ritual_startup_lock`` from ``system_config`` (the
+    same namespaced JSON store ``shortlist_service`` uses). The lock fails
+    closed: unset, malformed or non-boolean values all resolve to True, so a
+    corrupt blob can never leave the app unlocked.
+    """
+    raw = ConfigRepository(db).get(STARTUP_LOCK_STORAGE_KEY)
+    if raw is None:
+        return True
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        return True
+    return value if isinstance(value, bool) else True

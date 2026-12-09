@@ -1243,6 +1243,10 @@ export interface RitualToday {
   session: RitualSession;
   ritual_day: string;
   cutoff_hour: number;
+  /** Whether the mandatory Startup lock is enabled server-side (#1819).
+   * Optional for backwards compatibility: an older backend omits the field,
+   * which consumers must treat as `true` (locked). */
+  startup_lock_enabled?: boolean;
   /** Applicable Startup step ids in canonical order (`close_yesterday` is
    * omitted when no previous session is left open). */
   steps: RitualStepId[];
@@ -1251,17 +1255,23 @@ export interface RitualToday {
   previous_session: RitualSession | null;
 }
 
-/** `GET /ritual/shortlist` item (#1810) — ranked candidate + why it was picked. */
+/** `GET /ritual/shortlist` candidate (#1810) — shallow ranked goal reference
+ * plus why it was picked. Consumers resolve `goal_id` against the goals list.
+ */
 export interface RitualShortlistItem {
-  goal: Goal;
+  goal_id: number;
+  title: string;
+  state: GoalState;
+  context: GoalContext;
+  temporality: Goal['temporality'];
+  priority: number;
   reasons: string[];
-  score: number;
 }
 
 export type RitualShortlistLimitSource = 'manual' | 'base' | 'adaptive' | 'capacity';
 
 export interface RitualShortlist {
-  items: RitualShortlistItem[];
+  candidates: RitualShortlistItem[];
   /** Cap on secondary goals for the day (light tasks never count). */
   limit: number;
   limit_source: RitualShortlistLimitSource;
@@ -2074,7 +2084,7 @@ export const api = {
         obsidian_vault_path,
       }),
 
-    get: () =>
+    get: (opts?: RequestOptions) =>
       req<{
         gemini_api_key: string | null;
         obsidian_vault_path: string | null;
@@ -2091,8 +2101,9 @@ export const api = {
         embedding_model: string | null;
         app_env: string | null;
         vault_inbox_folder: string | null;
+        ritual_day_cutoff_hour: string | null;
         configured_keys: string[];
-      }>('GET', '/config/'),
+      }>('GET', '/config/', undefined, opts),
     update: (data: {
       gemini_api_key?: string;
       obsidian_vault_path?: string;
@@ -2111,6 +2122,7 @@ export const api = {
       embedding_model?: string;
       telegram_bot_token?: string;
       telegram_allowed_user_id?: string;
+      ritual_day_cutoff_hour?: string;
     }) =>
       req<{
         status: string;
@@ -2449,9 +2461,9 @@ export const api = {
      * backend lands — callers fall back to top active goals by priority. */
     shortlist: () =>
       req<RitualShortlist>('GET', '/ritual/shortlist', undefined, { silent: true }),
-    /** Unified triage list (#1811). May 404 until that backend lands — the
-     * Empty step then reports itself not applicable and is auto-skipped. */
+    /** Unified triage list (#1811). Lives outside the ritual namespace so
+     * the same inbox stays usable outside the ritual flow. */
     inbox: () =>
-      req<RitualInboxItem[]>('GET', '/ritual/inbox', undefined, { silent: true }),
+      req<RitualInboxItem[]>('GET', '/inbox', undefined, { silent: true }),
   },
 };

@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { get } from 'svelte/store';
 import type { RitualSession, RitualToday } from '$lib/api';
-import { resetRitual, ritualCloseAvailable, ritualSession } from './ritual';
+import {
+  dismissTakeover,
+  requestStartup,
+  resetRitual,
+  ritualCloseAvailable,
+  ritualDoStartupAvailable,
+  ritualLocked,
+  ritualSession,
+  ritualTakeoverOpen,
+} from './ritual';
 
 function makeSession(overrides: Partial<RitualSession> = {}): RitualSession {
   return {
@@ -72,5 +81,79 @@ describe('ritualCloseAvailable', () => {
       }),
     );
     expect(get(ritualCloseAvailable)).toBe(false);
+  });
+});
+
+describe('startup lock + manual entry (#1819)', () => {
+  beforeEach(() => resetRitual());
+
+  it.each(['pending', 'in_progress'] as const)(
+    'locks the takeover while startup_status is %s (missing flag = locked)',
+    (startup_status) => {
+      ritualSession.set(
+        makeToday({ session: makeSession({ startup_status }) }),
+      );
+      expect(get(ritualLocked)).toBe(true);
+      expect(get(ritualTakeoverOpen)).toBe(true);
+      expect(get(ritualDoStartupAvailable)).toBe(false);
+    },
+  );
+
+  it.each(['pending', 'in_progress'] as const)(
+    'does not lock while %s when startup_lock_enabled is false',
+    (startup_status) => {
+      ritualSession.set(
+        makeToday({
+          startup_lock_enabled: false,
+          session: makeSession({ startup_status }),
+        }),
+      );
+      expect(get(ritualLocked)).toBe(false);
+      expect(get(ritualTakeoverOpen)).toBe(false);
+      // …but the header's manual "Do Startup" entry stays reachable.
+      expect(get(ritualDoStartupAvailable)).toBe(true);
+    },
+  );
+
+  it('keeps the manual entry after a skipped day (unchanged #1809)', () => {
+    ritualSession.set(
+      makeToday({
+        session: makeSession({
+          startup_status: 'skipped',
+          skipped_at: '2026-12-08T09:00:00Z',
+        }),
+      }),
+    );
+    expect(get(ritualDoStartupAvailable)).toBe(true);
+  });
+
+  it('hides the manual entry once the startup completed', () => {
+    ritualSession.set(makeToday({ startup_lock_enabled: false }));
+    expect(get(ritualDoStartupAvailable)).toBe(false);
+  });
+
+  it('manual request opens the takeover while the lock is disabled', () => {
+    ritualSession.set(
+      makeToday({
+        startup_lock_enabled: false,
+        session: makeSession({ startup_status: 'pending' }),
+      }),
+    );
+    requestStartup();
+    expect(get(ritualTakeoverOpen)).toBe(true);
+    dismissTakeover();
+    expect(get(ritualTakeoverOpen)).toBe(false);
+  });
+
+  it('manual re-entry after skip still works (unchanged #1809)', () => {
+    ritualSession.set(
+      makeToday({
+        session: makeSession({ startup_status: 'skipped' }),
+      }),
+    );
+    requestStartup();
+    expect(get(ritualTakeoverOpen)).toBe(true);
+    dismissTakeover();
+    expect(get(ritualTakeoverOpen)).toBe(false);
   });
 });

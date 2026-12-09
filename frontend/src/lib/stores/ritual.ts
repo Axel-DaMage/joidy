@@ -6,10 +6,12 @@ import { logger } from '$lib/utils/logger';
 
 /**
  * Ritual lock (#1809): while today's daily session reports
- * `startup_status: 'pending' | 'in_progress'`, the root layout renders only
- * the Startup takeover — sidebar, header tabs, status-bar actions and the
- * command palette never mount, so no route is reachable by mouse, keyboard
- * shortcut, palette or direct URL.
+ * `startup_status: 'pending' | 'in_progress'` AND the `/ritual/today`
+ * envelope's `startup_lock_enabled` is not false (#1819), the root layout
+ * renders only the Startup takeover — sidebar, header tabs, status-bar
+ * actions and the command palette never mount, so no route is reachable by
+ * mouse, keyboard shortcut, palette or direct URL. With the lock disabled
+ * the session stays actionable through the header's "Do Startup" entry.
  *
  * The store is fed by `GET /ritual/today` (lazy session creation, #1808):
  * - on app init (reactive `$isAuthenticated` statement in +layout),
@@ -31,10 +33,16 @@ export const ritualLoadState = writable<RitualLoadState>('idle');
  * for the rest of the ritual day; completion or another skip closes it. */
 export const takeoverRequested = writable(false);
 
-/** Hard lock — the takeover MUST render (pending/in_progress). */
+/** Hard lock — the takeover MUST render while the session is
+ * pending/in_progress AND the server-side startup lock is enabled. A
+ * missing `startup_lock_enabled` (older backend) defaults to locked for
+ * backwards compatibility (#1819). */
 export const ritualLocked = derived(ritualSession, ($s) => {
   const status = $s?.session.startup_status;
-  return status === 'pending' || status === 'in_progress';
+  return (
+    (status === 'pending' || status === 'in_progress') &&
+    $s?.startup_lock_enabled !== false
+  );
 });
 
 /** Today was skipped — keeps the persistent "Do Startup" header entry up
@@ -42,6 +50,19 @@ export const ritualLocked = derived(ritualSession, ($s) => {
 export const ritualSkippedToday = derived(
   ritualSession,
   ($s) => $s?.session.startup_status === 'skipped'
+);
+
+/** "Do Startup" header entry: reachable while the day still accepts a manual
+ * (re)entry — after a skip (unchanged #1809 behavior), or while the Startup
+ * is pending/in_progress with the startup lock disabled (#1819). */
+export const ritualDoStartupAvailable = derived(
+  [ritualLocked, ritualSession],
+  ([$locked, $s]) => {
+    const status = $s?.session.startup_status;
+    if (status === 'skipped') return true;
+    if ($locked) return false;
+    return status === 'pending' || status === 'in_progress';
+  }
 );
 
 /** Today already has a close recorded — the Close day entry disappears for
@@ -74,9 +95,16 @@ export const ritualTakeoverOpen = derived(
 
 let refreshInflight: Promise<void> | null = null;
 
-/** Fetch/refresh today's session. Deduplicated + silent. */
-export function refreshRitual(): Promise<void> {
-  if (refreshInflight) return refreshInflight;
+/** Fetch/refresh today's session. Deduplicated + silent. With `force`, an
+ * already in-flight read is allowed to finish and then a fresh read is
+ * started — required after a mutation whose payload is only present on the
+ * GET envelope (e.g. startup_lock_enabled), otherwise callers can receive a
+ * pre-write snapshot. */
+export function refreshRitual(force = false): Promise<void> {
+  if (refreshInflight) {
+    if (!force) return refreshInflight;
+    return refreshInflight.then(() => refreshRitual(true));
+  }
   refreshInflight = (async () => {
     try {
       const session = await api.ritual.today();
