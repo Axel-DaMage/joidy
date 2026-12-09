@@ -261,6 +261,27 @@ on. With the flag off, `/system/power` mutation routes are not registered and
 - **DCO sign-off is enforced by CI** (`.github/workflows/dco.yml`): every commit in a PR needs a `Signed-off-by: inop1a <axel.d4mage@gmail.com>` trailer matching the author or committer. Commit with `git commit -s` (or `git rebase --signoff origin/development` to fix an unsigned branch) — otherwise the `Signed-off-by check` fails.
 - `main` is reserved for releases and should only be updated from `development` via release or hotfix PRs.
 
+## CLI Parity Rule (#1825)
+
+The `joidy` CLI is a **first-class, agent-native interface** to the whole app —
+AI agents and scripts must be able to operate every feature through the CLI
+alone, without reading router source, hitting raw HTTP endpoints, or handling
+JWT internals. To keep that true over time:
+
+- **Every PR that adds or changes an API endpoint or user-facing feature MUST
+  update the CLI in the same PR**: the command/flags, its `--json` output, and
+  its `--help` text. A feature without CLI coverage is incomplete.
+- **Every PR that changes existing CLI behaviour** must update help text and
+  any affected tests in the same PR.
+- CLI conventions that all commands must honor: `--json` machine-readable
+  output with complete/stable schemas, non-interactive prompt-free output when
+  stdout is not a TTY, documented exit codes, and structured JSON errors on
+  stderr. Human TTY mode gets colors/spinners/prompts (`NO_COLOR` respected).
+- When reviewing a PR, treat missing CLI updates as a blocking finding — same
+  severity as missing tests.
+- If the CLI does not yet cover a domain you are touching, add coverage for
+  the part you changed at minimum, and note the remaining gap in #1825.
+
 ## Docker Rebuild After Pull (STRICT)
 
 After **every** `git pull` (or merge that touches service code), the Docker images **MUST** be rebuilt from scratch before bringing services up. The `joidy up` CLI and `docker compose up -d` only consume pre-built images (`d4mag3/joidy-*:latest`) — they do **not** pick up source changes automatically. Running them without a rebuild means the containers serve stale code and fixes won't be visible.
