@@ -13,6 +13,9 @@
       // don't get a dark flash + transition on every load (#1270). Kept in
       // sync with the themeMode store in $lib/stores/settings.ts: reads
       // `joidy-theme-mode` and migrates the legacy `joidy-dark-mode` key.
+      // Then repaint the palette snapshot (#1820): stores/palettes.ts caches
+      // the last resolved { theme, tokens } under `joidy-palette-snapshot`,
+      // so a scheduled/preset palette paints correctly from the first frame.
       (function () {
         try {
           var mode = localStorage.getItem('joidy-theme-mode');
@@ -24,6 +27,19 @@
               localStorage.removeItem('joidy-dark-mode');
             } else {
               mode = 'dark';
+            }
+          }
+          var snap = JSON.parse(localStorage.getItem('joidy-palette-snapshot') || 'null');
+          if (snap && typeof snap === 'object') {
+            if (snap.theme === 'light' || snap.theme === 'dark') mode = snap.theme;
+            var tokens = snap.tokens;
+            if (tokens && typeof tokens === 'object') {
+              var st = document.documentElement.style;
+              for (var key in tokens) {
+                if (key.slice(0, 2) === '--' && typeof tokens[key] === 'string') {
+                  st.setProperty(key, tokens[key]);
+                }
+              }
             }
           }
           document.documentElement.setAttribute('data-theme', mode);

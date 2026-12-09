@@ -199,10 +199,53 @@ body {
   overflow: hidden;
   /* Smooth transitions for dynamic theme changes (#356). Kept short (#1269):
      the previous 2s fade read as a slow, uncancellable animation on every
-     theme toggle. */
+     theme toggle. The --* palette tokens (#1820) interpolate only where
+     registered custom properties are supported — the engine registers them
+     as <color> via CSS.registerProperty (lib/utils/paletteTransition.ts);
+     elsewhere they swap discretely and the JS-lerp fallback takes over. */
   transition:
     background-color 250ms ease,
-    color 250ms ease;
+    color 250ms ease,
+    --bg var(--t-slow) var(--ease-out),
+    --surface var(--t-slow) var(--ease-out),
+    --elevated var(--t-slow) var(--ease-out),
+    --hover var(--t-slow) var(--ease-out),
+    --border var(--t-slow) var(--ease-out),
+    --border-light var(--t-slow) var(--ease-out),
+    --text-primary var(--t-slow) var(--ease-out),
+    --text-secondary var(--t-slow) var(--ease-out),
+    --text-muted var(--t-slow) var(--ease-out),
+    --text-disabled var(--t-slow) var(--ease-out),
+    --accent var(--t-slow) var(--ease-out),
+    --accent-contrast var(--t-slow) var(--ease-out),
+    --accent-contrast-text var(--t-slow) var(--ease-out),
+    --xp var(--t-slow) var(--ease-out),
+    --xp-2 var(--t-slow) var(--ease-out),
+    --xp-3 var(--t-slow) var(--ease-out),
+    --xp-dark var(--t-slow) var(--ease-out),
+    --xp-text var(--t-slow) var(--ease-out),
+    --xp-2-text var(--t-slow) var(--ease-out),
+    --xp-3-text var(--t-slow) var(--ease-out),
+    --xp-contrast-text var(--t-slow) var(--ease-out),
+    --plant var(--t-slow) var(--ease-out),
+    --plant-secondary var(--t-slow) var(--ease-out),
+    --plant-tertiary var(--t-slow) var(--ease-out),
+    --plant-glow var(--t-slow) var(--ease-out),
+    --plant-2 var(--t-slow) var(--ease-out),
+    --plant-3 var(--t-slow) var(--ease-out),
+    --success var(--t-slow) var(--ease-out),
+    --warning var(--t-slow) var(--ease-out),
+    --error var(--t-slow) var(--ease-out),
+    --info var(--t-slow) var(--ease-out),
+    --link var(--t-slow) var(--ease-out),
+    --today var(--t-slow) var(--ease-out),
+    --target var(--t-slow) var(--ease-out),
+    --chart-1 var(--t-slow) var(--ease-out),
+    --chart-2 var(--t-slow) var(--ease-out),
+    --chart-3 var(--t-slow) var(--ease-out),
+    --chart-4 var(--t-slow) var(--ease-out),
+    --chart-5 var(--t-slow) var(--ease-out),
+    --chart-6 var(--t-slow) var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {

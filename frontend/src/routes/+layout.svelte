@@ -60,6 +60,7 @@
     devMode,
     themeMode,
   } from '$lib/stores/settings';
+  import { initPalettes, syncPalettesFromSettings } from '$lib/stores/palettes';
   import {
     ensureUserSettingsHydrated,
     getCachedData,
@@ -169,6 +170,21 @@
   // boot-time persistence effects cannot overwrite saved preferences with
   // defaults. Idempotent + non-blocking (settles on failure too).
   $: if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
+  // Palette boot uses the local render cache so the first paint is immediate;
+  // once the remote ui-preferences blob has been reconciled, hot-apply the
+  // authoritative palette instead of waiting for a reload or manual edit.
+  let palettesSyncedAfterHydration = false;
+  $: if (!$isAuthenticated) palettesSyncedAfterHydration = false;
+  $: if (
+    browser &&
+    $isAuthenticated &&
+    $userSettingsHydrated &&
+    !palettesSyncedAfterHydration
+  ) {
+    palettesSyncedAfterHydration = true;
+    syncPalettesFromSettings();
+  }
+
   // The pomodoro stores initialize on mount for the login/setup screens too;
   // once the remote-backed blob has merged, re-read it so a fresher device
   // wins before any dependent mirror write or pomodoro UI renders (#1764).
@@ -330,6 +346,10 @@
     activeIconPack.init();
     themeMode.init();
     const cleanupTheme = initTheme();
+    // Palette engine (#1820): resolves preset + theme (fixed/system/time/
+    // weekday/rotate) and applies tokens. Runs after accentColors.init()
+    // so legacy custom accent trios are detected before presets apply.
+    const cleanupPalettes = initPalettes();
     initPomodoroSettings();
     initFocusModeConfig();
     const cleanupKeyboard = initKeyboardNavigation();
@@ -805,6 +825,7 @@
       if (pillTimeout) clearTimeout(pillTimeout);
       if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
       if (cleanupTheme) cleanupTheme();
+      if (cleanupPalettes) cleanupPalettes();
       if (cleanupKeyboard) cleanupKeyboard();
       if (cleanupConnection) cleanupConnection();
       cleanupRitual();

@@ -537,6 +537,48 @@
       "disconnected": "No conectado"
     },
     "accentContrastWarn": "Contraste bajo en modo {theme}",
+    "palettes": {
+      "title": "Paletas",
+      "hint": "Estilos visuales completos: superficies, texto, bordes y acentos. Tus colores de acento se aplican encima.",
+      "presets": {
+        "joidy": "Joidy",
+        "ember": "Brasa",
+        "ocean": "Océano",
+        "forest": "Bosque",
+        "rose": "Rosa",
+        "nebula": "Nébula",
+        "graphite": "Grafito"
+      },
+      "mode": "Cambio",
+      "modes": {
+        "fixed": "Fijo",
+        "system": "Sistema",
+        "time": "Hora del día",
+        "weekday": "Día de la semana",
+        "rotate": "Rotación diaria"
+      },
+      "modeHints": {
+        "fixed": "La paleta seleccionada permanece activa hasta que la cambies.",
+        "system": "La paleta sigue la preferencia claro/oscuro de tu sistema.",
+        "time": "La paleta cambia entre amanecer, día, atardecer y noche.",
+        "weekday": "Una paleta por día de la semana; los días sin definir usan el preset fijo.",
+        "rotate": "Una paleta distinta cada día, recorriendo el grupo en rotación."
+      },
+      "slotHour": "Desde",
+      "slotPreset": "Paleta",
+      "slotTheme": "Tema",
+      "themeAuto": "Auto",
+      "inherit": "Predeterminado",
+      "slots": {
+        "dawn": "Amanecer",
+        "day": "Día",
+        "dusk": "Atardecer",
+        "night": "Noche"
+      },
+      "rotatePool": "Grupo en rotación",
+      "customAccents": "Tus colores de acento personalizados tienen prioridad sobre los del preset.",
+      "resetAccents": "Usar acentos del preset"
+      },
     "onboarding": {
       "title": "Asistente de inicio",
       "rerun": "Reabrir",
