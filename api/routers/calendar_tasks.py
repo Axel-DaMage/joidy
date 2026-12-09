@@ -7,6 +7,7 @@ badges (focus minutes, notes, XP, goals, mood, streak).
 """
 
 import json
+import logging
 from calendar import monthrange
 from datetime import UTC, datetime, time, timedelta
 from datetime import date as date_type
@@ -33,6 +34,18 @@ from sqlalchemy import case, func
 from sqlalchemy.orm import Session, joinedload
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
+logger = logging.getLogger(__name__)
+
+
+def _refresh_daily_note(db: Session) -> None:
+    """Best-effort daily-note refresh after task completion changes (#1814)."""
+    try:
+        from services.joidy_vault_writer import write_daily
+
+        write_daily(db)
+    except Exception:
+        logger.warning("Failed to refresh daily note after calendar task completion", exc_info=True)
+
 
 # Execution-queue ordering (#1234): URGENT first, LOW last. A CASE ranking is
 # used instead of ordering the enum directly because SQLite sorts enum values
@@ -200,9 +213,11 @@ def _apply_done_transition(db: Session, task: CalendarTask, was_done: bool) -> N
         _adjust_goal_progress(db, task, 1)
         _spawn_next_occurrence(db, task)
         db.commit()
+        _refresh_daily_note(db)
     elif was_done and not task.done:
         _adjust_goal_progress(db, task, -1)
         db.commit()
+        _refresh_daily_note(db)
 
 
 class CalendarTaskCreate(BaseModel):

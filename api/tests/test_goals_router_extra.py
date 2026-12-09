@@ -9,6 +9,7 @@ Vault writes are redirected to ``tmp_path`` where exercised.
 
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from models.calendar_task import CalendarTask
@@ -332,8 +333,10 @@ def test_complete_and_refail_idempotent(client, db_session):
     goal = _goal(db_session, title="finish-me", target_value=1.0, current_value=1.0)
     db_session.commit()
 
-    resp = client.post(f"/goals/{goal.id}/complete")
+    with patch("services.joidy_vault_writer.write_daily", return_value=True) as mock_write:
+        resp = client.post(f"/goals/{goal.id}/complete")
     assert resp.status_code == 200, resp.text
+    mock_write.assert_called_once()
     data = resp.json()
     assert data["goal"]["state"] == "COMPLETED"
     assert data["goal"]["is_completed"] is True

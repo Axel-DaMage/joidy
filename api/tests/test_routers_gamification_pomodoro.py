@@ -10,6 +10,7 @@ fallback (the wipe only runs against Postgres test DBs).
 """
 
 import json
+from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -41,6 +42,18 @@ def test_completed_pomodoro_awards_15_xp(client: TestClient, db_session):
     meta = json.loads(events[0].metadata_json)
     assert meta["pomodoro_id"] == pomodoro_id
     assert meta["duration_minutes"] == 25
+
+
+def test_awarded_pomodoro_refreshes_daily_note(client: TestClient):
+    with patch("services.joidy_vault_writer.write_daily", return_value=True) as mock_write:
+        res = client.post(
+            "/gamification/pomodoro",
+            json={"duration_minutes": 25, "pomodoro_id": f"pom-{uuid4().hex[:8]}"},
+        )
+
+    assert res.status_code == 200
+    assert res.json()["status"] == "awarded"
+    mock_write.assert_called_once()
 
 
 def test_short_session_does_not_award(client: TestClient, db_session):
