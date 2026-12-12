@@ -43,14 +43,17 @@ Docker (`anchore/syft:<versión>`) o descarga verificada por sha256.
 
 | Veredicto | Familias | Efecto |
 |-----------|----------|--------|
-| **DENIED** | AGPL-*, SSPL-*, GPL-1.0*, GPL-2.0-only, CC-BY-NC/ND, BUSL, Elastic, proprietary | **Fallo del pipeline** |
+| **DENIED** | AGPL-1.0*, SSPL-*, GPL-1.0*, GPL-2.0-only, CC-BY-NC/ND, BUSL, Elastic, proprietary | **Fallo del pipeline** |
 | **REVIEW** | LGPL-*, MPL-*, EPL-*, CDDL-*, EUPL-*, CC-BY-SA, `GPL-2.0` ambiguo, `LicenseRef-*` | Warning (falla con `--strict`) |
 | **UNKNOWN** | Licencia no detectada (NOASSERTION) | Warning; falla con `--strict` |
-| **ALLOWED** | MIT, Apache-2.0, BSD-*, ISC, PSF, GPL-3.0-*, GPL-2.0-or-later, CC0-1.0, Unlicense… | OK |
+| **ALLOWED** | MIT, Apache-2.0, BSD-*, ISC, PSF, AGPL-3.0-*, GPL-3.0-*, GPL-2.0-or-later, CC0-1.0, Unlicense… | OK |
 
-Rationale: Joidy es GPL-3.0-only. AGPL/SSPL extenderían copyleft de red a
-nuestros servicios API; GPLv2-only no puede combinarse con GPLv3; las
-familias NC/ND/BUSL no son libres para distribución de código.
+Rationale: Joidy es AGPL-3.0-or-later (#1396). AGPL-3.0-* es nuestra
+propia familia de licencia y GPLv3 puede combinarse con AGPLv3 (AGPLv3 §13
+/ GPLv3 §13); AGPL-1.0 y SSPL permanecen denegadas (licencia legada
+incompatible y copyleft de servicio no-OSI, respectivamente); GPLv2-only
+no puede combinarse con AGPLv3/GPLv3; las familias NC/ND/BUSL no son
+libres para distribución de código.
 
 Nota de orden: el chequeo corre tras el push de imágenes (`needs: docker`),
 por lo que una violación detiene la publicación de assets del release pero

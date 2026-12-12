@@ -4,16 +4,20 @@
 License policy for distributed Joidy artifacts
 ---------------------------------------------
 
-Joidy is GPL-3.0-only. Its Docker images convey binary copies of every
-listed dependency, so each dependency license must be (a) compatible with
-distribution alongside GPL-3.0 code and (b) free of terms we cannot satisfy
-(network copyleft, field-of-use or commercial restrictions).
+Joidy is AGPL-3.0-or-later (migrated from GPL-3.0-or-later per the
+maintainer decision in #1396). Its Docker images convey binary copies of
+every listed dependency, so each dependency license must be (a) compatible
+with distribution alongside AGPL-3.0 code and (b) free of terms we cannot
+satisfy (field-of-use or commercial restrictions).
 
 DENIED — hard fail, the pipeline refuses to publish:
-    AGPL-*              network copyleft would extend to our API services
+    AGPL-1.0*           legacy Affero v1 — incompatible with AGPL-3.0;
+                        AGPL-3.0-* is our own license family and ALLOWED
+                        (an AGPL-3.0 dependency keeps the combined work
+                        under the same AGPL-3.0 terms we already publish)
     SSPL-*              service-side copyleft (OSI-rejected)
-    GPL-1.0*            incompatible with GPL-3.0
-    GPL-2.0-only        GPLv2-only cannot combine with GPLv3
+    GPL-1.0*            incompatible with AGPL-3.0
+    GPL-2.0-only        GPLv2-only cannot combine with AGPLv3/GPLv3
                         (GPL-2.0-or-later is ALLOWED; a bare deprecated
                         "GPL-2.0" id is REVIEW — ambiguous upstream metadata)
     CC-BY-NC*/CC-BY-ND* non-free terms for code distribution
@@ -31,7 +35,8 @@ UNKNOWN — license metadata missing (NOASSERTION/NONE):
     package.json metadata) in .github/workflows/publish.yml.
 
 ALLOWED (implicit): everything else — MIT, Apache-2.0, BSD-*, ISC, PSF,
-    Python-2.0, Zlib, GPL-3.0-* (our own license), GPL-2.0-or-later,
+    Python-2.0, Zlib, AGPL-3.0-* (our own license), GPL-3.0-* (combinable
+    with AGPLv3 per AGPLv3 §13 / GPLv3 §13), GPL-2.0-or-later,
     CC0-1.0, Unlicense, WTFPL, ...
 
 Usage:
@@ -51,7 +56,7 @@ import sys
 from pathlib import Path
 
 DENY_PATTERNS = [
-    r"^AGPL",
+    r"^AGPL-1\.0",
     r"^SSPL",
     r"^GPL-1\.0",
     r"^GPL-2\.0-ONLY$",
@@ -104,8 +109,8 @@ def canon(token: str) -> str:
 # the application neither links nor derives from them, and Debian itself
 # distributes GPL-2.0-only and GPL-3.0 works side by side this way. The
 # GPL-2.0-only denial targets *application dependencies* (python/npm/…),
-# where combining with our GPLv3 code is real. AGPL/SSPL stay denied even
-# for distro packages out of caution.
+# where combining with our AGPLv3 code is real. SSPL stays denied even for
+# distro packages out of caution.
 DISTRO_TYPES = {"deb", "rpm", "apk", "alpm", "db", "portage"}
 
 

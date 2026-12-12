@@ -31,7 +31,7 @@ HEADER = """\
 THIRD-PARTY NOTICES
 ===================
 
-Project: Joidy (GPL-3.0-only) — https://github.com/Axel-DaMage/joidy
+Project: Joidy (AGPL-3.0-or-later) — https://github.com/Axel-DaMage/joidy
 
 The Joidy distribution (Docker images d4mag3/joidy-*, release assets and
 packages that install those images) contains the third-party software

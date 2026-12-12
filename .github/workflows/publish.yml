@@ -46,7 +46,7 @@ jobs:
           # pinned explicitly so the label set does not depend on the action's
           # implicit behavior.
           labels: |
-            org.opencontainers.image.licenses=GPL-3.0-or-later
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
             org.opencontainers.image.source=https://github.com/Axel-DaMage/joidy
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.vendor=Axel-DaMage
@@ -193,7 +193,7 @@ jobs:
 
       - name: Enforce license policy
         # Policy families are documented in scripts/check_licenses.py:
-        # DENIED (AGPL/SSPL/GPL-2.0-only/non-free CC/BUSL/proprietary) fails
+        # DENIED (AGPL-1.0/SSPL/GPL-2.0-only/non-free CC/BUSL/proprietary) fails
         # the pipeline; weak copyleft (LGPL/MPL/EPL/CDDL) and undetected
         # licenses are reported as warnings.
         run: python3 scripts/check_licenses.py sbom/*.cdx.json
