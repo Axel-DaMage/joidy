@@ -10,9 +10,10 @@ Two invariants:
   cannot be distinguished from migration/sync drops, so the rule is
   deliberately conservative.
 - Deletion reversal reconciles with the ``XPEvent`` ledger: it reverts the
-  actual recorded creation award (``note_created`` plus the creation-time
-  ``tag_added`` rows attributed to the note), never a flat assumed value —
-  so an imported note that earned nothing reverts zero.
+  actual recorded lifetime award (``note_created`` plus the creation-time
+  ``tag_added`` rows and every ``note_edited`` row attributed to the note),
+  never a flat assumed value — so an imported note that earned nothing
+  reverts zero, and create→edit→delete churn cannot farm ``note_edited`` XP.
 """
 
 import json
@@ -21,7 +22,7 @@ from fastapi.testclient import TestClient
 from models.gamification import UserStats, XPEvent
 from models.note import Note
 from services.gamification_engine import _today_utc, xp_for
-from services.note_service import bulk_delete_notes, create_note, delete_note
+from services.note_service import bulk_delete_notes, create_note, delete_note, update_note
 from sqlalchemy.orm import Session
 
 _VAULT_HEADERS = {"X-From-Vault": "1", "X-Bulk-Import": "1"}
@@ -301,3 +302,186 @@ def test_imported_note_delete_via_service_reverts_zero(db_session: Session):
     assert gami.xp_awarded == 0
     assert delete_note(db_session, note.id) is True
     assert _require_stats(db_session).total_xp == 0
+
+
+# ── Edit XP is reverted on deletion too ──────────────────────────────────────
+
+
+def test_create_edit_delete_churn_nets_zero(client: TestClient, db_session: Session):
+    """Create→edit→delete cycles cannot farm ``note_edited`` XP: the delete
+    reverts the edit award recorded in the ledger along with creation (#1828
+    follow-up)."""
+    _seed_active_today(db_session)
+    resp = client.post(
+        "/notes/",
+        json={"title": "edit-churn", "content": "x", "tags": ["farm"]},
+    )
+    note_id = resp.json()["id"]
+
+    resp = client.put(f"/notes/{note_id}", json={"content": "substantially edited " * 10})
+    assert resp.status_code == 200
+    assert resp.json()["gamification"]["xp_awarded"] == xp_for("note_edited", db_session, 5)
+    edited = _xp_events(db_session, "note_edited")
+    assert len(edited) == 1
+    assert json.loads(edited[0].metadata_json)["note_id"] == note_id
+
+    expected = (
+        xp_for("note_created", db_session, 10)
+        + xp_for("tag_added", db_session, 3)
+        + xp_for("note_edited", db_session, 5)
+    )
+    assert _require_stats(db_session).total_xp == expected
+
+    assert client.delete(f"/notes/{note_id}").status_code == 204
+
+    stats = _require_stats(db_session)
+    assert stats.total_xp == 0
+    deleted = _xp_events(db_session, "note_deleted")
+    assert len(deleted) == 1
+    assert deleted[0].xp == -expected
+    assert json.loads(deleted[0].metadata_json)["note_id"] == note_id
+    # The ledger reconciles: every recorded XP is accounted for.
+    assert sum(e.xp for e in db_session.query(XPEvent).all()) == stats.total_xp
+
+
+def test_repeated_edits_are_all_reverted_on_delete(db_session: Session):
+    """Every ``note_edited`` row attributed to the note is summed into the
+    reversal — multiple edits leave nothing behind (#1828 follow-up)."""
+    _seed_active_today(db_session)
+    note, _ = create_note(
+        db_session,
+        title="multi-edit",
+        content="x",
+        tags=[],
+        source="joidy",
+        source_path=None,
+        rebuild_derived_data=False,
+    )
+    note_id = note.id
+    for i in range(3):
+        update_note(db_session, note_id, content=f"revision {i}", rebuild_derived_data=False)
+    expected = xp_for("note_created", db_session, 10) + 3 * xp_for("note_edited", db_session, 5)
+    assert _require_stats(db_session).total_xp == expected
+
+    assert delete_note(db_session, note_id) is True
+
+    assert _require_stats(db_session).total_xp == 0
+    deleted = _xp_events(db_session, "note_deleted")
+    assert len(deleted) == 1
+    assert deleted[0].xp == -expected
+
+
+def test_vault_update_then_delete_reverts_zero(client: TestClient, db_session: Session, worker_headers):
+    """An imported note updated by the watcher earned nothing at either step,
+    so deleting it leaves UserStats untouched (#1828 follow-up)."""
+    _seed_active_today(db_session)
+    headers = {**worker_headers, "X-From-Vault": "1"}
+    resp = client.post(
+        "/notes/",
+        json={
+            "title": "watched-delete",
+            "content": "original",
+            "tags": ["a"],
+            "source": "obsidian",
+            "source_path": "/vault/watched-delete.md",
+        },
+        headers=headers,
+    )
+    note_id = resp.json()["id"]
+    assert client.put(f"/notes/{note_id}", json={"content": "rewritten " * 50}, headers=headers).status_code == 200
+    assert _xp_events(db_session, "note_created", "note_edited", "tag_added") == []
+    assert _require_stats(db_session).total_xp == 0
+
+    assert client.delete(f"/notes/{note_id}").status_code == 204
+
+    assert _require_stats(db_session).total_xp == 0
+    assert _xp_events(db_session, "note_deleted") == []
+
+
+def test_joidy_edit_of_imported_note_reverted_on_delete(client: TestClient, db_session: Session, worker_headers):
+    """A Joidy-side edit of an imported note legitimately earns note_edited —
+    but that award is ledger-attributed, so deleting the note still nets zero
+    (#1828 follow-up)."""
+    _seed_active_today(db_session)
+    resp = client.post(
+        "/notes/",
+        json={
+            "title": "imported-then-edited",
+            "content": "x",
+            "tags": [],
+            "source": "obsidian",
+            "source_path": "/vault/imported-then-edited.md",
+        },
+        headers={**worker_headers, **_VAULT_HEADERS},
+    )
+    note_id = resp.json()["id"]
+    assert _require_stats(db_session).total_xp == 0
+
+    # A real user edit through the app (no vault trust headers) earns XP.
+    resp = client.put(f"/notes/{note_id}", json={"content": "user rewritten " * 10})
+    assert resp.status_code == 200
+    edit_xp = xp_for("note_edited", db_session, 5)
+    assert resp.json()["gamification"]["xp_awarded"] == edit_xp
+    assert _require_stats(db_session).total_xp == edit_xp
+
+    assert client.delete(f"/notes/{note_id}").status_code == 204
+
+    assert _require_stats(db_session).total_xp == 0
+    deleted = _xp_events(db_session, "note_deleted")
+    assert len(deleted) == 1
+    assert deleted[0].xp == -edit_xp
+
+
+def test_bulk_delete_reverts_mixed_edit_awards(db_session: Session):
+    """Bulk delete reconciles each note's own ledger rows: a twice-edited
+    note, an untouched note and an imported note revert exactly their
+    recorded awards — nothing more, nothing less (#1828 follow-up)."""
+    _seed_active_today(db_session)
+    edited_note, _ = create_note(
+        db_session,
+        title="edited",
+        content="x",
+        tags=["t1"],
+        source="joidy",
+        source_path=None,
+        rebuild_derived_data=False,
+    )
+    untouched, _ = create_note(
+        db_session,
+        title="untouched",
+        content="x",
+        tags=[],
+        source="joidy",
+        source_path=None,
+        rebuild_derived_data=False,
+    )
+    imported, _ = create_note(
+        db_session,
+        title="imported",
+        content="x",
+        tags=[],
+        source="obsidian",
+        source_path=None,
+        from_vault=True,
+        rebuild_derived_data=False,
+    )
+    edited_id, untouched_id, imported_id = edited_note.id, untouched.id, imported.id
+    for i in range(2):
+        update_note(db_session, edited_id, content=f"revision {i}", rebuild_derived_data=False)
+
+    edited_award = (
+        xp_for("note_created", db_session, 10)
+        + xp_for("tag_added", db_session, 3)
+        + 2 * xp_for("note_edited", db_session, 5)
+    )
+    untouched_award = xp_for("note_created", db_session, 10)
+    assert _require_stats(db_session).total_xp == edited_award + untouched_award
+
+    assert bulk_delete_notes(db_session, [edited_id, untouched_id, imported_id]) == 3
+
+    assert _require_stats(db_session).total_xp == 0
+    deleted = _xp_events(db_session, "note_deleted")
+    reverts = {json.loads(e.metadata_json)["note_id"]: e.xp for e in deleted}
+    assert reverts == {edited_id: -edited_award, untouched_id: -untouched_award}
+    # The imported note earned nothing, so no note_deleted row exists for it.
+    assert imported_id not in reverts

@@ -30,21 +30,23 @@ from sqlalchemy.orm import Session, selectinload
 # rule is conservative: no vault-ingested write earns anything.
 _IMPORT_SOURCES = {"obsidian", "import"}
 
-# XP events that together make up a note's creation award: the creation event
-# itself plus the per-tag ``tag_added`` rows fired during ``create_note``
-# (which carry ``note_id`` metadata since #1828).
-_CREATION_XP_EVENT_TYPES = ("note_created", "note_imported_obsidian", "tag_added")
+# XP events attributable to a note's lifetime and therefore reversible on
+# deletion: the creation award (the creation event itself plus the per-tag
+# ``tag_added`` rows fired during ``create_note``, which carry ``note_id``
+# metadata since #1828) and every ``note_edited`` award from ``update_note``.
+# Without the edit rows a create→edit→delete cycle would farm XP.
+_REVERSIBLE_XP_EVENT_TYPES = ("note_created", "note_imported_obsidian", "tag_added", "note_edited")
 
 
-def _creation_xp_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
-    """Return each note's actual creation award as recorded in the XPEvent
-    ledger (#1828).
+def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
+    """Return each note's lifetime award as recorded in the XPEvent ledger
+    (#1828): creation XP plus every ``note_edited`` award attributed to it.
 
-    Deletion reversal must reconcile with the ledger rather than assume the
-    flat ``note_created`` value: imported notes (zero award) revert zero, and
-    notes created under a different XP table revert what they were really
-    granted. Rows without ``note_id`` in ``metadata_json`` (e.g. ``tag_added``
-    events written before #1828) cannot be attributed and are not reverted.
+    Deletion reversal must reconcile with the ledger rather than assume flat
+    values: imported notes (zero award) revert zero, and notes awarded under a
+    different XP table revert what they were really granted. Rows without
+    ``note_id`` in ``metadata_json`` (e.g. ``tag_added`` events written before
+    #1828) cannot be attributed and are not reverted.
     """
     from models.gamification import XPEvent
 
@@ -54,7 +56,7 @@ def _creation_xp_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
     rows = (
         db.query(XPEvent.xp, XPEvent.metadata_json)
         .filter(
-            XPEvent.event_type.in_(_CREATION_XP_EVENT_TYPES),
+            XPEvent.event_type.in_(_REVERSIBLE_XP_EVENT_TYPES),
             XPEvent.xp > 0,
             XPEvent.metadata_json.like('%"note_id":%'),
         )
@@ -376,15 +378,16 @@ def delete_note(db: Session, note_id: int) -> bool:
 
     touched_tag_ids = {nt.tag_id for nt in note.tags}
 
-    # Revert the XP actually awarded at creation to prevent XP farming —
-    # reconciled against the ledger (#1828): an imported note that earned
-    # nothing reverts zero, and a user note reverts its recorded
-    # note_created + creation-time tag_added rows rather than a flat guess.
+    # Revert the XP actually awarded over the note's lifetime to prevent XP
+    # farming — reconciled against the ledger (#1828): an imported note that
+    # earned nothing reverts zero, and a user note reverts its recorded
+    # note_created + creation-time tag_added + note_edited rows rather than a
+    # flat guess — so create→edit→delete cycles net zero too.
     from models.gamification import UserStats, XPEvent
 
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
     if stats:
-        xp_to_revert = _creation_xp_by_note(db, {note_id}).get(note_id, 0)
+        xp_to_revert = _note_xp_awards_by_note(db, {note_id}).get(note_id, 0)
         if xp_to_revert:
             stats.total_xp = max(0, stats.total_xp - xp_to_revert)
             db.add(XPEvent(event_type="note_deleted", xp=-xp_to_revert, metadata_json=f'{{"note_id": {note_id}}}'))
@@ -521,17 +524,17 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
     deleted_ids = [n.id for n in notes]
     touched_tag_ids = {nt.tag_id for n in notes for nt in n.tags}
 
-    # Revert the XP actually awarded at creation to prevent XP farming —
-    # reconciled per note against the XPEvent ledger (#1828) instead of the
-    # flat ``note_created`` value: one UserStats read, one ledger lookup, one
-    # ``note_deleted`` row per note that had a recorded award, and a single
-    # clamped subtraction (equivalent to the sequential per-note
-    # ``max(0, total - xp)`` updates).
+    # Revert the XP actually awarded over each note's lifetime to prevent XP
+    # farming — reconciled per note against the XPEvent ledger (#1828)
+    # instead of the flat ``note_created`` value: one UserStats read, one
+    # ledger lookup (creation + note_edited awards), one ``note_deleted`` row
+    # per note that had a recorded award, and a single clamped subtraction
+    # (equivalent to the sequential per-note ``max(0, total - xp)`` updates).
     from models.gamification import UserStats, XPEvent
 
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
     if stats:
-        awards = _creation_xp_by_note(db, set(deleted_ids))
+        awards = _note_xp_awards_by_note(db, set(deleted_ids))
         total_revert = sum(awards.values())
         if total_revert:
             stats.total_xp = max(0, stats.total_xp - total_revert)
