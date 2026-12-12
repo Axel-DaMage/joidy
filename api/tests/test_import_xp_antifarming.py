@@ -1,0 +1,297 @@
+"""Regression tests for #1828 — anti-farming hardening on vault/import ingestion.
+
+Two invariants:
+
+- Ingested pre-existing content — the vault watcher (``X-From-Vault`` /
+  ``X-Bulk-Import``), the Obsidian webhook, and the internal-only
+  ``obsidian``/``import`` provenance labels — must never award XP or
+  streak/first-of-day credit: not the creation event, and not one
+  ``tag_added`` award per tag the file happens to carry. Live watcher writes
+  cannot be distinguished from migration/sync drops, so the rule is
+  deliberately conservative.
+- Deletion reversal reconciles with the ``XPEvent`` ledger: it reverts the
+  actual recorded creation award (``note_created`` plus the creation-time
+  ``tag_added`` rows attributed to the note), never a flat assumed value —
+  so an imported note that earned nothing reverts zero.
+"""
+
+import json
+
+from fastapi.testclient import TestClient
+from models.gamification import UserStats, XPEvent
+from models.note import Note
+from services.gamification_engine import _today_utc, xp_for
+from services.note_service import bulk_delete_notes, create_note, delete_note
+from sqlalchemy.orm import Session
+
+_VAULT_HEADERS = {"X-From-Vault": "1", "X-Bulk-Import": "1"}
+
+
+def _xp_events(db_session: Session, *event_types: str) -> list[XPEvent]:
+    return db_session.query(XPEvent).filter(XPEvent.event_type.in_(event_types)).all()
+
+
+def _stats(db_session: Session) -> UserStats | None:
+    return db_session.query(UserStats).filter(UserStats.id == 1).first()
+
+
+def _seed_active_today(db_session: Session) -> UserStats:
+    """Suppress the first-of-day ``daily_activity`` bonus so award totals in
+    these tests are exactly the creation-path events."""
+    stats = UserStats(id=1, total_xp=0, current_streak=1, last_activity_date=_today_utc())
+    db_session.add(stats)
+    db_session.flush()
+    return stats
+
+
+# ── Import ingestion awards nothing ──────────────────────────────────────────
+
+
+def test_vault_import_create_awards_no_xp(client: TestClient, db_session: Session, worker_headers):
+    """An obsidian-sourced note ingested with multiple tags earns zero XP —
+    no note_imported_obsidian and no per-tag tag_added awards (#1828)."""
+    resp = client.post(
+        "/notes/",
+        json={
+            "title": "Imported",
+            "content": "pre-existing vault content",
+            "tags": ["alpha", "beta", "gamma"],
+            "source": "obsidian",
+            "source_path": "/vault/imported.md",
+        },
+        headers={**worker_headers, **_VAULT_HEADERS},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["gamification"]["xp_awarded"] == 0
+    assert _xp_events(db_session, "note_created", "note_imported_obsidian", "tag_added") == []
+
+    # Streak/first-of-day state is untouched by the import.
+    stats = _stats(db_session)
+    assert stats is None or (stats.total_xp == 0 and stats.current_streak == 0 and stats.last_activity_date is None)
+
+
+def test_internal_only_sources_award_no_xp(client: TestClient, db_session: Session, worker_headers):
+    """``obsidian``/``import`` provenance is ingestion even without the vault
+    trust headers — an internal client posting them still earns zero (#1828)."""
+    for source in ("obsidian", "import"):
+        resp = client.post(
+            "/notes/",
+            json={
+                "title": f"via {source}",
+                "content": "x",
+                "tags": ["t1", "t2"],
+                "source": source,
+                "source_path": f"/vault/{source}-note.md",
+            },
+            headers=worker_headers,
+        )
+        assert resp.status_code == 201
+        assert resp.json()["source"] == source
+        assert resp.json()["gamification"]["xp_awarded"] == 0
+    assert _xp_events(db_session, "note_created", "note_imported_obsidian", "tag_added") == []
+
+
+def test_bulk_import_of_many_notes_does_not_farm(client: TestClient, db_session: Session, worker_headers):
+    """Importing a whole vault in one pass yields zero XP and zero streak."""
+    for i in range(10):
+        resp = client.post(
+            "/notes/",
+            json={
+                "title": f"bulk-{i}",
+                "content": "migrated content",
+                "tags": [f"tag-{i}", "shared"],
+                "source": "obsidian",
+                "source_path": f"/vault/bulk-{i}.md",
+            },
+            headers={**worker_headers, **_VAULT_HEADERS},
+        )
+        assert resp.status_code == 201
+    assert _xp_events(db_session, "note_created", "note_imported_obsidian", "tag_added") == []
+    stats = _stats(db_session)
+    assert stats is None or stats.total_xp == 0
+
+
+def test_repeated_import_of_same_file_does_not_farm(client: TestClient, db_session: Session, worker_headers):
+    """Re-importing the same source_path hits the dedup path — still zero XP."""
+    payload = {
+        "title": "reimported",
+        "content": "same file",
+        "tags": ["dup"],
+        "source": "obsidian",
+        "source_path": "/vault/reimported.md",
+    }
+    headers = {**worker_headers, **_VAULT_HEADERS}
+    for _ in range(3):
+        assert client.post("/notes/", json=payload, headers=headers).status_code == 201
+    assert db_session.query(Note).filter(Note.source_path == "/vault/reimported.md").count() == 1
+    assert _xp_events(db_session, "note_created", "note_imported_obsidian", "tag_added") == []
+
+
+def test_vault_watcher_update_awards_no_xp(client: TestClient, db_session: Session, worker_headers):
+    """A watcher/webhook update (``X-From-Vault``) is ingestion too — no
+    note_edited XP and no streak credit (#1828)."""
+    resp = client.post(
+        "/notes/",
+        json={
+            "title": "watched",
+            "content": "original",
+            "tags": [],
+            "source": "obsidian",
+            "source_path": "/vault/watched.md",
+        },
+        headers={**worker_headers, "X-From-Vault": "1"},
+    )
+    note_id = resp.json()["id"]
+
+    resp = client.put(
+        f"/notes/{note_id}",
+        json={"content": "rewritten " * 50},
+        headers={**worker_headers, "X-From-Vault": "1"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["gamification"]["xp_awarded"] == 0
+    assert _xp_events(db_session, "note_edited") == []
+
+
+# ── Genuine user activity still earns XP ──────────────────────────────────────
+
+
+def test_joidy_note_still_awards_creation_and_tag_xp(client: TestClient, db_session: Session):
+    """A normal user-created note keeps its existing reward: note_created
+    plus one tag_added per tag — now carrying note_id metadata so deletion
+    reversal can attribute them (#1828)."""
+    resp = client.post(
+        "/notes/",
+        json={"title": "Genuine", "content": "real work", "tags": ["a", "b"]},
+    )
+    assert resp.status_code == 201
+    note_id = resp.json()["id"]
+    assert resp.json()["gamification"]["xp_awarded"] == xp_for("note_created", db_session, 10)
+
+    created = _xp_events(db_session, "note_created")
+    tags = _xp_events(db_session, "tag_added")
+    assert len(created) == 1
+    assert len(tags) == 2
+    for event in [*created, *tags]:
+        assert json.loads(event.metadata_json)["note_id"] == note_id
+
+
+# ── Deletion reversal reconciles with the ledger ──────────────────────────────
+
+
+def test_delete_reverts_recorded_creation_award(client: TestClient, db_session: Session):
+    """Deleting a note reverts exactly what creation recorded: note_created +
+    the creation-time tag_added rows — not a flat assumed amount (#1828)."""
+    _seed_active_today(db_session)
+    resp = client.post(
+        "/notes/",
+        json={"title": "doomed", "content": "x", "tags": ["a", "b", "c"]},
+    )
+    note_id = resp.json()["id"]
+    expected = xp_for("note_created", db_session, 10) + 3 * xp_for("tag_added", db_session, 3)
+    assert _stats(db_session).total_xp == expected
+
+    assert client.delete(f"/notes/{note_id}").status_code == 204
+
+    stats = _stats(db_session)
+    assert stats.total_xp == 0
+    deleted = _xp_events(db_session, "note_deleted")
+    assert len(deleted) == 1
+    assert deleted[0].xp == -expected
+    # The ledger reconciles: every recorded XP is accounted for.
+    assert sum(e.xp for e in db_session.query(XPEvent).all()) == stats.total_xp
+
+
+def test_delete_imported_note_reverts_zero(client: TestClient, db_session: Session, worker_headers):
+    """An imported note was awarded nothing, so deleting it must not subtract
+    the old flat note_created amount (#1828)."""
+    _seed_active_today(db_session)
+    resp = client.post(
+        "/notes/",
+        json={
+            "title": "imported",
+            "content": "x",
+            "tags": ["a", "b"],
+            "source": "obsidian",
+            "source_path": "/vault/imported-delete.md",
+        },
+        headers={**worker_headers, **_VAULT_HEADERS},
+    )
+    note_id = resp.json()["id"]
+    assert _stats(db_session).total_xp == 0
+
+    assert client.delete(f"/notes/{note_id}").status_code == 204
+
+    assert _stats(db_session).total_xp == 0
+    assert _xp_events(db_session, "note_deleted") == []
+
+
+def test_create_delete_churn_nets_zero(client: TestClient, db_session: Session):
+    """Create→delete cycles cannot farm: each deletion reverts exactly the
+    XP that creation recorded, so repeated churn accumulates zero (#1828)."""
+    _seed_active_today(db_session)
+    for i in range(3):
+        resp = client.post(
+            "/notes/",
+            json={"title": f"churn-{i}", "content": "x", "tags": ["farm"]},
+        )
+        note_id = resp.json()["id"]
+        assert client.delete(f"/notes/{note_id}").status_code == 204
+    assert _stats(db_session).total_xp == 0
+
+
+def test_bulk_delete_reverts_each_recorded_award(db_session: Session):
+    """bulk_delete reverts each note's own recorded creation award — an
+    imported note (0 XP) alongside a genuine note reverts only the genuine
+    award (#1828)."""
+    _seed_active_today(db_session)
+    genuine, _ = create_note(
+        db_session,
+        title="genuine",
+        content="x",
+        tags=["t1", "t2"],
+        source="joidy",
+        source_path=None,
+        rebuild_derived_data=False,
+    )
+    imported, _ = create_note(
+        db_session,
+        title="imported",
+        content="x",
+        tags=["t1", "t2"],
+        source="obsidian",
+        source_path=None,
+        from_vault=True,
+        rebuild_derived_data=False,
+    )
+    genuine_award = xp_for("note_created", db_session, 10) + 2 * xp_for("tag_added", db_session, 3)
+    assert _stats(db_session).total_xp == genuine_award
+    # The bulk delete's commit expires ORM objects — capture ids beforehand.
+    genuine_id, imported_id = genuine.id, imported.id
+
+    assert bulk_delete_notes(db_session, [genuine_id, imported_id]) == 2
+
+    assert _stats(db_session).total_xp == 0
+    deleted = _xp_events(db_session, "note_deleted")
+    assert len(deleted) == 1
+    assert deleted[0].xp == -genuine_award
+    assert json.loads(deleted[0].metadata_json)["note_id"] == genuine_id
+
+
+def test_imported_note_delete_via_service_reverts_zero(db_session: Session):
+    """Service-level guard: an obsidian create awards nothing, and its
+    deletion leaves UserStats untouched (#1828)."""
+    _seed_active_today(db_session)
+    note, gami = create_note(
+        db_session,
+        title="imported",
+        content="x",
+        tags=["t1"],
+        source="obsidian",
+        source_path=None,
+        from_vault=True,
+        rebuild_derived_data=False,
+    )
+    assert gami.xp_awarded == 0
+    assert delete_note(db_session, note.id) is True
+    assert _stats(db_session).total_xp == 0
