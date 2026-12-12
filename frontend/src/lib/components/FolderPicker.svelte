@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte';
   import type { FlatNode } from '$lib/utils/fileTree';
   import { FolderRoot } from '$lib/icons';
   import DynamicIcon from './DynamicIcon.svelte';
@@ -14,20 +13,11 @@
 
   let { flatNodes = [], onclose = undefined, onselect = undefined }: Props = $props();
 
-  // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:close`
-  // callers working, the `on*` props are the runes-style callback API (#1271).
-  const dispatch = createEventDispatcher<{
-    close: void;
-    select: string;
-  }>();
-
   function emitClose() {
-    dispatch('close');
     onclose?.();
   }
 
   function emitSelect(path: string) {
-    dispatch('select', path);
     onselect?.(path);
   }
 

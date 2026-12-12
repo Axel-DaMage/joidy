@@ -235,11 +235,11 @@
     }
   }
 
-  async function handleSave(e: CustomEvent<{ title: string; content: string }>) {
+  async function handleSave(detail: { title: string; content: string }) {
     if (!goal) return;
     try {
       await api.goals.saveContent(goalId, {
-        ...e.detail,
+        ...detail,
         temporality: goal.temporality || 'DAILY',
         context: goal.context || 'ANY',
         measurement_type: goal.measurement_type || 'COUNT',
@@ -253,7 +253,7 @@
         tag_id: goal.tag_id,
         parent_id: goal.parent_id,
         max_assignment_days: goal.max_assignment_days,
-        description: e.detail.content,
+        description: detail.content,
       });
     } catch (e) {
       logger.error('Save error:', e);
@@ -310,14 +310,14 @@
 
   // Context chips inside GoalEditor persist immediately — sync local state
   // so later content saves don't overwrite the new value (#1200).
-  function handleContextChange(e: CustomEvent<{ context: GoalContext; goal: Goal }>) {
-    if (goal) goal = { ...goal, ...e.detail.goal, context: e.detail.context };
+  function handleContextChange(detail: { context: GoalContext; goal: Goal }) {
+    if (goal) goal = { ...goal, ...detail.goal, context: detail.context };
   }
 
   // Properties panel edits (#935) also persist immediately — merge the
   // server-updated goal into local state for the same reason.
-  function handleGoalUpdate(e: CustomEvent<{ goal: Goal }>) {
-    if (goal) goal = { ...goal, ...e.detail.goal };
+  function handleGoalUpdate(detail: { goal: Goal }) {
+    if (goal) goal = { ...goal, ...detail.goal };
   }
 </script>
 
@@ -328,20 +328,19 @@
     <div class="error">{loadError}</div>
   {:else if goal}
     {#if GoalEditor}
-      <svelte:component
-        this={GoalEditor}
+      <GoalEditor
         {goal}
         content={goalContent}
         {notes}
         {tags}
         onCreateNote={createNoteAndLink}
-        on:save={handleSave}
-        on:edit={openSettings}
-        on:cancel={handleCancel}
-        on:complete={handleComplete}
-        on:delete={handleDelete}
-        on:contextChange={handleContextChange}
-        on:goalUpdate={handleGoalUpdate}
+        onSave={handleSave}
+        onEdit={openSettings}
+        onCancel={handleCancel}
+        onComplete={handleComplete}
+        onDelete={handleDelete}
+        onContextChange={handleContextChange}
+        onGoalUpdate={handleGoalUpdate}
       />
     {:else if editorChunkError}
       <div class="error">

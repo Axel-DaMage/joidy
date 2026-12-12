@@ -285,9 +285,9 @@
           active={$selectedNote?.id === item.id}
           selected={$selectedNoteIds.has(item.id)}
           bulkMode={$bulkMode}
-          on:select={(e) => openNote(e.detail)}
-          on:toggleSelect={(e) => toggleNoteSelection(e.detail)}
-          on:customize={(e) => openFolderCustomizer(e.detail)}
+          onselect={openNote}
+          ontoggleSelect={toggleNoteSelection}
+          oncustomize={openFolderCustomizer}
         />
       </VirtualList>
     {:else}
@@ -301,9 +301,9 @@
             active={$selectedNote?.id === note.id}
             selected={$selectedNoteIds.has(note.id)}
             bulkMode={$bulkMode}
-            on:select={(e) => openNote(e.detail)}
-            on:toggleSelect={(e) => toggleNoteSelection(e.detail)}
-            on:customize={(e) => openFolderCustomizer(e.detail)}
+            onselect={openNote}
+            ontoggleSelect={toggleNoteSelection}
+            oncustomize={openFolderCustomizer}
           />
         </div>
       {/each}

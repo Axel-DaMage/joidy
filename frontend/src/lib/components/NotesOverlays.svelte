@@ -144,12 +144,12 @@
       x={$ctxMenu.x}
       y={$ctxMenu.y}
       node={$ctxMenu.node}
-      on:close={() => ($ctxMenu = null)}
-      on:rename={handleRename}
-      on:move={handleMove}
-      on:deleteNote={handleDeleteNote}
-      on:newNoteInFolder={handleNewNoteInFolder}
-      on:deleteFolder={handleDeleteFolder}
+      onclose={() => ($ctxMenu = null)}
+      onrename={handleRename}
+      onmove={handleMove}
+      ondeleteNote={handleDeleteNote}
+      onnewNoteInFolder={handleNewNoteInFolder}
+      ondeleteFolder={handleDeleteFolder}
     />
   {/if}
 {/key}
@@ -191,8 +191,8 @@
 {#if $movingNode}
   <FolderPicker
     flatNodes={$flatNodes}
-    on:close={() => ($movingNode = null)}
-    on:select={(e) => confirmMove(e.detail)}
+    onclose={() => ($movingNode = null)}
+    onselect={confirmMove}
   />
 {/if}
 

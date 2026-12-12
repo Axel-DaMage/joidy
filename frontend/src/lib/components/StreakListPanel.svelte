@@ -119,9 +119,9 @@
             {freqLabel}
             {isStreakCompleted}
             {getDaysForCompletion}
-            on:select={(e) => onSelect(e.detail)}
-            on:edit={(e) => onEdit(e.detail)}
-            on:delete={(e) => onDelete(e.detail)}
+            onselect={onSelect}
+            onedit={onEdit}
+            ondelete={onDelete}
           />
         </div>
       {/each}

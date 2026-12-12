@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import type { FlatNode } from '$lib/utils/fileTree';
   import { SquarePen, MoveRight, Trash2, FilePlus, FolderX } from '$lib/icons';
           import { menuNav } from '$lib/actions/menuNav';
@@ -29,27 +29,14 @@
     ondeleteFolder = undefined,
   }: Props = $props();
 
-  // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:*`
-  // callers working, the `on*` props are the runes-style callback API (#1271).
-  const dispatch = createEventDispatcher<{
-    close: void;
-    rename: { node: FlatNode };
-    move: { node: FlatNode };
-    deleteNote: { node: FlatNode };
-    newNoteInFolder: { node: FlatNode };
-    deleteFolder: { node: FlatNode };
-  }>();
-
   type CtxAction = 'rename' | 'move' | 'deleteNote' | 'newNoteInFolder' | 'deleteFolder';
 
   function emitClose() {
-    dispatch('close');
     onclose?.();
   }
 
   function handleItem(action: CtxAction) {
     return () => {
-      dispatch(action, { node });
       const onAction = {
         rename: onrename,
         move: onmove,
