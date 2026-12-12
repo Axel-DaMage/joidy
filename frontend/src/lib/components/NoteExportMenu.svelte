@@ -5,7 +5,7 @@
   import { showNotification } from '$lib/stores/gamification';
   import { menuNav } from '$lib/actions/menuNav';
 
-  let { note }: { note: Note } = $props();
+  const { note }: { note: Note } = $props();
 
   let showExportMenu = $state(false);
 </script>

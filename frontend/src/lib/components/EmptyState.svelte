@@ -15,7 +15,7 @@
     onAction?: (() => void) | null;
   }
 
-  let {
+  const {
     icon = null,
     children = null,
     title = '',

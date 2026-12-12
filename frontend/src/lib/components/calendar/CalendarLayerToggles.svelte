@@ -22,7 +22,7 @@
     showDensity?: boolean;
   }
 
-  let { layers = CALENDAR_LAYERS, showDensity = true }: Props = $props();
+  const { layers = CALENDAR_LAYERS, showDensity = true }: Props = $props();
 </script>
 
 <div class="layer-toggles" role="group" aria-label={$t('calendar.layers')}>

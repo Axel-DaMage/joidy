@@ -25,7 +25,7 @@
   // plot always fills the card.
   type DayActivity = AnalyticsOverview['daily_activity'][number];
 
-  let { activity = [] }: { activity?: DayActivity[] } = $props();
+  const { activity = [] }: { activity?: DayActivity[] } = $props();
 
   let W = $state(0);
   let H = $state(0);
@@ -37,19 +37,19 @@
     xp: number;
   }
 
-  let pts = $derived<Pt[]>(
+  const pts = $derived<Pt[]>(
     activity.map((d, i) => ({ i, date: parseLocalDate(d.date), xp: d.xp }))
   );
-  let ma = $derived(movingAverage(activity.map((d) => d.xp), 7));
-  let reg = $derived(linearRegression(activity.map((d) => d.xp)));
+  const ma = $derived(movingAverage(activity.map((d) => d.xp), 7));
+  const reg = $derived(linearRegression(activity.map((d) => d.xp)));
 
-  let x = $derived(
+  const x = $derived(
     scaleTime()
       .domain((extent(pts, (p) => p.date) as [Date, Date]) ?? [new Date(), new Date()])
       .range([M.left, Math.max(M.left + 1, W - M.right)])
   );
   // Penalty days (e.g. deleted notes) can be negative — keep them inside the plot.
-  let y = $derived(
+  const y = $derived(
     scaleLinear()
       .domain([
         Math.min(0, (min(pts, (p) => p.xp) ?? 0) * 1.15),
@@ -58,29 +58,29 @@
       .nice()
       .range([Math.max(M.top + 1, H - M.bottom), M.top])
   );
-  let baseY = $derived(y(0));
+  const baseY = $derived(y(0));
 
-  let areaPath = $derived(
+  const areaPath = $derived(
     area<Pt>()
       .x((p) => x(p.date))
       .y0(baseY)
       .y1((p) => y(p.xp))
       .curve(curveMonotoneX)(pts) ?? ''
   );
-  let xpPath = $derived(
+  const xpPath = $derived(
     line<Pt>()
       .x((p) => x(p.date))
       .y((p) => y(p.xp))
       .curve(curveMonotoneX)(pts) ?? ''
   );
-  let maPath = $derived(
+  const maPath = $derived(
     line<Pt>()
       .x((p) => x(p.date))
       .y((p) => y(ma[p.i] ?? 0))
       .curve(curveMonotoneX)(pts) ?? ''
   );
 
-  let regLine = $derived.by(() => {
+  const regLine = $derived.by(() => {
     if (!reg || pts.length < 2) return null;
     return {
       x1: x(pts[0].date),
@@ -91,13 +91,13 @@
   });
 
   // Highest day — annotated on the chart so the peak is readable at a glance.
-  let peak = $derived(pts.length ? pts.reduce((a, b) => (b.xp > a.xp ? b : a)) : null);
+  const peak = $derived(pts.length ? pts.reduce((a, b) => (b.xp > a.xp ? b : a)) : null);
 
-  let xTicks = $derived(
+  const xTicks = $derived(
     x.ticks(Math.min(10, Math.max(2, Math.floor((W - M.left - M.right) / 90))))
   );
-  let yTicks = $derived(y.ticks(Math.max(3, Math.floor((H - M.top - M.bottom) / 48))));
-  let tickFmt = $derived(
+  const yTicks = $derived(y.ticks(Math.max(3, Math.floor((H - M.top - M.bottom) / 48))));
+  const tickFmt = $derived(
     new Intl.DateTimeFormat($locale, { day: 'numeric', month: 'short' })
   );
   const fmtY = (v: number) =>

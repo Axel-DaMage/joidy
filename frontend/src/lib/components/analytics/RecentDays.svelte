@@ -12,22 +12,22 @@
 
   const ROW_H = 30;
 
-  let { activity }: { activity?: DayRow[] } = $props();
+  const { activity }: { activity?: DayRow[] } = $props();
 
   let bodyH = $state(0);
-  let limit = $derived(Math.max(2, Math.floor(bodyH / ROW_H)));
+  const limit = $derived(Math.max(2, Math.floor(bodyH / ROW_H)));
 
-  let rows = $derived(
+  const rows = $derived(
     (activity ?? [])
       .filter((d) => d.xp !== 0 || d.events > 0)
       .slice(-limit)
       .reverse()
   );
-  let max = $derived(Math.max(1, ...rows.map((r) => Math.abs(r.xp))));
-  let dateFmt = $derived(
+  const max = $derived(Math.max(1, ...rows.map((r) => Math.abs(r.xp))));
+  const dateFmt = $derived(
     new Intl.DateTimeFormat($locale, { weekday: 'short', day: 'numeric', month: 'short' })
   );
-  let today = $derived(new Date().toDateString());
+  const today = $derived(new Date().toDateString());
 </script>
 
 <ChartCard title={$t('analyticsPage.recent.title')}>

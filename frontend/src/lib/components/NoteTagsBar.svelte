@@ -54,7 +54,7 @@
       .split('\n')
       .map((line) => {
         if (/^#\s*Tags?:\s*/i.test(line)) {
-          let newLine = line.replace(regex2, '').trim();
+          const newLine = line.replace(regex2, '').trim();
           // if only "# Tags:" is left, remove the line
           if (/^#\s*Tags?:\s*$/i.test(newLine)) return '';
           return newLine;

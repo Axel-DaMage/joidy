@@ -2,7 +2,7 @@
   import { fly } from 'svelte/transition';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
 
-  let {
+  const {
     title,
     icon,
     value,

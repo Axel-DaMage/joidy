@@ -8,7 +8,7 @@
   import { ALARM_SOUNDS, type AlarmSoundId } from '$lib/utils/clockAlerts';
   import { use24HourClock } from '$lib/stores/settings';
 
-  let {
+  const {
     alarm = null,
     onsave,
     onclose,

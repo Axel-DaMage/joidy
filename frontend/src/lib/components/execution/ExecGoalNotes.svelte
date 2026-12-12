@@ -19,10 +19,10 @@
    *  - task  → compact read-only details (schedule, priority, recurrence).
    */
 
-  let { item }: { item: ExecutionItem | null } = $props();
+  const { item }: { item: ExecutionItem | null } = $props();
 
-  let goal = $derived(item?.kind === 'goal' ? item.goal : null);
-  let task = $derived(item?.kind === 'task' ? item.task : null);
+  const goal = $derived(item?.kind === 'goal' ? item.goal : null);
+  const task = $derived(item?.kind === 'task' ? item.task : null);
 
   // ── Linked note state ──────────────────────────────────────────────────
   let note = $state<Note | null>(null);

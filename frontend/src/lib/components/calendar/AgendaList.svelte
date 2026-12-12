@@ -10,7 +10,7 @@
       import { t } from 'svelte-i18n';
   import { locale } from '$lib/stores/locale';
 
-  let {
+  const {
     days,
     metricsByDay,
     planByDay,

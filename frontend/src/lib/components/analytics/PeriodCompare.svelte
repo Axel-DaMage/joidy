@@ -9,7 +9,7 @@
   // day. Deltas below ±5% read as "flat" so noise is not shown as a trend.
   type Summary = AnalyticsOverview['summary'];
 
-  let { summary }: { summary?: Summary } = $props();
+  const { summary }: { summary?: Summary } = $props();
 
   interface Metric {
     key: string;
@@ -18,7 +18,7 @@
     suffix?: string;
   }
 
-  let metrics = $derived.by<Metric[]>(() => {
+  const metrics = $derived.by<Metric[]>(() => {
     const s = summary;
     if (!s) return [];
     const perDay = (xp: number, d: number) => (d > 0 ? Math.round(xp / d) : 0);

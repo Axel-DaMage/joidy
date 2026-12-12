@@ -22,7 +22,7 @@
     onPlayUris?: (uris: string[], offsetPosition?: number | null) => void;
   }
 
-  let { token = null, onPlayContext, onPlayUris }: Props = $props();
+  const { token = null, onPlayContext, onPlayUris }: Props = $props();
 
   const TIME_RANGES: { value: TimeRange; labelKey: string }[] = [
     { value: 'short_term', labelKey: 'rangeShort' },

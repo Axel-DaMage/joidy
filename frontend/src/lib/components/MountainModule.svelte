@@ -5,9 +5,9 @@
 
   // previewStage (0-6) is only set by the dev-mode stage preview on the home
   // dashboard, to render any stage — incl. the max one — without the XP (#1822).
-  let { size = 200, previewStage = null }: { size?: number; previewStage?: number | null } = $props();
+  const { size = 200, previewStage = null }: { size?: number; previewStage?: number | null } = $props();
 
-  let stageIdx = $derived(
+  const stageIdx = $derived(
     previewStage != null
       ? Math.min(6, Math.max(0, previewStage))
       : Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)))
@@ -15,21 +15,21 @@
 
   // Dev preview maps stage s onto a representative progress so the climber
   // advances too (#1822).
-  let progress = $derived(
+  const progress = $derived(
     previewStage != null ? (Math.min(6, Math.max(0, previewStage)) / 6) * 100 : $globalProgress
   );
 
   // Climber moves from base (12, 102) to summit (50, 18) along the left face OVER THE ENTIRE 1-100 levels!
-  let t  = $derived(Math.min(1, progress / 100));
-  let cx = $derived(12 + 38 * t);
-  let cy = $derived(102 - 84 * t);
+  const t  = $derived(Math.min(1, progress / 100));
+  const cx = $derived(12 + 38 * t);
+  const cy = $derived(102 - 84 * t);
 
   // Snow cap appears above 60% global progress (Level 60+)
-  let showSnow = $derived(progress >= 60);
+  const showSnow = $derived(progress >= 60);
   // Flag planted once the summit is reached (progress 100 = level cap)
-  let showFlag = $derived(t >= 1);
+  const showFlag = $derived(t >= 1);
   // Max level: aurora + drifting clouds over the summit (#1822)
-  let atMax = $derived(stageIdx === 6);
+  const atMax = $derived(stageIdx === 6);
 
   // Decorative animations pause while the widget is off-screen (#1822).
   let onScreen = $state(true);
@@ -38,12 +38,12 @@
     'base camp', '300m', '600m', 'zona de muerte', '1200m', 'cumbre cercana', '¡cima!'
   ];
 
-  let altLabel = $derived(ALTITUDE[stageIdx] ?? ALTITUDE[6]);
+  const altLabel = $derived(ALTITUDE[stageIdx] ?? ALTITUDE[6]);
 
-  let colors = $derived($accentColors);
-  let c1 = $derived(colors[0] || 'var(--plant)');
-  let c2 = $derived(colors[1] || colors[0] || 'var(--plant-2)');
-  let c3 = $derived(colors[2] || colors[1] || colors[0] || 'var(--plant-3)');
+  const colors = $derived($accentColors);
+  const c1 = $derived(colors[0] || 'var(--plant)');
+  const c2 = $derived(colors[1] || colors[0] || 'var(--plant-2)');
+  const c3 = $derived(colors[2] || colors[1] || colors[0] || 'var(--plant-3)');
 
   // Unique gradient id per mount (#1309)
   const uid = Math.random().toString(36).slice(2, 10);

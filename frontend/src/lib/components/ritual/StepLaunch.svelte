@@ -9,7 +9,7 @@
   import { popIn } from '$lib/utils/motion';
   import { Rocket, Star } from '$lib/icons';
 
-  let {
+  const {
     primaryGoal,
     secondaryCount = 0,
     blockCount = 0,

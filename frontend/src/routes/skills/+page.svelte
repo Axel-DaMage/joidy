@@ -61,14 +61,14 @@
     });
   }
 
-  let filteredSkills = $derived(skills.filter(s => {
+  const filteredSkills = $derived(skills.filter(s => {
     if (searchQuery && !s.tag_name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
     if (levelFilter && s.level !== levelFilter) return false;
     return true;
   }));
 
-  let topSkill = $derived([...skills].sort((a, b) => b.note_count - a.note_count)[0]);
-  let totalUnlocked = $derived(skills.filter(s => s.level !== 'locked').length);
+  const topSkill = $derived([...skills].sort((a, b) => b.note_count - a.note_count)[0]);
+  const totalUnlocked = $derived(skills.filter(s => s.level !== 'locked').length);
 
   onMount(async () => {
     try {

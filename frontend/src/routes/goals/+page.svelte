@@ -157,7 +157,7 @@
     });
   });
   onDestroy(() => appHeaderTabs.set(null));
-  let currentPlanningTab = $state<'WEEKLY' | 'MONTHLY' | 'ANNUAL'>('ANNUAL');
+  const currentPlanningTab = $state<'WEEKLY' | 'MONTHLY' | 'ANNUAL'>('ANNUAL');
   let showAddForm = $state(false);
   let goalSearchQuery = $state('');
   let goalFilterState = $state<string | null>(null);
@@ -175,7 +175,7 @@
   ] as const;
   const VALID_POOL_FILTERS = ['recent', 'active', 'completed', 'failed'] as const;
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-  let inboxBadgeCount = $derived(inboxCount(goals));
+  const inboxBadgeCount = $derived(inboxCount(goals));
   // Weekly goal review (#1817) — null until the status call lands; the
   // editor-tab banner shows only while `due`.
   let reviewStatus = $state<GoalReviewStatus | null>(null);
@@ -384,7 +384,7 @@
 
   // New goal form
   let newTitle = $state('');
-  let newDescription = $state('');
+  const newDescription = $state('');
   let newTargetValue = $state(1);
   let newTemporality = $state<Goal['temporality']>('ONEOFF');
   let newMeasurement = $state<Goal['measurement_type']>('COUNT');
@@ -403,9 +403,9 @@
   let saving = $state(false);
 
   // #1092 — sugerencia automática de icono/emoji al escribir el título
-  let suggestedFailEmoji = $derived(suggestEmoji(newTitle));
-  let suggestedFailIcon = $derived(suggestIcon(newTitle));
-  let hasFailSuggestion = $derived(suggestIconKey(newTitle) !== null);
+  const suggestedFailEmoji = $derived(suggestEmoji(newTitle));
+  const suggestedFailIcon = $derived(suggestIcon(newTitle));
+  const hasFailSuggestion = $derived(suggestIconKey(newTitle) !== null);
 
   $effect(() => {
     if (!newFailEmojiManual) newFailEmoji = suggestedFailEmoji;
@@ -427,8 +427,8 @@
   // Untriaged inbox captures (#1200) live in their own tab — they must not
   // leak into dashboards, planning lists or statistics.
   const isListGoal = (g: Goal) => g.state !== 'INBOX' && g.state !== 'CANCELLED';
-  let planningGoals = $derived(goals.filter(isListGoal));
-  let pendingGoals = $derived(goals.filter((g) => g.pending_removal));
+  const planningGoals = $derived(goals.filter(isListGoal));
+  const pendingGoals = $derived(goals.filter((g) => g.pending_removal));
 
   let historyData = $state<any[]>([]);
   $effect(() => {
@@ -914,21 +914,21 @@
   // Planning selection + assignments live in the shared planning-calendar
   // store (#1660). `selDay` resolves a concrete day for this surface (the
   // shared selection is nullable — /calendar unselects on re-click).
-  let selDay = $derived($planningSelectedDay ?? todayIso);
+  const selDay = $derived($planningSelectedDay ?? todayIso);
   // Read aliases for the agenda rail / day detail; writes go through the
   // store actions (assignGoal/unassignGoal/refreshAssignmentsForDate), which
   // also repost goal_event_ids so event-source links survive (#1645).
-  let assignments = $derived($planningAssignments);
-  let assignmentEventSources = $derived($planningEventSources);
+  const assignments = $derived($planningAssignments);
+  const assignmentEventSources = $derived($planningEventSources);
 
   let poolFilter = $state<'recent' | 'active' | 'completed' | 'failed'>('recent');
   // Vestigial pref target (#1234): assignments now always mirror into the
   // calendar (setAssignments passes create_calendar_task=true), so the
   // toggle UI is gone — but the #1673 loadPref/savePref calls below still
   // round-trip this key, so it must remain declared.
-  let mirrorToCalendar = $state(false);
+  const mirrorToCalendar = $state(false);
 
-  let filteredUnassignedGoals = $derived.by(() => {
+  const filteredUnassignedGoals = $derived.by(() => {
     // PAUSED goals are shelved — they stay out of the assignment pool just
     // like they stay out of the execution queue (#1817).
     let unassigned = goals.filter(
@@ -1140,9 +1140,9 @@
   let dragGoalId = $state<number | null>(null);
 
   // 'agenda' is a /calendar-only view — coerce back to the month grid here.
-  let plnView = $derived<'month' | 'week'>($planningView === 'agenda' ? 'month' : $planningView);
+  const plnView = $derived<'month' | 'week'>($planningView === 'agenda' ? 'month' : $planningView);
 
-  let planningPeriodLabel = $derived.by(() => {
+  const planningPeriodLabel = $derived.by(() => {
     if (plnView === 'month') {
       const d = new Date($planningCursor + 'T12:00:00');
       const label = d.toLocaleDateString($locale, { month: 'long', year: 'numeric' });
@@ -1156,7 +1156,7 @@
 
   // Union of every day iso currently visible across the three grid modes —
   // bounds the assignment prefetch and the tasks-layer fetch.
-  let planningVisibleDays = $derived.by(() => {
+  const planningVisibleDays = $derived.by(() => {
     const days = new Set<string>();
     for (const c of monthCellsFor($planningCursor)) days.add(c.iso);
     for (const d of weekDaysFor($planningCursor)) days.add(d);
@@ -1289,7 +1289,7 @@
   // a Google event (google_event_id) suppress the cached Google copy so each
   // item appears once — same dedup rule as /calendar. Events that seeded a
   // goal-from-event assignment are likewise represented by the goal chip.
-  let agendaByDay = $derived.by(() => {
+  const agendaByDay = $derived.by(() => {
     const byDay = new Map<string, PlanningAgendaEntry[]>();
     const mirroredGoogleIds = new Set(
       rangeTasks.map((t) => t.google_event_id).filter((id): id is string => id !== null)
@@ -1328,7 +1328,7 @@
   });
 
   // Selected-day agenda for the detail rail.
-  let dayAgendaItems = $derived.by(() => agendaByDay.get(selDay) ?? []);
+  const dayAgendaItems = $derived.by(() => agendaByDay.get(selDay) ?? []);
 
   function agendaEntryColor(item: PlanningAgendaEntry): string {
     if (item.kind === 'event') return item.event.color ?? 'var(--text-muted)';
@@ -1403,7 +1403,7 @@
 
   // Notes layer: badge counting notes created on each day — the notes list is
   // already loaded for the linked-note controls, no extra fetch needed.
-  let notesCountByDay = $derived.by(() => {
+  const notesCountByDay = $derived.by(() => {
     const byDay = new Map<string, number>();
     for (const note of notes) {
       const key = note.created_at.slice(0, 10);
@@ -1578,7 +1578,7 @@
   // KPI rail stats for the editor tab — derived from the already-loaded goals
   // list; "today" reuses the planning assignments map (today + next 6 days
   // are prefetched on mount).
-  let editorRailStats = $derived.by(() => {
+  const editorRailStats = $derived.by(() => {
     const managed = goals.filter(isListGoal);
     const todayAssigned = managed.filter((g) => isAssigned(g.id, todayIso));
     return {
@@ -1595,7 +1595,7 @@
 
   // 7-day agenda for the editor rail column — reuses the same normalized
   // assignment keys the planning calendar prefetches.
-  let upcomingWeek = $derived.by(() => {
+  const upcomingWeek = $derived.by(() => {
     const managed = goals.filter(isListGoal);
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(todayIso + 'T12:00:00');

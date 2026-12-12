@@ -7,7 +7,7 @@
   import { miniMonthCells, densityScore } from './types';
   import { t } from 'svelte-i18n';
 
-  let {
+  const {
     year,
     todayKey,
     selectedDay,

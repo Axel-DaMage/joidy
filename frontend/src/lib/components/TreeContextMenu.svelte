@@ -17,7 +17,7 @@
     ondeleteFolder?: (detail: { node: FlatNode }) => void;
   }
 
-  let {
+  const {
     x,
     y,
     node,

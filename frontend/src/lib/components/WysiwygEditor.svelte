@@ -17,7 +17,7 @@
     onsave?: () => void;
   }
 
-  let { content = '', placeholder = 'Escribe algo...', oncontentchange, onsave }: Props = $props();
+  const { content = '', placeholder = 'Escribe algo...', oncontentchange, onsave }: Props = $props();
 
   let editor: Editor | null = null;
   let editorElement: HTMLElement | null = null;

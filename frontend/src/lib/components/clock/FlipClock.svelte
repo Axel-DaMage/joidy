@@ -2,7 +2,7 @@
   import type { ClockStyleProps } from './types';
   import { clockSegments } from './segments';
 
-  let {
+  const {
     hours,
     minutes,
     seconds,
@@ -11,8 +11,8 @@
     mode = 'clock',
   }: ClockStyleProps = $props();
 
-  let layout = $derived(clockSegments({ hours, minutes, seconds, h }, mode));
-  let ghostHours = $derived(layout.ghostLead > 0);
+  const layout = $derived(clockSegments({ hours, minutes, seconds, h }, mode));
+  const ghostHours = $derived(layout.ghostLead > 0);
 </script>
 
 <span class="flip-clock">

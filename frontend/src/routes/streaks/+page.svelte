@@ -375,7 +375,7 @@
     }
   }
 
-  let deleteTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  const deleteTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
   async function deleteStreak(id: number) {
     if (deleteConfirm !== id) {

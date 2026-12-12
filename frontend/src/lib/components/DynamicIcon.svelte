@@ -11,10 +11,10 @@
     pack?: string | undefined;
   }
 
-  let { name, size = 18, color = undefined }: Props = $props();
+  const { name, size = 18, color = undefined }: Props = $props();
 
   const emojiRegex = /\p{Extended_Pictographic}/u;
-  let isEmoji = $derived(emojiRegex.test(name));
+  const isEmoji = $derived(emojiRegex.test(name));
 </script>
 
 {#if isEmoji}

@@ -17,8 +17,8 @@
     ensureMoodLoaded();
   });
 
-  let slots = $derived(moodSlots($moodHistory, 7));
-  let weekdayFmt = $derived(new Intl.DateTimeFormat(getLocale(), { weekday: 'narrow' }));
+  const slots = $derived(moodSlots($moodHistory, 7));
+  const weekdayFmt = $derived(new Intl.DateTimeFormat(getLocale(), { weekday: 'narrow' }));
 </script>
 
 <div class="mood-widget">

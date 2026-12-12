@@ -10,7 +10,7 @@
     onclick?: ((tag: string) => void) | undefined;
   }
 
-  let {
+  const {
     tag,
     removable = false,
     isAI = false,

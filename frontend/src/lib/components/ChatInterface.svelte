@@ -36,8 +36,8 @@
     'Dame un resumen de mi progreso',
   ];
 
-  let isEmpty = $derived($messages.length === 0);
-  let activeSuggestions = $derived(isEmpty ? defaultSuggestions : $suggestions);
+  const isEmpty = $derived($messages.length === 0);
+  const activeSuggestions = $derived(isEmpty ? defaultSuggestions : $suggestions);
 
   async function scrollToBottom() {
     await tick();

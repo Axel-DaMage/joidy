@@ -58,7 +58,7 @@
   // lazily the first time its section is opened.
   let gh = $state<GithubActivityPayload | null>(null);
   // Rich GitHub metrics only exist on the GraphQL (token) path.
-  let ghSummary = $derived(gh?.summary ?? null);
+  const ghSummary = $derived(gh?.summary ?? null);
   let ghLoading = $state(false);
   // Avoid retry loops when the request fails — retries are manual (refresh).
   let ghTried = $state(false);
@@ -218,7 +218,7 @@
 
   // Locale/format context shared by the deterministic insight rules —
   // every derived that reads it re-runs on locale/clock-format changes.
-  let insightCtx = $derived<InsightCtx>({
+  const insightCtx = $derived<InsightCtx>({
     t: (key, opts) => $t(key, opts),
     fmtDate: (iso) =>
       new Intl.DateTimeFormat($locale, { day: 'numeric', month: 'short' }).format(
@@ -239,13 +239,13 @@
   });
 
   // Overview with the API-first GitHub payload swapped in (when loaded).
-  let viewData = $derived(data && gh ? { ...data, github: gh } : data);
+  const viewData = $derived(data && gh ? { ...data, github: gh } : data);
 
-  let slideInsights = $derived(
+  const slideInsights = $derived(
     viewData ? insightsFor(slides[slideIdx]?.id ?? 'consistency', viewData, insightCtx) : []
   );
 
-  let bestDay = $derived.by(() => {
+  const bestDay = $derived.by(() => {
     const best = data?.summary.best_day;
     if (!best) return null;
     const d = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' });
@@ -253,16 +253,16 @@
   });
 
   // Window XP vs the equally long window before it (null = nothing to compare).
-  let xpDelta = $derived.by(() => {
+  const xpDelta = $derived.by(() => {
     const s = data?.summary;
     if (!s || s.prev_total_xp <= 0) return null;
     return Math.round(((s.window_xp - s.prev_total_xp) / s.prev_total_xp) * 100);
   });
-  let xpSpark = $derived((data?.daily_activity ?? []).map((d) => Math.max(0, d.xp)));
-  let activeShare = $derived(
+  const xpSpark = $derived((data?.daily_activity ?? []).map((d) => Math.max(0, d.xp)));
+  const activeShare = $derived(
     data && data.days > 0 ? Math.round((data.summary.active_days / data.days) * 100) : 0
   );
-  let perActiveDay = $derived(
+  const perActiveDay = $derived(
     data && data.summary.active_days > 0
       ? Math.round(data.summary.window_xp / data.summary.active_days)
       : 0

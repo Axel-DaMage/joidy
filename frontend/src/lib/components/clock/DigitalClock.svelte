@@ -2,7 +2,7 @@
   import type { ClockStyleProps } from './types';
   import { clockSegments, segmentText } from './segments';
 
-  let {
+  const {
     hours,
     minutes,
     seconds,
@@ -11,7 +11,7 @@
     mode = 'clock',
   }: ClockStyleProps = $props();
 
-  let text = $derived(segmentText(clockSegments({ hours, minutes, seconds, h }, mode)));
+  const text = $derived(segmentText(clockSegments({ hours, minutes, seconds, h }, mode)));
 </script>
 
 <span class="digital-clock">

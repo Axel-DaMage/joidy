@@ -5,7 +5,7 @@
 
   // previewStage (0-6) is only set by the dev-mode stage preview on the home
   // dashboard, to render any stage — incl. the max one — without the XP (#1822).
-  let { size = 200, previewStage = null }: { size?: number; previewStage?: number | null } = $props();
+  const { size = 200, previewStage = null }: { size?: number; previewStage?: number | null } = $props();
 
   // Unique ids per mount — hardcoded orbit-N ids collide across instances (#1309).
   const uid = Math.random().toString(36).slice(2, 10);
@@ -44,15 +44,15 @@
   ] as const;
 
   // 100 levels / 6 planets ≈ 16.6 levels per planet
-  let planetCount = $derived(
+  const planetCount = $derived(
     previewStage != null
       ? Math.min(6, Math.max(1, previewStage + 1))
       : Math.min(6, Math.max(1, Math.floor(($globalLevel - 1) / (100 / 6)) + 1))
   );
-  let visiblePlanets = $derived(PLANETS.slice(0, planetCount));
+  const visiblePlanets = $derived(PLANETS.slice(0, planetCount));
   // Max level = same stage boundary the other modules use (stage 6, lvl ≥87):
   // a slowly rotating corona ring around the sun (#1822).
-  let atMax = $derived(
+  const atMax = $derived(
     previewStage != null
       ? Math.min(6, Math.max(0, previewStage)) === 6
       : Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7))) === 6

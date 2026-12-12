@@ -42,7 +42,7 @@
   });
 
   // ── Degraded ordering mode (zero integrations) ────────────────────────────
-  let orderedGoals = $derived(
+  const orderedGoals = $derived(
     ctx.orderedGoalIds
       .map((id) => chosenGoals.find((g) => g.id === id))
       .filter((g): g is Goal => g !== undefined)

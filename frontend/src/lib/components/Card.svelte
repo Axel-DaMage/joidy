@@ -6,7 +6,7 @@
     children?: import('svelte').Snippet;
   }
 
-  let {
+  const {
     padding = 'md',
     hoverable = false,
     clickable = false,

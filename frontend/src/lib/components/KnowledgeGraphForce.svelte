@@ -33,7 +33,7 @@
     data?: { nodes: GraphNode[]; edges: GraphEdge[] } | null;
   }
 
-  let {
+  const {
     width = 800,
     height = 600,
     focusId = null,
@@ -86,7 +86,7 @@
 
   // Use the `data` prop if provided (for timeline/search filtering, #373),
   // otherwise fall back to the global graph store.
-  let effectiveData = $derived(data || $graphData);
+  const effectiveData = $derived(data || $graphData);
 
   // ── Accessibility (#1309) ──────────────────────────────────────────────
   // Non-visual equivalent: a labelled summary plus a keyboard-navigable
@@ -94,7 +94,7 @@
   // (WCAG 1.1.1 / 2.1.1).
   let announcement = $state('');
 
-  let a11yData = $derived(filterGraphData(effectiveData, {
+  const a11yData = $derived(filterGraphData(effectiveData, {
     showNotes,
     showTags,
     showUnresolved,
@@ -103,7 +103,7 @@
     showCooccurrences,
   }));
 
-  let graphSummary = $derived($t('a11y.graphSummary', {
+  const graphSummary = $derived($t('a11y.graphSummary', {
     values: {
       notes: a11yData.nodes.filter((n) => n.type === 'note').length,
       tags: a11yData.nodes.filter((n) => n.type !== 'note').length,

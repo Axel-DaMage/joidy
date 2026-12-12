@@ -4,7 +4,7 @@
   // Shared absolute-positioned tooltip for the analytics charts (#1499).
   // `x`/`y` are px coordinates relative to the positioned chart wrapper;
   // `placeBelow` flips the tooltip under the cursor for top-edge points.
-  let {
+  const {
     x = 0,
     y = 0,
     visible = false,

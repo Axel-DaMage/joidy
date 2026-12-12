@@ -18,7 +18,7 @@
     ondelete?: (id: number) => void;
   }
 
-  let {
+  const {
     streak,
     selected = false,
     streakLabel,

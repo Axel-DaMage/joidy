@@ -28,7 +28,7 @@
     onChanged?: () => void;
   }
 
-  let { playback, fetchedAt, token = null, onChanged }: Props = $props();
+  const { playback, fetchedAt, token = null, onChanged }: Props = $props();
 
   const MOODS = MOOD_SCALE;
 

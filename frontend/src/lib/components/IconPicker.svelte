@@ -10,7 +10,7 @@
 		onSelect: (icon: string) => void;
 	}
 
-	let { selected = '', color, onSelect }: Props = $props();
+	const { selected = '', color, onSelect }: Props = $props();
 
 	const picker = createIconPickerStore();
 	const { searchTerm, visibleIcons, filteredAll } = picker;

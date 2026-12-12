@@ -59,12 +59,12 @@
   /** Live count of still-active goals — ticks down as pause/archive lands. */
   let liveActiveCount = $state(0);
 
-  let current = $derived(session ? currentReviewGoal(session) : null);
-  let finished = $derived(session !== null && isReviewFinished(session));
-  let doneCount = $derived(session ? reviewProgress(session, serverDecided) : 0);
-  let summary = $derived(session ? countReviewDecisions(session) : null);
-  let cap = $derived(status?.ritual_active_goal_cap ?? 7);
-  let overCap = $derived(liveActiveCount > cap);
+  const current = $derived(session ? currentReviewGoal(session) : null);
+  const finished = $derived(session !== null && isReviewFinished(session));
+  const doneCount = $derived(session ? reviewProgress(session, serverDecided) : 0);
+  const summary = $derived(session ? countReviewDecisions(session) : null);
+  const cap = $derived(status?.ritual_active_goal_cap ?? 7);
+  const overCap = $derived(liveActiveCount > cap);
 
   const TEMPORALITY_KEYS: Record<string, string> = {
     DAILY: 'temporalityDaily',

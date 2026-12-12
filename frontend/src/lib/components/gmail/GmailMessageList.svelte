@@ -19,7 +19,7 @@
     onToggleRead: (message: GmailMessageSummary) => void;
   }
 
-  let {
+  const {
     messages,
     details,
     canModify,

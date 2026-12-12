@@ -9,7 +9,7 @@
   import { popIn, staggerDelay } from '$lib/utils/motion';
   import { Inbox, CalendarClock, Target, NotebookPen, Trash2, FileText, Goal } from '$lib/icons';
 
-  let {
+  const {
     items,
     onTriage,
     onDump,

@@ -14,7 +14,7 @@
     type Alarm,
   } from '$lib/stores/timers';
 
-  let { onedit }: { onedit: (alarm: Alarm) => void } = $props();
+  const { onedit }: { onedit: (alarm: Alarm) => void } = $props();
 
   const DOW_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
   const DAY_MS = 24 * 3600_000;

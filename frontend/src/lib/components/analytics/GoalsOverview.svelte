@@ -10,7 +10,7 @@
   // temporalities with nothing decided yet fall back to average progress.
   type GoalsStats = AnalyticsOverview['goals'];
 
-  let { goals }: { goals?: GoalsStats } = $props();
+  const { goals }: { goals?: GoalsStats } = $props();
 
   const STAGE_COLORS: Record<string, string> = {
     created: 'var(--text-muted)',
@@ -19,9 +19,9 @@
     abandoned: 'var(--error)',
   };
 
-  let funnel = $derived(goals?.funnel ?? []);
-  let funnelMax = $derived(Math.max(1, ...funnel.map((s) => s.count)));
-  let activatedCount = $derived(
+  const funnel = $derived(goals?.funnel ?? []);
+  const funnelMax = $derived(Math.max(1, ...funnel.map((s) => s.count)));
+  const activatedCount = $derived(
     funnel.find((s) => s.stage === 'activated')?.count ?? funnel[0]?.count ?? 0
   );
 
@@ -52,7 +52,7 @@
     return label === key ? temp : label;
   }
 
-  let temporality = $derived(goals?.by_temporality ?? []);
+  const temporality = $derived(goals?.by_temporality ?? []);
 </script>
 
 <ChartCard title={$t('analyticsPage.slides.goals')}>

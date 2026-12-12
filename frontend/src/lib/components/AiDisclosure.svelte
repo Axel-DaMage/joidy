@@ -11,7 +11,7 @@
     showLink?: boolean;
   }
 
-  let { provider = '', compact = false, showLink = true }: Props = $props();
+  const { provider = '', compact = false, showLink = true }: Props = $props();
 
   // Public docs page describing which data goes to which AI provider (#1395).
   const DOCS_URL =

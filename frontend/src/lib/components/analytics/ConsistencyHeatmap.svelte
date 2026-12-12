@@ -21,7 +21,7 @@
 
   type DayActivity = AnalyticsOverview['daily_activity'][number];
 
-  let {
+  const {
     activity = [],
     days = 180,
   }: {
@@ -31,9 +31,9 @@
 
   const WEEKDAY_ROWS = [0, 1, 2, 3, 4, 5, 6] as const; // Mon..Sun
 
-  let byDate = $derived(new Map(activity.map((d) => [d.date, d])));
-  let maxXp = $derived(Math.max(1, ...activity.map((d) => d.xp)));
-  let levelScale = $derived(
+  const byDate = $derived(new Map(activity.map((d) => [d.date, d])));
+  const maxXp = $derived(Math.max(1, ...activity.map((d) => d.xp)));
+  const levelScale = $derived(
     scaleQuantize<number>().domain([0, maxXp]).range([1, 2, 3, 4, 5])
   );
 
@@ -53,7 +53,7 @@
     monthLabel: string;
   }
 
-  let weeks = $derived.by<Week[]>(() => {
+  const weeks = $derived.by<Week[]>(() => {
     const today = new Date();
     const end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const rangeStart = new Date(end);
@@ -100,7 +100,7 @@
 
   // One delegated listener for the whole grid instead of one per cell
   // (up to ~370 cells for the 1-year window).
-  let cellIndex = $derived(new Map(weeks.flatMap((w) => w.cells).map((c) => [c.key, c])));
+  const cellIndex = $derived(new Map(weeks.flatMap((w) => w.cells).map((c) => [c.key, c])));
 
   function onGridOver(e: MouseEvent) {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-k]');
@@ -112,7 +112,7 @@
   // than tall (short windows have few columns); the card height follows the
   // grid so no vertical space is wasted around it.
   let wrapW = $state(0);
-  let cellW = $derived.by(() => {
+  const cellW = $derived.by(() => {
     const cols = weeks.length;
     if (!wrapW || cols === 0) return 11;
     const labelW = 30;
@@ -123,7 +123,7 @@
   // parent grid gives this card a fixed row (independent of its content), so
   // reading the height here cannot feed back into the layout.
   let wrapH = $state(0);
-  let cellH = $derived.by(() => {
+  const cellH = $derived.by(() => {
     const fitH = wrapH > 0 ? Math.floor((wrapH - 14 - 18 - 8) / 7) : cellW;
     return Math.max(6, Math.min(fitH, Math.round(cellW * 1.6), 40));
   });
@@ -131,7 +131,7 @@
   // The calendar is decorative for assistive tech (hundreds of cells would
   // be noise) — a single summary replaces it; the insights panel carries the
   // same figures in text.
-  let summaryLabel = $derived.by(() => {
+  const summaryLabel = $derived.by(() => {
     const active = activity.filter((d) => d.xp > 0 || d.events > 0).length;
     return $t('analyticsPage.heatmap.summary', { values: { active, total: days } });
   });

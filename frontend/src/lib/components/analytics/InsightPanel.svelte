@@ -9,7 +9,7 @@
   // sentence and (for percentages) a thin meter. Cards share the column height
   // equally so the panel never scrolls; a "how it's calculated" note sits at
   // the bottom.
-  let {
+  const {
     items = [],
     methodKey,
     methodOpen = true,

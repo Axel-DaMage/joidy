@@ -7,28 +7,28 @@
   // wilted if no activity for 3+ days — passed as prop.
   // previewStage (0-6) is only set by the dev-mode stage preview on the home
   // dashboard, to render any stage — incl. the max one — without the XP (#1822).
-  let {
+  const {
     wilted = false,
     size = 200,
     previewStage = null,
   }: { wilted?: boolean; size?: number; previewStage?: number | null } = $props();
 
   // Map 1-100 level to 0-6 visual stages (100 / 7 ≈ 14.3)
-  let stage = $derived(
+  const stage = $derived(
     previewStage != null
       ? Math.min(6, Math.max(0, previewStage))
       : Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)))
   );
-  let stageName = $derived($plantStageName);
-  let atMax = $derived(stage === 6);
+  const stageName = $derived($plantStageName);
+  const atMax = $derived(stage === 6);
 
   // Decorative animations pause while the widget is off-screen (#1822).
   let onScreen = $state(true);
 
-  let colors = $derived($accentColors);
-  let c1 = $derived(colors[0] || 'var(--plant)');
-  let c2 = $derived(colors[1] || colors[0] || 'var(--plant-2)');
-  let c3 = $derived(colors[2] || colors[1] || colors[0] || 'var(--plant-3)');
+  const colors = $derived($accentColors);
+  const c1 = $derived(colors[0] || 'var(--plant)');
+  const c2 = $derived(colors[1] || colors[0] || 'var(--plant-2)');
+  const c3 = $derived(colors[2] || colors[1] || colors[0] || 'var(--plant-3)');
 
   // Falling petals for the max-stage bonsai. dx/dy are CSS vars consumed by
   // the petal-fall keyframes; dy drops each petal to just below the ground line.

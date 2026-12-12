@@ -14,7 +14,7 @@
   // Effective pill status (#1460): consumes the backend's real reachability
   // report (ai_status) when present, falls back to the ai_enabled env flag
   // on older backends.
-  let aiStatus = $derived(aiStatusFromUsage(usage));
+  const aiStatus = $derived(aiStatusFromUsage(usage));
 
   // Lazy-load the heavy ChatInterface (376 lines, pulls in marked, dompurify)
   // so it is split into a separate chunk and only downloaded when the AI page

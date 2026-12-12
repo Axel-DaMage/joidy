@@ -22,7 +22,7 @@
 
   let { goals = $bindable(), onOpen, getGoalColor = () => 'var(--accent)' }: Props = $props();
 
-  let items = $derived(inboxGoals(goals));
+  const items = $derived(inboxGoals(goals));
 
   const CONTEXT_ICONS: Record<GoalContext, typeof Zap> = {
     ANY: Zap,

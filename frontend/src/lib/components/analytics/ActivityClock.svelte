@@ -13,7 +13,7 @@
   // seasonality cells into weekdays vs weekend.
   type Seasonality = AnalyticsOverview['seasonality'];
 
-  let { seasonality }: { seasonality?: Seasonality } = $props();
+  const { seasonality }: { seasonality?: Seasonality } = $props();
 
   const TICK_HOURS = [0, 3, 6, 9, 12, 15, 18, 21];
 
@@ -21,28 +21,28 @@
   // shorter side while text keeps a constant pixel size.
   let boxW = $state(0);
   let boxH = $state(0);
-  let SIZE = $derived(Math.max(160, Math.min(boxW, boxH)));
-  let C = $derived(SIZE / 2);
-  let LABEL_R = $derived(C - 24);
-  let R0 = $derived(SIZE * 0.17);
-  let MAX_LEN = $derived(Math.max(20, LABEL_R - 18 - R0));
-  let STROKE = $derived(Math.max(5, Math.min(14, SIZE * 0.034)));
+  const SIZE = $derived(Math.max(160, Math.min(boxW, boxH)));
+  const C = $derived(SIZE / 2);
+  const LABEL_R = $derived(C - 24);
+  const R0 = $derived(SIZE * 0.17);
+  const MAX_LEN = $derived(Math.max(20, LABEL_R - 18 - R0));
+  const STROKE = $derived(Math.max(5, Math.min(14, SIZE * 0.034)));
 
   type Scope = 'all' | 'weekday' | 'weekend';
   let scope = $state<Scope>('all');
   const SCOPES: Scope[] = ['all', 'weekday', 'weekend'];
 
-  let cells = $derived(seasonality?.cells ?? []);
-  let hours = $derived(
+  const cells = $derived(seasonality?.cells ?? []);
+  const hours = $derived(
     hoursFromCells(
       cells,
       scope === 'all' ? undefined : scope === 'weekday' ? (wd) => wd < 5 : (wd) => wd >= 5
     )
   );
-  let max = $derived(Math.max(1, ...hours));
-  let total = $derived(hours.reduce((a, b) => a + b, 0));
-  let levelScale = $derived(scaleQuantize<number>().domain([0, max]).range([1, 2, 3, 4, 5]));
-  let peakHour = $derived(hours.indexOf(max));
+  const max = $derived(Math.max(1, ...hours));
+  const total = $derived(hours.reduce((a, b) => a + b, 0));
+  const levelScale = $derived(scaleQuantize<number>().domain([0, max]).range([1, 2, 3, 4, 5]));
+  const peakHour = $derived(hours.indexOf(max));
 
   function angle(hour: number): number {
     // Hour 0 at the top, clockwise — like a real clock face.

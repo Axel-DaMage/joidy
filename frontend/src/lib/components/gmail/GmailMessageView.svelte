@@ -26,7 +26,7 @@
     onReply: (message: GmailMessage) => void;
   }
 
-  let {
+  const {
     message,
     canModify,
     canSend,

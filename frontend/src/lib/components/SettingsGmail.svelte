@@ -12,7 +12,7 @@
     onReconnect?: () => void;
   }
 
-  let { googleConnected, onReconnect }: Props = $props();
+  const { googleConnected, onReconnect }: Props = $props();
 
   let status = $state<GmailStatus | null>(null);
   let loading = $state(true);

@@ -92,18 +92,18 @@
   let totalSeconds = $state(0);
   let timer: ReturnType<typeof setInterval> | null = null;
 
-  let currentStep = $derived(steps[stepIdx]);
-  let canContinue = $derived(currentStep ? currentStep.canContinue(ctx) : false);
-  let isLastStep = $derived(currentStep?.id === 'launch');
+  const currentStep = $derived(steps[stepIdx]);
+  const canContinue = $derived(currentStep ? currentStep.canContinue(ctx) : false);
+  const isLastStep = $derived(currentStep?.id === 'launch');
 
-  let chosenGoals = $derived(
+  const chosenGoals = $derived(
     chosenGoalIds(ctx)
       .map((id) => goals.find((g) => g.id === id))
       .filter((g): g is Goal => g !== undefined)
   );
-  let primaryGoal = $derived(goals.find((g) => g.id === ctx.primaryGoalId) ?? null);
+  const primaryGoal = $derived(goals.find((g) => g.id === ctx.primaryGoalId) ?? null);
 
-  let dayLabel = $derived.by(() => {
+  const dayLabel = $derived.by(() => {
     const day = ctx.session?.ritual_day;
     if (!day) return '';
     const d = new Date(`${day}T12:00:00`);
@@ -199,7 +199,7 @@
     ];
   }
 
-  let yesterdayPendingCount = $derived(yesterdayPlanGoalIds().length);
+  const yesterdayPendingCount = $derived(yesterdayPlanGoalIds().length);
 
   /** A goal created inline in Choose joins the entity cache immediately so
    * scheduling and launch can resolve it without refetching the list. */

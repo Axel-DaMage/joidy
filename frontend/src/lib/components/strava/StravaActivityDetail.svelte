@@ -33,7 +33,7 @@
     activityId: number;
   }
 
-  let { activityId }: Props = $props();
+  const { activityId }: Props = $props();
 
   let activity = $state<StravaActivity | null>(null);
   let streams = $state<StravaStreams | null>(null);

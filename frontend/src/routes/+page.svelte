@@ -237,7 +237,7 @@
     patchUserSettings({ dashboard: { activityTab: tab } });
   }
 
-  let recentNotes = $derived(
+  const recentNotes = $derived(
     [...$notes].sort((a, b) => {
       const dateA = new Date(a.updated_at || a.created_at).getTime();
       const dateB = new Date(b.updated_at || b.created_at).getTime();
@@ -273,7 +273,7 @@
     }
   }
 
-  let isWilted = $derived.by(() => {
+  const isWilted = $derived.by(() => {
     if (!$lastActivity) return false;
     const last = new Date($lastActivity);
     if (isNaN(last.getTime())) return false;
@@ -474,7 +474,7 @@
 
   // Level milestones that warrant a shareable achievement card.
   const LEVEL_MILESTONES = [10, 25, 50, 75, 100];
-  let isLevelMilestone = $derived(LEVEL_MILESTONES.includes($globalLevel));
+  const isLevelMilestone = $derived(LEVEL_MILESTONES.includes($globalLevel));
 
   function shareLevel() {
     openShare({

@@ -19,7 +19,7 @@
     onretry?: () => void;
   }
 
-  let { routes, loading = false, loadError = '', onretry }: Props = $props();
+  const { routes, loading = false, loadError = '', onretry }: Props = $props();
 
   const MAP_W = 120;
   const MAP_H = 56;

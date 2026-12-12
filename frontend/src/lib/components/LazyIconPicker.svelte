@@ -9,7 +9,7 @@
     onSelect: (icon: string) => void;
   }
 
-  let { selected = '', color, onSelect }: Props = $props();
+  const { selected = '', color, onSelect }: Props = $props();
 
   let IconPicker = $state<any>(null);
   // #1459 — a failed chunk rendered nothing forever; offer a retry.

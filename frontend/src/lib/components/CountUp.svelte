@@ -4,7 +4,7 @@
   // Animated number: eases from the previous value to the new one. Honors
   // prefers-reduced-motion by jumping straight to the target (#1657 — the
   // count-up primitive now lives in lib/utils/motion.ts).
-  let {
+  const {
     value,
     duration = 700,
     format = (n: number) => Math.round(n).toLocaleString(),

@@ -43,7 +43,7 @@
     onGoalUpdate?: (detail: { goal: Goal }) => void;
   }
 
-  let {
+  const {
     goal = null,
     content = '',
     notes = [],
@@ -137,7 +137,7 @@
   let showRecoveryPrompt = $state(false);
   let recoveredDraft = $state<{ title: string; content: string; tags: string[] } | null>(null);
 
-  let draftKey = $derived(goal ? `joidy-goal-draft-${goal.id}` : null);
+  const draftKey = $derived(goal ? `joidy-goal-draft-${goal.id}` : null);
 
   function saveDraft() {
     if (!draftKey) return;
@@ -214,10 +214,10 @@
     saveDraft();
   });
 
-  let wordCount = $derived(
+  const wordCount = $derived(
     goalEditor.content.trim() ? goalEditor.content.trim().split(/\s+/).length : 0
   );
-  let charCount = $derived(goalEditor.content.length);
+  const charCount = $derived(goalEditor.content.length);
 
   async function handleSave() {
     if (!goalEditor.title.trim()) return;
