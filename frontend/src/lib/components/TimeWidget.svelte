@@ -43,23 +43,25 @@
     ['🌐 UTC', 'UTC'],
   ] as const;
 
-  let timezone: string = 'UTC';
-  let showTzPicker = false;
-  let tzInput = '';
-  let tzError = '';
-  let tzInputEl: HTMLInputElement | undefined;
-  let clockBtnEl: HTMLButtonElement | undefined;
-  let tzPickerWasOpen = false;
+  let timezone = $state('UTC');
+  let showTzPicker = $state(false);
+  let tzInput = $state('');
+  let tzError = $state('');
+  let tzInputEl = $state<HTMLInputElement | undefined>(undefined);
+  let clockBtnEl = $state<HTMLButtonElement | undefined>(undefined);
+  let tzPickerWasOpen = $state(false);
 
   // Focus moves into the picker when it opens and returns to the clock
   // button when it closes (#1307).
-  $: if (showTzPicker) {
-    tzPickerWasOpen = true;
-    tick().then(() => tzInputEl?.focus());
-  } else if (tzPickerWasOpen) {
-    tzPickerWasOpen = false;
-    tick().then(() => clockBtnEl?.focus());
-  }
+  $effect(() => {
+    if (showTzPicker) {
+      tzPickerWasOpen = true;
+      tick().then(() => tzInputEl?.focus());
+    } else if (tzPickerWasOpen) {
+      tzPickerWasOpen = false;
+      tick().then(() => clockBtnEl?.focus());
+    }
+  });
 
   function initTimezone() {
     timezone = getTimezone();
@@ -86,8 +88,8 @@
   }
 
   // ── Clock ──────────────────────────────────────────────────────────────────
-  let clockStr = '--:--:--';
-  let clockParts: ClockParts = getClockParts('UTC', true);
+  let clockStr = $state('--:--:--');
+  let clockParts: ClockParts = $state(getClockParts('UTC', true));
 
   function updateClock() {
     clockStr = formatClock(timezone, $use24HourClock);
@@ -106,7 +108,10 @@
     if (clockInterval) clearInterval(clockInterval);
   });
 
-  $: ($use24HourClock, updateClock());
+  $effect(() => {
+    void $use24HourClock;
+    updateClock();
+  });
 </script>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (showTzPicker = false)} />

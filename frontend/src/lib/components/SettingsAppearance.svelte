@@ -26,7 +26,7 @@
     { value: 'en', label: 'English' },
   ];
 
-  $: currentLocale = mapToSupportedLocale($localeStore);
+  const currentLocale = $derived(mapToSupportedLocale($localeStore));
 
   function onLocaleChange(e: Event) {
     const value = (e.target as HTMLSelectElement).value as SupportedLocale;

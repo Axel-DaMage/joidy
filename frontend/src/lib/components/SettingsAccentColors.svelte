@@ -11,10 +11,14 @@
   // Non-blocking WCAG check (#1655): flag picks whose contrast vs the active
   // theme background falls below the 3:1 UI floor. The applied palette is
   // still auto-corrected — this only tells the user their raw pick is dim.
-  $: warnings = new Set(getAccentWarnings($accentColors, $themeMode).map((w) => w.index));
-  $: warningLabel = $t('settings.accentContrastWarn', {
-    values: { theme: $t(`settings.${$themeMode}`) },
-  });
+  const warnings = $derived(
+    new Set(getAccentWarnings($accentColors, $themeMode).map((w) => w.index))
+  );
+  const warningLabel = $derived(
+    $t('settings.accentContrastWarn', {
+      values: { theme: $t(`settings.${$themeMode}`) },
+    })
+  );
 
   function onColorPicker(i: number, e: Event) {
     accentColors.setColor(i, (e.target as HTMLInputElement).value);
@@ -26,15 +30,16 @@
     if (/^#[0-9a-fA-F]{6}$/.test(full)) accentColors.setColor(i, full);
   }
 
-  $: gradientPreview =
+  const gradientPreview = $derived(
     $accentColors.length === 1
       ? $accentColors[0]
-      : `linear-gradient(to right, ${$accentColors.join(', ')})`;
+      : `linear-gradient(to right, ${$accentColors.join(', ')})`
+  );
 
-  let offsetPx = 0;
-  let isDragging = false;
-  let startX = 0;
-  let baseColors: string[] = [];
+  let offsetPx = $state(0);
+  let isDragging = $state(false);
+  let startX = $state(0);
+  let baseColors: string[] = $state([]);
 
   function getFloatedColors(): string[] {
     if (baseColors.length < 2) return $accentColors;
