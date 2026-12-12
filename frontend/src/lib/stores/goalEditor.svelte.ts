@@ -39,21 +39,3 @@ const initialState = (): GoalEditorState => ({
 });
 
 export const goalEditor: GoalEditorState = $state(initialState());
-
-/**
- * Reset transient state. Called when the editor mounts and when the goal id
- * changes without a remount (goal → goal client navigation on the same page).
- * `title`/`content` are NOT reset here — they are re-synced from props by the
- * container so in-flight draft recovery still sees them.
- */
-export function resetGoalEditor() {
-  goalEditor.goal = null;
-  goalEditor.saving = false;
-  goalEditor.saved = false;
-  goalEditor.hasUnsavedChanges = false;
-  goalEditor.previewMode = false;
-  goalEditor.zenMode = false;
-  goalEditor.deleteConfirm = false;
-  goalEditor.contextSaving = false;
-  goalEditor.mobilePane = 'editor';
-}

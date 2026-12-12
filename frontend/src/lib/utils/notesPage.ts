@@ -270,12 +270,6 @@ export async function confirmDelete() {
   ui.deleteModalOpen.set(false);
 }
 
-export function quickNoteFromScratch() {
-  openNew();
-  // We can't easily pre-fill NoteEditor here without more store logic,
-  // but the user just wants the "normal" creation flow to be the priority.
-}
-
 // ── Vault folders / tree ──
 export async function loadFolders() {
   try {

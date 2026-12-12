@@ -83,13 +83,3 @@ export function downloadHTML(note: Note) {
   URL.revokeObjectURL(url);
 }
 
-export function exportToJSON(notes: Note[]) {
-  const json = JSON.stringify(notes, null, 2);
-  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `joidy-export-${new Date().toISOString().split('T')[0]}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-}

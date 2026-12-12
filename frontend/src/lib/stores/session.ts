@@ -146,14 +146,6 @@ export function getRefreshToken(): string | null {
   }
 }
 
-export function saveToken(token: string) {
-  if (!browser) return;
-  // Route through the store so $session.token stays in sync — the previous
-  // implementation mutated localStorage only, leaving the in-memory session
-  // stale while getToken() returned the new token (#1305).
-  session.setToken(token);
-}
-
 /**
  * Custom event fired on logout/session reset so user-scoped stores can drop
  * their in-memory state without importing each other (avoids import cycles:

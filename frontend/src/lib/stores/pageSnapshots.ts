@@ -63,19 +63,6 @@ export function getSnapshot(path: string): PageSnapshot | null {
   return s;
 }
 
-export function hasSnapshot(path: string): boolean {
-  return getSnapshot(path) !== null;
-}
-
-export function clearSnapshot(path: string): void {
-  snapshots.update(s => {
-    const next = { ...s };
-    delete next[path];
-    return next;
-  });
-  persist();
-}
-
 // Drop captured page state on session reset (logout / 401) — snapshots may
 // contain note content that must not leak to the next user (#1325).
 if (browser) {

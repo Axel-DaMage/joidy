@@ -1,4 +1,4 @@
-import { writable, get, derived } from 'svelte/store';
+import { writable, get } from 'svelte/store';
 import { logger } from '$lib/utils/logger';
 import {
   phase, running, secondsLeft, pomodorosDone, totalSec,
@@ -46,14 +46,6 @@ export const focusSession = writable<FocusSession>({
   noteId: null,
   xpEarned: 0,
 });
-
-export const elapsedSeconds = derived(
-  [focusSession, isActive],
-  ([$session, $active]) => {
-    if (!$active || $session.startTime === null) return 0;
-    return Math.floor((Date.now() - $session.startTime) / 1000);
-  }
-);
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const n = Number(value);
@@ -148,10 +140,6 @@ function deliverQueuedNotifications() {
     setTimeout(() => showNotification(n.message, n.type), 100);
   }
   queuedNotifications.set([]);
-}
-
-export function dismissQueuedNotification(id: string) {
-  queuedNotifications.update((q) => q.filter((n) => n.id !== id));
 }
 
 let savedSidebarState: boolean | null = null;

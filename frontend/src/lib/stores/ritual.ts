@@ -45,13 +45,6 @@ export const ritualLocked = derived(ritualSession, ($s) => {
   );
 });
 
-/** Today was skipped — keeps the persistent "Do Startup" header entry up
- * until the session completes or the day rolls over. */
-export const ritualSkippedToday = derived(
-  ritualSession,
-  ($s) => $s?.session.startup_status === 'skipped'
-);
-
 /** "Do Startup" header entry: reachable while the day still accepts a manual
  * (re)entry — after a skip (unchanged #1809 behavior), or while the Startup
  * is pending/in_progress with the startup lock disabled (#1819). */
