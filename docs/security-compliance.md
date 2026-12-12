@@ -12,7 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 > deben revalidarse antes de cada hito normativo y ante cualquier cambio de
 > modelo de negocio o distribución.
 
-**Fecha de la evaluación:** 2026-11-20 · **Issue de seguimiento:** [#1392](https://github.com/Axel-DaMage/joidy/issues/1392)
+**Fecha de la evaluación:** 2026-12-12 · **Issue de seguimiento:** [#1392](https://github.com/Axel-DaMage/joidy/issues/1392)
 
 ---
 
@@ -193,8 +193,9 @@ garantías contractuales:
 - Solo la **última release publicada** recibe correcciones de seguridad; no
   hay backports a versiones anteriores ni a forks/builds modificados
   (tabla de versiones soportadas en SECURITY.md).
-- Todas las releases actuales son pre-releases de la serie `1.1.0-beta`; no
-  existe aún una release estable.
+- Todas las releases publicadas siguen marcadas como pre-releases (serie
+  actual `2.x`, última `v2.1.1` de 2026-12-08); no existe aún una release
+  estable.
 - **Nota CRA:** el Art. 13.10 permite cumplir solo con la última versión
   sustancialmente modificada siempre que los usuarios de versiones
   anteriores accedan a la última **gratis** — los canales de actualización
@@ -238,22 +239,23 @@ Estados: ✅ implementado · ⚠️ parcial/pendiente de merge · ❌ ausente.
 
 | Área (Anexo I CRA) | Estado | Evidencia | Siguiente paso |
 |---|---|---|---|
-| **SBOM** de artefactos distribuidos (Parte II.1) | ⚠️ Parcial | Pipeline fusionado en PR [#1420](https://github.com/Axel-DaMage/joidy/pull/1420) (issue [#1386](https://github.com/Axel-DaMage/joidy/issues/1386) cerrada): `scripts/generate_sbom.sh` (SPDX + CycloneDX vía syft), `scripts/check_licenses.py`, `scripts/generate_notices.py`, `docs/sbom.md`, job `sbom` en `publish.yml` (SBOMs como referrers OCI + assets de release) y preview source-mode en `ci.yml` | Verificar que la próxima release publique los SBOMs adjuntos a imágenes y release |
+| **SBOM** de artefactos distribuidos (Parte II.1) | ⚠️ Parcial | Pipeline fusionado en PR [#1420](https://github.com/Axel-DaMage/joidy/pull/1420) (issue [#1386](https://github.com/Axel-DaMage/joidy/issues/1386) cerrada): `scripts/generate_sbom.sh` (SPDX + CycloneDX vía syft), `scripts/check_licenses.py`, `scripts/generate_notices.py`, `docs/sbom.md`, job `sbom` en `publish.yml` (SBOMs como referrers OCI + assets de release) y preview source-mode en `ci.yml`. **Assets de release verificados en `v2.1.1`** (2026-12-08, `gh release view v2.1.1`): `joidy-{api,ai-service,worker,frontend}.spdx.json`, `joidy-{api,ai-service,worker,frontend}.cdx.json` y `THIRD-PARTY-NOTICES.txt`. **Attach OCI-referrer aún no validado end-to-end:** en el run de `publish.yml` de `v2.1.1` el paso `oras attach` falló por un error de DNS del registry (`server misbehaving`), dejando omitidos los pasos posteriores; el PR [#1805](https://github.com/Axel-DaMage/joidy/pull/1805) (fusionado tras `v2.1.1`) reordena la subida de assets antes del attach y reintenta `oras attach` por servicio, pero ninguna release lo ha probado todavía | En la próxima release, verificar que el attach OCI-referrer termina en verde (`oras discover` muestra el árbol de referrers) y que el paso `Attest SBOM + notices provenance` se ejecuta |
 | **Divulgación coordinada** (Parte II.5) | ✅ Hecho | [SECURITY.md](../SECURITY.md) endurecido en PR [#1428](https://github.com/Axel-DaMage/joidy/pull/1428) (fusionado; [#1389](https://github.com/Axel-DaMage/joidy/issues/1389) cerrada): PVR + correo, plazos, embargo 90 días, GHSA. PVR habilitado (verificado vía API de GitHub) | — |
 | **Configuración segura por defecto** (Parte I.2.b) | ✅ Hecho | `BIND_ADDR` por defecto `127.0.0.1` ([docker-compose.yml](../docker-compose.yml)); `POWER_MANAGEMENT_ENABLED=false` por defecto (socket Docker no montado, rutas de mutación no registradas — SECURITY.md); contenedores como usuario no-root (`USER app`/`node` en los Dockerfiles); cabeceras de seguridad (`api/middleware/security_headers.py`); JWT obligatorio en endpoints de datos; rate limiting (`api/middleware/rate_limit.py`) | — |
-| **Releases firmados / verificables y procedencia** | ⚠️ Parcial | `SHA256SUMS.txt` por release, instaladores fijados a tags inmutables, sha256 en AUR/Homebrew, etiquetas OCI (`licenses`, `source`, `revision`, `vendor`) en `publish.yml`, `gh release create --verify-tag`. **Sin firma criptográfica ni attestations** — issue [#1297](https://github.com/Axel-DaMage/joidy/issues/1297) (cosign/provenance/SHA-pinning) sigue abierto | Implementar provenance/attestations en #1297 |
+| **Releases firmados / verificables y procedencia** | ⚠️ Parcial | `SHA256SUMS.txt` por release, instaladores fijados a tags inmutables, sha256 en AUR/Homebrew, etiquetas OCI (`licenses`, `source`, `revision`, `vendor`) en `publish.yml`, `gh release create --verify-tag`. Issue [#1297](https://github.com/Axel-DaMage/joidy/issues/1297) **cerrado**: firma **cosign keyless** de las 4 imágenes en verde en el run de `v2.1.1` (job `sign` de `publish.yml`) y attestations SLSA/SBOM de BuildKit (`provenance: true`, `sbom: true`) adjuntas como referrers OCI en cada push (`cosign verify-attestation`). **Pendiente de validar:** el paso `attest-build-provenance` (attestation store de GitHub) quedó omitido en `v2.1.1` por el fallo del attach OCI de arriba | En la próxima release, verificar `cosign verify`/`gh attestation verify` y que el paso de attestation termina en verde |
 | **Integridad de canales de instalación** | ✅ Hecho | PR [#1419](https://github.com/Axel-DaMage/joidy/pull/1419) fusionado: instaladores fijados a releases, checksums, AUR con sha256 real, compose pineado, etiquetas OCI; workflow `dist-smoke.yml` cubre los caminos de distribución en CI; imágenes base pineadas por digest multiarquitectura (PR [#1427](https://github.com/Axel-DaMage/joidy/pull/1427) fusionado, [#1391](https://github.com/Axel-DaMage/joidy/issues/1391) cerrada) | — |
 | **Monitorización de dependencias y vulnerabilidades** | ✅ Hecho | [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml) (SAST Python + JS/TS, semanal + PR); [`.github/dependabot.yml`](../.github/dependabot.yml) (actualizaciones agrupadas pip/npm/actions semanales, docker mensual); [`.github/workflows/dependabot-alerts.yml`](../.github/workflows/dependabot-alerts.yml) (gate diario de alertas HIGH/CRITICAL >7 días); job `security` de `ci.yml`: bandit, pip-audit ×3, `npm audit --audit-level=high`, **trivy** filesystem scan (HIGH/CRITICAL bloqueante, `.trivyignore` para excepciones revisadas) | Mantener; vigilar falsos positivos de trivy |
-| **Identificación de licencias** | ✅ Hecho | [LICENSE](../LICENSE) con el texto completo AGPL-3.0 ([#1383](https://github.com/Axel-DaMage/joidy/issues/1383) cerrada vía #1413; migrado de GPL-3.0 a AGPL-3.0 por la decisión del mantenedor en [#1396](https://github.com/Axel-DaMage/joidy/issues/1396)); `NOTICE` con identificador SPDX `AGPL-3.0-or-later`; etiqueta OCI `licenses`; campo `license` SPDX en manifiestos (`pyproject.toml`, `frontend/package.json`, `aur/PKGBUILD` — [#1388](https://github.com/Axel-DaMage/joidy/issues/1388) cerrada vía #1429); anotación REUSE masiva en `REUSE.toml` + gate `reuse lint` en CI (`.github/workflows/reuse.yml`, PR [#1429](https://github.com/Axel-DaMage/joidy/pull/1429) fusionado). Pendientes: cabeceras SPDX por archivo — fase 2 de [#1384](https://github.com/Axel-DaMage/joidy/issues/1384) | Fase 2 de #1384 cuando se toque cada archivo |
+| **Identificación de licencias** | ✅ Hecho | [LICENSE](../LICENSE) con el texto completo AGPL-3.0 ([#1383](https://github.com/Axel-DaMage/joidy/issues/1383) cerrada vía #1413; migrado de GPL-3.0 a AGPL-3.0 por la decisión del mantenedor en [#1396](https://github.com/Axel-DaMage/joidy/issues/1396)); `NOTICE` con identificador SPDX `AGPL-3.0-or-later`; etiqueta OCI `licenses`; campo `license` SPDX en manifiestos (`pyproject.toml`, `cli/pyproject.toml`, `aur/PKGBUILD` — [#1388](https://github.com/Axel-DaMage/joidy/issues/1388) cerrada vía #1429); anotación REUSE masiva en `REUSE.toml` + gate `reuse lint` en CI (`.github/workflows/reuse.yml`, PR [#1429](https://github.com/Axel-DaMage/joidy/pull/1429) fusionado). Pendientes: cabeceras SPDX por archivo — fase 2 de [#1384](https://github.com/Axel-DaMage/joidy/issues/1384) | Fase 2 de #1384 cuando se toque cada archivo |
 | **Cifrado de datos en reposo** (Parte I.2.e) | ✅ Hecho | Sección «Cifrado de datos en reposo» de [SECURITY.md](../SECURITY.md) (#1286, #1329): Fernet (AES-128-CBC + HMAC) vía `EncryptedText` (`api/encryption.py`), migración `f8a9b0c1d2e3`, excepciones documentadas; `BACKUP_ENCRYPTION_KEY` cifra volcados (`*.dump.enc`, AES-256-CBC/PBKDF2) | — |
 | **Registro y monitorización** (Parte I.2.l) | ⚠️ Parcial | `/metrics` Prometheus en la API ([docs/MONITORING.md](MONITORING.md), `docker-compose.monitoring.yml` con Prometheus + Grafana); `/metrics` y `/health` en worker; rate limiting con logging. **No existe un log de auditoría de seguridad dedicado** (accesos, eventos de autenticación) | Evaluar si un audit log dedicado aporta; documentar retención |
 | **Mecanismo de actualización** (Parte I.2.c, Parte II.7–8) | ⚠️ Parcial | `joidy pull`/`joidy up` ([scripts/joidy.sh](../scripts/joidy.sh)); releases en todos los canales; `docker-compose.release.yml` pineado; sin auto-actualización (modelo pull del operador). Las actualizaciones son gratuitas y sin demora | Documentar como decisión de diseño; reevaluar si se añade auto-update |
 | **Periodo de soporte ≥5 años** (Art. 13.8, solo si aplica) | ❌ No implementado | Política actual: solo la última release recibe fixes, sin backports (SECURITY.md). Compatible con Art. 13.10 pero no con un periodo de soporte formal de 5 años | Decisión consciente del proyecto; si el CRA aplicara, valorar publicar EOL/source-available handoff (considerando 61) |
 
-\* Los estados reflejan el repositorio a fecha 2026-11-20. Los PRs de
-cumplimiento citados (#1419, #1420, #1427, #1428, #1429) ya están fusionados;
-los issues que cerraron (#1386, #1388, #1389, #1391) figuran como cerrados.
-Este documento debe actualizarse cuando cambien los estados restantes (§6).
+\* Los estados reflejan el repositorio a fecha 2026-12-12. Los PRs de
+cumplimiento citados (#1419, #1420, #1427, #1428, #1429, #1805) ya están
+fusionados; los issues que cerraron (#1297, #1386, #1388, #1389, #1391)
+figuran como cerrados. Este documento debe actualizarse cuando cambien los
+estados restantes (§6).
 
 ---
 
@@ -298,15 +300,16 @@ Este documento debe re-evaluarse:
 3. **Tras cada release mayor** o cuando cambie la política de versiones
    soportadas (impacto en el requisito de periodo de soporte del Art. 13.8).
 4. **Cuando se fusionen** los trabajos aún abiertos citados aquí (la fase 2
-   de #1384, la decisión #1396 y el issue #1297 de procedencia de releases),
-   para actualizar estados y enlaces.
+   de #1384 y la decisión #1396), para actualizar estados y enlaces; y **tras
+   la próxima release**, para validar el attach OCI-referrer de #1805 y el
+   paso de attestation (§4).
 
 Issues que alimentan esta revisión: [#1392](https://github.com/Axel-DaMage/joidy/issues/1392)
 (CRA, paraguas — sigue abierto), [#1396](https://github.com/Axel-DaMage/joidy/issues/1396)
 (licencia AGPL — decidida: AGPL-3.0-or-later), [#1384](https://github.com/Axel-DaMage/joidy/issues/1384)
-(cabeceras SPDX por archivo, fase 2) y
+(cabeceras SPDX por archivo, fase 2). Ya cerrados merced a este esfuerzo:
 [#1297](https://github.com/Axel-DaMage/joidy/issues/1297)
-(procedencia/firma de releases). Ya cerrados merced a este esfuerzo:
+(procedencia/firma de releases),
 [#1386](https://github.com/Axel-DaMage/joidy/issues/1386) (SBOM),
 [#1388](https://github.com/Axel-DaMage/joidy/issues/1388) (metadatos de
 licencia), [#1389](https://github.com/Axel-DaMage/joidy/issues/1389)

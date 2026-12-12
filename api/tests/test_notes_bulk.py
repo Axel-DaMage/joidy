@@ -213,8 +213,13 @@ def test_bulk_delete_removes_tag_associations_and_resyncs(client: TestClient, db
 def test_bulk_delete_reverts_xp_once_per_note(client: TestClient, db_session: Session):
     notes = _seed_notes(db_session, 3)
     db_session.add(UserStats(id=1, total_xp=100))
-    db_session.flush()
     xp = xp_for("note_created", db_session, 10)
+    # The reversal reconciles against recorded creation awards (#1828) —
+    # direct-seeded notes carry none, so seed the ledger rows a real
+    # create_note would have written.
+    for note in notes:
+        db_session.add(XPEvent(event_type="note_created", xp=xp, metadata_json=f'{{"note_id": {note.id}}}'))
+    db_session.flush()
 
     res = client.post("/notes/bulk-delete", json={"ids": [n.id for n in notes]})
     assert res.status_code == 200
@@ -231,6 +236,9 @@ def test_bulk_delete_xp_floor_at_zero(client: TestClient, db_session: Session):
     """The aggregated revert clamps at 0, same as sequential per-note clamps."""
     notes = _seed_notes(db_session, 3)
     db_session.add(UserStats(id=1, total_xp=5))
+    xp = xp_for("note_created", db_session, 10)
+    for note in notes:
+        db_session.add(XPEvent(event_type="note_created", xp=xp, metadata_json=f'{{"note_id": {note.id}}}'))
     db_session.flush()
     res = client.post("/notes/bulk-delete", json={"ids": [n.id for n in notes]})
     assert res.status_code == 200
