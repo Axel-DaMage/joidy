@@ -34,7 +34,7 @@
   let now = $state(new Date());
   let nowTimer: ReturnType<typeof setInterval> | null = null;
 
-  let todayEvents = $derived.by(() => {
+  const todayEvents = $derived.by(() => {
     const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const dayEnd = new Date(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
@@ -46,7 +46,7 @@
       .sort((a, b) => a.start_at.localeCompare(b.start_at));
   });
 
-  let timeFormatter = $derived(
+  const timeFormatter = $derived(
     new Intl.DateTimeFormat($localeStore, {
       hour: '2-digit',
       minute: '2-digit',

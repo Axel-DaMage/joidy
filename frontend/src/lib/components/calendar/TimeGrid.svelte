@@ -15,7 +15,7 @@
   const HOURS = Array.from({ length: 24 }, (_, i) => i);
   const HOUR_PX = 44;
 
-  let {
+  const {
     columns,
     itemsByDay,
     metricsByDay,

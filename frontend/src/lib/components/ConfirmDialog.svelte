@@ -4,7 +4,7 @@
 
   // ModalDialog-based replacement for window.confirm(): a titled dialog with a
   // message plus Cancel/Confirm actions (#1308).
-  let {
+  const {
     open = false,
     title = '',
     message = '',

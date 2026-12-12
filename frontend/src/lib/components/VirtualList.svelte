@@ -44,7 +44,7 @@
   });
 
   // Calculate cumulative positions based on measured heights or fallback
-  let positions: number[] = $derived.by(() => {
+  const positions: number[] = $derived.by(() => {
     let currentY = 0;
     return items.map((_, i) => {
       const p = currentY;
@@ -54,7 +54,7 @@
   });
 
   // Calculate total height
-  let totalHeight = $derived(
+  const totalHeight = $derived(
     positions.length > 0
       ? positions[positions.length - 1] + (heights[heights.length - 1] || itemHeight)
       : 0
@@ -89,11 +89,11 @@
     return 0;
   }
 
-  let startIndex = $derived(Math.max(0, findIndex(scrollTop) - buffer));
-  let endIndex = $derived(Math.min(items.length, findIndex(scrollTop + containerHeight) + buffer + 1));
+  const startIndex = $derived(Math.max(0, findIndex(scrollTop) - buffer));
+  const endIndex = $derived(Math.min(items.length, findIndex(scrollTop + containerHeight) + buffer + 1));
 
-  let visibleItems = $derived(items.slice(startIndex, endIndex));
-  let offsetY = $derived(positions[startIndex] || 0);
+  const visibleItems = $derived(items.slice(startIndex, endIndex));
+  const offsetY = $derived(positions[startIndex] || 0);
 
   function onScroll(e: Event) {
     const target = e.target as HTMLElement;

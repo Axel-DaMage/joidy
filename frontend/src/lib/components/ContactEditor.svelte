@@ -31,12 +31,12 @@
     onClose?: () => void;
   }
 
-  let { open = false, contact = null, groups = [], onSaved, onReload, onClose }: Props = $props();
+  const { open = false, contact = null, groups = [], onSaved, onReload, onClose }: Props = $props();
 
   const isEdit = $derived(!!contact?.resource_name);
   const uid = $props.id();
 
-  let draft = $state<ContactDraft>(untrack(() => contactToDraft(contact)));
+  const draft = $state<ContactDraft>(untrack(() => contactToDraft(contact)));
   let saving = $state(false);
   let saveError = $state('');
   let conflict = $state(false);

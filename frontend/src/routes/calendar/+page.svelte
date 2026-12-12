@@ -86,13 +86,13 @@
    * before embedding this view). Blocks created here are normal
    * `calendar_tasks`, so Google write-back still works when connected.
    */
-  let lockState = $derived($ritualCalendarLock);
-  let locked = $derived(lockState !== null);
-  let lockedGoals = $derived(lockState?.goals ?? []);
-  let lockedPrimaryId = $derived(lockState?.primaryId ?? null);
-  let lockedTemplates = $derived(lockState?.templates ?? []);
-  let templateNoteIds = $derived(lockState?.templateNoteIds ?? {});
-  let onScheduledChange = $derived(lockState?.onScheduledChange);
+  const lockState = $derived($ritualCalendarLock);
+  const locked = $derived(lockState !== null);
+  const lockedGoals = $derived(lockState?.goals ?? []);
+  const lockedPrimaryId = $derived(lockState?.primaryId ?? null);
+  const lockedTemplates = $derived(lockState?.templates ?? []);
+  const templateNoteIds = $derived(lockState?.templateNoteIds ?? {});
+  const onScheduledChange = $derived(lockState?.onScheduledChange);
 
   // ── Persisted view preferences (#1658) ─────────────────────────────────────
   const prefs = loadCalendarPrefs();
@@ -242,12 +242,12 @@
   onDestroy(() => appHeaderTabs.set(null));
 
   // ── Derived ranges ─────────────────────────────────────────────────────────
-  let anchorDate = $derived(parseLocalDate(anchorKey));
-  let viewYear = $derived(anchorDate.getFullYear());
-  let viewMonth = $derived(anchorDate.getMonth());
-  let gridCells = $derived(monthCells(viewYear, viewMonth));
-  let weekKeys = $derived(weekDayKeys(anchorKey));
-  let agendaDays = $derived(
+  const anchorDate = $derived(parseLocalDate(anchorKey));
+  const viewYear = $derived(anchorDate.getFullYear());
+  const viewMonth = $derived(anchorDate.getMonth());
+  const gridCells = $derived(monthCells(viewYear, viewMonth));
+  const weekKeys = $derived(weekDayKeys(anchorKey));
+  const agendaDays = $derived(
     Array.from({ length: AGENDA_DAYS }, (_, i) => {
       const key = addDays(anchorKey, i);
       return { date: parseLocalDate(key), key, items: itemsByDay.get(key) ?? [] };
@@ -255,7 +255,7 @@
   );
 
   // Per-calendar colors for Google chips (GoogleCalendarListItem.backgroundColor).
-  let calendarColors = $derived(
+  const calendarColors = $derived(
     new Map(
       googleCalendars
         .filter((c) => c.backgroundColor)
@@ -263,7 +263,7 @@
     )
   );
 
-  let itemsByDay = $derived(
+  const itemsByDay = $derived(
     buildItemsByDay(events, showJoidyTasks ? tasks : [], {
       hiddenCalendarIds,
       calendarColors,
@@ -272,8 +272,8 @@
     })
   );
 
-  let metricsMap = $derived(indexMetrics(dayMetrics));
-  let selectedDayItems = $derived(
+  const metricsMap = $derived(indexMetrics(dayMetrics));
+  const selectedDayItems = $derived(
     selectedDay ? (itemsByDay.get(selectedDay) ?? []) : []
   );
 
@@ -281,7 +281,7 @@
   let goalFromEventSeed = $state<GoalEventSeed | null>(null);
 
   // Unscheduled queue ("sin planificar", #1234): tasks with no date.
-  let unscheduledTasks = $derived(
+  const unscheduledTasks = $derived(
     tasks.filter((t) => t.date === null).sort((a, b) => a.created_at.localeCompare(b.created_at))
   );
 
@@ -299,7 +299,7 @@
   // Union of every view's visible day range — bounds the cached-events and
   // task fetches so we never pull the whole table. The year bounds only join
   // in year view: elsewhere they would stretch day-metrics past its cap.
-  let fetchRange = $derived.by(() => {
+  const fetchRange = $derived.by(() => {
     const firsts = [gridCells[0]?.key, weekKeys[0], anchorKey, agendaDays[0]?.key].filter(
       (k): k is string => k !== undefined
     );
@@ -320,14 +320,14 @@
   });
 
   // ── Labels ─────────────────────────────────────────────────────────────────
-  let weekLabel = $derived.by(() => {
+  const weekLabel = $derived.by(() => {
     const first = parseLocalDate(weekKeys[0]);
     const last = parseLocalDate(weekKeys[6]);
     const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
     return `${first.toLocaleDateString($locale, opts)} – ${last.toLocaleDateString($locale, { ...opts, year: 'numeric' })}`;
   });
 
-  let rangeLabel = $derived.by(() => {
+  const rangeLabel = $derived.by(() => {
     switch (currentView) {
       case 'month':
         return `${$t(`calendar.months.${viewMonth}`)} ${viewYear}`;
@@ -1034,7 +1034,7 @@
   let planSuggestions = $state<PlanSuggestion[]>([]);
   let planLoading = $state(false);
   let planApplying = $state(false);
-  let planByDay = $derived(planSuggestionsByDay(planSuggestions));
+  const planByDay = $derived(planSuggestionsByDay(planSuggestions));
 
   function planTaskTitle(taskId: number): string {
     return tasks.find((t) => t.id === taskId)?.title ?? `#${taskId}`;

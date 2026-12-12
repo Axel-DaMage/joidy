@@ -1,7 +1,7 @@
 <script lang="ts">
   // Stub runes que replica cómo SettingsGoogle real consume isConfigured()
   // dentro de un $derived (vía SettingsIntegrations).
-  let { isConfigured }: { isConfigured: (key: string) => boolean } = $props();
+  const { isConfigured }: { isConfigured: (key: string) => boolean } = $props();
 
   const googleConfigured = $derived(isConfigured('google_client_id'));
 </script>

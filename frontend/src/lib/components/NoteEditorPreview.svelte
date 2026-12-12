@@ -56,7 +56,7 @@
   }
 
   // Expensive computations use debouncedContent (300ms after last keystroke)
-  let renderedHtml = $derived(renderMarkdown(debouncedContent));
+  const renderedHtml = $derived(renderMarkdown(debouncedContent));
 
   function handlePreviewClick(e: MouseEvent) {
     const target = e.target as HTMLElement;

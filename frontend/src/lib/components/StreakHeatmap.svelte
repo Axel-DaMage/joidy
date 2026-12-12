@@ -18,7 +18,7 @@
   import { ChevronLeft, ChevronRight } from '$lib/icons';
     import { t } from 'svelte-i18n';
 
-  let {
+  const {
     history = [],
     color = '#c8a96e',
     startDate = null,

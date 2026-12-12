@@ -12,7 +12,7 @@
       import { t } from 'svelte-i18n';
   import { popIn, staggerDelay } from '$lib/utils/motion';
 
-  let {
+  const {
     cells,
     itemsByDay,
     metricsByDay,

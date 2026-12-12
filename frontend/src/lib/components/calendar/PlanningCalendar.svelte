@@ -82,7 +82,7 @@
     onchipdragend?: (event: DragEvent, chip: CalendarDayChip) => void;
   }
 
-  let {
+  const {
     view = 'month',
     cursor,
     todayIso,
@@ -103,9 +103,9 @@
     onchipdragend,
   }: Props = $props();
 
-  let monthCells = $derived(monthCellsFor(cursor));
-  let weekDays = $derived(weekDaysFor(cursor));
-  let agendaDays = $derived(agendaDaysFor(cursor, agendaLength));
+  const monthCells = $derived(monthCellsFor(cursor));
+  const weekDays = $derived(weekDaysFor(cursor));
+  const agendaDays = $derived(agendaDaysFor(cursor, agendaLength));
 
   function priorityClass(chip: CalendarDayChip): string {
     return chip.priority ? `prio prio-${chip.priority.toLowerCase()}` : '';

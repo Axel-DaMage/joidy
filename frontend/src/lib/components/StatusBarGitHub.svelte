@@ -134,8 +134,8 @@
     };
   });
 
-  let openIssues = $derived(issues.filter((i) => i.state === 'open'));
-  let openPRs = $derived(prs.filter((p) => p.state === 'open'));
+  const openIssues = $derived(issues.filter((i) => i.state === 'open'));
+  const openPRs = $derived(prs.filter((p) => p.state === 'open'));
 
   let issuesBtn = $state<HTMLButtonElement | null>(null);
   let prsBtn = $state<HTMLButtonElement | null>(null);

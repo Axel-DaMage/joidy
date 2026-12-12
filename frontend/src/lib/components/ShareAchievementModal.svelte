@@ -10,7 +10,7 @@
   let cardEl: HTMLElement | null = $state(null);
   let busy = $state(false);
 
-  let achievement = $derived($currentAchievement);
+  const achievement = $derived($currentAchievement);
 
   async function exportPng(): Promise<Blob | null> {
     if (!cardEl) return null;

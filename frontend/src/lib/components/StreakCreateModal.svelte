@@ -191,17 +191,17 @@
     if (e.target === e.currentTarget) close();
   }
 
-  let isEdit = $derived(!!editStreak);
+  const isEdit = $derived(!!editStreak);
   // System streaks (e.g. daily_ritual): only cosmetics are editable — the
   // streak's rules (name, frequency, dates, freezes, snowball) are locked
   // server-side and rendered read-only here (#1815).
   const isSystem = $derived(!!editStreak?.is_system);
-  let canSave = $derived(name.trim().length > 0);
+  const canSave = $derived(name.trim().length > 0);
 
   // #1092 — sugerencia automática de icono/emoji al escribir el nombre
-  let suggestedEmoji = $derived(suggestEmoji(name, '🔥'));
-  let suggestedIcon = $derived(suggestIcon(name, 'Flame'));
-  let hasSuggestion = $derived(suggestIconKey(name) !== null);
+  const suggestedEmoji = $derived(suggestEmoji(name, '🔥'));
+  const suggestedIcon = $derived(suggestIcon(name, 'Flame'));
+  const hasSuggestion = $derived(suggestIconKey(name) !== null);
   $effect(() => {
     if (!emojiManual) emoji = suggestedEmoji;
     if (!iconManual) icon = suggestedIcon;
@@ -217,7 +217,7 @@
     }
   }
 
-  let previewStyle = $derived(`--theme-ac: ${color};`);
+  const previewStyle = $derived(`--theme-ac: ${color};`);
 
   function previewFreqLabel(): string {
     if (frequency === 'weekly') return $t('streakCreateModal.weekly');

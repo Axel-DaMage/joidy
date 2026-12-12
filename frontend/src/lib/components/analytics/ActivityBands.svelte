@@ -9,7 +9,7 @@
   // each 6-hour band — the horizontal companion to the radial clock.
   type Seasonality = AnalyticsOverview['seasonality'];
 
-  let { seasonality }: { seasonality?: Seasonality } = $props();
+  const { seasonality }: { seasonality?: Seasonality } = $props();
 
   const BANDS = [
     { key: 'night', from: 0, to: 6, icon: Moon },
@@ -18,7 +18,7 @@
     { key: 'evening', from: 18, to: 24, icon: Sunset },
   ] as const;
 
-  let shares = $derived.by(() => {
+  const shares = $derived.by(() => {
     const cells = seasonality?.cells ?? [];
     const sums = BANDS.map((b) =>
       cells.reduce((acc, c) => (c.hour >= b.from && c.hour < b.to ? acc + cellValue(c) : acc), 0)
@@ -32,7 +32,7 @@
       top: total > 0 && sums[i] === top,
     }));
   });
-  let hasData = $derived(shares.some((s) => s.pct > 0));
+  const hasData = $derived(shares.some((s) => s.pct > 0));
 </script>
 
 <ChartCard title={$t('analyticsPage.bands.title')}>

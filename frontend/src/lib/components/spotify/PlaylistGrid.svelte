@@ -19,7 +19,7 @@
     onPlayUris?: (uris: string[], offsetPosition?: number | null) => void;
   }
 
-  let { token = null, onPlayContext, onPlayUris }: Props = $props();
+  const { token = null, onPlayContext, onPlayUris }: Props = $props();
 
   const PAGE_SIZE = 20;
 

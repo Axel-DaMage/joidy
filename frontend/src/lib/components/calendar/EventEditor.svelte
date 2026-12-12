@@ -40,7 +40,7 @@
     location: string | null;
   }
 
-  let {
+  const {
     open,
     mode,
     task = null,

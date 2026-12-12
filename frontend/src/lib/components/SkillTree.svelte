@@ -44,8 +44,8 @@
 
   // Non-visual summary for the SVG (WCAG 1.1.1, #1309) — the adjacent
   // skill list/sidebar provides the full text equivalent.
-  let unlockedCount = $derived(data.nodes.filter((n) => n.level !== 'locked').length);
-  let treeSummary = $derived($t('skillTree.summary', {
+  const unlockedCount = $derived(data.nodes.filter((n) => n.level !== 'locked').length);
+  const treeSummary = $derived($t('skillTree.summary', {
     values: { total: data.nodes.length, unlocked: unlockedCount },
   }));
 

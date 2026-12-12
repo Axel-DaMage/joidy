@@ -33,7 +33,7 @@
     onNew?: () => void;
   }
 
-  let {
+  const {
     goals,
     query,
     filter,
@@ -114,10 +114,10 @@
     });
   }
 
-  let visibleGoals = $derived(filteredGoals(goals, query, filter, contextFilter, pinned));
+  const visibleGoals = $derived(filteredGoals(goals, query, filter, contextFilter, pinned));
   // "No goals at all" gets the create CTA; "filters match nothing" gets a
   // plain message (the toolbar owns clearing them).
-  let hasAnyGoal = $derived(goals.length > 0);
+  const hasAnyGoal = $derived(goals.length > 0);
 </script>
 
 <div class="goal-list">

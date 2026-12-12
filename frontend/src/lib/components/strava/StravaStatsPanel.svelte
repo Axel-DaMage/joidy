@@ -17,7 +17,7 @@
     loading?: boolean;
   }
 
-  let { stats, activities, loading = false }: Props = $props();
+  const { stats, activities, loading = false }: Props = $props();
 
   const summary = $derived(summarizeActivities(activities));
 

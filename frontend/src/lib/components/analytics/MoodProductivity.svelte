@@ -19,7 +19,7 @@
   // CTA, so the empty state itself becomes the entry point.
   type MoodActivity = AnalyticsOverview['mood_activity'];
 
-  let { mood }: { mood?: MoodActivity } = $props();
+  const { mood }: { mood?: MoodActivity } = $props();
 
   // Surface today's already-logged score in the inline picker (#1510).
   onMount(() => {
@@ -43,7 +43,7 @@
     mx: number;
   }
 
-  let pts = $derived<Pt[]>(
+  const pts = $derived<Pt[]>(
     (mood?.points ?? []).map((p, i) => ({
       date: p.date,
       mood: p.mood,
@@ -52,30 +52,30 @@
     }))
   );
 
-  let x = $derived(scaleLinear().domain([0.4, 5.6]).range([M.left, Math.max(M.left + 1, W - M.right)]));
-  let y = $derived(
+  const x = $derived(scaleLinear().domain([0.4, 5.6]).range([M.left, Math.max(M.left + 1, W - M.right)]));
+  const y = $derived(
     scaleLinear()
       .domain([0, Math.max(10, (max(pts, (p) => p.xp) ?? 0) * 1.15)])
       .nice()
       .range([Math.max(M.top + 1, H - M.bottom), M.top])
   );
-  let yTicks = $derived(y.ticks(Math.max(3, Math.floor((H - M.top - M.bottom) / 48))));
+  const yTicks = $derived(y.ticks(Math.max(3, Math.floor((H - M.top - M.bottom) / 48))));
   const X_TICKS = [1, 2, 3, 4, 5];
   const fmtY = (v: number) => (v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(v));
-  let dateFmt = $derived(
+  const dateFmt = $derived(
     new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' })
   );
 
-  let means = $derived(
+  const means = $derived(
     X_TICKS.map((m) => {
       const xs = pts.filter((p) => p.mood === m);
       return xs.length ? { m, v: xs.reduce((a, p) => a + p.xp, 0) / xs.length } : null;
     }).filter((d): d is { m: number; v: number } => d !== null)
   );
 
-  let r = $derived(mood?.pearson_r ?? null);
-  let sampleSize = $derived(mood?.sample_size ?? 0);
-  let hasData = $derived(sampleSize >= 3 && pts.length >= 3);
+  const r = $derived(mood?.pearson_r ?? null);
+  const sampleSize = $derived(mood?.sample_size ?? 0);
+  const hasData = $derived(sampleSize >= 3 && pts.length >= 3);
 
   // Ghost dataset for the empty state (purely decorative).
   const GHOST = [

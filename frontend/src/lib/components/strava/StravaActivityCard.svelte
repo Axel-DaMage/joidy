@@ -19,7 +19,7 @@
     onselect?: (id: number) => void;
   }
 
-  let { activity, onselect }: Props = $props();
+  const { activity, onselect }: Props = $props();
 
   const category = $derived(sportCategory(activity.sport_type, activity.type));
   const iconName = $derived(sportIconName(category));

@@ -11,10 +11,10 @@
     oninput?: () => void;
   }
 
-  let { oninput }: Props = $props();
+  const { oninput }: Props = $props();
 
-  let lineCount = $derived(Math.max(1, goalEditor.content.split('\n').length));
-  let lineNumbers = $derived(Array.from({ length: lineCount }, (_, i) => i + 1));
+  const lineCount = $derived(Math.max(1, goalEditor.content.split('\n').length));
+  const lineNumbers = $derived(Array.from({ length: lineCount }, (_, i) => i + 1));
 
   let backdropEl = $state<HTMLElement | undefined>();
   let textareaEl = $state<HTMLTextAreaElement | undefined>();

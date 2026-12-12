@@ -20,7 +20,7 @@
     onSend: (payload: GmailSendInput) => void;
   }
 
-  let { open = false, prefill = null, sending = false, onClose, onSend }: Props = $props();
+  const { open = false, prefill = null, sending = false, onClose, onSend }: Props = $props();
 
   let to = $state('');
   let cc = $state('');

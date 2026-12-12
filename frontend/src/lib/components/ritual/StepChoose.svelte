@@ -41,7 +41,7 @@
   // Ranked candidates: inline-created goals first, then the server's
   // shortlist, else the top active goals by priority (the documented fallback
   // for a missing #1810 backend).
-  let candidates = $derived.by((): Candidate[] => {
+  const candidates = $derived.by((): Candidate[] => {
     const base = shortlist
       ? shortlist.candidates.flatMap((item) => {
           const goal = goals.find((g) => g.id === item.goal_id);

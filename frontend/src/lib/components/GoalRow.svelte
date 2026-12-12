@@ -19,7 +19,7 @@
     selected?: boolean;
   }
 
-  let { goal, pinned = false, selected = false }: Props = $props();
+  const { goal, pinned = false, selected = false }: Props = $props();
 
   // Shared context set once by GoalList (#351). Accessed via ctx.* so the
   // getters stay reactive; falls back to no-op defaults outside a provider.
@@ -41,15 +41,15 @@
   const tagsMap = new Map(ctx.tags.map((tg) => [tg.id, tg]));
   const notesMap = new Map(ctx.notes.map((n) => [n.id, n]));
 
-  let isDone = $derived(goal.state === 'COMPLETED' || goal.is_completed);
+  const isDone = $derived(goal.state === 'COMPLETED' || goal.is_completed);
   // Effective state for the chip: an ACTIVE goal flagged is_completed reads
   // as completed everywhere else in the UI.
-  let resolvedState = $derived(isDone && goal.state !== 'CANCELLED' ? 'COMPLETED' : goal.state);
-  let showStateChip = $derived(resolvedState !== 'ACTIVE');
-  let goalColor = $derived(ctx.getGoalColor(goal));
+  const resolvedState = $derived(isDone && goal.state !== 'CANCELLED' ? 'COMPLETED' : goal.state);
+  const showStateChip = $derived(resolvedState !== 'ACTIVE');
+  const goalColor = $derived(ctx.getGoalColor(goal));
 
-  let progressPct = $derived(isDone ? 100 : goal.progress_pct);
-  let progressText = $derived.by(() => {
+  const progressPct = $derived(isDone ? 100 : goal.progress_pct);
+  const progressText = $derived.by(() => {
     if (goal.measurement_type === 'PERCENT') {
       return isDone ? '100%' : `${goal.current_value}%`;
     }
@@ -57,7 +57,7 @@
     return `${goal.current_value}/${goal.target_value}`;
   });
 
-  let linkedLabel = $derived.by(() => {
+  const linkedLabel = $derived.by(() => {
     if (goal.tag_id) return tagsMap.get(goal.tag_id)?.name ?? '';
     if (goal.note_id) return notesMap.get(goal.note_id)?.title ?? '';
     return '';
@@ -67,15 +67,15 @@
     MORNING: { icon: Sun, key: 'contextMorning' },
     NIGHT: { icon: Moon, key: 'contextNight' },
   };
-  let contextMeta = $derived(CONTEXT_META[goal.context ?? 'ANY']);
+  const contextMeta = $derived(CONTEXT_META[goal.context ?? 'ANY']);
 
   // Action visibility mirrors the today dashboard: complete is offered for
   // goals that can still be decided; archive/fail hide on terminal states.
-  let canComplete = $derived(goal.state === 'ACTIVE' || goal.state === 'FAILED');
-  let canFail = $derived(
+  const canComplete = $derived(goal.state === 'ACTIVE' || goal.state === 'FAILED');
+  const canFail = $derived(
     goal.state === 'ACTIVE' || goal.state === 'PAUSED' || goal.state === 'FAILED'
   );
-  let canArchive = $derived(goal.state !== 'COMPLETED' && !isDone);
+  const canArchive = $derived(goal.state !== 'COMPLETED' && !isDone);
 </script>
 
 <div

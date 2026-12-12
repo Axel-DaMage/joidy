@@ -19,7 +19,7 @@ const DEBOUNCE_MS = 2000;
 // Page-view debounce is shorter but still avoids duplicate rapid nav events.
 const PAGE_VIEW_DEBOUNCE_MS = 800;
 
-let lastTracked: Record<string, number> = {};
+const lastTracked: Record<string, number> = {};
 let trackingEnabled = true;
 let sessionStarted = false;
 let initialized = false;

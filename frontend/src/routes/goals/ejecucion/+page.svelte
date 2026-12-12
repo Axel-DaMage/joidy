@@ -62,21 +62,21 @@
   // below the cutoff → MORNING, else NIGHT.
   const localContext = resolveExecutionContext(new Date().getHours());
 
-  let queue = $derived(buildExecutionQueue(goalItems, taskItems, goalDayRank));
-  let heroItem = $derived(queue.find((i) => i.key === promotedKey) ?? queue[0] ?? null);
-  let restItems = $derived(heroItem ? queue.filter((i) => i.key !== heroItem.key) : []);
+  const queue = $derived(buildExecutionQueue(goalItems, taskItems, goalDayRank));
+  const heroItem = $derived(queue.find((i) => i.key === promotedKey) ?? queue[0] ?? null);
+  const restItems = $derived(heroItem ? queue.filter((i) => i.key !== heroItem.key) : []);
 
   // First-run onboarding: nothing queued AND the user never triaged a goal to
   // an energy context AND the inbox is empty → explain capture → triage →
   // execute instead of showing a bare empty state.
-  let showOnboarding = $derived(
+  const showOnboarding = $derived(
     !loading &&
       queue.length === 0 &&
       !allGoals.some((g) => g.context !== 'ANY') &&
       inboxGoals(allGoals).length === 0
   );
 
-  let pomTime = $derived(
+  const pomTime = $derived(
     `${String(Math.floor($secondsLeft / 60)).padStart(2, '0')}:${String($secondsLeft % 60).padStart(
       2,
       '0'

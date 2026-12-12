@@ -4,7 +4,7 @@
 
   // previewStage (0-6) is only set by the dev-mode stage preview on the home
   // dashboard, to render any stage — incl. the max one — without the XP (#1822).
-  let { size = 200, previewStage = null }: { size?: number; previewStage?: number | null } = $props();
+  const { size = 200, previewStage = null }: { size?: number; previewStage?: number | null } = $props();
 
   // Fibonacci / golden-angle spiral — same arrangement as sunflower seeds,
   // produces a natural galaxy-disc distribution without any randomness.
@@ -29,19 +29,19 @@
 
   // Dev preview maps stage s onto a representative progress so the disc
   // density advances too (#1822).
-  let progress    = $derived(previewStage != null ? (Math.min(6, Math.max(0, previewStage)) / 6) * 100 : $globalProgress);
-  let visibleCount = $derived(Math.max(3, Math.floor((progress / 100) * N)));
-  let stars        = $derived(ALL_STARS.slice(0, visibleCount));
-  let stageIdx     = $derived(
+  const progress    = $derived(previewStage != null ? (Math.min(6, Math.max(0, previewStage)) / 6) * 100 : $globalProgress);
+  const visibleCount = $derived(Math.max(3, Math.floor((progress / 100) * N)));
+  const stars        = $derived(ALL_STARS.slice(0, visibleCount));
+  const stageIdx     = $derived(
     previewStage != null
       ? Math.min(6, Math.max(0, previewStage))
       : Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)))
   );
-  let stageLabel   = $derived(STAGE_LABELS[stageIdx] ?? STAGE_LABELS[6]);
-  let coreSize     = $derived(2 + stageIdx * 0.6);
+  const stageLabel   = $derived(STAGE_LABELS[stageIdx] ?? STAGE_LABELS[6]);
+  const coreSize     = $derived(2 + stageIdx * 0.6);
   // Max level: full spiral galaxy — rotating arms, twinkling stars,
   // occasional shooting star (#1822).
-  let atMax        = $derived(stageIdx === 6);
+  const atMax        = $derived(stageIdx === 6);
 
   // Decorative animations pause while the widget is off-screen (#1822).
   let onScreen = $state(true);

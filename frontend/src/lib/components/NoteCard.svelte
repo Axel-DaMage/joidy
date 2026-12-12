@@ -30,7 +30,7 @@
     ontoggleSelect?: (id: number) => void;
   }
 
-  let {
+  const {
     note,
     active = false,
     showTags = true,
@@ -86,7 +86,7 @@
     oncustomize?.(detail);
   }
 
-  let meta = $derived(getFileMeta());
+  const meta = $derived(getFileMeta());
 </script>
 
 <div

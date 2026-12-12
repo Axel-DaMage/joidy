@@ -16,7 +16,7 @@
     onlogged?: (score: number) => void;
   }
 
-  let { onlogged }: Props = $props();
+  const { onlogged }: Props = $props();
 
   let saving = $state(false);
 

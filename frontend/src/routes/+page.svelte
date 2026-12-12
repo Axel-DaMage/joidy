@@ -238,7 +238,7 @@
     patchUserSettings({ dashboard: { activityTab: tab } });
   }
 
-  let recentNotes = $derived(
+  const recentNotes = $derived(
     [...$notes].sort((a, b) => {
       const dateA = new Date(a.updated_at || a.created_at).getTime();
       const dateB = new Date(b.updated_at || b.created_at).getTime();
@@ -274,7 +274,7 @@
     }
   }
 
-  let isWilted = $derived.by(() => {
+  const isWilted = $derived.by(() => {
     if (!$lastActivity) return false;
     const last = new Date($lastActivity);
     if (isNaN(last.getTime())) return false;
@@ -482,10 +482,10 @@
       isValid: (v) => typeof v === 'number' && v >= 0,
     })
   );
-  let highestMilestoneReached = $derived(
+  const highestMilestoneReached = $derived(
     LEVEL_MILESTONES.reduce((max, m) => ($globalLevel >= m ? m : max), 0)
   );
-  let hasUnsharedMilestone = $derived(highestMilestoneReached > lastSharedMilestone);
+  const hasUnsharedMilestone = $derived(highestMilestoneReached > lastSharedMilestone);
 
   function shareLevel() {
     lastSharedMilestone = highestMilestoneReached;

@@ -59,10 +59,10 @@
   // the header keeps only the segmented tabs, search and one toggle button.
   let filtersOpen = $state(false);
 
-  let hasActiveFilters = $derived(ghType !== 'all' || ghFilter !== 'created' || ghState !== 'all');
+  const hasActiveFilters = $derived(ghType !== 'all' || ghFilter !== 'created' || ghState !== 'all');
 
-  let visiblePRs = $derived(githubPRs.filter((pr) => ghMatchesState(pr, ghState) && ghMatchesSearch(pr, ghSearch)));
-  let visibleIssues = $derived(githubIssues.filter((issue) => ghMatchesState(issue, ghState) && ghMatchesSearch(issue, ghSearch)));
+  const visiblePRs = $derived(githubPRs.filter((pr) => ghMatchesState(pr, ghState) && ghMatchesSearch(pr, ghSearch)));
+  const visibleIssues = $derived(githubIssues.filter((issue) => ghMatchesState(issue, ghState) && ghMatchesSearch(issue, ghSearch)));
 
   function ghMatchesState(item: { state?: string; merged_at?: string | null }, state: string): boolean {
     if (state === 'open') return item.state === 'open';

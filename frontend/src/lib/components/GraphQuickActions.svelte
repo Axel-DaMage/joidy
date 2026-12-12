@@ -9,7 +9,7 @@
     clearHighlights: () => void;
   }
 
-  let { zoomIn, zoomOut, zoomToFit, resetView, clearHighlights }: Props = $props();
+  const { zoomIn, zoomOut, zoomToFit, resetView, clearHighlights }: Props = $props();
 </script>
 
 <!-- PERSISTENT RIGHT TOOLBAR CONTROLS (FIT, ZOOM, MINIMAP) -->

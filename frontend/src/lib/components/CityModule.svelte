@@ -4,7 +4,7 @@
 
   // previewStage (0-6) is only set by the dev-mode stage preview on the home
   // dashboard, to render any stage — incl. the max one — without the XP (#1822).
-  let { size = 200, previewStage = null }: { size?: number; previewStage?: number | null } = $props();
+  const { size = 200, previewStage = null }: { size?: number; previewStage?: number | null } = $props();
 
   // Buildings per stage: [x, width, height, windows_cols, windows_rows]
   // x=left edge, all relative to viewBox 0 0 100 120, ground at y=100
@@ -31,15 +31,15 @@
     { x: 68, y: 18, r: 0.5 }, { x: 90, y: 10, r: 0.6 }, { x: 45, y: 14, r: 0.4 },
   ];
 
-  let stageIdx = $derived(
+  const stageIdx = $derived(
     previewStage != null
       ? Math.min(6, Math.max(0, previewStage))
       : Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)))
   );
-  let buildings = $derived(BUILDINGS_BY_STAGE[stageIdx] ?? BUILDINGS_BY_STAGE[0]);
+  const buildings = $derived(BUILDINGS_BY_STAGE[stageIdx] ?? BUILDINGS_BY_STAGE[0]);
   // Max level: lit windows flicker, a rooftop beacon blinks and a light
   // moves along the street (#1822).
-  let atMax = $derived(stageIdx === 6);
+  const atMax = $derived(stageIdx === 6);
 
   // Decorative animations pause while the widget is off-screen (#1822).
   let onScreen = $state(true);
@@ -61,7 +61,7 @@
   }
 
   // Top-center of the tallest building at the current stage — the beacon mast
-  let tallest = $derived(
+  const tallest = $derived(
     buildings.reduce((a, b) => (b[2] > a[2] ? b : a), buildings[0])
   );
 </script>

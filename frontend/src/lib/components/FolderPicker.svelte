@@ -11,7 +11,7 @@
     onselect?: (path: string) => void;
   }
 
-  let { flatNodes = [], onclose = undefined, onselect = undefined }: Props = $props();
+  const { flatNodes = [], onclose = undefined, onselect = undefined }: Props = $props();
 
   function emitClose() {
     onclose?.();
@@ -24,7 +24,7 @@
   let selectedPath = $state('');
   let search = $state('');
 
-  let folders = $derived(flatNodes.filter(n => n.type === 'folder' && (!search || n.path.toLowerCase().includes(search.toLowerCase()))));
+  const folders = $derived(flatNodes.filter(n => n.type === 'folder' && (!search || n.path.toLowerCase().includes(search.toLowerCase()))));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->

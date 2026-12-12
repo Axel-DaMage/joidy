@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ClockStyleProps } from './types';
 
-  let {
+  const {
     hours,
     minutes,
     seconds,
@@ -17,19 +17,19 @@
   // Pixel footprint for the analog dial (clock mode). Timer mode fills its
   // host container instead (the pomodoro/focus ring-wrap provides the box).
   const PX: Record<string, number> = { sm: 64, md: 100, lg: 150 };
-  let px = $derived(PX[size] ?? PX.md);
+  const px = $derived(PX[size] ?? PX.md);
 
-  let hourDeg = $derived(((h % 12) + m / 60) * 30);
-  let minDeg = $derived((m + s / 60) * 6);
-  let secDeg = $derived(s * 6);
+  const hourDeg = $derived(((h % 12) + m / 60) * 30);
+  const minDeg = $derived((m + s / 60) * 6);
+  const secDeg = $derived(s * 6);
 
   const R = 46;
   const CIRC = 2 * Math.PI * R;
-  let clamped = $derived(Math.min(1, Math.max(0, progress)));
-  let dashOffset = $derived(CIRC * (1 - clamped));
+  const clamped = $derived(Math.min(1, Math.max(0, progress)));
+  const dashOffset = $derived(CIRC * (1 - clamped));
 
-  let timerText = $derived(h === 0 ? `${minutes}:${seconds}` : `${hours}:${minutes}:${seconds}`);
-  let title = $derived(`${hours}:${minutes}:${seconds}`);
+  const timerText = $derived(h === 0 ? `${minutes}:${seconds}` : `${hours}:${minutes}:${seconds}`);
+  const title = $derived(`${hours}:${minutes}:${seconds}`);
 </script>
 
 {#if mode === 'timer'}

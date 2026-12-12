@@ -4,7 +4,7 @@
   import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
 
-  let {
+  const {
     open = false,
     title = '',
     size = 'md',

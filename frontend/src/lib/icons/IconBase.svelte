@@ -18,11 +18,11 @@
     name: string;
   }
 
-  let { name, size = 18, color = undefined, style = '', ...rest }: Props = $props();
+  const { name, size = 18, color = undefined, style = '', ...rest }: Props = $props();
 
   let lazyComp: any = $state(null);
 
-  let IconComp = $derived.by(() => {
+  const IconComp = $derived.by(() => {
     const lucideComp = getLucideIcon(name) ?? lazyComp ?? Circle;
     if ($activeIconPack === 'phosphor') {
       const set = $phosphorIcons;

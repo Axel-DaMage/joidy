@@ -20,7 +20,7 @@
 
   type DayRow = AnalyticsOverview['daily_activity'][number];
 
-  let { activity }: { activity?: DayRow[] } = $props();
+  const { activity }: { activity?: DayRow[] } = $props();
 
   interface Week {
     start: Date;
@@ -29,7 +29,7 @@
     days: number;
   }
 
-  let weeks = $derived.by<Week[]>(() => {
+  const weeks = $derived.by<Week[]>(() => {
     const map = new Map<string, Week>();
     for (const d of activity ?? []) {
       const date = parseLocalDate(d.date);
@@ -44,16 +44,16 @@
     }
     return [...map.values()];
   });
-  let max = $derived(Math.max(1, ...weeks.map((w) => w.xp)));
-  let avg = $derived(weeks.length ? weeks.reduce((a, w) => a + w.xp, 0) / weeks.length : 0);
-  let bestIdx = $derived(weeks.findIndex((w) => w.xp === Math.max(...weeks.map((x) => x.xp))));
-  let hasData = $derived(weeks.some((w) => w.xp > 0));
+  const max = $derived(Math.max(1, ...weeks.map((w) => w.xp)));
+  const avg = $derived(weeks.length ? weeks.reduce((a, w) => a + w.xp, 0) / weeks.length : 0);
+  const bestIdx = $derived(weeks.findIndex((w) => w.xp === Math.max(...weeks.map((x) => x.xp))));
+  const hasData = $derived(weeks.some((w) => w.xp > 0));
 
-  let monthFmt = $derived(new Intl.DateTimeFormat($locale, { month: 'short' }));
-  let dayFmt = $derived(new Intl.DateTimeFormat($locale, { day: 'numeric', month: 'short' }));
+  const monthFmt = $derived(new Intl.DateTimeFormat($locale, { month: 'short' }));
+  const dayFmt = $derived(new Intl.DateTimeFormat($locale, { day: 'numeric', month: 'short' }));
   // Month name under the first week of each month, skipped when it would
   // collide with the previous label.
-  let monthLabels = $derived.by(() => {
+  const monthLabels = $derived.by(() => {
     let last = -99;
     return weeks.map((w, i) => {
       const newMonth = i === 0 || w.start.getMonth() !== weeks[i - 1].start.getMonth();

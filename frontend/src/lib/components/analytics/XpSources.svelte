@@ -10,7 +10,7 @@
   // humanized event-type string.
   type XpType = AnalyticsOverview['xp_by_type'][number];
 
-  let { byType = [] }: { byType?: XpType[] } = $props();
+  const { byType = [] }: { byType?: XpType[] } = $props();
 
   // Theme-aware palette — derived from the user's accent trio (#1655) and
   // cycles if there are more types than colors.
@@ -61,7 +61,7 @@
 
   // Tail types are folded into one "Other" slice when the legend cannot fit
   // them all — the tile never scrolls.
-  let slices = $derived.by<Slice[]>(() => {
+  const slices = $derived.by<Slice[]>(() => {
     const all = byType
       .filter((s) => s.xp > 0)
       .map((s, i) => ({ ...s, label: typeLabel(s.type), color: PALETTE[i % PALETTE.length] }));
@@ -81,7 +81,7 @@
     ];
   });
 
-  let arcs = $derived(
+  const arcs = $derived(
     pie<Slice>()
       .value((s) => s.xp)
       .sort(null)
@@ -89,14 +89,14 @@
   );
 
   // Donut radius follows the container (fits both width share and height).
-  let size = $derived(Math.max(120, Math.min(boxH, boxW * 0.4, 320)));
-  let arcGen = $derived(
+  const size = $derived(Math.max(120, Math.min(boxH, boxW * 0.4, 320)));
+  const arcGen = $derived(
     arc<PieArcDatum<Slice>>()
       .innerRadius(size * 0.33)
       .outerRadius(size * 0.48)
       .cornerRadius(2)
   );
-  let totalXp = $derived(slices.reduce((acc, s) => acc + s.xp, 0));
+  const totalXp = $derived(slices.reduce((acc, s) => acc + s.xp, 0));
 
   let hovered = $state<Slice | null>(null);
 </script>

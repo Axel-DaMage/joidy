@@ -3,7 +3,7 @@
   import { ChartNoAxesColumn, Calendar } from '$lib/icons';
     import { t } from 'svelte-i18n';
 
-  let { stats = null }: { stats?: StreakStats | null } = $props();
+  const { stats = null }: { stats?: StreakStats | null } = $props();
 </script>
 
 {#if stats}

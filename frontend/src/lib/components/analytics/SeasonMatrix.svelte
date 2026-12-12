@@ -14,26 +14,26 @@
   // quantile bucket so a single huge hour cannot wash out the rest.
   type Seasonality = AnalyticsOverview['seasonality'];
 
-  let { seasonality }: { seasonality?: Seasonality } = $props();
+  const { seasonality }: { seasonality?: Seasonality } = $props();
 
   const HOURS = Array.from({ length: 24 }, (_, h) => h);
   const DAYS = [0, 1, 2, 3, 4, 5, 6];
 
-  let grid = $derived.by(() => {
+  const grid = $derived.by(() => {
     const m = DAYS.map(() => new Array<number>(24).fill(0));
     for (const c of seasonality?.cells ?? []) m[c.weekday][c.hour] += cellValue(c);
     return m;
   });
-  let max = $derived(Math.max(0, ...grid.flat()));
-  let scale = $derived(scaleQuantize<number>().domain([0, Math.max(1, max)]).range([1, 2, 3, 4, 5]));
+  const max = $derived(Math.max(0, ...grid.flat()));
+  const scale = $derived(scaleQuantize<number>().domain([0, Math.max(1, max)]).range([1, 2, 3, 4, 5]));
   const level = (v: number) => (v <= 0 ? 0 : scale(v));
-  let peak = $derived.by(() => {
+  const peak = $derived.by(() => {
     let best = { d: 0, h: 0, v: -1 };
     grid.forEach((row, d) => row.forEach((v, h) => v > best.v && (best = { d, h, v })));
     return max > 0 ? best : null;
   });
 
-  let dayNames = $derived(
+  const dayNames = $derived(
     DAYS.map((i) =>
       new Intl.DateTimeFormat($locale, { weekday: 'short' })
         .format(new Date(2024, 0, 1 + i))

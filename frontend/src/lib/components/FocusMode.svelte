@@ -77,9 +77,9 @@
   const R = 90;
   const CIRC = 2 * Math.PI * R;
 
-  let progress = $derived($secondsLeft / $totalSec);
-  let dashOffset = $derived(CIRC * (1 - progress));
-  let timerParts = $derived(getTimerParts($secondsLeft));
+  const progress = $derived($secondsLeft / $totalSec);
+  const dashOffset = $derived(CIRC * (1 - progress));
+  const timerParts = $derived(getTimerParts($secondsLeft));
 
   const PHASE_LABEL: Record<string, string> = {
     work: 'TRABAJO',
@@ -87,7 +87,7 @@
     longBreak: 'DESCANSO LARGO',
   };
 
-  let activeNoteTitle = $derived.by(() => {
+  const activeNoteTitle = $derived.by(() => {
     const session = $focusSession;
     if (!session?.noteId) return null;
     const n = $notes.find((note) => String(note.id) === String(session.noteId));

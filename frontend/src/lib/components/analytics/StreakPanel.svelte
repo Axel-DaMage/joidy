@@ -10,12 +10,12 @@
   // (0–100) from the API — it must not be scaled again.
   type Streaks = AnalyticsOverview['streaks'];
 
-  let { streaks }: { streaks?: Streaks } = $props();
+  const { streaks }: { streaks?: Streaks } = $props();
 
-  let current = $derived(streaks?.current_streak ?? 0);
-  let record = $derived(streaks?.longest_streak ?? 0);
-  let rate = $derived(Math.min(100, Math.max(0, streaks?.checkin_rate_30d ?? 0)));
-  let toRecord = $derived(record > 0 ? Math.min(100, (current / record) * 100) : 0);
+  const current = $derived(streaks?.current_streak ?? 0);
+  const record = $derived(streaks?.longest_streak ?? 0);
+  const rate = $derived(Math.min(100, Math.max(0, streaks?.checkin_rate_30d ?? 0)));
+  const toRecord = $derived(record > 0 ? Math.min(100, (current / record) * 100) : 0);
 
   const R = 34;
   const CIRC = 2 * Math.PI * R;

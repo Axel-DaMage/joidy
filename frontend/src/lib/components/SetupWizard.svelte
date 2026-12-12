@@ -49,7 +49,7 @@ import { refreshRitual } from '$lib/stores/ritual';
     onClose?: (() => void) | undefined;
   }
 
-  let { mode = 'setup', onClose = undefined }: Props = $props();
+  const { mode = 'setup', onClose = undefined }: Props = $props();
 
   type StepId = 'welcome' | 'password' | 'vault' | OnboardingStepId | 'done';
 
@@ -61,15 +61,15 @@ import { refreshRitual } from '$lib/stores/ritual';
     'done',
   ];
   const RERUN_STEPS: StepId[] = [...ONBOARDING_STEP_IDS, 'done'];
-  let steps = $derived(mode === 'setup' ? SETUP_STEPS : RERUN_STEPS);
+  const steps = $derived(mode === 'setup' ? SETUP_STEPS : RERUN_STEPS);
 
   let stepIndex = $state(0);
-  let step = $derived(steps[stepIndex]);
-  let isOptionalStep = $derived((ONBOARDING_STEP_IDS as readonly string[]).includes(step));
+  const step = $derived(steps[stepIndex]);
+  const isOptionalStep = $derived((ONBOARDING_STEP_IDS as readonly string[]).includes(step));
   // Once POST /config/setup succeeds the core steps cannot be replayed —
   // the endpoint rejects a second setup, so Back stops at the first
   // personalization step instead of trapping the user on a dead vault step.
-  let canGoBack = $derived(stepIndex > 0 && !(mode === 'setup' && step === 'folders'));
+  const canGoBack = $derived(stepIndex > 0 && !(mode === 'setup' && step === 'folders'));
 
   // ── Core setup state ────────────────────────────────────────────────────
   let password = $state('');
@@ -206,8 +206,8 @@ import { refreshRitual } from '$lib/stores/ritual';
     }
   }
 
-  let folderDupFields = $derived(duplicateFolderFields(folderNames));
-  let foldersValid = $derived(
+  const folderDupFields = $derived(duplicateFolderFields(folderNames));
+  const foldersValid = $derived(
     isValidFolderPath(folderNames.inbox) &&
       isValidFolderPath(folderNames.objectives) &&
       isValidFolderPath(folderNames.dailyNotes) &&
@@ -244,15 +244,15 @@ import { refreshRitual } from '$lib/stores/ritual';
     return score;
   }
 
-  let passwordScore = $derived(scorePassword(password));
-  let passwordTooShort = $derived(
+  const passwordScore = $derived(scorePassword(password));
+  const passwordTooShort = $derived(
     password.length > 0 && password.length < MIN_PASSWORD_LENGTH
   );
-  let passwordsMatch = $derived(!confirmPassword || password === confirmPassword);
-  let canProceed = $derived(
+  const passwordsMatch = $derived(!confirmPassword || password === confirmPassword);
+  const canProceed = $derived(
     password.length >= MIN_PASSWORD_LENGTH && password === confirmPassword
   );
-  let strengthLabel = $derived(
+  const strengthLabel = $derived(
     passwordScore <= 1
       ? $t('setupWizard.strengthWeak')
       : passwordScore === 2

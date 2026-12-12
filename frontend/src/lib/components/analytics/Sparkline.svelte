@@ -2,30 +2,30 @@
   import { scaleLinear, line, area, curveMonotoneX } from 'd3';
 
   // Tiny area sparkline used inside the KPI rail. Fills its container.
-  let { values = [], color = 'var(--xp)' }: { values?: number[]; color?: string } = $props();
+  const { values = [], color = 'var(--xp)' }: { values?: number[]; color?: string } = $props();
 
   let w = $state(0);
   let h = $state(0);
   const PAD = 3;
 
-  let pts = $derived(values.map((v, i) => ({ i, v })));
-  let x = $derived(
+  const pts = $derived(values.map((v, i) => ({ i, v })));
+  const x = $derived(
     scaleLinear()
       .domain([0, Math.max(1, values.length - 1)])
       .range([PAD, Math.max(PAD + 1, w - PAD)])
   );
-  let y = $derived(
+  const y = $derived(
     scaleLinear()
       .domain([0, Math.max(1, ...values)])
       .range([Math.max(PAD + 1, h - PAD), PAD])
   );
-  let linePath = $derived(
+  const linePath = $derived(
     line<{ i: number; v: number }>()
       .x((p) => x(p.i))
       .y((p) => y(p.v))
       .curve(curveMonotoneX)(pts) ?? ''
   );
-  let areaPath = $derived(
+  const areaPath = $derived(
     area<{ i: number; v: number }>()
       .x((p) => x(p.i))
       .y0(Math.max(PAD + 1, h - PAD))

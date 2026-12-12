@@ -33,9 +33,9 @@
   const R = 42;
   const CIRC = 2 * Math.PI * R;
 
-  let progress = $derived($secondsLeft / $totalSec);
-  let dashOffset = $derived(CIRC * (1 - progress));
-  let timerParts = $derived(getTimerParts($secondsLeft));
+  const progress = $derived($secondsLeft / $totalSec);
+  const dashOffset = $derived(CIRC * (1 - progress));
+  const timerParts = $derived(getTimerParts($secondsLeft));
 
   const PHASE_LABEL_KEYS: Record<string, string> = {
     work: 'executionPage.phase.work',
@@ -52,19 +52,19 @@
     return () => clearInterval(id);
   });
 
-  let focusElapsedSec = $derived(
+  const focusElapsedSec = $derived(
     $focusActive && $focusSession.startTime !== null
       ? Math.max(0, Math.floor((now - $focusSession.startTime) / 1000))
       : 0
   );
-  let focusElapsedLabel = $derived(
+  const focusElapsedLabel = $derived(
     `${String(Math.floor(focusElapsedSec / 60)).padStart(2, '0')}:${String(
       focusElapsedSec % 60
     ).padStart(2, '0')}`
   );
 
   // Live XP estimate — mirrors stopFocusMode()'s award formula.
-  let focusXpEstimate = $derived.by(() => {
+  const focusXpEstimate = $derived.by(() => {
     if (!$focusActive || $focusSession.startTime === null) return 0;
     const elapsedMin = Math.max(1, Math.round(focusElapsedSec / 60));
     let xp = Math.min(elapsedMin, $focusSession.duration || $focusConfig.duration);

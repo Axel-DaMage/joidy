@@ -6,7 +6,7 @@
   // Coarse-pointer-only devices can't use modal editing — show the toggle
   // disabled with the hint instead of hiding the row, so the setting's
   // behavior stays discoverable (#1666).
-  let touchOnly = $derived(isTouchDevice());
+  const touchOnly = $derived(isTouchDevice());
 </script>
 
 <!-- Editor — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->

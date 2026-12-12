@@ -22,9 +22,9 @@
     total: number;
   }
 
-  let { active, completed, paused, todayTotal, todayDone, total }: Props = $props();
+  const { active, completed, paused, todayTotal, todayDone, total }: Props = $props();
 
-  let todayShare = $derived(todayTotal > 0 ? todayDone / todayTotal : 0);
+  const todayShare = $derived(todayTotal > 0 ? todayDone / todayTotal : 0);
 </script>
 
 <aside class="gsr" aria-label={$t('goalsPage.editorRail.title')}>

@@ -22,7 +22,7 @@
     refreshKey?: number;
   }
 
-  let { token = null, onPlayUris, refreshKey = 0 }: Props = $props();
+  const { token = null, onPlayUris, refreshKey = 0 }: Props = $props();
 
   const LIMIT = 15;
 

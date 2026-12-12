@@ -26,12 +26,12 @@
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
   }
 
-  let { notes = [], tags = [], onUpdate, onCreateNote }: Props = $props();
+  const { notes = [], tags = [], onUpdate, onCreateNote }: Props = $props();
 
   // Tracks in-flight property saves so the panel can show a subtle indicator
   // without blocking further edits (last write wins, like the context chips).
   let updatingCount = $state(0);
-  let updating = $derived(updatingCount > 0);
+  const updating = $derived(updatingCount > 0);
 
   async function updateGoal(patch: Partial<Goal>) {
     const current = goalEditor.goal;
@@ -95,10 +95,10 @@
 
   const MILESTONE_STEPS = [25, 50, 75, 100];
 
-  let goal = $derived(goalEditor.goal);
-  let progressPct = $derived(Math.max(0, Math.min(100, Math.round(goal?.progress_pct ?? 0))));
-  let currentValue = $derived(goal?.current_value ?? 0);
-  let targetValue = $derived(goal?.target_value ?? 1);
+  const goal = $derived(goalEditor.goal);
+  const progressPct = $derived(Math.max(0, Math.min(100, Math.round(goal?.progress_pct ?? 0))));
+  const currentValue = $derived(goal?.current_value ?? 0);
+  const targetValue = $derived(goal?.target_value ?? 1);
 
   function formatDate(iso: string | null | undefined): string {
     if (!iso) return '—';

@@ -14,7 +14,7 @@
     children?: import('svelte').Snippet;
   }
 
-  let { id, title, description, icon, children }: Props = $props();
+  const { id, title, description, icon, children }: Props = $props();
 </script>
 
 <section class="settings-section" id="settings-{id}" aria-labelledby="settings-{id}-title">

@@ -24,7 +24,7 @@
     eventId?: string | null;
   }
 
-  let {
+  const {
     event,
     onClose,
     onCreated,
