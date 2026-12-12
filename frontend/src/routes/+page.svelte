@@ -26,7 +26,7 @@
     globalLevel,
   } from '$lib/stores/gamification';
   import { openShare } from '$lib/stores/shareAchievement';
-  import Share2 from 'lucide-svelte/icons/share-2';
+  import { Share2 } from '$lib/icons';
   import { notes, loadNotes, notesLoadedOnce } from '$lib/stores/notes';
   import { dashboardLayout } from '$lib/stores/layout';
   import { accentColors, devMode } from '$lib/stores/settings';
