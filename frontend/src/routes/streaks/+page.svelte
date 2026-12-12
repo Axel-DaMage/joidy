@@ -16,6 +16,7 @@
     setCachedData,
   } from '$lib/utils/userSettings';
   import { loadPref } from '$lib/utils/persistedState';
+  import { createIntentConsumer } from '../../lib/utils/deepLinkIntent';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { locale as localeStore } from '$lib/stores/locale';
   import { openShare } from '$lib/stores/shareAchievement';
@@ -125,6 +126,20 @@
     }
   }
 
+  // Deep-link support: /streaks?new=1 opens the create modal (command palette
+  // "new streak" intent, #1271). `new` is an event-like, retriggerable intent:
+  // consumed on EVERY observation — a second /streaks?new=1 with an identical
+  // href must still reopen the modal — so NO href dedupe (keying it on the
+  // full href swallowed re-triggers). Consumption is idempotent
+  // (openCreate()), which keeps the onMount + afterNavigate
+  // double-observation on SPA arrival harmless. Single-use: the param is
+  // stripped once handled so reloads don't reopen the modal.
+  const consumeCreateDeepLink = createIntentConsumer(() => {
+    openCreate();
+    // /streaks consumes no other params — a bare resolve() URL is enough.
+    replaceState(resolve('/streaks'), page.state);
+  });
+
   // ── Load ──────────────────────────────────────────────────────────────────
   onMount(async () => {
     mounted = true;
@@ -207,25 +222,10 @@
     }
   }
 
-  // Deep-link support: /streaks?new=1 opens the create modal (command palette
-  // "new streak" intent, #1271). Consumed imperatively like /goals does:
-  // afterNavigate covers in-app navigations and onMount the initial 'enter'
-  // load — a legacy `$:` read of page.url would not re-run on SPA navigation.
-  // `new` is single-use: stripped once consumed so reloads don't reopen the
-  // modal. The href dedupe covers the onMount + afterNavigate double-observation
-  // on SPA arrival (shallow replaceState never rewrites page.url).
-  let lastCreateDeepLinkHref: string | null = null;
-  function consumeCreateDeepLink(
-    url: Pick<URL, 'href'> & { searchParams: Pick<URLSearchParams, 'get'> }
-  ): void {
-    if (url.href === lastCreateDeepLinkHref) return;
-    if (url.searchParams.get('new') !== '1') return;
-    lastCreateDeepLinkHref = url.href;
-    openCreate();
-    // /streaks consumes no other params — a bare resolve() URL is enough.
-    replaceState(resolve('/streaks'), page.state);
-  }
-
+  // Consumed imperatively like /goals does: afterNavigate covers in-app
+  // navigations and onMount the initial 'enter' load (Kit 3 never dispatches
+  // it to afterNavigate) — a legacy `$:` read of page.url would not re-run on
+  // SPA navigation (same caveat as routes/notes/+page.svelte).
   afterNavigate((nav) => {
     if (nav.to?.url) consumeCreateDeepLink(nav.to.url);
   });
