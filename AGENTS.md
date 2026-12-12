@@ -1,6 +1,6 @@
 # Joidy — Agent Instructions
 
-4 Docker services, PostgreSQL 16 + `pgvector`, GPL v3.
+4 Docker services, PostgreSQL 16 + `pgvector`, AGPL v3.
 
 ## Services & Ports
 

@@ -7,7 +7,7 @@
     <img src="https://img.shields.io/github/actions/workflow/status/Axel-DaMage/joidy/ci.yml?style=for-the-badge&logo=github" alt="CI">
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-GPL_v3-181717?style=for-the-badge" alt="License">
+    <img src="https://img.shields.io/badge/License-AGPL_v3-181717?style=for-the-badge" alt="License">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/releases">
     <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?include_prereleases&sort=semver&style=for-the-badge" alt="Release">
@@ -284,4 +284,4 @@ See [QUICKSTART.md](QUICKSTART.md) for a step-by-step dev onboarding guide.
 
 ## License
 
-GNU General Public License v3.0. See [LICENSE](LICENSE).
+GNU Affero General Public License v3.0. See [LICENSE](LICENSE).

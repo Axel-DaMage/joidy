@@ -1,6 +1,6 @@
 <!--
 SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
-SPDX-License-Identifier: GPL-3.0-or-later
+SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 # Cumplimiento de Seguridad — Autoevaluación CRA y EU AI Act
@@ -19,7 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 ## 1. Propósito y alcance
 
 Joidy es un sistema personal de gestión del conocimiento autoalojado
-(self-hosted), distribuido gratuitamente bajo licencia **GPL-3.0-or-later**
+(self-hosted), distribuido gratuitamente bajo licencia **AGPL-3.0-or-later**
 por los siguientes canales:
 
 - **GitHub Releases** — código fuente (tarball), instaladores
@@ -203,7 +203,7 @@ garantías contractuales:
   Art. 13.8 queda como **decisión pendiente** si el CRA llegara a aplicar
   (§4, última fila): un proyecto personal probablemente no podría mantener
   5 años de soporte activo; la mitigación natural sería publicar el código
-  (ya es GPL) para que terceros asuman el manejo de vulnerabilidades tras el
+  (ya es AGPL) para que terceros asuman el manejo de vulnerabilidades tras el
   periodo de soporte (considerando 61).
 
 ### 3.5 Actualizaciones y canales de distribución
@@ -245,7 +245,7 @@ Estados: ✅ implementado · ⚠️ parcial/pendiente de merge · ❌ ausente.
 | **Releases firmados / verificables y procedencia** | ⚠️ Parcial | `SHA256SUMS.txt` por release, instaladores fijados a tags inmutables, sha256 en AUR/Homebrew, etiquetas OCI (`licenses`, `source`, `revision`, `vendor`) en `publish.yml`, `gh release create --verify-tag`. Issue [#1297](https://github.com/Axel-DaMage/joidy/issues/1297) **cerrado**: firma **cosign keyless** de las 4 imágenes en verde en el run de `v2.1.1` (job `sign` de `publish.yml`) y attestations SLSA/SBOM de BuildKit (`provenance: true`, `sbom: true`) adjuntas como referrers OCI en cada push (`cosign verify-attestation`). **Pendiente de validar:** el paso `attest-build-provenance` (attestation store de GitHub) quedó omitido en `v2.1.1` por el fallo del attach OCI de arriba | En la próxima release, verificar `cosign verify`/`gh attestation verify` y que el paso de attestation termina en verde |
 | **Integridad de canales de instalación** | ✅ Hecho | PR [#1419](https://github.com/Axel-DaMage/joidy/pull/1419) fusionado: instaladores fijados a releases, checksums, AUR con sha256 real, compose pineado, etiquetas OCI; workflow `dist-smoke.yml` cubre los caminos de distribución en CI; imágenes base pineadas por digest multiarquitectura (PR [#1427](https://github.com/Axel-DaMage/joidy/pull/1427) fusionado, [#1391](https://github.com/Axel-DaMage/joidy/issues/1391) cerrada) | — |
 | **Monitorización de dependencias y vulnerabilidades** | ✅ Hecho | [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml) (SAST Python + JS/TS, semanal + PR); [`.github/dependabot.yml`](../.github/dependabot.yml) (actualizaciones agrupadas pip/npm/actions semanales, docker mensual); [`.github/workflows/dependabot-alerts.yml`](../.github/workflows/dependabot-alerts.yml) (gate diario de alertas HIGH/CRITICAL >7 días); job `security` de `ci.yml`: bandit, pip-audit ×3, `npm audit --audit-level=high`, **trivy** filesystem scan (HIGH/CRITICAL bloqueante, `.trivyignore` para excepciones revisadas) | Mantener; vigilar falsos positivos de trivy |
-| **Identificación de licencias** | ✅ Hecho | [LICENSE](../LICENSE) con el texto completo GPL-3.0 ([#1383](https://github.com/Axel-DaMage/joidy/issues/1383) cerrada vía #1413); `NOTICE` con identificador SPDX `GPL-3.0-or-later`; GitHub detecta `GPL-3.0` (verificado vía API); etiqueta OCI `licenses`; campo `license` SPDX en manifiestos (`pyproject.toml`, `frontend/package.json`, `aur/PKGBUILD` — [#1388](https://github.com/Axel-DaMage/joidy/issues/1388) cerrada vía #1429); anotación REUSE masiva en `REUSE.toml` + gate `reuse lint` en CI (`.github/workflows/reuse.yml`, PR [#1429](https://github.com/Axel-DaMage/joidy/pull/1429) fusionado). Pendientes: cabeceras SPDX por archivo — fase 2 de [#1384](https://github.com/Axel-DaMage/joidy/issues/1384); decisión AGPL ([#1396](https://github.com/Axel-DaMage/joidy/issues/1396)) | Fase 2 de #1384 cuando se toque cada archivo |
+| **Identificación de licencias** | ✅ Hecho | [LICENSE](../LICENSE) con el texto completo AGPL-3.0 ([#1383](https://github.com/Axel-DaMage/joidy/issues/1383) cerrada vía #1413; migrado de GPL-3.0 a AGPL-3.0 por la decisión del mantenedor en [#1396](https://github.com/Axel-DaMage/joidy/issues/1396)); `NOTICE` con identificador SPDX `AGPL-3.0-or-later`; etiqueta OCI `licenses`; campo `license` SPDX en manifiestos (`pyproject.toml`, `cli/pyproject.toml`, `aur/PKGBUILD` — [#1388](https://github.com/Axel-DaMage/joidy/issues/1388) cerrada vía #1429); anotación REUSE masiva en `REUSE.toml` + gate `reuse lint` en CI (`.github/workflows/reuse.yml`, PR [#1429](https://github.com/Axel-DaMage/joidy/pull/1429) fusionado). Pendientes: cabeceras SPDX por archivo — fase 2 de [#1384](https://github.com/Axel-DaMage/joidy/issues/1384) | Fase 2 de #1384 cuando se toque cada archivo |
 | **Cifrado de datos en reposo** (Parte I.2.e) | ✅ Hecho | Sección «Cifrado de datos en reposo» de [SECURITY.md](../SECURITY.md) (#1286, #1329): Fernet (AES-128-CBC + HMAC) vía `EncryptedText` (`api/encryption.py`), migración `f8a9b0c1d2e3`, excepciones documentadas; `BACKUP_ENCRYPTION_KEY` cifra volcados (`*.dump.enc`, AES-256-CBC/PBKDF2) | — |
 | **Registro y monitorización** (Parte I.2.l) | ⚠️ Parcial | `/metrics` Prometheus en la API ([docs/MONITORING.md](MONITORING.md), `docker-compose.monitoring.yml` con Prometheus + Grafana); `/metrics` y `/health` en worker; rate limiting con logging. **No existe un log de auditoría de seguridad dedicado** (accesos, eventos de autenticación) | Evaluar si un audit log dedicado aporta; documentar retención |
 | **Mecanismo de actualización** (Parte I.2.c, Parte II.7–8) | ⚠️ Parcial | `joidy pull`/`joidy up` ([scripts/joidy.sh](../scripts/joidy.sh)); releases en todos los canales; `docker-compose.release.yml` pineado; sin auto-actualización (modelo pull del operador). Las actualizaciones son gratuitas y sin demora | Documentar como decisión de diseño; reevaluar si se añade auto-update |
@@ -295,7 +295,8 @@ Este documento debe re-evaluarse:
 2. **Ante cualquier cambio de modelo de negocio o distribución**: monetización
    (donaciones superiores a costes, soporte pagado), SaaS/instancias
    gestionadas, integración comercial por terceros, cambio de licencia
-   (decisión #1396 sobre AGPL) o nuevos canales de distribución.
+   (ya ejecutada: migración a AGPL-3.0-or-later en #1396) o nuevos canales
+   de distribución.
 3. **Tras cada release mayor** o cuando cambie la política de versiones
    soportadas (impacto en el requisito de periodo de soporte del Art. 13.8).
 4. **Cuando se fusionen** los trabajos aún abiertos citados aquí (la fase 2
@@ -305,7 +306,7 @@ Este documento debe re-evaluarse:
 
 Issues que alimentan esta revisión: [#1392](https://github.com/Axel-DaMage/joidy/issues/1392)
 (CRA, paraguas — sigue abierto), [#1396](https://github.com/Axel-DaMage/joidy/issues/1396)
-(licencia AGPL — decisión pendiente) y [#1384](https://github.com/Axel-DaMage/joidy/issues/1384)
+(licencia AGPL — decidida: AGPL-3.0-or-later), [#1384](https://github.com/Axel-DaMage/joidy/issues/1384)
 (cabeceras SPDX por archivo, fase 2). Ya cerrados merced a este esfuerzo:
 [#1297](https://github.com/Axel-DaMage/joidy/issues/1297)
 (procedencia/firma de releases),

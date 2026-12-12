@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # check_ruff_precommit_sync.sh — assert that the ruff-pre-commit `rev:` in
 # .pre-commit-config.yaml matches the ruff pin in the repo-root
