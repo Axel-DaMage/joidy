@@ -65,30 +65,37 @@ describe('Plant — stage transitions', () => {
     expect(paths.length).toBeGreaterThanOrEqual(6);
   });
 
-  it('renders stage 4 (mature) at level ~59', () => {
+  it('renders stage 4 (young tree) at level ~59', () => {
     // (59 - 1) / 14.28 ≈ 4.06 → floor = 4
     mockGlobalLevel.set(59);
     const { container } = render(Plant, {});
     const paths = container.querySelectorAll('path');
+    // #1822 — stage 4 is now a young tree: woody trunk + branch/canopy paths
     expect(paths.length).toBeGreaterThanOrEqual(8);
+    // A real trunk: thicker stroke than any earlier stage
+    const trunk = container.querySelector('path[stroke-width="2.4"]');
+    expect(trunk).not.toBeNull();
   });
 
-  it('renders stage 5 (flowering) at level ~73', () => {
+  it('renders stage 5 (mature tree) at level ~73', () => {
     // (73 - 1) / 14.28 ≈ 5.04 → floor = 5
     mockGlobalLevel.set(73);
     const { container } = render(Plant, {});
-    // Stage 5 has flowers (circles)
+    // Stage 5 has blossoms along the canopy edge (circles)
     const circles = container.querySelectorAll('circle');
     expect(circles.length).toBeGreaterThanOrEqual(6);
   });
 
-  it('renders stage 6 (tree) at level ~87', () => {
+  it('renders stage 6 (bonsai) at level ~87', () => {
     // (87 - 1) / 14.28 ≈ 6.02 → floor = 6
     mockGlobalLevel.set(87);
     const { container } = render(Plant, {});
     // Stage 6 has a thick trunk (stroke-width="3")
     const trunk = container.querySelector('path[stroke-width="3"]');
     expect(trunk).not.toBeNull();
+    // #1822 — bonsai pads are the canopy
+    const canopy = container.querySelector('.max-canopy');
+    expect(canopy).not.toBeNull();
   });
 
   it('caps at stage 6 even at very high levels', () => {
@@ -96,6 +103,41 @@ describe('Plant — stage transitions', () => {
     const { container } = render(Plant, {});
     const trunk = container.querySelector('path[stroke-width="3"]');
     expect(trunk).not.toBeNull();
+  });
+
+  it('renders falling petals only at the max stage (#1822)', () => {
+    mockGlobalLevel.set(87);
+    const { container } = render(Plant, {});
+    expect(container.querySelectorAll('.petal').length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('does not render petals below the max stage', () => {
+    mockGlobalLevel.set(73);
+    const { container } = render(Plant, {});
+    expect(container.querySelectorAll('.petal').length).toBe(0);
+  });
+});
+
+describe('Plant — dev stage preview (#1822)', () => {
+  beforeEach(() => {
+    cleanup();
+    mockGlobalLevel.set(1);
+    mockPlantStageName.set('semilla');
+  });
+
+  it('previewStage=6 forces the max stage at level 1', () => {
+    const { container } = render(Plant, { previewStage: 6 });
+    const trunk = container.querySelector('path[stroke-width="3"]');
+    expect(trunk).not.toBeNull();
+    expect(container.querySelectorAll('.petal').length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('previewStage=0 forces the seed stage at a high level', () => {
+    mockGlobalLevel.set(90);
+    const { container } = render(Plant, { previewStage: 0 });
+    // Stage 0 renders the seed ellipse — no trunk
+    expect(container.querySelector('ellipse')).not.toBeNull();
+    expect(container.querySelector('path[stroke-width="3"]')).toBeNull();
   });
 });
 

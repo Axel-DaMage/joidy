@@ -25,20 +25,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
-  import Search from 'lucide-svelte/icons/search';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
-  import Plus from 'lucide-svelte/icons/plus';
-  import Pencil from 'lucide-svelte/icons/pencil';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import Settings from 'lucide-svelte/icons/settings';
-  import Users from 'lucide-svelte/icons/users';
-  import Mail from 'lucide-svelte/icons/mail';
-  import Phone from 'lucide-svelte/icons/phone';
-  import Building2 from 'lucide-svelte/icons/building-2';
-  import Cake from 'lucide-svelte/icons/cake';
-  import Globe from 'lucide-svelte/icons/globe';
-  import MapPin from 'lucide-svelte/icons/map-pin';
-  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
+  import { Search, RefreshCw, Plus, Pencil, Trash2, Settings, Users, Mail, Phone, Building2, Cake, Globe, MapPin, NotebookPen } from '$lib/icons';
 
   // ── URL-derived state ────────────────────────────────────────────────────
   const urlQ = $derived(page.url.searchParams.get('q') ?? '');

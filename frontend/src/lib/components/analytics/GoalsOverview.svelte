@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Target from 'lucide-svelte/icons/target';
+  import { Target } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import type { AnalyticsOverview } from '$lib/api';
   import { t } from 'svelte-i18n';

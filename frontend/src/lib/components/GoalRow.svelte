@@ -3,21 +3,11 @@
   // Replaces the old centered GoalCard widget: one row per goal with identity,
   // state, operational meta, inline progress and quick actions. The whole row
   // opens the goal editor; management actions stay available on hover.
-  import Pin from 'lucide-svelte/icons/pin';
-  import Target from 'lucide-svelte/icons/target';
-  import Tag from 'lucide-svelte/icons/tag';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import CheckCircle2 from 'lucide-svelte/icons/check-circle-2';
-  import XCircle from 'lucide-svelte/icons/x-circle';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import Archive from 'lucide-svelte/icons/archive';
-  import ArchiveRestore from 'lucide-svelte/icons/archive-restore';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import Sun from 'lucide-svelte/icons/sun';
-  import Moon from 'lucide-svelte/icons/moon';
-  import StreakIcon from './StreakIcon.svelte';
+  import { Pin, Target, Tag, FileText, CheckCircle2, XCircle, Trash2, Archive, ArchiveRestore, ChevronRight, Sun, Moon } from '$lib/icons';
+                        import StreakIcon from './StreakIcon.svelte';
   import ProgressBar from './ProgressBar.svelte';
   import { getGoalContext } from '$lib/stores/goalContext';
+  import { goalPriorityLabel } from '$lib/utils/goalTriage';
   import type { Goal, GoalContext } from '$lib/api';
   import { t } from 'svelte-i18n';
 
@@ -133,7 +123,7 @@
           >{ctx.TEMPORALITY_LABELS[goal.temporality] || goal.temporality}</span
         >
         {#if goal.priority > 0}
-          <span class="gm-chip gm-prio" title="P{goal.priority}">P{goal.priority}</span>
+          <span class="gm-chip gm-prio" title={goalPriorityLabel(goal.priority)}>{goalPriorityLabel(goal.priority)}</span>
         {/if}
         {#if contextMeta}
           {@const CtxIcon = contextMeta.icon}

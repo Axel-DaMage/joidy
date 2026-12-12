@@ -1,28 +1,55 @@
 <script lang="ts">
   import { plantStageName, globalLevel } from '$lib/stores/gamification';
   import { accentColors } from '$lib/stores/settings';
+  import { inView } from '$lib/actions/inView';
   import { t } from 'svelte-i18n';
 
-  // wilted if no activity for 3+ days — passed as prop
-  let { wilted = false, size = 200 }: { wilted?: boolean; size?: number } = $props();
+  // wilted if no activity for 3+ days — passed as prop.
+  // previewStage (0-6) is only set by the dev-mode stage preview on the home
+  // dashboard, to render any stage — incl. the max one — without the XP (#1822).
+  let {
+    wilted = false,
+    size = 200,
+    previewStage = null,
+  }: { wilted?: boolean; size?: number; previewStage?: number | null } = $props();
 
   // Map 1-100 level to 0-6 visual stages (100 / 7 ≈ 14.3)
-  let stage = $derived(Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7))));
+  let stage = $derived(
+    previewStage != null
+      ? Math.min(6, Math.max(0, previewStage))
+      : Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)))
+  );
   let stageName = $derived($plantStageName);
+  let atMax = $derived(stage === 6);
+
+  // Decorative animations pause while the widget is off-screen (#1822).
+  let onScreen = $state(true);
 
   let colors = $derived($accentColors);
   let c1 = $derived(colors[0] || 'var(--plant)');
   let c2 = $derived(colors[1] || colors[0] || 'var(--plant-2)');
   let c3 = $derived(colors[2] || colors[1] || colors[0] || 'var(--plant-3)');
+
+  // Falling petals for the max-stage bonsai. dx/dy are CSS vars consumed by
+  // the petal-fall keyframes; dy drops each petal to just below the ground line.
+  const PETALS = [
+    { x: 30, y: 62, dx: -8, dy: 40, delay: 0, dur: 5.4 },
+    { x: 42, y: 48, dx: 6, dy: 54, delay: 1.5, dur: 6.2 },
+    { x: 56, y: 40, dx: -5, dy: 62, delay: 2.7, dur: 5.7 },
+    { x: 67, y: 54, dx: 9, dy: 48, delay: 0.9, dur: 6.9 },
+    { x: 50, y: 44, dx: -3, dy: 58, delay: 3.8, dur: 6.0 },
+  ];
 </script>
 
 <div
   class="plant-container"
   class:wilted
+  class:paused={!onScreen}
   style="width:{size}px; height:{size}px;"
   role="img"
   aria-label={$t('plant.stageLabel', { values: { stage: stageName, level: $globalLevel } })}
   title={$t('plant.stageLabel', { values: { stage: stageName, level: $globalLevel } })}
+  use:inView={(v) => (onScreen = v)}
 >
   <svg
     viewBox="0 0 100 120"
@@ -81,73 +108,93 @@
       <path d="M50 68 C44 63 39 61 38 65 C40 69 45 68 50 68" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
       <path d="M50 63 C56 58 61 57 62 61 C60 65 55 64 50 63" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
 
-    <!-- Stage 4: Mature plant -->
+    <!-- Stage 4: Young tree — first real trunk, canopy forming -->
     {:else if stage === 4}
       <line x1="15" y1="100" x2="85" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
-      <path d="M50 100 C50 86 50 72 50 55" stroke={c1} stroke-width="2" stroke-linecap="round"/>
-      <!-- Two side branches each side -->
-      <path d="M50 85 C44 80 38 76 32 78" stroke={c1} stroke-width="1.3" stroke-linecap="round"/>
-      <path d="M50 75 C56 70 62 66 68 68" stroke={c1} stroke-width="1.3" stroke-linecap="round"/>
-      <path d="M50 68 C43 63 37 60 32 62" stroke={c1} stroke-width="1.1" stroke-linecap="round"/>
-      <path d="M50 62 C57 57 63 55 68 57" stroke={c1} stroke-width="1.1" stroke-linecap="round"/>
-      <!-- Leaf clusters -->
-      <path d="M50 92 C42 87 36 85 34 89 C36 93 42 92 50 92" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
-      <path d="M50 87 C58 82 64 80 66 84 C64 88 58 87 50 87" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
-      <path d="M33 77 C28 73 25 70 27 67 C30 69 33 73 33 77" stroke={c2} stroke-width="0.9" fill="none" stroke-linecap="round"/>
-      <path d="M67 67 C72 63 75 61 73 58 C70 60 67 64 67 67" stroke={c3} stroke-width="0.9" fill="none" stroke-linecap="round"/>
-      <path d="M33 61 C28 57 26 54 28 51 C31 53 33 57 33 61" stroke={c2} stroke-width="0.9" fill="none" stroke-linecap="round"/>
-      <path d="M67 56 C72 52 74 50 72 47 C69 49 67 53 67 56" stroke={c3} stroke-width="0.9" fill="none" stroke-linecap="round"/>
-      <path d="M50 62 C43 57 37 55 36 59 C38 63 43 62 50 62" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
-      <path d="M50 56 C57 51 63 50 64 54 C62 58 57 57 50 56" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
+      <!-- Woody trunk with a lighter grain line for depth -->
+      <path d="M50 100 C49 90 48 76 50 64" stroke={c1} stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M49.7 96 C49.4 88 49 78 50 70" stroke={c2} stroke-width="0.8" opacity="0.5" stroke-linecap="round"/>
+      <!-- Scaffold branches -->
+      <path d="M49.4 82 C44 77 38 74 32.5 75.5" stroke={c1} stroke-width="1.3" stroke-linecap="round"/>
+      <path d="M49.8 74 C55 69 61 66 67 67" stroke={c1} stroke-width="1.3" stroke-linecap="round"/>
+      <!-- Canopy: overlapping leaf-mass blobs -->
+      <path d="M35 62 C30 62 26.5 58.5 28 54 C29.5 49.5 34 48 37.5 50 C39 45.5 44.5 43.5 48.5 45.5 C46.5 48.5 46 53 48 56 C45.5 60 39.5 62 35 62 Z" stroke={c2} stroke-width="1.1" fill="none" stroke-linejoin="round"/>
+      <path d="M65 60 C70 60 73.5 56.5 72 52 C70.5 47.5 66 46 62.5 48 C61 43.5 55.5 41.5 51.5 43.5 C53.5 46.5 54 51 52 54 C54.5 58 60.5 60 65 60 Z" stroke={c3} stroke-width="1.1" fill="none" stroke-linejoin="round" opacity="0.85"/>
+      <path d="M50 52 C44.5 52 40.5 48.5 42 44 C43.5 39.5 47.5 38 50 40 C52.5 38 56.5 39.5 58 44 C59.5 48.5 55.5 52 50 52 Z" stroke={c2} stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+      <!-- Trailing low leaves -->
+      <path d="M48.5 91 C42.5 87 37.5 86 35.5 90 C37.5 94 43.5 93 48.5 91" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
+      <path d="M50.5 87 C56.5 83 61.5 82 63.5 86 C61.5 90 55.5 89 50.5 87" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
 
-    <!-- Stage 5: Flowering -->
+    <!-- Stage 5: Mature tree — taller trunk, full canopy, first blossoms -->
     {:else if stage === 5}
       <line x1="10" y1="100" x2="90" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
-      <path d="M50 100 C50 84 50 68 50 50" stroke={c1} stroke-width="2.2" stroke-linecap="round"/>
+      <!-- Trunk -->
+      <path d="M50 100 C49 88 48 74 50 60" stroke={c1} stroke-width="2.7" stroke-linecap="round"/>
+      <path d="M49.6 95 C49.2 86 48.8 76 50 68" stroke={c2} stroke-width="0.9" opacity="0.5" stroke-linecap="round"/>
       <!-- Branches -->
-      <path d="M50 88 C43 83 36 79 28 80" stroke={c1} stroke-width="1.4" stroke-linecap="round"/>
-      <path d="M50 78 C57 73 64 69 72 70" stroke={c1} stroke-width="1.4" stroke-linecap="round"/>
-      <path d="M50 70 C42 65 35 62 28 64" stroke={c1} stroke-width="1.2" stroke-linecap="round"/>
-      <path d="M50 63 C58 58 65 56 73 58" stroke={c1} stroke-width="1.2" stroke-linecap="round"/>
-      <path d="M50 55 C44 50 38 48 32 50" stroke={c2} stroke-width="1" stroke-linecap="round"/>
-      <path d="M50 52 C56 47 62 46 68 48" stroke={c3} stroke-width="1" stroke-linecap="round"/>
-      <!-- Leaves -->
-      <path d="M50 94 C41 89 34 87 32 91 C34 95 41 94 50 94" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
-      <path d="M50 89 C59 84 66 82 68 86 C66 90 59 89 50 89" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
-      <!-- Flowers — small circles at branch ends -->
-      <circle cx="27" cy="79" r="3.5" stroke={c3} stroke-width="0.9" fill="none"/>
-      <circle cx="27" cy="79" r="1.2" fill={c3} opacity="0.7"/>
-      <circle cx="73" cy="69" r="3.5" stroke={c2} stroke-width="0.9" fill="none"/>
-      <circle cx="73" cy="69" r="1.2" fill={c2} opacity="0.7"/>
-      <circle cx="27" cy="63" r="3" stroke={c3} stroke-width="0.9" fill="none"/>
-      <circle cx="27" cy="63" r="1" fill={c3} opacity="0.7"/>
-      <circle cx="74" cy="57" r="3" stroke={c2} stroke-width="0.9" fill="none"/>
-      <circle cx="74" cy="57" r="1" fill={c2} opacity="0.7"/>
-      <circle cx="50" cy="48" r="4" stroke={c1} stroke-width="1" fill="none"/>
-      <circle cx="50" cy="48" r="1.5" fill={c1} opacity="0.6"/>
+      <path d="M49.4 78 C43 72 35 68 28 69" stroke={c1} stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M50 70 C57 64 65 61 72 62" stroke={c1} stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M50 64 C46 60 42 57 38 56" stroke={c1} stroke-width="1.2" stroke-linecap="round"/>
+      <!-- Canopy: three overlapping leaf masses -->
+      <path d="M38 63 C31 63 26.5 58.5 28.5 53 C30.5 47.5 35.5 46 39 48 C40.5 44 45 42.5 48 44.5 C46.5 47 46 50.5 47.5 53.5 C45.5 58.5 42 63 38 63 Z" stroke={c2} stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+      <path d="M62 62 C69 62 73.5 57.5 71.5 52 C69.5 46.5 64.5 45 61 47 C59.5 43 55 41.5 52 43.5 C53.5 46 54 49.5 52.5 52.5 C54.5 57.5 58 62 62 62 Z" stroke={c3} stroke-width="1.2" fill="none" stroke-linejoin="round" opacity="0.85"/>
+      <path d="M50 50 C42.5 50 37.5 45.5 39.5 39.5 C41.5 33.5 46.5 32 50 34 C53.5 32 58.5 33.5 60.5 39.5 C62.5 45.5 57.5 50 50 50 Z" stroke={c2} stroke-width="1.3" fill="none" stroke-linejoin="round"/>
+      <!-- Blossoms along the canopy edge -->
+      <circle cx="30" cy="52" r="2.6" stroke={c3} stroke-width="0.8" fill="none"/>
+      <circle cx="30" cy="52" r="0.9" fill={c3} opacity="0.7"/>
+      <circle cx="38" cy="44" r="2.3" stroke={c2} stroke-width="0.8" fill="none"/>
+      <circle cx="38" cy="44" r="0.8" fill={c2} opacity="0.7"/>
+      <circle cx="50" cy="33" r="2.8" stroke={c3} stroke-width="0.9" fill="none"/>
+      <circle cx="50" cy="33" r="1" fill={c3} opacity="0.7"/>
+      <circle cx="62" cy="43" r="2.3" stroke={c2} stroke-width="0.8" fill="none"/>
+      <circle cx="62" cy="43" r="0.8" fill={c2} opacity="0.7"/>
+      <circle cx="70" cy="52" r="2.6" stroke={c3} stroke-width="0.8" fill="none"/>
+      <circle cx="70" cy="52" r="0.9" fill={c3} opacity="0.7"/>
+      <circle cx="57" cy="57" r="2.2" stroke={c2} stroke-width="0.8" fill="none"/>
+      <circle cx="57" cy="57" r="0.8" fill={c2} opacity="0.7"/>
 
-    <!-- Stage 6: Tree -->
+    <!-- Stage 6: Bonsai — gnarled trunk, layered pads, blossoms, falling petals -->
     {:else if stage === 6}
       <line x1="10" y1="100" x2="90" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
-      <!-- Trunk -->
-      <path d="M50 100 C50 92 49 84 48 76 C47 68 48 60 50 52" stroke={c1} stroke-width="3" stroke-linecap="round"/>
-      <!-- Trunk split -->
-      <path d="M50 72 C44 66 38 62 32 64" stroke={c1} stroke-width="2" stroke-linecap="round"/>
-      <path d="M50 66 C56 60 62 58 68 60" stroke={c1} stroke-width="2" stroke-linecap="round"/>
-      <!-- Second level -->
-      <path d="M34 63 C28 57 24 53 26 48 C28 52 30 58 34 63" stroke={c2} stroke-width="1.5" stroke-linecap="round"/>
-      <path d="M34 63 C30 57 32 52 36 50" stroke={c2} stroke-width="1.4" stroke-linecap="round"/>
-      <path d="M66 59 C72 53 76 50 74 45 C72 49 70 55 66 59" stroke={c3} stroke-width="1.5" stroke-linecap="round"/>
-      <path d="M66 59 C70 53 68 48 64 46" stroke={c3} stroke-width="1.4" stroke-linecap="round"/>
-      <!-- Top canopy -->
-      <path d="M50 52 C44 46 40 42 38 38 C42 36 46 40 50 44 C54 40 58 36 62 38 C60 42 56 46 50 52" stroke={c2} stroke-width="1.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-      <!-- Canopy fill (leaves mass) -->
-      <ellipse cx="38" cy="44" rx="8" ry="6" stroke={c3} stroke-width="1" fill="none" opacity="0.7"/>
-      <ellipse cx="62" cy="43" rx="8" ry="6" stroke={c3} stroke-width="1" fill="none" opacity="0.7"/>
-      <ellipse cx="50" cy="38" rx="9" ry="7" stroke={c2} stroke-width="1.2" fill="none"/>
-      <!-- Small root hints -->
-      <path d="M49 100 C46 103 42 104 40 103" stroke={c1} stroke-width="0.8" opacity="0.5" stroke-linecap="round"/>
-      <path d="M51 100 C54 103 58 104 60 103" stroke={c1} stroke-width="0.8" opacity="0.5" stroke-linecap="round"/>
+      <!-- Gnarled trunk (stroke-width="3" is the test contract) -->
+      <path d="M50 100 C48 94 43 88 45.5 80 C48 72 56 68 55 60" stroke={c1} stroke-width="3" stroke-linecap="round"/>
+      <path d="M49 96 C47 90 45.5 85 47 79" stroke={c2} stroke-width="1" opacity="0.45" stroke-linecap="round"/>
+      <!-- Branch forks feeding the pads -->
+      <path d="M48 79 C41 74 35 71 29 72" stroke={c1} stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M53.5 66 C60 61 66 59 72 60" stroke={c1} stroke-width="1.6" stroke-linecap="round"/>
+      <!-- Root hints -->
+      <path d="M49 100 C45.5 103.5 41.5 104.5 39 103.5" stroke={c1} stroke-width="0.8" opacity="0.5" stroke-linecap="round"/>
+      <path d="M51 100 C54.5 103.5 58.5 104.5 61 103.5" stroke={c1} stroke-width="0.8" opacity="0.5" stroke-linecap="round"/>
+      <!-- Layered bonsai pads (double outline = foliage depth), gently swaying at max -->
+      <g class="max-canopy">
+        <ellipse cx="31" cy="64" rx="15" ry="6" stroke={c2} stroke-width="1.3" fill="none"/>
+        <ellipse cx="31" cy="64" rx="9" ry="3.5" stroke={c3} stroke-width="0.7" fill="none" opacity="0.5"/>
+        <ellipse cx="68" cy="55" rx="14" ry="5.5" stroke={c3} stroke-width="1.3" fill="none"/>
+        <ellipse cx="68" cy="55" rx="8" ry="3" stroke={c2} stroke-width="0.7" fill="none" opacity="0.5"/>
+        <ellipse cx="52" cy="42" rx="13" ry="6" stroke={c2} stroke-width="1.4" fill="none"/>
+        <ellipse cx="52" cy="42" rx="7.5" ry="3.5" stroke={c3} stroke-width="0.7" fill="none" opacity="0.5"/>
+        <!-- Blossoms -->
+        <circle cx="24" cy="62" r="2" stroke={c3} stroke-width="0.7" fill="none" opacity="0.9"/>
+        <circle cx="75" cy="53" r="2" stroke={c2} stroke-width="0.7" fill="none" opacity="0.9"/>
+        <circle cx="58" cy="39.5" r="2.2" stroke={c3} stroke-width="0.7" fill="none" opacity="0.9"/>
+        <circle cx="45" cy="44" r="1.8" stroke={c2} stroke-width="0.7" fill="none" opacity="0.9"/>
+      </g>
+      <!-- Falling petals — only at the max stage (#1822) -->
+      {#if atMax}
+        {#each PETALS as p, i (i)}
+          <g transform="translate({p.x} {p.y})">
+            <path
+              class="petal"
+              d="M0 -1.8 C1.5 -1.2 1.5 1.2 0 1.8 C-1.5 1.2 -1.5 -1.2 0 -1.8 Z"
+              stroke={i % 2 === 0 ? c3 : c2}
+              stroke-width="0.6"
+              fill="none"
+              opacity="0"
+              style="--dx: {p.dx}px; --dy: {p.dy}px; animation-delay: {p.delay}s; animation-duration: {p.dur}s"
+            />
+          </g>
+        {/each}
+      {/if}
     {/if}
   </svg>
 </div>
@@ -172,11 +219,37 @@
     opacity: 0.6;
   }
 
-  /* Continuous animations disabled under prefers-reduced-motion (#1309) */
+  /* Max stage (#1822): canopy sway + falling petals. Both are transform/
+     opacity only, and pause while the widget is off-screen. */
+  .max-canopy {
+    animation: canopy-sway 7s ease-in-out infinite;
+    transform-origin: 50px 66px;
+  }
+
+  .petal {
+    animation: petal-fall 6s linear infinite;
+  }
+
+  .paused .plant-svg,
+  .paused .max-canopy,
+  .paused .petal {
+    animation-play-state: paused;
+  }
+
+  /* Continuous animations disabled under prefers-reduced-motion (#1309).
+     Petals rest at their landing spot so the max stage still reads
+     distinctly without motion (#1822). */
   @media (prefers-reduced-motion: reduce) {
     .plant-svg,
-    .wilted .plant-svg {
+    .wilted .plant-svg,
+    .max-canopy {
       animation: none;
+    }
+
+    .petal {
+      animation: none;
+      opacity: 0.55;
+      transform: translate(var(--dx, 0px), var(--dy, 0px)) rotate(30deg);
     }
   }
 
@@ -189,5 +262,20 @@
     0%, 100% { transform: rotate(0deg) translateY(0); }
     30%       { transform: rotate(-1.5deg) translateY(1px); }
     70%       { transform: rotate(1deg) translateY(0.5px); }
+  }
+
+  @keyframes canopy-sway {
+    0%, 100% { transform: rotate(0deg); }
+    50%       { transform: rotate(1.1deg); }
+  }
+
+  @keyframes petal-fall {
+    0%   { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+    12%  { opacity: 0.85; }
+    80%  { opacity: 0.8; }
+    100% {
+      transform: translate(var(--dx, 6px), var(--dy, 40px)) rotate(55deg);
+      opacity: 0;
+    }
   }
 </style>

@@ -8,10 +8,8 @@
   // 401/403/404/429 to UI states).
 
   import { t } from 'svelte-i18n';
-  import Users from 'lucide-svelte/icons/users';
-  import Music from 'lucide-svelte/icons/music';
-  import Play from 'lucide-svelte/icons/play';
-  import { api, type SpotifyArtist, type SpotifyTrack } from '$lib/api';
+  import { Users, Music, Play } from '$lib/icons';
+      import { api, type SpotifyArtist, type SpotifyTrack } from '$lib/api';
   import { formatDuration, spotifyErrorStatus } from '$lib/utils/spotify';
   import { logger } from '$lib/utils/logger';
 

@@ -196,6 +196,80 @@ async function seedStreaks(token: string): Promise<number> {
   return created;
 }
 
+/**
+ * Complete today's Startup through the real API. Returns false when no
+ * plannable goal exists or the call fails — the caller then falls back to
+ * skip. Completion is preferred over skip because it is terminal (the
+ * session can never regress to in_progress) and leaves no residual "Hacer
+ * ritual" header entry, so the tested DOM matches a finished-ritual day.
+ */
+async function completeRitual(token: string): Promise<boolean> {
+  const goalsRes = await fetch(`${API_BASE}/goals/?limit=200`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!goalsRes.ok) return false;
+  const goals: { id: number; state?: string }[] = await goalsRes.json();
+  const primary = goals.find((g) => ['INBOX', 'ACTIVE', 'PAUSED'].includes(g.state ?? ''));
+  if (!primary) return false;
+  const res = await fetch(`${API_BASE}/ritual/startup/complete`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({
+      plan: { primary_goal_id: primary.id, secondary_goal_ids: [], light_task_ids: [] },
+    }),
+  });
+  if (!res.ok) {
+    console.warn(`[seed] Ritual complete failed: ${res.status} ${await res.text().catch(() => '')}`);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Resolve today's Startup ritual so the locked takeover (#1809) never mounts
+ * during the run — while the session reports `pending`/`in_progress` the
+ * layout renders ONLY the takeover and every spec's nav locator times out
+ * (CI run 48126733904 failed this way). Completion is attempted first; skip
+ * is the fallback for databases without a plannable goal. A backend without
+ * the ritual router simply 404s → nothing to unlock. Runs AFTER seedGoals
+ * so a plannable goal exists on fresh databases.
+ */
+async function resolveRitual(token: string): Promise<void> {
+  try {
+    const res = await fetch(`${API_BASE}/ritual/today`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      // Backend without #1808 — no session is ever created, the takeover
+      // store fails open and the app never locks.
+      console.warn(`[seed] /ritual/today -> ${res.status} — ritual backend absent, nothing to unlock`);
+      return;
+    }
+    const today = await res.json();
+    const status: string | undefined = today?.session?.startup_status;
+    if (status === 'completed') return;
+    if (status !== 'pending' && status !== 'in_progress' && status !== 'skipped') {
+      console.warn(`[seed] Unexpected ritual status "${status}" — leaving as-is`);
+      return;
+    }
+    if (await completeRitual(token)) {
+      console.log('[seed] Ritual startup completed for today — takeover stays unmounted.');
+      return;
+    }
+    const skipRes = await fetch(`${API_BASE}/ritual/startup/skip`, {
+      method: 'POST',
+      headers: authHeaders(token),
+    });
+    if (skipRes.ok) {
+      console.log('[seed] Ritual startup skipped for today — takeover stays unmounted.');
+    } else {
+      console.error(`[seed] Ritual skip failed: ${skipRes.status} — the takeover may lock every spec!`);
+    }
+  } catch (e) {
+    console.error('[seed] Ritual resolution error:', e);
+  }
+}
+
 export default async function globalSetup() {
   console.log('[seed] Seeding E2E test data (#1476)...');
   const token = await getAuthToken();
@@ -207,6 +281,8 @@ export default async function globalSetup() {
   const notesCreated = await seedNotes(token);
   const goalsCreated = await seedGoals(token);
   const streaksCreated = await seedStreaks(token);
+  // After seedGoals so `complete` finds a plannable goal on fresh databases.
+  await resolveRitual(token);
 
   console.log(
     `[seed] Done: ${notesCreated} notes, ${goalsCreated} goals, ${streaksCreated} streaks created ` +

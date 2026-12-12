@@ -114,7 +114,7 @@ Internal comms:
 Factory pattern (`clients/`) for 6 providers (Gemini, OpenAI, Anthropic, Cohere, Ollama, OpenRouter). Endpoints: `/embed`, `/classify`, `/rag`. Tests in `ai-service/tests/`.
 
 ### Worker
-Two concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounce) + `schedule_daily_writes()` (writes _joidy/ files at midnight). Lightweight HTTP server on port 8001 exposes `/metrics` and `/health`. Tests in `worker/tests/`.
+Two concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounce) + `schedule_daily_writes()` (writes generated vault files at the ritual-day cutoff). Lightweight HTTP server on port 8001 exposes `/metrics` and `/health`. Tests in `worker/tests/`.
 
 ### Frontend (`frontend/src/`)
 - `routes/`: SvelteKit pages (notes, goals, graph, skills, streaks, ai, etc.)
@@ -131,11 +131,12 @@ Two concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounc
 - Flat divider lines (`border-right`/`border-bottom` on one edge) are only for the app shell chrome; interior panels are always boxed.
 - Page tabs belong in the global app header via `$lib/stores/appHeader.ts` (tabs + trailing controls), not in in-page header bars.
 
-#### Icon Usage Convention (#257)
-- **Static UI icons** (always the same icon, e.g. close button, search): Import directly from `lucide-svelte` — `import { Search, X } from 'lucide-svelte'`. This is tree-shakeable and more efficient.
-- **Dynamic icons** (icon name comes from data/config, e.g. streak icon, folder icon, nav item icon): Use `<DynamicIcon name={iconName} />` — supports runtime lookup, kebab-to-PascalCase conversion, and icon pack switching (Lucide/Phosphor/Material).
-- **Streak icons**: Use `<StreakIcon name={streak.icon} />` — optimized for streak items with emoji fallback.
-- Never use `<DynamicIcon name="StaticName" />` with a hardcoded string — import the icon directly instead.
+#### Icon Usage Convention (#257, pack-reactive since #icon-packs-global)
+- **All icons** — static or dynamic: import from `$lib/icons` — `import { Search, X } from '$lib/icons'`. Never import from `lucide-svelte` directly in app code: the wrappers are reactive to the active icon pack (Lucide/Phosphor) and swap globally when the user switches in Settings → Appearance.
+- The wrappers are drop-in replacements for the lucide exports: same names, same props (`size`, `color`, `strokeWidth`, …), and they keep working as component values (`icon: Moon` in config objects).
+- **Dynamic icons** (icon name comes from data/config): use `<DynamicIcon name={iconName} />` or `<StreakIcon name={streak.icon} />` — both resolve through the same pack-reactive layer with emoji fallback.
+- Never use `<DynamicIcon name="StaticName" />` with a hardcoded string — import the wrapper from `$lib/icons` instead.
+- Implementation: `lib/icons/IconBase.svelte` resolves canonical lucide names per pack; `lucideSet.gen.ts`/`phosphorSet.gen.ts`/`wrappers/` are GENERATED — re-run `python3 scripts/generate_icon_sets.py` after adding any new icon import. Phosphor loads as a single lazy chunk on first activation; unmapped names fall back to lucide per-icon.
 
 #### Motion System (#1657)
 - Shared animation language extracted from `lib/components/analytics/`. Two layers, both in `lib/utils/motion.ts` (Svelte transitions + JS helpers) and `app.css` (CSS utilities, section "Motion system").
@@ -179,7 +180,7 @@ When working as an autonomous coding agent on this codebase:
 7. ~~Vault watcher can leave orphaned tasks~~ — **Fixed**: `worker/watchers/vault_watcher.py` has `PersistentEventLog` for crash recovery, `_in_flight` task tracking, graceful two-phase shutdown with `asyncio.shield`, and per-file locks.
 8. ai-service `/cluster` endpoint had connection leak + SQL injection — **Fixed** (#610).
 9. ai-service database engine missing `pool_pre_ping`/`pool_recycle` — **Fixed** (#611).
-10. `DELETE /folders/{path}` could rmtree the vault root (`.`, `a/..`, `%2e%2e`) and hidden/internal dirs (`.obsidian`, `.git`, `_joidy`) — **Fixed** (#1313): `_get_safe_path` rejects vault-root resolution and any segment matching `_is_hidden_or_internal` (shared with `_list_vault_folders`), and delete now runs `_validate_folder_name` like create.
+10. `DELETE /folders/{path}` could rmtree the vault root (`.`, `a/..`, `%2e%2e`) and hidden dirs (`.obsidian`, `.git`) — **Fixed** (#1313): `_get_safe_path` rejects vault-root resolution and any segment matching `_is_hidden_or_internal` (shared with `_list_vault_folders`), and delete now runs `_validate_folder_name` like create.
 
 ## System Install (AUR) vs Git Clone
 
@@ -244,6 +245,9 @@ on. With the flag off, `/system/power` mutation routes are not registered and
   per-table row counts. Needs a running stack.
 
 ## Constraints
+- Joidy never modifies vault files outside its explicitly
+  configured managed folders (#1811: the vault inbox folder configured via the
+  `vault_inbox_folder` `system_config` key — `Objetivos/` is the precedent)
 - Never commit `.env` or `data/` (in `.gitignore`)
 - API must be healthy before backend services start (`depends_on: condition: service_healthy`); frontend only waits for `service_started` (#1556) — the node server doesn't call the API at boot and the SPA tolerates a temporarily-down API
 - AI features disabled without `GEMINI_API_KEY`; API still works
@@ -257,6 +261,27 @@ on. With the flag off, `/system/power` mutation routes are not registered and
 - Base branch for pull requests is `development`. Always create feature branches from `development` and open PRs against `development`, not `main`.
 - **DCO sign-off is enforced by CI** (`.github/workflows/dco.yml`): every commit in a PR needs a `Signed-off-by: inop1a <axel.d4mage@gmail.com>` trailer matching the author or committer. Commit with `git commit -s` (or `git rebase --signoff origin/development` to fix an unsigned branch) — otherwise the `Signed-off-by check` fails.
 - `main` is reserved for releases and should only be updated from `development` via release or hotfix PRs.
+
+## CLI Parity Rule (#1825)
+
+The `joidy` CLI is a **first-class, agent-native interface** to the whole app —
+AI agents and scripts must be able to operate every feature through the CLI
+alone, without reading router source, hitting raw HTTP endpoints, or handling
+JWT internals. To keep that true over time:
+
+- **Every PR that adds or changes an API endpoint or user-facing feature MUST
+  update the CLI in the same PR**: the command/flags, its `--json` output, and
+  its `--help` text. A feature without CLI coverage is incomplete.
+- **Every PR that changes existing CLI behaviour** must update help text and
+  any affected tests in the same PR.
+- CLI conventions that all commands must honor: `--json` machine-readable
+  output with complete/stable schemas, non-interactive prompt-free output when
+  stdout is not a TTY, documented exit codes, and structured JSON errors on
+  stderr. Human TTY mode gets colors/spinners/prompts (`NO_COLOR` respected).
+- When reviewing a PR, treat missing CLI updates as a blocking finding — same
+  severity as missing tests.
+- If the CLI does not yet cover a domain you are touching, add coverage for
+  the part you changed at minimum, and note the remaining gap in #1825.
 
 ## Docker Rebuild After Pull (STRICT)
 

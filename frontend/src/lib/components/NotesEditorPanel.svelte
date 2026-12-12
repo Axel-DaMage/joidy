@@ -1,13 +1,6 @@
 <script lang="ts">
-  import Search from 'lucide-svelte/icons/search';
-  import FilePen from 'lucide-svelte/icons/file-pen';
-  import Plus from 'lucide-svelte/icons/plus';
-  import Box from 'lucide-svelte/icons/box';
-  import Calculator from 'lucide-svelte/icons/calculator';
-  import Calendar from 'lucide-svelte/icons/calendar';
-  import History from 'lucide-svelte/icons/history';
-  import PenTool from 'lucide-svelte/icons/pen-tool';
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { Search, FilePen, Plus, Box, Calculator, Calendar, History, PenTool } from '$lib/icons';
+                import DynamicIcon from './DynamicIcon.svelte';
   import QuickCaptureWidget from './QuickCaptureWidget.svelte';
   import ScientificCalculator from './ScientificCalculator.svelte';
   import { notes } from '$lib/stores/notes';

@@ -135,8 +135,9 @@ def test_undo_checkin(client: TestClient):
     create = client.post("/personal-streaks/", json={"name": "Undo Streak"})
     streak_id = create.json()["id"]
 
-    today = date.today().isoformat()
-    client.post(f"/personal-streaks/{streak_id}/checkin", json={"check_date": today})
+    # No explicit check_date: undo targets the server-side logical day (#1818),
+    # so the check-in must be written against the same default.
+    client.post(f"/personal-streaks/{streak_id}/checkin", json={})
     response = client.delete(f"/personal-streaks/{streak_id}/checkin")
     assert response.status_code == 200
     assert response.json()["today_checked"] is False

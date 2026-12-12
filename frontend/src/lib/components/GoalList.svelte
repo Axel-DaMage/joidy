@@ -1,7 +1,7 @@
 <script lang="ts">
   import GoalRow from './GoalRow.svelte';
   import EmptyState from './EmptyState.svelte';
-  import Target from 'lucide-svelte/icons/target';
+  import { Target } from '$lib/icons';
   import type { Goal, GoalContext, Note } from '$lib/api';
   import type { Tag as TagType } from '$lib/api';
   import { setGoalContext } from '$lib/stores/goalContext';

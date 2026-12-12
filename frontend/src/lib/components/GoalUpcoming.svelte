@@ -3,7 +3,7 @@
   // GoalStatsRail in the editor tab. Same visual language as the rail:
   // uppercase mono micro-labels, colored dots per goal. Clicking a day jumps
   // to the planning tab with that date selected.
-  import CalendarRange from 'lucide-svelte/icons/calendar-range';
+  import { CalendarRange } from '$lib/icons';
   import type { Goal } from '$lib/api';
   import { t } from 'svelte-i18n';
 

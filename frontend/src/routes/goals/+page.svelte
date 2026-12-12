@@ -4,41 +4,14 @@
   import { page } from '$app/state';
   import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import Plus from 'lucide-svelte/icons/plus';
-  import Check from 'lucide-svelte/icons/check';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
-  import Calendar from 'lucide-svelte/icons/calendar';
-  import CalendarDays from 'lucide-svelte/icons/calendar-days';
-  import Clock from 'lucide-svelte/icons/clock';
-  import Pencil from 'lucide-svelte/icons/pencil';
-  import X from 'lucide-svelte/icons/x';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
-  import Settings from 'lucide-svelte/icons/settings';
-  import Palette from 'lucide-svelte/icons/palette';
-  import Hexagon from 'lucide-svelte/icons/hexagon';
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
-  import FilePen from 'lucide-svelte/icons/file-pen';
-  import Tag from 'lucide-svelte/icons/tag';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import Pin from 'lucide-svelte/icons/pin';
-  import PinOff from 'lucide-svelte/icons/pin-off';
-  import Zap from 'lucide-svelte/icons/zap';
-  import List from 'lucide-svelte/icons/list';
-  import HistoryIcon from 'lucide-svelte/icons/history';
-  import Ban from 'lucide-svelte/icons/ban';
-  import Flame from 'lucide-svelte/icons/flame';
-  import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
-  import Percent from 'lucide-svelte/icons/percent';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Target from 'lucide-svelte/icons/target';
-  import {
+  import { Plus, Check, ChevronDown, Calendar, CalendarClock, CalendarDays, Clock, Pencil, X, ChevronRight, ChevronLeft, Settings, Palette, Hexagon, Inbox, TriangleAlert, FilePen, Tag, FileText, Pin, PinOff, Zap, List, History as HistoryIcon, Ban, Flame, SlidersHorizontal, Percent, Lock, Target } from '$lib/icons';
+                                                            import {
     api,
     type CalendarEvent,
     type CalendarTask,
     type Goal,
     type GoalContext,
+    type GoalReviewStatus,
     type Tag as TagType,
     type Note,
     type PersonalStreak,
@@ -79,7 +52,13 @@
   import GoalList from '$lib/components/GoalList.svelte';
   import GoalStatsRail from '$lib/components/GoalStatsRail.svelte';
   import GoalUpcoming from '$lib/components/GoalUpcoming.svelte';
-  import { inboxCount } from '$lib/utils/goalTriage';
+  import {
+    GOAL_PRIORITY_OPTIONS,
+    goalPriorityScore,
+    inboxCount,
+    type GoalPrioritySelection,
+  } from '$lib/utils/goalTriage';
+  import { safeExternalUrl } from '$lib/utils/markdownFormat';
   import { localDayKey } from '$lib/utils/date';
   import {
     buildHistoryEvents,
@@ -184,10 +163,22 @@
   // Energy-context filter for the editor list (#1200); persisted in goalsUi.
   let goalContextFilter = $state<GoalContext | null>(null);
   // Matches the states rendered by GoalFilters.svelte (null = "Todos")
-  const VALID_EDITOR_FILTERS = ['PINNED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'FAILED', 'INBOX'] as const;
+  const VALID_EDITOR_FILTERS = [
+    'PINNED',
+    'ACTIVE',
+    'PAUSED',
+    'COMPLETED',
+    'CANCELLED',
+    'FAILED',
+    'INBOX',
+  ] as const;
   const VALID_POOL_FILTERS = ['recent', 'active', 'completed', 'failed'] as const;
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
   let inboxBadgeCount = $derived(inboxCount(goals));
+  // Weekly goal review (#1817) — null until the status call lands; the
+  // editor-tab banner shows only while `due`.
+  let reviewStatus = $state<GoalReviewStatus | null>(null);
+  let reviewSkipBusy = $state(false);
   let pinnedGoals = $state<Set<number>>(new Set());
   // Last goal opened in the goal editor (/goals/[id]) — persisted so the
   // editor list can highlight it across sessions (#1673).
@@ -401,7 +392,7 @@
   let newFailIcon = $state('Activity');
   let newGoalColor = $state(DEFAULT_GOAL_COLOR);
   let newMaxAssignmentDays = $state<number | null>(null);
-  let newPriority = $state(0);
+  let newPriority = $state<GoalPrioritySelection>('NONE');
   let useFailIcon = $state(false);
   // #1092 — la elección manual del usuario no se sobreescribe
   let newFailEmojiManual = $state(false);
@@ -734,6 +725,14 @@
       }
     }
 
+    // Weekly review banner (#1817) — independent fetch so an outage can
+    // never break the goals load; silent option keeps failures quiet.
+    try {
+      reviewStatus = await api.goals.reviewStatus({ silent: true });
+    } catch (e) {
+      logger.debug('[goals] review status unavailable:', e);
+    }
+
     })();
 
     // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
@@ -767,7 +766,7 @@
         tag_id: newTagId,
         note_id: newNoteId,
         max_assignment_days: newMaxAssignmentDays,
-        priority: newPriority,
+        priority: goalPriorityScore(newPriority),
       });
       goals = [g, ...goals];
       showAddForm = false;
@@ -779,7 +778,7 @@
       newTagId = null;
       newNoteId = null;
       newMaxAssignmentDays = null;
-      newPriority = 0;
+      newPriority = 'NONE';
       // #1142 — permanecer en la vista general; el objetivo ya aparece en la lista
     } catch (e) {
       addError = 'Error al crear el objetivo.';
@@ -830,6 +829,20 @@
       goals = goals.map((g) => (g.id === id ? result : g));
     } catch (e) {
       logger.error('Error al actualizar estado:', e);
+    }
+  }
+
+  // Weekly review entry point (#1817): the banner asks at most once per week;
+  // skipping marks the cycle done with no penalty.
+  async function skipWeeklyReview() {
+    if (reviewSkipBusy) return;
+    reviewSkipBusy = true;
+    try {
+      reviewStatus = await api.goals.reviewComplete(true);
+    } catch (e) {
+      logger.error('[goals] review skip failed:', e);
+    } finally {
+      reviewSkipBusy = false;
     }
   }
 
@@ -915,7 +928,11 @@
   let mirrorToCalendar = $state(false);
 
   let filteredUnassignedGoals = $derived.by(() => {
-    let unassigned = goals.filter((g) => isListGoal(g) && !isAssigned(g.id, selDay));
+    // PAUSED goals are shelved — they stay out of the assignment pool just
+    // like they stay out of the execution queue (#1817).
+    let unassigned = goals.filter(
+      (g) => isListGoal(g) && g.state !== 'PAUSED' && !isAssigned(g.id, selDay)
+    );
     if (poolFilter === 'active') {
       unassigned = unassigned.filter((g) => g.state === 'ACTIVE');
     } else if (poolFilter === 'completed') {
@@ -2183,6 +2200,26 @@
     {/if}
     {#if currentTab === 'editor'}
       <div class="tab-content fade-in editor-tab">
+        {#if reviewStatus?.due}
+          <!-- Weekly review prompt (#1817): offered at most once per week.
+               Standalone for now — the daily-startup ritual (#1807) will embed
+               the same GoalReviewFlow component in its locked UI. -->
+          <div class="review-banner" role="note">
+            <CalendarClock size={16} aria-hidden="true" />
+            <div class="review-banner-text">
+              <span class="review-banner-title">{$t('goalReview.bannerTitle')}</span>
+              <span class="review-banner-sub">
+                {$t('goalReview.bannerSub', { values: { active: reviewStatus.active_count } })}
+              </span>
+            </div>
+            <a class="btn btn-primary review-banner-cta" href={resolve('/goals/review')}>
+              {$t('goalReview.bannerCta')}
+            </a>
+            <button class="btn btn-ghost" onclick={skipWeeklyReview} disabled={reviewSkipBusy}>
+              {$t('goalReview.bannerSkip')}
+            </button>
+          </div>
+        {/if}
         <div class="editor-toolbar">
           <GoalFilters
             bind:query={goalSearchQuery}
@@ -2344,15 +2381,15 @@
               <div class="form-field">
                 <span class="label">{$t('goalsPage.priority')}</span>
                 <div class="ng-priority-row">
-                  {#each [0, 1, 2, 3, 4, 5] as p}
+                  {#each GOAL_PRIORITY_OPTIONS as p (p)}
                     <button
                       class="ng-priority-btn"
                       class:active={newPriority === p}
                       aria-pressed={newPriority === p}
                       onclick={() => (newPriority = p)}
-                      title={p === 0 ? $t('goalsPage.priorityNone') : $t('goalsPage.priorityLevel', { values: { level: p } })}
+                      title={p === 'NONE' ? $t('goalsPage.priorityNone') : $t('goalsPage.priorityLevel', { values: { level: p } })}
                     >
-                      {p}
+                      {p === 'NONE' ? '—' : p}
                     </button>
                   {/each}
                 </div>
@@ -2769,10 +2806,10 @@
         {/if}
       </dl>
       {#snippet footer()}
-        {#if detail.kind === 'event' && detail.event.html_link}
+        {#if detail.kind === 'event' && safeExternalUrl(detail.event.html_link)}
           <a
             class="btn btn-ghost"
-            href={detail.event.html_link}
+            href={safeExternalUrl(detail.event.html_link)}
             target="_blank"
             rel="noopener noreferrer">{$t('goalsPage.openInGoogle')}</a
           >
@@ -3555,6 +3592,45 @@
     overflow: hidden;
     box-sizing: border-box;
   }
+  /* Weekly review prompt (#1817) — boxed interior panel above the toolbar. */
+  .review-banner {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    margin: 10px 0 0;
+    padding: var(--s2) var(--s3);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--accent);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .review-banner-text {
+    flex: 1;
+    min-width: 160px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .review-banner-title {
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text-primary);
+  }
+  .review-banner-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .review-banner-cta {
+    height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .editor-toolbar {
     display: flex;
     align-items: center;

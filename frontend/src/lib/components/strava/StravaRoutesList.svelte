@@ -1,6 +1,6 @@
 <script lang="ts">
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
-  import { Map, TriangleAlert } from 'lucide-svelte';
+  import { Map, TriangleAlert } from '$lib/icons';
   import EmptyState from '$lib/components/EmptyState.svelte';
   import {
     formatActivityDate,

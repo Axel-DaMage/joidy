@@ -1,33 +1,61 @@
 <script lang="ts">
   import { globalProgress, globalLevel } from '$lib/stores/gamification';
   import { accentColors } from '$lib/stores/settings';
+  import { inView } from '$lib/actions/inView';
 
-  let { size = 200 }: { size?: number } = $props();
+  // previewStage (0-6) is only set by the dev-mode stage preview on the home
+  // dashboard, to render any stage — incl. the max one — without the XP (#1822).
+  let { size = 200, previewStage = null }: { size?: number; previewStage?: number | null } = $props();
+
+  let stageIdx = $derived(
+    previewStage != null
+      ? Math.min(6, Math.max(0, previewStage))
+      : Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)))
+  );
+
+  // Dev preview maps stage s onto a representative progress so the climber
+  // advances too (#1822).
+  let progress = $derived(
+    previewStage != null ? (Math.min(6, Math.max(0, previewStage)) / 6) * 100 : $globalProgress
+  );
 
   // Climber moves from base (12, 102) to summit (50, 18) along the left face OVER THE ENTIRE 1-100 levels!
-  let t  = $derived(Math.min(1, $globalProgress / 100));
+  let t  = $derived(Math.min(1, progress / 100));
   let cx = $derived(12 + 38 * t);
   let cy = $derived(102 - 84 * t);
 
   // Snow cap appears above 60% global progress (Level 60+)
-  let showSnow = $derived($globalProgress >= 60);
-  // Flag appears at Level 100
-  let showFlag = $derived($globalLevel >= 100);
+  let showSnow = $derived(progress >= 60);
+  // Flag planted once the summit is reached (progress 100 = level cap)
+  let showFlag = $derived(t >= 1);
+  // Max level: aurora + drifting clouds over the summit (#1822)
+  let atMax = $derived(stageIdx === 6);
+
+  // Decorative animations pause while the widget is off-screen (#1822).
+  let onScreen = $state(true);
 
   const ALTITUDE = [
     'base camp', '300m', '600m', 'zona de muerte', '1200m', 'cumbre cercana', '¡cima!'
   ];
-  
-  let stageIdx = $derived(Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7))));
+
   let altLabel = $derived(ALTITUDE[stageIdx] ?? ALTITUDE[6]);
 
   let colors = $derived($accentColors);
   let c1 = $derived(colors[0] || 'var(--plant)');
   let c2 = $derived(colors[1] || colors[0] || 'var(--plant-2)');
   let c3 = $derived(colors[2] || colors[1] || colors[0] || 'var(--plant-3)');
+
+  // Unique gradient id per mount (#1309)
+  const uid = Math.random().toString(36).slice(2, 10);
+  const glowId = `summit-glow-${uid}`;
 </script>
 
-<div class="mountain-wrap" style="width:{size}px; height:{size}px;">
+<div
+  class="mountain-wrap"
+  class:paused={!onScreen}
+  style="width:{size}px; height:{size}px;"
+  use:inView={(v) => (onScreen = v)}
+>
   <!-- Decorative SVG; .alt-tag below provides the text alternative (#1309) -->
   <svg
     viewBox="0 0 100 120"
@@ -37,8 +65,21 @@
     aria-hidden="true"
     focusable="false"
   >
+    <!-- Summit glow (max level only) -->
+    {#if atMax}
+      <radialGradient id={glowId} cx="50%" cy="50%" r="50%">
+        <stop offset="0%"   stop-color={c3} stop-opacity="0.3" />
+        <stop offset="100%" stop-color={c3} stop-opacity="0" />
+      </radialGradient>
+      <ellipse cx="50" cy="30" rx="26" ry="16" fill="url(#{glowId})" />
+    {/if}
+
     <!-- Ground -->
     <line x1="5" y1="104" x2="95" y2="104" stroke={c1} stroke-width="0.6" opacity="0.4"/>
+
+    <!-- Distant ridge (left) — depth layer behind the main peak -->
+    <path d="M 0,104 L 20,70 L 38,104"
+      stroke={c3} stroke-width="0.8" fill="none" stroke-linejoin="round" opacity="0.25"/>
 
     <!-- Secondary peak (right) -->
     <path d="M 60,104 L 80,55 L 95,104"
@@ -48,11 +89,16 @@
     <path d="M 5,104 L 50,18 L 90,104"
       stroke={c1} stroke-width="1.4" fill="none" stroke-linejoin="round"/>
 
+    <!-- Right-face ridge lines — subtle depth, same stroke language -->
+    <path d="M 50,18 L 62,44 L 57,62" stroke={c1} stroke-width="0.6" fill="none" opacity="0.3" stroke-linecap="round"/>
+    <path d="M 50,18 L 40,48 L 44,66" stroke={c1} stroke-width="0.6" fill="none" opacity="0.25" stroke-linecap="round"/>
+
     <!-- Snow cap -->
     {#if showSnow}
       <path d="M 50,18 L 39,42 L 61,42 Z"
         stroke={c3} stroke-width="0.8" fill="none" opacity="0.6"
         style="transition: opacity 500ms ease;"/>
+      <path d="M 45,42 L 48,38 L 52,41 L 55,37" stroke={c3} stroke-width="0.5" fill="none" opacity="0.35" stroke-linecap="round"/>
     {/if}
 
     <!-- Progress tick marks along left face -->
@@ -67,6 +113,22 @@
         />
       {/if}
     {/each}
+
+    <!-- Aurora + drifting clouds — only over a summited peak (#1822) -->
+    {#if atMax}
+      <g class="aurora">
+        <path d="M 24,34 C 36,24 62,24 76,32" stroke={c2} stroke-width="0.8" fill="none" stroke-linecap="round" opacity="0.4"/>
+        <path d="M 30,40 C 40,32 60,32 72,38" stroke={c3} stroke-width="0.7" fill="none" stroke-linecap="round" opacity="0.35"/>
+        <path d="M 36,45 C 44,39 58,39 66,44" stroke={c2} stroke-width="0.5" fill="none" stroke-linecap="round" opacity="0.3"/>
+      </g>
+      <g class="cloud-a" opacity="0.5">
+        <ellipse cx="20" cy="22" rx="6" ry="2.2" stroke={c3} stroke-width="0.6" fill="none"/>
+        <ellipse cx="25" cy="21" rx="4" ry="1.6" stroke={c3} stroke-width="0.5" fill="none"/>
+      </g>
+      <g class="cloud-b" opacity="0.4">
+        <ellipse cx="78" cy="14" rx="5" ry="1.9" stroke={c2} stroke-width="0.6" fill="none"/>
+      </g>
+    {/if}
 
     <!-- Climber (small filled circle + tiny cross for body) -->
     <circle cx={cx} cy={cy} r="2.2" fill={c3} class="climber" />
@@ -98,9 +160,35 @@
     transform-origin: center bottom;
   }
 
-  /* Continuous animation disabled under prefers-reduced-motion (#1309) */
+  /* Max level (#1822): aurora shimmer + slow cloud drift over the summit.
+     Transform/opacity only; paused while off-screen. */
+  .aurora {
+    animation: aurora-shimmer 6s ease-in-out infinite;
+    transform-origin: 50px 34px;
+  }
+
+  .cloud-a {
+    animation: cloud-drift 26s linear infinite;
+  }
+
+  .cloud-b {
+    animation: cloud-drift 34s linear infinite reverse;
+  }
+
+  .paused .mountain-svg,
+  .paused .aurora,
+  .paused .cloud-a,
+  .paused .cloud-b {
+    animation-play-state: paused;
+  }
+
+  /* Continuous animation disabled under prefers-reduced-motion (#1309).
+     Aurora bands and clouds stay rendered — static but distinct (#1822). */
   @media (prefers-reduced-motion: reduce) {
-    .mountain-svg {
+    .mountain-svg,
+    .aurora,
+    .cloud-a,
+    .cloud-b {
       animation: none;
     }
   }
@@ -123,5 +211,17 @@
   @keyframes breathe {
     0%, 100% { transform: scale(1); }
     50%       { transform: scale(1.008) translateY(-1px); }
+  }
+
+  @keyframes aurora-shimmer {
+    0%, 100% { opacity: 0.75; transform: translateY(0) scaleY(1); }
+    50%       { opacity: 1;    transform: translateY(-2px) scaleY(1.08); }
+  }
+
+  @keyframes cloud-drift {
+    0%   { transform: translateX(-14px); opacity: 0; }
+    15%  { opacity: 0.5; }
+    85%  { opacity: 0.5; }
+    100% { transform: translateX(14px);  opacity: 0; }
   }
 </style>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SvelteDate } from 'svelte/reactivity';
-  import { AlarmClock, Pencil, Trash2 } from 'lucide-svelte';
+  import { AlarmClock, Pencil, Trash2 } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { locale as localeStore } from '$lib/stores/locale';
   import { use24HourClock } from '$lib/stores/settings';

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Clock, Clock3, Languages, Moon, Shapes, Sparkles, Sun } from 'lucide-svelte';
+  import { Clock, Clock3, Languages, Moon, Shapes, Sparkles, Sun } from '$lib/icons';
   import SettingsAccentColors from './SettingsAccentColors.svelte';
+  import SettingsPalettes from './SettingsPalettes.svelte';
   import {
     activeIconPack,
     use24HourClock,
@@ -16,7 +17,6 @@
   const ICON_PACKS: { value: IconPack; label: string }[] = [
     { value: 'lucide', label: 'Lucide (Por Defecto)' },
     { value: 'phosphor', label: 'Phosphor' },
-    { value: 'material', label: 'Material' },
   ];
 
   // Language selector options (#370). The store holds the full BCP-47 tag
@@ -113,6 +113,9 @@
     <p class="hint" style="margin-top: 2px;">{$t('settings.languageHint')}</p>
   </div>
 
+  <!-- Palette presets + dynamic switching (#1820) -->
+  <SettingsPalettes />
+
   <SettingsAccentColors />
 
   <!-- Icon Packs Selector -->
@@ -129,7 +132,7 @@
         <option value={pack.value}>{pack.label}</option>
       {/each}
     </select>
-    <p class="hint" style="margin-top: 2px;">Los iconos cambiarán en los conectores y notas.</p>
+    <p class="hint" style="margin-top: 2px;">Los iconos cambian en toda la aplicación.</p>
   </div>
 </div>
 

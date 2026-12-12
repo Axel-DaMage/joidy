@@ -96,6 +96,15 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
+    ignore:
+      # Python runtime bumps (3.12 -> 3.13+) are deliberate, coordinated
+      # decisions across all services — not routine maintenance. Closed
+      # PRs #1748/#1749/#1750 proposed a jump to the pre-release 3.15-slim.
+      # Digest/patch updates for the pinned 3.12-slim tag still flow.
+      - dependency-name: "python"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
     groups:
       docker-images:
         patterns:
@@ -111,6 +120,15 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
+    ignore:
+      # Python runtime bumps (3.12 -> 3.13+) are deliberate, coordinated
+      # decisions across all services — not routine maintenance. Closed
+      # PRs #1748/#1749/#1750 proposed a jump to the pre-release 3.15-slim.
+      # Digest/patch updates for the pinned 3.12-slim tag still flow.
+      - dependency-name: "python"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
     groups:
       docker-images:
         patterns:
@@ -141,6 +159,15 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
+    ignore:
+      # Python runtime bumps (3.12 -> 3.13+) are deliberate, coordinated
+      # decisions across all services — not routine maintenance. Closed
+      # PRs #1748/#1749/#1750 proposed a jump to the pre-release 3.15-slim.
+      # Digest/patch updates for the pinned 3.12-slim tag still flow.
+      - dependency-name: "python"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
     groups:
       docker-images:
         patterns:

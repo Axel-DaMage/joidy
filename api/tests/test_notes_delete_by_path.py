@@ -102,6 +102,6 @@ def test_delete_by_path_outside_vault_400(client, vault):
     assert resp.status_code == 400
 
 
-def test_delete_by_path_joidy_dir_400(client, vault):
-    resp = client.delete("/notes/by-path", params={"source_path": f"{vault}/_joidy/daily.md"})
+def test_delete_by_path_hidden_dir_400(client, vault):
+    resp = client.delete("/notes/by-path", params={"source_path": f"{vault}/.hidden/daily.md"})
     assert resp.status_code == 400

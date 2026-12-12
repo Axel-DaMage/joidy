@@ -9,19 +9,11 @@
 
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
-  import Play from 'lucide-svelte/icons/play';
-  import Pause from 'lucide-svelte/icons/pause';
-  import SkipBack from 'lucide-svelte/icons/skip-back';
-  import SkipForward from 'lucide-svelte/icons/skip-forward';
-  import Shuffle from 'lucide-svelte/icons/shuffle';
-  import Repeat from 'lucide-svelte/icons/repeat';
-  import Repeat1 from 'lucide-svelte/icons/repeat-1';
-  import Music from 'lucide-svelte/icons/music';
-  import Crown from 'lucide-svelte/icons/crown';
-  import X from 'lucide-svelte/icons/x';
-  import { api, type SpotifyPlaybackState } from '$lib/api';
+  import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Music, Crown, X } from '$lib/icons';
+                    import { api, type SpotifyPlaybackState } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
   import { ensureMoodLoaded, saveMood, todayMood } from '$lib/stores/mood';
+  import { MOOD_SCALE } from '$lib/utils/mood';
   import { formatDuration, spotifyErrorStatus } from '$lib/utils/spotify';
   import { logger } from '$lib/utils/logger';
 
@@ -38,13 +30,7 @@
 
   let { playback, fetchedAt, token = null, onChanged }: Props = $props();
 
-  const MOODS = [
-    { score: 1, emoji: '😞' },
-    { score: 2, emoji: '😟' },
-    { score: 3, emoji: '😐' },
-    { score: 4, emoji: '🙂' },
-    { score: 5, emoji: '😄' },
-  ];
+  const MOODS = MOOD_SCALE;
 
   let busy = $state<'prev' | 'play' | 'next' | null>(null);
   let notice = $state<'premium' | 'device' | 'rate' | 'expired' | null>(null);

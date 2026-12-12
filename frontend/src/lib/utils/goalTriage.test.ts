@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
+  GOAL_PRIORITY_OPTIONS,
   INBOX_PRIORITY_VALUES,
+  goalPriorityLabel,
+  goalPriorityScore,
+  goalPrioritySelection,
   inboxGoals,
   inboxCount,
   suggestedInboxPriority,
@@ -58,12 +62,49 @@ describe('goalTriage — inboxGoals', () => {
 });
 
 describe('goalTriage — INBOX_PRIORITY_VALUES', () => {
-  it('orders P0 > P1 > P2 within the 0-99 backend range', () => {
+  it('orders P0 > P1 > P2 > P3 within the 0-99 backend range', () => {
     expect(INBOX_PRIORITY_VALUES.P0).toBe(90);
     expect(INBOX_PRIORITY_VALUES.P1).toBe(50);
     expect(INBOX_PRIORITY_VALUES.P2).toBe(10);
+    expect(INBOX_PRIORITY_VALUES.P3).toBe(1);
     expect(INBOX_PRIORITY_VALUES.P0).toBeGreaterThan(INBOX_PRIORITY_VALUES.P1);
     expect(INBOX_PRIORITY_VALUES.P1).toBeGreaterThan(INBOX_PRIORITY_VALUES.P2);
+    expect(INBOX_PRIORITY_VALUES.P2).toBeGreaterThan(INBOX_PRIORITY_VALUES.P3);
+  });
+});
+
+describe('goalTriage — priority labels', () => {
+  it('labels high internal scores with their coarse priority instead of the raw number', () => {
+    expect(goalPriorityLabel(99)).toBe('P0');
+    expect(goalPriorityLabel(90)).toBe('P0');
+    expect(goalPriorityLabel(50)).toBe('P1');
+    expect(goalPriorityLabel(10)).toBe('P2');
+    expect(goalPriorityLabel(1)).toBe('P3');
+  });
+});
+
+
+describe('goalTriage — priority selection mapping', () => {
+  it('maps coarse UI selections onto canonical numeric scores', () => {
+    expect(goalPriorityScore('NONE')).toBe(0);
+    expect(goalPriorityScore('P0')).toBe(90);
+    expect(goalPriorityScore('P1')).toBe(50);
+    expect(goalPriorityScore('P2')).toBe(10);
+    expect(goalPriorityScore('P3')).toBe(1);
+  });
+
+  it('derives the coarse selection from stored numeric priority', () => {
+    expect(goalPrioritySelection(99)).toBe('P0');
+    expect(goalPrioritySelection(50)).toBe('P1');
+    expect(goalPrioritySelection(10)).toBe('P2');
+    expect(goalPrioritySelection(1)).toBe('P3');
+    expect(goalPrioritySelection(0)).toBe('NONE');
+    expect(goalPrioritySelection(null)).toBe('NONE');
+    expect(goalPrioritySelection(undefined)).toBe('NONE');
+  });
+
+  it('exposes no-priority plus P0-P3 as the editor options', () => {
+    expect(GOAL_PRIORITY_OPTIONS).toEqual(['NONE', 'P0', 'P1', 'P2', 'P3']);
   });
 });
 
@@ -74,9 +115,12 @@ describe('goalTriage — suggestedInboxPriority', () => {
     expect(suggestedInboxPriority(50)).toBe('P1');
     expect(suggestedInboxPriority(30)).toBe('P1');
     expect(suggestedInboxPriority(10)).toBe('P2');
-    expect(suggestedInboxPriority(0)).toBe('P2');
-    expect(suggestedInboxPriority(undefined)).toBe('P2');
-    expect(suggestedInboxPriority(null)).toBe('P2');
+    expect(suggestedInboxPriority(6)).toBe('P2');
+    expect(suggestedInboxPriority(5)).toBe('P3');
+    expect(suggestedInboxPriority(1)).toBe('P3');
+    expect(suggestedInboxPriority(0)).toBe('P3');
+    expect(suggestedInboxPriority(undefined)).toBe('P3');
+    expect(suggestedInboxPriority(null)).toBe('P3');
   });
 });
 
@@ -91,6 +135,11 @@ describe('goalTriage — triagePayload', () => {
       state: 'ACTIVE',
       context: 'NIGHT',
       priority: 10,
+    });
+    expect(triagePayload('ANY', 'P3')).toEqual({
+      state: 'ACTIVE',
+      context: 'ANY',
+      priority: 1,
     });
   });
 });

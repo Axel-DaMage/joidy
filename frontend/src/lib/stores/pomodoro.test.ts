@@ -1,15 +1,37 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { get } from 'svelte/store';
 
-const { apiMock } = vi.hoisted(() => ({
-  apiMock: {
-    gamification: {
-      pomodoro: vi.fn(),
+const { apiMock, getTokenMock, remoteSyncState, remoteSyncedStoreMock } = vi.hoisted(() => {
+  const state = { value: true };
+  const listeners = new Set<(value: boolean) => void>();
+  return {
+    remoteSyncState: state,
+    remoteSyncedStoreMock: {
+      subscribe: (cb: (value: boolean) => void) => {
+        listeners.add(cb);
+        cb(state.value);
+        return () => listeners.delete(cb);
+      },
+      set: (value: boolean) => {
+        state.value = value;
+        for (const cb of listeners) cb(value);
+      },
     },
-  },
-}));
+    getTokenMock: vi.fn<() => string | null>(() => 'test-token'),
+    apiMock: {
+      gamification: {
+        pomodoro: vi.fn(),
+      },
+      userSettings: {
+        set: vi.fn(),
+      },
+    },
+  };
+});
 
 vi.mock('$lib/api', () => ({ api: apiMock }));
+
+vi.mock('$lib/stores/session', () => ({ getToken: getTokenMock }));
 
 vi.mock('$lib/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), log: vi.fn(), debug: vi.fn() },
@@ -22,6 +44,7 @@ vi.mock('./gamification', () => ({
 vi.mock('$lib/utils/userSettings', () => ({
   loadUserSettings: vi.fn(() => ({})),
   patchUserSettings: vi.fn(),
+  userSettingsRemoteSynced: remoteSyncedStoreMock,
 }));
 
 import {
@@ -31,8 +54,12 @@ import {
   startTimer,
   running,
   workMins,
+  breakMins,
   secondsLeft,
+  initPomodoroSettings,
 } from './pomodoro';
+import { patchUserSettings } from '$lib/utils/userSettings';
+import { logger } from '$lib/utils/logger';
 
 const WORK_MS = 25 * 60 * 1000;
 const TICK_MS = 1000;
@@ -177,5 +204,83 @@ describe('pomodoro wall-clock countdown (#1306)', () => {
     // next real tick or on becoming visible).
     expect(get(phase)).toBe('work');
     visSpy.mockRestore();
+  });
+});
+
+describe('pomodoro prefs backend mirror (#1819)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLAudioElement.prototype, 'play').mockResolvedValue(undefined);
+    apiMock.gamification.pomodoro.mockResolvedValue({ xp_awarded: 15 });
+    apiMock.userSettings.set.mockResolvedValue({ key: 'pomodoro', value: {} });
+    remoteSyncState.value = true;
+    // Unlocks `pomodoroPrefsReady` so persisted prefs reach the mirror.
+    initPomodoroSettings();
+  });
+
+  afterEach(() => {
+    resetTimer();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it('mirrors debounced pref writes to user_settings:pomodoro', async () => {
+    workMins.set(30);
+    breakMins.set(10);
+    // Both writes coalesce into a single debounced persist (500ms).
+    await vi.advanceTimersByTimeAsync(600);
+
+    expect(patchUserSettings).toHaveBeenCalledWith({
+      pomodoro: { workMins: 30, breakMins: 10 },
+    });
+    expect(apiMock.userSettings.set).toHaveBeenCalledWith('pomodoro', {
+      workMins: 30,
+      breakMins: 10,
+    });
+  });
+
+
+  it('does not write the mirror before remote preferences are reconciled', async () => {
+    remoteSyncState.value = false;
+
+    workMins.set(32);
+    await vi.advanceTimersByTimeAsync(600);
+
+    expect(patchUserSettings).toHaveBeenCalledWith({
+      pomodoro: { workMins: 32, breakMins: expect.any(Number) },
+    });
+    expect(apiMock.userSettings.set).not.toHaveBeenCalled();
+
+    // Release the one-shot pending subscription so tests are isolated.
+    remoteSyncedStoreMock.set(true);
+  });
+
+  it('does not call the backend mirror while unauthenticated', async () => {
+    getTokenMock.mockReturnValueOnce(null);
+
+    workMins.set(35);
+    await vi.advanceTimersByTimeAsync(600);
+
+    expect(patchUserSettings).toHaveBeenCalledWith({
+      pomodoro: { workMins: 35, breakMins: expect.any(Number) },
+    });
+    expect(apiMock.userSettings.set).not.toHaveBeenCalled();
+  });
+
+  it('logs and never throws when the mirror call fails', async () => {
+    apiMock.userSettings.set.mockRejectedValue(new Error('network down'));
+
+    workMins.set(40);
+    await vi.advanceTimersByTimeAsync(600);
+
+    expect(apiMock.userSettings.set).toHaveBeenCalledWith('pomodoro', {
+      workMins: 40,
+      breakMins: expect.any(Number),
+    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      '[pomodoro] remote prefs mirror failed:',
+      expect.any(Error)
+    );
   });
 });

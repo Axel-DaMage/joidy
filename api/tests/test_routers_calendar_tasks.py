@@ -1,6 +1,7 @@
 """Router tests for the calendar tasks CRUD endpoints (#1230)."""
 
 import datetime as dt
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from models.calendar_task import CalendarTask
@@ -109,6 +110,16 @@ def test_task_out_includes_goal_title(client: TestClient, db_session):
     row = next(t for t in response.json() if t["title"] == "Work on it")
     assert row["goal_id"] == goal.id
     assert row["goal_title"] == "Ship feature"
+
+
+def test_toggle_done_refreshes_daily_note(client: TestClient, db_session):
+    task = _make_task(db_session, title="Refresh daily")
+
+    with patch("services.joidy_vault_writer.write_daily", return_value=True) as mock_write:
+        response = client.post(f"/calendar/tasks/{task.id}/done")
+
+    assert response.status_code == 200
+    mock_write.assert_called_once()
 
 
 def test_list_tasks_filters_by_range(client: TestClient, db_session):

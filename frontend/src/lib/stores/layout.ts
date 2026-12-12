@@ -39,7 +39,8 @@ export interface DashboardLayout {
 }
 
 const DEFAULT: DashboardLayout = {
-  left:  ['plant-carousel', 'stats-xp', 'time-widget', 'pomodoro'],
+  // 'mood-tracker' is the compact one-tap check-in restored by #1510.
+  left:  ['plant-carousel', 'stats-xp', 'mood-tracker', 'time-widget', 'pomodoro'],
   right: ['github-issues', 'spotify-now-playing'],
 };
 

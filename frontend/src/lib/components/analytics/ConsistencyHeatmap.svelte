@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { scaleQuantize } from 'd3';
-  import CalendarCheck from 'lucide-svelte/icons/calendar-check';
+  import { CalendarCheck } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';

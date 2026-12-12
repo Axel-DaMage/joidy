@@ -1,3 +1,5 @@
+import logging
+
 from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends
 from models.gamification import StreakRecord, UserStats, XPEvent
@@ -10,10 +12,11 @@ from services.gamification_engine import (
     process_event,
 )
 from services.response_cache import invalidate_cache_groups, register_cache_clearer, ttl_cache
-from services.timezone_utils import get_local_today
+from services.timezone_utils import get_logical_today
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/gamification", tags=["gamification"])
+logger = logging.getLogger(__name__)
 
 MIN_POMODORO_XP_MINUTES = 20
 
@@ -31,8 +34,13 @@ def _cached_stats(db: Session):
     stage_name = PLANT_STAGES[stats.plant_stage][1] if stats.plant_stage < len(PLANT_STAGES) else PLANT_STAGES[-1][1]
     next_stage_xp = PLANT_STAGES[stats.plant_stage + 1][0] if stats.plant_stage + 1 < len(PLANT_STAGES) else None
 
-    # Heal: active today but streak still at 0 (written by old buggy engine)
-    if stats.current_streak == 0 and stats.last_activity_date == get_local_today():
+    # Heal: active today but streak still at 0 (written by old buggy engine).
+    # ``>=`` covers the #1818 switch-over window, same as the engine itself.
+    if (
+        stats.current_streak == 0
+        and stats.last_activity_date is not None
+        and stats.last_activity_date >= get_logical_today()
+    ):
         stats.current_streak = 1
         if stats.longest_streak < 1:
             stats.longest_streak = 1
@@ -163,6 +171,13 @@ def complete_pomodoro(data: PomodoroCompleteRequest, db: Session = Depends(get_d
         )
         status = "awarded" if gami.xp_awarded > 0 else "duplicate"
     invalidate_cache_groups("gamification")
+    if status == "awarded":
+        try:
+            from services.joidy_vault_writer import write_daily
+
+            write_daily(db)
+        except Exception:
+            logger.warning("Failed to refresh daily note after pomodoro", exc_info=True)
 
     stats = db.query(UserStats).filter_by(id=1).first()
     return {"status": status, **_enriched_stats_response(gami, stats)}

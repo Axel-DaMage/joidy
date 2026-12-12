@@ -60,7 +60,13 @@
     devMode,
     themeMode,
   } from '$lib/stores/settings';
-  import { getCachedData, setCachedData } from '$lib/utils/userSettings';
+  import { initPalettes, syncPalettesFromSettings } from '$lib/stores/palettes';
+  import {
+    ensureUserSettingsHydrated,
+    getCachedData,
+    setCachedData,
+    userSettingsHydrated,
+  } from '$lib/utils/userSettings';
   import {
     pickTopStreak,
     streakTierFor,
@@ -76,6 +82,11 @@
   import { initI18n } from '$lib/i18n';
   import { t } from 'svelte-i18n';
   import OnboardingTour from '$lib/components/OnboardingTour.svelte';
+  import {
+    setupWizardOpen,
+    closeSetupWizard,
+    maybeResumeSetupWizard,
+  } from '$lib/stores/setupWizard';
   import { achievements } from '$lib/stores/achievements';
   import { initConnectionStore } from '$lib/stores/connection';
   import { loadNotes } from '$lib/stores/notes';
@@ -91,6 +102,16 @@
   import { syncStore } from '$lib/stores/sync';
   import { toggle as toggleCommandPalette } from '$lib/stores/commandPalette';
   import ConflictResolutionModal from '$lib/components/ConflictResolutionModal.svelte';
+  import RitualTakeover from '$lib/components/ritual/RitualTakeover.svelte';
+  import CloseDayControls from '$lib/components/ritual/CloseDayControls.svelte';
+  import {
+    initRitualPolling,
+    refreshRitual,
+    requestStartup,
+    ritualDoStartupAvailable,
+    ritualTakeoverOpen,
+  } from '$lib/stores/ritual';
+  import { close as closeCommandPalette } from '$lib/stores/commandPalette';
   import OfflineIndicator from '$lib/components/OfflineIndicator.svelte';
   import AlertOverlay from '$lib/components/timers/AlertOverlay.svelte';
   import { initOfflineSync } from '$lib/stores/offlineSync';
@@ -143,6 +164,45 @@
   // app. Only starts once authenticated — it pulls persisted alarms from the
   // API, which 401s (and force-logs-out) on the login screen otherwise.
   $: if (browser && $isAuthenticated) initTimersEngine();
+
+  // Remote-backed UI preferences (#1764): hydrate the /user-settings blob
+  // into the localStorage render cache before the app shell mounts, so
+  // boot-time persistence effects cannot overwrite saved preferences with
+  // defaults. Idempotent + non-blocking (settles on failure too).
+  $: if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
+  // Palette boot uses the local render cache so the first paint is immediate;
+  // once the remote ui-preferences blob has been reconciled, hot-apply the
+  // authoritative palette instead of waiting for a reload or manual edit.
+  let palettesSyncedAfterHydration = false;
+  $: if (!$isAuthenticated) palettesSyncedAfterHydration = false;
+  $: if (
+    browser &&
+    $isAuthenticated &&
+    $userSettingsHydrated &&
+    !palettesSyncedAfterHydration
+  ) {
+    palettesSyncedAfterHydration = true;
+    syncPalettesFromSettings();
+  }
+
+  // The pomodoro stores initialize on mount for the login/setup screens too;
+  // once the remote-backed blob has merged, re-read it so a fresher device
+  // wins before any dependent mirror write or pomodoro UI renders (#1764).
+  $: if (browser && $isAuthenticated && $userSettingsHydrated) initPomodoroSettings();
+
+  // Daily Startup ritual lock (#1809): first read on init/login; refocus
+  // polling is wired in onMount via initRitualPolling(). While the session
+  // reports pending/in_progress only the takeover renders.
+  $: if (browser && $isAuthenticated) void refreshRitual();
+
+  // The palette must never navigate while the ritual takeover or the setup
+  // wizard owns the screen — close it proactively when either engages.
+  $: if ($ritualTakeoverOpen || $setupWizardOpen) closeCommandPalette();
+
+  // Interrupted first-run resume (#1819): once the remote-backed settings
+  // blob has hydrated, an `onboarding.pending` flag re-opens the wizard
+  // overlay at its first unanswered step. One-shot per page load.
+  $: if (browser && $isAuthenticated && $userSettingsHydrated) maybeResumeSetupWizard();
 
   // Push subscription sync (#1546): the push endpoints require auth, so
   // running this on the login screen 401s → forced logout + a spurious
@@ -286,6 +346,10 @@
     activeIconPack.init();
     themeMode.init();
     const cleanupTheme = initTheme();
+    // Palette engine (#1820): resolves preset + theme (fixed/system/time/
+    // weekday/rotate) and applies tokens. Runs after accentColors.init()
+    // so legacy custom accent trios are detected before presets apply.
+    const cleanupPalettes = initPalettes();
     initPomodoroSettings();
     initFocusModeConfig();
     const cleanupKeyboard = initKeyboardNavigation();
@@ -301,6 +365,10 @@
     // Internal usage tracking (#250) — only records while the app is in the
     // foreground. Starts a session on mount and ends it on cleanup.
     const cleanupUsage = initUsageTracking();
+
+    // Ritual lock polling (#1809): re-reads /ritual/today on window focus and
+    // tab-visible so completions on other devices unlock (or re-lock) here.
+    const cleanupRitual = initRitualPolling();
     if ($isAuthenticated) {
       trackSessionStart();
     }
@@ -703,8 +771,11 @@
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 
-    // Command palette toggle (Cmd/Ctrl+K)
+    // Command palette toggle (Cmd/Ctrl+K). Inert while the ritual takeover
+    // or the setup wizard owns the screen — palette navigation would bypass
+    // the lock (#1809).
     const handleCommandPaletteKey = (e: KeyboardEvent) => {
+      if ($ritualTakeoverOpen || $setupWizardOpen) return;
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         toggleCommandPalette();
@@ -754,8 +825,10 @@
       if (pillTimeout) clearTimeout(pillTimeout);
       if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
       if (cleanupTheme) cleanupTheme();
+      if (cleanupPalettes) cleanupPalettes();
       if (cleanupKeyboard) cleanupKeyboard();
       if (cleanupConnection) cleanupConnection();
+      cleanupRitual();
       if (cleanupOfflineSync) cleanupOfflineSync();
       cleanupChunkRecovery();
       if (cleanupUsage) cleanupUsage();
@@ -802,7 +875,29 @@
 {:else if !$isAuthenticated}
   <Login />
   <Toast />
+{:else if !$userSettingsHydrated}
+  <!-- #1764 — hold the shell until remote-backed UI preferences are merged
+       into the localStorage render cache; mounting earlier lets boot-time
+       persistence effects write defaults over remotely-saved settings. -->
+  <div class="boot-screen" role="status" aria-live="polite">
+    <div class="boot-spinner" aria-hidden="true"></div>
+    <span class="boot-text">{$t('layout.loading')}</span>
+  </div>
 {:else}
+  {#if $ritualTakeoverOpen && $setupWizardOpen}
+    <!-- Onboarding beats the ritual lock (#1819): an interrupted first-run /
+         re-run wizard owns the screen — the lock stays engaged underneath
+         and the takeover renders again as soon as the wizard closes. -->
+    <SetupWizard mode="rerun" onClose={closeSetupWizard} />
+    <Toast />
+  {:else if $ritualTakeoverOpen}
+    <!-- Ritual lock (#1809): the takeover replaces the ENTIRE app shell —
+         sidebar, header tabs, status-bar actions, palette and the routed
+         page are all unmounted, so no navigation is reachable by mouse,
+         keyboard shortcut, command palette or direct URL. -->
+    <RitualTakeover />
+    <Toast />
+  {:else}
   <div class="app-shell">
     <!-- Skip link: first tab stop on every route (#1268). The click handler
          moves focus explicitly because SPA hash navigation does not reliably
@@ -819,6 +914,25 @@
     <!-- Header -->
     <header class="app-header">
       <span class="logo mono">JOIDY</span>
+
+      <!-- #1809/#1819 — persistent "Do Startup" entry: after a skip, or
+           while the session is pending/in_progress with the startup lock
+           disabled — until completed or day rollover. -->
+      {#if $ritualDoStartupAvailable}
+        <button
+          type="button"
+          class="btn btn-primary ritual-resume"
+          onclick={() => requestStartup()}
+        >
+          <DynamicIcon name="Sunrise" size={13} />
+          {$t('ritual.doStartup')}
+        </button>
+      {/if}
+
+      <!-- #1813 — manual close stays reachable from every route once the
+           Startup is completed/skipped; the component also owns confirm and
+           end-of-day summary modals. -->
+      <CloseDayControls />
 
       {#if $appHeaderTabs}
         <div
@@ -1162,9 +1276,15 @@
        overlay must render from any route, not only /timers. -->
   <AlertOverlay />
   <OnboardingTour />
+  <!-- Setup wizard re-run (#1819): Settings re-entry point + auto-resume of
+       a first-run interrupted after the core setup POST. -->
+  {#if $setupWizardOpen}
+    <SetupWizard mode="rerun" onClose={closeSetupWizard} />
+  {/if}
   <ConflictResolutionModal />
   <OfflineIndicator />
   <ShareAchievementModal />
+  {/if}
 {/if}
 
 <!-- Stale-chunk prompt (#1459): shown when a lazy import failed after the
@@ -1835,5 +1955,15 @@
     opacity: 1;
     pointer-events: auto;
     transform: translateY(0);
+  }
+
+  /* #1809 — "Do Startup" re-entry while today's ritual was skipped. */
+  .ritual-resume {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 10px;
+    font-size: 12px;
+    padding: 4px 12px;
   }
 </style>

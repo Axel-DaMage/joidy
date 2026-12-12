@@ -189,3 +189,36 @@ def test_calendar_delete_event_remote_404_still_clears_cache(client, db_session)
     assert resp.status_code == 200
     assert resp.json()["status"] == "deleted"
     assert db_session.query(GoogleCalendarEvent).filter(GoogleCalendarEvent.google_id == "ev-stale").count() == 0
+
+
+def test_calendar_delete_event_remote_410_still_clears_cache(client, db_session):
+    """410 Gone is Google's tombstone for already-deleted events — deleting
+    one must be idempotent (drop the stale cache row), not a hard error."""
+    import httpx
+
+    now = datetime.now(UTC)
+    db_session.add(
+        GoogleCalendarEvent(
+            user_id=1,
+            calendar_id="primary",
+            google_id="ev-tombstone",
+            status="confirmed",
+            start_at=now + timedelta(days=1),
+        )
+    )
+    db_session.commit()
+    request = httpx.Request("DELETE", "https://example.invalid/event")
+    response = httpx.Response(410, request=request)
+
+    def raise_410(*_args, **_kwargs):
+        raise httpx.HTTPStatusError("gone", request=request, response=response)
+
+    with (
+        patch("routers.integrations.google._access_token", new=AsyncMock(return_value="tok")),
+        patch("services.google_calendar_service.gs.delete_event", new=AsyncMock(side_effect=raise_410)),
+    ):
+        resp = client.delete("/integrations/google/calendar/events/ev-tombstone?calendar_id=primary")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "deleted"
+    assert db_session.query(GoogleCalendarEvent).filter(GoogleCalendarEvent.google_id == "ev-tombstone").count() == 0

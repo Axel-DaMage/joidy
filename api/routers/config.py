@@ -3,8 +3,10 @@ import os
 import secrets
 
 from config import settings
+from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+from services import inbox_service
 from services.auth_service import get_current_user, hash_password
 from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
     ENV_FILE,
@@ -13,6 +15,9 @@ from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
     validate_env_value,
     write_env,
 )
+from services.inbox_service import InboxConflictError, InboxValidationError
+from services.joidy_vault_writer import validate_managed_folder
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/config", tags=["config"])
 
@@ -20,6 +25,8 @@ CONFIG_KEYS = {
     "gemini_api_key": "GEMINI_API_KEY",
     "obsidian_vault_path": "OBSIDIAN_VAULT_PATH",
     "daily_notes_folder": "DAILY_NOTES_FOLDER",
+    "vault_objectives_folder": "VAULT_OBJECTIVES_FOLDER",
+    "vault_skills_folder": "VAULT_SKILLS_FOLDER",
     "github_token": "GITHUB_TOKEN",
     "github_username": "GITHUB_USERNAME",
     "github_client_id": "GITHUB_CLIENT_ID",
@@ -38,6 +45,7 @@ CONFIG_KEYS = {
     "secret_key": "SECRET_KEY",
     "app_env": "APP_ENV",
     "ai_service_enabled": "AI_SERVICE_ENABLED",
+    "ritual_day_cutoff_hour": "RITUAL_DAY_CUTOFF_HOUR",
 }
 
 # Keys where an empty string is a deliberate "clear" request (e.g. the GitHub
@@ -46,12 +54,16 @@ CONFIG_KEYS = {
 # would silently clobber a working config with "" (#1304). Secret fields are
 # never returned by GET /config, so clients can't distinguish "clear" from
 # "field left blank" for them — they must stay non-clearable.
-CLEARABLE_KEYS = {"github_token", "github_username", "daily_notes_folder"}
+# ``vault_inbox_folder`` is not an .env key — it lives in ``system_config``
+# (#1811); "" resets it to the default managed inbox folder.
+CLEARABLE_KEYS = {"github_token", "github_username", "daily_notes_folder", "vault_inbox_folder"}
 
 PUBLIC_KEYS = {
     "gemini_api_key": False,
     "obsidian_vault_path": True,
     "daily_notes_folder": True,
+    "vault_objectives_folder": True,
+    "vault_skills_folder": True,
     "github_token": False,
     "github_username": True,
     "github_client_id": False,
@@ -70,6 +82,7 @@ PUBLIC_KEYS = {
     "secret_key": False,
     "app_env": True,
     "ai_service_enabled": True,
+    "ritual_day_cutoff_hour": True,
 }
 
 
@@ -88,6 +101,8 @@ class ConfigResponse(BaseModel):
     gemini_api_key: str | None = None
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
+    vault_objectives_folder: str | None = None
+    vault_skills_folder: str | None = None
     github_username: str | None = None
     github_token: str | None = None
     github_client_id: str | None = None
@@ -99,6 +114,8 @@ class ConfigResponse(BaseModel):
     llm_model: str | None = None
     embedding_model: str | None = None
     app_env: str | None = None
+    ritual_day_cutoff_hour: str | None = None
+    vault_inbox_folder: str | None = None
     configured_keys: list[str]
 
 
@@ -106,6 +123,9 @@ class ConfigUpdate(BaseModel):
     gemini_api_key: str | None = None
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
+    vault_objectives_folder: str | None = None
+    vault_skills_folder: str | None = None
+    vault_inbox_folder: str | None = None
     github_token: str | None = None
     github_username: str | None = None
     github_client_id: str | None = None
@@ -122,10 +142,11 @@ class ConfigUpdate(BaseModel):
     telegram_allowed_user_id: str | None = None
     telegram_webhook_secret: str | None = None
     secret_key: str | None = None
+    ritual_day_cutoff_hour: str | None = None
 
 
 @router.get("", response_model=ConfigResponse, dependencies=[Depends(get_current_user)])
-def get_config():
+def get_config(db: Session = Depends(get_db)):
     env_vars = read_env()
     configured = []
     response_data = {}
@@ -142,11 +163,21 @@ def get_config():
         else:
             response_data[short_key] = None
 
+    # Managed vault inbox folder (#1811): DB-backed setting — the effective
+    # value is always present (default "0 - Inbox"); it only counts as
+    # "configured" when the user stored a custom name.
+    from repositories import ConfigRepository
+
+    stored_inbox = ConfigRepository(db).get(inbox_service.INBOX_FOLDER_CONFIG_KEY)
+    response_data["vault_inbox_folder"] = inbox_service.get_inbox_folder(db)
+    if stored_inbox is not None and stored_inbox.strip():
+        configured.append("vault_inbox_folder")
+
     return ConfigResponse(**response_data, configured_keys=configured)
 
 
 @router.post("", dependencies=[Depends(get_current_user)])
-def update_config(update: ConfigUpdate):
+def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
     env_vars = read_env()
 
     update_data = update.model_dump(exclude_none=True)
@@ -157,6 +188,19 @@ def update_config(update: ConfigUpdate):
     # deliberate clear (#1304).
     update_data = {k: v for k, v in update_data.items() if k in CLEARABLE_KEYS or (v or "").strip()}
 
+    # Managed vault inbox folder (#1811): DB-backed (system_config), not .env.
+    # Apply — incl. the disk rename/adopt/create matrix — BEFORE touching
+    # .env so a rejected name fails the whole request cleanly.
+    inbox_folder_result: dict | None = None
+    if "vault_inbox_folder" in update_data:
+        raw_inbox = update_data.pop("vault_inbox_folder")
+        try:
+            inbox_folder_result = inbox_service.set_inbox_folder(db, raw_inbox)
+        except InboxValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except InboxConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     # Detect vault path change — Docker bind mounts are immutable, so changing
     # OBSIDIAN_VAULT_PATH requires recreating the worker/api containers for the
     # new path to take effect (#784).
@@ -164,10 +208,22 @@ def update_config(update: ConfigUpdate):
     new_vault = update_data.get("obsidian_vault_path", "")
     vault_changed = bool(new_vault) and new_vault != old_vault
 
+    managed_folder_defaults = {
+        "daily_notes_folder": "Diario",
+        "vault_objectives_folder": "Objetivos",
+        "vault_skills_folder": "Habilidades",
+    }
     for short_key, env_key in CONFIG_KEYS.items():
         if short_key in update_data:
             value = update_data[short_key]
             if value is not None:
+                if short_key in managed_folder_defaults and value.strip():
+                    default = managed_folder_defaults[short_key]
+                    if validate_managed_folder(value, default) != value.strip():
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Invalid value for '{short_key}': folder must be a safe vault-relative path",
+                        )
                 try:
                     env_vars[env_key] = validate_env_value(env_key, value)
                 except ValueError as exc:
@@ -188,7 +244,15 @@ def update_config(update: ConfigUpdate):
         if value is not None and hasattr(settings, short_key):
             setattr(settings, short_key, value)
 
+    # Vault path changed → make sure the managed inbox folder exists in the
+    # new vault too (best-effort — a not-yet-mounted path simply no-ops; the
+    # startup pass retries once the stack is recreated, #784).
+    if vault_changed:
+        inbox_service.ensure_inbox_folder(db)
+
     result: dict = {"status": "ok", "message": "Configuration updated."}
+    if inbox_folder_result is not None:
+        result["vault_inbox_folder"] = inbox_folder_result
     if vault_changed:
         result["requires_restart"] = True
         result["restart_reason"] = (
@@ -228,6 +292,8 @@ def get_key_description(key: str) -> str:
         "gemini_api_key": "API key for Google Gemini AI",
         "obsidian_vault_path": "Path to your Obsidian vault (supports ~ for home-relative, expanded by `joidy up`)",
         "daily_notes_folder": "Relative folder inside your vault for daily notes",
+        "vault_objectives_folder": "Relative folder inside your vault for managed goal files",
+        "vault_skills_folder": "Relative folder inside your vault for the generated skills overview",
         "github_token": "GitHub Personal Access Token",
         "github_username": "GitHub username",
         "github_client_id": "GitHub OAuth App client ID",
@@ -238,6 +304,7 @@ def get_key_description(key: str) -> str:
         "telegram_webhook_secret": "Secret token Telegram sends on each webhook call",
         "secret_key": "Session signing secret key",
         "app_env": "Application environment (development/production)",
+        "ritual_day_cutoff_hour": "Local hour (0-23) at which the ritual day rolls over (default 4)",
     }
     return descriptions.get(key, "")
 
@@ -505,7 +572,7 @@ def setup_status():
 
 
 @router.post("/setup")
-def perform_setup(request: Request, req: SetupRequest):
+def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get_db)):
     # First-boot endpoint — restricted to the machine hosting the service
     # (#1292). Remote clients racing a fresh deployment to claim the instance
     # get a 403, as do requests carrying forwarding headers (the reported
@@ -568,6 +635,9 @@ def perform_setup(request: Request, req: SetupRequest):
     if vault_path:
         os.environ["OBSIDIAN_VAULT_PATH"] = vault_path
         settings.obsidian_vault_path = vault_path
+        # Fresh vault → the managed inbox folder exists after setup without
+        # any manual action (#1811). Best-effort: an unwritable path no-ops.
+        inbox_service.ensure_inbox_folder(db)
 
     return {
         "status": "ok",

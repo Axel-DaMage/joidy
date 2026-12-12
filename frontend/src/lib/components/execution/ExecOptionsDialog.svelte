@@ -1,9 +1,7 @@
 <script lang="ts">
   import ModalDialog from '$lib/components/ModalDialog.svelte';
-  import TimerIcon from 'lucide-svelte/icons/timer';
-  import Crosshair from 'lucide-svelte/icons/crosshair';
-  import PanelsTopLeft from 'lucide-svelte/icons/panels-top-left';
-  import { workMins, breakMins, running as pomRunning } from '$lib/stores/pomodoro';
+  import { Timer as TimerIcon, Crosshair, PanelsTopLeft } from '$lib/icons';
+      import { workMins, breakMins, running as pomRunning } from '$lib/stores/pomodoro';
   import { config as focusConfig, updateConfig } from '$lib/stores/focusMode';
   import { t } from 'svelte-i18n';
 

@@ -1,7 +1,12 @@
 import { writable, get, derived } from 'svelte/store';
 import { api } from '$lib/api';
+import { getToken } from '$lib/stores/session';
 import { logger } from '$lib/utils/logger';
-import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
+import {
+  loadUserSettings,
+  patchUserSettings,
+  userSettingsRemoteSynced,
+} from '$lib/utils/userSettings';
 import { showNotification } from './gamification';
 
 export type Phase = 'work' | 'break' | 'longBreak';
@@ -52,13 +57,54 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
-function persistPomodoroPrefs() {
-  patchUserSettings({
-    pomodoro: {
-      workMins: get(workMins),
-      breakMins: get(breakMins),
-    }
+let remoteMirrorSubscription: (() => void) | null = null;
+
+function writePomodoroMirror() {
+  // Read the blob at write time rather than capturing the store values: when
+  // this fires after remote hydration, the blob has already been reconciled
+  // and is the authoritative render cache (#1764).
+  const saved = loadUserSettings().pomodoro;
+  const prefs = {
+    workMins: clampInt(saved?.workMins ?? get(workMins), 1, 180, 25),
+    breakMins: clampInt(saved?.breakMins ?? get(breakMins), 1, 120, 5),
+  };
+  api.userSettings.set('pomodoro', prefs).catch((e: unknown) => {
+    logger.warn('[pomodoro] remote prefs mirror failed:', e);
   });
+}
+
+function queuePomodoroMirror() {
+  if (!getToken()) return;
+  if (get(userSettingsRemoteSynced)) {
+    writePomodoroMirror();
+    return;
+  }
+  // Never write before the ui-preferences blob has been read and merged —
+  // a stale boot cache would otherwise clobber the durable remote state.
+  // When sync completes (including a later reconcile), flush once using the
+  // post-merge blob.
+  if (remoteMirrorSubscription) return;
+  remoteMirrorSubscription = userSettingsRemoteSynced.subscribe((synced) => {
+    if (!synced) return;
+    remoteMirrorSubscription?.();
+    remoteMirrorSubscription = null;
+    if (getToken()) writePomodoroMirror();
+  });
+}
+
+function persistPomodoroPrefs() {
+  const prefs = {
+    workMins: get(workMins),
+    breakMins: get(breakMins),
+  };
+  patchUserSettings({ pomodoro: prefs });
+  // Best-effort mirror under its own user-settings key so backend readers
+  // (e.g. the ritual shortlist capacity check, #1819) can resolve the
+  // configured durations without parsing the whole UI blob. Silent — the
+  // local blob stays the render cache and never blocks on this write. Skip
+  // while unauthenticated: a 401 here would trip the global expired-session
+  // handling during first-run setup, before the wizard's auto-login exists.
+  queuePomodoroMirror();
 }
 
 export function initPomodoroSettings() {
@@ -78,33 +124,35 @@ export function initPomodoroSettings() {
 }
 
 let timerInterval: ReturnType<typeof setInterval> | null = null;
-let beepAudio: HTMLAudioElement | null = null;
+let audioContext: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const Ctor =
+      window.AudioContext ||
+      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    audioContext ??= new Ctor();
+    return audioContext;
+  } catch {
+    return null;
+  }
+}
 
 export function initAudio() {
-  if (typeof window === 'undefined' || beepAudio) return;
-  const beepB64 = "data:audio/mp3;base64,//O0XAAAAANIAAAAAExBTUUzLjEwMKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIg==";
-  beepAudio = new Audio(beepB64);
-  beepAudio.load();
+  const ctx = getAudioContext();
+  if (ctx?.state === 'suspended') {
+    ctx.resume().catch(() => {
+      // Audio unlock is best-effort; the visual transition still completes.
+    });
+  }
 }
 
 function playBeep() {
-  if (typeof window === 'undefined') return;
-  // Try pre-loaded HTMLAudioElement first (works even if AudioContext is suspended)
-  if (beepAudio) {
-    beepAudio.currentTime = 0;
-    beepAudio.play().catch(() => {
-      // Fallback: try AudioContext if HTMLAudioElement fails
-      playBeepOscillator();
-    });
-    return;
-  }
-  playBeepOscillator();
-}
-
-function playBeepOscillator() {
-  if (typeof window === 'undefined') return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
   try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
@@ -245,7 +293,11 @@ export function stopTimer() {
 }
 
 export function toggleTimer() {
-  get(running) ? stopTimer() : startTimer();
+  if (get(running)) {
+    stopTimer();
+  } else {
+    startTimer();
+  }
 }
 
 export function resetTimer() {

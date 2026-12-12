@@ -8,10 +8,8 @@
   import type { CalendarDayMetrics, CalendarTask, PlanSuggestion } from '$lib/api';
   import type { DayItem } from './types';
   import DayBadges from './DayBadges.svelte';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Repeat from 'lucide-svelte/icons/repeat';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import { t } from 'svelte-i18n';
+  import { Lock, Repeat, Sparkles } from '$lib/icons';
+      import { t } from 'svelte-i18n';
 
   const DAY_MINUTES = 24 * 60;
   const HOURS = Array.from({ length: 24 }, (_, i) => i);

@@ -5,9 +5,8 @@
 
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
-  import History from 'lucide-svelte/icons/history';
-  import Music from 'lucide-svelte/icons/music';
-  import { api, type SpotifyTrack } from '$lib/api';
+  import { History, Music } from '$lib/icons';
+    import { api, type SpotifyTrack } from '$lib/api';
   import { formatPlayedAt, spotifyErrorStatus } from '$lib/utils/spotify';
   import { logger } from '$lib/utils/logger';
 

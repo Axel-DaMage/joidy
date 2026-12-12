@@ -1,8 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
-  import SkipForward from 'lucide-svelte/icons/skip-forward';
-  import { t } from 'svelte-i18n';
+  import { RotateCcw, SkipForward } from '$lib/icons';
+    import { t } from 'svelte-i18n';
 
   // ── Timer ──────────────────────────────────────────────────────────────────
   import {
@@ -50,7 +49,7 @@
 
 <div class="pomodoro">
   <!-- Phase title — role="status" announces transitions politely (#1309) -->
-  <span class="phase-title mono" role="status">{PHASE_LABEL[$phase]}</span>
+  <span class="visually-hidden" role="status">{PHASE_LABEL[$phase]}</span>
 
   <!-- Big ring (the 'circular' clock style owns its own dial — #707) -->
   <div class="ring-wrap" role="timer" aria-label={timerLabel}>
@@ -166,17 +165,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    padding: 14px 0 10px;
+    gap: 8px;
+    padding: 10px 0;
     width: 100%;
-  }
-
-  /* ── Phase title ── */
-  .phase-title {
-    font-size: 10px;
-    font-weight: 500;
-    color: var(--text-primary);
-    letter-spacing: 0.14em;
   }
 
   /* ── Ring ── */

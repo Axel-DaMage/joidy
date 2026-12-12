@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
   import { goto } from '$app/navigation';
-  import { Layers } from 'lucide-svelte';
+  import { Layers } from '$lib/icons';
   import AiDisclosure from './AiDisclosure.svelte';
   import { t } from 'svelte-i18n';
 

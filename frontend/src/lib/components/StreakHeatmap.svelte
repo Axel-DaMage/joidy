@@ -15,9 +15,8 @@
   import { loadPref, savePref } from '$lib/utils/persistedState';
   import { monthCells, weekDayKeys, type GridCell } from './calendar/types';
   import { popIn, staggerDelay } from '$lib/utils/motion';
-  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import { t } from 'svelte-i18n';
+  import { ChevronLeft, ChevronRight } from '$lib/icons';
+    import { t } from 'svelte-i18n';
 
   let {
     history = [],

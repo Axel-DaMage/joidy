@@ -195,6 +195,18 @@ describe('renderMarkdown — sanitization (DOMPurify)', () => {
     expect(result).toContain('alt="alt text"');
   });
 
+
+
+  it('strips file: links from rendered markdown and raw HTML', () => {
+    const mdResult = renderMarkdown('[local](file:///etc/passwd)');
+    expect(mdResult).toContain('local');
+    expect(mdResult).not.toContain('file:');
+
+    const htmlResult = renderMarkdown('<a href="file:///etc/passwd">local</a>');
+    expect(htmlResult).toContain('local');
+    expect(htmlResult).not.toContain('file:');
+  });
+
   it('forces rel="noopener noreferrer" on target="_blank" links (#1331)', () => {
     const result = renderMarkdown('<a href="https://example.com" target="_blank">click</a>');
     expect(result).toContain('target="_blank"');

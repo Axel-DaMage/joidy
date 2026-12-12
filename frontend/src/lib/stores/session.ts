@@ -168,6 +168,8 @@ const USER_DATA_KEYS = [
   'joidy_route_cache',
   'joidy_github_cache_v2',
   'joidy-user-settings-v1',
+  // Resolved palette render cache (#1820) — account preference, not device state.
+  'joidy-palette-snapshot',
   'joidy-last-ping',
   // Geolocation coords + cached weather payload (#1325).
   'joidy-weather-location',

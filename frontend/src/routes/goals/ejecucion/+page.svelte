@@ -12,7 +12,7 @@
     taskQueueKey,
     type ExecutionItem,
   } from '$lib/utils/executionQueue';
-  import { inboxGoals } from '$lib/utils/goalTriage';
+  import { goalPriorityLabel, inboxGoals } from '$lib/utils/goalTriage';
   import { running as pomRunning, secondsLeft, toggleTimer } from '$lib/stores/pomodoro';
   import { isActive as focusActive, startFocusMode, stopFocusMode } from '$lib/stores/focusMode';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
@@ -21,17 +21,8 @@
   import ExecTimerCard from '$lib/components/execution/ExecTimerCard.svelte';
   import ExecGoalNotes from '$lib/components/execution/ExecGoalNotes.svelte';
   import ExecOptionsDialog from '$lib/components/execution/ExecOptionsDialog.svelte';
-  import Check from 'lucide-svelte/icons/check';
-  import Crosshair from 'lucide-svelte/icons/crosshair';
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import Moon from 'lucide-svelte/icons/moon';
-  import Pause from 'lucide-svelte/icons/pause';
-  import SettingsIcon from 'lucide-svelte/icons/settings';
-  import Sunrise from 'lucide-svelte/icons/sunrise';
-  import Target from 'lucide-svelte/icons/target';
-  import Timer from 'lucide-svelte/icons/timer';
-  import Zap from 'lucide-svelte/icons/zap';
-  import { t } from 'svelte-i18n';
+  import { Check, Crosshair, Inbox, Moon, Pause, Settings as SettingsIcon, Sunrise, Target, Timer, Zap } from '$lib/icons';
+                    import { t } from 'svelte-i18n';
 
   /**
    * «Modo Ejecución» (#1201): single-focus view that merges the goals
@@ -98,7 +89,7 @@
   }
 
   function prioLabel(item: ExecutionItem): string {
-    if (item.kind === 'goal') return `P${item.goal.priority}`;
+    if (item.kind === 'goal') return goalPriorityLabel(item.goal.priority);
     return $t(`executionPage.prio.${item.task.priority.toLowerCase()}`);
   }
 

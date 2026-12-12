@@ -33,14 +33,18 @@ vi.mock('svelte-i18n', () => ({
 
 // Stores que gobiernan la visibilidad de secciones en el rail (#1671):
 // devMode true para que la sección IA sea navegable; sin install prompt.
-vi.mock('$lib/stores/settings', () => ({
-  devMode: {
-    subscribe: (fn: (v: boolean) => void) => {
-      fn(true);
-      return { unsubscribe() {} };
+vi.mock('$lib/stores/settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('$lib/stores/settings')>();
+  return {
+    ...actual,
+    devMode: {
+      subscribe: (fn: (v: boolean) => void) => {
+        fn(true);
+        return { unsubscribe() {} };
+      },
     },
-  },
-}));
+  };
+});
 vi.mock('$lib/stores/pwa', () => ({
   deferredPrompt: {
     subscribe: (fn: (v: null) => void) => {

@@ -4,12 +4,8 @@
   import { resolve } from '$app/paths';
   import { replaceState } from '$app/navigation';
   import { scale } from 'svelte/transition';
-  import X from 'lucide-svelte/icons/x';
-  import Snowflake from 'lucide-svelte/icons/snowflake';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import Shuffle from 'lucide-svelte/icons/shuffle';
-  import CheckCheck from 'lucide-svelte/icons/check-check';
-  import StreakListItem from '$lib/components/StreakListItem.svelte';
+  import { X, Snowflake, ChevronRight, Shuffle, CheckCheck, Share2 } from '$lib/icons';
+          import StreakListItem from '$lib/components/StreakListItem.svelte';
   import StreakStatsPanel from '$lib/components/StreakStatsPanel.svelte';
   import StreakListPanel from '$lib/components/StreakListPanel.svelte';
   import { api, type PersonalStreak, type StreakStats } from '$lib/api';
@@ -27,8 +23,7 @@
   import { focusTrap } from '$lib/actions/focusTrap';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
-  import Share2 from 'lucide-svelte/icons/share-2';
-  import { t } from 'svelte-i18n';
+    import { t } from 'svelte-i18n';
 
   // Lazy-load heavy components so they are split into separate chunks and
   // only downloaded when actually needed (#347). Failed chunks surface an
@@ -100,18 +95,21 @@
 
   $: visibleStreaks = streaks.filter((s) => (showArchived ? s.is_archived : !s.is_archived));
 
-  $: filteredStreaks = visibleStreaks.filter((s) => {
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
-    }
-    return true;
-  });
+  $: filteredStreaks = visibleStreaks
+    .filter((s) => {
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
+      }
+      return true;
+    })
+    // System streaks (e.g. the Daily Ritual) pin to the top (#1815).
+    .sort((a, b) => Number(b.is_system ?? false) - Number(a.is_system ?? false));
 
   $: pendingCount = filteredStreaks.filter((s) => !s.today_checked && !s.is_archived).length;
   $: doneCount = filteredStreaks.filter((s) => s.today_checked).length;
   $: activeCheckinCandidates = streaks.filter(
-    (s) => !s.is_archived && !s.today_checked && !isStreakCompleted(s)
+    (s) => !s.is_archived && !s.today_checked && !s.is_system && !isStreakCompleted(s)
   );
 
   // ── Modal ─────────────────────────────────────────────────────────────────
@@ -534,23 +532,29 @@
                       : selected.color || 'var(--xp)'};"
                     onclick={() =>
                       !selected.is_archived &&
+                      !selected.is_system &&
                       !selected.today_checked &&
                       !isStreakCompleted(selected) &&
                       checkin(selected.id)}
                     disabled={selected.is_archived ||
+                      selected.is_system ||
                       selected.today_checked ||
                       busy.has(selected.id) ||
                       isStreakCompleted(selected)}
-                    title={isStreakCompleted(selected)
-                      ? $t('streaks.streakCompleted')
-                      : selected.today_checked
-                        ? $t('streaks.alreadyCheckedIn')
-                        : $t('streaks.checkIn')}
-                    aria-label={isStreakCompleted(selected)
-                      ? $t('streaks.streakCompleted')
-                      : selected.today_checked
-                        ? $t('streaks.alreadyCheckedIn')
-                        : $t('streaks.checkIn')}
+                    title={selected.is_system
+                      ? $t('streaks.systemCheckinBlocked')
+                      : isStreakCompleted(selected)
+                        ? $t('streaks.streakCompleted')
+                        : selected.today_checked
+                          ? $t('streaks.alreadyCheckedIn')
+                          : $t('streaks.checkIn')}
+                    aria-label={selected.is_system
+                      ? $t('streaks.systemCheckinBlocked')
+                      : isStreakCompleted(selected)
+                        ? $t('streaks.streakCompleted')
+                        : selected.today_checked
+                          ? $t('streaks.alreadyCheckedIn')
+                          : $t('streaks.checkIn')}
                   >
                     {#if isStreakCompleted(selected)}
                       <span class="counter-num mono" style="color: var(--target);">✓</span>

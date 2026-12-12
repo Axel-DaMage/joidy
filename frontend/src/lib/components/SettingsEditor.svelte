@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Terminal } from 'lucide-svelte';
+  import { Terminal } from '$lib/icons';
   import { vimModeEnabled, isTouchDevice } from '$lib/stores/vim';
   import { t } from 'svelte-i18n';
 

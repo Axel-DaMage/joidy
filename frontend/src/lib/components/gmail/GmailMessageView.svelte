@@ -11,14 +11,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
-  import ArrowLeft from 'lucide-svelte/icons/arrow-left';
-  import Archive from 'lucide-svelte/icons/archive';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import ArchiveRestore from 'lucide-svelte/icons/archive-restore';
-  import MailOpen from 'lucide-svelte/icons/mail-open';
-  import Reply from 'lucide-svelte/icons/reply';
-  import Paperclip from 'lucide-svelte/icons/paperclip';
-  import Download from 'lucide-svelte/icons/download';
+  import { ArrowLeft, Archive, Trash2, ArchiveRestore, MailOpen, Reply, Paperclip, Download } from '$lib/icons';
 
   interface Props {
     message: GmailMessage;

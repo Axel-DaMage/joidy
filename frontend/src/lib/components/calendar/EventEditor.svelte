@@ -14,11 +14,9 @@
     CalendarTaskRecurrence,
   } from '$lib/api';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import Copy from 'lucide-svelte/icons/copy';
-  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
-  import ExternalLink from 'lucide-svelte/icons/external-link';
-  import { t } from 'svelte-i18n';
+  import { Trash2, Copy, NotebookPen, ExternalLink } from '$lib/icons';
+        import { t } from 'svelte-i18n';
+  import { safeExternalUrl } from '$lib/utils/markdownFormat';
 
   export interface EventEditorSave {
     title: string;
@@ -49,6 +47,8 @@
     googleEvent = null,
     initialDate = null,
     initialTime = null,
+    initialGoalId = null,
+    initialTitle = null,
     goals = [],
     connected = false,
     saving = false,
@@ -65,6 +65,10 @@
     googleEvent?: CalendarEvent | null;
     initialDate?: string | null;
     initialTime?: string | null;
+    /** Create-mode seed: prefill the goal link (locked ritual placement, #1812). */
+    initialGoalId?: number | null;
+    /** Create-mode seed: prefill the title. */
+    initialTitle?: string | null;
     goals?: Goal[];
     connected?: boolean;
     saving?: boolean;
@@ -149,7 +153,7 @@
       goalId = null;
       publishToGoogle = false;
     } else {
-      title = '';
+      title = initialTitle ?? '';
       date = initialDate ?? '';
       startTime = initialTime?.slice(0, 5) ?? '';
       endTime = '';
@@ -160,7 +164,7 @@
       description = '';
       location = '';
       attendees = '';
-      goalId = null;
+      goalId = initialGoalId;
       publishToGoogle = false;
     }
   });
@@ -373,11 +377,11 @@
             </button>
           {/if}
         </div>
-      {:else if mode === 'edit-google' && googleEvent?.html_link}
+      {:else if mode === 'edit-google' && safeExternalUrl(googleEvent?.html_link)}
         <div class="editor-secondary">
           <a
             class="btn btn-ghost editor-btn"
-            href={googleEvent.html_link}
+            href={safeExternalUrl(googleEvent?.html_link)}
             target="_blank"
             rel="noopener noreferrer"
           >

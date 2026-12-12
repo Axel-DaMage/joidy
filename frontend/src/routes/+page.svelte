@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { dev } from '$app/env';
   import { fly } from 'svelte/transition';
-  import { ChevronLeft, ChevronRight } from 'lucide-svelte';
+  import { ChevronLeft, ChevronRight } from '$lib/icons';
   import Plant from '$lib/components/Plant.svelte';
   import GalaxyModule from '$lib/components/GalaxyModule.svelte';
   import MountainModule from '$lib/components/MountainModule.svelte';
@@ -12,6 +12,7 @@
   import OrbitModule from '$lib/components/OrbitModule.svelte';
   import XPBar from '$lib/components/XPBar.svelte';
   import PomodoroWidget from '$lib/components/PomodoroWidget.svelte';
+  import MoodWidget from '$lib/components/MoodWidget.svelte';
   import TimeWidget from '$lib/components/TimeWidget.svelte';
   import WeatherWidget from '$lib/components/WeatherWidget.svelte';
   import Widget from '$lib/components/Widget.svelte';
@@ -32,7 +33,11 @@
   import { accentColors, devMode } from '$lib/stores/settings';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
-  import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
+  import {
+    loadUserSettings,
+    patchUserSettings,
+    userSettingsHydrated,
+  } from '$lib/utils/userSettings';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { routeCache } from '$lib/stores/routeCache';
   import { logger } from '$lib/utils/logger';
@@ -51,6 +56,9 @@
   let moduleIdx = $state(0);
   let slideDir = $state(1);
   let modulePrefsReady = $state(false);
+  // #1822 — dev-mode stage preview: force any module stage (0-6, incl. max)
+  // without needing the XP. null = real progression.
+  let previewStage = $state<number | null>(null);
 
   function prevModule() {
     slideDir = -1;
@@ -70,10 +78,12 @@
   let issueStats = $state({ open: 0, total: 0 });
   let prStats = $state({ open: 0, total: 0 });
   let ghFilter = $state('created');
-  let ghType = $state('all');
+  // #1497 — default to issues+open (less noise); persisted user prefs still
+  // override these on mount below.
+  let ghType = $state('issues');
   // #1164 — ghState/ghSearch viven aquí (no en el widget) para persistirlos
   // en UserSettings junto a ghFilter/ghType y que sobrevivan a salir/entrar.
-  let ghState = $state('all');
+  let ghState = $state('open');
   let ghSearch = $state('');
   let activityTab = $state<'github' | 'recent-notes'>('recent-notes');
   // #1095 — sin tope artificial de 9: el backend devuelve hasta 30 (per_page)
@@ -197,8 +207,10 @@
   }
 
   // #1164 — persistir los filtros de GitHub (sin TTL, a diferencia del
-  // cache de datos).
+  // cache de datos). #1764 — gate on remote hydration so restored
+  // preferences are never overwritten by boot defaults.
   $effect(() => {
+    if (!$userSettingsHydrated) return;
     patchUserSettings({
       dashboard: {
         githubFilter: ghFilter,
@@ -212,6 +224,7 @@
   // serializar el blob completo de user-settings por keystroke (#1311).
   $effect(() => {
     const query = ghSearch;
+    if (!$userSettingsHydrated) return;
     const timer = setTimeout(() => {
       patchUserSettings({ dashboard: { githubSearch: query } });
     }, 300);
@@ -220,6 +233,7 @@
 
   function setActivityTab(tab: 'github' | 'recent-notes') {
     activityTab = tab;
+    if (!$userSettingsHydrated) return;
     patchUserSettings({ dashboard: { activityTab: tab } });
   }
 
@@ -296,6 +310,8 @@
     // #1164 — restaurar filtros de GitHub guardados (después del cache de
     // datos: las prefs del usuario tienen prioridad sobre el cache TTL).
     const savedDash = savedUserSettings.dashboard;
+    const savedModuleIdx = MODULES.findIndex((m) => m.id === savedDash?.moduleId);
+    if (savedModuleIdx >= 0) moduleIdx = savedModuleIdx;
     if (savedDash?.githubFilter) ghFilter = savedDash.githubFilter;
     if (savedDash?.githubType) ghType = savedDash.githubType;
     if (savedDash?.githubState) ghState = savedDash.githubState;
@@ -400,7 +416,7 @@
   }
 
   $effect(() => {
-    if (modulePrefsReady && MODULES[moduleIdx]) {
+    if (modulePrefsReady && $userSettingsHydrated && MODULES[moduleIdx]) {
       patchUserSettings({
         dashboard: {
           moduleId: MODULES[moduleIdx].id,
@@ -495,15 +511,15 @@
         {#key moduleIdx}
           <div class="module-slide" in:fly={{ x: slideDir * 40, duration: 220, opacity: 0 }}>
             {#if MODULES[moduleIdx].id === 'planta'}
-              <Plant size={moduleSize} wilted={isWilted} />
+              <Plant size={moduleSize} wilted={isWilted} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'galaxia'}
-              <GalaxyModule size={moduleSize} />
+              <GalaxyModule size={moduleSize} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'montana'}
-              <MountainModule size={moduleSize} />
+              <MountainModule size={moduleSize} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'ciudad'}
-              <CityModule size={moduleSize} />
+              <CityModule size={moduleSize} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'orbita'}
-              <OrbitModule size={moduleSize} />
+              <OrbitModule size={moduleSize} {previewStage} />
             {/if}
           </div>
         {/key}
@@ -521,6 +537,21 @@
           ></button>
         {/each}
       </div>
+      {#if $devMode}
+        <!-- #1822 — dev-only stage preview, incl. the max stage (6) -->
+        <div class="stage-preview">
+          <span class="stage-preview-label mono">{$t('home.stagePreview')}</span>
+          {#each [0, 1, 2, 3, 4, 5, 6] as s (s)}
+            <button
+              class="stage-btn mono"
+              class:active={previewStage === s}
+              onclick={() => (previewStage = previewStage === s ? null : s)}
+              aria-label={$t('home.stagePreviewLabel', { values: { n: s } })}
+              title={$t('home.stagePreviewLabel', { values: { n: s } })}
+            >{s}</button>
+          {/each}
+        </div>
+      {/if}
     </div>
   {:else if wid === 'stats-xp'}
     <div class="widget-centered">
@@ -566,7 +597,7 @@
   {:else if wid === 'quick-capture'}
     <!-- quick-capture widget moved to notes page -->
   {:else if wid === 'mood-tracker'}
-    <!-- mood-tracker widget removed from dashboard per user request -->
+    <MoodWidget />
   {:else if wid === 'recent-notes'}
     <!-- recent-notes widget removed from dashboard per user request -->
   {:else if wid === 'github-issues'}
@@ -731,6 +762,45 @@
     background: var(--text-secondary);
     width: 14px;
     border-radius: 3px;
+  }
+
+  /* #1822 — dev-mode stage preview row */
+  .stage-preview {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .stage-preview-label {
+    font-size: 8px;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    margin-right: 2px;
+    text-transform: uppercase;
+  }
+
+  .stage-btn {
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--text-muted);
+    font-size: 8px;
+    padding: 0;
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .stage-btn:hover {
+    border-color: var(--text-muted);
+    color: var(--text-secondary);
+  }
+  .stage-btn.active {
+    border-color: var(--text-secondary);
+    color: var(--text-primary);
   }
 
 

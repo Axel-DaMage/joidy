@@ -4,11 +4,8 @@
   // X/Y with a real completion meter) plus slim horizontal KPI rows for the
   // state inventory. All values are derived client-side from the goals list —
   // no extra requests.
-  import Target from 'lucide-svelte/icons/target';
-  import CheckCircle2 from 'lucide-svelte/icons/check-circle-2';
-  import Pause from 'lucide-svelte/icons/pause';
-  import CalendarCheck from 'lucide-svelte/icons/calendar-check';
-  import { t } from 'svelte-i18n';
+  import { Target, CheckCircle2, Pause, CalendarCheck } from '$lib/icons';
+        import { t } from 'svelte-i18n';
 
   interface Props {
     /** Goals in state ACTIVE. */

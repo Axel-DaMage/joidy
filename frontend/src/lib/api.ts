@@ -326,6 +326,26 @@ export interface Goal {
   updated_at: string;
 }
 
+/** Weekly goal review status (#1817). Scheduling state lives in the
+ *  ``user_settings:goal-review`` blob; the API computes due-ness and the
+ *  active-vs-cap counts. */
+export interface GoalReviewStatus {
+  due: boolean;
+  /** ISO date of the current cycle's scheduled day. */
+  scheduled_for: string;
+  last_weekly_review_at: string | null;
+  /** ``date.weekday()`` convention: 0 = Monday … 6 = Sunday. */
+  review_weekday: number;
+  ritual_active_goal_cap: number;
+  active_count: number;
+  paused_count: number;
+  over_cap: boolean;
+  /** Goal ids already decided in the current cycle (resume support). */
+  decided_ids: number[];
+  /** Present only on the POST /review/complete response. */
+  skipped?: boolean;
+}
+
 export interface GraphNode {
   id: number | string;
   type: 'tag' | 'note' | 'unresolved';
@@ -436,6 +456,8 @@ export interface PersonalStreak {
   frequency: string;
   frequency_days: number;
   snowball_mode?: boolean;
+  is_system?: boolean;
+  system_key?: string | null;
   is_archived: boolean;
   current_streak: number;
   longest_streak: number;
@@ -1149,6 +1171,121 @@ export interface ContactWriteInput {
   etag?: string | null;
 }
 
+// ── Daily Startup ritual ("Arranque") — #1809/#1812 ──────────────────────────
+// CONTRACT: the backend lands with #1808 (feat/1808-daily-ritual-session) and
+// is NOT on development yet — every ritual call lives in the `api.ritual`
+// namespace below so the merge-time reconciliation is a one-file diff.
+
+export type RitualStartupStatus = 'pending' | 'in_progress' | 'completed' | 'skipped';
+
+/** Canonical Startup step ids in pipeline order (`api/services/ritual_service.py`). */
+export type RitualStepId =
+  | 'close_yesterday'
+  | 'checkin'
+  | 'empty'
+  | 'choose'
+  | 'schedule'
+  | 'launch';
+
+/** The day's plan stored in `plan_json` (validated server-side on completion). */
+export interface RitualPlan {
+  primary_goal_id?: number;
+  secondary_goal_ids?: number[];
+  light_task_ids?: number[];
+  carry_over_goal_ids?: number[];
+  dropped_goal_ids?: number[];
+}
+
+/** Serialized `DailySession` row — the response shape of `POST /ritual/*`. */
+export interface RitualSession {
+  id: number;
+  user_id: number;
+  /** ISO date (YYYY-MM-DD) of the ritual day (post-cutoff). */
+  day: string;
+  startup_status: RitualStartupStatus;
+  /** Resume pointer the takeover reopens at — a step id string. */
+  startup_step: string | null;
+  startup_started_at: string | null;
+  startup_completed_at: string | null;
+  skipped_at: string | null;
+  closed_at: string | null;
+  close_mode: 'manual' | 'auto' | null;
+  plan: RitualPlan | null;
+  retro_line: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** Optional end-of-day metadata returned by `POST /ritual/close` when the
+ * backend includes it. The base contract is the serialized session; these
+ * fields are additive so older backends simply leave them undefined. */
+export interface RitualCloseSummaryPayload {
+  completed_goals?: number;
+  pending_goals?: number;
+  xp_awarded?: number;
+  /** Count of stale sessions bulk-closed while closing today (#1813). */
+  auto_closed_sessions?: number;
+}
+
+/** `POST /ritual/close` response — the serialized session plus optional
+ * close-summary metadata. */
+export type RitualCloseResponse = RitualSession & {
+  summary?: RitualCloseSummaryPayload;
+  completed_goals?: number;
+  pending_goals?: number;
+  xp_awarded?: number;
+  auto_closed_sessions?: number;
+  gamification?: Pick<GamificationResult, 'xp_awarded'>;
+};
+
+/** `GET /ritual/today` — session for the current ritual day plus step context. */
+export interface RitualToday {
+  session: RitualSession;
+  ritual_day: string;
+  cutoff_hour: number;
+  /** Whether the mandatory Startup lock is enabled server-side (#1819).
+   * Optional for backwards compatibility: an older backend omits the field,
+   * which consumers must treat as `true` (locked). */
+  startup_lock_enabled?: boolean;
+  /** Applicable Startup step ids in canonical order (`close_yesterday` is
+   * omitted when no previous session is left open). */
+  steps: RitualStepId[];
+  /** Yesterday's session is still open → the takeover prepends a close step. */
+  yesterday_open: boolean;
+  previous_session: RitualSession | null;
+}
+
+/** `GET /ritual/shortlist` candidate (#1810) — shallow ranked goal reference
+ * plus why it was picked. Consumers resolve `goal_id` against the goals list.
+ */
+export interface RitualShortlistItem {
+  goal_id: number;
+  title: string;
+  state: GoalState;
+  context: GoalContext;
+  temporality: Goal['temporality'];
+  priority: number;
+  reasons: string[];
+}
+
+export type RitualShortlistLimitSource = 'manual' | 'base' | 'adaptive' | 'capacity';
+
+export interface RitualShortlist {
+  candidates: RitualShortlistItem[];
+  /** Cap on secondary goals for the day (light tasks never count). */
+  limit: number;
+  limit_source: RitualShortlistLimitSource;
+}
+
+/** `GET /ritual/inbox` item (#1811) — one row of the unified triage list. */
+export interface RitualInboxItem {
+  id: number;
+  kind: 'note' | 'goal' | 'vault_note';
+  title: string;
+  preview: string;
+  origin: string;
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
@@ -1229,10 +1366,12 @@ export const api = {
       req<GamificationResult>('POST', '/gamification/pomodoro', data, { silent: true }),
     history: (days = 30) =>
       req<{ date: string; xp: number }[]>('GET', `/gamification/streak-history?days=${days}`),
-    events: (limit = 20) =>
+    events: (limit = 20, opts?: RequestOptions) =>
       req<{ type: string; xp: number; at: string }[]>(
         'GET',
-        `/gamification/recent-events?limit=${limit}`
+        `/gamification/recent-events?limit=${limit}`,
+        undefined,
+        opts
       ),
   },
 
@@ -1293,6 +1432,16 @@ export const api = {
     complete: (id: number) =>
       req<{ goal: Goal; gamification: GamificationResult }>('POST', `/goals/${id}/complete`),
     fail: (id: number) => req<Goal>('POST', `/goals/${id}/fail`),
+    pause: (id: number) => req<Goal>('POST', `/goals/${id}/pause`),
+    resume: (id: number) => req<Goal>('POST', `/goals/${id}/resume`),
+    reviewStatus: (opts?: RequestOptions) =>
+      req<GoalReviewStatus>('GET', '/goals/review/status', undefined, opts),
+    reviewDecision: (goalId: number) =>
+      req<GoalReviewStatus>('POST', '/goals/review/decision', { goal_id: goalId }),
+    reviewComplete: (skipped = false) =>
+      req<GoalReviewStatus>('POST', '/goals/review/complete', { skipped }),
+    updateReviewSettings: (data: { review_weekday?: number; ritual_active_goal_cap?: number }) =>
+      req<GoalReviewStatus>('PUT', '/goals/review/settings', data),
     delete: (id: number) => req<void>('DELETE', `/goals/${id}`),
     streak: () => req<{ current_streak: number; best_streak: number }>('GET', '/goals/streak'),
     resolveRemoval: (id: number, action: 'delete' | 'manual' | 'cancel') =>
@@ -1935,11 +2084,13 @@ export const api = {
         obsidian_vault_path,
       }),
 
-    get: () =>
+    get: (opts?: RequestOptions) =>
       req<{
         gemini_api_key: string | null;
         obsidian_vault_path: string | null;
         daily_notes_folder: string | null;
+        vault_objectives_folder: string | null;
+        vault_skills_folder: string | null;
         github_username: string | null;
         github_token: string | null;
         github_client_id: string | null;
@@ -1951,12 +2102,17 @@ export const api = {
         llm_model: string | null;
         embedding_model: string | null;
         app_env: string | null;
+        vault_inbox_folder: string | null;
+        ritual_day_cutoff_hour: string | null;
         configured_keys: string[];
-      }>('GET', '/config/'),
+      }>('GET', '/config/', undefined, opts),
     update: (data: {
       gemini_api_key?: string;
       obsidian_vault_path?: string;
       daily_notes_folder?: string;
+      vault_inbox_folder?: string;
+      vault_objectives_folder?: string;
+      vault_skills_folder?: string;
       github_token?: string;
       github_username?: string;
       github_client_id?: string;
@@ -1970,6 +2126,7 @@ export const api = {
       embedding_model?: string;
       telegram_bot_token?: string;
       telegram_allowed_user_id?: string;
+      ritual_day_cutoff_hour?: string;
     }) =>
       req<{
         status: string;
@@ -2091,19 +2248,19 @@ export const api = {
   // Generic per-user JSON settings persisted in the DB (#969). Values are
   // namespaced server-side; `key` must match /^[a-z][a-z0-9_-]{0,62}$/.
   userSettings: {
-    get: <T = unknown>(key: string) =>
+    get: <T = unknown>(key: string, opts?: RequestOptions) =>
       req<{ key: string; value: T | null }>(
         'GET',
         `/user-settings/${encodeURIComponent(key)}`,
         undefined,
-        { silent: true }
+        { silent: true, ...opts }
       ),
-    set: (key: string, value: unknown) =>
+    set: (key: string, value: unknown, opts?: RequestOptions) =>
       req<{ key: string; value: unknown }>(
         'PUT',
         `/user-settings/${encodeURIComponent(key)}`,
         { value },
-        { silent: true }
+        { silent: true, ...opts }
       ),
   },
 
@@ -2269,5 +2426,48 @@ export const api = {
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       return req<ContactGroupList>('GET', `/integrations/contacts/groups${suffix}`, undefined, { providerAuth: true });
     },
+  },
+
+  // ── Daily Startup ritual ("Arranque") — #1809/#1812 ──────────────────────
+  // Backend: api/routers/ritual.py (#1808) — NOT on development yet. Reads are
+  // silent: while the backend is absent every call 404s and the takeover
+  // simply never engages. Reconciliation = this block only.
+  ritual: {
+    /** Lazily creates/returns today's session — drives the app-wide lock. */
+    today: () => req<RitualToday>('GET', '/ritual/today', undefined, { silent: true }),
+    /** Persist the resume pointer (step id) so a reload or a second device
+     * resumes in place. Idempotent; a completed Startup is terminal. */
+    startupStep: (step: RitualStepId) =>
+      req<RitualSession>('POST', '/ritual/startup/step', { step }),
+    /** Server-validated, idempotent completion of the Startup. The plan is
+     * required: a primary goal plus optional secondaries and light tasks. */
+    startupComplete: (plan: {
+      primary_goal_id: number;
+      secondary_goal_ids?: number[];
+      light_task_ids?: number[];
+    }) => req<RitualSession>('POST', '/ritual/startup/complete', { plan }),
+    /** "Skip today" — unlocks the app; a "Do Startup" entry stays available
+     * until completed or the ritual day rolls over. */
+    startupSkip: () => req<RitualSession>('POST', '/ritual/startup/skip'),
+    /** Close a ritual day. `day` defaults to the current ritual day (manual
+     * close); passing a past day's date resolves that still-open session with
+     * close_mode=auto — the Startup step-0 path. Carry-over is the default. */
+    close: (
+      input?: {
+        day?: string;
+        retro_line?: string;
+        carry_over_goal_ids?: number[];
+        dropped_goal_ids?: number[];
+      },
+      opts?: RequestOptions
+    ) => req<RitualCloseResponse>('POST', '/ritual/close', input ?? {}, opts),
+    /** Ranked candidates for the Choose step (#1810). May 404 until that
+     * backend lands — callers fall back to top active goals by priority. */
+    shortlist: () =>
+      req<RitualShortlist>('GET', '/ritual/shortlist', undefined, { silent: true }),
+    /** Unified triage list (#1811). Lives outside the ritual namespace so
+     * the same inbox stays usable outside the ritual flow. */
+    inbox: () =>
+      req<RitualInboxItem[]>('GET', '/inbox', undefined, { silent: true }),
   },
 };

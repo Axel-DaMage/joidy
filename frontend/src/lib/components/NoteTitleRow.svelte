@@ -1,7 +1,6 @@
 <script lang="ts">
   import DynamicIcon from './DynamicIcon.svelte';
   import NoteIconSettingsModal from './NoteIconSettingsModal.svelte';
-  import { activeIconPack } from '$lib/stores/settings';
   import { extractFrontmatter, getFileIcon } from '$lib/utils/fileTree';
   import { updateFrontmatterInContent } from '$lib/utils/noteContent';
   import { t } from 'svelte-i18n';
@@ -41,9 +40,10 @@
   let noteIconPack = $derived(iconMeta.pack || undefined);
 
   function pickIcon(ic: string) {
+    // Note: iconPack frontmatter is no longer written — icon names are
+    // canonical lucide names and the pack is purely a render-time concern.
     updateFrontmatterMany([
       ['icon', ic],
-      ['iconPack', $activeIconPack],
     ]);
   }
 

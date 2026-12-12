@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import ExternalLink from 'lucide-svelte/icons/external-link';
+  import { ExternalLink } from '$lib/icons';
   import DynamicIcon from './DynamicIcon.svelte';
   import SettingsGmail from './SettingsGmail.svelte';
   import { api } from '$lib/api';

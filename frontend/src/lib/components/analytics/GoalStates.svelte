@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Layers from 'lucide-svelte/icons/layers';
+  import { Layers } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import CountUp from '$lib/components/CountUp.svelte';
   import type { AnalyticsOverview } from '$lib/api';

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { browser } from '$app/env';
-  import { ArrowLeft, CircleCheckBig, Save, TriangleAlert } from 'lucide-svelte';
+  import { ArrowLeft, CircleCheckBig, Save, TriangleAlert } from '$lib/icons';
   import DynamicIcon from './DynamicIcon.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import SettingsAppearance from './SettingsAppearance.svelte';
@@ -74,6 +74,9 @@
     gemini_api_key: '',
     obsidian_vault_path: '',
     daily_notes_folder: '',
+    vault_inbox_folder: '',
+    vault_objectives_folder: '',
+    vault_skills_folder: '',
     github_token: '',
     github_username: '',
     github_client_id: '',
@@ -137,6 +140,9 @@
         gemini_api_key: config.gemini_api_key || '',
         obsidian_vault_path: config.obsidian_vault_path || '',
         daily_notes_folder: config.daily_notes_folder || '',
+        vault_inbox_folder: config.vault_inbox_folder || '',
+        vault_objectives_folder: config.vault_objectives_folder || '',
+        vault_skills_folder: config.vault_skills_folder || '',
         github_token: '',
         github_username: config.github_username || '',
         github_client_id: config.github_client_id || '',

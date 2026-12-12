@@ -9,6 +9,12 @@
   import { logger } from '$lib/utils/logger';
   import { getLocale } from '$lib/stores/locale';
   import { goalEditor } from '$lib/stores/goalEditor.svelte';
+  import {
+    GOAL_PRIORITY_OPTIONS,
+    goalPriorityScore,
+    goalPrioritySelection,
+    type GoalPrioritySelection,
+  } from '$lib/utils/goalTriage';
   import NoteLinkPicker from './NoteLinkPicker.svelte';
 
   interface Props {
@@ -44,7 +50,7 @@
 
   // Local mirrors of editable fields — synced from the store whenever the
   // goal object changes, committed back to the API on change/blur.
-  let editPriority = $state(0);
+  let editPriority = $state<GoalPrioritySelection>('NONE');
   let editLimitDays = $state<number | null>(null);
   let editMeasurement = $state<Goal['measurement_type']>('COUNT');
   let editTarget = $state(1);
@@ -53,7 +59,7 @@
 
   $effect(() => {
     const g = goalEditor.goal;
-    editPriority = g?.priority ?? 0;
+    editPriority = goalPrioritySelection(g?.priority ?? 0);
     editLimitDays = g?.max_assignment_days ?? null;
     editMeasurement = g?.measurement_type ?? 'COUNT';
     editTarget = g?.target_value ?? 1;
@@ -153,12 +159,12 @@
             id="goal-prop-priority"
             class="input"
             bind:value={editPriority}
-            onchange={() => updateGoal({ priority: editPriority })}
+            onchange={() => updateGoal({ priority: goalPriorityScore(editPriority) })}
             disabled={updating}
           >
-            {#each [0, 1, 2, 3, 4, 5] as p}
+            {#each GOAL_PRIORITY_OPTIONS as p (p)}
               <option value={p}
-                >{p === 0
+                >{p === 'NONE'
                   ? $t('goalDetail.priorityNone')
                   : $t('goalDetail.priorityLevel', { values: { level: p } })}</option
               >

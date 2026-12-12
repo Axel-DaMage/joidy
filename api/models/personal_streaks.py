@@ -31,6 +31,8 @@ class PersonalStreak(Base):
     frequency = Column(String, default="daily")  # 'daily' | 'every_n'
     frequency_days = Column(Integer, default=1)  # Every N days (1 = daily)
     snowball_mode = Column(Boolean, default=False)  # True = streak never fails/resets on missed days
+    is_system = Column(Boolean, default=False)  # System-managed (e.g. daily_ritual): router guards apply
+    system_key = Column(String, nullable=True)  # Unique identity for system streaks ('daily_ritual', ...)
     is_archived = Column(Boolean, default=False)
     best_streak = Column(Integer, default=0)  # Historical record
     total_checkins = Column(Integer, default=0)  # Accumulated check-in count
@@ -49,6 +51,8 @@ class PersonalStreak(Base):
         # list_streaks filters on is_archived and category on every request (#403).
         Index("ix_personal_streaks_is_archived", "is_archived"),
         Index("ix_personal_streaks_category", "category"),
+        # Exactly one row per system_key (system streaks like 'daily_ritual').
+        Index("uq_personal_streaks_system_key", "system_key", unique=True),
         Index("ix_personal_streaks_active", "id", postgresql_where=(is_archived == False)),  # noqa: E712 -- SQLAlchemy partial-index predicate requires ==
     )
 

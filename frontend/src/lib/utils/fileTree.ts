@@ -274,9 +274,7 @@ function rawToTreeNodes(map: Record<string, RawNode>, parentPath: string, sortMo
       }
     })
     .sort((a, b) => {
-      // Always put folders first, _joidy last
-      if (a.name.startsWith('_') && !b.name.startsWith('_')) return 1;
-      if (!a.name.startsWith('_') && b.name.startsWith('_')) return -1;
+      // Always put folders first
       if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
 
       // Both are of same type. If folders, always A-Z (or Z-A)

@@ -5,9 +5,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
-  import Paperclip from 'lucide-svelte/icons/paperclip';
-  import X from 'lucide-svelte/icons/x';
-  import Send from 'lucide-svelte/icons/send';
+  import { Paperclip, X, Send } from '$lib/icons';
 
   /** Backend caps (gmail_service): ≤10 attachments, ≤20 MB decoded total. */
   const MAX_ATTACHMENTS = 10;

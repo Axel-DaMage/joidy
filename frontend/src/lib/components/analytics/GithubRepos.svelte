@@ -1,8 +1,7 @@
 <script lang="ts">
   import ChartCard from './ChartCard.svelte';
-  import FolderGit2 from 'lucide-svelte/icons/folder-git-2';
-  import Lock from 'lucide-svelte/icons/lock';
-  import type { GithubSummary } from '$lib/api';
+  import { FolderGit2, Lock } from '$lib/icons';
+    import type { GithubSummary } from '$lib/api';
   import { t } from 'svelte-i18n';
 
   // Top repositories by commits in the window (GitHub GraphQL summary).

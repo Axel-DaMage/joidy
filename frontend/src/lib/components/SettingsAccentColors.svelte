@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AlertTriangle, Minus, Plus } from 'lucide-svelte';
+  import { AlertTriangle, Minus, Plus } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import {
     accentColors,

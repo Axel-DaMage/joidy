@@ -12,7 +12,6 @@ import {
   showFrontmatter,
   showTrash,
   showHiddenFiles,
-  writeInObsidian,
   use24HourClock,
   hideTagsLine,
   devMode,
@@ -61,7 +60,6 @@ describe('settings store — initial values', () => {
     expect(get(showTrash)).toBe(true);
     expect(get(showFrontmatter)).toBe(false);
     expect(get(showHiddenFiles)).toBe(false);
-    expect(get(writeInObsidian)).toBe(false);
   });
 
   it('use24HourClock defaults to true, hideTagsLine true', () => {
@@ -168,9 +166,15 @@ describe('activeIconPack store', () => {
   });
 
   it('set() persists and updates', () => {
-    activeIconPack.set('material');
-    expect(get(activeIconPack)).toBe('material');
-    expect(localStorage.getItem('joidy-icon-pack')).toBe('material');
+    activeIconPack.set('phosphor');
+    expect(get(activeIconPack)).toBe('phosphor');
+    expect(localStorage.getItem('joidy-icon-pack')).toBe('phosphor');
+  });
+
+  it('init() sanitizes the never-implemented material value', () => {
+    localStorage.setItem('joidy-icon-pack', 'material');
+    activeIconPack.init();
+    expect(get(activeIconPack)).toBe('lucide');
   });
 });
 

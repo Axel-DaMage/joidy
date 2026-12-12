@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleQuantize } from 'd3';
-  import Clock from 'lucide-svelte/icons/clock';
+  import { Clock } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';

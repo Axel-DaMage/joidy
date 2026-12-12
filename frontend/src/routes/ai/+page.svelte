@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
-  import { Activity, Brain } from 'lucide-svelte';
+  import { Activity, Brain } from '$lib/icons';
   import BetaBanner from '$lib/components/BetaBanner.svelte';
   import AiDisclosure from '$lib/components/AiDisclosure.svelte';
   import { aiStatusFromUsage } from '$lib/utils/aiStatus';

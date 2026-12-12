@@ -48,12 +48,8 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
   import { locale } from '$lib/stores/locale';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Repeat from 'lucide-svelte/icons/repeat';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import X from 'lucide-svelte/icons/x';
-  import StreakIcon from '$lib/components/StreakIcon.svelte';
+  import { Lock, Repeat, Sparkles, FileText, X } from '$lib/icons';
+          import StreakIcon from '$lib/components/StreakIcon.svelte';
   import {
     monthCellsFor,
     weekDaysFor,

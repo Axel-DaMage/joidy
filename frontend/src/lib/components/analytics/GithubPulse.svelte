@@ -1,6 +1,6 @@
 <script lang="ts">
   import ChartCard from './ChartCard.svelte';
-  import Activity from 'lucide-svelte/icons/activity';
+  import { Activity } from '$lib/icons';
   import type { GithubSummary } from '$lib/api';
   import { t } from 'svelte-i18n';
 

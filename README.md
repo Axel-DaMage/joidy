@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/JOIDY-v1.1.0-beta.9-blue?style=for-the-badge" alt="Joidy">
+  <img src="https://img.shields.io/badge/JOIDY-v2.1.1-blue?style=for-the-badge" alt="Joidy">
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
     <img src="https://img.shields.io/badge/License-GPL_v3-181717?style=for-the-badge" alt="License">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/releases">
-    <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?style=for-the-badge" alt="Release">
+    <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?include_prereleases&sort=semver&style=for-the-badge" alt="Release">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/discussions">
     <img src="https://img.shields.io/badge/Discussions-join-5865F2?style=for-the-badge&logo=github" alt="Discussions">
@@ -29,7 +29,14 @@
   <a href="#aur">AUR</a>
 </p>
 
-Personal knowledge management system with gamification. Manage notes, goals, streaks, and skills through a web dashboard with AI-powered features.
+Personal knowledge management system with gamification — notes, goals, planning and habits in one self-hosted dashboard with AI-powered features.
+
+- **Planning suite** — calendar with month/week/agenda/year views, drag-and-drop tasks, recurrence, reminders and two-way Google Calendar sync
+- **Goals workspace** — inbox triage with energy context, prioritized execution mode, analytics and history
+- **Notes & knowledge** — Obsidian vault sync, tags graph, skills tree, streaks and XP gamification
+- **Timers** — pomodoro, stopwatch, alarms and parallel timers with a live status-bar widget
+- **Integrations** — Gmail, Google Calendar/Contacts/Tasks, GitHub, Telegram, Strava, Spotify
+- **AI chat** — RAG over your own notes with Gemini/OpenAI/Anthropic/Cohere/Ollama/OpenRouter providers
 
 ---
 
@@ -40,7 +47,7 @@ Personal knowledge management system with gamification. Manage notes, goals, str
 ### Linux / macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.1.1/scripts/install.sh | bash
 ```
 
 Clona el repo, genera secretos automáticamente e instala el comando `joidy`. Luego:
@@ -58,10 +65,10 @@ Docker Desktop en Windows requiere WSL2. El camino más simple:
 # 1. Instala WSL2 con Ubuntu (como Administrador, una sola vez):
 wsl --install
 # 2. Reinicia y abre Ubuntu desde el menú de inicio, luego pega:
-#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.sh | bash
+#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.1.1/scripts/install.sh | bash
 ```
 
-> PowerShell nativo (sin WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v1.1.0-beta.9/scripts/install.ps1 | iex`
+> PowerShell nativo (sin WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.1.1/scripts/install.ps1 | iex`
 
 ### Otros métodos
 

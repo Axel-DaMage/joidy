@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ChartColumn from 'lucide-svelte/icons/chart-column';
+  import { ChartColumn } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';
