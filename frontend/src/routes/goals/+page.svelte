@@ -1055,6 +1055,15 @@
   // `new` bypasses it deliberately (see below).
   let lastDeepLinkHref: string | null = null;
 
+  function stripDeepLinkParams(url: Pick<URL, 'href'>, params: readonly string[]): void {
+    const clean = new URL(url.href);
+    for (const param of params) clean.searchParams.delete(param);
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
+    void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
+      logger.error(e)
+    );
+  }
+
   function consumeDeepLinkParams(
     url: Pick<URL, 'href'> & { searchParams: Pick<URLSearchParams, 'get'> }
   ): void {
@@ -1065,19 +1074,17 @@
     // (showAddForm = true), which keeps the onMount + afterNavigate
     // double-observation on SPA arrival harmless. Single-use: the param is
     // stripped once handled.
-    if (isCreateIntent(url)) {
+    const wantsNew = isCreateIntent(url);
+    if (wantsNew) {
       // Same open-path reset toggleNewGoalForm applies (#1092).
       newFailEmojiManual = false;
       newFailIconManual = false;
       showAddForm = true;
-      const clean = new URL(url.href);
-      clean.searchParams.delete('new');
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
-      void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
-        logger.error(e)
-      );
     }
-    if (url.href === lastDeepLinkHref) return;
+    if (url.href === lastDeepLinkHref) {
+      if (wantsNew) stripDeepLinkParams(url, ['new', 'date']);
+      return;
+    }
     const tabParam = url.searchParams.get('tab');
     const dateParam = url.searchParams.get('date');
     if (tabParam === 'analytics') {
@@ -1088,18 +1095,11 @@
     }
     const validTab = tabParam !== null && (VALID_TABS as readonly string[]).includes(tabParam);
     const validDate = dateParam !== null && ISO_DAY.test(dateParam);
-    if (!validTab && !validDate) return;
+    if (!validTab && !validDate && !wantsNew) return;
     lastDeepLinkHref = url.href;
     if (validTab) currentTab = tabParam as typeof currentTab;
     if (validDate && dateParam) selectPlanningDay(dateParam);
-    if (dateParam !== null) {
-      const clean = new URL(url.href);
-      clean.searchParams.delete('date');
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
-      void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
-        logger.error(e)
-      );
-    }
+    if (dateParam !== null || wantsNew) stripDeepLinkParams(url, ['date', 'new']);
   }
 
   afterNavigate((nav) => {
