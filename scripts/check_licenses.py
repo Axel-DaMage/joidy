@@ -81,6 +81,9 @@ REVIEW_PATTERNS = [
     r"^CECILL",
     r"^CC-BY-SA",
     r"^GPL-2\.0$",  # bare deprecated id — ambiguous (only vs or-later)
+    r"^AGPL$",  # bare id — ambiguous (AGPL-1.0 is denied, 3.0 is ours)
+    r"^AGPLV",  # shorthand like AGPLv3 — ambiguous without version suffix
+    r"AFFERO",  # verbose names ("GNU AFFERO GENERAL PUBLIC LICENSE …")
     r"^LICENSEREF",
 ]
 
