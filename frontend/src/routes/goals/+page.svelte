@@ -78,7 +78,7 @@
   } from '$lib/utils/userSettings';
   import { loadPref, savePref, removePref } from '$lib/utils/persistedState';
   import { logger } from '$lib/utils/logger';
-  import { isCreateIntent } from '../../lib/utils/deepLinkIntent';
+  import { isCreateIntent } from '$lib/utils/deepLinkIntent';
   import {
     GOALS_SPECIFIC_COLOR_PRESETS,
     DEFAULT_GOAL_COLOR,

@@ -16,7 +16,7 @@
     setCachedData,
   } from '$lib/utils/userSettings';
   import { loadPref } from '$lib/utils/persistedState';
-  import { createIntentConsumer } from '../../lib/utils/deepLinkIntent';
+  import { createIntentConsumer } from '$lib/utils/deepLinkIntent';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { locale as localeStore } from '$lib/stores/locale';
   import { openShare } from '$lib/stores/shareAchievement';
