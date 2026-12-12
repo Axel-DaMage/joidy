@@ -94,7 +94,7 @@
 
   {#if loading}
     <div class="pl-grid">
-      {#each Array(4) as _}
+      {#each Array(4) as _, i (i)}
         <div class="pl-skel"></div>
       {/each}
     </div>

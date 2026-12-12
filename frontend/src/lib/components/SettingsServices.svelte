@@ -109,7 +109,7 @@
   {:else}
     <!-- Service status list -->
     <div class="power-service-list">
-      {#each powerStatus.services as svc}
+      {#each powerStatus.services as svc (svc.name)}
         <div class="power-service-row">
           <span class="power-service-name">{SERVICE_LABELS[svc.name] || svc.name}</span>
           <span

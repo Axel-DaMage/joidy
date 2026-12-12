@@ -321,7 +321,7 @@
             <div class="field">
               <span class="field-label">{$t('streakCreateModal.visualTheme')}</span>
               <div class="theme-grid">
-                {#each THEMES as themeOpt}
+                {#each THEMES as themeOpt (themeOpt.id)}
                   <button class="theme-btn" class:selected={theme === themeOpt.id} aria-pressed={theme === themeOpt.id} onclick={() => theme = themeOpt.id}>
                     {themeOpt.label}
                   </button>
@@ -372,7 +372,7 @@
             {#if !useIcon}
               <div class="field icon-picker-field">
                 <div class="emoji-grid">
-                  {#each EMOJIS as e}
+                  {#each EMOJIS as e (e)}
                     <button class="emoji-btn" class:selected={emoji === e} aria-pressed={emoji === e} onclick={() => { emoji = e; emojiManual = true; }}>{e}</button>
                   {/each}
                 </div>
@@ -386,7 +386,7 @@
             <div class="field">
               <span class="field-label">{$t('streakCreateModal.color')}</span>
               <div class="color-grid">
-                {#each COLOR_PRESETS as c}
+                {#each COLOR_PRESETS as c (c.hex)}
                   <button
                     class="color-btn"
                     class:selected={color === c.hex}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import TagChip from './TagChip.svelte';
   import { findNoteByTitle } from '$lib/stores/notes';
   import { folderMetaStore, updateFolderMeta } from '$lib/stores/settings';
@@ -135,13 +136,13 @@
   </div>
   {#if showTags && note.tags.length > 0}
     <div class="note-tags">
-      {#each note.tags.slice(0, 4) as tag}
+      {#each note.tags.slice(0, 4) as tag (tag)}
         <TagChip
           {tag}
           onclick={(tag) => {
             const linkedNote = findNoteByTitle(tag);
             if (linkedNote) {
-              goto(`/notes?id=${linkedNote.id}`);
+              goto(resolve(`/notes?id=${linkedNote.id}`));
             }
           }}
         />

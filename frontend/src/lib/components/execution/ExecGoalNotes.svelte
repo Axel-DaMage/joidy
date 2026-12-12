@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { StickyNote, CalendarClock, ChevronDown, Plus, ExternalLink } from '$lib/icons';
           import { api, type Goal, type Note } from '$lib/api';
   import { logger } from '$lib/utils/logger';
@@ -117,7 +118,7 @@
   }
 
   function openInNotes() {
-    if (note) void goto(`/notes?id=${note.id}`);
+    if (note) void goto(resolve(`/notes?id=${note.id}`));
   }
 
 </script>

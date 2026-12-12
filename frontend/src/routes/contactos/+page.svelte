@@ -6,6 +6,8 @@
   import { onMount, onDestroy } from 'svelte';
   import { page } from '$app/state';
   import { pushState, replaceState } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import type { ResolvedPathname } from '$app/types';
   import { api, type Contact, type ContactGroup } from '$lib/api';
   import { contactsStatus, loadContactsStatus } from '$lib/stores/contacts';
   import { startGoogleConnect, type GoogleConnectHandle } from '$lib/utils/googleConnect';
@@ -163,7 +165,7 @@
       if (trimmed) params.set('q', trimmed);
       // A new search invalidates the open detail — results changed.
       const qs = params.toString();
-      const target = `/contactos${qs ? `?${qs}` : ''}`;
+      const target = qs ? resolve(`/contactos?${qs}`) : resolve('/contactos');
       if (`${page.url.pathname}${page.url.search}` !== target) {
         replaceState(target, page.state);
       }
@@ -194,19 +196,21 @@
 
   // ── Navigation helpers ───────────────────────────────────────────────────
   // eslint-disable-next-line no-unused-vars -- 'params' only names the callback signature
-  function urlWithParams(mutate: (params: URLSearchParams) => void): string {
+  function urlWithParams(mutate: (params: URLSearchParams) => void): ResolvedPathname {
     const params = new URLSearchParams(page.url.search);
     mutate(params);
     const qs = params.toString();
-    return `/contactos${qs ? `?${qs}` : ''}`;
+    return qs ? resolve(`/contactos?${qs}`) : resolve('/contactos');
   }
 
   function selectContact(resourceName: string): void {
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- urlWithParams() already returns a resolve()d path
     pushState(urlWithParams((p) => p.set('contact', resourceName)), page.state);
   }
 
   function selectGroup(resourceName: string | null): void {
     replaceState(
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- urlWithParams() already returns a resolve()d path
       urlWithParams((p) => {
         if (resourceName) p.set('group', resourceName);
         else p.delete('group');
@@ -286,6 +290,7 @@
       await api.contacts.remove(target.resource_name);
       contacts = contacts.filter((c) => c.resource_name !== target.resource_name);
       if (selected?.resource_name === target.resource_name) {
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- urlWithParams() already returns a resolve()d path
         replaceState(urlWithParams((p) => p.delete('contact')), page.state);
         selected = null;
       }
@@ -630,7 +635,7 @@
                     <div class="detail-label"><Globe size={12} /> {$t('contacts.urls')}</div>
                     {#each selected.urls as url, i (url.value ?? `url-${i}`)}
                       {#if url.value}
-                        <a class="detail-line" href={url.value} target="_blank" rel="noopener noreferrer">
+                        <a class="detail-line" href={url.value} target="_blank" rel="noopener noreferrer external">
                           {url.value}
                         </a>
                       {/if}

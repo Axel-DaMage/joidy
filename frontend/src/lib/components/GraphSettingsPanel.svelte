@@ -210,7 +210,7 @@
             </p>
 
             <div class="groups-list">
-              {#each colorGroups as group, idx}
+              {#each colorGroups as group, idx (idx)}
                 <div class="group-row">
                   <input
                     type="color"

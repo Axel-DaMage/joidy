@@ -605,7 +605,7 @@
       // Analytics moved to its own page (#1499) — migrate the legacy tab.
       if (savedTab === 'analytics') {
         removePref('goals', 'tab');
-        void goto('/analytics', { replaceState: true });
+        void goto(resolve('/analytics'), { replaceState: true });
       } else if (savedTab && (VALID_TABS as readonly string[]).includes(savedTab)) {
         currentTab = savedTab as typeof currentTab;
       }
@@ -1561,7 +1561,7 @@
     // reload (#1673). The [id] page also records it for direct URL loads.
     lastEditedGoalId = goal.id;
     savePref('goals', 'editorGoalId', goal.id);
-    goto(`/goals/${goal.id}`);
+    goto(resolve('/goals/[id]', { id: String(goal.id) }));
   }
 
   // Shared toggle for every "Nuevo Objetivo" entry point (editor toolbar,
@@ -1806,7 +1806,7 @@
                         aria-label={$t('goalsPage.openNote')}
                         onclick={(e) => {
                           e.stopPropagation();
-                          void goto(`/notes?id=${goal.note_id}`);
+                          void goto(resolve(`/notes?id=${goal.note_id}`));
                         }}
                       >
                         <FileText size={13} />
@@ -2361,7 +2361,7 @@
               <div class="form-field">
                 <span class="label">{$t('goalsPage.repeatFrequency')}</span>
                 <div class="ng-freq-grid">
-                  {#each TEMPORALITIES as temp}
+                  {#each TEMPORALITIES as temp (temp)}
                     <button
                       class="ng-freq-btn"
                       class:active={newTemporality === temp}
@@ -2450,7 +2450,7 @@
                 {#if !useFailIcon}
                   <div class="ng-picker-field">
                     <div class="emoji-grid">
-                      {#each EMOJIS as e}
+                      {#each EMOJIS as e (e)}
                         <button
                           class="emoji-btn"
                           class:selected={newFailEmoji === e}
@@ -2479,7 +2479,7 @@
               <div class="form-field">
                 <span class="label">{$t('goalsPage.identityColor')}</span>
                 <div class="ng-color-grid">
-                  {#each COLOR_PRESETS as c}
+                  {#each COLOR_PRESETS as c (c.hex)}
                     <button
                       class="ng-color-btn"
                       class:selected={newGoalColor === c.hex}
@@ -2578,7 +2578,7 @@
                 <label for="new-goal-tag" class="label">{$t('goalsPage.tagSync')}</label>
                 <select id="new-goal-tag" class="input w-full" bind:value={newTagId}>
                   <option value={null}>{$t('goalsPage.manualUpdate')}</option>
-                  {#each notes as n}
+                  {#each notes as n (n.id)}
                     {@const tagId = tags.find((t) => t.name === n.title)?.id}
                     {#if tagId}
                       <option value={tagId}>{n.title} (Auto-rastreo)</option>
@@ -2834,7 +2834,7 @@
             class="btn btn-ghost"
             href={safeExternalUrl(detail.event.html_link)}
             target="_blank"
-            rel="noopener noreferrer">{$t('goalsPage.openInGoogle')}</a
+            rel="noopener noreferrer external">{$t('goalsPage.openInGoogle')}</a
           >
         {/if}
         {#if detail.kind === 'task' && detail.task.goal_id}
@@ -2844,7 +2844,7 @@
             onclick={() => {
               const gid = detail.task.goal_id;
               agendaDetail = null;
-              if (gid) goto(`/goals/${gid}`);
+              if (gid) goto(resolve('/goals/[id]', { id: String(gid) }));
             }}
           >
             {$t('goalsPage.viewGoal')}
@@ -2855,7 +2855,7 @@
           class="btn btn-ghost"
           onclick={() => {
             agendaDetail = null;
-            goto('/calendar');
+            goto(resolve('/calendar'));
           }}
         >
           {$t('goalsPage.openCalendar')}

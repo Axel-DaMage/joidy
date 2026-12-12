@@ -120,7 +120,7 @@
               values: { done: $pomodorosDone % 4, total: 4 },
             })}
           >
-            {#each Array(4) as _, i}
+            {#each Array(4) as _, i (i)}
               <span class="pdot" class:lit={i < $pomodorosDone % 4} aria-hidden="true"></span>
             {/each}
           </div>
@@ -160,7 +160,7 @@
               values: { done: $pomodorosDone % 4, total: 4 },
             })}
           >
-            {#each Array(4) as _, i}
+            {#each Array(4) as _, i (i)}
               <span class="pdot" class:lit={i < $pomodorosDone % 4} aria-hidden="true"></span>
             {/each}
           </div>

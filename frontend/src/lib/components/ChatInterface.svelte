@@ -117,7 +117,7 @@
           Pregunta sobre tus notas, metas y progreso. Joidy usa tu contexto personal para responder.
         </p>
         <div class="suggestions">
-          {#each defaultSuggestions as s}
+          {#each defaultSuggestions as s (s)}
             <button
               class="suggestion-chip"
               onclick={() => handleSuggestion(s)}
@@ -174,7 +174,7 @@
 
       {#if activeSuggestions.length && !$isLoading}
         <div class="followup-suggestions">
-          {#each activeSuggestions as s}
+          {#each activeSuggestions as s (s)}
             <button class="suggestion-chip small" onclick={() => handleSuggestion(s)}>
               {s}
             </button>

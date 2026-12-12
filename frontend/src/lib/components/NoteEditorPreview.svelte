@@ -4,6 +4,7 @@
   import { hideTagsLine } from '$lib/stores/settings';
   import { findNoteByTitle } from '$lib/stores/notes';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { logger } from '$lib/utils/logger';
   import type { Note } from '$lib/api';
 
@@ -65,12 +66,12 @@
       // [[Contact:Name]] → contacts page search (#43). Checked before the
       // note lookup: a note literally titled "Contact:X" would otherwise win.
       if (target.classList.contains('wikilink-contact')) {
-        goto(`/contactos?q=${encodeURIComponent(title)}`);
+        goto(resolve(`/contactos?q=${encodeURIComponent(title)}`));
         return;
       }
       const linkedNote = findNoteByTitle(title);
       if (linkedNote) {
-        goto(`/notes?id=${linkedNote.id}`);
+        goto(resolve(`/notes?id=${linkedNote.id}`));
       } else {
         // Future: Option to create missing note
         logger.log('Note not found:', title);
@@ -94,8 +95,8 @@
     <div class="backlinks-section">
       <h5 class="mono">ENLACES ENTRANTES</h5>
       <div class="backlinks-grid">
-        {#each backlinks as bl}
-          <button class="backlink-card" onclick={() => goto(`/notes?id=${bl.id}`)}>
+        {#each backlinks as bl (bl.id)}
+          <button class="backlink-card" onclick={() => goto(resolve(`/notes?id=${bl.id}`))}>
             <span class="bl-title">{bl.title}</span>
             <span class="bl-meta mono">{bl.source === 'obsidian' ? '⬡' : '◆'}</span>
           </button>
@@ -108,8 +109,8 @@
     <div class="backlinks-section">
       <h5 class="mono">NOTAS RELACIONADAS (SEMÁNTICO)</h5>
       <div class="backlinks-grid">
-        {#each similarNotes as result}
-          <button class="backlink-card" onclick={() => goto(`/notes?id=${result.note.id}`)}>
+        {#each similarNotes as result (result.note.id)}
+          <button class="backlink-card" onclick={() => goto(resolve(`/notes?id=${result.note.id}`))}>
             <span class="bl-title">{result.note.title}</span>
             <span class="bl-meta mono">{(result.score * 100).toFixed(0)}%</span>
           </button>

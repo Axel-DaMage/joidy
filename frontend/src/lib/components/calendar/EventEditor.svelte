@@ -275,7 +275,7 @@
         <label class="editor-field">
           <span class="caption">{$t('calendar.priority')}</span>
           <select class="input" bind:value={priority}>
-            {#each PRIORITIES as p}
+            {#each PRIORITIES as p (p)}
               <option value={p}>{$t(`calendar.priorities.${p}`)}</option>
             {/each}
           </select>
@@ -323,7 +323,7 @@
       <div class="editor-row color-row">
         <span class="caption">{$t('calendar.editor.color')}</span>
         <div class="swatches" role="radiogroup" aria-label={$t('calendar.editor.color')}>
-          {#each COLOR_SWATCHES as swatch}
+          {#each COLOR_SWATCHES as swatch (swatch.label)}
             <button
               type="button"
               class="swatch"
@@ -383,7 +383,7 @@
             class="btn btn-ghost editor-btn"
             href={safeExternalUrl(googleEvent?.html_link)}
             target="_blank"
-            rel="noopener noreferrer"
+            rel="noopener noreferrer external"
           >
             <ExternalLink size={12} />
             {$t('calendar.editor.openInGoogle')}

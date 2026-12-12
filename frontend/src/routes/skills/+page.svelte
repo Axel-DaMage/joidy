@@ -154,7 +154,7 @@
           class:active={levelFilter === null}
           onclick={() => levelFilter = null}
         >{$t('skills.all')}</button>
-        {#each LEVEL_ORDER as level}
+        {#each LEVEL_ORDER as level (level)}
           <button
             class="level-filter-btn"
             class:active={levelFilter === level}
@@ -165,7 +165,7 @@
       </div>
 
       <div class="skills-scroll">
-        {#each filteredSkills as skill}
+        {#each filteredSkills as skill (skill.tag_name)}
           <div class="skill-row">
             <div class="skill-info">
               <span class="skill-name">{displayTagName(skill.tag_name)}</span>
@@ -194,7 +194,7 @@
 
   <!-- Legend -->
   <div class="legend">
-    {#each ['apprentice', 'journeyman', 'expert', 'master'] as level}
+    {#each ['apprentice', 'journeyman', 'expert', 'master'] as level (level)}
       <div class="legend-item">
         <div class="legend-dot" data-level={level}></div>
         <span class="caption">{LEVEL_LABELS[level]}</span>

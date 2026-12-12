@@ -2,6 +2,7 @@
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
   import { Search, SlidersHorizontal } from '$lib/icons';
     import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import type { Note } from '$lib/api';
   import { folderMetaStore } from '$lib/stores/settings';
   import { extractFrontmatter, getFileIcon } from '$lib/utils/fileTree';
@@ -237,7 +238,7 @@
           {/if}
         </div>
       {:else}
-        <a href="/notes" class="view-all-link">{$t('widgets.viewAllNotes')}</a>
+        <a href={resolve('/notes')} class="view-all-link">{$t('widgets.viewAllNotes')}</a>
       {/if}
     </div>
   </div>
@@ -246,7 +247,7 @@
     {#if githubConnected && activeTab === 'github'}
       {#if githubLoading && githubIssues.length === 0 && githubPRs.length === 0}
         <div class="github-skeleton">
-          {#each Array(skeletonRows) as _, idx}
+          {#each Array(skeletonRows) as _, idx (idx)}
             <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
             <div class="skeleton-row" style="animation-delay: {idx * 80}ms">
               <span class="skeleton-icon m-skeleton"></span>
@@ -259,7 +260,7 @@
           {#if ghType === 'all' || ghType === 'prs'}
             {#each visiblePRs as pr (pr.id)}
               {@const prInfo = getPrBadgeInfo(pr)}
-              <a href={pr.url} target="_blank" rel="noopener" class="gh-item" style="--repo-color: {repoColors[pr.repo] || accentColor}" title="{pr.repo} #{pr.number} — {pr.title}">
+              <a href={pr.url} target="_blank" rel="noopener external" class="gh-item" style="--repo-color: {repoColors[pr.repo] || accentColor}" title="{pr.repo} #{pr.number} — {pr.title}">
                 <span class="gh-badge-icon"><DynamicIcon name={prInfo.icon} size={14} color={prInfo.color} /></span>
                 <span class="gh-meta mono">{pr.repo} #{pr.number}</span>
                 <span class="gh-identity">
@@ -271,7 +272,7 @@
           {#if ghType === 'all' || ghType === 'issues'}
             {#each visibleIssues as issue (issue.id)}
               {@const issueInfo = getIssueInfo(issue)}
-              <a href={issue.url} target="_blank" rel="noopener" class="gh-item" style="--repo-color: {repoColors[issue.repo] || accentColor}" title="{issue.repo} #{issue.number} — {issue.title}">
+              <a href={issue.url} target="_blank" rel="noopener external" class="gh-item" style="--repo-color: {repoColors[issue.repo] || accentColor}" title="{issue.repo} #{issue.number} — {issue.title}">
                 <span class="gh-badge-icon"><DynamicIcon name={issueInfo.icon} size={14} color={issueInfo.color} /></span>
                 <span class="gh-meta mono">{issue.repo} #{issue.number}</span>
                 <span class="gh-identity">
@@ -303,7 +304,7 @@
               type="button"
               class="rn-item"
               title={note.title}
-              onclick={() => goto(`/notes?id=${note.id}`)}
+              onclick={() => goto(resolve(`/notes?id=${note.id}`))}
             >
               <span class="rn-icon"><DynamicIcon name={meta.icon} size={12} color={meta.color} pack={meta.pack} /></span>
               <span class="rn-title truncate">{note.title}</span>

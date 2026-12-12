@@ -72,7 +72,7 @@
         {#if day.items.length === 0 && (planByDay.get(day.key) ?? []).length === 0}
           <span class="caption empty-agenda-day">{$t('calendar.noEventsDay')}</span>
         {:else}
-          {#each day.items as item}
+          {#each day.items as item (item.id)}
             <button
               class="agenda-item-pill {priorityClass(item)}"
               class:done={item.kind === 'task' && item.task.done}

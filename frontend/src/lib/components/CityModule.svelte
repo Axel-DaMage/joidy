@@ -96,7 +96,7 @@
     <line x1="0" y1="102.5" x2="100" y2="102.5" stroke="var(--plant)" stroke-width="0.4" opacity="0.15"/>
 
     <!-- Buildings -->
-    {#each buildings as [bx, bw, bh, cols, rows], bi}
+    {#each buildings as [bx, bw, bh, cols, rows], bi (bi)}
       <rect
         x={bx} y={100 - bh} width={bw} height={bh}
         stroke={bi % 2 === 0 ? 'var(--plant)' : 'var(--plant-secondary)'} stroke-width="0.8" fill="var(--bg)"
@@ -109,7 +109,7 @@
         stroke-width="0.5" opacity="0.6"
       />
       <!-- Windows -->
-      {#each windowsFor(bx, bw, bh, cols, rows) as w, wi}
+      {#each windowsFor(bx, bw, bh, cols, rows) as w, wi (wi)}
         <rect
           x={w.x} y={w.y}
           width={(bw - 6) / cols * 0.55}

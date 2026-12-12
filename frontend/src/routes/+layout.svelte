@@ -140,24 +140,24 @@
 
   // Reactive so labels re-render when the locale changes.
   $: navItems = [
-    { href: '/', label: $t('nav.home'), icon: 'Home', status: 'ready' },
-    { href: '/notes', label: $t('nav.notes'), icon: 'BookOpen', status: 'ready' },
-    { href: '/graph', label: $t('nav.graph'), icon: 'Network', status: 'dev' },
-    { href: '/skills', label: $t('nav.skills'), icon: 'Zap', status: 'dev' },
-    { href: '/ai', label: $t('nav.ai'), icon: 'Brain', status: 'dev' },
-    { href: '/streaks', label: $t('nav.streaks'), icon: 'Flame', status: 'ready' },
-    { href: '/goals', label: $t('nav.goals'), icon: 'Target', status: 'ready' },
-    { href: '/gmail', label: $t('nav.gmail'), icon: 'Send', status: 'ready' },
-    { href: '/contactos', label: $t('nav.contacts'), icon: 'Users', status: 'dev' },
-    { href: '/calendar', label: $t('nav.calendar'), icon: 'Calendar', status: 'ready' },
-    { href: '/timers', label: $t('nav.timers'), icon: 'AlarmClock', status: 'ready' },
+    { href: resolve('/'), label: $t('nav.home'), icon: 'Home', status: 'ready' },
+    { href: resolve('/notes'), label: $t('nav.notes'), icon: 'BookOpen', status: 'ready' },
+    { href: resolve('/graph'), label: $t('nav.graph'), icon: 'Network', status: 'dev' },
+    { href: resolve('/skills'), label: $t('nav.skills'), icon: 'Zap', status: 'dev' },
+    { href: resolve('/ai'), label: $t('nav.ai'), icon: 'Brain', status: 'dev' },
+    { href: resolve('/streaks'), label: $t('nav.streaks'), icon: 'Flame', status: 'ready' },
+    { href: resolve('/goals'), label: $t('nav.goals'), icon: 'Target', status: 'ready' },
+    { href: resolve('/gmail'), label: $t('nav.gmail'), icon: 'Send', status: 'ready' },
+    { href: resolve('/contactos'), label: $t('nav.contacts'), icon: 'Users', status: 'dev' },
+    { href: resolve('/calendar'), label: $t('nav.calendar'), icon: 'Calendar', status: 'ready' },
+    { href: resolve('/timers'), label: $t('nav.timers'), icon: 'AlarmClock', status: 'ready' },
     // Strava integration page (#44) — appended last to keep merges clean.
-    { href: '/strava', label: $t('nav.strava'), icon: 'Activity', status: 'dev' },
+    { href: resolve('/strava'), label: $t('nav.strava'), icon: 'Activity', status: 'dev' },
     // #45 — Spotify integration (backend merged via #1448).
-    { href: '/spotify', label: $t('nav.spotify'), icon: 'Music', status: 'dev' },
+    { href: resolve('/spotify'), label: $t('nav.spotify'), icon: 'Music', status: 'dev' },
     // #1665 — analytics is pinned to the bottom of the rail, separated from
     // the primary nav group by a hairline divider (.nav-separator).
-    { href: '/analytics', label: $t('nav.analytics'), icon: 'ChartColumn', status: 'ready', pinned: true },
+    { href: resolve('/analytics'), label: $t('nav.analytics'), icon: 'ChartColumn', status: 'ready', pinned: true },
   ] as { href: string; label: string; icon: string; status: NavItemStatus; pinned?: boolean }[];
 
   // Clock engine (#969): alarms must keep ticking wherever the user is in the
@@ -945,6 +945,7 @@
           {#each $appHeaderTabs.tabs as tab (tab.id)}
             {@const Icon = tab.icon}
             {#if tab.href}
+              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- tab.href is a dynamic route string; resolve() only accepts route literals -->
               <a class="header-tab" href={tab.href}>
                 <Icon size={14} /><span class="header-tab-label">{tab.label}</span>
               </a>
@@ -1117,15 +1118,15 @@
 
     <!-- Sidebar -->
     <nav class="app-sidebar">
-      {#each navItems as { href, label, icon, status, pinned }}
+      {#each navItems as { href, label, icon, status, pinned } (href)}
         {#if pinned && (status === 'ready' || $devMode)}
           <div class="nav-separator" aria-hidden="true"></div>
         {/if}
         {#if status === 'ready' || $devMode}
           {@const active =
             page.url.pathname === href || (page.url.pathname.startsWith(href) && href !== '/')}
-          <a
-            {href}
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- navItems[] hrefs are already wrapped in resolve() above -->
+          <a {href}
             class="nav-item"
             class:active
             class:nav-dev={status === 'dev'}

@@ -27,13 +27,13 @@
 </script>
 
 <div class="year-grid">
-  {#each MONTHS as m}
+  {#each MONTHS as m (m)}
     <div class="year-month">
       <button class="year-month-title" onclick={() => onJumpToMonth(m)}>
         {$t(`calendar.months.${m}`)}
       </button>
       <div class="year-mini-grid">
-        {#each miniMonthCells(year, m) as cell}
+        {#each miniMonthCells(year, m) as cell, i (i)}
           {#if cell === null}
             <span class="ym-blank"></span>
           {:else}

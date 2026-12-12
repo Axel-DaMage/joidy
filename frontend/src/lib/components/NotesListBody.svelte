@@ -291,7 +291,7 @@
         />
       </VirtualList>
     {:else}
-      {#each $filtered as note, i}
+      {#each $filtered as note, i (note.id)}
         <!-- Staggered rise entrance (shared motion system, #1657). Only the
              non-virtualized branch animates — VirtualList mounts rows on
              scroll, where an entrance would replay endlessly. -->

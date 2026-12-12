@@ -808,7 +808,7 @@
   async function onEditorCreateNote(task: CalendarTask): Promise<void> {
     if (task.note_id) {
       closeEditor();
-      await goto(`/notes?id=${task.note_id}`);
+      await goto(resolve(`/notes?id=${task.note_id}`));
       return;
     }
     try {
@@ -1845,7 +1845,7 @@
                 disabled={addingTask}
                 aria-label={$t('calendar.priority')}
               >
-                {#each PRIORITIES as p}
+                {#each PRIORITIES as p (p)}
                   <option value={p}>{p}</option>
                 {/each}
               </select>

@@ -92,7 +92,7 @@
       <span id="sa-clock-style-label">{$t('settings.clockStyle')}</span>
     </div>
     <select class="setting-input mono" aria-labelledby="sa-clock-style-label" bind:value={$clockStyle}>
-      {#each CLOCK_STYLES as style}
+      {#each CLOCK_STYLES as style (style)}
         <option value={style}>{$t(`settings.clockStyles.${style}`)}</option>
       {/each}
     </select>
@@ -106,7 +106,7 @@
       <span id="sa-language-label">{$t('settings.language')}</span>
     </div>
     <select class="setting-input mono" aria-labelledby="sa-language-label" value={currentLocale} onchange={onLocaleChange}>
-      {#each LANGUAGE_OPTIONS as lang}
+      {#each LANGUAGE_OPTIONS as lang (lang.value)}
         <option value={lang.value}>{lang.label}</option>
       {/each}
     </select>
@@ -128,7 +128,7 @@
       <span id="sa-iconpack-label">Set de Iconos (Alternativa Emojis)</span>
     </div>
     <select class="setting-input mono" aria-labelledby="sa-iconpack-label" bind:value={$activeIconPack}>
-      {#each ICON_PACKS as pack}
+      {#each ICON_PACKS as pack (pack.value)}
         <option value={pack.value}>{pack.label}</option>
       {/each}
     </select>

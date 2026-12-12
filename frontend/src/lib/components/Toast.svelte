@@ -27,9 +27,8 @@
 {#snippet toast(notif: Notification)}
   {@const cfg = TYPE_CONFIG[notif.type] ?? TYPE_CONFIG.info}
   {#if notif.href}
-    <a
-      class="toast toast-{notif.type}"
-      href={notif.href}
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- notif.href is a dynamic route or external URL; resolve() only accepts route literals -->
+    <a class="toast toast-{notif.type}" href={notif.href}
       transition:enter={{ y: -20, duration: 200 }}
       onclick={() => dismissNotification(notif.id)}
     >

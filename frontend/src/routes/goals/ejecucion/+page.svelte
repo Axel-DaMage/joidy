@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { api, type CalendarTask, type Goal } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
@@ -222,7 +223,7 @@
       >
         <SettingsIcon size={15} />
       </button>
-      <a class="btn btn-ghost inbox-link" href="/goals?tab=inbox">
+      <a class="btn btn-ghost inbox-link" href={resolve('/goals?tab=inbox')}>
         <Inbox size={14} />
         {$t('executionPage.toInbox')}
       </a>
@@ -256,7 +257,7 @@
               <span>{$t('executionPage.stepExecuteHint')}</span>
             </li>
           </ol>
-          <a class="btn btn-primary" href="/goals?tab=inbox">
+          <a class="btn btn-primary" href={resolve('/goals?tab=inbox')}>
             <Inbox size={14} />
             {$t('executionPage.goToInbox')}
           </a>
@@ -266,7 +267,7 @@
           title={$t('executionPage.emptyTitle')}
           message={$t('executionPage.emptyHint')}
           actionLabel={$t('executionPage.goToInbox')}
-          onAction={() => goto('/goals?tab=inbox')}
+          onAction={() => goto(resolve('/goals?tab=inbox'))}
         >
           {#snippet icon()}<Check size={44} />{/snippet}
         </EmptyState>

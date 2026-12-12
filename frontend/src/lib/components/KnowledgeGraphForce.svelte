@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { browser } from '$app/env';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { graphData, selectedTag } from '$lib/stores/graph';
   import type { GraphNode, GraphEdge } from '$lib/api';
   // forceCollide is the only d3 export used here — importing it from the
@@ -261,11 +262,11 @@
     const nodeType = getNodeType(node);
     // goto() (client-side) instead of window.location.href (full reload).
     if (nodeType === 'note') {
-      goto(`/notes?id=${node.id}`);
+      goto(resolve(`/notes?id=${node.id}`));
     } else if (nodeType === 'tag') {
-      goto(`/notes?search=${encodeURIComponent('tag:' + node.name)}`);
+      goto(resolve(`/notes?search=${encodeURIComponent('tag:' + node.name)}`));
     } else if (nodeType === 'unresolved') {
-      goto(`/notes?new=1&title=${encodeURIComponent(node.title || '')}`);
+      goto(resolve(`/notes?new=1&title=${encodeURIComponent(node.title || '')}`));
     }
   }
 

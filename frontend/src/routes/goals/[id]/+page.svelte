@@ -9,6 +9,7 @@
   // cliente (goal → goal sin desmontar) llegan por nav.to.params.
   import { afterNavigate } from '$app/navigation';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { api, type Goal, type GoalContext, type Tag as TagType, type Note } from '$lib/api';
   import { logger } from '$lib/utils/logger';
@@ -261,7 +262,7 @@
   }
 
   function handleCancel() {
-    goto('/goals');
+    goto(resolve('/goals'));
   }
 
   // #1141 — crear una nota nueva desde el picker y enlazarla al objetivo.
@@ -302,7 +303,7 @@
     if (!goal) return;
     try {
       await api.goals.delete(goalId);
-      goto('/goals');
+      goto(resolve('/goals'));
     } catch (e) {
       logger.error('Error al eliminar objetivo:', e);
     }
@@ -394,7 +395,7 @@
             <div class="form-field basics-frequency">
               <span class="label">{$t('goalDetail.frequency')}</span>
               <div class="ng-freq-grid">
-                {#each TEMPORALITIES as temp}
+                {#each TEMPORALITIES as temp (temp)}
                   <button class="ng-freq-btn" class:active={editTemporality === temp} onclick={() => editTemporality = temp}>
                     {temp === 'DAILY' ? 'Diario' : temp === 'WEEKLY' ? 'Semanal' : temp === 'MONTHLY' ? 'Mensual' : temp === 'ANNUAL' ? 'Anual' : 'Único'}
                   </button>
@@ -420,7 +421,7 @@
               </div>
               {#if !editUseFailIcon}
                 <div class="emoji-grid ng-large-grid">
-                  {#each EMOJIS as e}
+                  {#each EMOJIS as e (e)}
                     <button class="emoji-btn" class:selected={editFailEmoji === e} onclick={() => { editFailEmoji = e; editFailEmojiManual = true; }}>{e}</button>
                   {/each}
                 </div>
@@ -434,7 +435,7 @@
             <div class="form-field appearance-color">
               <span class="label">{$t('goalDetail.identityColor')}</span>
               <div class="color-presets ng-expanded-presets">
-                {#each COLOR_PRESETS as c}
+                {#each COLOR_PRESETS as c (c.hex)}
                   <button class="color-dot" class:selected={editColor === c.hex} aria-pressed={editColor === c.hex} style="background: {c.hex}; color: {c.hex};" onclick={() => editColor = c.hex} title={c.name} aria-label={c.name}></button>
                 {/each}
                 <div class="color-custom" style="background: {editColor};">
@@ -511,7 +512,7 @@
                 <label for="edit-goal-tag" class="label">{$t('goalDetail.tagSync')}</label>
                 <select id="edit-goal-tag" class="input w-full" bind:value={editTagId}>
                   <option value={null}>{$t('goalDetail.manualUpdate')}</option>
-                  {#each notes as n}
+                  {#each notes as n (n.id)}
                     {@const tagId = tags.find(t => t.name === n.title)?.id}
                     {#if tagId}
                       <option value={tagId}>{n.title} (Auto-rastreo)</option>

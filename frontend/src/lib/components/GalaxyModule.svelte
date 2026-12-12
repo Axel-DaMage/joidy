@@ -97,7 +97,7 @@
       {/if}
 
       <!-- Stars -->
-      {#each stars as s, i}
+      {#each stars as s, i (i)}
         <circle
           cx={s.x} cy={s.y} r={s.r}
           fill={i % 3 === 0 ? 'var(--plant)' : i % 3 === 1 ? 'var(--plant-secondary)' : 'var(--plant-tertiary)'}

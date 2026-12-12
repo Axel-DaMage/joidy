@@ -2,6 +2,7 @@
 // routes/notes/+page.svelte (#210).
 import { get } from 'svelte/store';
 import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
 import { page } from '$app/state';
 import { api, type Note } from '$lib/api';
 import { logger } from '$lib/utils/logger';
@@ -120,7 +121,7 @@ export const goToNext = () => navigateHistory(1);
 export async function openNote(note: Note) {
   const selectedId = page.url.searchParams.get('id');
   if (selectedId !== String(note.id)) {
-    goto(`/notes?id=${note.id}`, { reset: false });
+    goto(resolve(`/notes?id=${note.id}`), { reset: false });
   }
   ui.selectedNote.set(note);
   addToHistory(note.id);
@@ -204,7 +205,7 @@ export function closeEditor() {
   ui.dailySourcePath.set(null);
   ui.newNoteFolderPath.set(null);
   ui.dailyInitialTitle.set('');
-  goto('/notes');
+  goto(resolve('/notes'));
 }
 
 export async function handleSave(payload: {

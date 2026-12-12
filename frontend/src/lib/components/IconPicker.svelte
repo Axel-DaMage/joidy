@@ -34,7 +34,7 @@
 	</div>
 
 	<div class="icon-grid scrollbar-hide" role="listbox" aria-label={$t('iconPicker.title')} onscroll={(e) => picker.handleScroll(e)}>
-		{#each $visibleIcons as icon}
+		{#each $visibleIcons as icon (icon)}
 			<button
 				type="button"
 				class="icon-btn"

@@ -96,7 +96,7 @@
 
 <div class="editor-container">
   <div class="line-gutter" aria-hidden="true">
-    {#each lineNumbers as line}
+    {#each lineNumbers as line (line)}
       <div class="line-number">{line}</div>
     {/each}
   </div>
