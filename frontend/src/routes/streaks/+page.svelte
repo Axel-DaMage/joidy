@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
-  import { replaceState } from '$app/navigation';
+  import { afterNavigate, replaceState } from '$app/navigation';
   import { scale } from 'svelte/transition';
   import { X, Snowflake, ChevronRight, Shuffle, CheckCheck, Share2 } from '$lib/icons';
           import StreakListItem from '$lib/components/StreakListItem.svelte';
@@ -129,6 +129,11 @@
   onMount(async () => {
     mounted = true;
 
+    // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
+    // consume a direct-load /streaks?new=1 deep-link here (same caveat as
+    // routes/notes/+page.svelte).
+    consumeCreateDeepLink(page.url);
+
     // Shared with the notes list (#1673): the pref lives under
     // `joidy.notes.panelWidth`; the legacy notesUi blob is the fallback.
     const savedPanelWidth = loadPref<number | undefined>(
@@ -201,6 +206,29 @@
       }
     }
   }
+
+  // Deep-link support: /streaks?new=1 opens the create modal (command palette
+  // "new streak" intent, #1271). Consumed imperatively like /goals does:
+  // afterNavigate covers in-app navigations and onMount the initial 'enter'
+  // load — a legacy `$:` read of page.url would not re-run on SPA navigation.
+  // `new` is single-use: stripped once consumed so reloads don't reopen the
+  // modal. The href dedupe covers the onMount + afterNavigate double-observation
+  // on SPA arrival (shallow replaceState never rewrites page.url).
+  let lastCreateDeepLinkHref: string | null = null;
+  function consumeCreateDeepLink(
+    url: Pick<URL, 'href'> & { searchParams: Pick<URLSearchParams, 'get'> }
+  ): void {
+    if (url.href === lastCreateDeepLinkHref) return;
+    if (url.searchParams.get('new') !== '1') return;
+    lastCreateDeepLinkHref = url.href;
+    openCreate();
+    // /streaks consumes no other params — a bare resolve() URL is enough.
+    replaceState(resolve('/streaks'), page.state);
+  }
+
+  afterNavigate((nav) => {
+    if (nav.to?.url) consumeCreateDeepLink(nav.to.url);
+  });
 
   // Persist the viewed streak so re-entering the page restores it (#1504).
   $: if (mounted) {

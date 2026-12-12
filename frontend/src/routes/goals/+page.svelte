@@ -1025,11 +1025,12 @@
   // (`joidy.calendar.*`, #1660/#1673); assignments always mirror to the
   // calendar so there is no mirrorToCalendar pref anymore.
 
-  // Deep-link support: /goals?tab=inbox (used by Quick Capture toasts, #1200)
-  // and /goals?tab=planning&date=YYYY-MM-DD (used by the /calendar quick-nav,
-  // #1668). `tab` is persistent — it stays in the URL so reloads and shared
-  // links restore the section; `date` is single-use and is stripped once
-  // consumed so manual navigation isn't overridden.
+  // Deep-link support: /goals?tab=inbox (used by Quick Capture toasts, #1200),
+  // /goals?tab=planning&date=YYYY-MM-DD (used by the /calendar quick-nav,
+  // #1668) and /goals?new=1 (used by the command palette's "new goal" intent,
+  // #1271). `tab` is persistent — it stays in the URL so reloads and shared
+  // links restore the section; `date` and `new` are single-use and stripped
+  // once consumed so manual navigation isn't overridden.
   //
   // Kit 3 pitfall behind a Firefox crash loop: a shallow `replaceState`
   // updates `page.state`/`page.shallow` but NOT `page.url`. The old `$effect`
@@ -1065,13 +1066,21 @@
     }
     const validTab = tabParam !== null && (VALID_TABS as readonly string[]).includes(tabParam);
     const validDate = dateParam !== null && ISO_DAY.test(dateParam);
-    if (!validTab && !validDate) return;
+    const wantsNew = url.searchParams.get('new') === '1';
+    if (!validTab && !validDate && !wantsNew) return;
     lastDeepLinkHref = url.href;
     if (validTab) currentTab = tabParam as typeof currentTab;
     if (validDate && dateParam) selectPlanningDay(dateParam);
-    if (dateParam !== null) {
+    if (wantsNew) {
+      // Same open-path reset toggleNewGoalForm applies (#1092).
+      newFailEmojiManual = false;
+      newFailIconManual = false;
+      showAddForm = true;
+    }
+    if (dateParam !== null || wantsNew) {
       const clean = new URL(url.href);
       clean.searchParams.delete('date');
+      clean.searchParams.delete('new');
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
       void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
         logger.error(e)
