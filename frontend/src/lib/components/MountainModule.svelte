@@ -102,7 +102,7 @@
     {/if}
 
     <!-- Progress tick marks along left face -->
-    {#each [0.2, 0.4, 0.6, 0.8] as tick}
+    {#each [0.2, 0.4, 0.6, 0.8] as tick (tick)}
       {@const tx = 12 + 38 * tick}
       {@const ty = 102 - 84 * tick}
       {#if t >= tick}

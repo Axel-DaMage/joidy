@@ -81,7 +81,7 @@
           style="width:100%; box-sizing:border-box;"
         >
           <option value="">(Raíz)</option>
-          {#each $flatNodes.filter((n) => n.type === 'folder') as f}
+          {#each $flatNodes.filter((n) => n.type === 'folder') as f (f.path)}
             <option value={f.path}>{f.path}</option>
           {/each}
         </select>

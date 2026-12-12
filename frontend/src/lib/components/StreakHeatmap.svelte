@@ -310,7 +310,7 @@
     {#if view === 'week'}
       <div class="grid-wrap">
         <div class="weekday-row">
-          {#each Array(7) as _, i}
+          {#each Array(7) as _, i (i)}
             <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
           {/each}
         </div>
@@ -319,7 +319,7 @@
     {:else if view === 'month'}
       <div class="grid-wrap">
         <div class="weekday-row">
-          {#each Array(7) as _, i}
+          {#each Array(7) as _, i (i)}
             <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
           {/each}
         </div>
@@ -328,7 +328,7 @@
     {:else}
       <div class="grid-wrap">
         <div class="weekday-row">
-          {#each Array(7) as _, i}
+          {#each Array(7) as _, i (i)}
             <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
           {/each}
         </div>

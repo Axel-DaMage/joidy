@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { backdropIn, enter } from '$lib/utils/motion';
   import { Search, CornerDownLeft } from '$lib/icons';
     import DynamicIcon from './DynamicIcon.svelte';
@@ -32,67 +33,67 @@
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goDashboard',
       icon: 'Home',
-      action: () => goto('/'),
+      action: () => goto(resolve('/')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goNotes',
       icon: 'BookOpen',
-      action: () => goto('/notes'),
+      action: () => goto(resolve('/notes')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goGoals',
       icon: 'Target',
-      action: () => goto('/goals'),
+      action: () => goto(resolve('/goals')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goAnalytics',
       icon: 'ChartColumn',
-      action: () => goto('/analytics'),
+      action: () => goto(resolve('/analytics')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goGraph',
       icon: 'Network',
-      action: () => goto('/graph'),
+      action: () => goto(resolve('/graph')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goSkills',
       icon: 'Zap',
-      action: () => goto('/skills'),
+      action: () => goto(resolve('/skills')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goStreaks',
       icon: 'Flame',
-      action: () => goto('/streaks'),
+      action: () => goto(resolve('/streaks')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goAi',
       icon: 'Brain',
-      action: () => goto('/ai'),
+      action: () => goto(resolve('/ai')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goCalendar',
       icon: 'Calendar',
-      action: () => goto('/calendar'),
+      action: () => goto(resolve('/calendar')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goStrava',
       icon: 'Activity',
-      action: () => goto('/strava'),
+      action: () => goto(resolve('/strava')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goOffline',
       icon: 'CloudOff',
-      action: () => goto('/offline'),
+      action: () => goto(resolve('/offline')),
     },
     {
       type: 'commandPalette.groups.navigation',
@@ -108,7 +109,7 @@
       title: 'commandPalette.items.createNote',
       icon: 'Plus',
       action: () => {
-        goto('/notes?new=1');
+        goto(resolve('/notes?new=1'));
       },
     },
     {
@@ -119,7 +120,7 @@
         // URL-driven intent (#1271): the goals page consumes `?new=1` via its
         // afterNavigate deep-link handler, so the create form opens
         // deterministically instead of racing a timed window event.
-        goto('/goals?new=1');
+        goto(resolve('/goals?new=1'));
       },
     },
     {
@@ -128,7 +129,7 @@
       icon: 'Flame',
       action: () => {
         // Same contract as goals: /streaks?new=1 opens the create modal.
-        goto('/streaks?new=1');
+        goto(resolve('/streaks?new=1'));
       },
     },
     {
@@ -161,7 +162,7 @@
       icon: 'Download',
       hint: 'commandPalette.items.exportHint',
       action: () => {
-        goto('/notes?export=1');
+        goto(resolve('/notes?export=1'));
         // intentional: must fire after navigation even if the palette unmounts
         setTimeout(() => window.dispatchEvent(new CustomEvent('joidy:export-notes')), 150);
       },
@@ -227,7 +228,7 @@
           title: `#${tag}`,
           icon: 'Hash',
           hint: tag,
-          action: () => goto(`/notes?tag=${encodeURIComponent(tag)}`),
+          action: () => goto(resolve(`/notes?tag=${encodeURIComponent(tag)}`)),
         }));
     }
 
@@ -276,7 +277,7 @@
           title: n.title || $t('commandPalette.untitled'),
           icon: 'FileText',
           hint: n.tags.length ? `#${n.tags[0]}` : undefined,
-          action: () => goto(`/notes?id=${n.id}`),
+          action: () => goto(resolve(`/notes?id=${n.id}`)),
         }));
       items.push(...matchingNotes);
     }

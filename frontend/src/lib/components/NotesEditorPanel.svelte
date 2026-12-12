@@ -112,7 +112,7 @@
           <div class="dash-divider"></div>
           <div class="dash-widget-title"><History size={13} /> Recientes</div>
           <div class="recent-list">
-            {#each $notes.slice(0, 3) as note}
+            {#each $notes.slice(0, 3) as note (note.id)}
               {@const vis = getNoteVisual(note)}
               <button class="recent-item" onclick={() => openNote(note)}>
                 <DynamicIcon

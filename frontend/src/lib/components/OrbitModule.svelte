@@ -90,7 +90,7 @@
     {/if}
 
     <!-- Orbit ellipses + planets -->
-    {#each visiblePlanets as [name, rx, ry, pr, period], i}
+    {#each visiblePlanets as [name, rx, ry, pr, period], i (name)}
       <!-- Draw orbit path -->
       <path id="orbit-{uid}-{i}"
         d="M {50-rx},50 A {rx},{ry} 0 1,0 {50+rx},50 A {rx},{ry} 0 1,0 {50-rx},50"

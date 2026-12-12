@@ -72,7 +72,7 @@
 </script>
 
 <div class="weekday-row">
-  {#each Array(7) as _, i}
+  {#each Array(7) as _, i (i)}
     <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
   {/each}
 </div>
@@ -103,7 +103,7 @@
         {/if}
       </span>
       <span class="cell-items">
-        {#each items.slice(0, heatmap ? 1 : 3) as item}
+        {#each items.slice(0, heatmap ? 1 : 3) as item (item.id)}
           {#if item.kind === 'google'}
             <span
               class="chip chip-google"

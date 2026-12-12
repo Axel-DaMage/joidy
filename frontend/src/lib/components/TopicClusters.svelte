@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { Layers } from '$lib/icons';
   import AiDisclosure from './AiDisclosure.svelte';
   import { t } from 'svelte-i18n';
@@ -57,11 +58,11 @@
       </div>
       {#if expanded.has(cluster.cluster_id)}
         <div class="cluster-titles">
-          {#each cluster.titles as title}
+          {#each cluster.titles as title, i (i)}
             <div class="cluster-title-item">• {title}</div>
           {/each}
           {#if cluster.note_ids.length > 0}
-            <button class="cluster-open-btn" onclick={(e) => { e.stopPropagation(); goto(`/notes?id=${cluster.note_ids[0]}`); }}>
+            <button class="cluster-open-btn" onclick={(e) => { e.stopPropagation(); goto(resolve(`/notes?id=${cluster.note_ids[0]}`)); }}>
               Abrir primera nota
             </button>
           {/if}

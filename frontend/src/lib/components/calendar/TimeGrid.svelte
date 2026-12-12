@@ -109,7 +109,7 @@
     {#each columns as col (col.key)}
       {@const parts = split(itemsByDay.get(col.key) ?? [])}
       <div class="tg-allday-cell">
-        {#each parts.allDay as item}
+        {#each parts.allDay as item (item.id)}
           <button
             class="tg-pill"
             class:google={item.kind === 'google'}
@@ -135,7 +135,7 @@
         HOUR_PX}px;"
     >
       <div class="tg-hours">
-        {#each HOURS as h}
+        {#each HOURS as h (h)}
           <span class="tg-hour caption" style="top: {h * HOUR_PX}px;"
             >{String(h).padStart(2, '0')}:00</span
           >
@@ -153,10 +153,10 @@
           ondragleave={() => onCellDragLeave(col.key)}
           ondrop={(e) => onCellDrop(e, col.key)}
         >
-          {#each HOURS as h}
+          {#each HOURS as h (h)}
             <span class="tg-line" style="top: {h * HOUR_PX}px;"></span>
           {/each}
-          {#each parts.timed as item}
+          {#each parts.timed as item (item.id)}
             <button
               class="tg-block {priorityClass(item)}"
               class:google={item.kind === 'google'}

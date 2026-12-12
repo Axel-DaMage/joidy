@@ -116,7 +116,7 @@
 
 <!-- Per-color rows -->
 <div class="color-list">
-  {#each $accentColors as color, i}
+  {#each $accentColors as color, i (i)}
     <div class="color-entry">
       <span class="color-idx mono">{i + 1}</span>
       <input

@@ -116,7 +116,7 @@
       </button>
     </div>
     <div class="tc-ranges">
-      {#each TIME_RANGES as r}
+      {#each TIME_RANGES as r (r.value)}
         <button
           class="tc-range"
           class:active={timeRange === r.value}
@@ -128,7 +128,7 @@
 
   {#if loading}
     <div class="tc-skeleton">
-      {#each Array(6) as _}
+      {#each Array(6) as _, i (i)}
         <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
         <div class="tc-skel-row m-skeleton"></div>
       {/each}

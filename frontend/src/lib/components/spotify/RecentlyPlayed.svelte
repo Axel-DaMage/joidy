@@ -62,7 +62,7 @@
 
   {#if loading}
     <div class="rp-list">
-      {#each Array(5) as _}
+      {#each Array(5) as _, i (i)}
         <div class="rp-skel"></div>
       {/each}
     </div>

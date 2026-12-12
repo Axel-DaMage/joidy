@@ -203,7 +203,7 @@
           <ul class="sb-gh-list">
             {#each openIssues as issue (issue.id)}
               <li>
-                <a href={issue.url} target="_blank" rel="noopener noreferrer" class="sb-gh-item">
+                <a href={issue.url} target="_blank" rel="noopener noreferrer external" class="sb-gh-item">
                   <span class="sb-gh-item-repo mono">{issue.repo}</span>
                   <span class="sb-gh-item-title">#{issue.number} — {issue.title}</span>
                 </a>
@@ -263,7 +263,7 @@
           <ul class="sb-gh-list">
             {#each openPRs as pr (pr.id)}
               <li>
-                <a href={pr.url} target="_blank" rel="noopener noreferrer" class="sb-gh-item">
+                <a href={pr.url} target="_blank" rel="noopener noreferrer external" class="sb-gh-item">
                   <span class="sb-gh-item-repo mono">{pr.repo}</span>
                   <span class="sb-gh-item-title"
                     >#{pr.number} — {pr.title}{#if pr.draft}

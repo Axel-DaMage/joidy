@@ -188,7 +188,7 @@
             class="progress-fill"
             style="width: {progressPct}%; background: {goal.color || 'var(--accent)'};"
           ></div>
-          {#each MILESTONE_STEPS as step}
+          {#each MILESTONE_STEPS as step (step)}
             <span
               class="milestone-dot"
               class:reached={progressPct >= step}
@@ -256,7 +256,7 @@
             disabled={updating}
           >
             <option value={null}>{$t('goalDetail.manualUpdate')}</option>
-            {#each notes as n}
+            {#each notes as n (n.id)}
               {@const tagId = tags.find((tg) => tg.name === n.title)?.id}
               {#if tagId}
                 <option value={tagId}>{n.title} ({$t('goalEditor.autoTracking')})</option>

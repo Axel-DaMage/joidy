@@ -71,7 +71,7 @@
     <p class="recap-text">{recap.recap}</p>
     {#if recap.suggestions.length > 0}
       <div class="recap-suggestions">
-        {#each recap.suggestions as suggestion}
+        {#each recap.suggestions as suggestion, i (i)}
           <div class="suggestion-item">
             <span class="suggestion-bullet">→</span>
             <span>{suggestion}</span>

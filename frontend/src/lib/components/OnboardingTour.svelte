@@ -153,7 +153,7 @@
       </div>
 
       <div class="dots" aria-hidden="true">
-        {#each ONBOARDING_STEPS as _, i}
+        {#each ONBOARDING_STEPS as _, i (i)}
           <span class="dot" class:active={i === $onboarding.currentStep}></span>
         {/each}
       </div>

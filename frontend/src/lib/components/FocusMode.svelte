@@ -187,7 +187,7 @@
             <div class="ring-overlay dots-overlay">
               <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
               <div class="pomo-dots">
-                {#each Array(4) as _, i}
+                {#each Array(4) as _, i (i)}
                   <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
                 {/each}
               </div>
@@ -220,7 +220,7 @@
               <span class="timer"><ClockDisplay mode="timer" {progress} {...timerParts} /></span>
               <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
               <div class="pomo-dots">
-                {#each Array(4) as _, i}
+                {#each Array(4) as _, i (i)}
                   <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
                 {/each}
               </div>

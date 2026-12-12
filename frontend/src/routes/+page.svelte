@@ -538,7 +538,7 @@
         {/key}
       </div>
       <div class="module-dots">
-        {#each MODULES as _, idx}
+        {#each MODULES as _, idx (idx)}
           <button
             class="dot"
             class:active={idx === moduleIdx}

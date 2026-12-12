@@ -281,7 +281,7 @@
       {#if showMoodPicker}
         <span class="np-mood-label">{$t('spotify.moodPick')}</span>
         <div class="np-mood-picker">
-          {#each MOODS as m}
+          {#each MOODS as m (m.score)}
             <button
               class="np-mood-btn"
               disabled={moodSaving}

@@ -54,7 +54,7 @@
         <FolderRoot size={12} />
         (Raíz)
       </button>
-      {#each folders as f}
+      {#each folders as f (f.path)}
         <button
           class="folder-opt"
           class:selected={selectedPath === f.path}

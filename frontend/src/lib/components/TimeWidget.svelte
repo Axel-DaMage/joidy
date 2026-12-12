@@ -133,7 +133,7 @@
         </div>
         {#if tzError}<span class="tz-error">{tzError}</span>{/if}
         <div class="tz-presets">
-          {#each TZ_PRESETS as [label, tz]}
+          {#each TZ_PRESETS as [label, tz] (tz)}
             <button class="tz-preset mono" onclick={() => setTimezone(tz)}>{label}</button>
           {/each}
         </div>

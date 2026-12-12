@@ -299,7 +299,7 @@
             aria-label={$t('goalsPage.contextLabel')}
             title={$t('goalsPage.contextHelper')}
           >
-            {#each CONTEXT_OPTIONS as ctx}
+            {#each CONTEXT_OPTIONS as ctx (ctx)}
               <button
                 class="context-chip"
                 class:active={goalContext === ctx}
