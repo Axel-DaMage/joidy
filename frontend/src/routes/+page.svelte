@@ -40,6 +40,7 @@
   } from '$lib/utils/userSettings';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { routeCache } from '$lib/stores/routeCache';
+  import { loadPref, savePref } from '$lib/utils/persistedState';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
 
@@ -474,9 +475,21 @@
 
   // Level milestones that warrant a shareable achievement card.
   const LEVEL_MILESTONES = [10, 25, 50, 75, 100];
-  const isLevelMilestone = $derived(LEVEL_MILESTONES.includes($globalLevel));
+  // #1513 follow-up — keep the share CTA visible for the highest milestone the
+  // user has reached until it is shared once (device-level pref, #1673 utils).
+  let lastSharedMilestone = $state(
+    loadPref<number>('dashboard', 'sharedLevelMilestone', 0, {
+      isValid: (v) => typeof v === 'number' && v >= 0,
+    })
+  );
+  const highestMilestoneReached = $derived(
+    LEVEL_MILESTONES.reduce((max, m) => ($globalLevel >= m ? m : max), 0)
+  );
+  const hasUnsharedMilestone = $derived(highestMilestoneReached > lastSharedMilestone);
 
   function shareLevel() {
+    lastSharedMilestone = highestMilestoneReached;
+    savePref('dashboard', 'sharedLevelMilestone', lastSharedMilestone);
     openShare({
       title: $t('home.levelReached'),
       icon: 'TrendingUp',
@@ -576,7 +589,7 @@
           <span class="stat-label label">{$t('home.notes')}</span>
         </div>
       </div>
-      {#if isLevelMilestone}
+      {#if hasUnsharedMilestone}
         <button
           class="level-share-btn"
           onclick={shareLevel}
