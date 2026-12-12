@@ -143,7 +143,7 @@
         }
       },
       tabs: [
-        { id: 'exec', label: $t('executionPage.tabLabel'), icon: Zap, href: '/goals/ejecucion' },
+        { id: 'exec', label: $t('executionPage.tabLabel'), icon: Zap, href: resolve('/goals/ejecucion') },
         { id: 'editor', label: 'Editor', icon: Pencil },
         {
           id: 'inbox',

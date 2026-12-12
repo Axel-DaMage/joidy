@@ -174,7 +174,7 @@
 
       {#if activeSuggestions.length && !$isLoading}
         <div class="followup-suggestions">
-          {#each activeSuggestions as s (s)}
+          {#each activeSuggestions as s, i (i)}
             <button class="suggestion-chip small" onclick={() => handleSuggestion(s)}>
               {s}
             </button>

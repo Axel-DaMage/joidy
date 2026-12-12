@@ -58,7 +58,7 @@
       </div>
       {#if expanded.has(cluster.cluster_id)}
         <div class="cluster-titles">
-          {#each cluster.titles as title (title)}
+          {#each cluster.titles as title, i (i)}
             <div class="cluster-title-item">• {title}</div>
           {/each}
           {#if cluster.note_ids.length > 0}

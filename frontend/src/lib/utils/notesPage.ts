@@ -2,7 +2,7 @@
 // routes/notes/+page.svelte (#210).
 import { get } from 'svelte/store';
 import { goto } from '$app/navigation';
-  import { resolve } from '$app/paths';
+import { resolve } from '$app/paths';
 import { page } from '$app/state';
 import { api, type Note } from '$lib/api';
 import { logger } from '$lib/utils/logger';
