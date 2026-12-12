@@ -79,14 +79,6 @@ function createOnboardingStore() {
         set({ completed, currentStep: 0, active: false });
       }
     },
-    /** Whether the user has finished the onboarding tour (persisted). */
-    hasCompletedOnboarding: (() => {
-      const store = writable<boolean>(false);
-      if (browser) {
-        store.set(localStorage.getItem(ONBOARDING_KEY) === 'true');
-      }
-      return store;
-    })(),
     /** Current step index (0-based). */
     currentStep: writable<number>(0),
     /**
