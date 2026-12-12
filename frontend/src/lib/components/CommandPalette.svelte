@@ -7,7 +7,6 @@
   import { notes } from '$lib/stores/notes';
   import { themeMode, devMode } from '$lib/stores/settings';
   import { isOpen, close } from '$lib/stores/commandPalette';
-  import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
   import { createTimerRegistry } from '$lib/utils/timer';
   import { focusTrap } from '$lib/actions/focusTrap';
@@ -117,9 +116,10 @@
       title: 'commandPalette.items.createGoal',
       icon: 'Target',
       action: () => {
-        goto('/goals');
-        // intentional: must fire after navigation even if the palette unmounts
-        setTimeout(() => window.dispatchEvent(new CustomEvent('joidy:new-goal')), 100);
+        // URL-driven intent (#1271): the goals page consumes `?new=1` via its
+        // afterNavigate deep-link handler, so the create form opens
+        // deterministically instead of racing a timed window event.
+        goto('/goals?new=1');
       },
     },
     {
@@ -127,9 +127,8 @@
       title: 'commandPalette.items.createStreak',
       icon: 'Flame',
       action: () => {
-        goto('/streaks');
-        // intentional: must fire after navigation even if the palette unmounts
-        setTimeout(() => window.dispatchEvent(new CustomEvent('joidy:new-streak')), 100);
+        // Same contract as goals: /streaks?new=1 opens the create modal.
+        goto('/streaks?new=1');
       },
     },
     {
@@ -201,8 +200,11 @@
     return pi === p.length ? 100 : 0;
   }
 
+  // `$notes` (auto-subscription) is a tracked read — `get(notes)` is invisible
+  // to the runes dependency graph and would serve stale tags/results while the
+  // palette stays open (#1271).
   const allTags = $derived.by(() => {
-    const ns = get(notes);
+    const ns = $notes;
     const set = new Set<string>();
     for (const n of ns) {
       for (const tag of n.tags) {
@@ -264,7 +266,7 @@
       });
     items.push(...matchingCommands);
 
-    const ns = get(notes);
+    const ns = $notes;
     if (ns && ns.length > 0) {
       const matchingNotes = ns
         .filter((n) => fuzzyMatch(n.title, q) || fuzzyMatch(n.content, q))

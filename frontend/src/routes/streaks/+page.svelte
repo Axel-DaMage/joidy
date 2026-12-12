@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
-  import { replaceState } from '$app/navigation';
+  import { afterNavigate, replaceState } from '$app/navigation';
   import { scale } from 'svelte/transition';
   import { X, Snowflake, ChevronRight, Shuffle, CheckCheck, Share2 } from '$lib/icons';
           import StreakListItem from '$lib/components/StreakListItem.svelte';
@@ -16,6 +16,7 @@
     setCachedData,
   } from '$lib/utils/userSettings';
   import { loadPref } from '$lib/utils/persistedState';
+  import { createIntentConsumer } from '$lib/utils/deepLinkIntent';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { locale as localeStore } from '$lib/stores/locale';
   import { openShare } from '$lib/stores/shareAchievement';
@@ -125,9 +126,28 @@
     }
   }
 
+  // Deep-link support: /streaks?new=1 opens the create modal (command palette
+  // "new streak" intent, #1271). `new` is an event-like, retriggerable intent:
+  // consumed on EVERY observation — a second /streaks?new=1 with an identical
+  // href must still reopen the modal — so NO href dedupe (keying it on the
+  // full href swallowed re-triggers). Consumption is idempotent
+  // (openCreate()), which keeps the onMount + afterNavigate
+  // double-observation on SPA arrival harmless. Single-use: the param is
+  // stripped once handled so reloads don't reopen the modal.
+  const consumeCreateDeepLink = createIntentConsumer(() => {
+    openCreate();
+    // /streaks consumes no other params — a bare resolve() URL is enough.
+    replaceState(resolve('/streaks'), page.state);
+  });
+
   // ── Load ──────────────────────────────────────────────────────────────────
   onMount(async () => {
     mounted = true;
+
+    // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
+    // consume a direct-load /streaks?new=1 deep-link here (same caveat as
+    // routes/notes/+page.svelte).
+    consumeCreateDeepLink(page.url);
 
     // Shared with the notes list (#1673): the pref lives under
     // `joidy.notes.panelWidth`; the legacy notesUi blob is the fallback.
@@ -201,6 +221,14 @@
       }
     }
   }
+
+  // Consumed imperatively like /goals does: afterNavigate covers in-app
+  // navigations and onMount the initial 'enter' load (Kit 3 never dispatches
+  // it to afterNavigate) — a legacy `$:` read of page.url would not re-run on
+  // SPA navigation (same caveat as routes/notes/+page.svelte).
+  afterNavigate((nav) => {
+    if (nav.to?.url) consumeCreateDeepLink(nav.to.url);
+  });
 
   // Persist the viewed streak so re-entering the page restores it (#1504).
   $: if (mounted) {

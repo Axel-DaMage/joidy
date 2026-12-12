@@ -78,6 +78,7 @@
   } from '$lib/utils/userSettings';
   import { loadPref, savePref, removePref } from '$lib/utils/persistedState';
   import { logger } from '$lib/utils/logger';
+  import { isCreateIntent } from '$lib/utils/deepLinkIntent';
   import {
     GOALS_SPECIFIC_COLOR_PRESETS,
     DEFAULT_GOAL_COLOR,
@@ -1025,11 +1026,13 @@
   // (`joidy.calendar.*`, #1660/#1673); assignments always mirror to the
   // calendar so there is no mirrorToCalendar pref anymore.
 
-  // Deep-link support: /goals?tab=inbox (used by Quick Capture toasts, #1200)
-  // and /goals?tab=planning&date=YYYY-MM-DD (used by the /calendar quick-nav,
-  // #1668). `tab` is persistent — it stays in the URL so reloads and shared
-  // links restore the section; `date` is single-use and is stripped once
-  // consumed so manual navigation isn't overridden.
+  // Deep-link support: /goals?tab=inbox (used by Quick Capture toasts, #1200),
+  // /goals?tab=planning&date=YYYY-MM-DD (used by the /calendar quick-nav,
+  // #1668) and /goals?new=1 (used by the command palette's "new goal" intent,
+  // #1271). `tab` is persistent — it stays in the URL so reloads and shared
+  // links restore the section; `date` is single-use and stripped once
+  // consumed so manual navigation isn't overridden. `new` is event-like and
+  // retriggerable — see the consumption note below.
   //
   // Kit 3 pitfall behind a Firefox crash loop: a shallow `replaceState`
   // updates `page.state`/`page.shallow` but NOT `page.url`. The old `$effect`
@@ -1048,13 +1051,40 @@
   // afterNavigate observe the same target URL (`page.url` keeps `?date=`
   // because shallow replaceState never rewrites it). A deep-link with a
   // different query has a new href and is still consumed; re-navigating to
-  // the same URL is a no-op.
+  // the same URL is a no-op. The dedupe covers the STATE-LIKE params only —
+  // `new` bypasses it deliberately (see below).
   let lastDeepLinkHref: string | null = null;
+
+  function stripDeepLinkParams(url: Pick<URL, 'href'>, params: readonly string[]): void {
+    const clean = new URL(url.href);
+    for (const param of params) clean.searchParams.delete(param);
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
+    void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
+      logger.error(e)
+    );
+  }
 
   function consumeDeepLinkParams(
     url: Pick<URL, 'href'> & { searchParams: Pick<URLSearchParams, 'get'> }
   ): void {
-    if (url.href === lastDeepLinkHref) return;
+    // `new` is an event-like, retriggerable intent (#1271): it is consumed on
+    // EVERY observation BEFORE the href dedupe, so a second /goals?new=1
+    // intent — identical href — still reopens the form (keying the dedupe on
+    // the full href swallowed re-triggers). Consumption is idempotent
+    // (showAddForm = true), which keeps the onMount + afterNavigate
+    // double-observation on SPA arrival harmless. Single-use: the param is
+    // stripped once handled.
+    const wantsNew = isCreateIntent(url);
+    if (wantsNew) {
+      // Same open-path reset toggleNewGoalForm applies (#1092).
+      newFailEmojiManual = false;
+      newFailIconManual = false;
+      showAddForm = true;
+    }
+    if (url.href === lastDeepLinkHref) {
+      if (wantsNew) stripDeepLinkParams(url, ['new', 'date']);
+      return;
+    }
     const tabParam = url.searchParams.get('tab');
     const dateParam = url.searchParams.get('date');
     if (tabParam === 'analytics') {
@@ -1065,18 +1095,11 @@
     }
     const validTab = tabParam !== null && (VALID_TABS as readonly string[]).includes(tabParam);
     const validDate = dateParam !== null && ISO_DAY.test(dateParam);
-    if (!validTab && !validDate) return;
+    if (!validTab && !validDate && !wantsNew) return;
     lastDeepLinkHref = url.href;
     if (validTab) currentTab = tabParam as typeof currentTab;
     if (validDate && dateParam) selectPlanningDay(dateParam);
-    if (dateParam !== null) {
-      const clean = new URL(url.href);
-      clean.searchParams.delete('date');
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
-      void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
-        logger.error(e)
-      );
-    }
+    if (dateParam !== null || wantsNew) stripDeepLinkParams(url, ['date', 'new']);
   }
 
   afterNavigate((nav) => {
