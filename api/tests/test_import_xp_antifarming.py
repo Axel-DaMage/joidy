@@ -35,6 +35,12 @@ def _stats(db_session: Session) -> UserStats | None:
     return db_session.query(UserStats).filter(UserStats.id == 1).first()
 
 
+def _require_stats(db_session: Session) -> UserStats:
+    stats = _stats(db_session)
+    assert stats is not None
+    return stats
+
+
 def _seed_active_today(db_session: Session) -> UserStats:
     """Suppress the first-of-day ``daily_activity`` bonus so award totals in
     these tests are exactly the creation-path events."""
@@ -189,11 +195,11 @@ def test_delete_reverts_recorded_creation_award(client: TestClient, db_session: 
     )
     note_id = resp.json()["id"]
     expected = xp_for("note_created", db_session, 10) + 3 * xp_for("tag_added", db_session, 3)
-    assert _stats(db_session).total_xp == expected
+    assert _require_stats(db_session).total_xp == expected
 
     assert client.delete(f"/notes/{note_id}").status_code == 204
 
-    stats = _stats(db_session)
+    stats = _require_stats(db_session)
     assert stats.total_xp == 0
     deleted = _xp_events(db_session, "note_deleted")
     assert len(deleted) == 1
@@ -218,11 +224,11 @@ def test_delete_imported_note_reverts_zero(client: TestClient, db_session: Sessi
         headers={**worker_headers, **_VAULT_HEADERS},
     )
     note_id = resp.json()["id"]
-    assert _stats(db_session).total_xp == 0
+    assert _require_stats(db_session).total_xp == 0
 
     assert client.delete(f"/notes/{note_id}").status_code == 204
 
-    assert _stats(db_session).total_xp == 0
+    assert _require_stats(db_session).total_xp == 0
     assert _xp_events(db_session, "note_deleted") == []
 
 
@@ -237,7 +243,7 @@ def test_create_delete_churn_nets_zero(client: TestClient, db_session: Session):
         )
         note_id = resp.json()["id"]
         assert client.delete(f"/notes/{note_id}").status_code == 204
-    assert _stats(db_session).total_xp == 0
+    assert _require_stats(db_session).total_xp == 0
 
 
 def test_bulk_delete_reverts_each_recorded_award(db_session: Session):
@@ -265,13 +271,13 @@ def test_bulk_delete_reverts_each_recorded_award(db_session: Session):
         rebuild_derived_data=False,
     )
     genuine_award = xp_for("note_created", db_session, 10) + 2 * xp_for("tag_added", db_session, 3)
-    assert _stats(db_session).total_xp == genuine_award
+    assert _require_stats(db_session).total_xp == genuine_award
     # The bulk delete's commit expires ORM objects — capture ids beforehand.
     genuine_id, imported_id = genuine.id, imported.id
 
     assert bulk_delete_notes(db_session, [genuine_id, imported_id]) == 2
 
-    assert _stats(db_session).total_xp == 0
+    assert _require_stats(db_session).total_xp == 0
     deleted = _xp_events(db_session, "note_deleted")
     assert len(deleted) == 1
     assert deleted[0].xp == -genuine_award
@@ -294,4 +300,4 @@ def test_imported_note_delete_via_service_reverts_zero(db_session: Session):
     )
     assert gami.xp_awarded == 0
     assert delete_note(db_session, note.id) is True
-    assert _stats(db_session).total_xp == 0
+    assert _require_stats(db_session).total_xp == 0
