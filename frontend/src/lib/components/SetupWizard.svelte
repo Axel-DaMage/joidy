@@ -44,8 +44,12 @@ import { refreshRitual } from '$lib/stores/ritual';
    *            Advanced, or auto-resume of an interrupted first-run):
    *            optional steps only → done → onClose.
    */
-  export let mode: 'setup' | 'rerun' = 'setup';
-  export let onClose: (() => void) | undefined = undefined;
+  interface Props {
+    mode?: 'setup' | 'rerun';
+    onClose?: (() => void) | undefined;
+  }
+
+  let { mode = 'setup', onClose = undefined }: Props = $props();
 
   type StepId = 'welcome' | 'password' | 'vault' | OnboardingStepId | 'done';
 
@@ -57,50 +61,53 @@ import { refreshRitual } from '$lib/stores/ritual';
     'done',
   ];
   const RERUN_STEPS: StepId[] = [...ONBOARDING_STEP_IDS, 'done'];
-  $: steps = mode === 'setup' ? SETUP_STEPS : RERUN_STEPS;
+  let steps = $derived(mode === 'setup' ? SETUP_STEPS : RERUN_STEPS);
 
-  let stepIndex = 0;
-  $: step = steps[stepIndex];
-  $: isOptionalStep = (ONBOARDING_STEP_IDS as readonly string[]).includes(step);
+  let stepIndex = $state(0);
+  let step = $derived(steps[stepIndex]);
+  let isOptionalStep = $derived((ONBOARDING_STEP_IDS as readonly string[]).includes(step));
   // Once POST /config/setup succeeds the core steps cannot be replayed —
   // the endpoint rejects a second setup, so Back stops at the first
   // personalization step instead of trapping the user on a dead vault step.
-  $: canGoBack = stepIndex > 0 && !(mode === 'setup' && step === 'folders');
+  let canGoBack = $derived(stepIndex > 0 && !(mode === 'setup' && step === 'folders'));
 
   // ── Core setup state ────────────────────────────────────────────────────
-  let password = '';
-  let confirmPassword = '';
-  let vaultPath = '';
-  let loading = false;
-  let restartNotice = '';
-  let passwordError = '';
+  let password = $state('');
+  let confirmPassword = $state('');
+  let vaultPath = $state('');
+  let loading = $state(false);
+  let restartNotice = $state('');
+  let passwordError = $state('');
 
   /** True once the just-created password was exchanged for a session —
    *  unlocks folder detection + backend persistence during the wizard. */
-  let authed = false;
+  let authed = $state(false);
 
   // ── Personalization state (pre-filled with saved answers / defaults) ────
   const saved = loadUserSettings();
-  let folderNames: VaultFolderNames = resolveVaultFolders(saved.vaultFolders);
-  let ritual: RitualPrefs = resolveRitualPrefs(saved.ritual);
-  let secondaryMode: 'auto' | 'manual' =
-    typeof ritual.secondaryGoalLimit === 'number' ? 'manual' : 'auto';
-  let secondaryManualLimit =
-    typeof ritual.secondaryGoalLimit === 'number' ? ritual.secondaryGoalLimit : 3;
-  let workMinsVal = saved.pomodoro?.workMins ?? 25;
-  let breakMinsVal = saved.pomodoro?.breakMins ?? 5;
-  let themeChoice: ThemeMode = get(themeMode);
-  let applying = false;
-  let doneMarked = false;
+  let folderNames: VaultFolderNames = $state(resolveVaultFolders(saved.vaultFolders));
+  const initialRitual = resolveRitualPrefs(saved.ritual);
+  let ritual: RitualPrefs = $state(initialRitual);
+  let secondaryMode: 'auto' | 'manual' = $state(
+    typeof initialRitual.secondaryGoalLimit === 'number' ? 'manual' : 'auto'
+  );
+  let secondaryManualLimit = $state(
+    typeof initialRitual.secondaryGoalLimit === 'number' ? initialRitual.secondaryGoalLimit : 3
+  );
+  let workMinsVal = $state(saved.pomodoro?.workMins ?? 25);
+  let breakMinsVal = $state(saved.pomodoro?.breakMins ?? 5);
+  let themeChoice: ThemeMode = $state(get(themeMode));
+  let applying = $state(false);
+  let doneMarked = $state(false);
   /** Per-step edit guards: backend hydration must never clobber input the
    *  user already typed while the fetch was in flight (#1819). */
-  let foldersEdited = false;
-  let ritualEdited = false;
+  let foldersEdited = $state(false);
+  let ritualEdited = $state(false);
   let hydrationPromise: Promise<void> | null = null;
 
   // Folder detection (authenticated only — GET /folders requires a session).
-  let existingFolders: Set<string> = new Set();
-  let foldersLoadState: 'idle' | 'loading' | 'ok' | 'error' = 'idle';
+  let existingFolders: Set<string> = $state(new Set());
+  let foldersLoadState: 'idle' | 'loading' | 'ok' | 'error' = $state('idle');
 
   onMount(() => {
     // An interrupted first-run resumes at its first unanswered optional
@@ -199,13 +206,14 @@ import { refreshRitual } from '$lib/stores/ritual';
     }
   }
 
-  $: folderDupFields = duplicateFolderFields(folderNames);
-  $: foldersValid =
+  let folderDupFields = $derived(duplicateFolderFields(folderNames));
+  let foldersValid = $derived(
     isValidFolderPath(folderNames.inbox) &&
-    isValidFolderPath(folderNames.objectives) &&
-    isValidFolderPath(folderNames.dailyNotes) &&
-    isValidFolderPath(folderNames.skills) &&
-    folderDupFields.size === 0;
+      isValidFolderPath(folderNames.objectives) &&
+      isValidFolderPath(folderNames.dailyNotes) &&
+      isValidFolderPath(folderNames.skills) &&
+      folderDupFields.size === 0
+  );
 
   function validatePassword(): boolean {
     if (password.length < MIN_PASSWORD_LENGTH) {
@@ -236,18 +244,23 @@ import { refreshRitual } from '$lib/stores/ritual';
     return score;
   }
 
-  $: passwordScore = scorePassword(password);
-  $: passwordTooShort = password.length > 0 && password.length < MIN_PASSWORD_LENGTH;
-  $: passwordsMatch = !confirmPassword || password === confirmPassword;
-  $: canProceed = password.length >= MIN_PASSWORD_LENGTH && password === confirmPassword;
-  $: strengthLabel =
+  let passwordScore = $derived(scorePassword(password));
+  let passwordTooShort = $derived(
+    password.length > 0 && password.length < MIN_PASSWORD_LENGTH
+  );
+  let passwordsMatch = $derived(!confirmPassword || password === confirmPassword);
+  let canProceed = $derived(
+    password.length >= MIN_PASSWORD_LENGTH && password === confirmPassword
+  );
+  let strengthLabel = $derived(
     passwordScore <= 1
       ? $t('setupWizard.strengthWeak')
       : passwordScore === 2
         ? $t('setupWizard.strengthFair')
         : passwordScore === 3
           ? $t('setupWizard.strengthGood')
-          : $t('setupWizard.strengthStrong');
+          : $t('setupWizard.strengthStrong')
+  );
 
   const dayFmt = new Intl.DateTimeFormat(getLocale(), { weekday: 'long' });
   // Backend convention is `date.weekday()`: 0 = Monday … 6 = Sunday

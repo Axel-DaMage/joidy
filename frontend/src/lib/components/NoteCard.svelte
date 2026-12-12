@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte';
   import { goto } from '$app/navigation';
   import TagChip from './TagChip.svelte';
   import { findNoteByTitle } from '$lib/stores/notes';
@@ -17,8 +16,8 @@
     showTags?: boolean;
     selected?: boolean;
     bulkMode?: boolean;
-    // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:*`
-    // callers working, these `on*` props are the runes-style callback API (#1271).
+    // Runes-style callback props — the Svelte 5 replacement for
+    // createEventDispatcher events (#1271).
     onselect?: (note: Note) => void;
     ondelete?: (id: number) => void;
     oncustomize?: (detail: {
@@ -41,19 +40,10 @@
     ontoggleSelect = undefined,
   }: Props = $props();
 
-  const dispatch = createEventDispatcher<{
-    select: Note;
-    delete: number;
-    customize: { path: string; icon: string | null; color: string | null; note?: Note };
-    toggleSelect: number;
-  }>();
-
   function emitSelect() {
     if (bulkMode) {
-      dispatch('toggleSelect', note.id);
       ontoggleSelect?.(note.id);
     } else {
-      dispatch('select', note);
       onselect?.(note);
     }
   }
@@ -92,7 +82,6 @@
       color: getFileMeta().color ?? null,
       note,
     };
-    dispatch('customize', detail);
     oncustomize?.(detail);
   }
 
@@ -124,10 +113,7 @@
         checked={selected}
         aria-label={$t('noteCard.select', { values: { title: note.title } })}
         onclick={(e) => e.stopPropagation()}
-        onchange={() => {
-          dispatch('toggleSelect', note.id);
-          ontoggleSelect?.(note.id);
-        }}
+        onchange={() => ontoggleSelect?.(note.id)}
       />
     {/if}
     <div class="note-icon">

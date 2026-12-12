@@ -6,7 +6,7 @@
   //   <768px     single column with a tab bar to switch panes
   // Panes (GoalEditorContent / GoalEditorPreview / GoalPropertiesPanel) read
   // and write the store directly — no prop drilling past one level.
-  import { createEventDispatcher, onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { Eye, EyeOff, Save, Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
                           import 'highlight.js/styles/github-dark.css';
   import { api, type Goal, type GoalContext, type Note, type Tag as TagType } from '$lib/api';
@@ -31,20 +31,32 @@
     notes?: Note[];
     tags?: TagType[];
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
+    // Runes-style callback props — the Svelte 5 replacement for
+    // createEventDispatcher events (#1271).
+    onSave?: (detail: { title: string; content: string }) => void;
+    onCancel?: () => void;
+    onDelete?: () => void;
+    onComplete?: () => void;
+    onEdit?: () => void;
+    onContextChange?: (detail: { context: GoalContext; goal: Goal }) => void;
+    /** Fired when the properties panel persists a field change (#935). */
+    onGoalUpdate?: (detail: { goal: Goal }) => void;
   }
 
-  let { goal = null, content = '', notes = [], tags = [], onCreateNote }: Props = $props();
-
-  const dispatch = createEventDispatcher<{
-    save: { title: string; content: string };
-    cancel: void;
-    delete: void;
-    complete: void;
-    edit: void;
-    contextChange: { context: GoalContext; goal: Goal };
-    /** Fired when the properties panel persists a field change (#935). */
-    goalUpdate: { goal: Goal };
-  }>();
+  let {
+    goal = null,
+    content = '',
+    notes = [],
+    tags = [],
+    onCreateNote,
+    onSave = undefined,
+    onCancel = undefined,
+    onDelete = undefined,
+    onComplete = undefined,
+    onEdit = undefined,
+    onContextChange = undefined,
+    onGoalUpdate = undefined,
+  }: Props = $props();
 
   // ── Store sync ─────────────────────────────────────────────────────────────
   // The store is the single source of truth for panes; props flow in one way.
@@ -111,7 +123,7 @@
     try {
       const updated = await api.goals.update(goal.id, { context: ctx });
       goalEditor.goal = updated;
-      dispatch('contextChange', { context: ctx, goal: updated });
+      onContextChange?.({ context: ctx, goal: updated });
     } catch (e) {
       goalContext = prev;
       logger.error('[GoalEditor] context update failed:', e);
@@ -185,7 +197,7 @@
       timers.timeout(() => (goalEditor.deleteConfirm = false), 3000);
       return;
     }
-    dispatch('delete');
+    onDelete?.();
   }
 
   // ── Zen mode (#270): sync with body class to hide layout chrome ────────────
@@ -210,7 +222,7 @@
   async function handleSave() {
     if (!goalEditor.title.trim()) return;
     goalEditor.saving = true;
-    dispatch('save', { title: goalEditor.title.trim(), content: goalEditor.content });
+    onSave?.({ title: goalEditor.title.trim(), content: goalEditor.content });
     goalEditor.saving = false;
     goalEditor.saved = true;
     if (draftKey) clearDraft(draftKey);
@@ -231,7 +243,7 @@
   }
 
   function handleGoalUpdate(updated: Goal) {
-    dispatch('goalUpdate', { goal: updated });
+    onGoalUpdate?.({ goal: updated });
   }
 
   const PANE_ORDER: GoalEditorPane[] = ['editor', 'preview', 'properties'];
@@ -262,7 +274,7 @@
       if (goalEditor.zenMode) {
         goalEditor.zenMode = false;
       } else {
-        dispatch('cancel');
+        onCancel?.();
       }
     }
   }
@@ -336,7 +348,7 @@
         <button
           class="toolbar-btn complete-btn"
           class:completed={goal?.is_completed}
-          onclick={() => dispatch('complete')}
+          onclick={() => onComplete?.()}
           title={goal?.is_completed ? 'Marcar como pendiente' : 'Completar objetivo'}
         >
           <CheckCircle2 size={14} />
@@ -358,7 +370,7 @@
 
         <button
           class="toolbar-btn"
-          onclick={() => dispatch('edit')}
+          onclick={() => onEdit?.()}
           title={$t('goalEditor.editGoalSettings')}
         >
           <Settings size={14} />
@@ -377,7 +389,7 @@
 
         <button
           class="toolbar-btn"
-          onclick={() => dispatch('cancel')}
+          onclick={() => onCancel?.()}
           title={$t('goalEditor.close')}
           aria-label={$t('goalEditor.close')}
         >

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte';
   import { Check, Lock, Settings, X } from '$lib/icons';
         import StreakIcon from './StreakIcon.svelte';
   import { liquidGlass } from '$lib/actions/liquidGlass';
@@ -12,8 +11,8 @@
     freqLabel: (s: any) => string;
     isStreakCompleted: (s: any) => boolean;
     getDaysForCompletion: (s: any) => string;
-    // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:*`
-    // callers working, these `on*` props are the runes-style callback API (#1271).
+    // Runes-style callback props — the Svelte 5 replacement for
+    // createEventDispatcher events (#1271).
     onselect?: (id: number) => void;
     onedit?: (streak: any) => void;
     ondelete?: (id: number) => void;
@@ -31,20 +30,15 @@
     ondelete = undefined,
   }: Props = $props();
 
-  const dispatch = createEventDispatcher<{ select: number; edit: any; delete: number }>();
-
   function emitSelect() {
-    dispatch('select', streak.id);
     onselect?.(streak.id);
   }
 
   function emitEdit() {
-    dispatch('edit', streak);
     onedit?.(streak);
   }
 
   function emitDelete() {
-    dispatch('delete', streak.id);
     ondelete?.(streak.id);
   }
 </script>
