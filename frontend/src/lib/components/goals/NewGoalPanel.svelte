@@ -299,7 +299,7 @@
       newPriority = 'NONE';
       // #1142 — permanecer en la vista general; el objetivo ya aparece en la lista
     } catch {
-      addError = 'Error al crear el objetivo.';
+      addError = $t('goalsPage.createGoalError');
     } finally {
       saving = false;
     }
@@ -317,7 +317,7 @@
       newNoteId = n.id;
     } catch (e) {
       logger.error('[goals] createNoteAndLink failed:', e);
-      addError = 'Error al crear la nota.';
+      addError = $t('goalsPage.createNoteError');
     }
   }
 </script>
@@ -387,15 +387,7 @@
                     aria-pressed={newTemporality === temp}
                     onclick={() => (newTemporality = temp)}
                   >
-                    {temp === 'DAILY'
-                      ? 'Diario'
-                      : temp === 'WEEKLY'
-                        ? 'Semanal'
-                        : temp === 'MONTHLY'
-                          ? 'Mensual'
-                          : temp === 'ANNUAL'
-                            ? 'Anual'
-                            : 'Único'}
+                    {$t(`goalsPage.temporality.${temp}`)}
                   </button>
                 {/each}
               </div>
@@ -449,7 +441,7 @@
                 <div style="display:flex; align-items:center; gap:8px;">
                   {#if hasFailSuggestion && (useFailIcon ? newFailIcon !== suggestedFailIcon : newFailEmoji !== suggestedFailEmoji)}
                     <button type="button" class="icon-suggest-btn" onclick={useFailSuggestion}>
-                      usar sugerencia
+                      {$t('goalsPage.useSuggestion')}
                     </button>
                   {/if}
                   <div class="icon-toggle-row">
@@ -600,7 +592,7 @@
                 {#each notes as n (n.id)}
                   {@const tagId = tags.find((t) => t.name === n.title)?.id}
                   {#if tagId}
-                    <option value={tagId}>{n.title} (Auto-rastreo)</option>
+                    <option value={tagId}>{n.title} ({$t('goalsPage.autoTracking')})</option>
                   {/if}
                 {/each}
               </select>
@@ -627,7 +619,7 @@
                     {newFailEmoji}
                   {/if}
                 </span>
-                {newTitle || 'Nombre del Objetivo...'}
+                {newTitle || $t('goalsPage.previewGoalName')}
               </div>
             </div>
             <div class="goal-progress" style="width: 100px;">
@@ -653,7 +645,7 @@
             >{$t('goalsPage.cancel')}</button
           >
           <button class="btn btn-primary" onclick={addGoal} disabled={saving || !newTitle.trim()}>
-            {saving ? 'Guardando...' : 'Crear objetivo'}
+            {saving ? $t('common.saving') : $t('goalsPage.createGoal')}
           </button>
         </div>
       </div>
@@ -1071,10 +1063,6 @@
     text-align: center;
     white-space: nowrap;
   }
-  .w-full {
-    width: 100%;
-  }
-
   .icon-toggle-row {
     display: flex;
     gap: 6px;
