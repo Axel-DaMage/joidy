@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { onboarding, ONBOARDING_STEPS } from '$lib/stores/onboarding';
   import { highlightElement, clearHighlight } from '$lib/utils/spotlight';
   import { fly, fade } from 'svelte/transition';
@@ -80,8 +81,8 @@
     if (!$onboarding.active) {
       clearHighlight();
     }
-    return clearHighlight;
   });
+  onDestroy(clearHighlight);
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
