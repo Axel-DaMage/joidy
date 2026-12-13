@@ -36,6 +36,39 @@ export interface HistoryStats {
   bestStreak: number;
 }
 
+// ── History tab filters (#1669) ──
+// Shared between the /goals page (which owns the persisted state and the
+// onMount restore validation) and HistoryTab.svelte (which renders the
+// filter controls) — keep a single source here.
+export type HistoryStateFilter = 'ALL' | HistoryEventKind;
+
+export const HISTORY_STATE_FILTERS: HistoryStateFilter[] = [
+  'ALL',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+];
+
+export const HISTORY_STATE_LABEL_KEYS: Record<HistoryStateFilter, string> = {
+  ALL: 'goalsPage.history.stateAll',
+  COMPLETED: 'goalsPage.history.stateCompleted',
+  FAILED: 'goalsPage.history.stateFailed',
+  CANCELLED: 'goalsPage.history.stateCancelled',
+};
+
+// 0 = all time; mirrors analyticsUi.rangeDays preset style (#1499).
+export const HISTORY_RANGE_OPTIONS = [7, 30, 90, 365, 0] as const;
+
+export const HISTORY_RANGE_LABEL_KEYS: Record<number, string> = {
+  7: 'goalsPage.history.range7d',
+  30: 'goalsPage.history.range30d',
+  90: 'goalsPage.history.range90d',
+  365: 'goalsPage.history.range365d',
+  0: 'goalsPage.history.rangeAll',
+};
+
+export const HISTORY_DEFAULT_RANGE = 90;
+
 export function eventTime(iso: string): string | null {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
