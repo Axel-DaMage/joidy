@@ -8,7 +8,7 @@
     onDismiss: () => void;
   }
 
-  let { show = $bindable(), onApply, onDismiss }: Props = $props();
+  const { show = $bindable(), onApply, onDismiss }: Props = $props();
 </script>
 
 {#if show}

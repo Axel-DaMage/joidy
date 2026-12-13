@@ -61,8 +61,8 @@
   // Fetch on mount and whenever tab or range changes (the effect's first run
   // covers the initial load — no separate onMount needed).
   $effect(() => {
-    kind;
-    timeRange;
+    void kind;
+    void timeRange;
     load();
   });
 

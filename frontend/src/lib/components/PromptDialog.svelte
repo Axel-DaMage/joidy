@@ -4,6 +4,7 @@
 
   // ModalDialog-based replacement for window.prompt(): a titled dialog with a
   // single labeled text input plus Cancel/Confirm actions (#1308).
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     open = false,
     title = '',
@@ -24,6 +25,7 @@
     onSubmit?: (value: string) => void;
     onClose?: () => void;
   } = $props();
+  /* eslint-enable prefer-const */
 
   const inputId = 'prompt-dialog-input';
 

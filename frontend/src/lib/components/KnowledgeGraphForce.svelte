@@ -127,6 +127,7 @@
   // reads) AND .set()/.clear() (invalidations) on it — a reactive map makes
   // the effect invalidate itself and deadlock hydration (#1271). It's only
   // read imperatively inside canvas paint callbacks anyway.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- intentionally non-reactive: reads+writes happen in one effect and a reactive map would deadlock it (#1271)
   const neighbors = new Map<number | string, Set<number | string>>();
   $effect(() => {
     neighbors.clear();
@@ -191,7 +192,6 @@
   // The variadic `_deps` parameter is unused — callers pass the
   // styling-relevant state so the reactive statement below re-runs (and
   // re-signals `needsRedraw`) whenever any of it changes (#1311).
-  // eslint-disable-next-line no-unused-vars -- rest param intentionally swallows dependency args
   function applyStyling(..._deps: unknown[]) {
     if (!graph) return;
     applyGraphStyling(graph, {
@@ -284,7 +284,9 @@
       if (saved) {
         try {
           colorGroups = JSON.parse(saved);
-        } catch {}
+        } catch {
+          /* malformed stored groups — keep defaults */
+        }
       } else {
         // Default presets
         colorGroups = [

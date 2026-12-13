@@ -58,7 +58,9 @@ function loadLocalUnlocked(): UnlockMap {
     if (saved) {
       return JSON.parse(saved) as UnlockMap;
     }
-  } catch {}
+  } catch {
+    /* malformed JSON — return empty */
+  }
   return {};
 }
 

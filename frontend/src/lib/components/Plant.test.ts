@@ -4,6 +4,7 @@ import { render, cleanup } from '@testing-library/svelte';
 // Use vi.hoisted so the mock stores are initialised before the hoisted
 // vi.mock factory runs.
 const { mockGlobalLevel, mockPlantStageName, mockAccentColors } = vi.hoisted(() => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- vi.hoisted factories must be synchronous
   const { writable } = require('svelte/store') as typeof import('svelte/store');
   return {
     mockGlobalLevel: writable(1),

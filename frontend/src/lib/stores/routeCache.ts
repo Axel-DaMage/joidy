@@ -40,7 +40,9 @@ function createRouteCache() {
     cache.subscribe(c => currentCache = c)();
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify(currentCache));
-    } catch {}
+    } catch {
+      /* quota/denied — cache is best-effort */
+    }
   }
 
   function get<T>(route: string): T | null {
@@ -87,7 +89,6 @@ function createRouteCache() {
   function invalidate(route?: string) {
     if (route) {
       cache.update(c => {
-        // eslint-disable-next-line no-unused-vars, @typescript-eslint/no-unused-vars -- rest-exclusion discard binding
         const { [route]: _, ...rest } = c;
         return rest;
       });

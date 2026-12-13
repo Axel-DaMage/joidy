@@ -34,6 +34,7 @@
     recentNotes?: Note[];
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     accentColor = '#6366F1',
     githubConnected = false,
@@ -53,6 +54,7 @@
     onTabChange = undefined,
     recentNotes = [],
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   // #1095 — el cuerpo ya no se dimensiona con un tope de filas (height fija), es dinámico
   const recentNotesLimit = 8;
@@ -263,7 +265,7 @@
           {#if ghType === 'all' || ghType === 'prs'}
             {#each visiblePRs as pr (pr.id)}
               {@const prInfo = getPrBadgeInfo(pr)}
-              <a href={pr.url} target="_blank" rel="noopener external" class="gh-item" style="--repo-color: {repoColors[pr.repo] || accentColor}" title="{pr.repo} #{pr.number} — {pr.title}">
+              <a href={pr.url} target="_blank" rel="noopener noreferrer external" class="gh-item" style="--repo-color: {repoColors[pr.repo] || accentColor}" title="{pr.repo} #{pr.number} — {pr.title}">
                 <span class="gh-badge-icon"><DynamicIcon name={prInfo.icon} size={14} color={prInfo.color} /></span>
                 <span class="gh-meta mono">{pr.repo} #{pr.number}</span>
                 <span class="gh-identity">
@@ -275,7 +277,7 @@
           {#if ghType === 'all' || ghType === 'issues'}
             {#each visibleIssues as issue (issue.id)}
               {@const issueInfo = getIssueInfo(issue)}
-              <a href={issue.url} target="_blank" rel="noopener external" class="gh-item" style="--repo-color: {repoColors[issue.repo] || accentColor}" title="{issue.repo} #{issue.number} — {issue.title}">
+              <a href={issue.url} target="_blank" rel="noopener noreferrer external" class="gh-item" style="--repo-color: {repoColors[issue.repo] || accentColor}" title="{issue.repo} #{issue.number} — {issue.title}">
                 <span class="gh-badge-icon"><DynamicIcon name={issueInfo.icon} size={14} color={issueInfo.color} /></span>
                 <span class="gh-meta mono">{issue.repo} #{issue.number}</span>
                 <span class="gh-identity">

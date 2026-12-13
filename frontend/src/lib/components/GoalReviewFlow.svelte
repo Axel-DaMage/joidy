@@ -44,12 +44,14 @@
     goals?: Goal[] | null;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     onFinished,
     onSkipped,
     status = $bindable<GoalReviewStatus | null>(null),
     goals: goalsProp = null,
   }: Props = $props();
+  /* eslint-enable prefer-const */
   let session = $state<GoalReviewSession | null>(null);
   let loading = $state(true);
   let loadError = $state('');

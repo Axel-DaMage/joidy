@@ -4,6 +4,7 @@
   // ?q= (search), ?group= (contactGroups/{id}) and ?contact= (people/{id}
   // deep link — also the target of [[Contact:Name]] note wikilinks).
   import { onMount, onDestroy } from 'svelte';
+  import { SvelteURLSearchParams } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { pushState, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -159,7 +160,7 @@
     const q = searchInput;
     if (searchDebounce) clearTimeout(searchDebounce);
     searchDebounce = setTimeout(() => {
-      const params = new URLSearchParams();
+      const params = new SvelteURLSearchParams();
       if (urlGroup) params.set('group', urlGroup);
       const trimmed = q.trim();
       if (trimmed) params.set('q', trimmed);

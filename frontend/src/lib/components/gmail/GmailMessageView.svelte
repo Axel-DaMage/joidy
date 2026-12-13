@@ -146,6 +146,7 @@
         {#if hasHtml}
           <!-- body_html is raw sender HTML — rendered only after DOMPurify
                sanitization in sanitizeEmailHtml; never render it raw. -->
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
           {@html sanitizedHtml}
         {:else if hasText}
           <pre class="gmail-text">{message.body_text}</pre>

@@ -30,6 +30,7 @@
     onRedo: () => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     content = $bindable(),
     tags = $bindable(),
@@ -49,6 +50,7 @@
     onUndo,
     onRedo,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let backdropEl = $state<HTMLElement | undefined>();
   let lineGutterEl = $state<HTMLElement | undefined>();
@@ -317,10 +319,12 @@
         <pre class="line-numbers">{lineNumbersText}</pre>
       </div>
       <div class="backdrop" bind:this={backdropEl} aria-hidden="true">
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
         <div class="highlights">{@html editorHighlightedHtml}</div>
       </div>
       {#if vimActive && $vimEditorMode === 'normal'}
         <div class="vim-caret-layer" bind:this={vimCaretEl} aria-hidden="true">
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
           <div class="vim-caret-text">{@html vimCaretHtml}</div>
         </div>
       {/if}

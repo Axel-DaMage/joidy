@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { backdropIn, enter } from '$lib/utils/motion';
@@ -206,7 +207,7 @@
   // palette stays open (#1271).
   const allTags = $derived.by(() => {
     const ns = $notes;
-    const set = new Set<string>();
+    const set = new SvelteSet<string>();
     for (const n of ns) {
       for (const tag of n.tags) {
         if (tag) set.add(tag);
@@ -280,7 +281,7 @@
   });
 
   $effect(() => {
-    query;
+    void query;
     selectedIndex = 0;
   });
 
@@ -351,7 +352,7 @@
 </script>
 
 {#if $isOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     class="cp-backdrop"
     role="dialog"

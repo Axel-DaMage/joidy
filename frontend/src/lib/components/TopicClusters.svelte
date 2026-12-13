@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { api } from '$lib/api';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -28,7 +29,7 @@
   });
 
   function toggle(clusterId: number) {
-    const next = new Set(expanded);
+    const next = new SvelteSet(expanded);
     if (next.has(clusterId)) next.delete(clusterId);
     else next.add(clusterId);
     expanded = next;

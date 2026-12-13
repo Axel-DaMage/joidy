@@ -13,6 +13,7 @@
   import type { RitualContext } from './pipeline';
   import { Star, Plus, X, Feather } from '$lib/icons';
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     ctx = $bindable<RitualContext>(),
     shortlist,
@@ -27,6 +28,7 @@
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onGoalCreated?: (goal: Goal) => void;
   } = $props();
+  /* eslint-enable prefer-const */
 
   interface Candidate {
     goal: Goal;

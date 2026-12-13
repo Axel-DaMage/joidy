@@ -50,7 +50,7 @@
       '<span style="font-weight: bold; color: var(--text-primary);">$1$2$1</span>'
     );
     html = html.replace(
-      /(?<!\*)\*([^\s\*](?:.*?[^\s\*])?)\*(?!\*)/g,
+      /(?<!\*)\*([^\s*](?:.*?[^\s*])?)\*(?!\*)/g,
       '<span style="font-style: italic; color: var(--text-secondary);">*$1*</span>'
     );
     html = html.replace(
@@ -101,6 +101,7 @@
     {/each}
   </div>
   <div class="backdrop" bind:this={backdropEl} aria-hidden="true">
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
     <div class="highlights">{@html editorHighlightedHtml}</div>
   </div>
   <textarea

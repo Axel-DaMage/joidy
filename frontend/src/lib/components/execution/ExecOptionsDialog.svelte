@@ -11,6 +11,7 @@
    * pomodoro durations, focus-mode config and rail visibility toggles.
    */
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     open = $bindable(false),
     onClose,
@@ -24,6 +25,7 @@
     showCalendar?: boolean;
     showNotes?: boolean;
   } = $props();
+  /* eslint-enable prefer-const */
 
   let fDur = $state(25);
   let fBrk = $state(5);

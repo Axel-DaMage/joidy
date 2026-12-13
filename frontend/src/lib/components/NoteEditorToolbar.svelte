@@ -32,6 +32,7 @@
     onCancel: () => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     note,
     momentary,
@@ -55,6 +56,7 @@
     onDelete,
     onCancel,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let imageInputEl = $state<HTMLInputElement | undefined>();
   let fileInputEl = $state<HTMLInputElement | undefined>();

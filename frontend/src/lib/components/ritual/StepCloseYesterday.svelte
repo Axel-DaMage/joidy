@@ -8,6 +8,7 @@
   import { popIn } from '$lib/utils/motion';
   import { RotateCcw, Trash2 } from '$lib/icons';
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     pendingCount = 0,
     carryOver = $bindable(true),
@@ -15,6 +16,7 @@
     pendingCount: number;
     carryOver: boolean;
   } = $props();
+  /* eslint-enable prefer-const */
 </script>
 
 <div class="step-close">

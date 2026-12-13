@@ -15,6 +15,7 @@
     handleSave: () => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     note,
     title = $bindable(),
@@ -23,6 +24,7 @@
     onContentChange,
     handleSave,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let showIconSettings = $state(false);
   let customColor = $state('#ffffff');

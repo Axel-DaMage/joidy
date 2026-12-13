@@ -35,6 +35,7 @@
     resetForces: () => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     searchQuery = $bindable(),
     showNotes = $bindable(),
@@ -62,6 +63,7 @@
     removeColorGroup,
     resetForces,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let showSettingsPanel = $state(false);
   let activeSection: 'filters' | 'groups' | 'display' | 'forces' | null = $state('filters');

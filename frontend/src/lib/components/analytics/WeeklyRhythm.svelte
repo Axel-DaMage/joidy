@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteDate, SvelteMap } from 'svelte/reactivity';
   import { CalendarRange } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
@@ -30,10 +31,10 @@
   }
 
   const weeks = $derived.by<Week[]>(() => {
-    const map = new Map<string, Week>();
+    const map = new SvelteMap<string, Week>();
     for (const d of activity ?? []) {
       const date = parseLocalDate(d.date);
-      const start = new Date(date);
+      const start = new SvelteDate(date);
       start.setDate(date.getDate() - ((date.getDay() + 6) % 7));
       const key = start.toDateString();
       const w = map.get(key) ?? { start, xp: 0, active: 0, days: 0 };

@@ -178,6 +178,7 @@
         >
           <span class="note-preview-title">{note.title}</span>
           <span class="note-preview-body">
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
             {@html renderMarkdown(note.content || '')}
           </span>
         </button>

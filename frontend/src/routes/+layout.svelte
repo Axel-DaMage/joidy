@@ -17,7 +17,7 @@
   import Login from '$lib/components/Login.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
   import { api, apiWsUrl, refreshAccessToken, type Goal, type PersonalStreak } from '$lib/api';
-  import { session, isAuthenticated, getToken } from '$lib/stores/session';
+  import { isAuthenticated, getToken } from '$lib/stores/session';
   import { appHeaderTabs } from '$lib/stores/appHeader';
 
   // WAI-ARIA tabs pattern for the header tab strip: arrows/Home/End move
@@ -408,13 +408,13 @@
 
     // Connect to WebSocket for real-time notifications
     let ws: WebSocket | null = null;
-    let wsReconnectTimeout: any = null;
+    let wsReconnectTimeout: ReturnType<typeof setTimeout> | null = null;
     let wsRetryDelay = 1000;
 
     // Coalesce WS-triggered note refetches: a bulk vault sync emits one
     // `vault_synced` message per file, and each forced loadNotes pays a full
     // notes.set() subscriber propagation on the main thread (#1494).
-    let notesRefreshTimeout: any = null;
+    let notesRefreshTimeout: ReturnType<typeof setTimeout> | null = null;
     const scheduleNotesRefresh = () => {
       if (notesRefreshTimeout) clearTimeout(notesRefreshTimeout);
       notesRefreshTimeout = setTimeout(() => {
@@ -722,7 +722,7 @@
       error?: Error
     ) => {
       const msg = error?.message || String(error) || $t('layout.globalError');
-      console.error('[Global onerror]', error);
+      logger.error('[Global onerror]', error);
       showNotification($t('layout.unexpectedError', { values: { message: msg } }), 'error');
     };
     window.onerror = handleOnerror;
@@ -733,7 +733,7 @@
       // "new version" reload, not a generic error toast (#1459).
       if (isChunkLoadError(reason)) return;
       const msg = reason?.message || String(reason) || $t('layout.rejectedPromise');
-      console.error('[Unhandled rejection]', reason);
+      logger.error('[Unhandled rejection]', reason);
       showNotification($t('layout.unexpectedError', { values: { message: msg } }), 'error');
     };
     window.addEventListener('unhandledrejection', handleUnhandledRejection);
@@ -862,12 +862,12 @@
     };
   });
   let showConnectedPill = $state(false);
-  let pillTimeout: any = null;
+  let pillTimeout: ReturnType<typeof setTimeout> | null = null;
 
   // Vault sync indicator state (#73).
   let vaultSyncActive = $state(false);
   let vaultSyncPulse = $state(false);
-  let vaultSyncTimeout: any = null;
+  let vaultSyncTimeout: ReturnType<typeof setTimeout> | null = null;
 
   $effect(() => {
     if ($isOnline && $wasOffline) {
@@ -1175,7 +1175,6 @@
          the shared page-entrance beat (intro only; exits stay instant
          so two pages never overlap in the layout). -->
     {#key page.url.pathname}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <main
         class="app-main"
         id="main-content"

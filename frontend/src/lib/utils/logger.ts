@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- logger implementation wraps console */
 import { dev } from '$app/env';
 import { browser } from '$app/env';
 

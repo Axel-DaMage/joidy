@@ -16,6 +16,7 @@
     previewMode: boolean;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     visibleEditorContent,
     tags,
@@ -23,6 +24,7 @@
     similarNotes,
     previewMode = $bindable(),
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   // Debounced content for the expensive full markdown render (preview mode:
   // marked + DOMPurify + highlight.js). The editor syntax highlight uses a
@@ -89,6 +91,7 @@
   role="button"
   tabindex="0"
 >
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
   {@html renderedHtml}
 
   {#if backlinks.length > 0}

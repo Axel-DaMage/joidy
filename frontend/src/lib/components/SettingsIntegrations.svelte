@@ -13,6 +13,7 @@
     isConfigured: (key: string) => boolean;
   }
 
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
   let { systemConfig = $bindable(), isConfigured }: Props = $props();
 
 

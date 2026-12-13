@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteDate } from 'svelte/reactivity';
   import { scaleQuantize } from 'd3';
   import { CalendarCheck } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
@@ -56,15 +57,15 @@
   const weeks = $derived.by<Week[]>(() => {
     const today = new Date();
     const end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const rangeStart = new Date(end);
+    const rangeStart = new SvelteDate(end);
     rangeStart.setDate(end.getDate() - (days - 1));
     // Align the first column to the Monday of the range-start week.
-    const gridStart = new Date(rangeStart);
+    const gridStart = new SvelteDate(rangeStart);
     gridStart.setDate(gridStart.getDate() - ((gridStart.getDay() + 6) % 7));
 
     const monthFmt = new Intl.DateTimeFormat($locale, { month: 'short' });
     const out: Week[] = [];
-    const cursor = new Date(gridStart);
+    const cursor = new SvelteDate(gridStart);
     let prevMonth = -1;
     let lastLabel = -99;
     while (cursor <= end) {
@@ -143,7 +144,7 @@
   <div class="hm-wrap" class:settled bind:clientWidth={wrapW} bind:clientHeight={wrapH}>
     <!-- Hover tooltip is a pointer enhancement; cells are not focusable on purpose
          (hundreds of tab stops) — the summary label + insights carry the same data. -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_mouse_events_have_key_events -->
+    <!-- svelte-ignore a11y_mouse_events_have_key_events -->
     <div
       class="hm-grid"
       role="img"

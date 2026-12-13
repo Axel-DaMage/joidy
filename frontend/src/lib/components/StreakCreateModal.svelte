@@ -28,7 +28,7 @@
     onarchive?: () => void;
   }
 
-  let {
+  const {
     open = $bindable(false),
     editStreak = null,
     onclose = undefined,

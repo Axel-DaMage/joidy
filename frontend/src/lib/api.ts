@@ -190,7 +190,7 @@ async function req<T>(
     } catch (error) {
       // AbortError is expected when a component unmounts mid-request — don't
       // show a network error notification for it (#350).
-      const err = error as Error;
+      const err = error instanceof Error ? error : new Error(String(error));
       if (err.name === 'AbortError') throw error;
       if (
         !silent &&

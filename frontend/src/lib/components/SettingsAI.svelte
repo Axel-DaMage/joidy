@@ -8,7 +8,7 @@
     isConfigured: (key: string) => boolean;
   }
 
-  let { systemConfig = $bindable(), isConfigured }: Props = $props();
+  const { systemConfig = $bindable(), isConfigured }: Props = $props();
 </script>
 
 {#if $devMode}

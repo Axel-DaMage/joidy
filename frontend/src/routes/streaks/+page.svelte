@@ -5,8 +5,7 @@
   import { resolve } from '$app/paths';
   import { afterNavigate, replaceState } from '$app/navigation';
   import { scale } from 'svelte/transition';
-  import { X, Snowflake, ChevronRight, Shuffle, CheckCheck, Share2 } from '$lib/icons';
-          import StreakListItem from '$lib/components/StreakListItem.svelte';
+  import { X, ChevronRight, Shuffle, CheckCheck, Share2 } from '$lib/icons';
   import StreakStatsPanel from '$lib/components/StreakStatsPanel.svelte';
   import StreakListPanel from '$lib/components/StreakListPanel.svelte';
   import { api, type PersonalStreak, type StreakStats } from '$lib/api';
@@ -115,9 +114,6 @@
       .sort((a, b) => Number(b.is_system ?? false) - Number(a.is_system ?? false))
   );
 
-  const pendingCount = $derived(
-    filteredStreaks.filter((s) => !s.today_checked && !s.is_archived).length
-  );
   const doneCount = $derived(filteredStreaks.filter((s) => s.today_checked).length);
   const activeCheckinCandidates = $derived(
     streaks.filter(
@@ -272,8 +268,6 @@
       } else {
         const created = await api.personalStreaks.create(data);
         streaks = [...streaks, created];
-        // Force reactivity
-        streaks = streaks;
         selectedId = created.id;
         ensureStreakHeatmap();
       }
@@ -358,36 +352,6 @@
     selectedId = null;
     deleteConfirm = null;
     deleteConfirmName = '';
-  }
-
-  async function undo(id: number) {
-    if (busy.has(id)) return;
-    busy.add(id);
-    try {
-      const updated = await api.personalStreaks.undo(id);
-      streaks = streaks.map((s) => (s.id === id ? updated : s));
-      stats = await api.personalStreaks.stats();
-      notifyStreaksUpdated();
-    } catch (e) {
-      logger.error('[streaks] undo error:', e);
-      showNotification($t('streaks.connectionError'), 'error');
-    } finally {
-      busy.delete(id);
-    }
-  }
-
-  async function useFreeze(id: number) {
-    if (busy.has(id)) return;
-    busy.add(id);
-    try {
-      const updated = await api.personalStreaks.freeze(id);
-      streaks = streaks.map((s) => (s.id === id ? updated : s));
-      notifyStreaksUpdated();
-    } catch (e: any) {
-      logger.error('[streaks] freeze error:', e);
-    } finally {
-      busy.delete(id);
-    }
   }
 
   const deleteTimeoutId: ReturnType<typeof setTimeout> | null = null;

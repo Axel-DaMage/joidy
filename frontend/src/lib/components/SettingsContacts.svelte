@@ -20,7 +20,7 @@
     isConfigured: (key: string) => boolean;
   }
 
-  let { systemConfig = $bindable(), isConfigured }: Props = $props();
+  const { systemConfig = $bindable(), isConfigured }: Props = $props();
 
   let connecting = $state(false);
   let connectHandle: GoogleConnectHandle | null = null;

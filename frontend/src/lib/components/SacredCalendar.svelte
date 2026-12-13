@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { SvelteDate } from 'svelte/reactivity';
   import { api, type CalendarEvent, type GoogleCalendarListItem } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
@@ -36,7 +37,7 @@
 
   const todayEvents = $derived.by(() => {
     const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const dayEnd = new Date(dayStart);
+    const dayEnd = new SvelteDate(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
     return events
       .filter((ev) => {
@@ -88,7 +89,7 @@
 
   async function loadEvents(): Promise<void> {
     const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const dayEnd = new Date(dayStart);
+    const dayEnd = new SvelteDate(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
     try {
       events = await api.google.calendarEvents({

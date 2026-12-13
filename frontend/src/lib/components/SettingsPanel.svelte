@@ -30,6 +30,7 @@
     onClose?: () => void;
   }
 
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
   let { section = $bindable('appearance'), onClose }: Props = $props();
 
   // Section order mirrors the old drawer stack (#1671). `devOnly`/`installOnly`
