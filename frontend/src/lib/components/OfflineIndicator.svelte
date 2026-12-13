@@ -6,28 +6,30 @@
         import { t } from 'svelte-i18n';
   import { isOnline, pendingChanges, syncStatus, forceSync } from '$lib/stores/offlineSync';
 
-  let showOnlinePill = false;
+  let showOnlinePill = $state(false);
   let onlinePillTimer: ReturnType<typeof setTimeout> | null = null;
 
-  let wasOffline = false;
+  let wasOffline = $state(false);
 
-  $: if (browser) {
-    if (!$isOnline) {
-      wasOffline = true;
-      if (onlinePillTimer) {
-        clearTimeout(onlinePillTimer);
-        onlinePillTimer = null;
-      }
-      showOnlinePill = false;
-    } else if (wasOffline) {
-      showOnlinePill = true;
-      if (onlinePillTimer) clearTimeout(onlinePillTimer);
-      onlinePillTimer = setTimeout(() => {
+  $effect(() => {
+    if (browser) {
+      if (!$isOnline) {
+        wasOffline = true;
+        if (onlinePillTimer) {
+          clearTimeout(onlinePillTimer);
+          onlinePillTimer = null;
+        }
         showOnlinePill = false;
-        wasOffline = false;
-      }, 3500);
+      } else if (wasOffline) {
+        showOnlinePill = true;
+        if (onlinePillTimer) clearTimeout(onlinePillTimer);
+        onlinePillTimer = setTimeout(() => {
+          showOnlinePill = false;
+          wasOffline = false;
+        }, 3500);
+      }
     }
-  }
+  });
 
   onMount(() => {
     return () => {
@@ -35,7 +37,9 @@
     };
   });
 
-  $: visible = browser && (!$isOnline || $syncStatus === 'syncing' || showOnlinePill);
+  const visible = $derived(
+    browser && (!$isOnline || $syncStatus === 'syncing' || showOnlinePill)
+  );
 </script>
 
 {#if visible}

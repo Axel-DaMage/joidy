@@ -36,9 +36,11 @@
 
   const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
-  $: rotatePool = $palettePrefs.rotatePool.length
-    ? $palettePrefs.rotatePool
-    : PALETTE_PRESETS.map((p) => p.id);
+  const rotatePool = $derived(
+    $palettePrefs.rotatePool.length
+      ? $palettePrefs.rotatePool
+      : PALETTE_PRESETS.map((p) => p.id)
+  );
 
   // WAI-ARIA radiogroup keyboard behavior for the custom preset cards:
   // arrows/Home/End move selection and focus together. Native radio inputs

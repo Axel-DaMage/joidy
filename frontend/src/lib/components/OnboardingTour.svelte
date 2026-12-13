@@ -1,19 +1,22 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { onboarding, ONBOARDING_STEPS } from '$lib/stores/onboarding';
   import { highlightElement, clearHighlight } from '$lib/utils/spotlight';
   import { fly, fade } from 'svelte/transition';
   import { ArrowRight, ArrowLeft, X, Check } from '$lib/icons';
         import { t } from 'svelte-i18n';
 
-  $: step = ONBOARDING_STEPS[$onboarding.currentStep];
-  $: isLastStep = $onboarding.currentStep === ONBOARDING_STEPS.length - 1;
-  $: isFirstStep = $onboarding.currentStep === 0;
-  $: progress = (($onboarding.currentStep + 1) / ONBOARDING_STEPS.length) * 100;
+  const step = $derived(ONBOARDING_STEPS[$onboarding.currentStep]);
+  const isLastStep = $derived($onboarding.currentStep === ONBOARDING_STEPS.length - 1);
+  const isFirstStep = $derived($onboarding.currentStep === 0);
+  const progress = $derived((($onboarding.currentStep + 1) / ONBOARDING_STEPS.length) * 100);
 
   // Reposition spotlight whenever the step (and thus the target) changes.
-  $: if ($onboarding.active && step) {
-    highlightElement(step.target);
-  }
+  $effect(() => {
+    if ($onboarding.active && step) {
+      highlightElement(step.target);
+    }
+  });
 
   function handleKeydown(event: KeyboardEvent) {
     if (!$onboarding.active) return;
@@ -74,9 +77,12 @@
   }
 
   // Clean up the spotlight overlay when the tour ends or component unmounts.
-  $: if (!$onboarding.active) {
-    clearHighlight();
-  }
+  $effect(() => {
+    if (!$onboarding.active) {
+      clearHighlight();
+    }
+  });
+  onDestroy(clearHighlight);
 </script>
 
 <svelte:window onkeydown={handleKeydown} />

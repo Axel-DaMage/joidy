@@ -24,9 +24,9 @@
   const R = 58;
   const CIRC = 2 * Math.PI * R;
 
-  $: progress = $secondsLeft / $totalSec;
-  $: dashOffset = CIRC * (1 - progress);
-  $: timerParts = getTimerParts($secondsLeft);
+  const progress = $derived($secondsLeft / $totalSec);
+  const dashOffset = $derived(CIRC * (1 - progress));
+  const timerParts = $derived(getTimerParts($secondsLeft));
 
   // Unique per-instance id — avoids #pomodoroRingBlend collisions on
   // double-mount (#1309)
@@ -38,13 +38,16 @@
     longBreak: 'DESCANSO LARGO',
   };
 
-  $: timeLeft =
+  const timeLeft = $derived(
     timerParts.h > 0
       ? `${timerParts.hours}:${timerParts.minutes}:${timerParts.seconds}`
-      : `${timerParts.minutes}:${timerParts.seconds}`;
-  $: timerLabel = $t('a11y.pomodoroTime', {
-    values: { phase: PHASE_LABEL[$phase] ?? $phase, time: timeLeft },
-  });
+      : `${timerParts.minutes}:${timerParts.seconds}`
+  );
+  const timerLabel = $derived(
+    $t('a11y.pomodoroTime', {
+      values: { phase: PHASE_LABEL[$phase] ?? $phase, time: timeLeft },
+    })
+  );
 </script>
 
 <div class="pomodoro">

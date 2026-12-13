@@ -43,51 +43,57 @@
   } from '$lib/utils/notesPage';
   import { t } from 'svelte-i18n';
 
-  let lastRestoredViewMode: 'tree' | 'list' = 'tree';
-  let scrollRestored = false;
+  let lastRestoredViewMode: 'tree' | 'list' = $state('tree');
+  let scrollRestored = $state(false);
 
-  $: collapsedSignature = Array.from($collapsed).sort().join('|');
+  const collapsedSignature = $derived(Array.from($collapsed).sort().join('|'));
 
   // Persist prefs whenever these change (mirrors the original page reactive block).
-  $: if ($notesPrefsReady) {
-    $viewMode;
-    $sortMode;
-    $allCollapsed;
-    collapsedSignature;
-    $search;
-    $selectedNote?.id;
-    persist();
-  }
+  $effect(() => {
+    if ($notesPrefsReady) {
+      void $viewMode;
+      void $sortMode;
+      void $allCollapsed;
+      void collapsedSignature;
+      void $search;
+      void $selectedNote?.id;
+      persist();
+    }
+  });
 
   // Restore scroll position when the view mode flips away from the restored one.
-  $: if ($notesPrefsReady && $viewMode !== lastRestoredViewMode) {
-    lastRestoredViewMode = $viewMode;
-    const target = $viewMode === 'tree' ? $__treeScrollTop : $__listScrollTop;
-    $virtualScrollTop = target;
-    tick().then(() => {
-      const el = $listScrollEl;
-      if (!el) return;
-      el.scrollTop = target;
+  $effect(() => {
+    if ($notesPrefsReady && $viewMode !== lastRestoredViewMode) {
+      lastRestoredViewMode = $viewMode;
+      const target = $viewMode === 'tree' ? $__treeScrollTop : $__listScrollTop;
       $virtualScrollTop = target;
-    });
-  }
+      tick().then(() => {
+        const el = $listScrollEl;
+        if (!el) return;
+        el.scrollTop = target;
+        $virtualScrollTop = target;
+      });
+    }
+  });
 
   // Apply the restored scroll position once prefs are loaded (the page sets
   // notesPrefsReady after reading localStorage).
-  $: if ($notesPrefsReady && !scrollRestored) {
-    scrollRestored = true;
-    lastRestoredViewMode = $viewMode;
-    tick().then(() => {
-      const target = $viewMode === 'tree' ? $__treeScrollTop : $__listScrollTop;
-      const el = $listScrollEl;
-      if ($flatNodes.length > 50 || $filtered.length > 50) {
-        $virtualScrollTop = target;
-      } else if (el) {
-        el.scrollTop = target;
-      }
-      $scrollReady = true;
-    });
-  }
+  $effect(() => {
+    if ($notesPrefsReady && !scrollRestored) {
+      scrollRestored = true;
+      lastRestoredViewMode = $viewMode;
+      tick().then(() => {
+        const target = $viewMode === 'tree' ? $__treeScrollTop : $__listScrollTop;
+        const el = $listScrollEl;
+        if ($flatNodes.length > 50 || $filtered.length > 50) {
+          $virtualScrollTop = target;
+        } else if (el) {
+          el.scrollTop = target;
+        }
+        $scrollReady = true;
+      });
+    }
+  });
 </script>
 
 <div

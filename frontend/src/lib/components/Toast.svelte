@@ -20,8 +20,8 @@
   // for info/success/level and `role="alert"` (assertive) for errors. The
   // regions stay mounted even when empty; a live region that only appears
   // together with its content is not reliably announced.
-  $: politeToasts = $notifications.filter((n) => n.type !== 'error');
-  $: errorToasts = $notifications.filter((n) => n.type === 'error');
+  const politeToasts = $derived($notifications.filter((n) => n.type !== 'error'));
+  const errorToasts = $derived($notifications.filter((n) => n.type === 'error'));
 </script>
 
 {#snippet toast(notif: Notification)}
