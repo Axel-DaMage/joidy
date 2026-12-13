@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Wrench } from '$lib/icons';
+  import { Wrench, RotateCcw } from '$lib/icons';
   import { devMode } from '$lib/stores/settings';
+  import { onboarding } from '$lib/stores/onboarding';
 </script>
 
 <!-- Desarrollador — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
@@ -28,6 +29,15 @@
     </button>
   </div>
   <p class="hint">Activa para mostrar contenido avanzado e integraciones experimentales.</p>
+
+  <div class="row">
+    <div class="row-label">
+      <RotateCcw size={13} />
+      <span>Tour de bienvenida</span>
+    </div>
+    <button class="toggle" onclick={() => onboarding.startTour()}>Reiniciar</button>
+  </div>
+  <p class="hint">Vuelve a lanzar el tour de onboarding (spotlight + tarjetas) desde el paso 1.</p>
 </div>
 
 <style>

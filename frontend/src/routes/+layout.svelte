@@ -78,6 +78,9 @@
   import { initPushNotifications } from '$lib/push';
   import { logger } from '$lib/utils/logger';
   import { onboarding } from '$lib/stores/onboarding';
+  import { openShare } from '$lib/stores/shareAchievement';
+  import { Share2 } from '$lib/icons';
+  import { loadPref, savePref } from '$lib/utils/persistedState';
   import { locale as localeStore } from '$lib/stores/locale';
   import { initI18n } from '$lib/i18n';
   import { t } from 'svelte-i18n';
@@ -256,6 +259,33 @@
   // The icon itself evolves with the tier: spark → kindling → flame →
   // blaze → trophy (#257: dynamic name → DynamicIcon).
   const streakPillIcon: StreakPillIcon = $derived(streakTierIcon(streakTier));
+
+  // Level milestones that warrant a shareable achievement card (#1513). The
+  // CTA stays visible in the header — dashboard only — until the milestone is
+  // shared once (device-level pref, #1673 utils).
+  const LEVEL_MILESTONES = [10, 25, 50, 75, 100];
+  let lastSharedMilestone = $state(
+    loadPref<number>('dashboard', 'sharedLevelMilestone', 0, {
+      isValid: (v) => typeof v === 'number' && v >= 0,
+    })
+  );
+  const highestMilestoneReached = $derived(
+    LEVEL_MILESTONES.reduce((max, m) => ($globalLevel >= m ? m : max), 0)
+  );
+  const hasUnsharedMilestone = $derived(highestMilestoneReached > lastSharedMilestone);
+  const showShareLevelCta = $derived(page.url.pathname === '/' && hasUnsharedMilestone);
+
+  function shareLevel() {
+    lastSharedMilestone = highestMilestoneReached;
+    savePref('dashboard', 'sharedLevelMilestone', lastSharedMilestone);
+    openShare({
+      title: $t('home.levelReached'),
+      icon: 'TrendingUp',
+      value: `NVL ${$globalLevel}`,
+      subtitle: `${$totalXP.toLocaleString()} XP`,
+      color: 'var(--xp)',
+    });
+  }
 
   const currentTime = $derived(
     now.toLocaleTimeString($localeStore, {
@@ -1129,6 +1159,17 @@
           style="font-size:11px; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;"
           >{$t('common.level')} {$globalLevel}</span
         >
+        {#if showShareLevelCta}
+          <button
+            class="level-share-btn"
+            onclick={shareLevel}
+            title={$t('home.shareLevel')}
+            aria-label="{$t('home.shareLevel')} {$globalLevel}"
+          >
+            <Share2 size={11} />
+            <span>{$t('home.shareLevel')}</span>
+          </button>
+        {/if}
       </span>
       <button
         class="btn btn-ghost btn-icon"
@@ -1852,6 +1893,26 @@
     border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
     color: var(--success);
     box-shadow: 0 0 10px color-mix(in srgb, var(--success) 10%, transparent);
+  }
+
+  .level-share-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10px;
+    font-family: var(--font-sans);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+
+  .level-share-btn:hover {
+    border-color: var(--xp);
+    color: var(--xp);
   }
 
   .pulse-dot {

@@ -174,6 +174,9 @@
   let selectedIndex = $state(0);
   let searchInput = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLElement | null>(null);
+  // While keyboard-navigating (arrows/typing), a resting cursor must not steal
+  // the selection — real mouse movement over the list re-enables hover.
+  let suppressMouseHover = $state(false);
 
   function fuzzyMatch(text: string, pattern: string): boolean {
     if (!pattern) return true;
@@ -289,6 +292,7 @@
     if ($isOpen) {
       query = '';
       selectedIndex = 0;
+      suppressMouseHover = false;
       timers.timeout(() => searchInput?.focus(), 20);
     }
   });
@@ -322,11 +326,13 @@
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (filteredItems.length === 0) return;
+      suppressMouseHover = true;
       selectedIndex = (selectedIndex + 1) % filteredItems.length;
       scrollToSelected();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (filteredItems.length === 0) return;
+      suppressMouseHover = true;
       selectedIndex = (selectedIndex - 1 + filteredItems.length) % filteredItems.length;
       scrollToSelected();
     } else if (e.key === 'Enter') {
@@ -351,6 +357,8 @@
   });
 </script>
 
+<svelte:window onmousemove={() => (suppressMouseHover = false)} />
+
 {#if $isOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
@@ -372,6 +380,7 @@
         <input
           bind:this={searchInput}
           bind:value={query}
+          oninput={() => (suppressMouseHover = true)}
           class="cp-input"
           type="text"
           role="combobox"
@@ -415,7 +424,9 @@
               aria-selected={index === selectedIndex}
               aria-posinset={index + 1}
               aria-setsize={filteredItems.length}
-              onmouseenter={() => (selectedIndex = index)}
+              onmouseenter={() => {
+                if (!suppressMouseHover) selectedIndex = index;
+              }}
               onclick={() => selectItem(index)}
             >
               <DynamicIcon name={item.icon} size={14} />
