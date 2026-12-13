@@ -225,7 +225,7 @@
             history={historyData}
             color="var(--success)"
             selectedDate={selectedHistoryDate}
-            onselect={(date) => (selectedHistoryDate = date)}
+            onSelect={(date) => (selectedHistoryDate = date)}
           />
         {:else if heatmapChunkError}
           <div class="heatmap-chunk-error caption">

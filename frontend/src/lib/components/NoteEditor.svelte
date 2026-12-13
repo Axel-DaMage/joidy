@@ -29,11 +29,11 @@
     hasNext?: boolean;
     initialTitle?: string;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onsave?: (payload: { title: string; content: string; tags: string[] }) => void;
-    oncancel?: () => void;
-    ondelete?: () => void;
-    onprev?: () => void;
-    onnext?: () => void;
+    onSave?: (payload: { title: string; content: string; tags: string[] }) => void;
+    onCancel?: () => void;
+    onDelete?: () => void;
+    onPrev?: () => void;
+    onNext?: () => void;
   }
 
   const {
@@ -42,11 +42,11 @@
     hasPrev = false,
     hasNext = false,
     initialTitle = '',
-    onsave = undefined,
-    oncancel = undefined,
-    ondelete = undefined,
-    onprev = undefined,
-    onnext = undefined,
+    onSave = undefined,
+    onCancel = undefined,
+    onDelete = undefined,
+    onPrev = undefined,
+    onNext = undefined,
   }: NoteEditorProps = $props();
 
   let title = $state('');
@@ -230,7 +230,7 @@
     // save payload is built so a just-typed `# Tags:` line is not lost.
     contentRef?.flushTagSync?.();
     saving = true;
-    onsave?.({ title: title.trim(), content, tags });
+    onSave?.({ title: title.trim(), content, tags });
     saving = false;
     saved = true;
     clearDraft(draftKey);
@@ -250,8 +250,8 @@
       zenMode,
       hasPrev,
       hasNext,
-      prev: () => onprev?.(),
-      next: () => onnext?.(),
+      prev: () => onPrev?.(),
+      next: () => onNext?.(),
     });
   }
 
@@ -366,10 +366,10 @@
     {insertAtCursor}
     {handleSave}
     vimMode={vimBadgeMode}
-    onPrev={() => onprev?.()}
-    onNext={() => onnext?.()}
-    onDelete={() => ondelete?.()}
-    onCancel={() => oncancel?.()}
+    onPrev={() => onPrev?.()}
+    onNext={() => onNext?.()}
+    onDelete={() => onDelete?.()}
+    onCancel={() => onCancel?.()}
   />
 
   <!-- Title -->

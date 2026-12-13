@@ -142,9 +142,9 @@
       x={$ctxMenu.x}
       y={$ctxMenu.y}
       node={$ctxMenu.node}
-      onclose={() => ($ctxMenu = null)}
-      onrename={handleRename}
-      onmove={handleMove}
+      onClose={() => ($ctxMenu = null)}
+      onRename={handleRename}
+      onMove={handleMove}
       ondeleteNote={handleDeleteNote}
       onnewNoteInFolder={handleNewNoteInFolder}
       ondeleteFolder={handleDeleteFolder}
@@ -187,8 +187,8 @@
 {#if $movingNode}
   <FolderPicker
     flatNodes={$flatNodes}
-    onclose={() => ($movingNode = null)}
-    onselect={confirmMove}
+    onClose={() => ($movingNode = null)}
+    onSelect={confirmMove}
   />
 {/if}
 

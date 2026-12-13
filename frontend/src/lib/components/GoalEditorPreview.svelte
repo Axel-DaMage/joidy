@@ -10,10 +10,10 @@
   interface Props {
     /** Double-click on the preview asks the container to show the editor
      *  again (relevant on layouts where the preview replaces the editor). */
-    onrequestedit?: () => void;
+    onRequestEdit?: () => void;
   }
 
-  const { onrequestedit }: Props = $props();
+  const { onRequestEdit }: Props = $props();
 
   // Preview renders lag typing by at most this much (#935 requires <150ms).
   const PREVIEW_DEBOUNCE_MS = 120;
@@ -43,7 +43,7 @@
 
 <div
   class="preview"
-  ondblclick={() => onrequestedit?.()}
+  ondblclick={() => onRequestEdit?.()}
   role="button"
   tabindex="-1"
   aria-label={$t('goalEditor.previewPaneLabel')}

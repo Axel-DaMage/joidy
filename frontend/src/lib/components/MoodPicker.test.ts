@@ -102,11 +102,11 @@ describe('MoodPicker (#1510)', () => {
     expect(apiMock.mood.create).not.toHaveBeenCalled();
   });
 
-  it('calls onlogged after a successful save', async () => {
-    const onlogged = vi.fn();
-    const { container } = render(MoodPicker, { onlogged });
+  it('calls onLogged after a successful save', async () => {
+    const onLogged = vi.fn();
+    const { container } = render(MoodPicker, { onLogged });
     const buttons = container.querySelectorAll<HTMLButtonElement>('.mood-btn');
     await fireEvent.click(buttons[4]);
-    await waitFor(() => expect(onlogged).toHaveBeenCalledWith(5));
+    await waitFor(() => expect(onLogged).toHaveBeenCalledWith(5));
   });
 });

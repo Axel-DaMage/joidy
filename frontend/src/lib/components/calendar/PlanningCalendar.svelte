@@ -75,21 +75,21 @@
     /** Key of the chip currently mid-drag (dims it). */
     draggingChipKey?: string | null;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onselectday?: (iso: string) => void;
+    onSelectDay?: (iso: string) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onchipclick?: (chip: CalendarDayChip, iso: string) => void;
+    onChipClick?: (chip: CalendarDayChip, iso: string) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onchipremove?: (chip: CalendarDayChip, iso: string) => void;
+    onChipRemove?: (chip: CalendarDayChip, iso: string) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    oncelldragover?: (event: DragEvent, iso: string) => void;
+    onCellDragOver?: (event: DragEvent, iso: string) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    oncelldragleave?: (event: DragEvent, iso: string) => void;
+    onCellDragLeave?: (event: DragEvent, iso: string) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    oncelldrop?: (event: DragEvent, iso: string) => void;
+    onCellDrop?: (event: DragEvent, iso: string) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onchipdragstart?: (event: DragEvent, chip: CalendarDayChip) => void;
+    onChipDragStart?: (event: DragEvent, chip: CalendarDayChip) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onchipdragend?: (event: DragEvent, chip: CalendarDayChip) => void;
+    onChipDragEnd?: (event: DragEvent, chip: CalendarDayChip) => void;
   }
 
   const {
@@ -103,14 +103,14 @@
     agendaLength = 14,
     dropTargetKey = null,
     draggingChipKey = null,
-    onselectday,
-    onchipclick,
-    onchipremove,
-    oncelldragover,
-    oncelldragleave,
-    oncelldrop,
-    onchipdragstart,
-    onchipdragend,
+    onSelectDay,
+    onChipClick,
+    onChipRemove,
+    onCellDragOver,
+    onCellDragLeave,
+    onCellDrop,
+    onChipDragStart,
+    onChipDragEnd,
   }: Props = $props();
 
   const monthCells = $derived(monthCellsFor(cursor));
@@ -122,11 +122,11 @@
   }
 
   function chipKeydown(event: KeyboardEvent, chip: CalendarDayChip, iso: string): void {
-    if (!onchipclick) return;
+    if (!onChipClick) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       event.stopPropagation();
-      onchipclick(chip, iso);
+      onChipClick(chip, iso);
     }
   }
 </script>
@@ -164,12 +164,12 @@
     title={chip.title}
     style={chip.color ? `--chip-accent: ${chip.color}` : undefined}
     draggable={chip.draggable === true}
-    ondragstart={(e) => onchipdragstart?.(e, chip)}
-    ondragend={(e) => onchipdragend?.(e, chip)}
+    ondragstart={(e) => onChipDragStart?.(e, chip)}
+    ondragend={(e) => onChipDragEnd?.(e, chip)}
     onclick={(e) => {
-      if (!onchipclick) return;
+      if (!onChipClick) return;
       e.stopPropagation();
-      onchipclick(chip, iso);
+      onChipClick(chip, iso);
     }}
     onkeydown={(e) => chipKeydown(e, chip, iso)}
   >
@@ -180,7 +180,7 @@
         aria-label={$t('goalsPage.remove')}
         onclick={(e) => {
           e.stopPropagation();
-          onchipremove?.(chip, iso);
+          onChipRemove?.(chip, iso);
         }}><X size={12} /></button
       >
     {/if}
@@ -212,10 +212,10 @@
           class:today={cell.iso === todayIso}
           class:selected={cell.iso === selectedDay}
           class:drop-target={dropTargetKey === cell.iso}
-          onclick={() => onselectday?.(cell.iso)}
-          ondragover={(e) => oncelldragover?.(e, cell.iso)}
-          ondragleave={(e) => oncelldragleave?.(e, cell.iso)}
-          ondrop={(e) => oncelldrop?.(e, cell.iso)}
+          onclick={() => onSelectDay?.(cell.iso)}
+          ondragover={(e) => onCellDragOver?.(e, cell.iso)}
+          ondragleave={(e) => onCellDragLeave?.(e, cell.iso)}
+          ondrop={(e) => onCellDrop?.(e, cell.iso)}
         >
           <span class="pcal-cell-head">
             <span class="pcal-num">{cell.day}</span>
@@ -249,13 +249,13 @@
           class:today={iso === todayIso}
           class:selected={iso === selectedDay}
           class:drop-target={dropTargetKey === iso}
-          ondragover={(e) => oncelldragover?.(e, iso)}
-          ondragleave={(e) => oncelldragleave?.(e, iso)}
-          ondrop={(e) => oncelldrop?.(e, iso)}
+          ondragover={(e) => onCellDragOver?.(e, iso)}
+          ondragleave={(e) => onCellDragLeave?.(e, iso)}
+          ondrop={(e) => onCellDrop?.(e, iso)}
         >
           <button
             class="pcal-col-head"
-            onclick={() => onselectday?.(iso)}
+            onclick={() => onSelectDay?.(iso)}
             aria-label={iso}
           >
             <span class="pcal-dow">{$t(`calendar.weekDays.${i}`)}</span>
@@ -292,16 +292,16 @@
           class:drop-target={dropTargetKey === iso}
           role="button"
           tabindex="0"
-          onclick={() => onselectday?.(iso)}
+          onclick={() => onSelectDay?.(iso)}
           onkeydown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              onselectday?.(iso);
+              onSelectDay?.(iso);
             }
           }}
-          ondragover={(e) => oncelldragover?.(e, iso)}
-          ondragleave={(e) => oncelldragleave?.(e, iso)}
-          ondrop={(e) => oncelldrop?.(e, iso)}
+          ondragover={(e) => onCellDragOver?.(e, iso)}
+          ondragleave={(e) => onCellDragLeave?.(e, iso)}
+          ondrop={(e) => onCellDrop?.(e, iso)}
         >
           <div class="pcal-agenda-badge">
             <span class="pcal-num">{date.getDate()}</span>

@@ -26,7 +26,7 @@
     targetDate = null,
     /** ISO date string currently highlighted by the parent */
     selectedDate = null,
-    onselect = () => {},
+    onSelect = () => {},
     /** allow navigating N months into the future (0 = only up to current month) */
     maxFutureMonths = 0,
     /** If true, hide the view selection tabs */
@@ -38,7 +38,7 @@
     targetDate?: string | null;
     selectedDate?: string | null;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onselect?: (date: string) => void;
+    onSelect?: (date: string) => void;
     maxFutureMonths?: number;
     hideTabs?: boolean;
   } = $props();
@@ -174,7 +174,7 @@
 
   function selectDay(key: string) {
     if (!key) return;
-    onselect(key);
+    onSelect(key);
   }
 
   /**

@@ -8,10 +8,10 @@
 
   interface Props {
     /** Called after each content edit so the container can trigger autosave. */
-    oninput?: () => void;
+    onInput?: () => void;
   }
 
-  const { oninput }: Props = $props();
+  const { onInput }: Props = $props();
 
   const lineCount = $derived(Math.max(1, goalEditor.content.split('\n').length));
   const lineNumbers = $derived(Array.from({ length: lineCount }, (_, i) => i + 1));
@@ -28,7 +28,7 @@
 
   function updateContent(e: Event) {
     goalEditor.content = (e.currentTarget as HTMLTextAreaElement).value;
-    oninput?.();
+    onInput?.();
   }
 
   function highlightMarkdown(text: string): string {

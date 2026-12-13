@@ -742,12 +742,12 @@
   <StreakCreateModal
     bind:open={showModal}
     editStreak={editTarget}
-    onclose={() => {
+    onClose={() => {
       showModal = false;
       editTarget = null;
     }}
-    onsave={handleSave}
-    onarchive={() =>
+    onSave={handleSave}
+    onArchive={() =>
       editTarget?.id != null && archiveStreak(editTarget.id, !editTarget.is_archived)}
   />
 {:else if showModal && modalChunkError}

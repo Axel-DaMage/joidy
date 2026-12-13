@@ -91,8 +91,8 @@
     <TagChip
       {tag}
       removable
-      onremove={removeTag}
-      onclick={(tag) => {
+      onRemove={removeTag}
+      onClick={(tag) => {
         const linkedNote = findNoteByTitle(tag);
         if (linkedNote) {
           goto(resolve(`/notes?id=${linkedNote.id}`));

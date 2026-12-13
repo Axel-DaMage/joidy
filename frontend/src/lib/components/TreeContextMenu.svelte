@@ -9,11 +9,11 @@
     x: number;
     y: number;
     node: FlatNode;
-    onclose?: () => void;
+    onClose?: () => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onrename?: (detail: { node: FlatNode }) => void;
+    onRename?: (detail: { node: FlatNode }) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onmove?: (detail: { node: FlatNode }) => void;
+    onMove?: (detail: { node: FlatNode }) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     ondeleteNote?: (detail: { node: FlatNode }) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
@@ -26,9 +26,9 @@
     x,
     y,
     node,
-    onclose = undefined,
-    onrename = undefined,
-    onmove = undefined,
+    onClose = undefined,
+    onRename = undefined,
+    onMove = undefined,
     ondeleteNote = undefined,
     onnewNoteInFolder = undefined,
     ondeleteFolder = undefined,
@@ -37,14 +37,14 @@
   type CtxAction = 'rename' | 'move' | 'deleteNote' | 'newNoteInFolder' | 'deleteFolder';
 
   function emitClose() {
-    onclose?.();
+    onClose?.();
   }
 
   function handleItem(action: CtxAction) {
     return () => {
       const onAction = {
-        rename: onrename,
-        move: onmove,
+        rename: onRename,
+        move: onMove,
         deleteNote: ondeleteNote,
         newNoteInFolder: onnewNoteInFolder,
         deleteFolder: ondeleteFolder,

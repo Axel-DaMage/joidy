@@ -225,7 +225,7 @@
     appHeaderTabs.set({
       label: $t('calendar.viewsLabel'),
       activeId: currentView,
-      onselect: (id) => {
+      onSelect: (id) => {
         if (id === 'month' || id === 'week' || id === 'day' || id === 'agenda' || id === 'year') {
           setView(id);
         }
