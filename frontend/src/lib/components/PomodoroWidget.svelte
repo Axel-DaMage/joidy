@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
   import { RotateCcw, SkipForward } from '$lib/icons';
     import { t } from 'svelte-i18n';
 

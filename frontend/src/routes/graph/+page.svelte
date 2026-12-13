@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteDate } from 'svelte/reactivity';
   import TopicClusters from '$lib/components/TopicClusters.svelte';
   import { graphData, graphLoading, loadGraph, selectedTag } from '$lib/stores/graph';
   import BetaBanner from '$lib/components/BetaBanner.svelte';
@@ -57,7 +58,7 @@
   const filteredGraphData = $derived.by(() => {
     if (!dateFilterEnabled && !graphSearchDebounced) return $graphData;
 
-    const cutoff = new Date();
+    const cutoff = new SvelteDate();
     cutoff.setDate(cutoff.getDate() - dateRange);
     const cutoffStr = cutoff.toISOString().slice(0, 10);
     const searchLower = graphSearchDebounced.toLowerCase();

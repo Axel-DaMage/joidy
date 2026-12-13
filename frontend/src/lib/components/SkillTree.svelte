@@ -29,11 +29,13 @@
 
   // width/height are bindable: the component overwrites them with the SVG's
   // measured client size on mount and on window resize.
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     data = { nodes: [], edges: [] },
     width = $bindable(800),
     height = $bindable(600),
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let svgEl: SVGSVGElement;
   interface SimNode extends SkillNode { x?: number; y?: number; fx?: number | null; fy?: number | null; }

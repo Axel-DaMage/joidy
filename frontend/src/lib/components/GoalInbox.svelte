@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
   import { Inbox, Sun, Moon, Zap, Trash2, ListPlus } from '$lib/icons';
             import { t } from 'svelte-i18n';
   import { api, type Goal, type GoalContext } from '$lib/api';
@@ -22,6 +23,7 @@
     getGoalColor?: (goal: Goal) => string;
   }
 
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
   let { goals = $bindable(), onOpen, getGoalColor = () => 'var(--accent)' }: Props = $props();
 
   const items = $derived(inboxGoals(goals));
@@ -68,7 +70,7 @@
   }
 
   function setBusy(goalId: number, busy: boolean) {
-    const next = new Set(busyIds);
+    const next = new SvelteSet(busyIds);
     if (busy) next.add(goalId);
     else next.delete(goalId);
     busyIds = next;

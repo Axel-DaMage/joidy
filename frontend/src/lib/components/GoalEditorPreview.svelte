@@ -48,6 +48,7 @@
   tabindex="-1"
   aria-label={$t('goalEditor.previewPaneLabel')}
 >
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
   {@html renderedHtml}
 </div>
 

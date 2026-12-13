@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteDate, SvelteMap } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { api, type CalendarTask, type Goal } from '$lib/api';
@@ -124,7 +125,7 @@
         // Planning assignments for the next 7 days — goals assigned today or
         // soon outrank unassigned ones in the execution queue.
         ...Array.from({ length: 7 }, (_, i) => {
-          const d = new Date();
+          const d = new SvelteDate();
           d.setDate(d.getDate() + i);
           return api.planning
             .getAssignments(d.toLocaleDateString('en-CA'))
@@ -134,7 +135,7 @@
       goalItems = gq.items;
       taskItems = tq;
       allGoals = all;
-      const rank = new Map<number, number>();
+      const rank = new SvelteMap<number, number>();
       assignDays.forEach((res, dayIdx) => {
         res?.goal_ids.forEach((gid) => {
           if (!rank.has(gid)) rank.set(gid, dayIdx);

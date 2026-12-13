@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { dev } from '$app/env';
   import { fly } from 'svelte/transition';
@@ -10,7 +9,6 @@
   import MountainModule from '$lib/components/MountainModule.svelte';
   import CityModule from '$lib/components/CityModule.svelte';
   import OrbitModule from '$lib/components/OrbitModule.svelte';
-  import XPBar from '$lib/components/XPBar.svelte';
   import PomodoroWidget from '$lib/components/PomodoroWidget.svelte';
   import MoodWidget from '$lib/components/MoodWidget.svelte';
   import TimeWidget from '$lib/components/TimeWidget.svelte';
@@ -39,7 +37,6 @@
     userSettingsHydrated,
   } from '$lib/utils/userSettings';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
-  import { routeCache } from '$lib/stores/routeCache';
   import { loadPref, savePref } from '$lib/utils/persistedState';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
@@ -261,7 +258,7 @@
           loadGitHubData(ghFilter),
         ]);
         repoColors = Object.fromEntries(
-          (reposRes.repos || []).map((r: any) => [r.full_name, r.color || 'var(--accent)'])
+          (reposRes.repos || []).map((r) => [r.full_name, r.color || 'var(--accent)'])
         );
       } else {
         githubIssues = [];
@@ -366,7 +363,7 @@
               : Promise.resolve(),
           ]);
           repoColors = Object.fromEntries(
-            (reposRes.repos || []).map((r: any) => [r.full_name, r.color || 'var(--accent)'])
+            (reposRes.repos || []).map((r) => [r.full_name, r.color || 'var(--accent)'])
           );
           writeGithubCache({
             connected: githubConnected,
@@ -448,14 +445,6 @@
       }
     }
   });
-
-  // Widget renderers per panel
-  function leftWidgets(layout: typeof $dashboardLayout) {
-    return layout.left;
-  }
-  function rightWidgets(layout: typeof $dashboardLayout) {
-    return layout.right;
-  }
 
   // Resizable panel synced with notes
   let panelWidth = $state(260);

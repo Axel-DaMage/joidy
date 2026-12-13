@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -163,9 +164,9 @@
   let editorInitialTitle = $state<string | null>(null);
   let editorSaving = $state(false);
 
-  // Tasks already reminded this page session (#1238) — plain Set is fine,
-  // it only feeds the polling interval, not the template.
-  const notifiedTaskIds = new Set<number>();
+  // Tasks already reminded this page session (#1238) — only feeds the
+  // polling interval, not the template.
+  const notifiedTaskIds = new SvelteSet<number>();
 
   const dtFormatter = new Intl.DateTimeFormat(undefined, {
     hour: '2-digit',
@@ -489,7 +490,7 @@
 
   // ── Calendar visibility filters (#1658) ─────────────────────────────────────
   function toggleCalendar(id: string): void {
-    const next = new Set(hiddenCalendarIds);
+    const next = new SvelteSet(hiddenCalendarIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     hiddenCalendarIds = next;

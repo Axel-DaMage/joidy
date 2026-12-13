@@ -52,7 +52,9 @@ function saveNotesCache(data: Note[]) {
   const write = () => {
     try {
       sessionStorage.setItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() }));
-    } catch {}
+    } catch {
+      /* storage unavailable/full — snapshot is best-effort */
+    }
   };
   if ('requestIdleCallback' in window) {
     window.requestIdleCallback(write, { timeout: 2000 });

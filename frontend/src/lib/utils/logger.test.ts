@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- tests spy on console output */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 // The logger computes `currentLevel` once at module load from `$app/env`

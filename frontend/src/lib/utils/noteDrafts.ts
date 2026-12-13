@@ -15,7 +15,9 @@ export function loadDraft(draftKey: string | null): NoteDraft | null {
       const draft = JSON.parse(raw);
       if (draft && draft.content) return draft as NoteDraft;
     }
-  } catch {}
+  } catch {
+    /* malformed draft JSON — treat as no draft */
+  }
   return null;
 }
 
@@ -23,13 +25,17 @@ export function persistDraft(draftKey: string | null, draft: Omit<NoteDraft, 'sa
   if (!draftKey) return;
   try {
     localStorage.setItem(draftKey, JSON.stringify({ ...draft, savedAt: Date.now() }));
-  } catch {}
+  } catch {
+    /* storage unavailable/full — draft is best-effort */
+  }
 }
 
 export function clearDraft(draftKey: string | null) {
   if (draftKey) {
     try {
       localStorage.removeItem(draftKey);
-    } catch {}
+    } catch {
+      /* storage unavailable — nothing else to do */
+    }
   }
 }

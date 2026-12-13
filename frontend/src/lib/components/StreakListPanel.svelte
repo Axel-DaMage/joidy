@@ -33,6 +33,7 @@
     onDelete: (id: number) => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     filteredStreaks,
     loading,
@@ -51,6 +52,7 @@
     onEdit,
     onDelete,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 </script>
 
 <div class="list-panel">

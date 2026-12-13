@@ -153,7 +153,9 @@ export function setCachedData<T>(key: keyof typeof CACHE_KEYS, data: T): void {
   if (typeof sessionStorage === 'undefined') return;
   try {
     sessionStorage.setItem(CACHE_KEYS[key], JSON.stringify({ data, ts: Date.now() }));
-  } catch {}
+  } catch {
+    /* storage unavailable/full — cache is best-effort */
+  }
 }
 
 export function loadUserSettings(): UserSettings {

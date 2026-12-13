@@ -42,7 +42,7 @@ export function highlightMarkdown(text: string): string {
   // which killed the whole highlighter there (#1311) — capture the boundary
   // character instead and emit it back as $1.
   html = html.replace(
-    /(^|[^*])\*([^\s\*](?:.*?[^\s\*])?)\*(?!\*)/g,
+    /(^|[^*])\*([^\s*](?:.*?[^\s*])?)\*(?!\*)/g,
     '$1<span style="font-style: italic; color: var(--text-secondary);">*$2*</span>'
   );
   html = html.replace(
@@ -64,7 +64,7 @@ export function highlightMarkdown(text: string): string {
 
   // Links (standard markdown)
   html = html.replace(
-    /(\[)([^\]]+)(\])(\()([^\)]+)(\))/g,
+    /(\[)([^\]]+)(\])(\()([^)]+)(\))/g,
     '<span style="color: var(--text-muted)">$1</span><span style="color: var(--md-h2, var(--xp))">$2</span><span style="color: var(--text-muted)">$3$4</span><span style="color: var(--text-muted); text-decoration: underline;">$5</span><span style="color: var(--text-muted)">$6</span>'
   );
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { syncStore, type SyncConflict, type ConflictResolution } from '$lib/stores/sync';
   import ModalDialog from './ModalDialog.svelte';
-  import { TriangleAlert, FileText, Upload, Download, GitMerge } from '$lib/icons';
+  import { TriangleAlert, FileText, Download, GitMerge } from '$lib/icons';
           import { t } from 'svelte-i18n';
 
   let selectedConflict: SyncConflict | null = $state(null);

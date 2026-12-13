@@ -8,7 +8,7 @@
     isConfigured: (key: string) => boolean;
   }
 
-  let { systemConfig = $bindable(), isConfigured }: Props = $props();
+  const { systemConfig = $bindable(), isConfigured }: Props = $props();
 </script>
 
 <!-- Vault — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->

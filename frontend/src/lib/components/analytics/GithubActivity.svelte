@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteDate } from 'svelte/reactivity';
   import { scaleBand, scaleLinear, stack, max, type SeriesPoint } from 'd3';
   import { GitPullRequest } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
@@ -50,10 +51,10 @@
   const real = $derived(github?.weekly ?? []);
   const showGhost = $derived(!github?.available || real.length === 0);
   const ghostWeeks = $derived.by<WeekRow[]>(() => {
-    const monday = new Date();
+    const monday = new SvelteDate();
     monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
     return GHOST.map(([pushes, pull_requests, issues, comments], i) => {
-      const d = new Date(monday);
+      const d = new SvelteDate(monday);
       d.setDate(monday.getDate() - (GHOST.length - 1 - i) * 7);
       return { week_start: d.toISOString().slice(0, 10), pushes, pull_requests, issues, comments };
     });

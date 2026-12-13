@@ -24,7 +24,17 @@ export default tseslint.config(
 	{
 		files: ['**/*.svelte.ts', '**/*.svelte.js'],
 		languageOptions: {
-			parser: tseslint.parser
+			parser: tseslint.parser,
+			globals: {
+				// Svelte 5 runes are ambient in .svelte.ts/.svelte.js modules
+				$state: 'readonly',
+				$derived: 'readonly',
+				$effect: 'readonly',
+				$props: 'readonly',
+				$bindable: 'readonly',
+				$inspect: 'readonly',
+				$host: 'readonly'
+			}
 		}
 	},
 
@@ -51,12 +61,29 @@ export default tseslint.config(
 			globals: {
 				...globals.browser,
 				...globals.node,
-				...globals.es2022
+				...globals.es2022,
+				// vite `define` build-time constants (declared in src/app.d.ts)
+				__APP_VERSION__: 'readonly',
+				__GIT_SHA__: 'readonly',
+				// Type-only DOM names referenced in type positions in plain
+				// .ts files (no runtime import exists for them)
+				OscillatorType: 'readonly',
+				NotificationPermission: 'readonly'
 			}
 		},
 		rules: {
 			// Keep style issues as warnings rather than errors
-			'no-unused-vars': 'warn',
+			// `_`-prefixed/pure `_` names are the conventional throwaway marker
+			// (e.g. `{#each items as _, i}` or `.map((_, i) => ...)`)
+			'no-unused-vars': [
+				'warn',
+				{
+					varsIgnorePattern: '^_',
+					argsIgnorePattern: '^_',
+					caughtErrorsIgnorePattern: '^_',
+					destructuredArrayIgnorePattern: '^_'
+				}
+			],
 			'no-undef': 'warn',
 			'no-empty': 'warn',
 			'no-console': 'warn',
@@ -77,11 +104,29 @@ export default tseslint.config(
 		}
 	},
 
+	// Service worker scope globals (clients, caches, WindowClient, ...)
+	{
+		files: ['src/service-worker/**/*.ts'],
+		languageOptions: {
+			globals: {
+				...globals.serviceworker
+			}
+		}
+	},
+
 	// TypeScript-specific relaxations
 	{
 		files: ['**/*.ts', '**/*.js'],
 		rules: {
-			'@typescript-eslint/no-unused-vars': 'warn',
+			'@typescript-eslint/no-unused-vars': [
+				'warn',
+				{
+					varsIgnorePattern: '^_',
+					argsIgnorePattern: '^_',
+					caughtErrorsIgnorePattern: '^_',
+					destructuredArrayIgnorePattern: '^_'
+				}
+			],
 			'@typescript-eslint/no-explicit-any': 'warn',
 			'@typescript-eslint/no-empty-object-type': 'warn',
 			'@typescript-eslint/no-unused-expressions': 'warn',

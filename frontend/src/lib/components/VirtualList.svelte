@@ -20,6 +20,7 @@
     ariaLabel?: string | undefined;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     items = [],
     itemHeight = 32,
@@ -32,6 +33,7 @@
     role = undefined,
     ariaLabel = undefined,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let containerEl: HTMLElement;
   let containerHeight = $state(400);

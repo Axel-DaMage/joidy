@@ -80,7 +80,6 @@
   const COLOR_PRESETS = GOALS_SPECIFIC_COLOR_PRESETS;
 
   let showSettings = $state(false);
-  let settingsSection = $state<'basics' | 'appearance' | 'advanced'>('basics');
   let editTitle = $state('');
   let editTemporality = $state<Goal['temporality']>('DAILY');
   let editMeasurement = $state<Goal['measurement_type']>('COUNT');
@@ -204,7 +203,6 @@
     editFailEmojiManual = true;
     editFailIconManual = true;
 
-    settingsSection = 'basics';
     showSettings = true;
   }
 
@@ -366,10 +364,8 @@
 
 {#if showSettings}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="goal-settings-backdrop" onclick={() => showSettings = false} role="presentation">
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="goal-settings-panel slide-down"
       role="dialog"

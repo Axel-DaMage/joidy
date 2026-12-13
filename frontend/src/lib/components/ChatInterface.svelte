@@ -53,8 +53,8 @@
   }
 
   $effect(() => {
-    $messages.length;
-    $isLoading;
+    void $messages.length;
+    void $isLoading;
     scrollToBottom();
   });
 
@@ -138,6 +138,7 @@
               {msg.role === 'user' ? $t('chat.you') : $t('chat.assistantName')}:
             </span>
             {#if msg.role === 'assistant'}
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
               <div class="markdown">{@html renderMarkdown(msg.content)}</div>
               {#if msg.sources?.length}
                 <div class="sources">

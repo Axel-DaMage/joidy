@@ -131,7 +131,7 @@ if (typeof window !== 'undefined') {
     ALLOWED_ATTR: ['href', 'target', 'src', 'alt', 'class', 'data-title'],
     // http(s)/mailto plus relative URLs only — file:, data:, javascript:
     // and other schemes must never survive into rendered app content.
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
   });
 
   // After attribute sanitization, force `rel="noopener noreferrer"` on any

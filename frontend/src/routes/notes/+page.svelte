@@ -43,7 +43,6 @@
     loadFolders,
     openNote,
     openNew,
-    ensureNoteEditor,
     captureNotesSnapshot,
     persist,
   } from '$lib/utils/notesPage';
@@ -88,7 +87,12 @@
     }
   }
 
-  function syncFromUrl(url: { searchParams: { get(name: string): string | null } }) {
+  function syncFromUrl(url: {
+    searchParams: {
+      // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+      get(name: string): string | null;
+    };
+  }) {
     selectedId = url.searchParams.get('id');
     showNew = url.searchParams.get('new') === '1';
     urlSearch = url.searchParams.get('search');

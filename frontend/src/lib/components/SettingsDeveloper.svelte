@@ -10,7 +10,7 @@
     <a
       href="https://github.com/Axel-DaMage/joidy"
       target="_blank"
-      rel="noopener"
+      rel="noopener noreferrer"
       class="mono"
       style="font-size:11px; color: var(--text-secondary);">github.com/Axel-DaMage/joidy</a
     >

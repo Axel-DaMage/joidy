@@ -101,11 +101,7 @@
   // ── Energy context (#1200) ────────────────────────────────────────────────
   // ANY is the default so classification stays optional. Persisted immediately
   // via the goal update endpoint.
-  let goalContext = $state<GoalContext>('ANY');
-
-  $effect(() => {
-    goalContext = goal?.context ?? 'ANY';
-  });
+  let goalContext = $derived<GoalContext>(goal?.context ?? 'ANY');
 
   const CONTEXT_OPTIONS: GoalContext[] = ['ANY', 'MORNING', 'NIGHT'];
   const CONTEXT_LABEL_KEYS: Record<GoalContext, string> = {

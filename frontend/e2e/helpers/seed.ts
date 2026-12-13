@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- e2e helpers log progress to stdout */
 /**
  * Global setup for E2E tests — seeds the minimum dataset the specs need (#1476).
  *

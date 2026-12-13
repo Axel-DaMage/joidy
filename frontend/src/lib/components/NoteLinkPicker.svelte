@@ -8,6 +8,7 @@
   import { FilePlus2, Search, X } from '$lib/icons';
       import { _ } from 'svelte-i18n';
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     notes = [],
     value = $bindable(null),
@@ -22,6 +23,7 @@
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
   } = $props();
+  /* eslint-enable prefer-const */
 
   let query = $state('');
   let open = $state(false);
@@ -31,6 +33,7 @@
   // Stable per-instance ids for the listbox/options (aria-controls /
   // aria-activedescendant). Falls back to a counter when `id` is not provided
   // so `aria-controls` never renders "nlp-list-undefined" (#1308).
+  // eslint-disable-next-line no-useless-assignment -- the stored increment is read by the next component instance
   const uid = `nlp-${nlpInstanceCount++}`;
   const listId = $derived(`${id ?? uid}-list`);
   const activeOptionId = $derived.by(() => {

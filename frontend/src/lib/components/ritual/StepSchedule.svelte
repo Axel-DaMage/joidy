@@ -14,7 +14,7 @@
   import { ArrowUp, ArrowDown, GripVertical, Star } from '$lib/icons';
         import { popIn, staggerDelay } from '$lib/utils/motion';
 
-  let {
+  const {
     ctx = $bindable<RitualContext>(),
     chosenGoals,
     templateNotes = [],

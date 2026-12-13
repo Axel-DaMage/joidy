@@ -43,7 +43,7 @@
 
   // Re-format immediately when the 24h/12h preference changes.
   $effect(() => {
-    $use24HourClock;
+    void $use24HourClock;
     updateFocusClock();
   });
 

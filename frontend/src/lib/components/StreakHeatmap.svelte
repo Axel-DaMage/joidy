@@ -10,6 +10,7 @@
    * States keep their streak semantics: checked → accent-tinted cell,
    * failed → error-tinted cell, selected → solid accent fill.
    */
+  import { SvelteDate, SvelteMap } from 'svelte/reactivity';
   import type { StreakDay } from '$lib/api';
   import { getLocale } from '$lib/stores/locale';
   import { loadPref, savePref } from '$lib/utils/persistedState';
@@ -78,7 +79,7 @@
   const targetIso = $derived(targetDate || null);
 
   const dayDataMap = $derived.by(() => {
-    const newMap = new Map<string, StreakDay & { failed?: boolean }>();
+    const newMap = new SvelteMap<string, StreakDay & { failed?: boolean }>();
     for (const item of history) {
       if (item.checked || (item as StreakDay & { failed?: boolean }).failed) newMap.set(item.date, item);
     }
@@ -102,7 +103,7 @@
         ? new Date(firstRecorded.getFullYear(), firstRecorded.getMonth(), firstRecorded.getDate() - 1)
         : new Date(today.getFullYear(), today.getMonth(), today.getDate());
       if (!Number.isNaN(start.getTime()) && start <= end) {
-        const cursor = new Date(start);
+        const cursor = new SvelteDate(start);
         while (cursor <= end) {
           const iso = localIso(cursor);
           if (!newMap.has(iso)) newMap.set(iso, { date: iso, checked: true });

@@ -3,6 +3,7 @@
   // confirm → pre-filled compact form → create + Planning assignment on the
   // event's day (no calendar-task mirror — the Google event is already the
   // calendar entry; a mirror would publish a duplicate all-day event).
+  import { SvelteDate } from 'svelte/reactivity';
   import { t } from 'svelte-i18n';
   import { Target } from '$lib/icons';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
@@ -71,7 +72,7 @@
   // Planning anchors recurring goals on their period start (Monday / 1st /
   // Jan 1) — same rule as assignGoalToDate in the goals page.
   function normalizeAssignmentDate(date: string, temporality: Goal['temporality']): string {
-    const d = new Date(`${date}T12:00:00`);
+    const d = new SvelteDate(`${date}T12:00:00`);
     if (temporality === 'WEEKLY') {
       const day = d.getDay();
       d.setDate(d.getDate() - day + (day === 0 ? -6 : 1));
