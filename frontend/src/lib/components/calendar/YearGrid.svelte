@@ -19,7 +19,9 @@
     todayKey: string;
     selectedDay: string | null;
     metricsByDay: Map<string, CalendarDayMetrics>;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onJumpToMonth: (month: number, dayKey?: string) => void;
   } = $props();
 

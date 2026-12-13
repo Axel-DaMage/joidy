@@ -18,7 +18,7 @@
   } from 'd3';
   import type { SkillTree, SkillNode } from '$lib/api';
   import { displayTagName } from '$lib/utils/format';
-  import { Star, Hash, Zap, Shield, Sparkles } from '$lib/icons';
+  import { Zap, Sparkles } from '$lib/icons';
           import { t } from 'svelte-i18n';
 
   interface Props {
@@ -49,7 +49,7 @@
     values: { total: data.nodes.length, unlocked: unlockedCount },
   }));
 
-  const COLORS = {
+  const COLORS: Record<string, string> = {
     locked: '#333333',
     apprentice: '#4ade80', // Emerald
     journeyman: '#3b82f6', // Blue
@@ -57,13 +57,6 @@
     master: '#f59e0b',     // Amber
   };
 
-  const GLOWS = {
-    locked: 'none',
-    apprentice: '0 0 10px rgba(74, 222, 128, 0.4)',
-    journeyman: '0 0 15px rgba(59, 130, 246, 0.5)',
-    expert: '0 0 20px rgba(168, 85, 247, 0.6)',
-    master: '0 0 30px rgba(245, 158, 11, 0.8)',
-  };
 
   function render() {
     if (!svgEl || data.nodes.length === 0) return;
@@ -83,7 +76,7 @@
 
     // Filters for glow
     const defs = svg.append('defs');
-    Object.entries(COLORS).forEach(([id, color]) => {
+    Object.entries(COLORS).forEach(([id]) => {
       const filter = defs.append('filter').attr('id', `glow-${id}`).attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
       filter.append('feGaussianBlur').attr('stdDeviation', '3').attr('result', 'blur');
       filter.append('feComposite').attr('in', 'SourceGraphic').attr('in2', 'blur').attr('operator', 'over');
@@ -111,10 +104,10 @@
       .attr('stroke-opacity', 0.4);
 
     // Nodes
-    const node: any = g.append('g')
-      .selectAll('g')
-      .data(nodes as any, (d: any) => d.id) // STABLE ID JOIN
-      .join('g') as any;
+    const node = g.append('g')
+      .selectAll<SVGGElement, SimNode>('g')
+      .data(nodes, (d) => d.id) // STABLE ID JOIN
+      .join('g');
 
     node
       .style('cursor', 'pointer')
@@ -126,33 +119,33 @@
       .call((d3drag<SVGGElement, SimNode>()
         .on('start', dragstarted)
         .on('drag', dragged)
-        .on('end', dragended)) as any
+        .on('end', dragended))
       );
 
     // Node outer circle (Glow)
     node.append('circle')
-      .attr('r', (d: any) => nodeSize(d.level) + 4)
+      .attr('r', (d: SimNode) => nodeSize(d.level) + 4)
       .attr('fill', 'none')
-      .attr('stroke', (d: any) => (COLORS as any)[d.level])
+      .attr('stroke', (d: SimNode) => COLORS[d.level])
       .attr('stroke-width', 2)
-      .style('filter', (d: any) => `url(#glow-${d.level})`)
-      .style('opacity', (d: any) => d.level === 'locked' ? 0.2 : 0.6);
+      .style('filter', (d: SimNode) => `url(#glow-${d.level})`)
+      .style('opacity', (d: SimNode) => d.level === 'locked' ? 0.2 : 0.6);
 
     // Node inner circle
     node.append('circle')
-      .attr('r', (d: any) => nodeSize(d.level))
+      .attr('r', (d: SimNode) => nodeSize(d.level))
       .attr('fill', 'var(--bg)')
-      .attr('stroke', (d: any) => (COLORS as any)[d.level])
+      .attr('stroke', (d: SimNode) => COLORS[d.level])
       .attr('stroke-width', 2);
 
     // Labels
     node.append('text')
-      .attr('dy', (d: any) => nodeSize(d.level) + 16)
+      .attr('dy', (d: SimNode) => nodeSize(d.level) + 16)
       .attr('text-anchor', 'middle')
       .attr('font-size', '10px')
       .attr('font-family', 'var(--font-mono)')
       .attr('fill', 'var(--text-primary)')
-      .text((d: any) => displayTagName(d.name).toUpperCase());
+      .text((d: SimNode) => displayTagName(d.name).toUpperCase());
 
     simulation.on('tick', () => {
       link

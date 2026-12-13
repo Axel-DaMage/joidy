@@ -319,7 +319,7 @@ export async function fetchAISuggestions(noteId: number, content: string, existi
   try {
     const result = await api.ai.classify(noteId, content, existingTags);
     aiSuggestions.set(result.suggestions ?? []);
-  } catch (_) {
+  } catch {
     aiSuggestions.set([]);
   }
 }

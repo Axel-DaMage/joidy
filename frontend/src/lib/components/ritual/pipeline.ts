@@ -51,7 +51,9 @@ export interface RitualStepDef {
   /** Canonical pipeline position — the value persisted via
    * `POST /ritual/startup/step`. */
   index: number;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   isApplicable(ctx: RitualContext): boolean;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   canContinue(ctx: RitualContext): boolean;
 }
 

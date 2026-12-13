@@ -8,6 +8,7 @@
     value,
     duration = 700,
     format = (n: number) => Math.round(n).toLocaleString(),
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   }: { value: number; duration?: number; format?: (n: number) => string } = $props();
 
   let shown = $state(0);

@@ -32,7 +32,7 @@ function onClick() {}
 
 // GoalRow reads context values via getGoalContext() instead of props (#351).
 // Mock the module so the test can supply the context values.
-let _ctx: any = {
+let _ctx: GoalContextValue = {
   tags: [],
   notes: [],
   getGoalColor,
@@ -49,6 +49,7 @@ vi.mock('$lib/stores/goalContext', () => ({
 
 import GoalRow from './GoalRow.svelte';
 import type { Goal } from '$lib/api';
+import type { GoalContextValue } from '$lib/stores/goalContext';
 
 function baseGoal(overrides: Partial<Goal> = {}): Goal {
   return {
@@ -203,7 +204,7 @@ describe('GoalRow — meta chips', () => {
   });
 
   it('shows link chip when tag_id is set and resolves the name', () => {
-    _ctx = { ..._ctx, tags: [{ id: 5, name: 'Salud' }] };
+    _ctx = { ..._ctx, tags: [{ id: 5, name: 'Salud', parent_id: null, note_count: 0 }] };
     const { container } = renderGoal(baseGoal({ tag_id: 5 }));
     const link = container.querySelector('.gm-link');
     expect(link).not.toBeNull();

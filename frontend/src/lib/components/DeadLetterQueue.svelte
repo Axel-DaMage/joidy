@@ -18,7 +18,7 @@
     error = null;
     try {
       failures = await api.embeddings.deadLetters();
-    } catch (e) {
+    } catch {
       error = 'No se pudieron cargar los embeddings fallidos.';
       failures = [];
     } finally {

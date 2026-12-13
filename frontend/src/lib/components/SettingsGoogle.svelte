@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { ExternalLink } from '$lib/icons';
-  import DynamicIcon from './DynamicIcon.svelte';
   import SettingsGmail from './SettingsGmail.svelte';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
@@ -9,6 +8,7 @@
 
   interface Props {
     systemConfig: SystemConfig;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     isConfigured: (key: string) => boolean;
   }
 
@@ -97,8 +97,8 @@
           googleError = 'Se agotó el tiempo de espera (5 min). Intenta de nuevo.';
         }
       }, 300000);
-    } catch (e: any) {
-      googleError = e.message || 'Error iniciando autenticación con Google';
+    } catch (e) {
+      googleError = e instanceof Error ? e.message : 'Error iniciando autenticación con Google';
       googleConnecting = false;
     }
   }
@@ -110,8 +110,8 @@
       await api.google.disconnect();
       googleConnected = false;
       showNotification('Google desconectado', 'info');
-    } catch (e: any) {
-      googleError = e.message || 'Error al desconectar Google';
+    } catch (e) {
+      googleError = e instanceof Error ? e.message : 'Error al desconectar Google';
     }
   }
 
@@ -120,8 +120,8 @@
     try {
       await api.google.gmail(10);
       showNotification('Gmail OK: token válido y leído con éxito', 'success');
-    } catch (e: any) {
-      showNotification('Gmail falló: ' + (e.message || 'error'), 'error');
+    } catch (e) {
+      showNotification('Gmail falló: ' + (e instanceof Error ? e.message : 'error'), 'error');
     } finally {
       testingGmail = false;
     }

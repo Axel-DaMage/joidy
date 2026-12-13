@@ -25,6 +25,7 @@
     /** null → create mode; a Contact → edit mode (full detail preferred). */
     contact: Contact | null;
     groups: ContactGroup[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSaved?: (contact: Contact) => void;
     /** Refetch the contact after a 409 etag conflict (parent remounts us). */
     onReload?: () => void | Promise<void>;

@@ -9,6 +9,7 @@
 import { writable } from 'svelte/store';
 import { logger } from '$lib/utils/logger';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- phosphor icons are legacy SvelteComponent classes
 export const phosphorIcons = writable<Record<string, any> | null>(null);
 
 let _promise: Promise<unknown> | null = null;

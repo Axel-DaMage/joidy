@@ -30,6 +30,7 @@
     rebuildGraph: () => void;
     saveGroups: () => void;
     addColorGroup: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     removeColorGroup: (idx: number) => void;
     resetForces: () => void;
   }

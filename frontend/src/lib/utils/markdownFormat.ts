@@ -1,3 +1,4 @@
+import type WysiwygEditor from '$lib/components/WysiwygEditor.svelte';
 // Markdown formatting helpers extracted from NoteEditor.svelte (#210).
 
 export interface FormatSpec {
@@ -64,7 +65,7 @@ export function safeExternalUrl(url: string | null | undefined): string | null {
 // component instance (typed loosely — exposes toggle* helpers). `linkUrl` is
 // the URL collected by the caller's dialog (window.prompt() was removed for
 // a11y, #1308); the 'link' action is a no-op without it.
-export function applyWysiwygFormat(wysiwygRef: any, type: string, linkUrl?: string) {
+export function applyWysiwygFormat(wysiwygRef: WysiwygEditor, type: string, linkUrl?: string) {
   switch (type) {
     case 'bold':
       wysiwygRef.toggleBold();

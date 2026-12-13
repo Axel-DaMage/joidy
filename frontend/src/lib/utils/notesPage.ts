@@ -15,8 +15,7 @@ import {
   type SortMode,
 } from '$lib/utils/fileTree';
 import { showNotification } from '$lib/stores/notifications';
-import { updateFolderMeta } from '$lib/stores/settings';
-import { patchUserSettings, loadUserSettings } from '$lib/utils/userSettings';
+import { patchUserSettings } from '$lib/utils/userSettings';
 import { savePref } from '$lib/utils/persistedState';
 import { captureSnapshot } from '$lib/stores/pageSnapshots';
 import {
@@ -27,7 +26,6 @@ import {
   deleteNote,
   deleteSelectedNotes,
   aiSuggestions,
-  selectedNoteIds,
   hasMoreNotes,
   loadingMore,
   loadMore,

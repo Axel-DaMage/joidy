@@ -7,6 +7,7 @@
 	interface Props {
 		selected?: string;
 		color?: string;
+		// eslint-disable-next-line no-unused-vars -- type-position param name is documentation
 		onSelect: (icon: string) => void;
 	}
 

@@ -16,6 +16,7 @@
 
   interface Props {
     activity: StravaActivity;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onselect?: (id: number) => void;
   }
 
@@ -51,8 +52,6 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="strava-card"
   role="button"

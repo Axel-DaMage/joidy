@@ -20,6 +20,7 @@
 
   const { name, size = 18, color = undefined, style = '', ...rest }: Props = $props();
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- lazy lucide icons are legacy SvelteComponent classes
   let lazyComp: any = $state(null);
 
   const IconComp = $derived.by(() => {

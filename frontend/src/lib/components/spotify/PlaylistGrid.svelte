@@ -15,7 +15,9 @@
 
   interface Props {
     token?: string | null;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onPlayContext?: (contextUri: string | null | undefined) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onPlayUris?: (uris: string[], offsetPosition?: number | null) => void;
   }
 
@@ -94,7 +96,7 @@
 
   {#if loading}
     <div class="pl-grid">
-      {#each Array(4) as _, i (i)}
+      {#each [0, 1, 2, 3] as i (i)}
         <div class="pl-skel"></div>
       {/each}
     </div>

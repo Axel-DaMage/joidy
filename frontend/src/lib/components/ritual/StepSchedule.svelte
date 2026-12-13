@@ -23,6 +23,7 @@
     ctx: RitualContext;
     chosenGoals: Goal[];
     templateNotes?: { id: number; title: string }[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onScheduledChange?: (scheduledGoalIds: number[]) => void;
   } = $props();
 

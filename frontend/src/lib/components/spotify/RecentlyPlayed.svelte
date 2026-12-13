@@ -17,6 +17,7 @@
 
   interface Props {
     token?: string | null;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onPlayUris?: (uris: string[], offsetPosition?: number | null) => void;
     /** Bumped by the parent to force a refetch (e.g. after OAuth connect). */
     refreshKey?: number;
@@ -62,7 +63,7 @@
 
   {#if loading}
     <div class="rp-list">
-      {#each Array(5) as _, i (i)}
+      {#each [0, 1, 2, 3, 4] as i (i)}
         <div class="rp-skel"></div>
       {/each}
     </div>

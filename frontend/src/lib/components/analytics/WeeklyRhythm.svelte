@@ -107,7 +107,7 @@
         {/each}
       </div>
       <div class="wr-axis">
-        {#each weeks as _w, i (i)}
+        {#each [...weeks.keys()] as i (i)}
           <span class="wr-tick mono">{monthLabels[i]}</span>
         {/each}
       </div>

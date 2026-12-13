@@ -3,18 +3,26 @@
         import StreakIcon from './StreakIcon.svelte';
   import { liquidGlass } from '$lib/actions/liquidGlass';
   import { t } from 'svelte-i18n';
+  import type { PersonalStreak } from '$lib/api';
 
   interface Props {
-    streak: any;
+    streak: PersonalStreak;
     selected?: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     streakLabel: (n: number) => string;
-    freqLabel: (s: any) => string;
-    isStreakCompleted: (s: any) => boolean;
-    getDaysForCompletion: (s: any) => string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    freqLabel: (s: PersonalStreak) => string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    isStreakCompleted: (s: PersonalStreak) => boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    getDaysForCompletion: (s: PersonalStreak) => string;
     // Runes-style callback props — the Svelte 5 replacement for
     // createEventDispatcher events (#1271).
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onselect?: (id: number) => void;
-    onedit?: (streak: any) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onedit?: (streak: PersonalStreak) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     ondelete?: (id: number) => void;
   }
 

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { t } from 'svelte-i18n';
-  import { fade, slide } from 'svelte/transition';
+  import { slide } from 'svelte/transition';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
@@ -90,8 +90,8 @@
         openIssueCount =
           issuesRes.stats?.open ?? issues.filter((i) => i.state === 'open').length;
         openPRCount = prsRes.stats?.open ?? prs.filter((p) => p.state === 'open').length;
-      } catch (e: any) {
-        error = e?.message || 'Failed to load GitHub data';
+      } catch (e) {
+        error = e instanceof Error ? e.message : 'Failed to load GitHub data';
       } finally {
         loading = false;
       }

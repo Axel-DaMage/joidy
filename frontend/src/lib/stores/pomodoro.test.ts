@@ -3,10 +3,12 @@ import { get } from 'svelte/store';
 
 const { apiMock, getTokenMock, remoteSyncState, remoteSyncedStoreMock } = vi.hoisted(() => {
   const state = { value: true };
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   const listeners = new Set<(value: boolean) => void>();
   return {
     remoteSyncState: state,
     remoteSyncedStoreMock: {
+      // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
       subscribe: (cb: (value: boolean) => void) => {
         listeners.add(cb);
         cb(state.value);

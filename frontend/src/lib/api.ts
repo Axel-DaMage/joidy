@@ -187,15 +187,16 @@ async function req<T>(
 
       if (res.status === 204) return undefined as T;
       return res.json();
-    } catch (error: any) {
+    } catch (error) {
       // AbortError is expected when a component unmounts mid-request — don't
       // show a network error notification for it (#350).
-      if (error.name === 'AbortError') throw error;
+      const err = error as Error;
+      if (err.name === 'AbortError') throw error;
       if (
         !silent &&
-        (error.name === 'TypeError' ||
-          error.message.includes('Failed to fetch') ||
-          error.message.includes('fetch failed'))
+        (err.name === 'TypeError' ||
+          err.message.includes('Failed to fetch') ||
+          err.message.includes('fetch failed'))
       ) {
         showNotification('Error de red. No se pudo conectar con el servidor.', 'error');
       }
@@ -393,9 +394,13 @@ export interface ChatStreamMeta {
 }
 
 export interface ChatStreamHandlers {
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   onSession?: (sessionId: number) => void;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   onMeta?: (meta: ChatStreamMeta) => void;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   onToken?: (text: string) => void;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   onDone?: (data: { suggestions?: string[] }) => void;
 }
 

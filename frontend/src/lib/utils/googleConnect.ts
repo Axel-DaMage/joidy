@@ -56,6 +56,7 @@ export function startGoogleConnect(opts: GoogleConnectOptions): GoogleConnectHan
     }
   }
 
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   let settle!: (result: GoogleConnectResult) => void;
   const done = new Promise<GoogleConnectResult>((resolve) => {
     settle = (result) => {

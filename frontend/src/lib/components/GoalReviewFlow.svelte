@@ -32,6 +32,7 @@
 
   interface Props {
     /** Called when the walk finishes (or when there is nothing to review). */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onFinished?: (finalStatus: GoalReviewStatus | null) => void;
     /** Called when the user skips this week's review — never a penalty. */
     onSkipped?: () => void;

@@ -148,7 +148,6 @@
 </script>
 
 {#if $isActive}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="focus-overlay"
     role="dialog"
@@ -187,7 +186,7 @@
             <div class="ring-overlay dots-overlay">
               <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
               <div class="pomo-dots">
-                {#each Array(4) as _, i (i)}
+                {#each [0, 1, 2, 3] as i (i)}
                   <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
                 {/each}
               </div>
@@ -220,7 +219,7 @@
               <span class="timer"><ClockDisplay mode="timer" {progress} {...timerParts} /></span>
               <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
               <div class="pomo-dots">
-                {#each Array(4) as _, i (i)}
+                {#each [0, 1, 2, 3] as i (i)}
                   <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
                 {/each}
               </div>

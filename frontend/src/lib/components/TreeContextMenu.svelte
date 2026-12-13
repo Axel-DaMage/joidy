@@ -10,10 +10,15 @@
     y: number;
     node: FlatNode;
     onclose?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onrename?: (detail: { node: FlatNode }) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onmove?: (detail: { node: FlatNode }) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     ondeleteNote?: (detail: { node: FlatNode }) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onnewNoteInFolder?: (detail: { node: FlatNode }) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     ondeleteFolder?: (detail: { node: FlatNode }) => void;
   }
 
@@ -78,7 +83,6 @@
   });
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="ctx-menu"
   bind:this={menuEl}

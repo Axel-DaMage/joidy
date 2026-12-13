@@ -30,8 +30,10 @@ function kebabToPascal(kebab: string): string {
 
 // Curated synchronous set — GENERATED from the union of every lucide
 // import in src/ (scripts/generate_icon_sets.py).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- icon map mixes legacy SvelteComponent classes
 const CURATED_ICONS: Record<string, any> = LUCIDE_SET;
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see CURATED_ICONS above
 const _icons = new Map<string, any>(Object.entries(CURATED_ICONS));
 
 // ── Legacy alias map ────────────────────────────────────────────────────────
@@ -65,6 +67,7 @@ function resolveName(name: string): string {
   return alias ?? name;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see CURATED_ICONS above
 function lookup(map: Map<string, any> | Record<string, any>, name: string): any | null {
   const resolved = resolveName(name);
   const get = map instanceof Map ? (k: string) => map.get(k) : (k: string) => map[k];
@@ -78,6 +81,7 @@ function lookup(map: Map<string, any> | Record<string, any>, name: string): any 
  * the curated map so callers can fall back (e.g. `Circle`) or call
  * {@link loadLucideIcon} to check the full set lazily.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see CURATED_ICONS above
 export function getLucideIcon(name: string): any | null {
   if (!name) return null;
   return lookup(_icons, name);
@@ -86,10 +90,13 @@ export function getLucideIcon(name: string): any | null {
 // Single shared promise for the lazily-loaded full set: the first uncurated
 // name (or the icon picker opening) downloads one async chunk; every later
 // resolution reuses the same module instance.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see CURATED_ICONS above
 let _fullSetPromise: Promise<Record<string, any>> | null = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see CURATED_ICONS above
 function loadFullSet(): Promise<Record<string, any>> {
   // Reset the cached promise on failure — otherwise one failed chunk fetch
   // rejects every later lookup forever (#1459).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- module namespace isn't statically mappable to the component map type
   return (_fullSetPromise ??= (import('lucide-svelte') as Promise<Record<string, any>>).catch(
     (err) => {
       _fullSetPromise = null;
@@ -103,6 +110,7 @@ function loadFullSet(): Promise<Record<string, any>> {
  * on a miss the full `lucide-svelte` namespace is fetched as a single lazy
  * chunk (kept out of the entry bundle, #1311).
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see CURATED_ICONS above
 export async function loadLucideIcon(name: string): Promise<any | null> {
   if (!name) return null;
   const hit = getLucideIcon(name);

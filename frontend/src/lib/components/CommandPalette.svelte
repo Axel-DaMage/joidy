@@ -258,13 +258,7 @@
     }));
     const matchingCommands = allCommands
       .filter((c) => fuzzyMatch(c.title, q))
-      .map((c) => ({ ...c, _score: fuzzyScore(c.title, q) }))
-      .sort((a, b) => (b as any)._score - (a as any)._score)
-      .map((c) => {
-        const rest = c as any;
-        delete rest._score;
-        return rest as Command;
-      });
+      .sort((a, b) => fuzzyScore(b.title, q) - fuzzyScore(a.title, q));
     items.push(...matchingCommands);
 
     const ns = $notes;

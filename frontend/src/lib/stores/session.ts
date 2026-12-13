@@ -117,6 +117,7 @@ function clearServiceWorkerCaches(): void {
 }
 
 export const isAuthenticated = {
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   subscribe: (run: (value: boolean) => void) => {
     return session.subscribe((s) => run(!!s));
   },

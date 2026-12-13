@@ -19,7 +19,9 @@
     saved: boolean;
     hasUnsavedChanges: boolean;
     title: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     formatMarkdown: (type: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     insertAtCursor: (text: string) => void;
     handleSave: () => void;
     /** Active vim editing mode (#1666); null when vim mode is off/hidden. */
@@ -69,8 +71,8 @@
           : `[${result.filename}](${result.url})`;
       insertAtCursor(insertion);
       showNotification(`${type === 'image' ? 'Imagen' : 'Archivo'} subido`, 'success');
-    } catch (e: any) {
-      showNotification(e.message || 'Error subiendo archivo', 'error');
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : 'Error subiendo archivo', 'error');
     } finally {
       uploading = false;
       if (imageInputEl) imageInputEl.value = '';

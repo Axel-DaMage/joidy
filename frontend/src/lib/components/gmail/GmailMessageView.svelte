@@ -19,10 +19,15 @@
     canSend: boolean;
     loading?: boolean;
     onBack: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onArchive: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTrash: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onUntrash: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onToggleRead: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onReply: (message: GmailMessage) => void;
   }
 

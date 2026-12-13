@@ -191,7 +191,9 @@ export function backdropIn(
 export interface TweenNumberOptions {
   /** ms — default `MOTION_DURATION.grow` (700ms, the CountUp beat). */
   duration?: number;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   easing?: (t: number) => number;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   onUpdate: (value: number) => void;
 }
 

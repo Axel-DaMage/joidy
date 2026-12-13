@@ -17,13 +17,13 @@
   import { suggestEmoji, suggestIcon, suggestIconKey } from '$lib/utils/iconSuggest';
   import { liquidGlass } from '$lib/actions/liquidGlass';
   import { focusTrap } from '$lib/actions/focusTrap';
-  import { getContrastColor } from '$lib/stores/settings';
   import { t } from 'svelte-i18n';
 
   interface Props {
     open?: boolean;
     editStreak?: PersonalStreak | null;
     onclose?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onsave?: (data: StreakSavePayload) => void;
     onarchive?: () => void;
   }
@@ -101,15 +101,6 @@
     }
   });
 
-  const CATEGORIES = [
-    { id: 'general',     label: 'General',     icon: 'Layers' },
-    { id: 'salud',       label: 'Salud',       icon: 'Heart' },
-    { id: 'estudio',     label: 'Estudio',     icon: 'BookOpen' },
-    { id: 'fitness',     label: 'Fitness',     icon: 'Dumbbell' },
-    { id: 'creatividad', label: 'Creatividad', icon: 'Palette' },
-    { id: 'habito',      label: 'Hábito',      icon: 'Repeat' },
-    { id: 'trabajo',     label: 'Trabajo',     icon: 'Briefcase' },
-  ];
 
   const THEMES = [
     { id: 'solid',    label: 'Sólido' },
@@ -123,7 +114,6 @@
   ];
 
   // ── Sections ────────────────────────────────────────────────────────────────
-  let activeSection = $state('basics');
 
   // ── Lifecycle ───────────────────────────────────────────────────────────────
   $effect(() => {
@@ -148,7 +138,6 @@
     } else if (open) {
       resetForm();
     }
-    if (open) activeSection = 'basics';
   });
 
   function resetForm() {
@@ -231,10 +220,8 @@
 
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="modal-backdrop" role="presentation" onclick={onBackdrop}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="modal-panel"
       role="dialog"

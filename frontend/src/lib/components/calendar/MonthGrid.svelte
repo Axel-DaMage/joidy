@@ -43,14 +43,22 @@
     draggedTaskId: number | null;
     heatmap: boolean;
     showMetrics: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpenItem: (item: DayItem) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTaskDragStart: (e: DragEvent, task: CalendarTask) => void;
     onTaskDragEnd: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDragOver: (e: DragEvent, dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDragLeave: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDrop: (e: DragEvent, dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onAcceptSuggestion: (s: PlanSuggestion) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     taskTitle: (taskId: number) => string;
   } = $props();
 
@@ -72,7 +80,7 @@
 </script>
 
 <div class="weekday-row">
-  {#each Array(7) as _, i (i)}
+  {#each [0, 1, 2, 3, 4, 5, 6] as i (i)}
     <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
   {/each}
 </div>

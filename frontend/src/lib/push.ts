@@ -48,9 +48,9 @@ export async function initPushNotifications(): Promise<void> {
     });
 
     await sendSubscriptionToServer(subscription);
-  } catch (e: any) {
+  } catch (e) {
     // 503 = VAPID not configured — this is an optional feature, not an error
-    const msg = e?.message || String(e);
+    const msg = e instanceof Error ? e.message : String(e);
     if (msg.includes('503') || msg.includes('VAPID not configured')) {
       return; // Silent fail — push notifications are optional
     }

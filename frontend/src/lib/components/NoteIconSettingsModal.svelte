@@ -5,9 +5,12 @@
   interface Props {
     open: boolean;
     customColor: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     updateFrontmatter: (key: string, value: string) => void;
     /** Batch variant so multi-key updates trigger a single save (#1307). */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     updateFrontmatterMany?: (entries: [string, string][]) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     pickIcon: (icon: string) => void;
   }
 

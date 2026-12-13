@@ -24,6 +24,7 @@ vi.mock('$lib/utils/logger', () => ({
 
 vi.mock('svelte-i18n', () => ({
   t: {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (fn: (v: unknown) => void) => {
       fn((k: string) => k);
       return { unsubscribe() {} };
@@ -38,6 +39,7 @@ vi.mock('$lib/stores/settings', async (importOriginal) => {
   return {
     ...actual,
     devMode: {
+      // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
       subscribe: (fn: (v: boolean) => void) => {
         fn(true);
         return { unsubscribe() {} };
@@ -47,12 +49,14 @@ vi.mock('$lib/stores/settings', async (importOriginal) => {
 });
 vi.mock('$lib/stores/pwa', () => ({
   deferredPrompt: {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (fn: (v: null) => void) => {
       fn(null);
       return { unsubscribe() {} };
     },
   },
   isAppInstalled: {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (fn: (v: boolean) => void) => {
       fn(false);
       return { unsubscribe() {} };

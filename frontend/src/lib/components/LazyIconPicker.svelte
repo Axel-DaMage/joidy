@@ -1,17 +1,18 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Component } from 'svelte';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
 
   interface Props {
     selected?: string;
     color?: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelect: (icon: string) => void;
   }
 
   const { selected = '', color, onSelect }: Props = $props();
 
-  let IconPicker = $state<any>(null);
+  let IconPicker = $state<Component<Props> | null>(null);
   // #1459 — a failed chunk rendered nothing forever; offer a retry.
   let loadError = $state(false);
 

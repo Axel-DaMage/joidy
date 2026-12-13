@@ -498,6 +498,7 @@ function createBooleanStore(key: string, defaultValue: boolean = false) {
     if (saved !== null) set(saved === 'true');
   }
   return {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (run: (v: boolean) => void, invalidate?: () => void) => {
       ensureInit();
       return subscribe(run, invalidate);
@@ -543,6 +544,7 @@ function createClockStyleStore() {
   }
 
   return {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (run: (v: ClockStyleId) => void, invalidate?: () => void) => {
       ensureInit();
       return subscribe(run, invalidate);
@@ -606,6 +608,7 @@ function createThemeModeStore() {
   }
 
   return {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (run: (v: ThemeMode) => void, invalidate?: () => void) => {
       ensureInit();
       return subscribe(run, invalidate);

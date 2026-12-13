@@ -16,7 +16,7 @@ function makeItems(n: number) {
 
 describe('VirtualList', () => {
   beforeEach(() => {
-    (globalThis as any).ResizeObserver = ROStub;
+    (globalThis as Record<string, unknown>).ResizeObserver = ROStub;
     // Rows measure at 10px — distinct from the itemHeight fallback (26px) so a
     // heights write is observable through the spacer's total height.
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({

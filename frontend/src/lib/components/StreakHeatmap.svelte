@@ -25,7 +25,7 @@
     targetDate = null,
     /** ISO date string currently highlighted by the parent */
     selectedDate = null,
-    onselect = (_date: string) => {},
+    onselect = () => {},
     /** allow navigating N months into the future (0 = only up to current month) */
     maxFutureMonths = 0,
     /** If true, hide the view selection tabs */
@@ -36,6 +36,7 @@
     startDate?: string | null;
     targetDate?: string | null;
     selectedDate?: string | null;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onselect?: (date: string) => void;
     maxFutureMonths?: number;
     hideTabs?: boolean;
@@ -77,9 +78,9 @@
   const targetIso = $derived(targetDate || null);
 
   const dayDataMap = $derived.by(() => {
-    const newMap = new Map<string, any>();
+    const newMap = new Map<string, StreakDay & { failed?: boolean }>();
     for (const item of history) {
-      if (item.checked || (item as any).failed) newMap.set(item.date, item);
+      if (item.checked || (item as StreakDay & { failed?: boolean }).failed) newMap.set(item.date, item);
     }
 
     // Infer "assumed" activity for the untracked period: a streak whose
@@ -104,7 +105,7 @@
         const cursor = new Date(start);
         while (cursor <= end) {
           const iso = localIso(cursor);
-          if (!newMap.has(iso)) newMap.set(iso, { checked: true });
+          if (!newMap.has(iso)) newMap.set(iso, { date: iso, checked: true });
           cursor.setDate(cursor.getDate() + 1);
         }
       }
@@ -131,7 +132,7 @@
     isSelected: boolean;
   }
 
-  function toHeatCell(cell: GridCell, dataMap: Map<string, any>): HeatCell {
+  function toHeatCell(cell: GridCell, dataMap: Map<string, StreakDay & { failed?: boolean }>): HeatCell {
     const data = dataMap.get(cell.key);
     return {
       key: cell.key,
@@ -310,7 +311,7 @@
     {#if view === 'week'}
       <div class="grid-wrap">
         <div class="weekday-row">
-          {#each Array(7) as _, i (i)}
+          {#each [0, 1, 2, 3, 4, 5, 6] as i (i)}
             <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
           {/each}
         </div>
@@ -319,7 +320,7 @@
     {:else if view === 'month'}
       <div class="grid-wrap">
         <div class="weekday-row">
-          {#each Array(7) as _, i (i)}
+          {#each [0, 1, 2, 3, 4, 5, 6] as i (i)}
             <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
           {/each}
         </div>
@@ -328,7 +329,7 @@
     {:else}
       <div class="grid-wrap">
         <div class="weekday-row">
-          {#each Array(7) as _, i (i)}
+          {#each [0, 1, 2, 3, 4, 5, 6] as i (i)}
             <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
           {/each}
         </div>

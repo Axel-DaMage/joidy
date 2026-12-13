@@ -15,7 +15,9 @@
     onDump,
   }: {
     items: RitualInboxItem[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTriage: (item: RitualInboxItem, action: 'today' | 'goal' | 'keep' | 'delete') => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDump: (lines: string) => void;
   } = $props();
 

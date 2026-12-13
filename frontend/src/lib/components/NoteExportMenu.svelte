@@ -31,7 +31,6 @@
 
   {#if showExportMenu}
     <!-- Backdrop to close dropdown on outside click -->
-    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
     <div
       style="position: fixed; inset: 0; z-index: var(--z-dropdown); cursor: default;"
       onclick={() => (showExportMenu = false)}

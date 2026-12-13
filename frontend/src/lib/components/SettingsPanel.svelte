@@ -173,7 +173,7 @@
       savedTimer = null;
     }
     try {
-      const configToSave: Record<string, any> = { ...systemConfig };
+      const configToSave: Record<string, string> = { ...systemConfig };
       // Omit empty secrets so we don't overwrite existing configured values
       // with empty strings. GET /config never returns secret values, so these
       // fields are always '' here even when configured on the server (#1304).
@@ -194,7 +194,7 @@
           ([k, v]) =>
             (v || isConfigured(k)) && k !== 'telegram_bot_token' && k !== 'telegram_allowed_user_id'
         )
-        .map(([k, v]) => k);
+        .map(([k]) => k);
       if (result.requires_restart && result.restart_reason) {
         configRestartNotice = result.restart_reason;
       }
@@ -203,8 +203,8 @@
         configSaved = false;
         savedTimer = null;
       }, 2500);
-    } catch (e: any) {
-      configMessage = 'Error: ' + (e.message || 'Failed to save');
+    } catch (e) {
+      configMessage = 'Error: ' + (e instanceof Error ? e.message : 'Failed to save');
     } finally {
       configSaving = false;
     }

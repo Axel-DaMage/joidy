@@ -48,7 +48,6 @@
   } from '$lib/components/calendar/EventEditor.svelte';
   import { ChevronLeft, ChevronRight, ChevronDown, CalendarDays, CalendarRange, CalendarClock, ListTodo, Calendar, Inbox, RefreshCw, Settings, Lock, Plus, Trash2, Check, Repeat, Sparkles, Star, Search, Flame, EyeOff, NotebookPen, MapPin, Target } from '$lib/icons';
                                                 import EmptyState from '$lib/components/EmptyState.svelte';
-  import { popIn, staggerDelay } from '$lib/utils/motion';
   import GoalFromEventModal, { type GoalEventSeed } from '$lib/components/GoalFromEventModal.svelte';
   import { t } from 'svelte-i18n';
 

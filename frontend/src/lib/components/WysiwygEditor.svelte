@@ -13,6 +13,7 @@
   interface Props {
     content: string;
     placeholder?: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     oncontentchange?: (markdown: string) => void;
     onsave?: () => void;
   }

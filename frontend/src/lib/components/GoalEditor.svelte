@@ -30,16 +30,20 @@
     content?: string;
     notes?: Note[];
     tags?: TagType[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
     // Runes-style callback props — the Svelte 5 replacement for
     // createEventDispatcher events (#1271).
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSave?: (detail: { title: string; content: string }) => void;
     onCancel?: () => void;
     onDelete?: () => void;
     onComplete?: () => void;
     onEdit?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onContextChange?: (detail: { context: GoalContext; goal: Goal }) => void;
     /** Fired when the properties panel persists a field change (#935). */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onGoalUpdate?: (detail: { goal: Goal }) => void;
   }
 

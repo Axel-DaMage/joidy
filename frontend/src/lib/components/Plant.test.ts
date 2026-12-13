@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
-import { writable } from 'svelte/store';
 
 // Use vi.hoisted so the mock stores are initialised before the hoisted
 // vi.mock factory runs.
