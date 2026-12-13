@@ -28,6 +28,7 @@
     hasPrev?: boolean;
     hasNext?: boolean;
     initialTitle?: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onsave?: (payload: { title: string; content: string; tags: string[] }) => void;
     oncancel?: () => void;
     ondelete?: () => void;

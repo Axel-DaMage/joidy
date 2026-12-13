@@ -1,13 +1,11 @@
 <script lang="ts">
-  import { Search, Plus, X, List, FolderTree, FolderPlus, ChevronsUpDown, ArrowUpDown, Settings, SquareCheckBig, FilePen } from '$lib/icons';
-                      import DynamicIcon from './DynamicIcon.svelte';
+  import { Search, X, List, FolderTree, FolderPlus, ChevronsUpDown, ArrowUpDown, SquareCheckBig, FilePen } from '$lib/icons';
   import {
     notes,
     selectedNoteIds,
     bulkMode,
     selectAllNotes,
     clearNoteSelection,
-    deleteSelectedNotes,
     tagSelectedNotes,
     untagSelectedNotes,
   } from '$lib/stores/notes';
@@ -28,7 +26,6 @@
     toggleCollapseAll,
     handleCreateFolder,
     persist,
-    handleDelete,
   } from '$lib/utils/notesPage';
   import type { SortMode } from '$lib/utils/fileTree';
   import PromptDialog from './PromptDialog.svelte';
@@ -98,7 +95,6 @@
       </button>
       {#if showSortMenu}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           id="notes-sort-menu"
           class="sort-menu"

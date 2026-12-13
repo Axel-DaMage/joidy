@@ -31,6 +31,7 @@
   }: {
     event: GoalEventSeed;
     onClose: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreated?: (goal: Goal) => void;
   } = $props();
 

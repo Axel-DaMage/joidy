@@ -43,10 +43,8 @@
 <!-- Create folder modal -->
 {#if $creatingFolder}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="folder-modal-backdrop" role="presentation" onclick={() => ($creatingFolder = false)}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="folder-modal"
       role="dialog"
@@ -129,7 +127,7 @@
               $creatingFolder = false;
               await refreshTree();
             } catch (e) {
-              showNotification((e as any).message || 'Error al crear carpeta', 'error');
+              showNotification(e instanceof Error ? e.message : 'Error al crear carpeta', 'error');
             }
           }}>{$t('notesPage.create')}</button
         >
@@ -156,10 +154,8 @@
 
 {#if $renamingNode}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="folder-modal-backdrop" role="presentation" onclick={() => ($renamingNode = null)}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="folder-modal"
       role="dialog"
@@ -211,10 +207,8 @@
 
 {#if $editingFolder}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="folder-modal-backdrop" role="presentation" onclick={() => ($editingFolder = null)}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="folder-modal"
       role="dialog"

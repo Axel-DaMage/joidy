@@ -19,15 +19,23 @@
     selectedId?: number | null;
     tags: TagType[];
     notes: Note[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     getGoalColor: (goal: Goal) => string;
     TEMPORALITY_LABELS: Record<string, string>;
     STATE_LABELS: Record<string, string>;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     formatFailConfig: (config: string) => string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTogglePin: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onClick: (goal: Goal) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onComplete?: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onFail?: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDelete?: (goal: Goal) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onArchive?: (id: number) => void;
     /** Opens the create-goal form — used by the empty state CTA. */
     onNew?: () => void;

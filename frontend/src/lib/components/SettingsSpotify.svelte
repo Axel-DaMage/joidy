@@ -94,8 +94,8 @@
           connectError = $t('spotify.connectTimeout');
         }
       }, 300000);
-    } catch (e: any) {
-      connectError = e?.message || $t('spotify.connectError');
+    } catch (e) {
+      connectError = e instanceof Error ? e.message : $t('spotify.connectError');
       connecting = false;
     }
   }
@@ -111,8 +111,8 @@
       } else {
         showNotification($t('spotify.disconnected'), 'info');
       }
-    } catch (e: any) {
-      showNotification(e?.message || $t('spotify.disconnectError'), 'error');
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : $t('spotify.disconnectError'), 'error');
     } finally {
       disconnecting = false;
     }

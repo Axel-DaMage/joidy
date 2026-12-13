@@ -19,6 +19,7 @@
     value?: number | null;
     id?: string;
     placeholder?: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
   } = $props();
 

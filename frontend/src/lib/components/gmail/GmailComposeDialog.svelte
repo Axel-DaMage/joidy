@@ -17,6 +17,7 @@
     prefill?: { to?: string; cc?: string; subject?: string; body?: string } | null;
     sending?: boolean;
     onClose: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSend: (payload: GmailSendInput) => void;
   }
 

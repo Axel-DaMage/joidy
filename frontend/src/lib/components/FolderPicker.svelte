@@ -8,6 +8,7 @@
   interface Props {
     flatNodes?: FlatNode[];
     onclose?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onselect?: (path: string) => void;
   }
 
@@ -28,10 +29,8 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="folder-picker-backdrop" onclick={emitClose} role="presentation">
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="folder-picker"
     onclick={(e) => e.stopPropagation()}

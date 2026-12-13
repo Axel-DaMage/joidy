@@ -28,9 +28,13 @@
     todayKey: string;
     selectedDay: string | null;
     showMetrics: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpenItem: (item: DayItem) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onAcceptSuggestion: (s: PlanSuggestion) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     taskTitle: (taskId: number) => string;
   } = $props();
 

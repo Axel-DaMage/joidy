@@ -24,6 +24,7 @@
     shortlist: RitualShortlist | null;
     goals: Goal[];
     lightTasks: string[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onGoalCreated?: (goal: Goal) => void;
   } = $props();
 

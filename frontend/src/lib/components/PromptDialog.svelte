@@ -20,6 +20,7 @@
     value?: string;
     placeholder?: string;
     confirmLabel?: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSubmit?: (value: string) => void;
     onClose?: () => void;
   } = $props();

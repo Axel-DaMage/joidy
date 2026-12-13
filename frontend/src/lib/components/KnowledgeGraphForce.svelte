@@ -20,6 +20,7 @@
   // ForceGraph constructor is dynamically imported; typed loosely since
   // force-graph uses a Kapsule factory pattern with complex generics not
   // fully captured by its .d.ts (callbacks expect NodeObject, we use GraphNode).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- force-graph's Kapsule factory generics aren't fully captured by its .d.ts
   let ForceGraph: any = null;
 
   // GraphNode extended with force-graph runtime properties (x, y added by the simulation)
@@ -45,6 +46,7 @@
   // $state.raw: the force-graph instance mutates its own internals every
   // simulation tick — deep-proxying it makes every $effect that touches it
   // re-fire per tick and deadlocks hydration (#1271).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- force-graph instance type isn't exported cleanly; instance mutates internals per tick
   let graph: any = $state.raw(null);
   let lastFocusId: number | string | null = $state(null);
   let searchQuery = $state('');
@@ -189,6 +191,7 @@
   // The variadic `_deps` parameter is unused — callers pass the
   // styling-relevant state so the reactive statement below re-runs (and
   // re-signals `needsRedraw`) whenever any of it changes (#1311).
+  // eslint-disable-next-line no-unused-vars -- rest param intentionally swallows dependency args
   function applyStyling(..._deps: unknown[]) {
     if (!graph) return;
     applyGraphStyling(graph, {
@@ -281,7 +284,7 @@
       if (saved) {
         try {
           colorGroups = JSON.parse(saved);
-        } catch (e) {}
+        } catch {}
       } else {
         // Default presets
         colorGroups = [
@@ -398,7 +401,7 @@
       if (enableCollision) {
         graph.d3Force(
           'collide',
-          forceCollide((node: any) => {
+          forceCollide((node: ForceGraphNode) => {
             const isTag = node.type === 'tag';
             const r = isTag ? 4.8 : 3.4;
             return r + 8; // radius + padding for collision physics

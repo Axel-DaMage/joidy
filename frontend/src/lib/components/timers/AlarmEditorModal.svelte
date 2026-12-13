@@ -14,6 +14,7 @@
     onclose,
   }: {
     alarm?: Alarm | null;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onsave: (payload: Omit<Alarm, 'id'> & { id?: string }) => void;
     onclose: () => void;
   } = $props();

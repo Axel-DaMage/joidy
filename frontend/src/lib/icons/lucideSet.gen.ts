@@ -224,6 +224,7 @@ import Wrench from 'lucide-svelte/icons/wrench';
 import X from 'lucide-svelte/icons/x';
 import Zap from 'lucide-svelte/icons/zap';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- generated map of heterogeneous legacy SvelteComponent classes
 export const LUCIDE_SET: Record<string, any> = {
   Activity,
   AlarmClock,

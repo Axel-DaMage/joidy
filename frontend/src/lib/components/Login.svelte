@@ -39,7 +39,7 @@
       setTimeout(() => {
         window.location.reload();
       }, 500);
-    } catch (e) {
+    } catch {
       // API handler already shows error notification; mirror it inline so
       // the failure is announced at the field level (aria-invalid + role=alert).
       loginError = $t('login.error');

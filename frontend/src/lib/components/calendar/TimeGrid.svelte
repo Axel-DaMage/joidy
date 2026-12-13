@@ -50,14 +50,22 @@
     /** Hide the day-label header row (single-column day view repeats the
      * toolbar's range label). */
     showHeader?: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpenItem: (item: DayItem) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTaskDragStart: (e: DragEvent, task: CalendarTask) => void;
     onTaskDragEnd: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDragOver: (e: DragEvent, dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDragLeave: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDrop: (e: DragEvent, dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onAcceptSuggestion: (s: PlanSuggestion) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     taskTitle: (taskId: number) => string;
   } = $props();
 

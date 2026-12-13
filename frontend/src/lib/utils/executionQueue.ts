@@ -1,4 +1,4 @@
-import type { CalendarTask, CalendarTaskPriority, Goal, GoalContext } from '$lib/api';
+import type { CalendarTask, CalendarTaskPriority, Goal } from '$lib/api';
 
 /**
  * Execution-mode helpers (#1201).

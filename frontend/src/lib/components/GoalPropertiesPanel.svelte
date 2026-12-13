@@ -21,8 +21,10 @@
     notes?: Note[];
     tags?: Tag[];
     /** Called with the server-updated goal after every persisted change. */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onUpdate?: (goal: Goal) => void;
     /** Create a new note and return it so it can be linked immediately. */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
   }
 

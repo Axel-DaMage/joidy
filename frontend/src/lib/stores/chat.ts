@@ -118,6 +118,7 @@ function wireMessages(): { role: 'user' | 'assistant'; content: string }[] {
     .map((m) => ({ role: m.role, content: m.content }));
 }
 
+// eslint-disable-next-line no-unused-vars -- type-position param name is documentation
 function setLastAssistant(updater: (m: ChatMessage) => ChatMessage) {
   messages.update((msgs) => {
     if (!msgs.length) return msgs;

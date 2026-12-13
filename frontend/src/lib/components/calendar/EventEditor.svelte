@@ -73,10 +73,15 @@
     connected?: boolean;
     saving?: boolean;
     onClose: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSaveTask: (payload: EventEditorSave) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSaveGoogle: (event: CalendarEvent, patch: GoogleEventSave) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDelete?: (task: CalendarTask) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDuplicate?: (task: CalendarTask) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (task: CalendarTask) => void;
   } = $props();
 

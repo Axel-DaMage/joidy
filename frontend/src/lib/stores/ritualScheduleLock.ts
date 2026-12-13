@@ -24,6 +24,7 @@ export interface RitualCalendarLock {
   templateNoteIds: Record<number, number>;
   /** Emits the chosen-goal ids that have a block today (timed or all-day
    * "no fixed time") — the takeover's Continue condition. */
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   onScheduledChange?: (scheduledGoalIds: number[]) => void;
 }
 

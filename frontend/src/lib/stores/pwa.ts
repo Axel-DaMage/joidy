@@ -2,6 +2,10 @@ import { writable, get } from 'svelte/store';
 import { browser } from '$app/env';
 import { logger } from '$lib/utils/logger';
 
+// beforeinstallprompt's event type isn't in the DOM lib: producers set a
+// plain Event while consumers call .prompt()/.userChoice — a narrower type
+// would force unsafe casts at both ends.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const deferredPrompt = writable<any>(null);
 export const showInstallBanner = writable(false);
 export const isAppInstalled = writable(false);

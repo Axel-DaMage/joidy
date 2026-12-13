@@ -11,18 +11,18 @@ const CACHE_TTL = 1000 * 60 * 5; // 5 minutes
 const CACHE_KEY = 'joidy_route_cache';
 
 function createRouteCache() {
-  const cache = writable<Record<string, RouteCacheEntry<any>>>({});
+  const cache = writable<Record<string, RouteCacheEntry<unknown>>>({});
 
-  function load(): Record<string, RouteCacheEntry<any>> {
+  function load(): Record<string, RouteCacheEntry<unknown>> {
     if (!browser) return {};
     try {
       const raw = localStorage.getItem(CACHE_KEY);
       if (!raw) return {};
       const parsed = JSON.parse(raw);
       const now = Date.now();
-      const cleaned: Record<string, RouteCacheEntry<any>> = {};
+      const cleaned: Record<string, RouteCacheEntry<unknown>> = {};
       for (const [key, entry] of Object.entries(parsed)) {
-        const e = entry as RouteCacheEntry<any>;
+        const e = entry as RouteCacheEntry<unknown>;
         if (now - e.ts < CACHE_TTL) {
           cleaned[key] = e;
         }
@@ -36,7 +36,7 @@ function createRouteCache() {
 
   function save() {
     if (!browser) return;
-    let currentCache: Record<string, RouteCacheEntry<any>> = {};
+    let currentCache: Record<string, RouteCacheEntry<unknown>> = {};
     cache.subscribe(c => currentCache = c)();
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify(currentCache));
@@ -75,7 +75,7 @@ function createRouteCache() {
     return fresh;
   }
 
-  function prefetch(routes: string[], fetcherMap: Record<string, () => Promise<any>>) {
+  function prefetch(routes: string[], fetcherMap: Record<string, () => Promise<unknown>>) {
     routes.forEach(route => {
       const fetcher = fetcherMap[route];
       if (fetcher && !get(route)) {
@@ -87,6 +87,7 @@ function createRouteCache() {
   function invalidate(route?: string) {
     if (route) {
       cache.update(c => {
+        // eslint-disable-next-line no-unused-vars, @typescript-eslint/no-unused-vars -- rest-exclusion discard binding
         const { [route]: _, ...rest } = c;
         return rest;
       });

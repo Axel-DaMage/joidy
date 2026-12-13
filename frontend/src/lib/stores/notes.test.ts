@@ -53,8 +53,9 @@ import {
   findNoteByTitle,
 } from './notes';
 import { applyGamificationResult } from './gamification';
+import type { Note } from '$lib/api';
 
-function makeNote(overrides: Partial<any> = {}): any {
+function makeNote(overrides: Partial<Note> & Record<string, unknown> = {}): Note {
   return {
     id: 1,
     title: 'Test Note',
@@ -78,7 +79,7 @@ function resetState() {
   bulkMode.set(false);
   sessionStorage.clear();
   vi.clearAllMocks();
-  (applyGamificationResult as any).mockReset();
+  vi.mocked(applyGamificationResult).mockReset();
 }
 
 describe('loadNotes', () => {
@@ -288,7 +289,7 @@ describe('fetchAISuggestions', () => {
   });
 
   it('clears suggestions on error', async () => {
-    aiSuggestions.set([{ tag: 'old' } as any]);
+    aiSuggestions.set([{ tag: 'old', confidence: 0, is_new: false }]);
     apiMock.ai.classify.mockRejectedValue(new Error('boom'));
     await fetchAISuggestions(1, 'content', []);
     expect(get(aiSuggestions)).toEqual([]);

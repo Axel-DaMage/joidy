@@ -19,7 +19,9 @@
   interface Props {
     days: Day[];
     todayIso: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     getGoalColor: (goal: Goal) => string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (iso: string) => void;
   }
 

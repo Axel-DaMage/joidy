@@ -50,6 +50,7 @@ function reset() {
 }
 
 /** Configure chatStream to emit the given frames then resolve 'streamed'. */
+// eslint-disable-next-line no-unused-vars -- type-position param name is documentation
 function mockStream(emit: (h: Record<string, (v?: unknown) => void>) => void) {
   apiMock.ai.chatStream.mockImplementation(async (_msgs, _sid, handlers) => {
     emit(handlers);

@@ -13,6 +13,7 @@
   interface Props {
     /** Called after a mood is saved successfully (e.g. to swap the CTA for a
      *  "logged" confirmation in the analytics empty state). */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onlogged?: (score: number) => void;
   }
 

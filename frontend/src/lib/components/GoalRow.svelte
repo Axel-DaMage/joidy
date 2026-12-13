@@ -9,6 +9,7 @@
   import { getGoalContext } from '$lib/stores/goalContext';
   import { goalPriorityLabel } from '$lib/utils/goalTriage';
   import type { Goal, GoalContext } from '$lib/api';
+  import type { GoalContextValue } from '$lib/stores/goalContext';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -23,15 +24,15 @@
 
   // Shared context set once by GoalList (#351). Accessed via ctx.* so the
   // getters stay reactive; falls back to no-op defaults outside a provider.
-  const ctx = getGoalContext() ?? {
-    tags: [] as any[],
-    notes: [] as any[],
-    getGoalColor: (_g: Goal) => '#c8a96e',
+  const ctx: GoalContextValue = getGoalContext() ?? {
+    tags: [],
+    notes: [],
+    getGoalColor: () => '#c8a96e',
     TEMPORALITY_LABELS: {} as Record<string, string>,
     STATE_LABELS: {} as Record<string, string>,
-    formatFailConfig: (_c: string) => '',
-    onTogglePin: (_id: number) => {},
-    onClick: (_g: Goal) => {},
+    formatFailConfig: () => '',
+    onTogglePin: () => {},
+    onClick: () => {},
     onComplete: undefined,
     onFail: undefined,
     onDelete: undefined,

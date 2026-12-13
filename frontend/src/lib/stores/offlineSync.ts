@@ -45,6 +45,7 @@ let initialized = false;
 // outbox `create` is synced and the server assigns the real id. The notes
 // store registers a handler here so it can swap the id in memory (avoiding a
 // circular import: stores/notes already imports this module) (#1304).
+// eslint-disable-next-line no-unused-vars -- type-position param name is documentation
 type TempIdRemapHandler = (tempId: number, realNote: Note) => void;
 let tempIdRemapHandler: TempIdRemapHandler | null = null;
 

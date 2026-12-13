@@ -5,6 +5,9 @@ import { SESSION_RESET_EVENT } from './session';
 interface PageSnapshot {
   path: string;
   timestamp: number;
+  // Opaque per-page state bag — each route stores its own key shape; consumers
+  // read keys they wrote themselves, so a shared value type isn't possible.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   state: Record<string, any>;
   scrollPositions: Record<string, number>;
 }

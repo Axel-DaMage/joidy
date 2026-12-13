@@ -6,7 +6,9 @@
     tag: string;
     removable?: boolean;
     isAI?: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onremove?: ((tag: string) => void) | undefined;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onclick?: ((tag: string) => void) | undefined;
   }
 

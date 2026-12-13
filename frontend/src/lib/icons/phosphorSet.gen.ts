@@ -224,6 +224,7 @@ import P_Wrench from 'phosphor-svelte/lib/Wrench';
 import P_X from 'phosphor-svelte/lib/X';
 import P_Zap from 'phosphor-svelte/lib/Lightning';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- generated map of heterogeneous legacy SvelteComponent classes
 export const PHOSPHOR_SET: Record<string, any> = {
   Activity: P_Activity,
   AlarmClock: P_AlarmClock,

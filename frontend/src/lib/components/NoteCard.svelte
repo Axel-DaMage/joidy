@@ -3,7 +3,7 @@
   import { resolve } from '$app/paths';
   import TagChip from './TagChip.svelte';
   import { findNoteByTitle } from '$lib/stores/notes';
-  import { folderMetaStore, updateFolderMeta } from '$lib/stores/settings';
+  import { folderMetaStore } from '$lib/stores/settings';
   import { Settings } from '$lib/icons';
   import type { Note } from '$lib/api';
   import DynamicIcon from './DynamicIcon.svelte';
@@ -19,14 +19,18 @@
     bulkMode?: boolean;
     // Runes-style callback props — the Svelte 5 replacement for
     // createEventDispatcher events (#1271).
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onselect?: (note: Note) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     ondelete?: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     oncustomize?: (detail: {
       path: string;
       icon: string | null;
       color: string | null;
       note?: Note;
     }) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     ontoggleSelect?: (id: number) => void;
   }
 

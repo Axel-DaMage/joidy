@@ -57,6 +57,7 @@ function getNodeGradient(
   return gradient;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- force-graph instance type isn't exported cleanly by the lib
 export function applyGraphStyling(graph: any, ctx: GraphStylingContext) {
   if (!graph) return;
   const {
@@ -194,14 +195,14 @@ export function applyGraphStyling(graph: any, ctx: GraphStylingContext) {
 
       if (focus === null || focus === undefined) return baseWidth;
 
-      const sourceId = typeof l.source === 'object' ? (l.source as any).id : l.source;
-      const targetId = typeof l.target === 'object' ? (l.target as any).id : l.target;
+      const sourceId = typeof l.source === 'object' ? (l.source as { id: number | string }).id : l.source;
+      const targetId = typeof l.target === 'object' ? (l.target as { id: number | string }).id : l.target;
       return sourceId === focus || targetId === focus ? baseWidth * 1.5 : baseWidth * 0.2;
     })
     .linkColor((l: GraphEdge) => {
       const focus = getHoveredNode()?.id ?? getSelectedTag();
-      const sourceId = typeof l.source === 'object' ? (l.source as any).id : l.source;
-      const targetId = typeof l.target === 'object' ? (l.target as any).id : l.target;
+      const sourceId = typeof l.source === 'object' ? (l.source as { id: number | string }).id : l.source;
+      const targetId = typeof l.target === 'object' ? (l.target as { id: number | string }).id : l.target;
 
       // Hover highlighting of links
       let color = '#383838'; // very subtle dark grey in dark mode

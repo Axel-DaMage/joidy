@@ -64,7 +64,9 @@
     todayIso: string;
     selectedDay?: string | null;
     /** Flattened items for a day; the component owns layout + overflow only. */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     chipsForDay?: (iso: string) => CalendarDayChip[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     badgesForDay?: (iso: string) => CalendarDayBadge[];
     /** Density control — max chips inside a month cell before "+N more". */
     maxChips?: number;
@@ -72,13 +74,21 @@
     dropTargetKey?: string | null;
     /** Key of the chip currently mid-drag (dims it). */
     draggingChipKey?: string | null;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onselectday?: (iso: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onchipclick?: (chip: CalendarDayChip, iso: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onchipremove?: (chip: CalendarDayChip, iso: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     oncelldragover?: (event: DragEvent, iso: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     oncelldragleave?: (event: DragEvent, iso: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     oncelldrop?: (event: DragEvent, iso: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onchipdragstart?: (event: DragEvent, chip: CalendarDayChip) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onchipdragend?: (event: DragEvent, chip: CalendarDayChip) => void;
   }
 

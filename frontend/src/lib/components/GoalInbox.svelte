@@ -16,7 +16,9 @@
 
   interface Props {
     goals: Goal[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpen?: (goal: Goal) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     getGoalColor?: (goal: Goal) => string;
   }
 

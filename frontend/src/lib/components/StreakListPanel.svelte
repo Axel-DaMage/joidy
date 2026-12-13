@@ -15,19 +15,25 @@
     searchQuery: string;
     showArchived: boolean;
     doneCount: number;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     streakLabel: (n: number) => string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     freqLabel: (s: PersonalStreak) => string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     isStreakCompleted: (s: PersonalStreak) => boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     getDaysForCompletion: (s: PersonalStreak) => string;
     onToggleArchive: () => void;
     onCreate: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelect: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onEdit: (streak: PersonalStreak) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDelete: (id: number) => void;
   }
 
   let {
-    streaks,
     filteredStreaks,
     loading,
     error,

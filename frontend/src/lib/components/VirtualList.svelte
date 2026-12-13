@@ -1,13 +1,15 @@
-<script lang="ts">
+<script lang="ts" generics="T">
   import { onMount, tick } from 'svelte';
 
   interface Props {
-    items?: any[];
+    items?: T[];
     /** This now acts as a default/fallback height */
     itemHeight?: number;
     buffer?: number;
-    getKey?: (item: any, index: number) => any;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    getKey?: (item: T, index: number) => number | string;
     scrollTop?: number;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onScrollChange?: (scrollTop: number) => void;
     /** Fired when the user scrolls within `bottomThreshold` pixels of the end. */
     onNearBottom?: () => void;
@@ -22,7 +24,7 @@
     items = [],
     itemHeight = 32,
     buffer = 5,
-    getKey = (item, i) => item.id ?? i,
+    getKey = (item: T, i: number) => (item as { id?: number | string }).id ?? i,
     scrollTop = $bindable(0),
     onScrollChange = () => {},
     onNearBottom = () => {},

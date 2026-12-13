@@ -12,10 +12,15 @@
     canModify: boolean;
     /** Current label filter — drives which row actions make sense. */
     labelFilter: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpen: (message: GmailMessageSummary) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onArchive: (message: GmailMessageSummary) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTrash: (message: GmailMessageSummary) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onUntrash: (message: GmailMessageSummary) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onToggleRead: (message: GmailMessageSummary) => void;
   }
 

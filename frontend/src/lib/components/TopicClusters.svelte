@@ -20,8 +20,8 @@
       } else {
         clusters = resp.clusters;
       }
-    } catch (e: any) {
-      error = e.message || 'Error al cargar temas';
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Error al cargar temas';
     } finally {
       loading = false;
     }

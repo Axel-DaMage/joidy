@@ -5,7 +5,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 // (not hoisted) + `vi.resetModules()` + dynamic `import()` so the module
 // re-evaluates with the new mock values.
 
-const LEVELS = { error: 0, warn: 1, info: 2, log: 3, debug: 4 } as const;
 
 async function loadLogger(env: { browser: boolean; dev: boolean }, logLevel?: string) {
   vi.resetModules();

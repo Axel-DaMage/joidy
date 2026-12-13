@@ -24,9 +24,12 @@
     // los persista en UserSettings y sobrevivan a salir/entrar del dashboard.
     ghState?: string;
     ghSearch?: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSetFilter: (filter: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSetType: (type: string) => void;
     activeTab?: 'github' | 'recent-notes';
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTabChange?: ((tab: 'github' | 'recent-notes') => void) | undefined;
     recentNotes?: Note[];
   }
@@ -86,13 +89,13 @@
     }
   }
 
-  function getPrBadgeInfo(pr: any): { icon: string; color: string } {
+  function getPrBadgeInfo(pr: { state?: string; merged_at?: string | null }): { icon: string; color: string } {
     if (pr.merged_at) return { icon: 'GitMerge', color: '#8250DF' };
     if (pr.state === 'open') return { icon: 'GitPullRequest', color: '#238636' };
     return { icon: 'XCircle', color: '#F85149' };
   }
 
-  function getIssueInfo(issue: any): { icon: string; color: string } {
+  function getIssueInfo(issue: { state?: string }): { icon: string; color: string } {
     if (issue.state === 'open') return { icon: 'CircleDot', color: '#238636' };
     return { icon: 'Circle', color: '#8250DF' };
   }
@@ -247,7 +250,7 @@
     {#if githubConnected && activeTab === 'github'}
       {#if githubLoading && githubIssues.length === 0 && githubPRs.length === 0}
         <div class="github-skeleton">
-          {#each Array(skeletonRows) as _, idx (idx)}
+          {#each [...Array(skeletonRows).keys()] as idx (idx)}
             <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
             <div class="skeleton-row" style="animation-delay: {idx * 80}ms">
               <span class="skeleton-icon m-skeleton"></span>

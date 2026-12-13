@@ -14,6 +14,7 @@
     type Alarm,
   } from '$lib/stores/timers';
 
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   const { onedit }: { onedit: (alarm: Alarm) => void } = $props();
 
   const DOW_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];

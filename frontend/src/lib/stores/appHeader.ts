@@ -19,6 +19,7 @@ export interface HeaderSegmented {
   label: string;
   options: { id: string; label: string; title?: string }[];
   activeId: string;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   onselect: (id: string) => void;
 }
 
@@ -39,6 +40,7 @@ export interface AppHeaderTabs {
   label: string;
   tabs: HeaderTab[];
   activeId: string;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   onselect: (id: string) => void;
   /** Optional page-owned controls rendered at the right side of the header. */
   trailing?: HeaderControl[];
