@@ -135,11 +135,13 @@
 
   type NavItemStatus = 'ready' | 'dev' | 'placeholder';
 
+  const { children }: { children?: import('svelte').Snippet } = $props();
+
   // Initialize i18n once — syncs svelte-i18n with the locale store (#370).
   initI18n();
 
   // Reactive so labels re-render when the locale changes.
-  $: navItems = [
+  const navItems = $derived([
     { href: resolve('/'), label: $t('nav.home'), icon: 'Home', status: 'ready' },
     { href: resolve('/notes'), label: $t('nav.notes'), icon: 'BookOpen', status: 'ready' },
     { href: resolve('/graph'), label: $t('nav.graph'), icon: 'Network', status: 'dev' },
@@ -158,56 +160,74 @@
     // #1665 — analytics is pinned to the bottom of the rail, separated from
     // the primary nav group by a hairline divider (.nav-separator).
     { href: resolve('/analytics'), label: $t('nav.analytics'), icon: 'ChartColumn', status: 'ready', pinned: true },
-  ] as { href: string; label: string; icon: string; status: NavItemStatus; pinned?: boolean }[];
+  ] as { href: string; label: string; icon: string; status: NavItemStatus; pinned?: boolean }[]);
 
   // Clock engine (#969): alarms must keep ticking wherever the user is in the
   // app. Only starts once authenticated — it pulls persisted alarms from the
   // API, which 401s (and force-logs-out) on the login screen otherwise.
-  $: if (browser && $isAuthenticated) initTimersEngine();
+  $effect(() => {
+    if (browser && $isAuthenticated) initTimersEngine();
+  });
 
   // Remote-backed UI preferences (#1764): hydrate the /user-settings blob
   // into the localStorage render cache before the app shell mounts, so
   // boot-time persistence effects cannot overwrite saved preferences with
   // defaults. Idempotent + non-blocking (settles on failure too).
-  $: if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
+  $effect(() => {
+    if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
+  });
   // Palette boot uses the local render cache so the first paint is immediate;
   // once the remote ui-preferences blob has been reconciled, hot-apply the
   // authoritative palette instead of waiting for a reload or manual edit.
   let palettesSyncedAfterHydration = false;
-  $: if (!$isAuthenticated) palettesSyncedAfterHydration = false;
-  $: if (
-    browser &&
-    $isAuthenticated &&
-    $userSettingsHydrated &&
-    !palettesSyncedAfterHydration
-  ) {
-    palettesSyncedAfterHydration = true;
-    syncPalettesFromSettings();
-  }
+  $effect(() => {
+    if (!$isAuthenticated) palettesSyncedAfterHydration = false;
+  });
+  $effect(() => {
+    if (
+      browser &&
+      $isAuthenticated &&
+      $userSettingsHydrated &&
+      !palettesSyncedAfterHydration
+    ) {
+      palettesSyncedAfterHydration = true;
+      syncPalettesFromSettings();
+    }
+  });
 
   // The pomodoro stores initialize on mount for the login/setup screens too;
   // once the remote-backed blob has merged, re-read it so a fresher device
   // wins before any dependent mirror write or pomodoro UI renders (#1764).
-  $: if (browser && $isAuthenticated && $userSettingsHydrated) initPomodoroSettings();
+  $effect(() => {
+    if (browser && $isAuthenticated && $userSettingsHydrated) initPomodoroSettings();
+  });
 
   // Daily Startup ritual lock (#1809): first read on init/login; refocus
   // polling is wired in onMount via initRitualPolling(). While the session
   // reports pending/in_progress only the takeover renders.
-  $: if (browser && $isAuthenticated) void refreshRitual();
+  $effect(() => {
+    if (browser && $isAuthenticated) void refreshRitual();
+  });
 
   // The palette must never navigate while the ritual takeover or the setup
   // wizard owns the screen — close it proactively when either engages.
-  $: if ($ritualTakeoverOpen || $setupWizardOpen) closeCommandPalette();
+  $effect(() => {
+    if ($ritualTakeoverOpen || $setupWizardOpen) closeCommandPalette();
+  });
 
   // Interrupted first-run resume (#1819): once the remote-backed settings
   // blob has hydrated, an `onboarding.pending` flag re-opens the wizard
   // overlay at its first unanswered step. One-shot per page load.
-  $: if (browser && $isAuthenticated && $userSettingsHydrated) maybeResumeSetupWizard();
+  $effect(() => {
+    if (browser && $isAuthenticated && $userSettingsHydrated) maybeResumeSetupWizard();
+  });
 
   // Push subscription sync (#1546): the push endpoints require auth, so
   // running this on the login screen 401s → forced logout + a spurious
   // "Sesión expirada" toast for anyone who once granted permission.
-  $: if (browser && $isAuthenticated) initPushNotifications();
+  $effect(() => {
+    if (browser && $isAuthenticated) initPushNotifications();
+  });
 
   // Track page views on route changes (foreground-only, debounced in the
   // store). This runs in afterNavigate — a legacy `$:` statement never
@@ -218,9 +238,9 @@
     }
   });
 
-  let now = new Date();
-  let pendingTasks = 0;
-  let pendingStreaks = 0;
+  let now = $state(new Date());
+  let pendingTasks = $state(0);
+  let pendingStreaks = $state(0);
   let streaksNotified = false;
   let lastFooterStatsFetch = 0;
   let lastStatsLoad = 0;
@@ -229,32 +249,35 @@
   // check-in is pending) and evolves through milestone tiers. It binds to
   // whichever streak is ahead: the daily-activity streak from gamification
   // or the longest-running active personal streak.
-  let topStreak: PersonalStreak | null = null;
+  let topStreak = $state<PersonalStreak | null>(null);
 
-  $: displayStreak = Math.max($currentStreak, topStreak?.current_streak ?? 0);
-  $: streakTier = streakTierFor(displayStreak);
+  const displayStreak = $derived(Math.max($currentStreak, topStreak?.current_streak ?? 0));
+  const streakTier = $derived(streakTierFor(displayStreak));
   // The icon itself evolves with the tier: spark → kindling → flame →
   // blaze → trophy (#257: dynamic name → DynamicIcon).
-  let streakPillIcon: StreakPillIcon;
-  $: streakPillIcon = streakTierIcon(streakTier);
+  const streakPillIcon: StreakPillIcon = $derived(streakTierIcon(streakTier));
 
-  $: currentTime = now.toLocaleTimeString($localeStore, {
-    hour: $use24HourClock ? '2-digit' : 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: !$use24HourClock,
-  });
+  const currentTime = $derived(
+    now.toLocaleTimeString($localeStore, {
+      hour: $use24HourClock ? '2-digit' : 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: !$use24HourClock,
+    })
+  );
 
-  $: currentDate = now.toLocaleDateString($localeStore, {
-    weekday: 'short',
-    day: '2-digit',
-    month: 'short',
-  });
+  const currentDate = $derived(
+    now.toLocaleDateString($localeStore, {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+    })
+  );
 
-  let mounted = false;
-  let needsSetup = false;
-  let checkingSetup = true;
-  let setupCheckFailed = false;
+  let mounted = $state(false);
+  let needsSetup = $state(false);
+  let checkingSetup = $state(true);
+  let setupCheckFailed = $state(false);
 
   // A hung/failed setup-status request used to leave the app on an empty
   // viewport forever (no spinner, no error — #1459). Each attempt has a
@@ -838,22 +861,24 @@
       syncStore.stopPolling();
     };
   });
-  let showConnectedPill = false;
+  let showConnectedPill = $state(false);
   let pillTimeout: any = null;
 
   // Vault sync indicator state (#73).
-  let vaultSyncActive = false;
-  let vaultSyncPulse = false;
+  let vaultSyncActive = $state(false);
+  let vaultSyncPulse = $state(false);
   let vaultSyncTimeout: any = null;
 
-  $: if ($isOnline && $wasOffline) {
-    showConnectedPill = true;
-    wasOffline.set(false);
-    if (pillTimeout) clearTimeout(pillTimeout);
-    pillTimeout = setTimeout(() => {
-      showConnectedPill = false;
-    }, 4000);
-  }
+  $effect(() => {
+    if ($isOnline && $wasOffline) {
+      showConnectedPill = true;
+      wasOffline.set(false);
+      if (pillTimeout) clearTimeout(pillTimeout);
+      pillTimeout = setTimeout(() => {
+        showConnectedPill = false;
+      }, 4000);
+    }
+  });
 </script>
 
 {#if !mounted || checkingSetup}
@@ -1157,7 +1182,7 @@
         tabindex="-1"
         in:rise={{ duration: 240, y: 6 }}
       >
-        <slot />
+        {@render children?.()}
       </main>
     {/key}
 

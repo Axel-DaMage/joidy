@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { get } from 'svelte/store';
   // Kit 3 eliminó $app/stores y $app/state es runes-only: en este componente
   // legacy ($:) las lecturas de page.url dentro de $: NO reaccionan (quedan
@@ -59,12 +59,12 @@
   // crushed below its intended size. Moving right is unrestricted up to MAX_W.
   const MIN_W = 260;
   const MAX_W = 520;
-  let dragging = false;
+  let dragging = $state(false);
 
-  let showNew = false;
-  let selectedId: string | null = null;
-  let urlSearch: string | null = null;
-  let urlTitle: string | null = null;
+  let showNew = $state(false);
+  let selectedId = $state<string | null>(null);
+  let urlSearch = $state<string | null>(null);
+  let urlTitle = $state<string | null>(null);
 
   // Kit 3: sincroniza los params de la URL con variables reactivas del
   // componente (afterNavigate corre también en la navegación inicial).
@@ -107,25 +107,35 @@
   });
 
   // Handle URL changes reactively
-  $: if (urlSearch !== null) {
-    $search = urlSearch;
-  }
+  $effect(() => {
+    if (urlSearch !== null) {
+      $search = urlSearch;
+    }
+  });
 
-  $: if (showNew && $notesPrefsReady) {
-    if (!$editingNew || $dailyInitialTitle !== (urlTitle ?? '')) {
-      openNew();
-      if (urlTitle) {
-        $dailyInitialTitle = urlTitle;
+  $effect(() => {
+    if (showNew && $notesPrefsReady) {
+      if (!$editingNew || $dailyInitialTitle !== (urlTitle ?? '')) {
+        openNew();
+        if (urlTitle) {
+          $dailyInitialTitle = urlTitle;
+        }
       }
     }
-  }
+  });
 
   // Las notas pueden llegar (de la API/cache) DESPUÉS de la navegación —
   // reintenta la apertura cuando existan. Solo abre; el cierre lo decide
-  // afterNavigate (fuente única de verdad de la URL).
-  $: if (selectedId && $notes.length > 0) {
-    openFromUrl(selectedId);
-  }
+  // afterNavigate (fuente única de verdad de la URL). openFromUrl reads
+  // $selectedNote/$showEditor internally — untracked so the effect keeps the
+  // legacy dependency set (selectedId + $notes only) and a close-editor store
+  // write can never retrigger the open.
+  $effect(() => {
+    const id = selectedId;
+    if (id && $notes.length > 0) {
+      untrack(() => openFromUrl(id));
+    }
+  });
 
   onMount(async () => {
     // Kit 3: la navegación inicial ('enter') no pasa por afterNavigate (ver
@@ -287,7 +297,8 @@
   <NotesOverlays />
 
   <!-- ── Resize handle ─────────────────────────────────────────────────────── -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions a11y_no_noninteractive_tabindex -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     class="resize-handle"
     role="separator"
