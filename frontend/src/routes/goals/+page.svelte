@@ -93,7 +93,7 @@
     appHeaderTabs.set({
       label: 'Goals sections',
       activeId: currentTab,
-      onselect: (id) => {
+      onSelect: (id) => {
         if (id === 'editor' || id === 'inbox' || id === 'planning' || id === 'history') {
           currentTab = id;
         }
@@ -1387,11 +1387,11 @@
               chipsForDay={planningChipsForDay}
               badgesForDay={planningBadgesForDay}
               maxChips={CHIP_DENSITY_LIMITS[$chipDensity]}
-              onselectday={(iso) => jumpToPlanningDay(iso)}
-              onchipclick={onPlanningChipClick}
-              onchipremove={onPlanningChipRemove}
-              oncelldragover={(e) => e.preventDefault()}
-              oncelldrop={onCellDrop}
+              onSelectDay={(iso) => jumpToPlanningDay(iso)}
+              onChipClick={onPlanningChipClick}
+              onChipRemove={onPlanningChipRemove}
+              onCellDragOver={(e) => e.preventDefault()}
+              onCellDrop={onCellDrop}
             />
           </div>
 

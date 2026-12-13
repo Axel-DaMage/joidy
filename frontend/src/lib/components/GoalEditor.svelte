@@ -476,7 +476,7 @@
       aria-labelledby="goal-tab-editor"
       aria-label={$t('goalEditor.editorPaneLabel')}
     >
-      <GoalEditorContent oninput={triggerAutosave} />
+      <GoalEditorContent onInput={triggerAutosave} />
     </div>
     <div
       class="pane pane-preview"
@@ -485,7 +485,7 @@
       aria-labelledby="goal-tab-preview"
       aria-label={$t('goalEditor.previewPaneLabel')}
     >
-      <GoalEditorPreview onrequestedit={showEditorPane} />
+      <GoalEditorPreview onRequestEdit={showEditorPane} />
     </div>
     <div
       class="pane pane-properties"

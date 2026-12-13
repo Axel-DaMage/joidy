@@ -20,7 +20,7 @@ export interface HeaderSegmented {
   options: { id: string; label: string; title?: string }[];
   activeId: string;
   // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-  onselect: (id: string) => void;
+  onSelect: (id: string) => void;
 }
 
 /** Single icon-button action rendered at the right of the app header (e.g. refresh). */
@@ -28,7 +28,7 @@ export interface HeaderAction {
   type: 'action';
   icon: AnyComponent;
   title: string;
-  onclick: () => void;
+  onClick: () => void;
   disabled?: boolean;
   spinning?: boolean;
 }
@@ -41,7 +41,7 @@ export interface AppHeaderTabs {
   tabs: HeaderTab[];
   activeId: string;
   // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-  onselect: (id: string) => void;
+  onSelect: (id: string) => void;
   /** Optional page-owned controls rendered at the right side of the header. */
   trailing?: HeaderControl[];
 }

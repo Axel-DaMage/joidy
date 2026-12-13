@@ -308,8 +308,8 @@
       bind:this={wysiwygRef}
       content={wysiwygContent}
       placeholder="Escribe algo... (Ctrl+S para guardar)"
-      oncontentchange={handleWysiwygChange}
-      onsave={handleSave}
+      onContentChange={handleWysiwygChange}
+      onSave={handleSave}
     />
   {:else}
     <div class="editor-container">

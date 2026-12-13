@@ -16,10 +16,10 @@
     routes: StravaRoute[];
     loading?: boolean;
     loadError?: string;
-    onretry?: () => void;
+    onRetry?: () => void;
   }
 
-  const { routes, loading = false, loadError = '', onretry }: Props = $props();
+  const { routes, loading = false, loadError = '', onRetry }: Props = $props();
 
   const MAP_W = 120;
   const MAP_H = 56;
@@ -59,8 +59,8 @@
     <EmptyState
       title={$t('strava.routes.loadFailed')}
       message={loadError}
-      actionLabel={onretry ? $t('common.retry') : ''}
-      onAction={onretry ?? null}
+      actionLabel={onRetry ? $t('common.retry') : ''}
+      onAction={onRetry ?? null}
     >
       {#snippet icon()}<TriangleAlert size={40} />{/snippet}
     </EmptyState>

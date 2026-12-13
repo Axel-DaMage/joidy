@@ -14,11 +14,11 @@
     content: string;
     placeholder?: string;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    oncontentchange?: (markdown: string) => void;
-    onsave?: () => void;
+    onContentChange?: (markdown: string) => void;
+    onSave?: () => void;
   }
 
-  const { content = '', placeholder = 'Escribe algo...', oncontentchange, onsave }: Props = $props();
+  const { content = '', placeholder = 'Escribe algo...', onContentChange, onSave }: Props = $props();
 
   let editor: Editor | null = null;
   let editorElement: HTMLElement | null = null;
@@ -70,7 +70,7 @@
         // it used to run a second full conversion per keystroke).
         syncFromEditor = true;
         const md = htmlToMarkdown(editor.getHTML());
-        oncontentchange?.(md);
+        onContentChange?.(md);
       },
       editorProps: {
         attributes: {
@@ -80,7 +80,7 @@
         handleKeyDown: (_view, event) => {
           if ((event.ctrlKey || event.metaKey) && event.key === 's') {
             event.preventDefault();
-            onsave?.();
+            onSave?.();
             return true;
           }
           return false;

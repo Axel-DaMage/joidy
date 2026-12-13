@@ -22,18 +22,18 @@
   interface Props {
     open?: boolean;
     editStreak?: PersonalStreak | null;
-    onclose?: () => void;
+    onClose?: () => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onsave?: (data: StreakSavePayload) => void;
-    onarchive?: () => void;
+    onSave?: (data: StreakSavePayload) => void;
+    onArchive?: () => void;
   }
 
   let {
     open = $bindable(false),
     editStreak = null,
-    onclose = undefined,
-    onsave = undefined,
-    onarchive = undefined,
+    onClose = undefined,
+    onSave = undefined,
+    onArchive = undefined,
   }: Props = $props();
 
   // ── Form state ──────────────────────────────────────────────────────────────
@@ -149,11 +149,11 @@
     frequencyDays = 1; snowballMode = false; freezeCount = 0;
   }
 
-  function close() { onclose?.(); }
+  function close() { onClose?.(); }
 
   function save() {
     if (!name.trim()) return;
-    onsave?.({
+    onSave?.({
       name: name.trim(),
       emoji: useIcon ? '' : emoji,
       icon: useIcon ? icon : '',
@@ -173,7 +173,7 @@
   }
 
   function archive() {
-    onarchive?.();
+    onArchive?.();
   }
 
   function onBackdrop(e: MouseEvent) {

@@ -86,7 +86,7 @@
     appHeaderTabs.set({
       label: $t('analyticsPage.tablistLabel'),
       activeId: slides[slideIdx]?.id ?? 'consistency',
-      onselect: (id) => {
+      onSelect: (id) => {
         const i = slides.findIndex((s) => s.id === id);
         if (i >= 0) goToSlide(i);
       },
@@ -105,7 +105,7 @@
             title: $t(`analyticsPage.range${r}`),
           })),
           activeId: String(rangeDays),
-          onselect: (id) => setRangeDays(Number(id)),
+          onSelect: (id) => setRangeDays(Number(id)),
         },
         {
           type: 'action',
@@ -113,7 +113,7 @@
           title: $t('analyticsPage.refresh'),
           disabled: refreshing,
           spinning: refreshing,
-          onclick: () => {
+          onClick: () => {
             void load(rangeDays, true);
             if (gh || ghTried) void loadGithub(true);
           },

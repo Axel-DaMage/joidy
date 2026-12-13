@@ -20,18 +20,18 @@
     // Runes-style callback props — the Svelte 5 replacement for
     // createEventDispatcher events (#1271).
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onselect?: (note: Note) => void;
+    onSelect?: (note: Note) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    ondelete?: (id: number) => void;
+    onDelete?: (id: number) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    oncustomize?: (detail: {
+    onCustomize?: (detail: {
       path: string;
       icon: string | null;
       color: string | null;
       note?: Note;
     }) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    ontoggleSelect?: (id: number) => void;
+    onToggleSelect?: (id: number) => void;
   }
 
   const {
@@ -40,16 +40,16 @@
     showTags = true,
     selected = false,
     bulkMode = false,
-    onselect = undefined,
-    oncustomize = undefined,
-    ontoggleSelect = undefined,
+    onSelect = undefined,
+    onCustomize = undefined,
+    onToggleSelect = undefined,
   }: Props = $props();
 
   function emitSelect() {
     if (bulkMode) {
-      ontoggleSelect?.(note.id);
+      onToggleSelect?.(note.id);
     } else {
-      onselect?.(note);
+      onSelect?.(note);
     }
   }
 
@@ -79,7 +79,7 @@
     return note.source_path || `note-${note.id}`;
   }
 
-  function onCustomize(e: Event) {
+  function handleCustomize(e: Event) {
     e.stopPropagation();
     const detail = {
       path: getMetaKey(),
@@ -87,7 +87,7 @@
       color: getFileMeta().color ?? null,
       note,
     };
-    oncustomize?.(detail);
+    onCustomize?.(detail);
   }
 
   const meta = $derived(getFileMeta());
@@ -118,7 +118,7 @@
         checked={selected}
         aria-label={$t('noteCard.select', { values: { title: note.title } })}
         onclick={(e) => e.stopPropagation()}
-        onchange={() => ontoggleSelect?.(note.id)}
+        onchange={() => onToggleSelect?.(note.id)}
       />
     {/if}
     <div class="note-icon">
@@ -132,7 +132,7 @@
         class="note-settings-btn"
         title={$t('noteCard.customize')}
         aria-label={$t('noteCard.customize')}
-        onclick={onCustomize}
+        onclick={handleCustomize}
       >
         <Settings size={10} />
       </button>
@@ -143,7 +143,7 @@
       {#each note.tags.slice(0, 4) as tag (tag)}
         <TagChip
           {tag}
-          onclick={(tag) => {
+          onClick={(tag) => {
             const linkedNote = findNoteByTitle(tag);
             if (linkedNote) {
               goto(resolve(`/notes?id=${linkedNote.id}`));

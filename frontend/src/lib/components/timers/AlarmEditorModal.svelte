@@ -10,13 +10,13 @@
 
   const {
     alarm = null,
-    onsave,
-    onclose,
+    onSave,
+    onClose,
   }: {
     alarm?: Alarm | null;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onsave: (payload: Omit<Alarm, 'id'> & { id?: string }) => void;
-    onclose: () => void;
+    onSave: (payload: Omit<Alarm, 'id'> & { id?: string }) => void;
+    onClose: () => void;
   } = $props();
 
   // Monday-first order matching mobile clock apps.
@@ -71,7 +71,7 @@
   function submit() {
     clampHour();
     clampMinute();
-    onsave({
+    onSave({
       id: alarm?.id,
       hour,
       minute,
@@ -91,7 +91,7 @@
   }
 </script>
 
-<div class="modal-backdrop" role="presentation" transition:backdropIn={{ duration: 150 }} onclick={onclose}>
+<div class="modal-backdrop" role="presentation" transition:backdropIn={{ duration: 150 }} onclick={onClose}>
   <div
     class="alarm-modal"
     role="dialog"
@@ -99,13 +99,13 @@
     tabindex="-1"
     aria-label={$t('timers.alarm.editorTitle')}
     transition:dialogIn={{ duration: 200 }}
-    use:focusTrap={{ onEscape: onclose }}
+    use:focusTrap={{ onEscape: onClose }}
     onclick={(e) => e.stopPropagation()}
     onkeydown={onKeydown}
   >
     <div class="modal-head">
       <h3>{alarm ? $t('timers.alarm.edit') : $t('timers.alarm.new')}</h3>
-      <button type="button" class="btn btn-ghost btn-icon" aria-label={$t('common.close')} onclick={onclose}>
+      <button type="button" class="btn btn-ghost btn-icon" aria-label={$t('common.close')} onclick={onClose}>
         <X size={16} />
       </button>
     </div>
@@ -236,7 +236,7 @@
     </div>
 
     <div class="modal-actions">
-      <button type="button" class="btn btn-ghost" onclick={onclose}
+      <button type="button" class="btn btn-ghost" onclick={onClose}
         >{$t('common.cancel')}</button
       >
       <button type="button" class="btn btn-primary" onclick={submit}>{$t('common.save')}</button>

@@ -7,19 +7,19 @@
 
   interface Props {
     flatNodes?: FlatNode[];
-    onclose?: () => void;
+    onClose?: () => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onselect?: (path: string) => void;
+    onSelect?: (path: string) => void;
   }
 
-  const { flatNodes = [], onclose = undefined, onselect = undefined }: Props = $props();
+  const { flatNodes = [], onClose = undefined, onSelect = undefined }: Props = $props();
 
   function emitClose() {
-    onclose?.();
+    onClose?.();
   }
 
   function emitSelect(path: string) {
-    onselect?.(path);
+    onSelect?.(path);
   }
 
   let selectedPath = $state('');

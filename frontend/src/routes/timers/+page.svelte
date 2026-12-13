@@ -65,7 +65,7 @@
             {$t('timers.alarm.new')}
           </button>
         </header>
-        <AlarmsPanel onedit={openEditAlarm} />
+        <AlarmsPanel onEdit={openEditAlarm} />
       </section>
 
       <section
@@ -86,8 +86,8 @@
 {#if editorOpen}
   <AlarmEditorModal
     alarm={editing}
-    onsave={onAlarmSave}
-    onclose={() => {
+    onSave={onAlarmSave}
+    onClose={() => {
       editorOpen = false;
       editing = null;
     }}

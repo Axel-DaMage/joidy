@@ -406,7 +406,7 @@
       {:else}
         <div class="activities-list">
           {#each visibleActivities as activity (activity.id)}
-            <StravaActivityCard {activity} onselect={openActivity} />
+            <StravaActivityCard {activity} onSelect={openActivity} />
           {/each}
         </div>
         {#if hasMore}
@@ -425,7 +425,7 @@
         {routes}
         loading={routesLoading}
         loadError={routesError}
-        onretry={loadRoutes}
+        onRetry={loadRoutes}
       />
     {/if}
   {/if}

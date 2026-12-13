@@ -17,10 +17,10 @@
   interface Props {
     activity: StravaActivity;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onselect?: (id: number) => void;
+    onSelect?: (id: number) => void;
   }
 
-  const { activity, onselect }: Props = $props();
+  const { activity, onSelect }: Props = $props();
 
   const category = $derived(sportCategory(activity.sport_type, activity.type));
   const iconName = $derived(sportIconName(category));
@@ -41,7 +41,7 @@
   );
 
   function handleClick() {
-    onselect?.(activity.id);
+    onSelect?.(activity.id);
   }
 
   function handleKeydown(e: KeyboardEvent) {

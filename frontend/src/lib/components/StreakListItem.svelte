@@ -19,11 +19,11 @@
     // Runes-style callback props — the Svelte 5 replacement for
     // createEventDispatcher events (#1271).
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onselect?: (id: number) => void;
+    onSelect?: (id: number) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onedit?: (streak: PersonalStreak) => void;
+    onEdit?: (streak: PersonalStreak) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    ondelete?: (id: number) => void;
+    onDelete?: (id: number) => void;
   }
 
   const {
@@ -33,21 +33,21 @@
     freqLabel,
     isStreakCompleted,
     getDaysForCompletion,
-    onselect = undefined,
-    onedit = undefined,
-    ondelete = undefined,
+    onSelect = undefined,
+    onEdit = undefined,
+    onDelete = undefined,
   }: Props = $props();
 
   function emitSelect() {
-    onselect?.(streak.id);
+    onSelect?.(streak.id);
   }
 
   function emitEdit() {
-    onedit?.(streak);
+    onEdit?.(streak);
   }
 
   function emitDelete() {
-    ondelete?.(streak.id);
+    onDelete?.(streak.id);
   }
 </script>
 

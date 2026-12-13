@@ -982,7 +982,7 @@
                 class:active={$appHeaderTabs.activeId === tab.id}
                 aria-selected={$appHeaderTabs.activeId === tab.id}
                 tabindex={$appHeaderTabs.activeId === tab.id ? 0 : -1}
-                onclick={() => $appHeaderTabs?.onselect(tab.id)}
+                onclick={() => $appHeaderTabs?.onSelect(tab.id)}
               >
                 <Icon size={14} /><span class="header-tab-label">{tab.label}</span>
                 {#if tab.badge && tab.badge > 0}
@@ -1061,7 +1061,7 @@
                     class:active={control.activeId === opt.id}
                     aria-pressed={control.activeId === opt.id}
                     title={opt.title}
-                    onclick={() => control.onselect(opt.id)}>{opt.label}</button
+                    onclick={() => control.onSelect(opt.id)}>{opt.label}</button
                   >
                 {/each}
               </div>
@@ -1074,7 +1074,7 @@
                 title={control.title}
                 aria-label={control.title}
                 disabled={control.disabled}
-                onclick={control.onclick}
+                onclick={control.onClick}
               >
                 <ActionIcon size={14} />
               </button>
