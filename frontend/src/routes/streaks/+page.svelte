@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { afterNavigate, replaceState } from '$app/navigation';
@@ -31,9 +32,10 @@
   // error + retry instead of an invisible/infinite loader (#1459).
   import type { StreakSavePayload } from '$lib/components/StreakCreateModal.svelte';
   // StreakCreateModal (558 lines) — loaded when the user opens the create/edit modal.
-  let StreakCreateModal: typeof import('$lib/components/StreakCreateModal.svelte').default | null =
-    null;
-  let modalChunkError = false;
+  let StreakCreateModal = $state<
+    typeof import('$lib/components/StreakCreateModal.svelte').default | null
+  >(null);
+  let modalChunkError = $state(false);
   let modalChunkLoading = false;
   function ensureStreakCreateModal() {
     if (!StreakCreateModal && !modalChunkError && !modalChunkLoading) {
@@ -52,8 +54,10 @@
     ensureStreakCreateModal();
   }
   // StreakHeatmap (calendar family) — loaded when a streak is selected for detail view.
-  let StreakHeatmap: typeof import('$lib/components/StreakHeatmap.svelte').default | null = null;
-  let heatmapChunkError = false;
+  let StreakHeatmap = $state<
+    typeof import('$lib/components/StreakHeatmap.svelte').default | null
+  >(null);
+  let heatmapChunkError = $state(false);
   let heatmapChunkLoading = false;
   function ensureStreakHeatmap() {
     if (!StreakHeatmap && !heatmapChunkError && !heatmapChunkLoading) {
@@ -72,53 +76,61 @@
     ensureStreakHeatmap();
   }
 
-  let streaks: PersonalStreak[] = [];
-  let stats: StreakStats | null = null;
-  let loading = true;
-  let error = '';
-  let mounted = false;
+  let streaks = $state<PersonalStreak[]>([]);
+  let stats = $state<StreakStats | null>(null);
+  let loading = $state(true);
+  let error = $state('');
+  let mounted = $state(false);
 
   // Resizable panel synced with notes
-  let panelWidth = 260;
+  let panelWidth = $state(260);
 
   // ── Selection ─────────────────────────────────────────────────────────────
-  let selectedId: number | null = null;
-  $: selected = streaks.find((s) => s.id === selectedId) || null;
+  let selectedId = $state<number | null>(null);
+  const selected = $derived(streaks.find((s) => s.id === selectedId) || null);
 
   // ── Filter / Search ───────────────────────────────────────────────────────
-  let searchQuery = '';
-  let showArchived = false;
+  let searchQuery = $state('');
+  let showArchived = $state(false);
 
   // ── Delete confirmation ───────────────────────────────────────────────────
-  let deleteConfirm: number | null = null;
-  let deleteConfirmName: string = '';
-  let deleteConfirmTheme = 'solid';
+  let deleteConfirm = $state<number | null>(null);
+  let deleteConfirmName = $state<string>('');
+  let deleteConfirmTheme = $state('solid');
 
-  $: visibleStreaks = streaks.filter((s) => (showArchived ? s.is_archived : !s.is_archived));
+  const visibleStreaks = $derived(
+    streaks.filter((s) => (showArchived ? s.is_archived : !s.is_archived))
+  );
 
-  $: filteredStreaks = visibleStreaks
-    .filter((s) => {
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
-      }
-      return true;
-    })
-    // System streaks (e.g. the Daily Ritual) pin to the top (#1815).
-    .sort((a, b) => Number(b.is_system ?? false) - Number(a.is_system ?? false));
+  const filteredStreaks = $derived(
+    visibleStreaks
+      .filter((s) => {
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
+        }
+        return true;
+      })
+      // System streaks (e.g. the Daily Ritual) pin to the top (#1815).
+      .sort((a, b) => Number(b.is_system ?? false) - Number(a.is_system ?? false))
+  );
 
-  $: pendingCount = filteredStreaks.filter((s) => !s.today_checked && !s.is_archived).length;
-  $: doneCount = filteredStreaks.filter((s) => s.today_checked).length;
-  $: activeCheckinCandidates = streaks.filter(
-    (s) => !s.is_archived && !s.today_checked && !s.is_system && !isStreakCompleted(s)
+  const pendingCount = $derived(
+    filteredStreaks.filter((s) => !s.today_checked && !s.is_archived).length
+  );
+  const doneCount = $derived(filteredStreaks.filter((s) => s.today_checked).length);
+  const activeCheckinCandidates = $derived(
+    streaks.filter(
+      (s) => !s.is_archived && !s.today_checked && !s.is_system && !isStreakCompleted(s)
+    )
   );
 
   // ── Modal ─────────────────────────────────────────────────────────────────
-  let showModal = false;
-  let editTarget: PersonalStreak | null = null;
+  let showModal = $state(false);
+  let editTarget = $state<PersonalStreak | null>(null);
 
   // ── Check-in state ────────────────────────────────────────────────────────
-  let busy = new Set<number>();
+  const busy = new SvelteSet<number>();
 
   function notifyStreaksUpdated() {
     if (typeof window !== 'undefined') {
@@ -209,18 +221,20 @@
   // Deep-link support: /streaks?streak=<id> — status-bar streak pill (#1662).
   // The param is consumed once so manual selection isn't overridden, and the
   // `mounted` guard keeps replaceState off the SSR path.
-  $: if (mounted) {
-    const streakParam = page.url.searchParams.get('streak');
-    if (streakParam) {
-      // /streaks consumes no other params — a bare resolve() URL is enough.
-      replaceState(resolve('/streaks'), page.state);
-      const id = Number(streakParam);
-      if (Number.isInteger(id) && id > 0) {
-        selectedId = id;
-        ensureStreakHeatmap();
+  $effect(() => {
+    if (mounted) {
+      const streakParam = page.url.searchParams.get('streak');
+      if (streakParam) {
+        // /streaks consumes no other params — a bare resolve() URL is enough.
+        replaceState(resolve('/streaks'), page.state);
+        const id = Number(streakParam);
+        if (Number.isInteger(id) && id > 0) {
+          selectedId = id;
+          ensureStreakHeatmap();
+        }
       }
     }
-  }
+  });
 
   // Consumed imperatively like /goals does: afterNavigate covers in-app
   // navigations and onMount the initial 'enter' load (Kit 3 never dispatches
@@ -231,9 +245,11 @@
   });
 
   // Persist the viewed streak so re-entering the page restores it (#1504).
-  $: if (mounted) {
-    patchUserSettings({ streaksUi: { selectedId, showArchived } });
-  }
+  $effect(() => {
+    if (mounted) {
+      patchUserSettings({ streaksUi: { selectedId, showArchived } });
+    }
+  });
 
   onDestroy(() => window.removeEventListener('beforeunload', handleBeforeUnload));
 
@@ -289,7 +305,7 @@
 
   async function checkin(id: number) {
     if (busy.has(id)) return;
-    busy = new Set(busy).add(id);
+    busy.add(id);
     try {
       const today = new Date();
       const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -305,7 +321,6 @@
       showNotification($t('streaks.connectionError'), 'error');
     } finally {
       busy.delete(id);
-      busy = new Set(busy);
     }
   }
 
@@ -345,7 +360,7 @@
 
   async function undo(id: number) {
     if (busy.has(id)) return;
-    busy = new Set(busy).add(id);
+    busy.add(id);
     try {
       const updated = await api.personalStreaks.undo(id);
       streaks = streaks.map((s) => (s.id === id ? updated : s));
@@ -356,13 +371,12 @@
       showNotification($t('streaks.connectionError'), 'error');
     } finally {
       busy.delete(id);
-      busy = new Set(busy);
     }
   }
 
   async function useFreeze(id: number) {
     if (busy.has(id)) return;
-    busy = new Set(busy).add(id);
+    busy.add(id);
     try {
       const updated = await api.personalStreaks.freeze(id);
       streaks = streaks.map((s) => (s.id === id ? updated : s));
@@ -371,7 +385,6 @@
       logger.error('[streaks] freeze error:', e);
     } finally {
       busy.delete(id);
-      busy = new Set(busy);
     }
   }
 

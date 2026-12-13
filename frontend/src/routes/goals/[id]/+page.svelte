@@ -32,8 +32,10 @@
   // highlight.js) so it is split into a separate chunk and only downloaded
   // when the goal detail/edit page is opened (#347). A failed chunk surfaces
   // an error + retry instead of an infinite "Cargando editor…" (#1459).
-  let GoalEditor: typeof import('$lib/components/GoalEditor.svelte').default | null = null;
-  let editorChunkError = false;
+  let GoalEditor = $state<typeof import('$lib/components/GoalEditor.svelte').default | null>(
+    null
+  );
+  let editorChunkError = $state(false);
   let editorChunkLoading = false;
   function ensureGoalEditor() {
     if (!GoalEditor && !editorChunkError && !editorChunkLoading) {
@@ -52,13 +54,13 @@
     ensureGoalEditor();
   }
 
-  let goal: Goal | null = null;
-  let goalContent: string = '';
-  let loading = true;
-  let loadError: string | null = null;
+  let goal = $state<Goal | null>(null);
+  let goalContent = $state('');
+  let loading = $state(true);
+  let loadError = $state<string | null>(null);
 
-  let tags: TagType[] = [];
-  let notes: Note[] = [];
+  let tags = $state<TagType[]>([]);
+  let notes = $state<Note[]>([]);
 
   const EMOJIS = Array.from(new Set([
     '🔴','❌','⚠️','📉','⛔','🌧️','🔥','💪','🏃','🚴','🏊','🏋️','🤸','🧘',
@@ -77,29 +79,29 @@
   const TEMPORALITIES: Goal['temporality'][] = ['DAILY', 'WEEKLY', 'MONTHLY', 'ANNUAL', 'ONEOFF'];
   const COLOR_PRESETS = GOALS_SPECIFIC_COLOR_PRESETS;
 
-  let showSettings = false;
-  let settingsSection: 'basics' | 'appearance' | 'advanced' = 'basics';
-  let editTitle = '';
-  let editTemporality: Goal['temporality'] = 'DAILY';
-  let editMeasurement: Goal['measurement_type'] = 'COUNT';
-  let editTargetValue = 1;
-  let editFailConfig: Goal['fail_config'] = 'STATIC';
-  let editColor = DEFAULT_GOAL_COLOR;
-  let editMaxAssignmentDays: number | null = null;
-  let editPriority = 0;
-  let editPrioritySelection: GoalPrioritySelection = 'NONE';
-  let editPriorityChanged = false;
-  let editNoteId: number | null = null;
-  let editTagId: number | null = null;
-  let editUseFailIcon = false;
-  let editFailEmoji = '🔴';
-  let editFailIcon = 'Activity';
+  let showSettings = $state(false);
+  let settingsSection = $state<'basics' | 'appearance' | 'advanced'>('basics');
+  let editTitle = $state('');
+  let editTemporality = $state<Goal['temporality']>('DAILY');
+  let editMeasurement = $state<Goal['measurement_type']>('COUNT');
+  let editTargetValue = $state(1);
+  let editFailConfig = $state<Goal['fail_config']>('STATIC');
+  let editColor = $state(DEFAULT_GOAL_COLOR);
+  let editMaxAssignmentDays = $state<number | null>(null);
+  let editPriority = $state(0);
+  let editPrioritySelection = $state<GoalPrioritySelection>('NONE');
+  let editPriorityChanged = $state(false);
+  let editNoteId = $state<number | null>(null);
+  let editTagId = $state<number | null>(null);
+  let editUseFailIcon = $state(false);
+  let editFailEmoji = $state('🔴');
+  let editFailIcon = $state('Activity');
   // #1092 — la elección manual del usuario no se sobreescribe
-  let editFailEmojiManual = false;
-  let editFailIconManual = false;
-  let savingSettings = false;
+  let editFailEmojiManual = $state(false);
+  let editFailIconManual = $state(false);
+  let savingSettings = $state(false);
 
-  let goalId = 0;
+  let goalId = $state(0);
   function syncGoalId(rawId: string | undefined) {
     const parsed = parseInt(rawId || '0');
     if (parsed > 0) {
@@ -124,22 +126,28 @@
 
   // #1092 — sugerencia automática al editar el título; el valor ya guardado
   // cuenta como manual, así que solo se usa si se pulsa "usar sugerencia"
-  $: editSuggestedEmoji = suggestEmoji(editTitle);
-  $: editSuggestedIcon = suggestIcon(editTitle);
-  $: editHasSuggestion = suggestIconKey(editTitle) !== null;
-  $: if (!editFailEmojiManual) editFailEmoji = suggestEmoji(editTitle);
-  $: if (!editFailIconManual) editFailIcon = suggestIcon(editTitle);
+  const editSuggestedEmoji = $derived(suggestEmoji(editTitle));
+  const editSuggestedIcon = $derived(suggestIcon(editTitle));
+  const editHasSuggestion = $derived(suggestIconKey(editTitle) !== null);
+  $effect(() => {
+    if (!editFailEmojiManual) editFailEmoji = suggestEmoji(editTitle);
+  });
+  $effect(() => {
+    if (!editFailIconManual) editFailIcon = suggestIcon(editTitle);
+  });
 
   // Kit 3: goalId llega vía onMount (carga directa) o afterNavigate
   // (navegación cliente, puede correr después del mount); la carga se dispara
   // reactivamente al tener id, y de nuevo si se navega a otro objetivo sin
   // desmontar el componente.
   let loadedForId = 0;
-  $: if (goalId > 0 && goalId !== loadedForId) {
-    loadedForId = goalId;
-    loadGoal();
-    loadMeta();
-  }
+  $effect(() => {
+    if (goalId > 0 && goalId !== loadedForId) {
+      loadedForId = goalId;
+      loadGoal();
+      loadMeta();
+    }
+  });
 
   async function loadGoal() {
     loading = true;
