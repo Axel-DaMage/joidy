@@ -22,10 +22,7 @@
     currentStreak,
     lastActivity,
     nextStageXP,
-    globalLevel,
   } from '$lib/stores/gamification';
-  import { openShare } from '$lib/stores/shareAchievement';
-  import { Share2 } from '$lib/icons';
   import { notes, loadNotes, notesLoadedOnce } from '$lib/stores/notes';
   import { dashboardLayout } from '$lib/stores/layout';
   import { accentColors, devMode } from '$lib/stores/settings';
@@ -37,7 +34,7 @@
     userSettingsHydrated,
   } from '$lib/utils/userSettings';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
-  import { loadPref, savePref } from '$lib/utils/persistedState';
+
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
 
@@ -462,31 +459,7 @@
     return () => window.removeEventListener('resize', updateModuleSize);
   });
 
-  // Level milestones that warrant a shareable achievement card.
-  const LEVEL_MILESTONES = [10, 25, 50, 75, 100];
-  // #1513 follow-up — keep the share CTA visible for the highest milestone the
-  // user has reached until it is shared once (device-level pref, #1673 utils).
-  let lastSharedMilestone = $state(
-    loadPref<number>('dashboard', 'sharedLevelMilestone', 0, {
-      isValid: (v) => typeof v === 'number' && v >= 0,
-    })
-  );
-  const highestMilestoneReached = $derived(
-    LEVEL_MILESTONES.reduce((max, m) => ($globalLevel >= m ? m : max), 0)
-  );
-  const hasUnsharedMilestone = $derived(highestMilestoneReached > lastSharedMilestone);
 
-  function shareLevel() {
-    lastSharedMilestone = highestMilestoneReached;
-    savePref('dashboard', 'sharedLevelMilestone', lastSharedMilestone);
-    openShare({
-      title: $t('home.levelReached'),
-      icon: 'TrendingUp',
-      value: `NVL ${$globalLevel}`,
-      subtitle: `${$totalXP.toLocaleString()} XP`,
-      color: 'var(--xp)',
-    });
-  }
 </script>
 
 {#snippet renderWidget(wid: string)}
@@ -578,17 +551,6 @@
           <span class="stat-label label">{$t('home.notes')}</span>
         </div>
       </div>
-      {#if hasUnsharedMilestone}
-        <button
-          class="level-share-btn"
-          onclick={shareLevel}
-          title={$t('home.shareLevel')}
-          aria-label="{$t('home.shareLevel')} {$globalLevel}"
-        >
-          <Share2 size={11} />
-          <span>{$t('home.shareLevel')}</span>
-        </button>
-      {/if}
     </div>
   {:else if wid === 'time-widget'}
     <TimeWidget />
@@ -824,25 +786,6 @@
     max-width: 240px;
   }
 
-  .level-share-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 10px;
-    font-family: var(--font-sans);
-    cursor: pointer;
-    transition: all var(--t-fast);
-  }
-
-  .level-share-btn:hover {
-    border-color: var(--xp);
-    color: var(--xp);
-  }
 
   .stat {
     display: flex;
