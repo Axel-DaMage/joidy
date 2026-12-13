@@ -220,7 +220,9 @@
 
   // Deep-link support: /streaks?streak=<id> — status-bar streak pill (#1662).
   // The param is consumed once so manual selection isn't overridden, and the
-  // `mounted` guard keeps replaceState off the SSR path.
+  // `mounted` guard keeps replaceState off the SSR path. page.url/page.state
+  // are tracked deps, so this re-runs on URL changes — an intentional upgrade
+  // over legacy `$:` (SPA deep-links now work; re-runs no-op after consume).
   $effect(() => {
     if (mounted) {
       const streakParam = page.url.searchParams.get('streak');
