@@ -52,7 +52,7 @@
     type RitualStepDef,
     type RitualStepId,
   } from './pipeline';
-  import { Sunrise, Rocket, ChevronRight, PenLine } from '$lib/icons';
+  import { Sunrise, Rocket, ChevronRight, ChevronLeft, PenLine } from '$lib/icons';
 
   // ── Wizard context (the pipeline's decision surface) ─────────────────────
   let ctx = $state<RitualContext>({
@@ -256,6 +256,20 @@
         stepSeconds = 0;
         await persistStep(steps[next].id);
       }
+    } finally {
+      advancing = false;
+    }
+  }
+
+  /** Back navigation — moves the resume pointer too, so a reload or second
+   * device reopens on the same step the user is looking at. */
+  async function goBack(): Promise<void> {
+    if (stepIdx === 0 || advancing) return;
+    advancing = true;
+    try {
+      stepIdx -= 1;
+      stepSeconds = 0;
+      await persistStep(steps[stepIdx].id);
     } finally {
       advancing = false;
     }
@@ -507,6 +521,17 @@
         </details>
 
         <div class="ritual-actions">
+          {#if stepIdx > 0}
+            <button
+              type="button"
+              class="btn btn-ghost ritual-back"
+              disabled={advancing}
+              onclick={() => void goBack()}
+            >
+              <ChevronLeft size={14} />
+              {$t('ritual.back')}
+            </button>
+          {/if}
           {#if isLastStep}
             <button
               type="button"
@@ -798,6 +823,17 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .ritual-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-muted);
+  }
+
+  .ritual-back:hover {
+    color: var(--text-primary);
   }
 
   @media (max-width: 720px) {

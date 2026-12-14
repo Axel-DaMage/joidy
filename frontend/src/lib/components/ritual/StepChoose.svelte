@@ -85,6 +85,13 @@
 
   function toggleSecondary(goalId: number): void {
     if (ctx.primaryGoalId === goalId) return;
+    // Dead-end guard: the step can't continue without a primary, so the
+    // first pick auto-promotes to primary instead of leaving the Continue
+    // button silently disabled (#1878 feedback).
+    if (ctx.primaryGoalId === null && !ctx.secondaryGoalIds.includes(goalId)) {
+      selectPrimary(goalId);
+      return;
+    }
     if (ctx.secondaryGoalIds.includes(goalId)) {
       ctx.secondaryGoalIds = ctx.secondaryGoalIds.filter((id) => id !== goalId);
     } else if (ctx.secondaryGoalIds.length < ctx.secondaryLimit) {
@@ -313,6 +320,10 @@
     gap: var(--s2);
     width: 100%;
     overflow-y: auto;
+    /* Headroom so the hover lift on the first row isn't clipped by the
+       scroll edge. */
+    padding: 4px 2px;
+    margin: -4px -2px;
   }
 
   /* Each candidate card inherits its own goal color (custom color or the

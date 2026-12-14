@@ -2372,6 +2372,7 @@
     "progress": "Progreso",
     "stepOf": "Paso {current} de {total}",
     "continue": "Continuar",
+    "back": "Atrás",
     "skipToday": "Omitir hoy",
     "doStartup": "Hacer ritual",
     "skipConfirmTitle": "¿Omitir el ritual de hoy?",

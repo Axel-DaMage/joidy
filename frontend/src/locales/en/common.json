@@ -2372,6 +2372,7 @@
       "progress": "Progress",
       "stepOf": "Step {current} of {total}",
       "continue": "Continue",
+      "back": "Back",
       "skipToday": "Skip today",
       "doStartup": "Do Startup",
       "skipConfirmTitle": "Skip today's ritual?",
