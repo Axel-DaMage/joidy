@@ -37,7 +37,6 @@
   } from '$lib/stores/ritual';
   import { loadUserSettings } from '$lib/utils/userSettings';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-  import QuickCaptureWidget from '$lib/components/QuickCaptureWidget.svelte';
   import StepCloseYesterday from './StepCloseYesterday.svelte';
   import StepCheckin from './StepCheckin.svelte';
   import StepEmpty from './StepEmpty.svelte';
@@ -52,7 +51,7 @@
     type RitualStepDef,
     type RitualStepId,
   } from './pipeline';
-  import { Sunrise, Rocket, ChevronRight, ChevronLeft, PenLine } from '$lib/icons';
+  import { Sunrise, Rocket, ChevronRight, ChevronLeft } from '$lib/icons';
 
   // ── Wizard context (the pipeline's decision surface) ─────────────────────
   let ctx = $state<RitualContext>({
@@ -514,16 +513,6 @@
           {$t('ritual.skipToday')}
         </button>
 
-        <details class="ritual-quick">
-          <summary class="ritual-quick-toggle">
-            <PenLine size={12} />
-            {$t('ritual.quickCapture')}
-          </summary>
-          <div class="ritual-quick-body">
-            <QuickCaptureWidget />
-          </div>
-        </details>
-
         <div class="ritual-actions">
           {#if stepIdx > 0}
             <button
@@ -596,8 +585,8 @@
     display: flex;
     flex-direction: column;
     background: var(--bg);
-    padding: var(--s4) var(--s5);
-    gap: var(--s3);
+    padding: var(--s3) var(--s4);
+    gap: var(--s2);
     box-sizing: border-box;
   }
 
@@ -734,7 +723,7 @@
     background: var(--surface);
     display: flex;
     flex-direction: column;
-    padding: var(--s4);
+    padding: var(--s3);
   }
 
   /* Keep short steps optically centered without clipping tall ones: auto
@@ -773,45 +762,6 @@
   .ritual-skip {
     color: var(--text-muted);
     font-size: 12px;
-  }
-
-  .ritual-quick {
-    position: relative;
-    font-size: 12px;
-  }
-
-  .ritual-quick-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    color: var(--text-muted);
-    cursor: pointer;
-    list-style: none;
-    user-select: none;
-    padding: 4px 6px;
-    border-radius: var(--r);
-  }
-
-  .ritual-quick-toggle::-webkit-details-marker {
-    display: none;
-  }
-
-  .ritual-quick-toggle:hover {
-    color: var(--text-primary);
-    background: var(--hover);
-  }
-
-  .ritual-quick-body {
-    position: absolute;
-    bottom: calc(100% + 6px);
-    left: 0;
-    width: min(380px, 80vw);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s2);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
-    z-index: 5;
   }
 
   .ritual-actions {
