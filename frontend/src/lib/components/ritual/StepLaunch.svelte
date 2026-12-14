@@ -41,28 +41,28 @@
   <div class="launch-card" style="--goal-color: {goalColor}" in:popIn>
     <div class="launch-primary">
       {#if primaryGoal?.fail_emoji}
-        <StreakIcon name={primaryGoal.fail_emoji} size={18} color={goalColor} />
+        <StreakIcon name={primaryGoal.fail_emoji} size={26} color={goalColor} />
       {:else}
-        <Target size={18} color={goalColor} />
+        <Target size={26} color={goalColor} />
       {/if}
       <span class="launch-goal">{primaryGoal?.title ?? '—'}</span>
       <span class="launch-role">{$t('ritual.choose.primary')}</span>
     </div>
     <ul class="launch-facts">
-      <li>
-        <Layers size={12} color="var(--link)" />
-        <span class="fact-count mono" style="color: var(--link)">{secondaryCount}</span>
-        {$t('ritual.launch.secondary')}
+      <li class="fact" style="--fact-color: var(--link)">
+        <Layers size={14} />
+        <span class="fact-count mono">{secondaryCount}</span>
+        <span class="fact-label">{$t('ritual.launch.secondary')}</span>
       </li>
-      <li>
-        <CalendarClock size={12} color="var(--today)" />
-        <span class="fact-count mono" style="color: var(--today)">{blockCount}</span>
-        {$t('ritual.launch.blocks')}
+      <li class="fact" style="--fact-color: var(--today)">
+        <CalendarClock size={14} />
+        <span class="fact-count mono">{blockCount}</span>
+        <span class="fact-label">{$t('ritual.launch.blocks')}</span>
       </li>
-      <li>
-        <Feather size={12} color="var(--xp)" />
-        <span class="fact-count mono" style="color: var(--xp)">{lightTaskIds.length}</span>
-        {$t('ritual.launch.lights')}
+      <li class="fact" style="--fact-color: var(--xp)">
+        <Feather size={14} />
+        <span class="fact-count mono">{lightTaskIds.length}</span>
+        <span class="fact-label">{$t('ritual.launch.lights')}</span>
       </li>
     </ul>
 
@@ -126,25 +126,25 @@
   .launch-card {
     display: flex;
     flex-direction: column;
-    gap: var(--s3);
+    gap: var(--s4);
     padding: var(--s4);
     border: 1px solid color-mix(in srgb, var(--goal-color) 38%, var(--border));
-    border-top: 3px solid var(--goal-color);
+    border-left: 4px solid var(--goal-color);
     border-radius: var(--r);
     background: linear-gradient(
-      180deg,
+      90deg,
       color-mix(in srgb, var(--goal-color) 8%, transparent) 0%,
-      var(--surface) 40%
+      var(--surface) 50%
     );
-    min-width: min(380px, 100%);
+    width: min(560px, 100%);
+    text-align: left;
   }
 
   .launch-primary {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: var(--s2);
-    font-size: 16px;
+    gap: var(--s3);
+    font-size: 18px;
     font-weight: 700;
   }
 
@@ -152,7 +152,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 32ch;
+    flex: 1;
+    min-width: 0;
   }
 
   .launch-role {
@@ -160,31 +161,48 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.07em;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--goal-color) 45%, var(--border));
+    background: color-mix(in srgb, var(--goal-color) 12%, transparent);
     color: var(--goal-color);
     flex-shrink: 0;
   }
 
+  /* Stat tiles — same boxed-panel language as the dashboard fact cards. */
   .launch-facts {
     list-style: none;
     margin: 0;
     padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--text-secondary);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--s2);
   }
 
-  .launch-facts li {
+  .fact {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
+    gap: 3px;
+    padding: var(--s3) var(--s2);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--bg);
+    color: var(--fact-color);
+    text-align: center;
   }
 
   .fact-count {
     font-weight: 700;
-    font-size: 13px;
+    font-size: 18px;
+    color: var(--fact-color);
+  }
+
+  .fact-label {
+    font-size: 10px;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
   }
 
   .checkin-label {
@@ -197,16 +215,16 @@
   .launch-duration {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--s2);
-    padding-top: var(--s2);
+    padding-top: var(--s3);
     border-top: 1px solid var(--border);
   }
 
   .duration-scale {
     display: flex;
     align-items: center;
-    justify-content: center;
+    flex-wrap: wrap;
     gap: var(--s2);
   }
 
@@ -270,6 +288,5 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    justify-content: center;
   }
 </style>

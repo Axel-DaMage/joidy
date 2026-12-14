@@ -296,6 +296,12 @@
     if (!locked) savePref('calendar', 'selectedDay', selectedDay);
   });
 
+  // Locked mode: the day-detail panel always mirrors the visible column, so
+  // navigating days also moves the scheduling context (defaults to today).
+  $effect(() => {
+    if (locked) selectedDay = anchorKey;
+  });
+
   // Union of every view's visible day range — bounds the cached-events and
   // task fetches so we never pull the whole table. The year bounds only join
   // in year view: elsewhere they would stretch day-metrics past its cap.
@@ -942,15 +948,17 @@
   const lockedGoalIdSet = $derived(new Set(lockedGoals.map((g) => g.id)));
   let draggedLockedGoal = $state<Goal | null>(null);
 
+  // A goal counts as placed once a block exists on ANY day — the ritual user
+  // can navigate and schedule blocks on days other than today.
   function lockedTaskForGoal(goalId: number): CalendarTask | null {
-    return tasks.find((t) => t.goal_id === goalId && t.date === todayKey) ?? null;
+    return tasks.find((t) => t.goal_id === goalId && t.date !== null) ?? null;
   }
 
   const scheduledLockedIds = $derived(
     tasks
       .filter(
         (t) =>
-          t.goal_id !== null && t.date === todayKey && lockedGoalIdSet.has(t.goal_id)
+          t.goal_id !== null && t.date !== null && lockedGoalIdSet.has(t.goal_id)
       )
       .map((t) => t.goal_id as number)
   );
@@ -970,7 +978,9 @@
     try {
       const task = await api.calendarTasks.create({
         title: goal.title,
-        date: todayKey,
+        // Blocks land on the day column currently on screen — today by
+        // default, any day the user navigated to.
+        date: anchorKey,
         goal_id: goal.id,
       });
       tasks = [...tasks, task];
@@ -984,7 +994,7 @@
     editorMode = 'create';
     editorTask = null;
     editorGoogleEvent = null;
-    editorInitialDate = todayKey;
+    editorInitialDate = anchorKey;
     editorInitialTime = null;
     editorInitialGoalId = goal.id;
     editorInitialTitle = goal.title;
@@ -1268,9 +1278,12 @@
                   </span>
                   {#if block}
                     <span class="locked-goal-state caption">
-                      {block.start_time
-                        ? `${$t('ritual.schedule.scheduledAt')} ${block.start_time.slice(0, 5)}`
-                        : $t('ritual.schedule.noFixedTime')}
+                      {parseLocalDate(block.date ?? todayKey).toLocaleDateString($locale, {
+                        day: 'numeric',
+                        month: 'short',
+                      })}{block.start_time
+                        ? ` · ${block.start_time.slice(0, 5)}`
+                        : ` · ${$t('ritual.schedule.noFixedTime')}`}
                     </span>
                   {:else}
                     <span class="locked-goal-state caption pending">
@@ -1479,8 +1492,24 @@
       <div class="calendar-card">
         <div class="calendar-toolbar">
           {#if locked}
-            <!-- Locked mode (#1812): a bare label, zero navigation chrome. -->
+            <!-- Locked mode (#1812): day navigation is allowed so blocks can
+                 land on any day — the view itself stays pinned to one column. -->
+            <button
+              class="btn btn-ghost nav-btn"
+              onclick={prevRange}
+              aria-label={$t('calendar.prevRange')}
+            >
+              <ChevronLeft size={16} />
+            </button>
             <span class="month-label">{rangeLabel}</span>
+            <button
+              class="btn btn-ghost nav-btn"
+              onclick={nextRange}
+              aria-label={$t('calendar.nextRange')}
+            >
+              <ChevronRight size={16} />
+            </button>
+            <button class="btn btn-ghost nav-btn" onclick={goToday}>{$t('calendar.today')}</button>
             <span class="caption locked-toolbar-note">{$t('ritual.schedule.lockedNote')}</span>
           {:else}
           <button
@@ -1774,38 +1803,27 @@
                     >
                       {item.task.priority.slice(0, 1)}
                     </button>
-                    <span class="task-main">
-                      <button
-                        class="event-summary event-open"
-                        title={taskChipTitle(item.task)}
-                        onclick={() => openItem(item)}
+                    <button
+                      class="event-summary event-open"
+                      title={taskChipTitle(item.task)}
+                      onclick={() => openItem(item)}
+                    >
+                      {#if item.task.recurrence !== 'NONE'}<Repeat size={10} class="recur-icon" />{/if}
+                      {item.task.title}
+                      {#if item.task.note_id}<NotebookPen size={10} class="lock-icon" />{/if}
+                    </button>
+                    {#if item.task.goal_title}
+                      <span class="goal-tag" title={item.task.goal_title}
+                        ><Target size={9} />{item.task.goal_title}</span
                       >
-                        {#if item.task.recurrence !== 'NONE'}<Repeat size={10} class="recur-icon" />{/if}
-                        {item.task.title}
-                        {#if item.task.note_id}<NotebookPen size={10} class="lock-icon" />{/if}
-                      </button>
-                      {#if item.task.goal_title}
-                        <span class="goal-tag" title={item.task.goal_title}
-                          ><Target size={9} />{item.task.goal_title}</span
-                        >
-                      {/if}
-                    </span>
-                    <span class="task-actions">
-                      <button
-                        class="btn btn-ghost icon-btn"
-                        onclick={() => openItem(item)}
-                        aria-label={$t('calendar.edit')}
-                      >
-                        <NotebookPen size={12} />
-                      </button>
-                      <button
-                        class="btn btn-ghost icon-btn"
-                        onclick={() => removeTask(item.task)}
-                        aria-label={$t('calendar.delete')}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </span>
+                    {/if}
+                    <button
+                      class="btn btn-ghost icon-btn"
+                      onclick={() => removeTask(item.task)}
+                      aria-label={$t('calendar.delete')}
+                    >
+                      <Trash2 size={12} />
+                    </button>
                   </div>
                 {/if}
               {/each}
@@ -2312,28 +2330,15 @@
     flex: 1;
   }
 
-  .task-main {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-
-  .task-main .event-open {
-    flex: none;
-    width: 100%;
-  }
-
   .goal-tag {
     display: inline-flex;
     align-items: center;
     gap: 3px;
     flex-shrink: 1;
     min-width: 0;
-    max-width: 100%;
+    max-width: 40%;
     color: var(--link);
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 400;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2350,12 +2355,6 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-  }
-
-  .task-actions {
-    margin-left: auto;
-    display: flex;
-    gap: 2px;
   }
 
   .icon-btn {

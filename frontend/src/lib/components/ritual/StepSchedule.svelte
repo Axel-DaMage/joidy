@@ -84,11 +84,9 @@
 
 <div class="step-schedule">
   <h2 class="step-title">{$t('ritual.steps.schedule.title')}</h2>
-  <p class="step-hint">
-    {ctx.calendarAvailable
-      ? $t('ritual.steps.schedule.hintCalendar')
-      : $t('ritual.steps.schedule.hintOrder')}
-  </p>
+  {#if !ctx.calendarAvailable}
+    <p class="step-hint">{$t('ritual.steps.schedule.hintOrder')}</p>
+  {/if}
 
   {#if ctx.calendarAvailable}
     <div class="schedule-calendar">

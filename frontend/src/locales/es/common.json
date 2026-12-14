@@ -578,7 +578,7 @@
       "rotatePool": "Grupo en rotación",
       "customAccents": "Tus colores de acento personalizados tienen prioridad sobre los del preset.",
       "resetAccents": "Usar acentos del preset"
-      },
+    },
     "onboarding": {
       "title": "Asistente de inicio",
       "rerun": "Reabrir",
@@ -2381,7 +2381,6 @@
     "skipError": "No se pudo omitir el ritual. Inténtalo de nuevo.",
     "completeError": "No se pudo completar el ritual. Inténtalo de nuevo.",
     "timerHint": "El ritual está en curso — termina u omite para volver a la app.",
-    "quickCapture": "Captura rápida",
     "close": {
       "button": "Cerrar día",
       "buttonTitle": "Cerrar el día de hoy",
@@ -2432,7 +2431,6 @@
         "label": "Agendar",
         "title": "Agenda tu día",
         "hint": "Coloca las metas elegidas en tu calendario de hoy.",
-        "hintCalendar": "Arrastra cada meta al calendario o usa los botones para agendarla.",
         "hintOrder": "Ordena las metas para el día; la primera es tu prioridad.",
         "orderList": "Orden del día",
         "moveUp": "Subir",
@@ -2471,7 +2469,6 @@
     },
     "schedule": {
       "placeTitle": "Metas por agendar",
-      "scheduledAt": "Agendada a las {time}",
       "noFixedTime": "Sin hora fija",
       "pending": "Pendiente",
       "addBlock": "Agendar bloque",

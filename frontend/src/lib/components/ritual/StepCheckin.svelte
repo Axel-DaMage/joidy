@@ -6,7 +6,6 @@
    */
   import { t } from 'svelte-i18n';
   import MoodPicker from '$lib/components/MoodPicker.svelte';
-  import { todayMood } from '$lib/stores/mood';
   import { popIn, staggerDelay } from '$lib/utils/motion';
 
   let {
@@ -24,9 +23,6 @@
 
   <div class="checkin-block">
     <MoodPicker />
-    {#if $todayMood}
-      <p class="checkin-logged caption" role="status">{$t('mood.loggedToday')}</p>
-    {/if}
   </div>
 
   <div class="checkin-block">
@@ -61,13 +57,13 @@
 
   .step-title {
     margin: 0;
-    font-size: 22px;
+    font-size: 26px;
     font-weight: 700;
   }
 
   .step-hint {
     margin: 0;
-    font-size: 13px;
+    font-size: 14px;
     color: var(--text-secondary);
     max-width: 60ch;
   }
@@ -76,16 +72,12 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--s3);
-    padding: var(--s4);
+    gap: var(--s4);
+    padding: var(--s5);
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
-    width: min(460px, 100%);
-  }
-
-  .checkin-logged {
-    margin: 0;
+    width: min(560px, 100%);
   }
 
   .checkin-label {
@@ -102,13 +94,13 @@
   }
 
   .energy-btn {
-    width: 40px;
-    height: 40px;
+    width: 48px;
+    height: 48px;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--bg);
     color: var(--text-secondary);
-    font-size: 14px;
+    font-size: 16px;
     cursor: pointer;
     transition:
       border-color var(--t-fast),
