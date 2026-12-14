@@ -714,11 +714,13 @@
      margins absorb spare space, but collapse to zero once the content needs
      the full height and the body starts scrolling. */
   .ritual-step {
-    width: min(820px, 100%);
+    width: min(880px, 100%);
     margin: auto;
     flex: none;
     display: flex;
     flex-direction: column;
+    align-items: center;
+    text-align: center;
     overflow: visible;
   }
 
@@ -729,6 +731,8 @@
     height: 100%;
     min-height: 0;
     margin: 0;
+    align-items: stretch;
+    text-align: left;
     overflow: hidden;
   }
 
