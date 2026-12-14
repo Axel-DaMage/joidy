@@ -34,11 +34,13 @@
     background: transparent;
     overflow: hidden;
     box-shadow: none;
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-height: 0;
   }
 
   .widget-content {
     width: 100%;
+    min-height: 0;
   }
 
   /* Force-neutral container even if older accent styles remain in cache/builds. */
