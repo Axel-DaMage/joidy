@@ -27,7 +27,7 @@
   import { locale } from '$lib/stores/locale';
   import { showNotification } from '$lib/stores/notifications';
   import { loadMood, todayMood } from '$lib/stores/mood';
-  import { startFocusMode } from '$lib/stores/focusMode';
+  import { startFocusMode, config as focusConfig } from '$lib/stores/focusMode';
   import { createNote } from '$lib/stores/notes';
   import {
     applyRitualSession,
@@ -79,6 +79,9 @@
   let energy = $state<number | null>(null);
   let lightTasks = $state<string[]>([]);
   let lightTaskIds = $state<number[]>([]);
+  // First-pomodoro length picked on the Launch step (default = the user's
+  // configured focus duration, which may differ from 25).
+  let focusMins = $state(get(focusConfig).duration);
 
   let loading = $state(true);
   let steps = $state<RitualStepDef[]>([]);
@@ -294,7 +297,8 @@
       startFocusMode(
         primaryGoal?.note_id !== null && primaryGoal?.note_id !== undefined
           ? String(primaryGoal.note_id)
-          : undefined
+          : undefined,
+        focusMins
       );
     } catch (e) {
       logger.error('[ritual] startup complete failed:', e);
@@ -495,7 +499,7 @@
               />
             {:else if currentStep.id === 'launch'}
               <StepLaunch {primaryGoal} secondaryCount={ctx.secondaryGoalIds.length}
-                blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} />
+                blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} bind:focusMins />
             {/if}
           </div>
         {/key}
@@ -583,18 +587,16 @@
     overflow-y: auto;
   }
 
-  /* The takeover is one large structured "note" — pre-filled, not a blank
-     page (#1809): boxed panel per the app's panel-border standard. */
+  /* The takeover IS the page (#1809): it owns the whole viewport like the
+     production views do, instead of a small centered card. Head/body/foot
+     are full-width bands; steps center themselves inside the body. */
   .ritual-sheet {
-    width: min(1060px, 100%);
-    height: min(760px, 100%);
-    min-height: 480px;
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s4);
+    background: var(--bg);
+    padding: var(--s4) var(--s5);
     gap: var(--s3);
     box-sizing: border-box;
   }
@@ -729,7 +731,7 @@
     overflow-y: auto;
     border: 1px solid var(--border);
     border-radius: var(--r);
-    background: var(--bg);
+    background: var(--surface);
     display: flex;
     flex-direction: column;
     padding: var(--s4);
@@ -739,7 +741,7 @@
      margins absorb spare space, but collapse to zero once the content needs
      the full height and the body starts scrolling. */
   .ritual-step {
-    width: min(880px, 100%);
+    width: min(960px, 100%);
     margin: auto;
     flex: none;
     display: flex;
@@ -838,7 +840,6 @@
 
   @media (max-width: 720px) {
     .ritual-sheet {
-      height: 100%;
       padding: var(--s3);
     }
     .ritual-seg-label {

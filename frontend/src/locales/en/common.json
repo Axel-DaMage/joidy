@@ -2500,6 +2500,8 @@
         "lights": "Light tasks",
         "secondary": "Secondary",
         "focusNote": "Focus note",
+        "duration": "First pomodoro length",
+        "minutesShort": "{count} min",
         "launchBtn": "Enter focus mode"
       }
   }

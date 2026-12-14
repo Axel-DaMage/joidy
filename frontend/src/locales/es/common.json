@@ -2500,6 +2500,8 @@
       "lights": "Tareas ligeras",
       "secondary": "Secundarias",
       "focusNote": "Nota de enfoque",
+      "duration": "Tiempo del primer pomodoro",
+      "minutesShort": "{count} min",
       "launchBtn": "Entrar en modo foco"
     }
   }
