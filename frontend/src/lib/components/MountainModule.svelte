@@ -156,8 +156,8 @@
   .mountain-svg {
     width: 100%;
     height: 100%;
-    animation: breathe 5s ease-in-out infinite;
-    transform-origin: center bottom;
+    /* No whole-scene animation: the frame, ground and peaks stay fixed;
+       only inner elements (aurora, clouds, climber) move. */
   }
 
   /* Max level (#1822): aurora shimmer + slow cloud drift over the summit.
@@ -175,7 +175,6 @@
     animation: cloud-drift 34s linear infinite reverse;
   }
 
-  .paused .mountain-svg,
   .paused .aurora,
   .paused .cloud-a,
   .paused .cloud-b {
@@ -185,7 +184,6 @@
   /* Continuous animation disabled under prefers-reduced-motion (#1309).
      Aurora bands and clouds stay rendered — static but distinct (#1822). */
   @media (prefers-reduced-motion: reduce) {
-    .mountain-svg,
     .aurora,
     .cloud-a,
     .cloud-b {
@@ -206,11 +204,6 @@
     color: var(--text-muted);
     letter-spacing: 0.06em;
     white-space: nowrap;
-  }
-
-  @keyframes breathe {
-    0%, 100% { transform: scale(1); }
-    50%       { transform: scale(1.008) translateY(-1px); }
   }
 
   @keyframes aurora-shimmer {

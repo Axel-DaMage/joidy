@@ -63,35 +63,42 @@
     {#if stage === 0}
       <!-- Ground line -->
       <line x1="20" y1="100" x2="80" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
+      <g class="plant-body">
       <!-- Seed oval -->
       <ellipse cx="50" cy="96" rx="8" ry="5" stroke={c1} stroke-width="1.2" fill="none"/>
       <!-- Two sprouting dots -->
       <circle cx="46" cy="89" r="1.5" fill={c2} opacity="0.6"/>
       <circle cx="54" cy="87" r="1.5" fill={c2} opacity="0.6"/>
+      </g>
 
     <!-- Stage 1: Sprout -->
     {:else if stage === 1}
       <line x1="20" y1="100" x2="80" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
+      <g class="plant-body">
       <!-- Stem -->
       <path d="M50 100 C50 92 50 85 50 78" stroke={c1} stroke-width="1.4" stroke-linecap="round"/>
       <!-- Left leaf -->
       <path d="M50 86 C44 82 38 80 36 84 C38 88 44 88 50 86" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
       <!-- Right leaf -->
       <path d="M50 82 C56 78 62 76 64 80 C62 84 56 84 50 82" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
+      </g>
 
     <!-- Stage 2: Seedling -->
     {:else if stage === 2}
       <line x1="20" y1="100" x2="80" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
+      <g class="plant-body">
       <path d="M50 100 C50 90 50 80 50 68" stroke={c1} stroke-width="1.5" stroke-linecap="round"/>
       <!-- 4 leaves, alternating -->
       <path d="M50 92 C43 88 38 85 36 89 C38 93 43 92 50 92" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
       <path d="M50 87 C57 83 62 80 64 84 C62 88 57 88 50 87" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
       <path d="M50 80 C43 76 37 74 36 78 C38 82 43 81 50 80" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
       <path d="M50 75 C57 71 63 69 65 73 C63 77 57 76 50 75" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
+      </g>
 
     <!-- Stage 3: Young plant -->
     {:else if stage === 3}
       <line x1="20" y1="100" x2="80" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
+      <g class="plant-body">
       <!-- Main stem -->
       <path d="M50 100 C50 88 50 75 50 62" stroke={c1} stroke-width="1.8" stroke-linecap="round"/>
       <!-- Side branch left -->
@@ -107,10 +114,12 @@
       <!-- Top leaves -->
       <path d="M50 68 C44 63 39 61 38 65 C40 69 45 68 50 68" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
       <path d="M50 63 C56 58 61 57 62 61 C60 65 55 64 50 63" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
+      </g>
 
     <!-- Stage 4: Young tree — first real trunk, canopy forming -->
     {:else if stage === 4}
       <line x1="15" y1="100" x2="85" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
+      <g class="plant-body">
       <!-- Woody trunk with a lighter grain line for depth -->
       <path d="M50 100 C49 90 48 76 50 64" stroke={c1} stroke-width="2.4" stroke-linecap="round"/>
       <path d="M49.7 96 C49.4 88 49 78 50 70" stroke={c2} stroke-width="0.8" opacity="0.5" stroke-linecap="round"/>
@@ -124,10 +133,12 @@
       <!-- Trailing low leaves -->
       <path d="M48.5 91 C42.5 87 37.5 86 35.5 90 C37.5 94 43.5 93 48.5 91" stroke={c2} stroke-width="1" fill="none" stroke-linecap="round"/>
       <path d="M50.5 87 C56.5 83 61.5 82 63.5 86 C61.5 90 55.5 89 50.5 87" stroke={c3} stroke-width="1" fill="none" stroke-linecap="round"/>
+      </g>
 
     <!-- Stage 5: Mature tree — taller trunk, full canopy, first blossoms -->
     {:else if stage === 5}
       <line x1="10" y1="100" x2="90" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
+      <g class="plant-body">
       <!-- Trunk -->
       <path d="M50 100 C49 88 48 74 50 60" stroke={c1} stroke-width="2.7" stroke-linecap="round"/>
       <path d="M49.6 95 C49.2 86 48.8 76 50 68" stroke={c2} stroke-width="0.9" opacity="0.5" stroke-linecap="round"/>
@@ -152,10 +163,12 @@
       <circle cx="70" cy="52" r="0.9" fill={c3} opacity="0.7"/>
       <circle cx="57" cy="57" r="2.2" stroke={c2} stroke-width="0.8" fill="none"/>
       <circle cx="57" cy="57" r="0.8" fill={c2} opacity="0.7"/>
+      </g>
 
     <!-- Stage 6: Bonsai — gnarled trunk, layered pads, blossoms, falling petals -->
     {:else if stage === 6}
       <line x1="10" y1="100" x2="90" y2="100" stroke={c1} stroke-width="0.8" opacity="0.4"/>
+      <g class="plant-body">
       <!-- Gnarled trunk (stroke-width="3" is the test contract) -->
       <path d="M50 100 C48 94 43 88 45.5 80 C48 72 56 68 55 60" stroke={c1} stroke-width="3" stroke-linecap="round"/>
       <path d="M49 96 C47 90 45.5 85 47 79" stroke={c2} stroke-width="1" opacity="0.45" stroke-linecap="round"/>
@@ -195,6 +208,7 @@
           </g>
         {/each}
       {/if}
+      </g>
     {/if}
   </svg>
 </div>
@@ -210,11 +224,17 @@
   .plant-svg {
     width: 100%;
     height: 100%;
-    animation: breathe 4s ease-in-out infinite;
-    transform-origin: center bottom;
   }
 
-  .wilted .plant-svg {
+  /* Breathe/wilt live on .plant-body (the foliage group), NOT on the whole
+     SVG — the ground line and the widget frame stay fixed while only the
+     plant itself sways. */
+  .plant-body {
+    animation: breathe 4s ease-in-out infinite;
+    transform-origin: 50px 100px;
+  }
+
+  .wilted .plant-body {
     animation: wilt 6s ease-in-out infinite;
     opacity: 0.6;
   }
@@ -230,7 +250,7 @@
     animation: petal-fall 6s linear infinite;
   }
 
-  .paused .plant-svg,
+  .paused .plant-body,
   .paused .max-canopy,
   .paused .petal {
     animation-play-state: paused;
@@ -240,8 +260,8 @@
      Petals rest at their landing spot so the max stage still reads
      distinctly without motion (#1822). */
   @media (prefers-reduced-motion: reduce) {
-    .plant-svg,
-    .wilted .plant-svg,
+    .plant-body,
+    .wilted .plant-body,
     .max-canopy {
       animation: none;
     }
