@@ -184,14 +184,16 @@
           <span class="choose-title">
             <span class="goal-dot" aria-hidden="true"></span>
             {cand.goal.title}
-            {#if isPrimary}<span class="choose-badge primary-badge">{$t('ritual.choose.primary')}</span>{/if}
-            {#if isSecondary}<span class="choose-badge">{$t('ritual.choose.secondary')}</span>{/if}
           </span>
-          {#if cand.reasons.length > 0}
-            <span class="choose-reasons caption">
-              {cand.reasons.map(reasonLabel).join(' · ')}
-            </span>
-          {/if}
+          <span class="choose-sub caption">
+            {#if isPrimary}<span class="choose-role role-primary">{$t('ritual.choose.primary')}</span>{/if}
+            {#if isSecondary}<span class="choose-role role-secondary">{$t('ritual.choose.secondary')}</span>{/if}
+            {#if cand.reasons.length > 0}
+              <span class="choose-reasons">
+                {cand.reasons.map(reasonLabel).join(' · ')}
+              </span>
+            {/if}
+          </span>
         </span>
         <button
           type="button"
@@ -407,20 +409,32 @@
     white-space: nowrap;
   }
 
-  .choose-badge {
+  /* Role lives on its own caption line under the title — no inline pill
+     competing with long titles for the row (was clipped under the star). */
+  .choose-sub {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 14px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .choose-role {
     font-size: 9px;
+    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--link) 15%, transparent);
-    color: var(--link);
+    letter-spacing: 0.07em;
     flex-shrink: 0;
   }
 
-  .choose-badge.primary-badge {
-    background: color-mix(in srgb, var(--xp) 18%, transparent);
+  .choose-role.role-primary {
     color: var(--xp);
+  }
+
+  .choose-role.role-secondary {
+    color: var(--link);
   }
 
   .choose-reasons {

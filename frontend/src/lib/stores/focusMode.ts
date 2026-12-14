@@ -156,8 +156,11 @@ function deactivateZenMode() {
   }
 }
 
-export function startFocusMode(noteId?: string) {
+export function startFocusMode(noteId?: string, durationMins?: number) {
   const cfg = get(config);
+  // Optional override (e.g. the ritual's launch step lets the user pick the
+  // first pomodoro length instead of the global default).
+  const dur = clampInt(durationMins ?? cfg.duration, 5, 180, cfg.duration);
   const isTimerRunning = get(running);
   const isWorkPhase = get(phase) === 'work';
   const totalSeconds = get(totalSec);
@@ -166,11 +169,11 @@ export function startFocusMode(noteId?: string) {
   const isSessionActive = isTimerRunning || hasProgress || !isWorkPhase;
 
   if (!isSessionActive) {
-    workMins.set(cfg.duration);
+    workMins.set(dur);
     breakMins.set(cfg.breakDuration);
     resetTimer();
     phase.set('work');
-    secondsLeft.set(cfg.duration * 60);
+    secondsLeft.set(dur * 60);
     pomodorosDone.set(0);
     startTimer();
   } else if (!isTimerRunning) {
@@ -180,14 +183,14 @@ export function startFocusMode(noteId?: string) {
   activateZenMode();
   focusSession.set({
     startTime: Date.now(),
-    duration: cfg.duration,
+    duration: dur,
     noteId: noteId ?? null,
     xpEarned: 0,
   });
   queuedNotifications.set([]);
   isActive.set(true);
   logger.info(
-    `[focusMode] Started focus session (${cfg.duration} min)${noteId ? ` for note ${noteId}` : ''}${isSessionActive ? ' (preserving timer state)' : ''}`
+    `[focusMode] Started focus session (${dur} min)${noteId ? ` for note ${noteId}` : ''}${isSessionActive ? ' (preserving timer state)' : ''}`
   );
 }
 
