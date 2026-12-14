@@ -143,9 +143,11 @@
   .step-schedule {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: var(--s3);
     flex: 1;
     min-height: 0;
+    text-align: center;
   }
 
   .step-title {
@@ -166,6 +168,8 @@
   .schedule-calendar {
     flex: 1;
     min-height: 0;
+    align-self: stretch;
+    text-align: left;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -188,6 +192,8 @@
     flex-direction: column;
     gap: var(--s2);
     overflow-y: auto;
+    width: min(560px, 100%);
+    text-align: left;
   }
 
   .order-item {

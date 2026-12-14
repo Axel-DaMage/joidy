@@ -20,15 +20,18 @@
     blockCount?: number;
     lightTaskIds?: number[];
   } = $props();
+
+  // Recap card inherits the primary goal's own color (StepChoose contract).
+  const goalColor = $derived(primaryGoal?.color || 'var(--xp)');
 </script>
 
 <div class="step-launch">
   <h2 class="step-title">{$t('ritual.steps.launch.title')}</h2>
   <p class="step-hint">{$t('ritual.steps.launch.hint')}</p>
 
-  <div class="launch-card" in:popIn>
+  <div class="launch-card" style="--goal-color: {goalColor}" in:popIn>
     <div class="launch-primary">
-      <Star size={16} color="var(--xp)" fill="var(--xp)" />
+      <Star size={16} color="var(--goal-color)" fill="var(--goal-color)" />
       <span class="launch-goal">{primaryGoal?.title ?? '—'}</span>
       <span class="launch-badge">{$t('ritual.choose.primary')}</span>
     </div>
@@ -73,9 +76,14 @@
     flex-direction: column;
     gap: var(--s3);
     padding: var(--s4);
-    border: 1px solid var(--border);
+    border: 1px solid color-mix(in srgb, var(--goal-color) 38%, var(--border));
+    border-top: 3px solid var(--goal-color);
     border-radius: var(--r);
-    background: var(--surface);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--goal-color) 8%, transparent) 0%,
+      var(--surface) 40%
+    );
     min-width: min(380px, 100%);
   }
 

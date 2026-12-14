@@ -52,12 +52,16 @@
   .step-checkin {
     display: flex;
     flex-direction: column;
-    gap: var(--s3);
+    align-items: center;
+    justify-content: center;
+    gap: var(--s4);
+    flex: 1;
+    text-align: center;
   }
 
   .step-title {
     margin: 0;
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 700;
   }
 
@@ -71,13 +75,13 @@
   .checkin-block {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: var(--s2);
-    padding: var(--s3);
+    align-items: center;
+    gap: var(--s3);
+    padding: var(--s4);
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
-    max-width: 420px;
+    width: min(460px, 100%);
   }
 
   .checkin-logged {
@@ -93,31 +97,35 @@
 
   .energy-scale {
     display: flex;
-    gap: var(--s1);
+    justify-content: center;
+    gap: var(--s2);
   }
 
   .energy-btn {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--bg);
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: 14px;
     cursor: pointer;
     transition:
       border-color var(--t-fast),
       background var(--t-fast),
-      color var(--t-fast);
+      color var(--t-fast),
+      transform var(--t-fast);
   }
 
   .energy-btn:hover {
     background: var(--hover);
     color: var(--text-primary);
+    transform: translateY(-1px);
   }
 
   .energy-btn.selected {
     border-color: var(--xp);
+    background: color-mix(in srgb, var(--xp) 16%, var(--bg));
     color: var(--xp);
     font-weight: 700;
   }
