@@ -1746,7 +1746,12 @@
     "recentNotesEmpty": "Sin notas recientes",
     "viewAllNotes": "Ver todas →",
     "pomodorosDone": "{done} de {total} pomodoros completados",
-    "ghViewAll": "Ver todo en el panel"
+    "ghViewAll": "Ver todo en el panel",
+    "ghDigestTitle": "Cambios desde ayer",
+    "ghNoChanges": "Sin cambios en las últimas 24 h",
+    "ghMerged": "mergeado",
+    "ghClosed": "cerrado",
+    "ghDigestMsg": "GitHub: {merged} PRs mergeados · {closedPrs} PRs cerrados · {closedIssues} issues cerrados desde ayer"
   },
   "graph": {
     "searchPlaceholder": "Buscar en grafo...",
