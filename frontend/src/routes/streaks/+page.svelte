@@ -1125,7 +1125,7 @@
     max-width: 400px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r-xl);
     overflow: hidden;
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
     display: flex;
@@ -1187,7 +1187,7 @@
     padding: 10px 16px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-lg-md);
     color: var(--text-secondary);
     font-size: 13px;
     font-weight: 500;
@@ -1204,7 +1204,7 @@
     padding: 10px 16px;
     background: var(--error);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--r-lg-md);
     color: white;
     font-size: 13px;
     font-weight: 600;
@@ -1218,12 +1218,10 @@
   /* Sketch theme for delete modal */
   .delete-modal.theme-sketch {
     border: 1px dashed var(--text-muted);
-    border-radius: 2px;
   }
   .delete-modal.theme-sketch .btn-danger,
   .delete-modal.theme-sketch .btn-cancel {
     border: 1px dashed var(--text-muted);
-    border-radius: 2px;
     background: transparent;
     color: var(--text-primary);
   }
@@ -1298,7 +1296,6 @@
     border-color: color-mix(in srgb, var(--theme-ac) 70%, black);
     background: transparent;
     color: color-mix(in srgb, var(--theme-ac) 20%, black);
-    font-weight: 700;
   }
   .delete-modal.theme-lcd .btn-danger:hover {
     border-color: color-mix(in srgb, var(--theme-ac) 20%, black);

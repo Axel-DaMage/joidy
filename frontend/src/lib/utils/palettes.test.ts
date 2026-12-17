@@ -404,3 +404,87 @@ describe('palette engine (#1820)', () => {
     expect(slot?.presetId).toBe('forest');
   });
 });
+
+// ── Layout-token guardrail (#1892) ──────────────────────────────────────────
+
+describe('palette token emission — layout invariant (#1892)', () => {
+  // Preset/accent machinery may only write COLOR tokens. Spacing (--s*),
+  // radii (--r*), typography, z-index, motion and other layout tokens are
+  // owned by the component layer — a palette switch must never reflow the
+  // UI, so any future preset emitting one is a regression.
+  const COLOR_TOKEN_ALLOWLIST = new Set([
+    // paletteVariantTokens()
+    ...SURFACE_TOKENS,
+    // derivePalette() — accent trio layer
+    '--accent',
+    '--primary-rgb',
+    '--accent-gradient',
+    '--accent-contrast',
+    '--accent-contrast-text',
+    '--xp',
+    '--xp-2',
+    '--xp-3',
+    '--xp-dark',
+    '--xp-text',
+    '--xp-2-text',
+    '--xp-3-text',
+    '--xp-contrast-text',
+    '--plant',
+    '--plant-secondary',
+    '--plant-tertiary',
+    '--plant-glow',
+    '--plant-2',
+    '--plant-3',
+    // harmonized semantic ramp
+    '--success',
+    '--warning',
+    '--error',
+    '--info',
+    '--link',
+    '--today',
+    '--target',
+    // chart series
+    '--chart-1',
+    '--chart-2',
+    '--chart-3',
+    '--chart-4',
+    '--chart-5',
+    '--chart-6',
+  ]);
+
+  // Spacing (--s0_5…--s8), radii (--r, --r-*), fonts, z-index, motion
+  // (--t-*/--ease-*) and layout vars (e.g. --panel-w, --*-size).
+  const LAYOUT_TOKEN_RE = /^--(?:s\d|r(?:-|$)|font|z-|t-|ease|panel-w|size)/;
+
+  function collectEmittedTokens(): Set<string> {
+    const emitted = new Set<string>();
+    for (const preset of PALETTE_PRESETS) {
+      for (const theme of ['dark', 'light'] as const) {
+        const variant = preset[theme];
+        for (const key of Object.keys(paletteVariantTokens(variant))) emitted.add(key);
+        for (const key of Object.keys(
+          derivePalette(variant.accents, theme, {
+            bg: variant.bg,
+            surface: variant.surface,
+            text: variant.textPrimary,
+          })
+        )) {
+          emitted.add(key);
+        }
+      }
+    }
+    return emitted;
+  }
+
+  it('paletteVariantTokens + derivePalette emit only color-token keys', () => {
+    for (const token of collectEmittedTokens()) {
+      expect(COLOR_TOKEN_ALLOWLIST.has(token), token).toBe(true);
+    }
+  });
+
+  it('no spacing/radius/font/sizing/motion token is ever emitted', () => {
+    for (const token of collectEmittedTokens()) {
+      expect(token, token).not.toMatch(LAYOUT_TOKEN_RE);
+    }
+  });
+});

@@ -143,9 +143,9 @@
 <style>
   .streak-item {
     display: flex; align-items: center; gap: 10px;
-    padding: 10px 12px;
+    padding: var(--s2_5) var(--s3);
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 6px; cursor: pointer;
+    border-radius: var(--r); cursor: pointer;
     transition: all 0.15s; text-align: left; width: 100%;
     position: relative;
     overflow: hidden;
@@ -214,14 +214,14 @@
     box-shadow: inset 0 0 10px rgba(0,0,0,0.15);
   }
   .streak-item.theme-lcd .item-num {
-    font-family: var(--font-mono); color: color-mix(in srgb, var(--theme-ac) 20%, black); text-shadow: none; font-weight: 800;
+    font-family: var(--font-mono); color: color-mix(in srgb, var(--theme-ac) 20%, black); text-shadow: none;
   }
   .streak-item.theme-lcd .item-name {
-    color: color-mix(in srgb, var(--theme-ac) 20%, black); opacity: 0.9; font-weight: 700;
+    color: color-mix(in srgb, var(--theme-ac) 20%, black); opacity: 0.9;
   }
   .streak-item.theme-lcd .item-meta,
   .streak-item.theme-lcd .item-rem {
-    color: color-mix(in srgb, var(--theme-ac) 20%, black); opacity: 0.7; font-weight: 600;
+    color: color-mix(in srgb, var(--theme-ac) 20%, black); opacity: 0.7;
   }
   .streak-item.theme-lcd .item-emoji,
   .streak-item.theme-lcd .item-icon {
@@ -238,12 +238,10 @@
   }
   .streak-item.theme-neon .item-name {
     color: var(--text-primary);
-    font-weight: 600;
     text-shadow: 0 0 8px color-mix(in srgb, var(--theme-ac) 45%, transparent);
   }
   .streak-item.theme-neon .item-num {
     color: var(--text-primary);
-    font-weight: 700;
     text-shadow: 0 0 8px color-mix(in srgb, var(--theme-ac) 45%, transparent);
   }
   .streak-item.theme-neon .item-meta {
@@ -259,12 +257,11 @@
   }
 
   .streak-item.theme-sketch {
-    border: 1px dashed var(--theme-ac); border-radius: 2px;
+    border: 1px dashed var(--theme-ac);
   }
 
   .streak-item.theme-sketch .item-action-btn {
     border: 1px dashed var(--theme-ac);
-    border-radius: 2px;
     background: transparent;
   }
 
@@ -298,7 +295,9 @@
   /* System streaks (e.g. daily_ritual) — pinned first, distinct accent
      edge so they read as built-in rather than user-created (#1815). */
   .streak-item.system {
-    border-left: 3px solid var(--theme-ac);
+    /* Inset shadow instead of a wider border-left: the border box stays
+       1px on every edge so is_system never shifts the layout (#1892). */
+    box-shadow: inset 3px 0 0 var(--theme-ac);
     background: color-mix(in srgb, var(--theme-ac) 6%, var(--surface));
   }
   .streak-item.system:hover { background: color-mix(in srgb, var(--theme-ac) 10%, var(--surface)); }
@@ -311,7 +310,7 @@
     letter-spacing: 0.08em;
     color: var(--theme-ac);
     border: 1px solid color-mix(in srgb, var(--theme-ac) 45%, transparent);
-    border-radius: 3px;
+    border-radius: var(--r-xs);
     vertical-align: middle;
   }
 
@@ -420,7 +419,7 @@
   .item-action-btn {
     width: 20px; height: 20px;
     display: flex; align-items: center; justify-content: center;
-    border: 1px solid var(--border); border-radius: 5px;
+    border: 1px solid var(--border); border-radius: var(--r-md);
     background: var(--surface); color: var(--text-muted);
     padding: 0; cursor: pointer;
     transition: all 0.15s;
@@ -440,7 +439,7 @@
     .streak-item {
       flex-wrap: wrap;
       gap: 8px;
-      padding: 10px;
+      padding: var(--s2_5);
     }
 
     .streak-item .item-count {
