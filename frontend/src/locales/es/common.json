@@ -573,7 +573,12 @@
       },
       "rotatePool": "Grupo en rotación",
       "customAccents": "Tus colores de acento personalizados tienen prioridad sobre los del preset.",
-      "resetAccents": "Usar acentos del preset"
+      "resetAccents": "Usar acentos del preset",
+      "preview": "Vista previa",
+      "previewPreset": "Vista previa de {name}",
+      "previewing": "Vista previa de {name} — aún no se aplica",
+      "confirmPreview": "Aplicar",
+      "cancelPreview": "Cancelar"
     },
     "onboarding": {
       "title": "Asistente de inicio",

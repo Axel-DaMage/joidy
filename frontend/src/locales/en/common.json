@@ -573,7 +573,12 @@
       },
       "rotatePool": "Rotation pool",
       "customAccents": "Your custom accent colors override the preset accents.",
-      "resetAccents": "Use preset accents"
+      "resetAccents": "Use preset accents",
+      "preview": "Preview",
+      "previewPreset": "Preview {name}",
+      "previewing": "Previewing {name} — not applied yet",
+      "confirmPreview": "Apply",
+      "cancelPreview": "Cancel"
     },
     "onboarding": {
       "title": "Setup wizard",
