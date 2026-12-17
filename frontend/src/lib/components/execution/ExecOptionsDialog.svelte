@@ -1,14 +1,13 @@
 <script lang="ts">
   import ModalDialog from '$lib/components/ModalDialog.svelte';
-  import { Timer as TimerIcon, Crosshair, PanelsTopLeft } from '$lib/icons';
+  import { Timer as TimerIcon, PanelsTopLeft } from '$lib/icons';
       import { workMins, breakMins, running as pomRunning } from '$lib/stores/pomodoro';
-  import { config as focusConfig, updateConfig } from '$lib/stores/focusMode';
   import { t } from 'svelte-i18n';
 
   /**
    * Execution-mode options dialog — mirrors the global settings row pattern
    * (.section/.row/.toggle/.setting-input) scoped to this view:
-   * pomodoro durations, focus-mode config and rail visibility toggles.
+   * pomodoro durations and rail visibility toggles.
    */
 
   /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
@@ -26,24 +25,6 @@
     showNotes?: boolean;
   } = $props();
   /* eslint-enable prefer-const */
-
-  let fDur = $state(25);
-  let fBrk = $state(5);
-  let fCyc = $state(4);
-  $effect(() => {
-    const c = $focusConfig;
-    fDur = c.duration;
-    fBrk = c.breakDuration;
-    fCyc = c.cyclesBeforeLongBreak;
-  });
-
-  function commitFocusConfig() {
-    updateConfig({
-      duration: Number(fDur),
-      breakDuration: Number(fBrk),
-      cyclesBeforeLongBreak: Number(fCyc),
-    });
-  }
 
   function handleClose() {
     open = false;
@@ -81,48 +62,6 @@
       />
     </div>
     <p class="hint">{$t('executionPage.optPomodoroHint')}</p>
-  </section>
-
-  <section class="section">
-    <div class="section-title" style="color: var(--xp, var(--accent));">
-      <Crosshair size={12} /> {$t('executionPage.optFocus')}
-    </div>
-    <div class="row">
-      <div class="row-label"><span>{$t('executionPage.focusCfgWork')}</span></div>
-      <input
-        type="number"
-        min="1"
-        max="180"
-        class="setting-input mono"
-        bind:value={fDur}
-        onchange={commitFocusConfig}
-        aria-label={$t('executionPage.focusCfgWork')}
-      />
-    </div>
-    <div class="row">
-      <div class="row-label"><span>{$t('executionPage.focusCfgBreak')}</span></div>
-      <input
-        type="number"
-        min="1"
-        max="120"
-        class="setting-input mono"
-        bind:value={fBrk}
-        onchange={commitFocusConfig}
-        aria-label={$t('executionPage.focusCfgBreak')}
-      />
-    </div>
-    <div class="row">
-      <div class="row-label"><span>{$t('executionPage.focusCfgCycles')}</span></div>
-      <input
-        type="number"
-        min="1"
-        max="20"
-        class="setting-input mono"
-        bind:value={fCyc}
-        onchange={commitFocusConfig}
-        aria-label={$t('executionPage.focusCfgCycles')}
-      />
-    </div>
   </section>
 
   <section class="section">

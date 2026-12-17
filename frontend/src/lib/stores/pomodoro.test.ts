@@ -52,9 +52,11 @@ vi.mock('$lib/utils/userSettings', () => ({
 import {
   phase,
   resetTimer,
+  setSessionWorkMinutes,
   skipTimer,
   startTimer,
   running,
+  totalSec,
   workMins,
   breakMins,
   secondsLeft,
@@ -141,6 +143,83 @@ describe('pomodoro XP awarding', () => {
 
     expect(apiMock.gamification.pomodoro).toHaveBeenCalledWith({
       duration_minutes: 45,
+      pomodoro_id: expect.any(String),
+    });
+  });
+});
+
+describe('pomodoro session work-minutes override (#1890)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLAudioElement.prototype, 'play').mockResolvedValue(undefined);
+    apiMock.gamification.pomodoro.mockResolvedValue({ xp_awarded: 15 });
+    workMins.set(25);
+    breakMins.set(5);
+    resetTimer();
+  });
+
+  afterEach(() => {
+    resetTimer();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it('overrides totalSec in the work phase without touching or persisting prefs', async () => {
+    setSessionWorkMinutes(50);
+
+    expect(get(totalSec)).toBe(50 * 60);
+    expect(get(workMins)).toBe(25);
+
+    // The override never enters the workMins/breakMins persist path.
+    await vi.advanceTimersByTimeAsync(600);
+    expect(patchUserSettings).not.toHaveBeenCalled();
+    expect(apiMock.userSettings.set).not.toHaveBeenCalled();
+  });
+
+  it('only applies to the work phase', () => {
+    setSessionWorkMinutes(50);
+    phase.set('break');
+    expect(get(totalSec)).toBe(5 * 60);
+    phase.set('longBreak');
+    expect(get(totalSec)).toBe(15 * 60);
+    phase.set('work');
+    expect(get(totalSec)).toBe(50 * 60);
+  });
+
+  it('is cleared when the work phase ends', () => {
+    setSessionWorkMinutes(50);
+    phase.set('work');
+    secondsLeft.set(50 * 60);
+
+    skipTimer(); // work -> break: override dies with the phase
+    skipTimer(); // break -> work: back to the user's prefs
+
+    expect(get(phase)).toBe('work');
+    expect(get(totalSec)).toBe(25 * 60);
+    expect(get(secondsLeft)).toBe(25 * 60);
+  });
+
+  it('is cleared by resetTimer', () => {
+    setSessionWorkMinutes(50);
+    expect(get(totalSec)).toBe(50 * 60);
+
+    resetTimer();
+
+    expect(get(totalSec)).toBe(25 * 60);
+    expect(get(secondsLeft)).toBe(25 * 60);
+  });
+
+  it('awards XP for the overridden session length on natural completion', async () => {
+    setSessionWorkMinutes(50);
+    secondsLeft.set(50 * 60);
+    startTimer();
+
+    vi.setSystemTime(Date.now() + 50 * 60 * 1000 + 5_000);
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+
+    expect(apiMock.gamification.pomodoro).toHaveBeenCalledWith({
+      duration_minutes: 50,
       pomodoro_id: expect.any(String),
     });
   });

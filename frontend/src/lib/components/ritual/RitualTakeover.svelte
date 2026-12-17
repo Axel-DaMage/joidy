@@ -27,7 +27,8 @@
   import { locale } from '$lib/stores/locale';
   import { showNotification } from '$lib/stores/notifications';
   import { loadMood, todayMood } from '$lib/stores/mood';
-  import { startFocusMode, config as focusConfig } from '$lib/stores/focusMode';
+  import { startFocusMode } from '$lib/stores/focusMode';
+  import { workMins } from '$lib/stores/pomodoro';
   import { createNote } from '$lib/stores/notes';
   import {
     applyRitualSession,
@@ -79,8 +80,8 @@
   let lightTasks = $state<string[]>([]);
   let lightTaskIds = $state<number[]>([]);
   // First-pomodoro length picked on the Launch step (default = the user's
-  // configured focus duration, which may differ from 25).
-  let focusMins = $state(get(focusConfig).duration);
+  // configured pomodoro work duration, which may differ from 25 — #1890).
+  let focusMins = $state(get(workMins));
 
   let loading = $state(true);
   let steps = $state<RitualStepDef[]>([]);
