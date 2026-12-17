@@ -340,8 +340,9 @@ async def gmail_status(
     account = await _resolve_account(db, uid, account_id)
     if account is not None:
         caps = eas.account_capabilities(account)
+        account_connected = await eas.get_account_access_token(db, account) is not None
         return {
-            "connected": bool(account.credentials),
+            "connected": account_connected,
             "gmail_read": caps["read"],
             "gmail_modify": caps["modify"],
             "gmail_send": caps["send"],
@@ -350,7 +351,7 @@ async def gmail_status(
         }
     caps = gms.gmail_capabilities(db)
     return {
-        "connected": gts.is_connected(db),
+        "connected": await gts.has_valid_connection(db),
         "gmail_read": caps["read"],
         "gmail_modify": caps["modify"],
         "gmail_send": caps["send"],

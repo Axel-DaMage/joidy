@@ -124,6 +124,12 @@ COMMAND_TREE: list[dict[str, Any]] = [
     {"path": "streaks history <id>", "summary": "check-in history", "mutating": False, "options": ["--days"]},
     {"path": "streaks rm <id>", "summary": "delete a streak", "mutating": True, "confirm": True, "options": []},
     {
+        "path": "integrations status",
+        "summary": "connection state of Google/Gmail/Calendar/Contacts integrations",
+        "mutating": False,
+        "options": [],
+    },
+    {
         "path": "system up|down|restart|sleep|wake|status|logs",
         "summary": "manage the Docker stack (delegated to scripts/joidy.sh)",
         "mutating": True,
