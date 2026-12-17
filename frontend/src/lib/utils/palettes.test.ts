@@ -25,7 +25,11 @@ import {
 import {
   initPalettes,
   palettePrefs,
+  palettePreview,
   paletteResolution,
+  previewPalette,
+  cancelPalettePreview,
+  commitPalettePreview,
   selectPalettePreset,
   setPaletteSwitchMode,
   setTimeSlot,
@@ -402,5 +406,77 @@ describe('palette engine (#1820)', () => {
     const slot = savedPalette()?.timeSlots?.dawn;
     expect(slot?.hour).toBe(4);
     expect(slot?.presetId).toBe('forest');
+  });
+
+  // Live preset preview (#1891): the Settings gallery can paint a preset on
+  // the whole app before the user commits — never through persistence.
+  describe('live preset preview (#1891)', () => {
+    it('writes DOM tokens without touching any persistence layer', async () => {
+      boot();
+      const baseline = {
+        settings: localStorage.getItem('joidy-user-settings-v1'),
+        snapshot: localStorage.getItem('joidy-palette-snapshot'),
+        accents: localStorage.getItem('joidy-accent-colors'),
+      };
+      previewPalette('ocean');
+      expect(get(palettePreview)).toEqual({ presetId: 'ocean' });
+      await settle();
+      expect(token('--bg')).toBe('#0a1017');
+      expect(token('--xp')).toBe('#4aa8e0'); // preset accents land via tokens only
+      // The committed state is untouched: resolution + all storage keys.
+      expect(get(paletteResolution)).toEqual({ presetId: 'joidy', theme: 'dark' });
+      expect(localStorage.getItem('joidy-user-settings-v1')).toBe(baseline.settings);
+      expect(localStorage.getItem('joidy-palette-snapshot')).toBe(baseline.snapshot);
+      expect(localStorage.getItem('joidy-accent-colors')).toBe(baseline.accents);
+    });
+
+    it('cancel restores the committed palette tokens and clears preview state', async () => {
+      boot();
+      previewPalette('ocean');
+      await settle();
+      expect(token('--bg')).toBe('#0a1017');
+      cancelPalettePreview();
+      expect(get(palettePreview)).toBeNull();
+      await settle();
+      expect(token('--bg')).toBe('#000000');
+      expect(token('--xp')).toBe('#c8a96e');
+      expect(savedPalette()?.presetId ?? 'joidy').toBe('joidy');
+    });
+
+    it('commit persists the previewed preset through the normal select path', async () => {
+      boot();
+      previewPalette('ocean');
+      commitPalettePreview();
+      expect(get(palettePreview)).toBeNull();
+      expect(savedPalette()?.presetId).toBe('ocean');
+      expect(get(paletteResolution).presetId).toBe('ocean');
+      await settle();
+      expect(token('--bg')).toBe('#0a1017');
+      expect(token('--xp')).toBe('#4aa8e0');
+      // The anti-FOUC snapshot now holds the committed palette.
+      const snap = JSON.parse(localStorage.getItem('joidy-palette-snapshot')!);
+      expect(snap.tokens['--bg']).toBe('#0a1017');
+    });
+
+    it('re-resolution triggers cannot stomp an active preview', async () => {
+      boot();
+      previewPalette('ocean');
+      await settle();
+      // A base-theme edit would flip the fixed resolution to {joidy, light}
+      // via the themeMode subscription — suppressed while previewing.
+      themeMode.set('light');
+      expect(get(paletteResolution)).toEqual({ presetId: 'joidy', theme: 'dark' });
+      expect(token('--bg')).toBe('#0a1017'); // still ocean-dark, not joidy-light
+      expect(get(palettePreview)).toEqual({ presetId: 'ocean' });
+      themeMode.set('dark'); // restore
+    });
+
+    it('a committed select while previewing ends the preview', () => {
+      boot();
+      previewPalette('ocean');
+      selectPalettePreset('forest');
+      expect(get(palettePreview)).toBeNull();
+      expect(savedPalette()?.presetId).toBe('forest');
+    });
   });
 });
