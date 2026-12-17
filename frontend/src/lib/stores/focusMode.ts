@@ -2,7 +2,7 @@ import { writable, get } from 'svelte/store';
 import { logger } from '$lib/utils/logger';
 import {
   phase, running, secondsLeft, pomodorosDone, totalSec,
-  workMins, breakMins, startTimer, stopTimer, resetTimer,
+  workMins, startTimer, stopTimer, resetTimer, setSessionWorkMinutes,
 } from './pomodoro';
 import { showNotification, showXPGain, pingActivity } from './gamification';
 import { uiSidebarOpen } from './ui';
@@ -157,10 +157,10 @@ function deactivateZenMode() {
 }
 
 export function startFocusMode(noteId?: string, durationMins?: number) {
-  const cfg = get(config);
-  // Optional override (e.g. the ritual's launch step lets the user pick the
-  // first pomodoro length instead of the global default).
-  const dur = clampInt(durationMins ?? cfg.duration, 5, 180, cfg.duration);
+  // The pomodoro prefs are the single source of truth for the default
+  // session length; durationMins is a one-off override (e.g. the ritual's
+  // launch step lets the user pick the first pomodoro length).
+  const dur = clampInt(durationMins ?? get(workMins), 5, 180, get(workMins));
   const isTimerRunning = get(running);
   const isWorkPhase = get(phase) === 'work';
   const totalSeconds = get(totalSec);
@@ -169,9 +169,13 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
   const isSessionActive = isTimerRunning || hasProgress || !isWorkPhase;
 
   if (!isSessionActive) {
-    workMins.set(dur);
-    breakMins.set(cfg.breakDuration);
+    // Reset first: it clears phase/counters AND any stale session override.
     resetTimer();
+    // A one-off length is a transient per-session override — never written
+    // to workMins/breakMins, so the persisted pomodoro prefs survive focus
+    // sessions (#1890). It must be applied after resetTimer() (which clears
+    // overrides) and before startTimer() so totalSec/secondsLeft use it.
+    setSessionWorkMinutes(durationMins !== undefined ? dur : null);
     phase.set('work');
     secondsLeft.set(dur * 60);
     pomodorosDone.set(0);

@@ -21,11 +21,21 @@ export const secondsLeft = writable(25 * 60);
 export const pomodorosDone = writable(0);
 let pomodoroPrefsReady = false;
 
+// Transient per-session work-length override (e.g. focus mode launched with
+// a one-off duration). NEVER persisted — it sits outside the
+// workMins/breakMins subscribe-persist path, so callers get a temporary
+// session length without clobbering the user's pomodoro prefs (#1890).
+const sessionWorkMinutes = writable<number | null>(null);
+
+export function setSessionWorkMinutes(mins: number | null) {
+  sessionWorkMinutes.set(mins);
+}
+
 // Derived purely for total seconds based on current phase and presets
 export const totalSec = derived(
-  [phase, workMins, breakMins],
-  ([$phase, $workMins, $breakMins]) => {
-    if ($phase === 'work') return $workMins * 60;
+  [phase, workMins, breakMins, sessionWorkMinutes],
+  ([$phase, $workMins, $breakMins, $sessionWorkMinutes]) => {
+    if ($phase === 'work') return ($sessionWorkMinutes ?? $workMins) * 60;
     if ($phase === 'break') return $breakMins * 60;
     return LONG_MINS * 60;
   }
@@ -43,7 +53,11 @@ function debouncedPersist() {
 }
 
 workMins.subscribe(val => {
-  if (!get(running) && get(phase) === 'work') secondsLeft.set(val * 60);
+  // A live session override keeps its own countdown — editing the pref
+  // mid-session must not resize a paused one-off session (#1890).
+  if (!get(running) && get(phase) === 'work' && get(sessionWorkMinutes) === null) {
+    secondsLeft.set(val * 60);
+  }
   debouncedPersist();
 });
 breakMins.subscribe(val => {
@@ -244,8 +258,10 @@ export function advance(natural = false) {
 
   if (currentPhase === 'work') {
     if (natural) {
-      awardPomodoroXp(get(workMins));
+      awardPomodoroXp(get(sessionWorkMinutes) ?? get(workMins));
     }
+    // One-off session lengths die with the work phase they applied to.
+    sessionWorkMinutes.set(null);
     const done = get(pomodorosDone) + 1;
     pomodorosDone.set(done);
     phase.set(done % 4 === 0 ? 'longBreak' : 'break');
@@ -302,6 +318,7 @@ export function toggleTimer() {
 
 export function resetTimer() {
   stopTimer();
+  sessionWorkMinutes.set(null);
   phase.set('work');
   pomodorosDone.set(0);
   secondsLeft.set(get(workMins) * 60);
