@@ -437,7 +437,7 @@
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 24px);
     background: var(--bg); border: 1px solid var(--border);
-    border-radius: 12px; display: flex; flex-direction: column;
+    border-radius: var(--r-xl); display: flex; flex-direction: column;
     overflow: hidden;
     transition: height 0.25s ease;
   }
@@ -489,7 +489,7 @@
     display: flex; align-items: center; gap: 16px;
     padding: 18px 20px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r);
     background: var(--surface);
     position: relative;
     overflow: hidden;
@@ -558,10 +558,10 @@
     box-shadow: inset 0 0 10px rgba(0,0,0,0.15);
   }
   .preview-card.theme-lcd .preview-name {
-    color: color-mix(in srgb, var(--theme-ac) 20%, black); font-weight: 700;
+    color: color-mix(in srgb, var(--theme-ac) 20%, black);
   }
   .preview-card.theme-lcd .preview-meta {
-    color: color-mix(in srgb, var(--theme-ac) 20%, black); opacity: 0.7; font-weight: 600;
+    color: color-mix(in srgb, var(--theme-ac) 20%, black); opacity: 0.7;
   }
   .preview-card.theme-lcd .preview-emoji,
   .preview-card.theme-lcd .preview-icon :global(svg) {
@@ -575,7 +575,6 @@
   }
   .preview-card.theme-neon .preview-name {
     color: var(--text-primary);
-    font-weight: 600;
     text-shadow: 0 0 8px color-mix(in srgb, var(--theme-ac) 45%, transparent);
   }
   .preview-card.theme-neon .preview-meta {
@@ -592,7 +591,7 @@
   }
 
   .preview-card.theme-sketch {
-    border: 1px dashed var(--theme-ac); border-radius: 2px;
+    border: 1px dashed var(--theme-ac);
   }
 
   .preview-icon {
@@ -641,7 +640,7 @@
 
   .field input {
     background: var(--surface); border: 1px solid var(--border);
-    padding: 8px 12px; border-radius: 4px; color: var(--text-primary);
+    padding: 8px 12px; border-radius: var(--r); color: var(--text-primary);
     font-size: 13px; outline: none; transition: border-color 0.15s;
   }
   .field input:focus { border-color: var(--text-muted); }
@@ -690,7 +689,7 @@
   .freq-btn {
     flex: 1; padding: 7px; font-size: 12px;
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; color: var(--text-muted); cursor: pointer;
+    border-radius: var(--r); color: var(--text-muted); cursor: pointer;
     transition: all 0.15s; font-family: var(--font-mono);
   }
   .freq-btn:hover { border-color: var(--text-muted); }
@@ -699,7 +698,7 @@
   .freq-n-row {
     display: flex; align-items: center; gap: 8px;
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; padding: 8px 12px;
+    border-radius: var(--r); padding: 8px 12px;
   }
   .freq-n-label {
     font-size: 12px; color: var(--text-muted); font-family: var(--font-mono);
@@ -708,7 +707,7 @@
   .freq-n-input {
     width: 60px;
     background: var(--bg); border: 1px solid var(--border);
-    border-radius: 4px; padding: 4px 8px; color: var(--text-primary);
+    border-radius: var(--r); padding: 4px 8px; color: var(--text-primary);
     font-size: 13px; outline: none; text-align: center;
     -moz-appearance: textfield; appearance: textfield;
   }
@@ -727,14 +726,14 @@
   .icon-type-btn {
     flex: 1; padding: 6px; font-size: 11px; font-family: var(--font-mono);
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; color: var(--text-muted); cursor: pointer;
+    border-radius: var(--r); color: var(--text-muted); cursor: pointer;
     transition: all 0.15s;
   }
   .icon-type-btn.selected { border-color: var(--text-primary); color: var(--text-primary); }
   .icon-suggest-btn {
     align-self: center;
     padding: 3px 10px; font-size: 10px; font-family: var(--font-mono);
-    background: transparent; border: 1px solid var(--border); border-radius: 4px;
+    background: transparent; border: 1px solid var(--border); border-radius: var(--r);
     color: var(--text-muted); cursor: pointer; transition: all 0.15s;
   }
   .icon-suggest-btn:hover { color: var(--text-primary); border-color: var(--text-primary); }
@@ -766,7 +765,7 @@
   .emoji-btn {
     width: 36px; height: 36px; font-size: 18px;
     background: none; border: 1px solid transparent;
-    cursor: pointer; border-radius: 4px; display: flex;
+    cursor: pointer; border-radius: var(--r); display: flex;
     align-items: center; justify-content: center; transition: all 0.15s;
     filter: contrast(1.15) brightness(1.1); color: inherit; line-height: 1;
   }
@@ -782,7 +781,7 @@
   .theme-btn {
     padding: 8px 4px; font-size: 11px;
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; color: var(--text-muted);
+    border-radius: var(--r); color: var(--text-muted);
     cursor: pointer; transition: all 0.15s; font-family: var(--font-mono);
     text-align: center;
     white-space: nowrap;
@@ -802,7 +801,7 @@
   .color-btn {
     width: 32px; height: 32px;
     border: 2px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--r-lg-md);
     cursor: pointer;
     transition: all 0.15s;
     padding: 0;
@@ -828,7 +827,7 @@
     width: 36px;
     height: 36px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-lg-md);
     flex-shrink: 0;
     overflow: hidden;
     position: relative;
@@ -852,7 +851,7 @@
     flex: none;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     padding: 8px 12px;
     font-size: 13px;
     color: var(--text-primary);
@@ -873,7 +872,7 @@
 
   .btn-cancel {
     padding: 8px 16px; background: var(--elevated);
-    border: 1px solid var(--border); border-radius: 6px;
+    border: 1px solid var(--border); border-radius: var(--r-lg-md);
     color: var(--text-secondary); font-size: 13px; cursor: pointer;
     transition: all 0.2s;
   }
@@ -882,7 +881,7 @@
   .btn-archive {
     display: inline-flex; align-items: center; gap: 6px;
     padding: 8px 14px; background: var(--surface);
-    border: 1px solid var(--border); border-radius: 8px;
+    border: 1px solid var(--border); border-radius: var(--r-lg);
     color: var(--text-secondary); font-size: 13px; font-weight: 500;
     cursor: pointer; transition: all 0.15s;
   }
@@ -890,7 +889,7 @@
 
   .btn-save {
     padding: 8px 20px; background: var(--btn-color, var(--text-primary));
-    border: none; border-radius: 6px; color: var(--bg);
+    border: none; border-radius: var(--r-lg-md); color: var(--bg);
     font-size: 13px; font-weight: 600; cursor: pointer;
     transition: all 0.2s;
   }
@@ -902,7 +901,6 @@
   .modal-footer.theme-sketch .btn-cancel,
   .modal-footer.theme-sketch .btn-archive {
     border: 1px dashed var(--text-muted);
-    border-radius: 2px;
     background: transparent;
     color: var(--text-primary);
   }
