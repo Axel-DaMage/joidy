@@ -121,6 +121,26 @@ def test_status_connected_write(client, db_session, monkeypatch):
     assert data["contacts_write"] is True
 
 
+def test_status_false_when_expired_grant_cannot_refresh(client, db_session, monkeypatch):
+    """Contacts status uses the same operational validity check as Google:
+    a revoked/expired refresh grant must not surface as connected."""
+    monkeypatch.setattr("config.settings.secret_key", "test-secret")
+    gts.store_tokens(
+        db_session,
+        access_token="EXPIRED_ACCESS",
+        refresh_token="REVOKED_REFRESH",
+        expires_in=-100,
+        token_type="Bearer",
+        scope=GOOGLE_WRITE_SCOPE,
+    )
+
+    with patch("services.google_token_service.refresh_access_token", new=AsyncMock(return_value=None)):
+        resp = client.get("/integrations/contacts/status")
+
+    assert resp.status_code == 200
+    assert resp.json()["connected"] is False
+
+
 def test_endpoints_require_auth(client_no_auth):
     assert client_no_auth.get("/integrations/contacts/").status_code == 401
     assert client_no_auth.get("/integrations/contacts/status").status_code == 401

@@ -134,3 +134,16 @@ async def get_valid_access_token(db: Session) -> str | None:
     db.commit()
 
     return new_access
+
+
+async def has_valid_connection(db: Session) -> bool:
+    """Return True only when the stored grant can produce a usable access token.
+
+    ``is_connected`` is intentionally a cheap storage-level predicate used by
+    synchronous business logic: it only proves that a decryptable refresh token
+    exists. User-facing status endpoints need the stronger operational answer —
+    an expired/revoked grant must report disconnected instead of a false
+    positive. When the cached access token has expired this refreshes it through
+    Google; a refresh failure therefore correctly surfaces as disconnected.
+    """
+    return await get_valid_access_token(db) is not None

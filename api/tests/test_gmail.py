@@ -163,6 +163,26 @@ def test_status_connected_readonly(client, db_session, monkeypatch):
     assert data["gmail_send"] is False
 
 
+def test_status_false_when_shared_grant_cannot_refresh(client, db_session, monkeypatch):
+    """The Gmail status must not report a live connection when the expired
+    shared grant is rejected by Google."""
+    monkeypatch.setattr("config.settings.secret_key", "test-secret")
+    gts.store_tokens(
+        db_session,
+        access_token="EXPIRED_ACCESS",
+        refresh_token="REVOKED_REFRESH",
+        expires_in=-100,
+        token_type="Bearer",
+        scope=GMAIL_MODIFY_SCOPE,
+    )
+
+    with patch("services.google_token_service.refresh_access_token", new=AsyncMock(return_value=None)):
+        resp = client.get("/integrations/gmail/status")
+
+    assert resp.status_code == 200
+    assert resp.json()["connected"] is False
+
+
 def test_status_connected_full(client, db_session, monkeypatch):
     _connect(db_session, monkeypatch, GMAIL_MODIFY_SCOPE)
     resp = client.get("/integrations/gmail/status")
@@ -1021,7 +1041,13 @@ def test_json_roundtrip_no_secrets():
 # ---------------------------------------------------------------------------
 
 
-def _connect_account(db_session, monkeypatch, address: str = "me@x.com", scope: str = GMAIL_MODIFY_SCOPE):
+def _connect_account(
+    db_session,
+    monkeypatch,
+    address: str = "me@x.com",
+    scope: str = GMAIL_MODIFY_SCOPE,
+    expires_in: int = 3600,
+):
     """Store a gmail ``email_accounts`` row with its own credential blob.
 
     Uses ``store_gmail_tokens`` so the EncryptedText column is exercised for
@@ -1039,7 +1065,7 @@ def _connect_account(db_session, monkeypatch, address: str = "me@x.com", scope: 
             {
                 "access_token": "ACCOUNT_TOKEN",
                 "refresh_token": "ACCOUNT_REFRESH",
-                "expires_in": 3600,
+                "expires_in": expires_in,
                 "token_type": "Bearer",
                 "scope": scope,
             },
@@ -1114,6 +1140,18 @@ def test_status_account_scoped(client, db_session, monkeypatch):
     assert data["gmail_modify"] is False
     assert data["gmail_send"] is False
     assert [a["email_address"] for a in data["accounts"]] == ["me@x.com"]
+
+
+def test_status_account_scoped_false_when_grant_cannot_refresh(client, db_session, monkeypatch):
+    """Per-account status must validate the mailbox's own grant — credential
+    material merely being present is not proof that Google still accepts it."""
+    account = _connect_account(db_session, monkeypatch, expires_in=-100)
+
+    with patch("services.google_token_service.refresh_access_token", new=AsyncMock(return_value=None)):
+        resp = client.get(f"/integrations/gmail/status?account_id={account.id}")
+
+    assert resp.status_code == 200
+    assert resp.json()["connected"] is False
 
 
 def test_status_unknown_account_404(client):

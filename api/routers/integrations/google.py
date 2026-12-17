@@ -139,9 +139,9 @@ async def google_connect(
 
 
 @router.get("/status", dependencies=[Depends(get_current_user)])
-def google_status(db: Session = Depends(get_db)):
-    """Check if Google integration is connected."""
-    connected = gts.is_connected(db)
+async def google_status(db: Session = Depends(get_db)):
+    """Check if Google integration can produce a usable access token."""
+    connected = await gts.has_valid_connection(db)
     return {"connected": connected}
 
 
@@ -254,13 +254,13 @@ class GoogleCalendarSyncResult(BaseModel):
 
 
 @router.get("/calendar/status")
-def google_calendar_status(
+async def google_calendar_status(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
     """Sync status: last run, cached calendars and event count."""
     status = gcs.get_sync_status(db)
-    status["connected"] = gts.is_connected(db)
+    status["connected"] = await gts.has_valid_connection(db)
     return status
 
 

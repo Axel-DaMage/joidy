@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 from models.google_calendar_event import GoogleCalendarEvent
 from models.google_calendar_sync import GoogleCalendarSyncState
+from services import google_token_service as gts
 
 
 def test_calendar_status_empty(client):
@@ -19,6 +20,26 @@ def test_calendar_status_empty(client):
     assert body["calendars"] == 0
     assert body["cached_events"] == 0
     assert body["last_synced_at"] is None
+
+
+def test_calendar_status_false_when_expired_grant_cannot_refresh(client, db_session, monkeypatch):
+    """Calendar status must reflect whether the stored Google grant still
+    works, not merely whether ciphertext exists in the database."""
+    monkeypatch.setattr("config.settings.secret_key", "test-secret")
+    gts.store_tokens(
+        db_session,
+        access_token="EXPIRED_ACCESS",
+        refresh_token="REVOKED_REFRESH",
+        expires_in=-100,
+        token_type="Bearer",
+        scope="calendar",
+    )
+
+    with patch("services.google_token_service.refresh_access_token", new=AsyncMock(return_value=None)):
+        resp = client.get("/integrations/google/calendar/status")
+
+    assert resp.status_code == 200
+    assert resp.json()["connected"] is False
 
 
 def test_calendar_sync_not_connected_returns_401(client):

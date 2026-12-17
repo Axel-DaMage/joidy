@@ -294,14 +294,14 @@ def _payload(body: ContactWriteIn) -> dict:
 
 
 @router.get("/status", response_model=ContactsStatusOut)
-def contacts_status(
+async def contacts_status(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
     """Connection state plus contacts read/write scope capability."""
     can_read, can_write = gccs.contacts_capabilities(db)
     return {
-        "connected": gts.is_connected(db),
+        "connected": await gts.has_valid_connection(db),
         "contacts_read": can_read,
         "contacts_write": can_write,
     }
