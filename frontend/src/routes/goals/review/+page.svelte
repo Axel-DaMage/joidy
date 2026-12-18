@@ -129,6 +129,9 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s2);
+    width: 100%;
+    max-width: 880px;
+    margin: 0 auto;
   }
 
   .review-back {
@@ -143,6 +146,11 @@
     align-items: flex-end;
     gap: var(--s3);
     flex-wrap: wrap;
+    /* Aligned with the GoalReviewFlow column (max-width 880) so the strip
+       reads as part of the same centered content axis (#1898). */
+    width: 100%;
+    max-width: 880px;
+    margin: 0 auto;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r);
