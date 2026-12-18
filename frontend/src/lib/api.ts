@@ -2103,6 +2103,7 @@ export const api = {
         google_client_id: string | null;
         google_client_secret: string | null;
         google_redirect_uri: string | null;
+        google_gmail_pubsub_topic: string | null;
         openai_base_url: string | null;
         llm_model: string | null;
         embedding_model: string | null;
@@ -2125,6 +2126,7 @@ export const api = {
       google_client_id?: string;
       google_client_secret?: string;
       google_redirect_uri?: string;
+      google_gmail_pubsub_topic?: string;
       openai_api_key?: string;
       openai_base_url?: string;
       llm_model?: string;
