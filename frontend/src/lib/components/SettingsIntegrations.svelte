@@ -32,3 +32,13 @@
     <SettingsSpotify />
   {/if}
 </div>
+
+<style>
+  /* Vertical rhythm between integration blocks (#1897): a consistent gap
+     instead of collapsing against each other's 6px row padding. */
+  .section-content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+</style>

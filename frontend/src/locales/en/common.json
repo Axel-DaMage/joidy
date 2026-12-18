@@ -282,7 +282,12 @@
       "watchStop": "Stop",
       "watchOk": "Watch registered",
       "watchStopped": "Watch stopped",
-      "watchError": "Could not update the watch"
+      "watchError": "Could not update the watch",
+      "watchTopicLabel": "Pub/Sub topic",
+      "watchTopicHint": "Push notifications need a Pub/Sub topic. Create one in Google Cloud Console (Pub/Sub → Topics) and paste its full resource name here.",
+      "watchTopicLink": "Google Cloud Pub/Sub",
+      "watchTopicSaved": "Pub/Sub topic saved",
+      "watchTopicError": "Could not save the Pub/Sub topic"
     },
     "accounts": {
       "title": "Connected mailboxes",
@@ -293,7 +298,14 @@
       "disconnecting": "Disconnecting…",
       "disconnected": "Account disconnected",
       "disconnectError": "Could not disconnect the account",
-      "pending": "Pending mailbox"
+      "pending": "Pending mailbox",
+      "active": "Active",
+      "inactive": "Inactive"
+    }
+  },
+  "google": {
+    "settings": {
+      "authFailed": "Google authorization failed or was cancelled."
     }
   },
   "executionPage": {

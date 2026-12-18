@@ -282,7 +282,12 @@
       "watchStop": "Detener",
       "watchOk": "Watch registrado",
       "watchStopped": "Watch detenido",
-      "watchError": "No se pudo actualizar el watch"
+      "watchError": "No se pudo actualizar el watch",
+      "watchTopicLabel": "Topic de Pub/Sub",
+      "watchTopicHint": "Las notificaciones push necesitan un topic de Pub/Sub. Créalo en Google Cloud Console (Pub/Sub → Topics) y pega su nombre completo aquí.",
+      "watchTopicLink": "Google Cloud Pub/Sub",
+      "watchTopicSaved": "Topic de Pub/Sub guardado",
+      "watchTopicError": "No se pudo guardar el topic de Pub/Sub"
     },
     "accounts": {
       "title": "Buzones conectados",
@@ -293,7 +298,14 @@
       "disconnecting": "Desconectando…",
       "disconnected": "Cuenta desconectada",
       "disconnectError": "No se pudo desconectar la cuenta",
-      "pending": "Buzón pendiente"
+      "pending": "Buzón pendiente",
+      "active": "Activo",
+      "inactive": "Inactivo"
+    }
+  },
+  "google": {
+    "settings": {
+      "authFailed": "La autorización con Google falló o fue cancelada."
     }
   },
   "executionPage": {
