@@ -15,6 +15,7 @@ import AtSign from 'lucide-svelte/icons/at-sign';
 import Award from 'lucide-svelte/icons/award';
 import Ban from 'lucide-svelte/icons/ban';
 import Banknote from 'lucide-svelte/icons/banknote';
+import Bell from 'lucide-svelte/icons/bell';
 import BellRing from 'lucide-svelte/icons/bell-ring';
 import Bike from 'lucide-svelte/icons/bike';
 import Bold from 'lucide-svelte/icons/bold';
@@ -241,6 +242,7 @@ export const LUCIDE_SET: Record<string, any> = {
   Award,
   Ban,
   Banknote,
+  Bell,
   BellRing,
   Bike,
   Bold,

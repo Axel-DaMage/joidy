@@ -171,6 +171,10 @@ const USER_DATA_KEYS = [
   'joidy-graph-color-groups',
   // Vault folder paths → icon/color metadata (#1325).
   'joidy-folder-meta',
+  // Notification-center history (#1900) — messages embed note titles and
+  // other user content; also cleared via SESSION_RESET_EVENT in
+  // notifications.ts.
+  'joidy-notification-history',
 ] as const;
 
 const USER_DATA_PREFIXES = [

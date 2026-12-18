@@ -16,6 +16,8 @@
   import StatusBarTimers from '$lib/components/StatusBarTimers.svelte';
   import Login from '$lib/components/Login.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
+  import NotificationCenter from '$lib/components/NotificationCenter.svelte';
+  import { recordNotification } from '$lib/stores/notifications';
   import { api, apiWsUrl, refreshAccessToken, type Goal, type PersonalStreak } from '$lib/api';
   import { isAuthenticated, getToken } from '$lib/stores/session';
   import { appHeaderTabs } from '$lib/stores/appHeader';
@@ -244,7 +246,11 @@
   let now = $state(new Date());
   let pendingTasks = $state(0);
   let pendingStreaks = $state(0);
-  let streaksNotified = false;
+  // Pending-streak reminder cadence (#1900): while check-ins stay pending the
+  // reminder re-fires at most once per interval instead of once per session;
+  // the timestamp re-arms as soon as nothing is pending.
+  const STREAK_REMINDER_INTERVAL_MS = 30 * 60 * 1000;
+  let lastStreakReminderAt = 0;
   let lastFooterStatsFetch = 0;
   let lastStatsLoad = 0;
 
@@ -478,11 +484,12 @@
       if (files > 1) {
         queueNotificationIfActive(
           $t('sync.syncedManyFromVault', { values: { count: files } }),
-          'info'
+          'info',
+          resolve('/notes')
         );
       }
       if (xp > 0) {
-        queueNotificationIfActive($t('layout.xpGained', { values: { xp } }), 'level');
+        queueNotificationIfActive($t('layout.xpGained', { values: { xp } }), 'level', resolve('/'));
       }
     };
 
@@ -528,7 +535,8 @@
             if (!vaultSyncActive) {
               queueNotificationIfActive(
                 $t('layout.noteCreated', { values: { title: msg.title } }),
-                'success'
+                'success',
+                resolve('/notes')
               );
             }
             scheduleNotesRefresh();
@@ -536,7 +544,8 @@
             if (!vaultSyncActive) {
               queueNotificationIfActive(
                 $t('layout.noteUpdated', { values: { title: msg.title } }),
-                'info'
+                'info',
+                resolve('/notes')
               );
             }
             scheduleNotesRefresh();
@@ -548,14 +557,16 @@
             } else {
               queueNotificationIfActive(
                 $t('layout.xpGained', { values: { xp: msg.xp } }),
-                'level'
+                'level',
+                resolve('/')
               );
             }
             scheduleStatsRefresh();
           } else if (msg.type === 'streak_updated') {
             queueNotificationIfActive(
               $t('layout.streakReached', { values: { days: msg.streak } }),
-              'info'
+              'info',
+              resolve('/streaks')
             );
             scheduleStatsRefresh();
           } else if (msg.type === 'vault_synced') {
@@ -565,7 +576,8 @@
             if (syncBurst.recordFile() === 1 && !vaultSyncActive) {
               queueNotificationIfActive(
                 $t('sync.syncedFromVault', { values: { title: msg.title } }),
-                'info'
+                'info',
+                resolve('/notes')
               );
             }
             scheduleNotesRefresh();
@@ -580,8 +592,16 @@
             vaultSyncTimeout = null;
             flushSyncBurst();
             vaultSyncActive = true;
+            // Lifecycle markers never toast, but the notification center
+            // history still records them (#1900).
+            recordNotification($t('sync.syncingVault'), 'info', resolve('/notes'));
           } else if (msg.type === 'vault_sync_complete') {
             scheduleNotesRefresh();
+            recordNotification(
+              $t('sync.totalSynced', { values: { count: Number(msg.total_synced) || 0 } }),
+              'info',
+              resolve('/notes')
+            );
             if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
             vaultSyncTimeout = null;
             flushSyncBurst();
@@ -589,6 +609,20 @@
             vaultSyncTimeout = setTimeout(() => {
               vaultSyncPulse = false;
             }, 2000);
+          } else if (msg.type === 'pong') {
+            // Keepalive reply — not a user-facing notification.
+          } else if (typeof msg.type === 'string') {
+            // Forward-compat (#1900): any broadcast type the handler does not
+            // know yet (e.g. future gmail/push events) still lands in the
+            // history instead of being silently dropped.
+            recordNotification(
+              typeof msg.message === 'string'
+                ? msg.message
+                : typeof msg.title === 'string'
+                  ? msg.title
+                  : $t('notifications.event', { values: { type: msg.type } }),
+              'info'
+            );
           }
         } catch (e) {
           logger.error('[layout] Error parsing WebSocket message:', e);
@@ -690,11 +724,17 @@
             topStreak = pickTopStreak(streaks);
             setCachedData('streaks', streaks);
 
-            if (newPendingStreaks > 0 && !streaksNotified) {
-              streaksNotified = true;
+            // Periodic reminder (#1900): re-notify every
+            // STREAK_REMINDER_INTERVAL_MS while streaks remain pending
+            // instead of once per session; re-arms when none are pending.
+            if (newPendingStreaks === 0) {
+              lastStreakReminderAt = 0;
+            } else if (Date.now() - lastStreakReminderAt >= STREAK_REMINDER_INTERVAL_MS) {
+              lastStreakReminderAt = Date.now();
               showNotification(
                 $t('layout.pendingStreaksToday', { values: { count: newPendingStreaks } }),
-                'info'
+                'info',
+                resolve('/streaks')
               );
             }
           })
@@ -1171,6 +1211,8 @@
           </button>
         {/if}
       </span>
+      <!-- Notification center (#1900): bell + persistent history panel. -->
+      <NotificationCenter />
       <button
         class="btn btn-ghost btn-icon"
         title={$t('common.settings')}

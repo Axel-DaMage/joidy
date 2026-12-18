@@ -1814,6 +1814,18 @@
     "globalError": "Global error",
     "rejectedPromise": "Rejected promise"
   },
+  "notifications": {
+    "title": "Notifications",
+    "unread": "{count} unread",
+    "empty": "No notifications yet",
+    "markAllRead": "Mark all as read",
+    "clearHistory": "Clear history",
+    "justNow": "now",
+    "minutesAgo": "{count}m ago",
+    "hoursAgo": "{count}h ago",
+    "daysAgo": "{count}d ago",
+    "event": "Event: {type}"
+  },
   "ai": {
     "title": "Artificial Intelligence",
     "checking": "Checking…",
