@@ -16,7 +16,12 @@ from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
     write_env,
 )
 from services.inbox_service import InboxConflictError, InboxValidationError
-from services.joidy_vault_writer import validate_managed_folder
+from services.joidy_vault_writer import (
+    get_daily_dir,
+    get_objectives_dir,
+    get_skills_dir,
+    validate_managed_folder,
+)
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/config", tags=["config"])
@@ -264,6 +269,18 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
     # startup pass retries once the stack is recreated, #784).
     if vault_changed:
         inbox_service.ensure_inbox_folder(db)
+
+    # Eagerly materialize the configured managed folders (#1819): before this
+    # they appeared only on first lazy write, so a folder renamed via
+    # Settings/onboarding was invisible in the vault until a goal/daily file
+    # was generated. The getters are idempotent (mkdir exist_ok), confined to
+    # the vault, validate the stored name, and no-op when no vault is
+    # reachable. On-disk rename/adopt of a previous folder is deliberately
+    # out of scope — only the inbox owns that matrix (#1811).
+    if vault_changed or (managed_folder_defaults.keys() & update_data.keys()):
+        get_daily_dir()
+        get_objectives_dir()
+        get_skills_dir()
 
     result: dict = {"status": "ok", "message": "Configuration updated."}
     if inbox_folder_result is not None:

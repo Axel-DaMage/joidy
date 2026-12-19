@@ -11,7 +11,9 @@ import { loadUserSettings, patchUserSettings } from './userSettings';
  * available (the backend is the functional source): `vaultFolders.inbox` →
  * `vault_inbox_folder` (POST /config — owns the inbox rename/adopt/create
  * matrix server-side, #1811), `vaultFolders.dailyNotes` →
- * `daily_notes_folder`, `ritual.dayCutoffHour` → `ritual_day_cutoff_hour`,
+ * `daily_notes_folder`, `vaultFolders.objectives` →
+ * `vault_objectives_folder`, `vaultFolders.skills` →
+ * `vault_skills_folder`, `ritual.dayCutoffHour` → `ritual_day_cutoff_hour`,
  * `ritual.weeklyReviewDay` → `PUT /goals/review/settings`, and the ritual
  * secondary-limit / startup-lock toggles → dedicated `user_settings` keys
  * (`ritual_secondary_limit`, `ritual_startup_lock`, #1807). Pomodoro
@@ -186,8 +188,12 @@ export function resolveRitualPrefs(
 export interface BackendPrefillInput {
   /** GET /config `vault_inbox_folder`. */
   vaultInboxFolder?: unknown;
+  /** GET /config `vault_objectives_folder`. */
+  vaultObjectivesFolder?: unknown;
   /** GET /config `daily_notes_folder`. */
   dailyNotesFolder?: unknown;
+  /** GET /config `vault_skills_folder`. */
+  vaultSkillsFolder?: unknown;
   /** GET /config `ritual_day_cutoff_hour` (stored as a string). */
   cutoffHour?: unknown;
   /** GET /goals/review/status `review_weekday` (date.weekday(): Mon = 0). */
@@ -230,11 +236,24 @@ function parseSecondaryLimit(value: unknown): 'auto' | number | undefined {
  */
 export function backendPrefill(input: BackendPrefillInput): BackendPrefill {
   const vaultFolders: BackendPrefill['vaultFolders'] = {};
-  if (typeof input.vaultInboxFolder === 'string' && input.vaultInboxFolder.trim()) {
-    vaultFolders.inbox = input.vaultInboxFolder.trim();
-  }
-  if (typeof input.dailyNotesFolder === 'string' && input.dailyNotesFolder.trim()) {
-    vaultFolders.dailyNotes = input.dailyNotesFolder.trim();
+  const folderInputs = [
+    ['inbox', input.vaultInboxFolder],
+    ['objectives', input.vaultObjectivesFolder],
+    ['dailyNotes', input.dailyNotesFolder],
+    ['skills', input.vaultSkillsFolder],
+  ] as const;
+  for (const [key, raw] of folderInputs) {
+    if (typeof raw === 'string' && raw.trim()) {
+      vaultFolders[key] = raw.trim();
+    } else if (raw === null) {
+      // The backend answered and reports the key as unset: its effective
+      // folder is the server-side default, NOT whatever a stale cache still
+      // holds — emitting the default here keeps a Settings clear / a
+      // never-configured key from being resurrected on wizard re-run.
+      // `undefined` (fetch failed, key absent from the payload) still emits
+      // no override.
+      vaultFolders[key] = DEFAULT_VAULT_FOLDERS[key];
+    }
   }
 
   const ritual: BackendPrefill['ritual'] = {};
