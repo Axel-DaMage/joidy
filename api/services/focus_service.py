@@ -1,0 +1,551 @@
+"""Focus Mode v2 service (#1912, Phase 1).
+
+Sessions are client-keyed (``client_session_id``) so start is idempotent;
+distraction events append to a bounded JSON ledger; finishing a clean
+(0-distraction) session awards the configurable ``focus_clean_session`` XP
+event via the gamification engine with a per-session dedup key.
+
+The ruleset is a deterministic filter — no AI anywhere on this path. It is
+default-allow: in ``blocklist`` mode nothing is blocked unless a rule matches;
+``allowlist`` inverts it (block unless a rule matches). The backend only
+stores and validates rules; enforcement belongs to the desktop shell (#1911).
+"""
+
+import logging
+import re
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+from config import settings
+from models.focus import (
+    FOCUS_ABANDONED,
+    FOCUS_ACTIVE,
+    FOCUS_COMPLETED,
+    MODE_ALLOWLIST,
+    MODE_BLOCKLIST,
+    RULE_TYPE_DOMAIN,
+    RULE_TYPE_REGEX,
+    RULE_TYPE_URL_PREFIX,
+    RULE_TYPES,
+    RULESET_MODES,
+    FocusRuleSet,
+    FocusSession,
+)
+from services.timezone_utils import get_logical_today, get_user_tz
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
+
+# Distraction event types accepted by POST /focus/sessions/{id}/events.
+# blur/nav/idle count as distractions and trigger the nag; return/heartbeat
+# are recorded (heartbeat only updates the ledger tail) but never counted.
+EVENT_BLUR = "blur"
+EVENT_NAV = "nav"
+EVENT_IDLE = "idle"
+EVENT_RETURN = "return"
+EVENT_HEARTBEAT = "heartbeat"
+DISTRACTION_EVENT_TYPES = frozenset({EVENT_BLUR, EVENT_NAV, EVENT_IDLE})
+EVENT_TYPES = frozenset({EVENT_BLUR, EVENT_NAV, EVENT_IDLE, EVENT_RETURN, EVENT_HEARTBEAT})
+
+# Bound the JSON ledger so a misbehaving client cannot grow a row unbounded.
+MAX_DISTRACTION_EVENTS = 200
+MAX_EVENT_METADATA_BYTES = 2000
+
+# Ruleset bounds (#1321-style input discipline): an importable file is a
+# bounded object, never arbitrary JSON.
+MAX_RULES = 100
+MAX_RULE_PATTERN_LEN = 200
+MAX_RULESET_NAME_LEN = 64
+MAX_IMPORT_BYTES = 64 * 1024
+
+# Nested-quantifier heuristic: ``(x+)+``, ``(.*)*`` and friends are the classic
+# catastrophic-backtracking shapes. Regex rules are deterministic matching
+# data for the desktop shell; anything needing nested quantifiers is almost
+# certainly a mistake, and an unsafe one.
+_UNSAFE_REGEX_SHAPE = re.compile(r"\([^()]*[+*][^()]*\)\s*[+*{]|\([^()]*\{[^()]*\}[^()]*\)\s*[+*{]")
+
+# Deterministic presets — the GET /focus/rules/presets contract.
+_RULE_PRESETS: dict[str, dict[str, Any]] = {
+    "deep-work": {
+        "name": "Deep Work",
+        "mode": MODE_ALLOWLIST,
+        # Strict allowlist: nothing but the linked note is allowed.
+        "rules": [],
+    },
+    "study": {
+        "name": "Study",
+        "mode": MODE_BLOCKLIST,
+        "rules": [
+            {"pattern": domain, "type": RULE_TYPE_DOMAIN}
+            for domain in (
+                "x.com",
+                "twitter.com",
+                "facebook.com",
+                "instagram.com",
+                "tiktok.com",
+                "reddit.com",
+                "youtube.com",
+                "twitch.tv",
+                "discord.com",
+                "netflix.com",
+                "steampowered.com",
+                "store.steampowered.com",
+                "epicgames.com",
+            )
+        ],
+    },
+    "open-work": {
+        "name": "Open Work",
+        "mode": MODE_BLOCKLIST,
+        "rules": [],
+    },
+}
+
+RULESET_PRESET_KEYS = tuple(_RULE_PRESETS)
+
+
+class FocusError(Exception):
+    """Domain error — the router maps it to the appropriate HTTP status."""
+
+    def __init__(self, detail: str, status_code: int = 400):
+        super().__init__(detail)
+        self.detail = detail
+        self.status_code = status_code
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _as_utc(dt: datetime) -> datetime:
+    """Normalize a stored (possibly naive) datetime to aware UTC."""
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+# ── Sessions ──────────────────────────────────────────────────────────
+
+
+def get_session(db: Session, user_id: int, session_id: int) -> FocusSession | None:
+    return db.query(FocusSession).filter(FocusSession.id == session_id, FocusSession.user_id == user_id).first()
+
+
+def _require_session(db: Session, user_id: int, session_id: int) -> FocusSession:
+    session = get_session(db, user_id, session_id)
+    if session is None:
+        raise FocusError("Focus session not found", 404)
+    return session
+
+
+def start_session(
+    db: Session,
+    user_id: int,
+    client_session_id: str,
+    note_id: int | None,
+    planned_minutes: int,
+) -> tuple[FocusSession, bool]:
+    """Get-or-create a session by (user_id, client_session_id).
+
+    Returns ``(session, created)``. The unique constraint is the backstop:
+    a racing insert loses to IntegrityError and re-reads the winner's row.
+    """
+    existing = (
+        db.query(FocusSession)
+        .filter(
+            FocusSession.user_id == user_id,
+            FocusSession.client_session_id == client_session_id,
+        )
+        .first()
+    )
+    if existing is not None:
+        return existing, False
+
+    session = FocusSession(
+        user_id=user_id,
+        note_id=note_id,
+        client_session_id=client_session_id,
+        planned_minutes=planned_minutes,
+        status=FOCUS_ACTIVE,
+        elapsed_seconds=0,
+        pomodoros_done=0,
+        distraction_count=0,
+        distraction_events=[],
+    )
+    db.add(session)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        winner = (
+            db.query(FocusSession)
+            .filter(
+                FocusSession.user_id == user_id,
+                FocusSession.client_session_id == client_session_id,
+            )
+            .first()
+        )
+        if winner is None:  # pragma: no cover — constraint guarantees a row
+            raise
+        return winner, False
+    db.refresh(session)
+    return session, True
+
+
+def record_event(
+    db: Session,
+    user_id: int,
+    session_id: int,
+    event_type: str,
+    occurred_at: datetime | None = None,
+    metadata: dict | None = None,
+) -> tuple[FocusSession, bool]:
+    """Append one event to the session ledger.
+
+    Returns ``(session, is_distraction)`` — the router fires the nag only for
+    distraction types. ``blur``/``nav``/``idle`` increment the counter;
+    ``return``/``heartbeat`` are ledger-only so the client can heartbeat
+    without inflating distraction stats.
+    """
+    if event_type not in EVENT_TYPES:
+        raise FocusError(f"Unknown focus event type: {event_type!r}", 422)
+    session = _require_session(db, user_id, session_id)
+    if session.status != FOCUS_ACTIVE:
+        raise FocusError("Focus session is already finished", 409)
+
+    is_distraction = event_type in DISTRACTION_EVENT_TYPES
+    events = list(session.distraction_events or [])
+    if event_type != EVENT_HEARTBEAT and len(events) < MAX_DISTRACTION_EVENTS:
+        at = (occurred_at or _utcnow()).astimezone(UTC).isoformat()
+        events.append({"type": event_type, "occurred_at": at, "metadata": metadata or {}})
+    if is_distraction:
+        session.distraction_count = (session.distraction_count or 0) + 1
+    session.distraction_events = events
+    db.commit()
+    db.refresh(session)
+    return session, is_distraction
+
+
+async def send_distraction_nag(db: Session, user_id: int, session: FocusSession) -> bool:
+    """Best-effort "you left focus mode" nag over every configured channel.
+
+    Web Push (all subscriptions) + Telegram (when the bot is configured and
+    restricted to a known user id, which doubles as the private chat id).
+    Never raises — a notification outage must not fail the event request.
+    """
+    sent = False
+    body = (
+        f"You left focus mode ({session.distraction_count} distraction"
+        f"{'s' if session.distraction_count != 1 else ''} this session). "
+        "Get back to it — your streak is at risk."
+    )
+
+    if settings.vapid_private_key:
+        try:
+            from services.push_service import send_push_to_user
+
+            send_push_to_user(db, user_id, "Focus Mode", body)
+            sent = True
+        except Exception:
+            logger.warning("Focus nag: web push failed", exc_info=True)
+
+    try:
+        from services import telegram_service
+
+        chat_id = telegram_service._allowed_user_id()
+        if telegram_service.is_configured() and chat_id is not None:
+            try:
+                sent = await telegram_service.send_message(chat_id, f"⚠️ {body}") or sent
+            except Exception:
+                logger.warning("Focus nag: telegram send failed", exc_info=True)
+    except Exception:
+        logger.warning("Focus nag: telegram channel unavailable", exc_info=True)
+
+    return sent
+
+
+def _focus_dedup_key(session_id: int) -> str:
+    return f"focus_clean:{session_id}"
+
+
+def finish_session(
+    db: Session,
+    user_id: int,
+    session_id: int,
+    status: str,
+    elapsed_seconds: int,
+    pomodoros_done: int | None = None,
+):
+    """Close a session; clean completions award ``focus_clean_session`` XP.
+
+    Idempotent: finishing an already-finished session returns it unchanged
+    with no second XP award (the xp_events dedup index is the backstop for
+    replays of a different status). Returns ``(session, GamificationResult|None)``.
+    """
+    if status not in (FOCUS_COMPLETED, FOCUS_ABANDONED):
+        raise FocusError(f"Invalid finish status: {status!r} (expected completed|abandoned)", 422)
+    session = _require_session(db, user_id, session_id)
+    if session.status != FOCUS_ACTIVE:
+        return session, None
+
+    session.status = status
+    session.ended_at = _utcnow()
+    session.elapsed_seconds = max(0, elapsed_seconds)
+    if pomodoros_done is not None:
+        session.pomodoros_done = max(0, pomodoros_done)
+    db.commit()
+
+    gami = None
+    if status == FOCUS_COMPLETED and (session.distraction_count or 0) == 0:
+        from services.gamification_engine import process_event
+
+        gami = process_event(
+            db,
+            "focus_clean_session",
+            {"session_id": session.id, "elapsed_seconds": session.elapsed_seconds},
+            dedup_key=_focus_dedup_key(session.id),
+        )
+    db.refresh(session)
+    return session, gami
+
+
+def list_sessions(db: Session, user_id: int, limit: int, offset: int) -> tuple[list[FocusSession], int]:
+    query = db.query(FocusSession).filter(FocusSession.user_id == user_id)
+    total = query.count()
+    items = query.order_by(FocusSession.started_at.desc(), FocusSession.id.desc()).offset(offset).limit(limit).all()
+    return items, total
+
+
+def _session_logical_day(session: FocusSession) -> date | None:
+    """Logical (cutoff-aware) day a session belongs to, for streaks/heatmap."""
+    anchor = session.ended_at or session.started_at
+    if anchor is None:
+        return None
+    return get_logical_today(_as_utc(anchor))
+
+
+def _focus_streak(days: set[date], today: date) -> tuple[int, int]:
+    """Strict (current, longest) consecutive-day streak over focus days.
+
+    Same contract as ``compute_system_streak``: the current run must end
+    today or yesterday — a day without a completed session breaks it.
+    """
+    if not days:
+        return 0, 0
+    cursor = today if today in days else today - timedelta(days=1)
+    current = 0
+    while cursor in days:
+        current += 1
+        cursor -= timedelta(days=1)
+    longest = run = 1
+    sorted_days = sorted(days)
+    for prev, cur in zip(sorted_days, sorted_days[1:], strict=False):
+        run = run + 1 if (cur - prev).days == 1 else 1
+        longest = max(longest, run)
+    return current, longest
+
+
+def get_stats(db: Session, user_id: int) -> dict[str, Any]:
+    """Aggregated focus stats: totals, streaks, per-day heatmap, best hours."""
+    sessions = db.query(FocusSession).filter(FocusSession.user_id == user_id).all()
+
+    finished = [s for s in sessions if s.status != FOCUS_ACTIVE]
+    completed = [s for s in finished if s.status == FOCUS_COMPLETED]
+    total_seconds = sum(s.elapsed_seconds or 0 for s in finished)
+    total_distractions = sum(s.distraction_count or 0 for s in sessions)
+    clean = sum(1 for s in completed if not s.distraction_count)
+
+    by_day: dict[str, dict[str, Any]] = {}
+    by_hour: dict[int, dict[str, Any]] = {}
+    focus_days: set[date] = set()
+    for s in finished:
+        day = _session_logical_day(s)
+        if day is None:
+            continue
+        if s.status == FOCUS_COMPLETED:
+            focus_days.add(day)
+        bucket = by_day.setdefault(
+            day.isoformat(),
+            {"day": day.isoformat(), "sessions": 0, "minutes": 0, "distractions": 0},
+        )
+        bucket["sessions"] += 1
+        bucket["minutes"] += round((s.elapsed_seconds or 0) / 60)
+        bucket["distractions"] += s.distraction_count or 0
+
+        hour = _as_utc(s.ended_at or s.started_at).astimezone(get_user_tz()).hour
+        hb = by_hour.setdefault(hour, {"hour": hour, "sessions": 0, "minutes": 0})
+        hb["sessions"] += 1
+        hb["minutes"] += round((s.elapsed_seconds or 0) / 60)
+
+    current_streak, longest_streak = _focus_streak(focus_days, get_logical_today())
+    decided = len(completed) + sum(1 for s in finished if s.status == FOCUS_ABANDONED)
+
+    return {
+        "total_sessions": len(sessions),
+        "active_sessions": len(sessions) - len(finished),
+        "completed_sessions": len(completed),
+        "abandoned_sessions": sum(1 for s in finished if s.status == FOCUS_ABANDONED),
+        "clean_sessions": clean,
+        "total_minutes": round(total_seconds / 60, 1),
+        "total_distractions": total_distractions,
+        "completion_rate": round(len(completed) / decided, 3) if decided else 0.0,
+        "current_streak": current_streak,
+        "longest_streak": longest_streak,
+        "by_day": [by_day[k] for k in sorted(by_day)],
+        "by_hour": [by_hour[h] for h in sorted(by_hour)],
+    }
+
+
+# ── Ruleset ───────────────────────────────────────────────────────────
+
+
+def _validate_pattern(pattern: str, rule_type: str) -> None:
+    """Reject malformed or unsafe rule patterns (raises FocusError 422)."""
+    if rule_type == RULE_TYPE_REGEX:
+        if _UNSAFE_REGEX_SHAPE.search(pattern):
+            raise FocusError(f"Unsafe regex rule rejected (nested quantifier): {pattern!r}", 422)
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise FocusError(f"Invalid regex rule {pattern!r}: {exc}", 422) from exc
+    elif rule_type == RULE_TYPE_DOMAIN:
+        if not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}", pattern):
+            raise FocusError(f"Invalid domain rule: {pattern!r}", 422)
+    elif rule_type == RULE_TYPE_URL_PREFIX:
+        if not pattern.startswith(("http://", "https://")):
+            raise FocusError(f"url_prefix rules must start with http(s)://: {pattern!r}", 422)
+
+
+def validate_rules(mode: str, rules: Any) -> list[dict[str, str]]:
+    """Validate + normalize a rules list; returns the canonical form.
+
+    Raises FocusError(422) on: too many rules, non-list shape, wrong types,
+    overlong/malformed patterns, unsafe regexes and duplicate rules.
+    """
+    if mode not in RULESET_MODES:
+        raise FocusError(f"Invalid mode: {mode!r} (expected blocklist|allowlist)", 422)
+    if not isinstance(rules, list):
+        raise FocusError("rules must be a list", 422)
+    if len(rules) > MAX_RULES:
+        raise FocusError(f"Too many rules: {len(rules)} > {MAX_RULES}", 422)
+
+    canonical: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for i, rule in enumerate(rules):
+        if not isinstance(rule, dict):
+            raise FocusError(f"rules[{i}] must be an object with pattern+type", 422)
+        pattern = rule.get("pattern")
+        rule_type = rule.get("type")
+        if not isinstance(pattern, str) or not pattern.strip():
+            raise FocusError(f"rules[{i}].pattern must be a non-empty string", 422)
+        pattern = pattern.strip()
+        if len(pattern) > MAX_RULE_PATTERN_LEN:
+            raise FocusError(f"rules[{i}].pattern exceeds {MAX_RULE_PATTERN_LEN} chars", 422)
+        if rule_type not in RULE_TYPES:
+            raise FocusError(f"rules[{i}].type must be one of {RULE_TYPES}", 422)
+        _validate_pattern(pattern, rule_type)
+        key = (rule_type, pattern.lower())
+        if key in seen:
+            raise FocusError(f"Duplicate rule: {rule_type}:{pattern!r}", 422)
+        seen.add(key)
+        canonical.append({"pattern": pattern, "type": rule_type})
+    return canonical
+
+
+def get_ruleset(db: Session, user_id: int) -> FocusRuleSet | None:
+    return db.query(FocusRuleSet).filter(FocusRuleSet.user_id == user_id).first()
+
+
+def get_or_create_ruleset(db: Session, user_id: int) -> FocusRuleSet:
+    """Read the user's ruleset, seeding the open-work default when absent."""
+    ruleset = get_ruleset(db, user_id)
+    if ruleset is not None:
+        return ruleset
+    preset = _RULE_PRESETS["open-work"]
+    ruleset = FocusRuleSet(
+        user_id=user_id,
+        mode=preset["mode"],
+        rules=preset["rules"],
+        enabled=True,
+        name=preset["name"],
+        preset="open-work",
+    )
+    db.add(ruleset)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        winner = get_ruleset(db, user_id)
+        if winner is None:  # pragma: no cover — unique(user_id) guarantees it
+            raise
+        return winner
+    db.refresh(ruleset)
+    return ruleset
+
+
+def replace_ruleset(
+    db: Session,
+    user_id: int,
+    *,
+    mode: str,
+    rules: Any,
+    enabled: bool = True,
+    name: str = "Default",
+    preset: str | None = None,
+) -> FocusRuleSet:
+    """Replace the user's ruleset with a validated one (full update)."""
+    canonical = validate_rules(mode, rules)
+    ruleset = get_or_create_ruleset(db, user_id)
+    ruleset.mode = mode
+    ruleset.rules = canonical
+    ruleset.enabled = enabled
+    ruleset.name = (name or "Default")[:MAX_RULESET_NAME_LEN]
+    ruleset.preset = preset if preset in _RULE_PRESETS else None
+    db.commit()
+    db.refresh(ruleset)
+    return ruleset
+
+
+def get_presets() -> list[dict[str, Any]]:
+    """Deterministic presets for GET /focus/rules/presets."""
+    return [
+        {"preset": key, **preset, "rules": [dict(r) for r in preset["rules"]]} for key, preset in _RULE_PRESETS.items()
+    ]
+
+
+def export_ruleset(db: Session, user_id: int) -> dict[str, Any]:
+    """Portable ruleset document for GET /focus/rules/export."""
+    ruleset = get_or_create_ruleset(db, user_id)
+    return {
+        "version": 1,
+        "name": ruleset.name,
+        "mode": ruleset.mode,
+        "enabled": ruleset.enabled,
+        "rules": ruleset.rules or [],
+    }
+
+
+def import_ruleset(db: Session, user_id: int, payload: Any) -> FocusRuleSet:
+    """Validate + apply an exported ruleset document (bounded JSON import)."""
+    if not isinstance(payload, dict):
+        raise FocusError("Import payload must be a JSON object", 422)
+    if payload.get("version", 1) != 1:
+        raise FocusError(f"Unsupported ruleset version: {payload.get('version')!r}", 422)
+    mode = payload.get("mode")
+    if not isinstance(mode, str):
+        raise FocusError("Import payload must declare a mode (blocklist|allowlist)", 422)
+    name = payload.get("name", "Imported")
+    if not isinstance(name, str) or len(name) > MAX_RULESET_NAME_LEN:
+        raise FocusError(f"Invalid ruleset name (max {MAX_RULESET_NAME_LEN} chars)", 422)
+    enabled = payload.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise FocusError("enabled must be a boolean", 422)
+    preset = payload.get("preset")
+    return replace_ruleset(
+        db,
+        user_id,
+        mode=mode,
+        rules=payload.get("rules"),
+        enabled=enabled,
+        name=name,
+        preset=preset if isinstance(preset, str) else None,
+    )

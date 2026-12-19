@@ -6,7 +6,8 @@
   import './layout.css';
   import { browser } from '$app/env';
   import { page } from '$app/state';
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, beforeNavigate } from '$app/navigation';
+  import { get } from 'svelte/store';
   import { resolve } from '$app/paths';
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
@@ -73,7 +74,15 @@
   import AlertOverlay from '$lib/components/timers/AlertOverlay.svelte';
   import { initOfflineSync } from '$lib/stores/offlineSync';
   import ShareAchievementModal from '$lib/components/ShareAchievementModal.svelte';
-  import { initFocusModeConfig, startFocusMode } from '$lib/stores/focusMode';
+  import {
+    initFocusModeConfig,
+    startFocusMode,
+    isActive as focusSessionActive,
+    isFocusRouteAllowedNow,
+    requestAbandon,
+    recordDistraction,
+    initFocusDistractionTracking,
+  } from '$lib/stores/focusMode';
   import {
     initUsageTracking,
     trackPageView,
@@ -210,6 +219,28 @@
     }
   });
 
+  // Focus Mode v2 navigation guard (#1912): while a session is active, any
+  // navigation outside the session's route allowlist is cancelled, counted as
+  // a `nav` distraction, and parked behind the explicit abandon confirmation
+  // rendered inside the FocusMode overlay. Composition with the ritual lock
+  // (#1809): the guard stands down whenever the takeover owns the shell — the
+  // takeover already unmounts every navigable surface, so there is nothing to
+  // double-guard.
+  beforeNavigate((nav) => {
+    if (!browser || !get(focusSessionActive) || get(ritualTakeoverOpen)) return;
+    if (nav.willUnload) {
+      // Hard navigation/tab close: no in-app confirm is possible — cancel()
+      // surfaces the browser's native "leave site?" dialog instead.
+      nav.cancel();
+      return;
+    }
+    const toPath = nav.to?.url.pathname ?? null;
+    if (toPath && isFocusRouteAllowedNow(toPath)) return;
+    nav.cancel();
+    requestAbandon(toPath);
+    recordDistraction('nav', toPath ? { to: toPath } : undefined);
+  });
+
   // Level-milestone share CTA (#1513): dashboard-only, driven by the
   // hasUnsharedMilestone store from levelShare.
   const showShareLevelCta = $derived(page.url.pathname === '/' && $hasUnsharedMilestone);
@@ -234,6 +265,9 @@
     const cleanupPalettes = initPalettes();
     initPomodoroSettings();
     initFocusModeConfig();
+    // Focus Mode v2 (#1912): window blur/focus + tab-visibility distraction
+    // tracking. Store-owned, lives for the app session like the other engines.
+    const cleanupFocusTracking = initFocusDistractionTracking();
     const cleanupKeyboard = initKeyboardNavigation();
     onboarding.init();
     achievements.init();
@@ -296,6 +330,7 @@
       if (cleanupPalettes) cleanupPalettes();
       if (cleanupKeyboard) cleanupKeyboard();
       if (cleanupConnection) cleanupConnection();
+      cleanupFocusTracking();
       cleanupRitual();
       if (cleanupOfflineSync) cleanupOfflineSync();
       cleanupChunkRecovery();

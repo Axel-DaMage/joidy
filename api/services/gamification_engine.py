@@ -58,6 +58,9 @@ DEFAULT_XP_TABLE = {
     "ritual_streak_milestone_7": 100,
     "ritual_streak_milestone_30": 100,
     "ritual_streak_milestone_100": 100,
+    # Focus Mode v2 (#1912): bonus for a session completed with zero
+    # distractions, dedup-keyed per session id so replays never double-award.
+    "focus_clean_session": 25,
 }
 
 DEFAULT_PLANT_STAGES = [
