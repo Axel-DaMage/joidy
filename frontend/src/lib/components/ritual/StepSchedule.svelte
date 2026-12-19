@@ -84,11 +84,9 @@
 
 <div class="step-schedule">
   <h2 class="step-title">{$t('ritual.steps.schedule.title')}</h2>
-  <p class="step-hint">
-    {ctx.calendarAvailable
-      ? $t('ritual.steps.schedule.hintCalendar')
-      : $t('ritual.steps.schedule.hintOrder')}
-  </p>
+  {#if !ctx.calendarAvailable}
+    <p class="step-hint">{$t('ritual.steps.schedule.hintOrder')}</p>
+  {/if}
 
   {#if ctx.calendarAvailable}
     <div class="schedule-calendar">
@@ -143,9 +141,11 @@
   .step-schedule {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: var(--s3);
     flex: 1;
     min-height: 0;
+    text-align: center;
   }
 
   .step-title {
@@ -166,6 +166,8 @@
   .schedule-calendar {
     flex: 1;
     min-height: 0;
+    align-self: stretch;
+    text-align: left;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -188,6 +190,8 @@
     flex-direction: column;
     gap: var(--s2);
     overflow-y: auto;
+    width: min(560px, 100%);
+    text-align: left;
   }
 
   .order-item {

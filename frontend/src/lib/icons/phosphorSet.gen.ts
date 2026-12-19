@@ -17,6 +17,7 @@ import P_AtSign from 'phosphor-svelte/lib/At';
 import P_Award from 'phosphor-svelte/lib/Medal';
 import P_Ban from 'phosphor-svelte/lib/Prohibit';
 import P_Banknote from 'phosphor-svelte/lib/Money';
+import P_Bell from 'phosphor-svelte/lib/Bell';
 import P_BellRing from 'phosphor-svelte/lib/BellRinging';
 import P_Bike from 'phosphor-svelte/lib/Bicycle';
 import P_Bold from 'phosphor-svelte/lib/TextB';
@@ -241,6 +242,7 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Award: P_Award,
   Ban: P_Ban,
   Banknote: P_Banknote,
+  Bell: P_Bell,
   BellRing: P_BellRing,
   Bike: P_Bike,
   Bold: P_Bold,

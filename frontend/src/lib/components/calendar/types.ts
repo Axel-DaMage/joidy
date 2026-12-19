@@ -6,6 +6,8 @@ import type {
   CalendarDayMetrics,
   CalendarEvent,
   CalendarTask,
+  CalendarTaskPriority,
+  CalendarTaskRecurrence,
   PlanSuggestion,
 } from '$lib/api';
 import { localDayKey } from '$lib/utils/date';
@@ -302,4 +304,82 @@ export function planSuggestionsByDay(
 export function moodGlyph(score: number | null | undefined): string {
   if (!score) return '';
   return ['', '😞', '😕', '😐', '🙂', '😄'][Math.max(1, Math.min(5, score))];
+}
+
+// ── Task option lists (shared by quick-add + priority cycling) ──────────────
+export const TASK_PRIORITIES: CalendarTaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
+export const RECURRENCE_OPTIONS: { value: CalendarTaskRecurrence; labelKey: string }[] = [
+  { value: 'NONE', labelKey: 'recurrenceNone' },
+  { value: 'DAILY', labelKey: 'recurrenceDaily' },
+  { value: 'WEEKLY', labelKey: 'recurrenceWeekly' },
+  { value: 'MONTHLY', labelKey: 'recurrenceMonthly' },
+];
+export const REMINDER_OPTIONS: { minutes: number | null; labelKey: string }[] = [
+  { minutes: null, labelKey: 'reminderNone' },
+  { minutes: 5, labelKey: 'reminderMin5' },
+  { minutes: 15, labelKey: 'reminderMin15' },
+  { minutes: 30, labelKey: 'reminderMin30' },
+  { minutes: 60, labelKey: 'reminderMin60' },
+];
+
+export function priorityClass(priority: CalendarTaskPriority): string {
+  return `prio prio-${priority.toLowerCase()}`;
+}
+
+// Google/joidy color accent for chips and pills: a translucent wash of the
+// real calendar color plus a solid left bar — reads on light and dark
+// surfaces without hardcoding a palette.
+export function colorChipStyle(color: string | null | undefined): string {
+  if (!color) return '';
+  return `background:${color}26;box-shadow:inset 2px 0 0 ${color};`;
+}
+
+// Tooltip for task chips: surfaces the linked goal so the
+// goals → planning → calendar chain is visible (#goal-planning-calendar).
+export function taskChipTitle(task: CalendarTask): string {
+  return task.goal_title ? `${task.title} · ${task.goal_title}` : task.title;
+}
+
+// ── Google write-back helpers ───────────────────────────────────────────────
+// The browser's IANA zone, sent with `dateTime` payloads so Google anchors
+// naive local times to the right zone (Google EventDateTime.timeZone).
+export const localTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+// `hhmm` on `day` plus one real hour, returned as `YYYY-MM-DDTHH:mm:ss`.
+export function addHour(day: string, hhmm: string): string {
+  const start = new Date(`${day}T${hhmm.slice(0, 5)}:00`);
+  const end = new Date(start.getTime() + 3600e3);
+  return `${localDayKey(end)}T${pad2(end.getHours())}:${pad2(end.getMinutes())}:00`;
+}
+
+// Build the Google EventDateTime pair for a task's window. All-day tasks
+// publish `{date}`; Google's end.date is EXCLUSIVE, so it must be the day
+// after — same-day start+end is a zero-length event Google rejects.
+export function googleWindow(
+  day: string,
+  startTime: string | null,
+  endTime: string | null
+): {
+  start: { dateTime?: string; date?: string; timeZone?: string };
+  end: { dateTime?: string; date?: string; timeZone?: string };
+} {
+  if (!startTime) {
+    return { start: { date: day }, end: { date: addDays(day, 1) } };
+  }
+  const hhmm = startTime.slice(0, 5);
+  const end = endTime ? `${day}T${endTime.slice(0, 5)}:00` : addHour(day, hhmm);
+  return {
+    start: { dateTime: `${day}T${hhmm}:00`, timeZone: localTimeZone },
+    end: { dateTime: end, timeZone: localTimeZone },
+  };
+}
+
+export function attendeeList(attendees: string | null | undefined): string[] | undefined {
+  const list = (attendees ?? '')
+    .split(',')
+    .map((a) => a.trim())
+    .filter(Boolean);
+  return list.length > 0 ? list : undefined;
 }

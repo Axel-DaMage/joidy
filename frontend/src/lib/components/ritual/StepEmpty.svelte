@@ -153,13 +153,16 @@
   .step-empty {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: var(--s3);
     min-height: 0;
+    text-align: center;
+    width: 100%;
   }
 
   .step-title {
     margin: 0;
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 700;
   }
 
@@ -174,7 +177,7 @@
     display: flex;
     gap: var(--s2);
     align-items: flex-end;
-    max-width: 640px;
+    width: min(640px, 100%);
   }
 
   .dump-input {
@@ -194,6 +197,8 @@
     flex-direction: column;
     gap: var(--s2);
     overflow-y: auto;
+    width: 100%;
+    text-align: left;
   }
 
   .triage-item {

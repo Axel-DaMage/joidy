@@ -28,6 +28,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { loadMood, todayMood } from '$lib/stores/mood';
   import { startFocusMode } from '$lib/stores/focusMode';
+  import { workMins } from '$lib/stores/pomodoro';
   import { createNote } from '$lib/stores/notes';
   import {
     applyRitualSession,
@@ -37,7 +38,6 @@
   } from '$lib/stores/ritual';
   import { loadUserSettings } from '$lib/utils/userSettings';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-  import QuickCaptureWidget from '$lib/components/QuickCaptureWidget.svelte';
   import StepCloseYesterday from './StepCloseYesterday.svelte';
   import StepCheckin from './StepCheckin.svelte';
   import StepEmpty from './StepEmpty.svelte';
@@ -52,7 +52,7 @@
     type RitualStepDef,
     type RitualStepId,
   } from './pipeline';
-  import { Sunrise, Rocket, ChevronRight, PenLine } from '$lib/icons';
+  import { Sunrise, Rocket, ChevronRight, ChevronLeft } from '$lib/icons';
 
   // ── Wizard context (the pipeline's decision surface) ─────────────────────
   let ctx = $state<RitualContext>({
@@ -79,6 +79,9 @@
   let energy = $state<number | null>(null);
   let lightTasks = $state<string[]>([]);
   let lightTaskIds = $state<number[]>([]);
+  // First-pomodoro length picked on the Launch step (default = the user's
+  // configured pomodoro work duration, which may differ from 25 — #1890).
+  let focusMins = $state(get(workMins));
 
   let loading = $state(true);
   let steps = $state<RitualStepDef[]>([]);
@@ -261,6 +264,20 @@
     }
   }
 
+  /** Back navigation — moves the resume pointer too, so a reload or second
+   * device reopens on the same step the user is looking at. */
+  async function goBack(): Promise<void> {
+    if (stepIdx === 0 || advancing) return;
+    advancing = true;
+    try {
+      stepIdx -= 1;
+      stepSeconds = 0;
+      await persistStep(steps[stepIdx].id);
+    } finally {
+      advancing = false;
+    }
+  }
+
   async function launch(): Promise<void> {
     if (advancing || ctx.primaryGoalId === null) return;
     advancing = true;
@@ -280,7 +297,8 @@
       startFocusMode(
         primaryGoal?.note_id !== null && primaryGoal?.note_id !== undefined
           ? String(primaryGoal.note_id)
-          : undefined
+          : undefined,
+        focusMins
       );
     } catch (e) {
       logger.error('[ritual] startup complete failed:', e);
@@ -481,7 +499,7 @@
               />
             {:else if currentStep.id === 'launch'}
               <StepLaunch {primaryGoal} secondaryCount={ctx.secondaryGoalIds.length}
-                blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} />
+                blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} bind:focusMins />
             {/if}
           </div>
         {/key}
@@ -496,17 +514,18 @@
           {$t('ritual.skipToday')}
         </button>
 
-        <details class="ritual-quick">
-          <summary class="ritual-quick-toggle">
-            <PenLine size={12} />
-            {$t('ritual.quickCapture')}
-          </summary>
-          <div class="ritual-quick-body">
-            <QuickCaptureWidget />
-          </div>
-        </details>
-
         <div class="ritual-actions">
+          {#if stepIdx > 0}
+            <button
+              type="button"
+              class="btn btn-ghost ritual-back"
+              disabled={advancing}
+              onclick={() => void goBack()}
+            >
+              <ChevronLeft size={14} />
+              {$t('ritual.back')}
+            </button>
+          {/if}
           {#if isLastStep}
             <button
               type="button"
@@ -558,19 +577,17 @@
     overflow-y: auto;
   }
 
-  /* The takeover is one large structured "note" — pre-filled, not a blank
-     page (#1809): boxed panel per the app's panel-border standard. */
+  /* The takeover IS the page (#1809): it owns the whole viewport like the
+     production views do, instead of a small centered card. Head/body/foot
+     are full-width bands; steps center themselves inside the body. */
   .ritual-sheet {
-    width: min(1060px, 100%);
-    height: min(760px, 100%);
-    min-height: 480px;
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s4);
-    gap: var(--s3);
+    background: var(--bg);
+    padding: var(--s3) var(--s4);
+    gap: var(--s2);
     box-sizing: border-box;
   }
 
@@ -704,21 +721,23 @@
     overflow-y: auto;
     border: 1px solid var(--border);
     border-radius: var(--r);
-    background: var(--bg);
+    background: var(--surface);
     display: flex;
     flex-direction: column;
-    padding: var(--s4);
+    padding: var(--s3);
   }
 
   /* Keep short steps optically centered without clipping tall ones: auto
      margins absorb spare space, but collapse to zero once the content needs
      the full height and the body starts scrolling. */
   .ritual-step {
-    width: min(820px, 100%);
+    width: min(960px, 100%);
     margin: auto;
     flex: none;
     display: flex;
     flex-direction: column;
+    align-items: center;
+    text-align: center;
     overflow: visible;
   }
 
@@ -729,6 +748,8 @@
     height: 100%;
     min-height: 0;
     margin: 0;
+    align-items: stretch;
+    text-align: left;
     overflow: hidden;
   }
 
@@ -744,45 +765,6 @@
     font-size: 12px;
   }
 
-  .ritual-quick {
-    position: relative;
-    font-size: 12px;
-  }
-
-  .ritual-quick-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    color: var(--text-muted);
-    cursor: pointer;
-    list-style: none;
-    user-select: none;
-    padding: 4px 6px;
-    border-radius: var(--r);
-  }
-
-  .ritual-quick-toggle::-webkit-details-marker {
-    display: none;
-  }
-
-  .ritual-quick-toggle:hover {
-    color: var(--text-primary);
-    background: var(--hover);
-  }
-
-  .ritual-quick-body {
-    position: absolute;
-    bottom: calc(100% + 6px);
-    left: 0;
-    width: min(380px, 80vw);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s2);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
-    z-index: 5;
-  }
-
   .ritual-actions {
     margin-left: auto;
     display: flex;
@@ -796,9 +778,19 @@
     gap: 6px;
   }
 
+  .ritual-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-muted);
+  }
+
+  .ritual-back:hover {
+    color: var(--text-primary);
+  }
+
   @media (max-width: 720px) {
     .ritual-sheet {
-      height: 100%;
       padding: var(--s3);
     }
     .ritual-seg-label {

@@ -6,7 +6,9 @@
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
-  import { CircleDot, GitPullRequest } from '$lib/icons';
+  import { locale } from '$lib/stores/locale';
+  import { CircleDot, GitPullRequest, GitMerge, History } from '$lib/icons';
+  import { showNotification } from '$lib/stores/notifications';
 
   type Issue = {
     id: number;
@@ -26,6 +28,7 @@
     url: string;
     state: string;
     draft: boolean;
+    merged_at?: string | null;
     updated_at: string;
     author?: string;
   };
@@ -137,6 +140,56 @@
   const openIssues = $derived(issues.filter((i) => i.state === 'open'));
   const openPRs = $derived(prs.filter((p) => p.state === 'open'));
 
+  // ── Daily digest: state changes in the last 24h ──────────────────────────
+  // PRs merged or closed + issues that changed state (closed) since yesterday,
+  // surfaced as a status-bar pill + a once-a-day toast so merges/closes never
+  // slip by silently.
+  const DAY_MS = 24 * 3600 * 1000;
+
+  function within24h(iso: string | null | undefined): boolean {
+    if (!iso) return false;
+    const t = new Date(iso).getTime();
+    const now = Date.now();
+    return t <= now && now - t <= DAY_MS;
+  }
+
+  const recentMergedPRs = $derived(prs.filter((p) => within24h(p.merged_at)));
+  const recentClosedPRs = $derived(
+    prs.filter((p) => p.state === 'closed' && !p.merged_at && within24h(p.updated_at))
+  );
+  const recentClosedIssues = $derived(
+    issues.filter((i) => i.state === 'closed' && within24h(i.updated_at))
+  );
+  const digestCount = $derived(
+    recentMergedPRs.length + recentClosedPRs.length + recentClosedIssues.length
+  );
+
+  let showDigest = $state(false);
+  let digestBtn = $state<HTMLButtonElement | null>(null);
+
+  // Once-a-day toast: first successful load with changes fires the summary.
+  // localStorage key carries the date so it re-arms tomorrow.
+  let digestToastDone = false;
+  $effect(() => {
+    if (digestToastDone || digestCount === 0 || loading) return;
+    digestToastDone = true;
+    const day = new Date().toISOString().slice(0, 10);
+    const KEY = 'joidy-gh-digest';
+    if (localStorage.getItem(KEY) === day) return;
+    localStorage.setItem(KEY, day);
+    showNotification(
+      $t('widgets.ghDigestMsg', {
+        values: {
+          merged: recentMergedPRs.length,
+          closedPrs: recentClosedPRs.length,
+          closedIssues: recentClosedIssues.length,
+        },
+      }),
+      'info',
+      `${resolve('/')}?activity=github`
+    );
+  });
+
   let issuesBtn = $state<HTMLButtonElement | null>(null);
   let prsBtn = $state<HTMLButtonElement | null>(null);
 
@@ -152,7 +205,16 @@
       e.preventDefault();
       showPRs = false;
       prsBtn?.focus();
+    } else if (showDigest) {
+      e.preventDefault();
+      showDigest = false;
+      digestBtn?.focus();
     }
+  }
+
+  function fmtWhen(iso: string | null | undefined): string {
+    if (!iso) return '';
+    return new Date(iso).toLocaleDateString($locale, { day: 'numeric', month: 'short' });
   }
 </script>
 
@@ -283,6 +345,88 @@
         >
       </div>
     {/if}
+
+    <!-- 24h digest: PRs merged/closed + issues closed since yesterday. -->
+    <button
+      class="sb-gh-pill"
+      class:active={showDigest}
+      class:has-changes={digestCount > 0}
+      bind:this={digestBtn}
+      onclick={() => (showDigest = !showDigest)}
+      title={$t('widgets.ghDigestTitle')}
+      aria-label={$t('widgets.ghDigestTitle')}
+      aria-haspopup="dialog"
+      aria-expanded={showDigest}
+      aria-controls="sb-gh-digest-popover"
+    >
+      <History size={12} color={digestCount > 0 ? 'var(--xp)' : 'var(--text-muted)'} />
+      <span class="sb-gh-count">{digestCount}</span>
+      <span class="sb-gh-label">24h</span>
+    </button>
+    {#if showDigest}
+      <div
+        id="sb-gh-digest-popover"
+        class="sb-gh-popover"
+        role="dialog"
+        aria-label={$t('widgets.ghDigestTitle')}
+        transition:slide={{ duration: 150 }}
+      >
+        <div class="sb-gh-popover-header">
+          <span>{$t('widgets.ghDigestTitle')}</span>
+          <button
+            class="sb-gh-close"
+            onclick={() => (showDigest = false)}
+            aria-label={$t('common.close')}>×</button
+          >
+        </div>
+        {#if loading}
+          <div class="sb-gh-empty">{$t('widgets.ghUpdating')}</div>
+        {:else if error}
+          <div class="sb-gh-empty sb-gh-error">{error}</div>
+        {:else if digestCount === 0}
+          <div class="sb-gh-empty">{$t('widgets.ghNoChanges')}</div>
+        {:else}
+          <ul class="sb-gh-list">
+            {#each recentMergedPRs as pr (pr.id)}
+              <li>
+                <a href={pr.url} target="_blank" rel="noopener noreferrer external" class="sb-gh-item">
+                  <span class="sb-gh-item-repo mono">{pr.repo} · {fmtWhen(pr.merged_at)}</span>
+                  <span class="sb-gh-item-title">
+                    <GitMerge size={10} color="var(--xp)" />
+                    #{pr.number} — {pr.title}
+                    <em class="sb-gh-state merged">{$t('widgets.ghMerged')}</em>
+                  </span>
+                </a>
+              </li>
+            {/each}
+            {#each recentClosedPRs as pr (pr.id)}
+              <li>
+                <a href={pr.url} target="_blank" rel="noopener noreferrer external" class="sb-gh-item">
+                  <span class="sb-gh-item-repo mono">{pr.repo} · {fmtWhen(pr.updated_at)}</span>
+                  <span class="sb-gh-item-title">
+                    <GitPullRequest size={10} color="var(--text-muted)" />
+                    #{pr.number} — {pr.title}
+                    <em class="sb-gh-state closed">{$t('widgets.ghClosed')}</em>
+                  </span>
+                </a>
+              </li>
+            {/each}
+            {#each recentClosedIssues as issue (issue.id)}
+              <li>
+                <a href={issue.url} target="_blank" rel="noopener noreferrer external" class="sb-gh-item">
+                  <span class="sb-gh-item-repo mono">{issue.repo} · {fmtWhen(issue.updated_at)}</span>
+                  <span class="sb-gh-item-title">
+                    <CircleDot size={10} color="var(--text-muted)" />
+                    #{issue.number} — {issue.title}
+                    <em class="sb-gh-state closed">{$t('widgets.ghClosed')}</em>
+                  </span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -386,6 +530,33 @@
   .sb-gh-item-title {
     font-size: 11px;
     line-height: 1.4;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .sb-gh-pill.has-changes {
+    border-color: color-mix(in srgb, var(--xp) 45%, var(--border));
+  }
+
+  .sb-gh-state {
+    font-style: normal;
+    font-size: 9px;
+    padding: 0 5px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .sb-gh-state.merged {
+    color: var(--xp);
+    background: color-mix(in srgb, var(--xp) 15%, transparent);
+  }
+
+  .sb-gh-state.closed {
+    color: var(--text-muted);
+    background: color-mix(in srgb, var(--text-muted) 12%, transparent);
   }
   .sb-gh-viewall {
     display: block;

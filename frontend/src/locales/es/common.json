@@ -282,7 +282,12 @@
       "watchStop": "Detener",
       "watchOk": "Watch registrado",
       "watchStopped": "Watch detenido",
-      "watchError": "No se pudo actualizar el watch"
+      "watchError": "No se pudo actualizar el watch",
+      "watchTopicLabel": "Topic de Pub/Sub",
+      "watchTopicHint": "Las notificaciones push necesitan un topic de Pub/Sub. Créalo en Google Cloud Console (Pub/Sub → Topics) y pega su nombre completo aquí.",
+      "watchTopicLink": "Google Cloud Pub/Sub",
+      "watchTopicSaved": "Topic de Pub/Sub guardado",
+      "watchTopicError": "No se pudo guardar el topic de Pub/Sub"
     },
     "accounts": {
       "title": "Buzones conectados",
@@ -293,7 +298,14 @@
       "disconnecting": "Desconectando…",
       "disconnected": "Cuenta desconectada",
       "disconnectError": "No se pudo desconectar la cuenta",
-      "pending": "Buzón pendiente"
+      "pending": "Buzón pendiente",
+      "active": "Activo",
+      "inactive": "Inactivo"
+    }
+  },
+  "google": {
+    "settings": {
+      "authFailed": "La autorización con Google falló o fue cancelada."
     }
   },
   "executionPage": {
@@ -352,12 +364,8 @@
     "focusStop": "Detener enfoque",
     "focusOf": "de {minutes} min",
     "focusXpHint": "XP estimada al detener: +{xp}",
-    "focusCfgWork": "Enfoque (min)",
-    "focusCfgBreak": "Descanso (min)",
-    "focusCfgCycles": "Ciclos",
     "optPomodoro": "Pomodoro",
     "optPomodoroHint": "Minutos de trabajo y descanso — se guardan igual que en Inicio.",
-    "optFocus": "Modo enfoque",
     "optView": "Vista",
     "optShowQueue": "Mostrar cola de ejecución",
     "optShowCalendar": "Mostrar calendario sagrado",
@@ -577,8 +585,13 @@
       },
       "rotatePool": "Grupo en rotación",
       "customAccents": "Tus colores de acento personalizados tienen prioridad sobre los del preset.",
-      "resetAccents": "Usar acentos del preset"
-      },
+      "resetAccents": "Usar acentos del preset",
+      "preview": "Vista previa",
+      "previewPreset": "Vista previa de {name}",
+      "previewing": "Vista previa de {name} — aún no se aplica",
+      "confirmPreview": "Aplicar",
+      "cancelPreview": "Cancelar"
+    },
     "onboarding": {
       "title": "Asistente de inicio",
       "rerun": "Reabrir",
@@ -1203,6 +1216,7 @@
     "deleteFolder": "Eliminar",
     "resizePanel": "Redimensionar panel",
     "treeLabel": "Árbol de notas",
+    "exportError": "No se pudieron exportar las notas.",
     "noResults": "Sin resultados.",
     "emptyNotes": "Sin notas."
   },
@@ -1746,7 +1760,12 @@
     "recentNotesEmpty": "Sin notas recientes",
     "viewAllNotes": "Ver todas →",
     "pomodorosDone": "{done} de {total} pomodoros completados",
-    "ghViewAll": "Ver todo en el panel"
+    "ghViewAll": "Ver todo en el panel",
+    "ghDigestTitle": "Cambios desde ayer",
+    "ghNoChanges": "Sin cambios en las últimas 24 h",
+    "ghMerged": "mergeado",
+    "ghClosed": "cerrado",
+    "ghDigestMsg": "GitHub: {merged} PRs mergeados · {closedPrs} PRs cerrados · {closedIssues} issues cerrados desde ayer"
   },
   "graph": {
     "searchPlaceholder": "Buscar en grafo...",
@@ -1796,6 +1815,18 @@
     "globalError": "Error global",
     "rejectedPromise": "Promesa rechazada"
   },
+  "notifications": {
+    "title": "Notificaciones",
+    "unread": "{count} sin leer",
+    "empty": "Aún no hay notificaciones",
+    "markAllRead": "Marcar todas como leídas",
+    "clearHistory": "Borrar historial",
+    "justNow": "ahora",
+    "minutesAgo": "hace {count} min",
+    "hoursAgo": "hace {count} h",
+    "daysAgo": "hace {count} d",
+    "event": "Evento: {type}"
+  },
   "ai": {
     "title": "Inteligencia Artificial",
     "checking": "Verificando…",
@@ -1824,6 +1855,11 @@
     "streakCompleted": "Racha completada",
     "alreadyCheckedIn": "Ya hiciste check-in hoy",
     "checkIn": "Hacer check-in",
+    "failDay": "Marcar día como fallido",
+    "failDayName": "Marcar día como fallido: {name}",
+    "failDayTitle": "¿Marcar el día como fallido?",
+    "failDayConfirm": "¿Marcar hoy como fallido para {name}? El check-in pendiente quedará resuelto y los recordatorios de ese día dejarán de aparecer.",
+    "failDayConfirmBtn": "Marcar fallido",
     "finished": "FINALIZADO",
     "days": "DÍAS",
     "shareMilestone": "Compartir hito de racha",
@@ -2372,6 +2408,7 @@
     "progress": "Progreso",
     "stepOf": "Paso {current} de {total}",
     "continue": "Continuar",
+    "back": "Atrás",
     "skipToday": "Omitir hoy",
     "doStartup": "Hacer ritual",
     "skipConfirmTitle": "¿Omitir el ritual de hoy?",
@@ -2380,7 +2417,6 @@
     "skipError": "No se pudo omitir el ritual. Inténtalo de nuevo.",
     "completeError": "No se pudo completar el ritual. Inténtalo de nuevo.",
     "timerHint": "El ritual está en curso — termina u omite para volver a la app.",
-    "quickCapture": "Captura rápida",
     "close": {
       "button": "Cerrar día",
       "buttonTitle": "Cerrar el día de hoy",
@@ -2431,7 +2467,6 @@
         "label": "Agendar",
         "title": "Agenda tu día",
         "hint": "Coloca las metas elegidas en tu calendario de hoy.",
-        "hintCalendar": "Arrastra cada meta al calendario o usa los botones para agendarla.",
         "hintOrder": "Ordena las metas para el día; la primera es tu prioridad.",
         "orderList": "Orden del día",
         "moveUp": "Subir",
@@ -2470,7 +2505,6 @@
     },
     "schedule": {
       "placeTitle": "Metas por agendar",
-      "scheduledAt": "Agendada a las {time}",
       "noFixedTime": "Sin hora fija",
       "pending": "Pendiente",
       "addBlock": "Agendar bloque",
@@ -2499,6 +2533,8 @@
       "lights": "Tareas ligeras",
       "secondary": "Secundarias",
       "focusNote": "Nota de enfoque",
+      "duration": "Tiempo del primer pomodoro",
+      "minutesShort": "{count} min",
       "launchBtn": "Entrar en modo foco"
     }
   }

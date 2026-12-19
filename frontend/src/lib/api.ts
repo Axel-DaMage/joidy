@@ -442,6 +442,7 @@ function _dispatchChatSse(event: string, data: string, handlers: ChatStreamHandl
 export interface StreakDay {
   date: string;
   checked: boolean;
+  failed?: boolean;
   note?: string;
   mood?: number;
 }
@@ -1568,6 +1569,8 @@ export const api = {
       req<PersonalStreak>('POST', `/personal-streaks/${id}/checkin`, data || {}),
     undo: (id: number) => req<PersonalStreak>('DELETE', `/personal-streaks/${id}/checkin`),
     freeze: (id: number) => req<PersonalStreak>('POST', `/personal-streaks/${id}/freeze`),
+    failDay: (id: number, data?: { date?: string }) =>
+      req<PersonalStreak>('POST', `/personal-streaks/${id}/fail-day`, data || {}),
     stats: () => req<StreakStats>('GET', '/personal-streaks/stats'),
     categories: () => req<string[]>('GET', '/personal-streaks/categories'),
     history: (id: number, days = 90) =>
@@ -2103,6 +2106,7 @@ export const api = {
         google_client_id: string | null;
         google_client_secret: string | null;
         google_redirect_uri: string | null;
+        google_gmail_pubsub_topic: string | null;
         openai_base_url: string | null;
         llm_model: string | null;
         embedding_model: string | null;
@@ -2125,6 +2129,7 @@ export const api = {
       google_client_id?: string;
       google_client_secret?: string;
       google_redirect_uri?: string;
+      google_gmail_pubsub_topic?: string;
       openai_api_key?: string;
       openai_base_url?: string;
       llm_model?: string;

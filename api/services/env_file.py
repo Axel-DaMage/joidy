@@ -122,7 +122,7 @@ def _parse_env_file(env_file: Path) -> dict[str, str]:
     return env_vars
 
 
-def read_env() -> dict:
+def read_env() -> dict[str, str]:
     """Parse the env file into a dict, ignoring comments and blank lines.
 
     Uses a regular-file check instead of ``exists``: when the bind mount
@@ -286,6 +286,9 @@ _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     "GITHUB_CLIENT_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "GOOGLE_CLIENT_ID": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "GOOGLE_CLIENT_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
+    # Pub/Sub resource name "projects/<p>/topics/<t>" — the permissive token
+    # charset covers the slashes (#1897).
+    "GOOGLE_GMAIL_PUBSUB_TOPIC": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "STRAVA_CLIENT_ID": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "STRAVA_CLIENT_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "SPOTIFY_CLIENT_ID": _regex_validator(_TOKEN_RE, _TOKEN_DESC),

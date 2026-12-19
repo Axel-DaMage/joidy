@@ -65,6 +65,10 @@ class StreakCheckIn(Base):
     check_date = Column(Date, nullable=False)
     note = Column(String, default="")
     mood = Column(Integer, nullable=True)  # 1-5
+    # Manual per-day miss (#1901): the day was explicitly marked as failed —
+    # it is NOT a check-in (excluded from streak math and check-in counts) but
+    # it resolves the day's pending check-in so reminders stop nagging.
+    failed = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=func.now())
 
     streak = relationship("PersonalStreak", back_populates="checkins")

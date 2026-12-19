@@ -10,15 +10,17 @@
   // decision record), which makes the flow resumable: reopening it resumes
   // at the first undecided goal of the current cycle.
   import { onMount } from 'svelte';
-  import { Pause, Archive, Check, CalendarClock, TriangleAlert } from '$lib/icons';
+  import { Pause, Archive, Check, CalendarClock, TriangleAlert, Target } from '$lib/icons';
           import { t } from 'svelte-i18n';
   import { api, type Goal, type GoalReviewStatus } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { formatRelativeDate } from '$lib/utils/date';
   import { goalPriorityLabel } from '$lib/utils/goalTriage';
+  import { TEMPORALITY_COLORS } from '$lib/utils/goalColors';
   import { rise } from '$lib/utils/motion';
   import ProgressBar from './ProgressBar.svelte';
   import EmptyState from './EmptyState.svelte';
+  import StreakIcon from './StreakIcon.svelte';
   import {
     applyReviewAction,
     countReviewDecisions,
@@ -68,6 +70,16 @@
   const summary = $derived(session ? countReviewDecisions(session) : null);
   const cap = $derived(status?.ritual_active_goal_cap ?? 7);
   const overCap = $derived(liveActiveCount > cap);
+
+  // Same color contract as the goals board / ritual StepChoose: explicit
+  // goal.color wins, else the temporality palette — the reviewed goal keeps
+  // its own accent through the card, icon and progress bar (#1898).
+  function goalColor(goal: Goal): string {
+    if (goal.color) return goal.color;
+    return TEMPORALITY_COLORS[goal.temporality] ?? 'var(--accent)';
+  }
+
+  const currentColor = $derived(current ? goalColor(current) : 'var(--accent)');
 
   const TEMPORALITY_KEYS: Record<string, string> = {
     DAILY: 'temporalityDaily',
@@ -188,6 +200,16 @@
       </div>
     </header>
 
+    {#if !finished && session.total > 0}
+      <ProgressBar
+        value={doneCount}
+        max={session.total}
+        color="var(--accent)"
+        height={4}
+        label={$t('goalReview.progress', { values: { done: doneCount, total: session.total } })}
+      />
+    {/if}
+
     {#if overCap && !finished}
       <div class="grf-cap-warn" role="note">
         <TriangleAlert size={14} aria-hidden="true" />
@@ -219,50 +241,64 @@
         </button>
       </div>
     {:else if current}
-      {#key current.id}
-        <div class="grf-card" in:rise>
-          <div class="grf-goal-top">
-            <span class="grf-goal-title">{current.title}</span>
-            {#if current.priority > 0}
-              <span class="grf-chip grf-prio">{goalPriorityLabel(current.priority)}</span>
+      <!-- Walk layout: the goal card owns the wide left column, the decision
+           rail sits alongside it — stacked full-width buttons can never wrap
+           to two lines, whatever the locale (#1898). -->
+      <div class="grf-walk">
+        {#key current.id}
+          <div class="grf-card grf-goal" style="--goal-color: {currentColor}" in:rise>
+            <div class="grf-goal-top">
+              <span class="grf-goal-icon" aria-hidden="true">
+                {#if current.fail_emoji}
+                  <StreakIcon name={current.fail_emoji} size={18} color={currentColor} />
+                {:else}
+                  <Target size={17} color="var(--goal-color)" />
+                {/if}
+              </span>
+              <span class="grf-goal-title">{current.title}</span>
+              {#if current.priority > 0}
+                <span class="grf-chip grf-prio">{goalPriorityLabel(current.priority)}</span>
+              {/if}
+              <span class="grf-chip">{$t(`goalReview.${TEMPORALITY_KEYS[current.temporality] ?? 'temporalityOneoff'}`)}</span>
+            </div>
+            {#if current.description}
+              <p class="grf-goal-desc">{current.description}</p>
             {/if}
-            <span class="grf-chip">{$t(`goalReview.${TEMPORALITY_KEYS[current.temporality] ?? 'temporalityOneoff'}`)}</span>
+            <div class="grf-goal-progress">
+              <ProgressBar value={current.progress_pct} color="var(--goal-color)" height={5} />
+              <span class="grf-pct mono">{current.progress_pct}%</span>
+            </div>
+            <div class="grf-goal-meta">
+              <span>{$t('goalReview.lastActivity', { values: { when: formatRelativeDate(current.updated_at) } })}</span>
+              {#if current.measurement_type === 'COUNT'}
+                <span class="grf-goal-count mono">{current.current_value}/{current.target_value}</span>
+              {/if}
+            </div>
           </div>
-          {#if current.description}
-            <p class="grf-goal-desc">{current.description}</p>
-          {/if}
-          <div class="grf-goal-progress">
-            <ProgressBar value={current.progress_pct} color="var(--accent)" height={5} />
-            <span class="grf-pct mono">{current.progress_pct}%</span>
+        {/key}
+
+        <div class="grf-side">
+          <div class="grf-actions">
+            <button class="grf-btn grf-keep" onclick={() => decide('keep')} disabled={busy}>
+              <Check size={15} />
+              <span class="grf-btn-label">{$t('goalReview.keepActive')}</span>
+              <kbd>Enter</kbd>
+            </button>
+            <button class="grf-btn grf-pause" onclick={() => decide('pause')} disabled={busy}>
+              <Pause size={15} />
+              <span class="grf-btn-label">{$t('goalReview.pause')}</span>
+              <kbd>P</kbd>
+            </button>
+            <button class="grf-btn grf-archive" onclick={() => decide('archive')} disabled={busy}>
+              <Archive size={15} />
+              <span class="grf-btn-label">{$t('goalReview.archive')}</span>
+              <kbd>A</kbd>
+            </button>
           </div>
-          <div class="grf-goal-meta">
-            <span>{$t('goalReview.lastActivity', { values: { when: formatRelativeDate(current.updated_at) } })}</span>
-          </div>
+          <button class="grf-skip" onclick={() => finish(true)} disabled={finishing}>
+            {$t('goalReview.skipWeek')}
+          </button>
         </div>
-      {/key}
-
-      <div class="grf-actions">
-        <button class="grf-btn grf-keep" onclick={() => decide('keep')} disabled={busy}>
-          <Check size={15} />
-          {$t('goalReview.keepActive')}
-          <kbd>Enter</kbd>
-        </button>
-        <button class="grf-btn grf-pause" onclick={() => decide('pause')} disabled={busy}>
-          <Pause size={15} />
-          {$t('goalReview.pause')}
-          <kbd>P</kbd>
-        </button>
-        <button class="grf-btn grf-archive" onclick={() => decide('archive')} disabled={busy}>
-          <Archive size={15} />
-          {$t('goalReview.archive')}
-          <kbd>A</kbd>
-        </button>
-      </div>
-
-      <div class="grf-foot">
-        <button class="grf-skip" onclick={() => finish(true)} disabled={finishing}>
-          {$t('goalReview.skipWeek')}
-        </button>
       </div>
     {/if}
   {/if}
@@ -273,7 +309,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s3);
-    max-width: 560px;
+    max-width: 880px;
     margin: 0 auto;
     width: 100%;
   }
@@ -305,7 +341,7 @@
   .grf-cap {
     font-family: var(--font-mono);
     padding: 2px 8px;
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--surface-hover);
   }
   .grf-cap.over {
@@ -346,11 +382,51 @@
     color: var(--text-muted);
   }
 
+  /* Two-column walk: goal card takes the free width, the decision rail keeps
+     a fixed column so each action button stays single-line (#1898). */
+  .grf-walk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 248px;
+    gap: var(--s3);
+    align-items: start;
+  }
+
+  .grf-side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    min-width: 0;
+  }
+
+  /* Goal card tinted by the goal's own accent — same --goal-color contract
+     as GoalRow / ritual StepChoose. */
+  .grf-goal {
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--goal-color) 10%, transparent) 0%,
+      color-mix(in srgb, var(--goal-color) 4%, var(--surface)) 38%,
+      var(--surface) 76%
+    );
+    border: 1px solid color-mix(in srgb, var(--goal-color) 38%, var(--border));
+    border-left: 4px solid var(--goal-color);
+  }
+
   .grf-goal-top {
     display: flex;
     align-items: center;
     gap: var(--s2);
     min-width: 0;
+  }
+  .grf-goal-icon {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    background: color-mix(in srgb, var(--goal-color) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--goal-color) 30%, transparent);
+    border-radius: calc(var(--r) * 2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
   .grf-goal-title {
     flex: 1;
@@ -368,7 +444,7 @@
     font-family: var(--font-mono);
     color: var(--text-muted);
     padding: 2px 7px;
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--surface-hover);
   }
   .grf-prio {
@@ -396,27 +472,36 @@
   .grf-pct {
     font-size: 11px;
     font-weight: 600;
-    color: var(--accent);
+    color: var(--goal-color);
   }
   .grf-goal-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
     font-size: 11px;
     color: var(--text-muted);
+  }
+  .grf-goal-count {
+    font-size: 10px;
   }
 
   .grf-actions {
     display: flex;
+    flex-direction: column;
     gap: var(--s2);
   }
   .grf-btn {
-    flex: 1;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
     gap: 6px;
+    width: 100%;
     height: 38px;
     padding: 0 var(--s3);
     font-size: 12px;
     font-weight: 600;
+    /* Actions must stay on a single line in every locale (#1898). */
+    white-space: nowrap;
     border-radius: var(--r);
     border: 1px solid var(--border);
     background: var(--surface);
@@ -427,15 +512,21 @@
       border-color var(--t-fast),
       color var(--t-fast);
   }
+  .grf-btn-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .grf-btn:disabled {
     opacity: 0.5;
     cursor: default;
   }
   .grf-btn kbd {
+    margin-left: auto;
     font-family: var(--font-mono);
     font-size: 9px;
     padding: 1px 5px;
-    border-radius: 3px;
+    border-radius: calc(var(--r) * 0.75);
     border: 1px solid var(--border);
     color: var(--text-muted);
   }
@@ -455,11 +546,8 @@
     background: color-mix(in srgb, var(--error, #ef4444) 8%, var(--surface));
   }
 
-  .grf-foot {
-    display: flex;
-    justify-content: center;
-  }
   .grf-skip {
+    align-self: center;
     background: none;
     border: none;
     font-size: 11px;
@@ -472,11 +560,22 @@
     color: var(--text-primary);
   }
 
+  /* Narrow viewports: the decision rail drops under the card, still as
+     stacked full-width buttons — single-line is guaranteed at any width. */
+  @media (max-width: 680px) {
+    .grf-walk {
+      grid-template-columns: 1fr;
+    }
+  }
+
   .grf-done {
     align-items: center;
+    align-self: center;
     text-align: center;
     gap: var(--s2);
-    padding: var(--s3);
+    padding: var(--s4) var(--s5);
+    width: min(560px, 100%);
+    box-sizing: border-box;
   }
   .grf-done h3 {
     margin: 0;

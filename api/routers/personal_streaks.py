@@ -129,8 +129,12 @@ def _assert_system_fields_unchanged(streak: PersonalStreak, data: "StreakUpdate"
 
 def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
     today = get_logical_today()
-    checkin_dates = [c.check_date for c in streak.checkins]
-    checkin_map = {c.check_date: c for c in streak.checkins}
+    # Rows flagged ``failed`` (#1901) are explicit manual misses: they are NOT
+    # check-ins (excluded from streak math, check-in counts and history
+    # "checked" flags) but they resolve their day's pending check-in.
+    checkin_dates = [c.check_date for c in streak.checkins if not getattr(c, "failed", False)]
+    checkin_map = {c.check_date: c for c in streak.checkins if not getattr(c, "failed", False)}
+    failed_map = {c.check_date: c for c in streak.checkins if getattr(c, "failed", False)}
     if _is_system(streak):
         # Strict semantics: a day passing without a check-in resets the
         # counter to 0 — the lenient "most recent check-in" fallback in
@@ -171,10 +175,13 @@ def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
         for i in range(days_history - 1, -1, -1):
             d = effective_today - timedelta(days=i)
             checkin = checkin_map.get(d)
+            failed_row = failed_map.get(d)
             entry = {
                 "date": d.isoformat(),
                 "checked": d in dates_set,
             }
+            if failed_row is not None:
+                entry["failed"] = True
             if checkin:
                 entry["note"] = checkin.note or ""
                 entry["mood"] = checkin.mood
@@ -221,7 +228,9 @@ def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
         "freeze_used": streak.freeze_used or 0,
         "days_remaining": days_remaining,
         "completion_pct": completion_pct,
-        "today_checked": effective_today in dates_set,
+        # A manually failed day counts as resolved: it is no longer a pending
+        # check-in, which is what stops the reminders (#1901).
+        "today_checked": effective_today in dates_set or effective_today in failed_map,
         "history": history,
         "created_at": streak.created_at.isoformat(),
     }
@@ -314,6 +323,26 @@ class CheckInData(BaseModel):
         return _validate_date_window(v, max_future_days=MAX_CHECKIN_FUTURE_DAYS, field="check_date")
 
 
+# Module-level alias: inside ``FailDayData`` the field name ``date`` shadows
+# the ``datetime.date`` import in the class body, so any annotation spelling
+# that references ``date`` directly (quoted or not — pydantic re-evaluates
+# string annotations against the class namespace) resolves to the field
+# default ``None`` and ``None | None`` raises TypeError at import time.
+_OptDate = date | None
+
+
+class FailDayData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The day to mark as intentionally missed; defaults to the logical today.
+    date: _OptDate = None
+
+    @field_validator("date")
+    @classmethod
+    def date_in_window(cls, v: _OptDate) -> _OptDate:
+        return _validate_date_window(v, max_future_days=MAX_CHECKIN_FUTURE_DAYS, field="date")
+
+
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 
@@ -344,7 +373,11 @@ def global_stats(db: Session = Depends(get_db)):
         PersonalStreak.created_at,
     ).all()
     checkin_dates_by_streak: dict[int, list[date]] = {}
-    for streak_id, check_date in db.query(StreakCheckIn.streak_id, StreakCheckIn.check_date).all():
+    # Failed rows (#1901) are manual misses, not check-ins — they must not
+    # inflate total_checkins/checkin_rate or extend a computed run.
+    for streak_id, check_date in (
+        db.query(StreakCheckIn.streak_id, StreakCheckIn.check_date).filter(StreakCheckIn.failed == False).all()  # noqa: E712 -- SQLAlchemy column comparison; `not` would produce wrong SQL
+    ):
         checkin_dates_by_streak.setdefault(streak_id, []).append(check_date)
 
     # Compute stats
@@ -534,6 +567,11 @@ def checkin(streak_id: int, data: CheckInData = None, db: Session = Depends(get_
     )
 
     if existing:
+        if existing.failed:
+            # A manual fail can be reversed by actually checking in — flip the
+            # record back to a real check-in (#1901).
+            existing.failed = False
+            streak.total_checkins = (streak.total_checkins or 0) + 1
         # Update existing check-in note/mood
         if data.note:
             existing.note = data.note
@@ -583,7 +621,9 @@ def undo_checkin(streak_id: int, db: Session = Depends(get_db)):
 
     if ci:
         db.delete(ci)
-        streak.total_checkins = max(0, (streak.total_checkins or 0) - 1)
+        # A failed-day record was never counted — only real check-ins refund.
+        if not ci.failed:
+            streak.total_checkins = max(0, (streak.total_checkins or 0) - 1)
         db.commit()
         db.refresh(streak)
 
@@ -615,6 +655,8 @@ def use_freeze(streak_id: int, db: Session = Depends(get_db)):
     )
 
     if already:
+        if already.failed:
+            raise HTTPException(status_code=400, detail="Day already marked as failed")
         raise HTTPException(status_code=400, detail="Already checked in today")
 
     # Create a freeze check-in (marked with special note)
@@ -628,6 +670,57 @@ def use_freeze(streak_id: int, db: Session = Depends(get_db)):
     streak.freeze_used = (streak.freeze_used or 0) + 1
     db.commit()
     db.refresh(streak)
+
+    return _streak_to_dict(streak)
+
+
+@router.post("/{streak_id}/fail-day")
+def fail_day(streak_id: int, data: FailDayData = None, db: Session = Depends(get_db)):
+    """Mark a day as intentionally missed ("rejected") for a streak (#1901).
+
+    The failure is stored in the existing per-day table as a ``failed`` row:
+    it does NOT count as a check-in (streak math and check-in counts ignore
+    it) but it resolves the day's pending check-in so reminders stop for that
+    streak+day. Idempotent — re-marking the same failed day is a no-op. A day
+    that already has a real check-in (or a spent freeze) cannot be retro-
+    failed; undo the check-in first.
+    """
+    if data is None:
+        data = FailDayData()
+
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+    if not streak:
+        raise HTTPException(status_code=404, detail="Streak not found")
+    # System streaks are driven by the ritual flow — a manual "failed" mark
+    # would fake ritual history, and the strict day math already resets the
+    # counter on a real miss (#1815).
+    _forbid_system(streak, "marked as failed")
+
+    day = data.date or get_logical_today()
+    existing = (
+        db.query(StreakCheckIn)
+        .filter(
+            StreakCheckIn.streak_id == streak_id,
+            StreakCheckIn.check_date == day,
+        )
+        .first()
+    )
+
+    if existing and not existing.failed:
+        raise HTTPException(status_code=400, detail="Day already checked in")
+
+    if existing is None:
+        db.add(
+            StreakCheckIn(
+                streak_id=streak_id,
+                check_date=day,
+                note="",
+                mood=None,
+                failed=True,
+            )
+        )
+        db.commit()
+        db.refresh(streak)
 
     return _streak_to_dict(streak)
 

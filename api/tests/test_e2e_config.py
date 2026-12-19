@@ -85,3 +85,54 @@ def test_post_config_rejects_invalid_ritual_cutoff(client: TestClient, persisted
     assert "ritual_day_cutoff_hour" in resp.json()["detail"]
     # Nothing may be persisted for the rejected value.
     assert "RITUAL_DAY_CUTOFF_HOUR" not in read_env()
+
+
+# ── google_gmail_pubsub_topic (#1897) ──────────────────────────────────────
+# Settings → Integraciones exposes a Pub/Sub topic input so Gmail push watch
+# no longer requires hand-editing .env.
+
+
+def test_get_config_pubsub_topic_null_when_unset(client: TestClient):
+    """Unset key is reported as null (public, non-secret setting)."""
+    resp = client.get("/config")
+    assert resp.status_code == 200
+    assert resp.json()["google_gmail_pubsub_topic"] is None
+
+
+def test_post_config_pubsub_topic_roundtrip_enables_watch(client: TestClient, persisted_env):
+    """POST /config persists the topic and ``watch_configured()`` picks it up."""
+    from services import gmail_service
+
+    assert gmail_service.watch_configured() is False
+    resp = client.post("/config", json={"google_gmail_pubsub_topic": "projects/p/topics/joidy-gmail"})
+    assert resp.status_code == 200
+    assert read_env()["GOOGLE_GMAIL_PUBSUB_TOPIC"] == "projects/p/topics/joidy-gmail"
+    assert gmail_service.watch_configured() is True
+
+    # Public key → GET /config returns the value and marks it configured.
+    resp = client.get("/config")
+    data = resp.json()
+    assert data["google_gmail_pubsub_topic"] == "projects/p/topics/joidy-gmail"
+    assert "google_gmail_pubsub_topic" in data["configured_keys"]
+
+
+def test_post_config_pubsub_topic_clearable(client: TestClient, persisted_env):
+    """The key is CLEARABLE: "" wipes the stored topic and un-configures watch."""
+    from services import gmail_service
+
+    resp = client.post("/config", json={"google_gmail_pubsub_topic": "projects/p/topics/t"})
+    assert resp.status_code == 200
+    assert gmail_service.watch_configured() is True
+
+    resp = client.post("/config", json={"google_gmail_pubsub_topic": ""})
+    assert resp.status_code == 200
+    assert read_env()["GOOGLE_GMAIL_PUBSUB_TOPIC"] == ""
+    assert gmail_service.watch_configured() is False
+
+
+def test_post_config_rejects_unsafe_pubsub_topic(client: TestClient, persisted_env):
+    """Values outside the token/path charset fail with the normal 400 path."""
+    resp = client.post("/config", json={"google_gmail_pubsub_topic": "proj; rm -rf /"})
+    assert resp.status_code == 400
+    assert "google_gmail_pubsub_topic" in resp.json()["detail"]
+    assert "GOOGLE_GMAIL_PUBSUB_TOPIC" not in read_env()

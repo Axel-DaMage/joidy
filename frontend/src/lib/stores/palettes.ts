@@ -30,6 +30,7 @@ import {
   DEFAULT_PRESET_ID,
   PALETTE_PRESETS,
   getPalettePreset,
+  isPalettePresetId,
   normalizePalettePrefs,
   paletteVariantTokens,
   resolvePalette,
@@ -106,6 +107,12 @@ export const paletteResolution = writable<PaletteResolution>({
   theme: 'dark',
 });
 
+/** Live preset preview (#1891) — set while the Settings gallery previews a
+ *  preset before committing. The previewed tokens own the DOM until
+ *  commitPalettePreview()/cancelPalettePreview() resolve it; `null` = no
+ *  preview. Never persisted. */
+export const palettePreview = writable<{ presetId: string } | null>(null);
+
 let initialized = false;
 let tickTimer: ReturnType<typeof setInterval> | null = null;
 let colorSchemeQuery: MediaQueryList | null = null;
@@ -147,6 +154,10 @@ function arraysEqual(a: string[], b: string[]): boolean {
  */
 function applyResolution(res: PaletteResolution, animate: boolean): void {
   if (!browser) return;
+  // A committed apply always ends any live preview — this single clearing
+  // point covers select/mode/schedule edits, cancelPalettePreview(),
+  // boot and remote ui-preferences syncs.
+  palettePreview.set(null);
   const prefs = get(palettePrefs);
   const variant = getPalettePreset(res.presetId)[res.theme];
   const surfaceTokens = paletteVariantTokens(variant);
@@ -191,6 +202,9 @@ function applyResolution(res: PaletteResolution, animate: boolean): void {
 
 /** Re-resolve and apply only when the effective palette actually changed. */
 function reResolve(animate: boolean): void {
+  // A live preview owns the DOM — the minute tick, prefers-color-scheme and
+  // themeMode triggers must not stomp it (#1891).
+  if (get(palettePreview)) return;
   const prefs = get(palettePrefs);
   const res = resolvePalette(prefs, buildContext());
   const cur = get(paletteResolution);
@@ -225,6 +239,48 @@ export function selectPalettePreset(id: string): void {
   const p = loadPrefs();
   p.presetId = id;
   commitPrefs(p);
+}
+
+/**
+ * Live-preview a preset without committing (#1891). Reuses the exact apply
+ * path of applyResolution — variant surfaces + derived accent trio under the
+ * committed theme — but writes tokens directly through applyPaletteTokens
+ * and never persists: no `joidy-user-settings-v1` patch, no
+ * `joidy-palette-snapshot`, no `accentColors.setAll` (the derived accent
+ * tokens are already inside the written map, so the preview is complete).
+ * Calling it again swaps the previewed preset; while active, reResolve()
+ * is suppressed so scheduled switching can't stomp it.
+ */
+export function previewPalette(presetId: string): void {
+  if (!browser || !isPalettePresetId(presetId)) return;
+  const prefs = get(palettePrefs);
+  const theme = get(paletteResolution).theme;
+  const variant = getPalettePreset(presetId)[theme];
+  const surfaceTokens = paletteVariantTokens(variant);
+  const accents = prefs.customAccents ? get(accentColors) : [...variant.accents];
+
+  document.documentElement.setAttribute('data-theme', theme);
+  const surfaces = { bg: variant.bg, surface: variant.surface, text: variant.textPrimary };
+  setPaletteSurfaces(surfaces);
+
+  const tokens = { ...surfaceTokens, ...derivePalette(accents, theme, surfaces) };
+  cancelApply?.();
+  cancelApply = applyPaletteTokens(tokens, { animate: true });
+  palettePreview.set({ presetId });
+}
+
+/** Drop the live preview and re-apply the committed resolution. */
+export function cancelPalettePreview(): void {
+  if (!browser || !get(palettePreview)) return;
+  // applyResolution repaints the committed palette and clears the preview.
+  applyResolution(get(paletteResolution), true);
+}
+
+/** Keep the previewed preset — persists through the normal select path. */
+export function commitPalettePreview(): void {
+  const id = get(palettePreview)?.presetId;
+  if (!id) return;
+  selectPalettePreset(id);
 }
 
 export function setPaletteSwitchMode(mode: PaletteSwitchMode): void {

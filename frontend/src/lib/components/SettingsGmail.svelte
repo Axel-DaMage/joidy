@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
+  import { Mail, ExternalLink } from '$lib/icons';
   import { api, type EmailAccount, type GmailStatus, type GmailWatchState } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
   import { locale } from '$lib/stores/locale';
@@ -17,6 +19,8 @@
   let status = $state<GmailStatus | null>(null);
   let loading = $state(true);
   let watchBusy = $state(false);
+  let topicDraft = $state('');
+  let topicBusy = $state(false);
 
   // ── Per-account mailboxes (#1659) ─────────────────────────────────────────
   let accounts = $state<EmailAccount[]>([]);
@@ -31,6 +35,37 @@
     void googleConnected;
     void load();
   });
+
+  onMount(() => {
+    window.addEventListener('message', onOAuthMessage);
+  });
+
+  onDestroy(() => {
+    window.removeEventListener('message', onOAuthMessage);
+    stopConnectPolling();
+  });
+
+  /** Instant refresh: the OAuth callback page postMessages
+   * `{type:'joidy-oauth', ok, provider}` to window.opener before closing
+   * (#1897). Any Google-family result can change Gmail state (a fresh
+   * consent may upgrade scopes), so reload unconditionally; the 3s connect
+   * poll below stays as fallback. */
+  function onOAuthMessage(event: MessageEvent): void {
+    const data = event.data as { type?: string; ok?: boolean; provider?: string } | null;
+    if (!data || data.type !== 'joidy-oauth') return;
+    // Only the Google connection or a gmail-mailbox grant can change state
+    // here — strava/spotify results are irrelevant to this block.
+    if (data.provider && data.provider !== 'google' && data.provider !== 'gmail') return;
+    if (data.provider === 'gmail' && connectBusy) {
+      stopConnectPolling();
+      connectBusy = false;
+      showNotification(
+        data.ok ? $t('gmail.connectOk') : $t('gmail.connectError'),
+        data.ok ? 'success' : 'error'
+      );
+    }
+    void load();
+  }
 
   async function load(): Promise<void> {
     loading = true;
@@ -57,8 +92,9 @@
     }
   }
 
-  /** Popup OAuth to connect an additional mailbox — polls the accounts list
-   * for a new/changed row (same popup+poll pattern as the page). */
+  /** Popup OAuth to connect an additional mailbox — the callback postMessages
+   * its result back (instant path); the accounts-list poll stays as fallback
+   * (same popup+poll pattern as the page). */
   async function connectAccount(): Promise<void> {
     if (connectBusy) return;
     connectBusy = true;
@@ -66,7 +102,7 @@
     try {
       const before = new Map(accounts.map((a) => [a.id, a.updated_at]));
       const { url } = await api.gmail.accounts.authUrl();
-      window.open(url, '_blank', 'noopener,noreferrer');
+      window.open(url, '_blank');
       connectPoll = setInterval(async () => {
         try {
           const list = await api.gmail.accounts.list();
@@ -150,16 +186,52 @@
       watchBusy = false;
     }
   }
+
+  /** Save the Pub/Sub topic through /config — no .env hand-editing (#1897).
+   * The topic is a public (non-secret) config key, so it round-trips through
+   * the same update endpoint as the other integration settings. */
+  async function saveTopic(): Promise<void> {
+    const value = topicDraft.trim();
+    if (!value || topicBusy) return;
+    topicBusy = true;
+    try {
+      await api.config.update({ google_gmail_pubsub_topic: value });
+      topicDraft = '';
+      showNotification($t('gmail.settings.watchTopicSaved'), 'success');
+      await load();
+    } catch (e) {
+      logger.error(e);
+      showNotification($t('gmail.settings.watchTopicError'), 'error');
+    } finally {
+      topicBusy = false;
+    }
+  }
 </script>
 
 <div class="gmail-settings">
-  <div class="row-label">
-    <span>{$t('gmail.settings.title')}</span>
-    <span class="intg-status" class:on={connected} class:off={!connected}>
-      <span class="dot"></span>{connected
-        ? $t('settings.status.connected')
-        : $t('settings.status.disconnected')}
-    </span>
+  <div class="gmail-head">
+    <div class="row-label">
+      <Mail size={12} />
+      <span>{$t('gmail.settings.title')}</span>
+      <span class="intg-status" class:on={connected} class:off={!connected}>
+        <span class="dot"></span>{connected
+          ? $t('settings.status.connected')
+          : $t('settings.status.disconnected')}
+      </span>
+    </div>
+    {#if connected}
+      <div class="cap-row">
+        <span class="cap" class:cap-ok={status?.gmail_read === true} class:cap-miss={status?.gmail_read === false}>
+          {$t('gmail.settings.capRead')} · {capLabel(status?.gmail_read)}
+        </span>
+        <span class="cap" class:cap-ok={status?.gmail_modify === true} class:cap-miss={status?.gmail_modify === false}>
+          {$t('gmail.settings.capModify')} · {capLabel(status?.gmail_modify)}
+        </span>
+        <span class="cap" class:cap-ok={status?.gmail_send === true} class:cap-miss={status?.gmail_send === false}>
+          {$t('gmail.settings.capSend')} · {capLabel(status?.gmail_send)}
+        </span>
+      </div>
+    {/if}
   </div>
 
   {#if loading}
@@ -167,20 +239,6 @@
   {:else}
     {#if !connected && accounts.length === 0}
       <p class="hint">{$t('gmail.settings.notConnectedHint')}</p>
-    {/if}
-
-    {#if connected}
-      <div class="cap-row">
-      <span class="cap" class:cap-ok={status?.gmail_read === true} class:cap-miss={status?.gmail_read === false}>
-        {$t('gmail.settings.capRead')} · {capLabel(status?.gmail_read)}
-      </span>
-      <span class="cap" class:cap-ok={status?.gmail_modify === true} class:cap-miss={status?.gmail_modify === false}>
-        {$t('gmail.settings.capModify')} · {capLabel(status?.gmail_modify)}
-      </span>
-      <span class="cap" class:cap-ok={status?.gmail_send === true} class:cap-miss={status?.gmail_send === false}>
-        {$t('gmail.settings.capSend')} · {capLabel(status?.gmail_send)}
-      </span>
-      </div>
     {/if}
 
     {#if missingCaps}
@@ -200,8 +258,16 @@
       {:else}
         {#each accounts as account (account.id)}
           <div class="account-row">
-            <span class="account-name" class:inactive={!account.is_active}>{accountLabel(account)}</span>
-            <span class="account-actions">
+            <span class="account-id">
+              <Mail size={11} />
+              <span class="account-name" class:inactive={!account.is_active}>{accountLabel(account)}</span>
+            </span>
+            <span class="account-side">
+              <span class="intg-status" class:on={account.is_active} class:off={!account.is_active}>
+                <span class="dot"></span>{account.is_active
+                  ? $t('gmail.accounts.active')
+                  : $t('gmail.accounts.inactive')}
+              </span>
               <button class="intg-btn ghost" onclick={() => void disconnectAccount(account)} disabled={busyAccountId !== null}>
                 {busyAccountId === account.id ? $t('gmail.accounts.disconnecting') : $t('gmail.accounts.disconnect')}
               </button>
@@ -215,53 +281,96 @@
     </div>
 
     {#if status}
-      <!-- Push watch (#42): always visible once status is known — an
-           unconfigured backend (missing GOOGLE_GMAIL_PUBSUB_TOPIC) or a
-           disconnected account must still show a state, not hide the block. -->
+      <!-- Push watch (#42): always visible once status is known — a
+           disconnected account must still show a state, not hide the block.
+           When GOOGLE_GMAIL_PUBSUB_TOPIC is unset the row offers an inline
+           input that saves it through /config — no .env editing (#1897). -->
       <div class="watch-block">
-      <span class="watch-title">{$t('gmail.settings.watchTitle')}</span>
-      {#if !status.watch.configured}
-        <span class="hint">{$t('gmail.settings.watchNotConfigured')}</span>
-      {:else if !connected}
-        <span class="hint">{$t('gmail.settings.notConnectedHint')}</span>
-        <span class="watch-actions">
-          <button class="intg-btn ghost" disabled>{$t('gmail.settings.watchRegister')}</button>
-        </span>
-      {:else}
-        {#if watchState?.expiration}
-          <span class="hint">
-            {$t('gmail.settings.watchActive', {
-              values: { date: new Date(watchState.expiration).toLocaleString($locale) },
-            })}
+        <span class="watch-title">{$t('gmail.settings.watchTitle')}</span>
+        {#if !status.watch.configured}
+          <div class="watch-topic">
+            <div class="watch-topic-row">
+              <input
+                type="text"
+                class="setting-input mono"
+                placeholder="projects/<proyecto>/topics/<topic>"
+                aria-label={$t('gmail.settings.watchTopicLabel')}
+                autocomplete="off"
+                bind:value={topicDraft}
+                onkeydown={(e) => {
+                  if (e.key === 'Enter') void saveTopic();
+                }}
+              />
+              <button
+                class="intg-btn"
+                style="white-space: nowrap;"
+                onclick={() => void saveTopic()}
+                disabled={topicBusy || !topicDraft.trim()}
+              >
+                {topicBusy ? $t('common.saving') : $t('common.save')}
+              </button>
+            </div>
+            <p class="hint">
+              {$t('gmail.settings.watchTopicHint')}
+              <a
+                href="https://console.cloud.google.com/cloudpubsub/topic/list"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="external-setting-link"
+              >
+                <span>{$t('gmail.settings.watchTopicLink')}</span>
+                <ExternalLink size={10} />
+              </a>
+            </p>
+          </div>
+        {:else if !connected}
+          <span class="hint">{$t('gmail.settings.notConnectedHint')}</span>
+          <span class="watch-actions">
+            <button class="intg-btn ghost" disabled>{$t('gmail.settings.watchRegister')}</button>
           </span>
         {:else}
-          <span class="hint">{$t('gmail.settings.watchNone')}</span>
-        {/if}
-        <span class="watch-actions">
-          {#if watchState}
-            <button class="intg-btn ghost" onclick={stopWatch} disabled={watchBusy}>
-              {$t('gmail.settings.watchStop')}
-            </button>
+          {#if watchState?.expiration}
+            <span class="hint">
+              {$t('gmail.settings.watchActive', {
+                values: { date: new Date(watchState.expiration).toLocaleString($locale) },
+              })}
+            </span>
           {:else}
-            <button class="intg-btn ghost" onclick={registerWatch} disabled={watchBusy}>
-              {$t('gmail.settings.watchRegister')}
-            </button>
+            <span class="hint">{$t('gmail.settings.watchNone')}</span>
           {/if}
-        </span>
-      {/if}
+          <span class="watch-actions">
+            {#if watchState}
+              <button class="intg-btn ghost" onclick={stopWatch} disabled={watchBusy}>
+                {$t('gmail.settings.watchStop')}
+              </button>
+            {:else}
+              <button class="intg-btn ghost" onclick={registerWatch} disabled={watchBusy}>
+                {$t('gmail.settings.watchRegister')}
+              </button>
+            {/if}
+          </span>
+        {/if}
       </div>
     {/if}
   {/if}
 </div>
 
 <style>
+  /* Sub-block inside the unified Google card (#1897): no second card header —
+     just the Mail icon + status badge so it reads as the Gmail facet of the
+     shared Google connection. */
   .gmail-settings {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 6px 0 10px;
-    border-top: 1px dashed var(--border-light, var(--border));
-    margin-top: 4px;
+    gap: 10px;
+  }
+
+  .gmail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
   }
 
   .row-label {
@@ -270,6 +379,7 @@
     gap: 7px;
     font-size: 12px;
     color: var(--text-secondary);
+    min-width: 0;
   }
 
   .hint {
@@ -285,8 +395,9 @@
 
   .cap-row {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px;
+    flex-shrink: 0;
   }
 
   .cap {
@@ -295,6 +406,7 @@
     border-radius: 999px;
     border: 1px solid var(--border);
     color: var(--text-muted);
+    white-space: nowrap;
   }
 
   .cap-ok {
@@ -311,18 +423,27 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding-top: 4px;
   }
 
+  /* Same row anatomy as the integration rows: icon + identity + status on the
+     left, action on the right, boxed per the panel standard. */
   .account-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 4px 8px;
+    padding: 6px 10px;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
+  }
+
+  .account-id {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    color: var(--text-muted);
   }
 
   .account-name {
@@ -337,9 +458,10 @@
     opacity: 0.5;
   }
 
-  .account-actions {
+  .account-side {
     display: flex;
-    gap: 4px;
+    align-items: center;
+    gap: 6px;
     flex-shrink: 0;
   }
 
@@ -352,13 +474,61 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    padding-top: 4px;
   }
 
   .watch-title {
     font-size: 11px;
     font-weight: 600;
     color: var(--text-secondary);
+  }
+
+  .watch-topic {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 100%;
+  }
+
+  .watch-topic-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .watch-topic .hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .setting-input {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 6px 10px;
+    font-size: 11px;
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color var(--t-fast);
+    width: 100%;
+  }
+  .setting-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
+
+  .external-setting-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 11px;
+  }
+
+  .external-setting-link:hover {
+    text-decoration: underline;
   }
 
   .watch-actions {

@@ -163,9 +163,11 @@
       icon: 'Download',
       hint: 'commandPalette.items.exportHint',
       action: () => {
+        // URL-driven intent (#1271): /notes?export=1 is consumed by the notes
+        // page, which runs the authenticated export download and strips the
+        // param. The previous timed `joidy:export-notes` window event had no
+        // listener anywhere — deterministic deep-link instead.
         goto(resolve('/notes?export=1'));
-        // intentional: must fire after navigation even if the palette unmounts
-        setTimeout(() => window.dispatchEvent(new CustomEvent('joidy:export-notes')), 150);
       },
     },
   ];

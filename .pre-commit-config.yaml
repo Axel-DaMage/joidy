@@ -9,7 +9,7 @@ repos:
     # Must match the ruff pin in requirements-dev.txt (canonical parity
     # source at the repo root) — enforced by the version-sync gate in
     # scripts/lint.sh (#1586).
-    rev: v0.17.6
+    rev: v0.17.7
     hooks:
       - id: ruff-check
         args: [ --fix ]

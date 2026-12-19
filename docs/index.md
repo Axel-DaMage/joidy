@@ -5,7 +5,7 @@
 ```yaml
 project: Joidy
 type: Sistema de Gestión del Conocimiento con Gamificación
-version: 2.1.1
+version: 2.2.0
 framework: Monorepo Docker
 docs_version: 2.0
 ```
@@ -51,12 +51,13 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 14 | [Monitoring](MONITORING.md) | Métricas Prometheus, endpoint `/metrics`, Grafana |
 | 15 | [Comunidad](COMMUNITY.md) | Canales de participación, contribuciones, código de conducta |
 | 16 | [Real-Time & Security](realtime-security.md) | WebSockets, error handling, rate limiting, seguridad |
+| 17 | [Cumplimiento de Seguridad](security-compliance.md) | Autoevaluación CRA (UE 2024/2847) y EU AI Act, política de vulnerabilidades, gap assessment |
 
 ### Architecture Decision Records
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 17 | [ADRs](adr/README.md) | Índice de Architecture Decision Records (0001–0006) |
+| 18 | [ADRs](adr/README.md) | Índice de Architecture Decision Records (0001–0006) |
 
 ---
 

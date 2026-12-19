@@ -6,7 +6,6 @@
    */
   import { t } from 'svelte-i18n';
   import MoodPicker from '$lib/components/MoodPicker.svelte';
-  import { todayMood } from '$lib/stores/mood';
   import { popIn, staggerDelay } from '$lib/utils/motion';
 
   let {
@@ -24,9 +23,6 @@
 
   <div class="checkin-block">
     <MoodPicker />
-    {#if $todayMood}
-      <p class="checkin-logged caption" role="status">{$t('mood.loggedToday')}</p>
-    {/if}
   </div>
 
   <div class="checkin-block">
@@ -52,18 +48,22 @@
   .step-checkin {
     display: flex;
     flex-direction: column;
-    gap: var(--s3);
+    align-items: center;
+    justify-content: center;
+    gap: var(--s4);
+    flex: 1;
+    text-align: center;
   }
 
   .step-title {
     margin: 0;
-    font-size: 20px;
+    font-size: 26px;
     font-weight: 700;
   }
 
   .step-hint {
     margin: 0;
-    font-size: 13px;
+    font-size: 14px;
     color: var(--text-secondary);
     max-width: 60ch;
   }
@@ -71,17 +71,13 @@
   .checkin-block {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: var(--s2);
-    padding: var(--s3);
+    align-items: center;
+    gap: var(--s4);
+    padding: var(--s5);
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
-    max-width: 420px;
-  }
-
-  .checkin-logged {
-    margin: 0;
+    width: min(560px, 100%);
   }
 
   .checkin-label {
@@ -93,31 +89,35 @@
 
   .energy-scale {
     display: flex;
-    gap: var(--s1);
+    justify-content: center;
+    gap: var(--s2);
   }
 
   .energy-btn {
-    width: 34px;
-    height: 34px;
+    width: 48px;
+    height: 48px;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--bg);
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: 16px;
     cursor: pointer;
     transition:
       border-color var(--t-fast),
       background var(--t-fast),
-      color var(--t-fast);
+      color var(--t-fast),
+      transform var(--t-fast);
   }
 
   .energy-btn:hover {
     background: var(--hover);
     color: var(--text-primary);
+    transform: translateY(-1px);
   }
 
   .energy-btn.selected {
     border-color: var(--xp);
+    background: color-mix(in srgb, var(--xp) 16%, var(--bg));
     color: var(--xp);
     font-weight: 700;
   }

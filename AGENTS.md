@@ -335,6 +335,28 @@ The workflows that trigger on `pull_request` (`ci.yml`, `worker-tests.yml`, `dis
 
 Workflows that use secrets (`release.yml`, `publish.yml`) only trigger on `push: main`, `release: [published]`, or `workflow_dispatch` — never on pull requests. No workflow uses `pull_request_target` with secrets, so there is no injection vector from fork PRs.
 
-### Branch protection (follow-up)
+### Branch protection
 
-`development` should require status checks to pass before merge (all CI jobs: API Lint & Typecheck, Frontend Typecheck, Docker Build, Worker Tests) and require branches to be up to date. Linear history is not required (squash merge is fine).
+Two GitHub rulesets are active (#1252): `development-protection` on
+`refs/heads/development` and `main-protection` on `refs/heads/main`. Both
+enforce deletion protection, non-fast-forward protection, a pull-request
+requirement, and required status checks (strict up-to-date policy) with
+these exact contexts:
+
+`API Lint & Typecheck`, `API Tests (populated .env)`, `AI Service Tests`,
+`Frontend Typecheck`, `CLI Tests`, `Docker Build & Smoke Test`,
+`E2E plan`, `Security Scanning`, `SBOM & License Policy (source preview)`,
+`Version Consistency`, `Worker Unit Tests`, `REUSE Lint`,
+`Analyze (python)`, `Analyze (javascript-typescript)`
+
+Both rulesets carry a RepositoryRole **admin** bypass (actor_id=5, mode
+`always`). Linear history is not required (squash merge is fine).
+
+Platform limitation: on user-owned repos the built-in GitHub Actions app
+**cannot** be a ruleset bypass actor ("must be part of the ruleset source
+or owner organization"), so `GITHUB_TOKEN` pushes to `main` are always
+rejected. `release.yml` therefore pushes its version-bump commit, tag and
+AUR-checksum commit with the `GH_PAT` admin identity — per-command
+`http.extraheader`, never persisted to git config — and its CI-gate step
+yields on the workflow's own `chore:` automation commits, because PAT
+pushes retrigger workflows and would otherwise loop releases forever.

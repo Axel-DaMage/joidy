@@ -175,8 +175,11 @@
   /* ── Ring ── */
   .ring-wrap {
     position: relative;
-    width: 150px;
-    height: 150px;
+    /* Escalas con la altura del viewport: en pantallas bajas el anillo
+       encoge en vez de desbordar el marco del widget. */
+    width: min(150px, 22vh);
+    height: min(150px, 22vh);
+    max-width: 100%;
     flex-shrink: 0;
   }
 
@@ -203,12 +206,37 @@
     padding-bottom: 26px;
   }
 
+  /* Cajón de lectura estándar: todos los estilos de reloj ocupan la misma
+     caja vertical (34px) dentro del anillo; los estilos con padding,
+     sombras o columnas (flip, material, binary) se escalan a la altura
+     equivalente de una línea de texto. */
   .timer {
-    font-size: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 34px;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 30px;
     font-weight: 300;
     color: var(--text-primary);
     line-height: 1;
     letter-spacing: 0.04em;
+  }
+
+  .timer :global(.flip-clock) {
+    font-size: 0.62em;
+  }
+  .timer :global(.binary-clock) {
+    font-size: 0.66em;
+  }
+  .timer :global(.material-clock) {
+    font-size: 0.7em;
+    padding: 0.1em 0.3em;
+  }
+  .timer :global(.flip-card) {
+    padding: 0.06em 0.08em;
+    box-shadow: none;
   }
 
   /* El esqueleto HH:MM:SS (#1093) right-alinea los dígitos para contextos de
@@ -354,27 +382,25 @@
     color: var(--text-muted);
   }
 
-  @media (max-width: 768px) {
-    .ring-wrap {
-      width: 130px;
-      height: 130px;
-    }
-    .timer {
-      font-size: 28px;
-    }
-  }
-
   @media (max-width: 480px) {
-    .ring-wrap {
-      width: 120px;
-      height: 120px;
-    }
     .timer {
       font-size: 26px;
     }
     .ctrl-main {
       padding: 5px var(--s3_5);
       min-width: 64px;
+    }
+  }
+
+  /* Pantallas bajas: compactar el resto del widget junto al anillo. */
+  @media (max-height: 560px) {
+    .pomodoro {
+      gap: 5px;
+      padding: 6px 0;
+    }
+    .timer {
+      height: 28px;
+      font-size: 24px;
     }
   }
 </style>

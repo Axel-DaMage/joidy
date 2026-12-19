@@ -371,6 +371,7 @@ def _restore_mutable_settings(monkeypatch):
         "daily_notes_folder",
         "vault_objectives_folder",
         "vault_skills_folder",
+        "google_gmail_pubsub_topic",
     ):
         monkeypatch.setattr(_config.settings, attr, getattr(_config.settings, attr))
 

@@ -189,7 +189,10 @@ test.describe('Calendar — day panel tasks', () => {
     await page.locator('.quick-add button[aria-label="Añadir tarea"]').click();
     const item = page.locator('.day-detail .event-item', { hasText: title });
     await expect(item).toBeVisible();
-    await item.locator('button[aria-label="Editar"]').click();
+    // The day-panel task row has no dedicated Edit button since the
+    // planning-suite rebuild (#1686): clicking the task title opens the
+    // EventEditor inline form.
+    await item.locator('button.event-summary').click();
     await page.locator('.editor-form input[aria-label="Título de la tarea"]').fill(renamed);
     await page.locator('.editor-form button.editor-save').click();
     await expect(

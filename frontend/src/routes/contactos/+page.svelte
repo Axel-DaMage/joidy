@@ -12,23 +12,17 @@
   import { api, type Contact, type ContactGroup } from '$lib/api';
   import { contactsStatus, loadContactsStatus } from '$lib/stores/contacts';
   import { startGoogleConnect, type GoogleConnectHandle } from '$lib/utils/googleConnect';
-  import {
-    contactDisplayName,
-    contactInitials,
-    contactSubtitle,
-    contactGroupLabel,
-    formatBirthday,
-    formatAddress,
-    primaryOf,
-    httpStatusOf,
-  } from '$lib/utils/contacts';
+  import { contactDisplayName, httpStatusOf } from '$lib/utils/contacts';
   import ContactEditor from '$lib/components/ContactEditor.svelte';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
+  import ContactsToolbar from '$lib/components/contactos/ContactsToolbar.svelte';
+  import ContactList from '$lib/components/contactos/ContactList.svelte';
+  import ContactDetail from '$lib/components/contactos/ContactDetail.svelte';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
-  import { Search, RefreshCw, Plus, Pencil, Trash2, Settings, Users, Mail, Phone, Building2, Cake, Globe, MapPin, NotebookPen } from '$lib/icons';
+  import { RefreshCw, Plus, Settings, Users } from '$lib/icons';
 
   // ── URL-derived state ────────────────────────────────────────────────────
   const urlQ = $derived(page.url.searchParams.get('q') ?? '');
@@ -431,41 +425,12 @@
       </div>
     {/if}
 
-    <div class="contacts-toolbar">
-      <div class="search-wrap">
-        <Search size={15} />
-        <input
-          class="search-input"
-          type="text"
-          placeholder={$t('contacts.searchPlaceholder')}
-          aria-label={$t('contacts.searchPlaceholder')}
-          bind:value={searchInput}
-        />
-      </div>
-      {#if groups.length > 0}
-        <div class="group-chips">
-          <button
-            class="filter-chip"
-            class:active={!urlGroup}
-            onclick={() => selectGroup(null)}
-          >
-            {$t('contacts.allGroups')}
-          </button>
-          {#each groups as group (group.resource_name)}
-            <button
-              class="filter-chip"
-              class:active={urlGroup === group.resource_name}
-              onclick={() => selectGroup(group.resource_name)}
-              title={group.member_count != null
-                ? $t('contacts.groupCount', { values: { count: group.member_count } })
-                : undefined}
-            >
-              {contactGroupLabel(group)}
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
+    <ContactsToolbar
+      bind:value={searchInput}
+      {groups}
+      activeGroup={urlGroup}
+      onSelectGroup={selectGroup}
+    />
 
     {#if loading}
       <div class="loading-state caption">{$t('contacts.loading')}</div>
@@ -493,181 +458,23 @@
       </div>
     {:else}
       <div class="contacts-layout">
-        <div class="contacts-list" role="group" aria-label={$t('contacts.title')}>
-          {#each contacts as contact, i (contact.resource_name ?? `contact-${i}`)}
-            {@const name = contactDisplayName(contact)}
-            {@const active = urlContact === contact.resource_name}
-            <button
-              class="contact-row"
-              class:active
-              aria-current={active ? 'true' : undefined}
-              onclick={() => contact.resource_name && selectContact(contact.resource_name)}
-            >
-              {#if contact.photo_url}
-                <img class="avatar" src={contact.photo_url} alt="" loading="lazy" />
-              {:else}
-                <span class="avatar avatar-initials">{contactInitials(name)}</span>
-              {/if}
-              <span class="contact-row-main">
-                <span class="contact-name">{name || $t('contacts.unnamed')}</span>
-                {#if contactSubtitle(contact)}
-                  <span class="contact-subtitle caption">{contactSubtitle(contact)}</span>
-                {/if}
-              </span>
-            </button>
-          {/each}
-          {#if nextPageToken}
-            <button
-              class="load-more"
-              onclick={() => void loadList(urlQ, urlGroup, true)}
-              disabled={loadingMore}
-            >
-              {loadingMore ? $t('contacts.loading') : $t('contacts.loadMore')}
-            </button>
-          {/if}
-        </div>
+        <ContactList
+          {contacts}
+          activeResourceName={urlContact}
+          {nextPageToken}
+          {loadingMore}
+          onSelect={selectContact}
+          onLoadMore={() => void loadList(urlQ, urlGroup, true)}
+        />
 
-        <div class="contact-detail">
-          {#if detailLoading}
-            <div class="loading-state caption">{$t('contacts.loading')}</div>
-          {:else if selected}
-            {@const selName = contactDisplayName(selected)}
-            {@const selOrg = primaryOf(selected.organizations)}
-            <div class="detail-card">
-              <div class="detail-head">
-                {#if selected.photo_url}
-                  <img class="avatar avatar-lg" src={selected.photo_url} alt="" />
-                {:else}
-                  <span class="avatar avatar-lg avatar-initials">{contactInitials(selName)}</span>
-                {/if}
-                <div class="detail-title">
-                  <h4>{selName || $t('contacts.unnamed')}</h4>
-                  {#if selOrg?.name}
-                    <span class="detail-org caption">
-                      {[selOrg.name, selOrg.title].filter(Boolean).join(' · ')}
-                    </span>
-                  {/if}
-                </div>
-                {#if canWrite}
-                  <div class="detail-actions">
-                    <button
-                      class="icon-btn"
-                      title={$t('contacts.edit')}
-                      aria-label={$t('contacts.edit')}
-                      onclick={() => void openEdit(selected!)}
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      class="icon-btn danger"
-                      title={$t('contacts.delete')}
-                      aria-label={$t('contacts.delete')}
-                      onclick={() => askDelete(selected!)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                {/if}
-              </div>
-
-              <div class="detail-body">
-                {#if selected.emails.length > 0}
-                  <div class="detail-section">
-                    <div class="detail-label"><Mail size={12} /> {$t('contacts.emails')}</div>
-                    {#each selected.emails as email, i (email.value ?? `email-${i}`)}
-                      {#if email.value}
-                        <a class="detail-line" href="mailto:{email.value}">
-                          {email.value}
-                          {#if email.type}<span class="detail-tag">{email.type}</span>{/if}
-                          {#if email.primary}<span class="detail-tag primary">{$t('contacts.primary')}</span>{/if}
-                        </a>
-                      {/if}
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if selected.phones.length > 0}
-                  <div class="detail-section">
-                    <div class="detail-label"><Phone size={12} /> {$t('contacts.phones')}</div>
-                    {#each selected.phones as phone, i (phone.value ?? `phone-${i}`)}
-                      {#if phone.value}
-                        <a class="detail-line" href="tel:{phone.value}">
-                          {phone.value}
-                          {#if phone.type}<span class="detail-tag">{phone.type}</span>{/if}
-                          {#if phone.primary}<span class="detail-tag primary">{$t('contacts.primary')}</span>{/if}
-                        </a>
-                      {/if}
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if selected.organizations.length > 0}
-                  <div class="detail-section">
-                    <div class="detail-label"><Building2 size={12} /> {$t('contacts.organizations')}</div>
-                    {#each selected.organizations as org, i (i)}
-                      <div class="detail-line">
-                        {org.name ?? ''}{#if org.title}{org.name ? ' · ' : ''}{org.title}{/if}
-                        {#if org.primary}<span class="detail-tag primary">{$t('contacts.primary')}</span>{/if}
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if selected.addresses.length > 0}
-                  <div class="detail-section">
-                    <div class="detail-label"><MapPin size={12} /> {$t('contacts.addresses')}</div>
-                    {#each selected.addresses as addr, i (i)}
-                      <div class="detail-line">{formatAddress(addr)}</div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if selected.birthdays.length > 0}
-                  <div class="detail-section">
-                    <div class="detail-label"><Cake size={12} /> {$t('contacts.birthdays')}</div>
-                    {#each selected.birthdays as bday, i (i)}
-                      <div class="detail-line">{formatBirthday(bday)}</div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if selected.urls.length > 0}
-                  <div class="detail-section">
-                    <div class="detail-label"><Globe size={12} /> {$t('contacts.urls')}</div>
-                    {#each selected.urls as url, i (url.value ?? `url-${i}`)}
-                      {#if url.value}
-                        <a class="detail-line" href={url.value} target="_blank" rel="noopener noreferrer external">
-                          {url.value}
-                        </a>
-                      {/if}
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if selected.note}
-                  <div class="detail-section">
-                    <div class="detail-label"><NotebookPen size={12} /> {$t('contacts.note')}</div>
-                    <p class="detail-note">{selected.note}</p>
-                  </div>
-                {/if}
-
-                {#if selected.memberships.length > 0}
-                  <div class="detail-section">
-                    <div class="detail-label">{$t('contacts.groups')}</div>
-                    <div class="detail-tags">
-                      {#each selected.memberships as m (m)}
-                        {@const g = groups.find((gr) => gr.resource_name === m)}
-                        <span class="group-badge">{g ? contactGroupLabel(g) : m.replace('contactGroups/', '')}</span>
-                      {/each}
-                    </div>
-                  </div>
-                {/if}
-              </div>
-            </div>
-          {:else}
-            <div class="detail-empty caption">{$t('contacts.selectContact')}</div>
-          {/if}
-        </div>
+        <ContactDetail
+          contact={selected}
+          loading={detailLoading}
+          {groups}
+          {canWrite}
+          onEdit={(c) => void openEdit(c)}
+          onDelete={askDelete}
+        />
       </div>
     {/if}
   {/if}
@@ -750,12 +557,6 @@
     color: var(--text-primary);
   }
 
-  .filter-chip.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--xp-contrast-text, var(--bg));
-  }
-
   .new-chip {
     background: var(--accent);
     border-color: var(--accent);
@@ -804,43 +605,6 @@
     border: 1px solid var(--border);
   }
 
-  .contacts-toolbar {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .search-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    color: var(--text-muted);
-    background: var(--surface);
-  }
-
-  .search-input {
-    flex: 1;
-    background: transparent;
-    border: none;
-    outline: none;
-    color: var(--text-primary);
-    font-size: 13px;
-  }
-  .search-input:focus-visible {
-    outline: 2px solid var(--xp);
-    outline-offset: 2px;
-    border-radius: var(--r-sm);
-  }
-
-  .group-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
   .contacts-layout {
     display: grid;
     grid-template-columns: minmax(240px, 320px) 1fr;
@@ -852,267 +616,6 @@
     .contacts-layout {
       grid-template-columns: 1fr;
     }
-  }
-
-  .contacts-list {
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    overflow: hidden;
-    background: var(--surface);
-    max-height: 70vh;
-    overflow-y: auto;
-  }
-
-  .contact-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    border: none;
-    border-bottom: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-primary);
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }
-
-  .contact-row:last-child {
-    border-bottom: none;
-  }
-
-  .contact-row:hover {
-    background: var(--hover);
-  }
-
-  .contact-row.active {
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
-
-  .avatar {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-  }
-
-  .avatar-lg {
-    width: 56px;
-    height: 56px;
-  }
-
-  .avatar-initials {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    color: var(--text-secondary);
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .avatar-lg.avatar-initials {
-    font-size: 20px;
-  }
-
-  .contact-row-main {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-
-  .contact-name {
-    font-size: 13px;
-    color: var(--text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .contact-subtitle {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .load-more {
-    padding: 8px;
-    border: none;
-    border-top: 1px solid var(--border);
-    background: transparent;
-    color: var(--accent);
-    font-size: 12px;
-    cursor: pointer;
-  }
-
-  .load-more:hover {
-    background: var(--hover);
-  }
-
-  .load-more:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
-  .contact-detail {
-    min-width: 0;
-  }
-
-  .detail-empty {
-    padding: 48px 16px;
-    text-align: center;
-    color: var(--text-muted);
-    border: 1px dashed var(--border);
-    border-radius: 12px;
-  }
-
-  .detail-card {
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--surface);
-    overflow: hidden;
-  }
-
-  .detail-head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 16px;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .detail-title {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .detail-title h4 {
-    margin: 0;
-    font-size: 15px;
-    color: var(--text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .detail-org {
-    color: var(--text-muted);
-  }
-
-  .detail-actions {
-    display: flex;
-    gap: 6px;
-    flex-shrink: 0;
-  }
-
-  .icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .icon-btn:hover {
-    color: var(--text-primary);
-    border-color: var(--accent);
-  }
-
-  .icon-btn.danger:hover {
-    color: var(--error, #e5484d);
-    border-color: var(--error, #e5484d);
-  }
-
-  .detail-body {
-    padding: 8px 16px 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .detail-section {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .detail-label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  .detail-line {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    font-size: 13px;
-    color: var(--text-primary);
-    text-decoration: none;
-  }
-
-  a.detail-line {
-    color: var(--accent);
-  }
-
-  a.detail-line:hover {
-    text-decoration: underline;
-  }
-
-  .detail-tag {
-    font-size: 10px;
-    padding: 1px 6px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    color: var(--text-muted);
-    text-transform: lowercase;
-  }
-
-  .detail-tag.primary {
-    color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  }
-
-  .detail-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .group-badge {
-    font-size: 11px;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    color: var(--text-secondary);
-  }
-
-  .detail-note {
-    margin: 0;
-    font-size: 13px;
-    color: var(--text-secondary);
-    white-space: pre-wrap;
-    line-height: 1.6;
   }
 
   .loading-state {

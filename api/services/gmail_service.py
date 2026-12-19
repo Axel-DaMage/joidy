@@ -32,6 +32,7 @@ from models.email_account import EmailAccount
 from models.google_token import GoogleToken
 from repositories import ConfigRepository
 from services import google_service as gs
+from services.env_file import read_env
 from services.google_token_service import get_stored_token
 from sqlalchemy.orm import Session
 
@@ -775,6 +776,18 @@ async def send_message(token: str, data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _pubsub_topic() -> str:
+    """Effective Pub/Sub topic for users.watch.
+
+    The persisted .env is authoritative whenever the key is present in it —
+    even as an empty value — so a topic saved (or cleared) via ``POST
+    /config`` (Settings → Integraciones, #1897) is visible to every uvicorn
+    worker immediately, without depending on each worker's boot-time
+    ``settings`` snapshot. ``settings`` is the fallback for deployments whose
+    .env simply doesn't carry the key.
+    """
+    persisted = read_env()
+    if "GOOGLE_GMAIL_PUBSUB_TOPIC" in persisted:
+        return persisted["GOOGLE_GMAIL_PUBSUB_TOPIC"].strip()
     return (settings.google_gmail_pubsub_topic or "").strip()
 
 
