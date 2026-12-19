@@ -8,7 +8,7 @@ import { test, expect, authGoto, dismissConflictModal } from './helpers/auth';
 test.describe('Home — dashboard structure', () => {
   test('dashboard loads with plant widget, XP and level', async ({ page }) => {
     await authGoto(page, '/');
-    await expect(page.locator('text=/planta/i')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('.module-label', { hasText: /planta/i })).toBeVisible({ timeout: 5000 });
     // XP shows like "23,223 / 25,000 xp" — use a more flexible regex
     await expect(page.locator('header.app-header').locator('text=/[\\d,]+\\s*\\/.*xp/i')).toBeVisible({ timeout: 5000 });
     // Level shows as "NVL" in Spanish locale (was "LVL" in English)
