@@ -19,6 +19,7 @@ export { default as Award } from './wrappers/Award.svelte';
 export { default as Ban } from './wrappers/Ban.svelte';
 export { default as Banknote } from './wrappers/Banknote.svelte';
 export { default as BarChart } from './wrappers/BarChart.svelte';
+export { default as Bell } from './wrappers/Bell.svelte';
 export { default as BellRing } from './wrappers/BellRing.svelte';
 export { default as Bike } from './wrappers/Bike.svelte';
 export { default as Bold } from './wrappers/Bold.svelte';

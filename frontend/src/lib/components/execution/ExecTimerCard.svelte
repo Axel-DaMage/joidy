@@ -15,8 +15,6 @@
   import {
     isActive as focusActive,
     focusSession,
-    config as focusConfig,
-    updateConfig,
     startFocusMode,
     stopFocusMode,
   } from '$lib/stores/focusMode';
@@ -63,34 +61,16 @@
     ).padStart(2, '0')}`
   );
 
-  // Live XP estimate — mirrors stopFocusMode()'s award formula.
+  // Live XP estimate — mirrors stopFocusMode()'s award formula. The pomodoro
+  // workMins pref is the single source of truth for the default length
+  // (#1890); focusSession.duration carries one-off overrides.
   const focusXpEstimate = $derived.by(() => {
     if (!$focusActive || $focusSession.startTime === null) return 0;
     const elapsedMin = Math.max(1, Math.round(focusElapsedSec / 60));
-    let xp = Math.min(elapsedMin, $focusSession.duration || $focusConfig.duration);
+    let xp = Math.min(elapsedMin, $focusSession.duration || $workMins);
     if ($running && xp < 5) xp = 5;
     return xp;
   });
-
-  // Focus config inputs — local state so typing doesn't fight the store;
-  // committed on change.
-  let fDur = $state(25);
-  let fBrk = $state(5);
-  let fCyc = $state(4);
-  $effect(() => {
-    const c = $focusConfig;
-    fDur = c.duration;
-    fBrk = c.breakDuration;
-    fCyc = c.cyclesBeforeLongBreak;
-  });
-
-  function commitFocusConfig() {
-    updateConfig({
-      duration: Number(fDur),
-      breakDuration: Number(fBrk),
-      cyclesBeforeLongBreak: Number(fCyc),
-    });
-  }
 
   function toggleFocus() {
     if ($focusActive) {
@@ -232,7 +212,7 @@
       <div class="focus-session">
         <span class="focus-elapsed mono">{focusElapsedLabel}</span>
         <span class="focus-meta caption">
-          {$t('executionPage.focusOf', { values: { minutes: $focusSession.duration || $focusConfig.duration } })}
+          {$t('executionPage.focusOf', { values: { minutes: $focusSession.duration || $workMins } })}
         </span>
       </div>
       <button class="btn btn-ghost focus-stop" onclick={() => stopFocusMode()}>
@@ -244,42 +224,6 @@
         <Play size={12} />
         {$t('executionPage.focusStart')}
       </button>
-
-      <div class="focus-config">
-        <label class="cfg-field">
-          <span class="cfg-label">{$t('executionPage.focusCfgWork')}</span>
-          <input
-            type="number"
-            min="1"
-            max="180"
-            class="dur-input mono"
-            bind:value={fDur}
-            onchange={commitFocusConfig}
-          />
-        </label>
-        <label class="cfg-field">
-          <span class="cfg-label">{$t('executionPage.focusCfgBreak')}</span>
-          <input
-            type="number"
-            min="1"
-            max="120"
-            class="dur-input mono"
-            bind:value={fBrk}
-            onchange={commitFocusConfig}
-          />
-        </label>
-        <label class="cfg-field">
-          <span class="cfg-label">{$t('executionPage.focusCfgCycles')}</span>
-          <input
-            type="number"
-            min="1"
-            max="20"
-            class="dur-input mono"
-            bind:value={fCyc}
-            onchange={commitFocusConfig}
-          />
-        </label>
-      </div>
     {/if}
   </div>
 </section>
@@ -552,37 +496,6 @@
   }
   .focus-start:hover {
     background: color-mix(in srgb, var(--xp) 10%, transparent);
-  }
-
-  .focus-config {
-    display: flex;
-    gap: var(--s2);
-  }
-
-  .cfg-field {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .cfg-label {
-    font-size: 9px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-  }
-
-  .cfg-field .dur-input {
-    width: 100%;
-    text-align: left;
-    font-size: 12px;
-    padding: 4px 6px;
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
   }
 
 </style>

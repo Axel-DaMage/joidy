@@ -49,12 +49,16 @@
   .step-close {
     display: flex;
     flex-direction: column;
-    gap: var(--s3);
+    align-items: center;
+    justify-content: center;
+    gap: var(--s4);
+    flex: 1;
+    text-align: center;
   }
 
   .step-title {
     margin: 0;
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 700;
   }
 
@@ -69,12 +73,13 @@
     display: flex;
     flex-direction: column;
     gap: var(--s2);
-    max-width: 520px;
+    width: min(520px, 100%);
   }
 
   .close-option {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
+    justify-content: center;
     gap: var(--s2);
     padding: var(--s3);
     border: 1px solid var(--border);
@@ -82,6 +87,7 @@
     background: var(--surface);
     cursor: pointer;
     color: var(--text-secondary);
+    text-align: center;
     transition:
       border-color var(--t-fast),
       background var(--t-fast);
@@ -105,6 +111,7 @@
   .close-option-text {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: 2px;
     font-size: 13px;
   }

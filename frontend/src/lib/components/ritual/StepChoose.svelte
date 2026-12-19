@@ -10,6 +10,7 @@
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
   import { popIn, staggerDelay } from '$lib/utils/motion';
+  import { TEMPORALITY_COLORS } from '$lib/utils/goalColors';
   import type { RitualContext } from './pipeline';
   import { Star, Plus, X, Feather } from '$lib/icons';
 
@@ -67,6 +68,14 @@
     return translated === key ? $t('ritual.choose.reasons.other') : translated;
   }
 
+  // Same color contract as the goals board (getGoalColor in
+  // routes/goals/+page.svelte): explicit goal.color wins, else the
+  // temporality palette — every candidate card is tinted by its own color.
+  function goalColor(goal: Goal): string {
+    if (goal.color) return goal.color;
+    return TEMPORALITY_COLORS[goal.temporality] ?? 'var(--today)';
+  }
+
   function selectPrimary(goalId: number): void {
     if (ctx.primaryGoalId === goalId) return;
     ctx.primaryGoalId = goalId;
@@ -76,6 +85,13 @@
 
   function toggleSecondary(goalId: number): void {
     if (ctx.primaryGoalId === goalId) return;
+    // Dead-end guard: the step can't continue without a primary, so the
+    // first pick auto-promotes to primary instead of leaving the Continue
+    // button silently disabled (#1878 feedback).
+    if (ctx.primaryGoalId === null && !ctx.secondaryGoalIds.includes(goalId)) {
+      selectPrimary(goalId);
+      return;
+    }
     if (ctx.secondaryGoalIds.includes(goalId)) {
       ctx.secondaryGoalIds = ctx.secondaryGoalIds.filter((id) => id !== goalId);
     } else if (ctx.secondaryGoalIds.length < ctx.secondaryLimit) {
@@ -150,6 +166,7 @@
         class="choose-item"
         class:primary={isPrimary}
         class:secondary={isSecondary}
+        style="--goal-color: {goalColor(cand.goal)}"
         in:popIn={{ delay: staggerDelay(i) }}
       >
         <button
@@ -165,15 +182,18 @@
         </button>
         <span class="choose-main">
           <span class="choose-title">
+            <span class="goal-dot" aria-hidden="true"></span>
             {cand.goal.title}
-            {#if isPrimary}<span class="choose-badge primary-badge">{$t('ritual.choose.primary')}</span>{/if}
-            {#if isSecondary}<span class="choose-badge">{$t('ritual.choose.secondary')}</span>{/if}
           </span>
-          {#if cand.reasons.length > 0}
-            <span class="choose-reasons caption">
-              {cand.reasons.map(reasonLabel).join(' · ')}
-            </span>
-          {/if}
+          <span class="choose-sub caption">
+            {#if isPrimary}<span class="choose-role role-primary">{$t('ritual.choose.primary')}</span>{/if}
+            {#if isSecondary}<span class="choose-role role-secondary">{$t('ritual.choose.secondary')}</span>{/if}
+            {#if cand.reasons.length > 0}
+              <span class="choose-reasons">
+                {cand.reasons.map(reasonLabel).join(' · ')}
+              </span>
+            {/if}
+          </span>
         </span>
         <button
           type="button"
@@ -270,13 +290,16 @@
   .step-choose {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: var(--s3);
     min-height: 0;
+    text-align: center;
+    width: 100%;
   }
 
   .step-title {
     margin: 0;
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 700;
   }
 
@@ -291,22 +314,44 @@
     font-style: italic;
   }
 
+  /* Grid fills the body's width instead of one narrow column — two cards
+     per row on wide sheets, one on narrow. */
   .choose-list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
     gap: var(--s2);
+    width: 100%;
     overflow-y: auto;
+    /* Headroom so the hover lift on the first row isn't clipped by the
+       scroll edge. */
+    padding: 4px 2px;
+    margin: -4px -2px;
   }
 
+  /* Each candidate card inherits its own goal color (custom color or the
+     temporality palette) — same treatment as GoalRow on the goals board. */
   .choose-item {
     display: flex;
     align-items: center;
     gap: var(--s2);
     padding: var(--s2) var(--s3);
-    border: 1px solid var(--border);
+    border: 1px solid color-mix(in srgb, var(--goal-color) 38%, var(--border));
+    border-left: 4px solid var(--goal-color);
     border-radius: var(--r);
-    background: var(--surface);
-    transition: border-color var(--t-fast);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--goal-color) 10%, transparent) 0%,
+      var(--surface) 38%
+    );
+    text-align: left;
+    transition:
+      border-color var(--t-fast),
+      transform var(--t-fast);
+  }
+
+  .choose-item:hover {
+    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--goal-color) 62%, var(--border));
   }
 
   .choose-item.primary {
@@ -315,6 +360,14 @@
 
   .choose-item.secondary {
     border-color: var(--link);
+  }
+
+  .goal-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--goal-color);
+    flex-shrink: 0;
   }
 
   .choose-primary-btn {
@@ -356,20 +409,32 @@
     white-space: nowrap;
   }
 
-  .choose-badge {
+  /* Role lives on its own caption line under the title — no inline pill
+     competing with long titles for the row (was clipped under the star). */
+  .choose-sub {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 14px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .choose-role {
     font-size: 9px;
+    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--link) 15%, transparent);
-    color: var(--link);
+    letter-spacing: 0.07em;
     flex-shrink: 0;
   }
 
-  .choose-badge.primary-badge {
-    background: color-mix(in srgb, var(--xp) 18%, transparent);
+  .choose-role.role-primary {
     color: var(--xp);
+  }
+
+  .choose-role.role-secondary {
+    color: var(--link);
   }
 
   .choose-reasons {
@@ -394,6 +459,8 @@
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
+    width: min(520px, 100%);
+    text-align: left;
   }
 
   .choose-empty {
@@ -430,11 +497,13 @@
   .light-block {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: var(--s2);
     padding: var(--s3);
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
+    width: min(640px, 100%);
   }
 
   .checkin-label {
@@ -450,6 +519,7 @@
   .light-add {
     display: flex;
     gap: var(--s2);
+    width: 100%;
   }
 
   .light-input {
@@ -462,8 +532,9 @@
     margin: 0;
     padding: 0;
     display: flex;
-    flex-direction: column;
-    gap: 3px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s2);
   }
 
   .light-item {
@@ -471,7 +542,11 @@
     align-items: center;
     gap: var(--s2);
     font-size: 12px;
-    padding: 2px 0;
+    padding: 4px 6px 4px 10px;
+    border: 1px solid color-mix(in srgb, var(--link) 35%, var(--border));
+    border-left: 3px solid var(--link);
+    border-radius: var(--r);
+    background: color-mix(in srgb, var(--link) 8%, var(--bg));
   }
 
   .light-title {

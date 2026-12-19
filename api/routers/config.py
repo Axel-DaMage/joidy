@@ -35,6 +35,7 @@ CONFIG_KEYS = {
     "google_client_id": "GOOGLE_CLIENT_ID",
     "google_client_secret": "GOOGLE_CLIENT_SECRET",
     "google_redirect_uri": "GOOGLE_REDIRECT_URI",
+    "google_gmail_pubsub_topic": "GOOGLE_GMAIL_PUBSUB_TOPIC",
     "openai_api_key": "OPENAI_API_KEY",
     "openai_base_url": "OPENAI_BASE_URL",
     "llm_model": "LLM_MODEL",
@@ -56,7 +57,16 @@ CONFIG_KEYS = {
 # "field left blank" for them — they must stay non-clearable.
 # ``vault_inbox_folder`` is not an .env key — it lives in ``system_config``
 # (#1811); "" resets it to the default managed inbox folder.
-CLEARABLE_KEYS = {"github_token", "github_username", "daily_notes_folder", "vault_inbox_folder"}
+CLEARABLE_KEYS = {
+    "github_token",
+    "github_username",
+    "daily_notes_folder",
+    "vault_inbox_folder",
+    # Public (non-secret) value, so "" is an unambiguous "clear the topic"
+    # request — the Gmail push-watch settings row uses it to un-configure
+    # Pub/Sub without editing .env (#1897).
+    "google_gmail_pubsub_topic",
+}
 
 PUBLIC_KEYS = {
     "gemini_api_key": False,
@@ -72,6 +82,9 @@ PUBLIC_KEYS = {
     "google_client_id": False,
     "google_client_secret": False,
     "google_redirect_uri": True,
+    # A Pub/Sub resource name (projects/<p>/topics/<t>) is not a credential —
+    # returning it lets the settings panel prefill the topic input.
+    "google_gmail_pubsub_topic": True,
     "openai_api_key": False,
     "openai_base_url": True,
     "llm_model": True,
@@ -110,6 +123,7 @@ class ConfigResponse(BaseModel):
     google_client_id: str | None = None
     google_client_secret: str | None = None
     google_redirect_uri: str | None = None
+    google_gmail_pubsub_topic: str | None = None
     openai_base_url: str | None = None
     llm_model: str | None = None
     embedding_model: str | None = None
@@ -134,6 +148,7 @@ class ConfigUpdate(BaseModel):
     google_client_id: str | None = None
     google_client_secret: str | None = None
     google_redirect_uri: str | None = None
+    google_gmail_pubsub_topic: str | None = None
     openai_api_key: str | None = None
     openai_base_url: str | None = None
     llm_model: str | None = None
@@ -299,6 +314,7 @@ def get_key_description(key: str) -> str:
         "github_client_id": "GitHub OAuth App client ID",
         "github_client_secret": "GitHub OAuth App client secret",
         "github_webhook_secret": "Shared secret GitHub signs webhook deliveries with (X-Hub-Signature-256)",
+        "google_gmail_pubsub_topic": "Pub/Sub topic for Gmail push notifications (projects/<project>/topics/<topic>)",
         "telegram_bot_token": "Telegram Bot API token",
         "telegram_allowed_user_id": "Your Telegram user ID",
         "telegram_webhook_secret": "Secret token Telegram sends on each webhook call",

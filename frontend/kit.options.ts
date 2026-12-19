@@ -106,6 +106,10 @@ export const kitOptions: Config = {
       // lib/stores/pomodoro.ts); blob: covers generated media blobs.
       'media-src': ['self', 'data:', 'blob:'],
       'worker-src': ['self', 'blob:'],
+      // Firefox does not implement worker-src — workers fall back to
+      // child-src (then script-src/default-src), so the blob: timer
+      // worker was blocked there. Keep both directives.
+      'child-src': ['self', 'blob:'],
       'manifest-src': ['self'],
       'object-src': ['none'],
       'frame-src': ['none'],

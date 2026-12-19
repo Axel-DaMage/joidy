@@ -3,8 +3,10 @@
   // controls (#1820). Presets are token data (lib/utils/palettes.ts) applied
   // through the existing CSS custom properties; the accent trio stays
   // user-overridable on top (customAccents flag in lib/stores/palettes.ts).
-  import { Palette } from '$lib/icons';
+  import { onMount, onDestroy } from 'svelte';
+  import { Palette, Eye, Check, X } from '$lib/icons';
   import { t } from 'svelte-i18n';
+  import { enter } from '$lib/utils/motion';
   import {
     PALETTE_PRESETS,
     PALETTE_SWITCH_MODES,
@@ -15,7 +17,11 @@
   import {
     palettePrefs,
     paletteResolution,
+    palettePreview,
     selectPalettePreset,
+    previewPalette,
+    cancelPalettePreview,
+    commitPalettePreview,
     setPaletteSwitchMode,
     setTimeSlot,
     setWeekdaySlot,
@@ -63,6 +69,32 @@
     list[next]?.focus();
   }
 
+  // Live preset preview (#1891): the eye toggle on each card paints the
+  // preset's tokens without persisting; Confirm keeps it through the normal
+  // select path, Cancel / Escape / unmount restore the committed palette.
+  function onPreviewToggle(presetId: string) {
+    if ($palettePreview?.presetId === presetId) cancelPalettePreview();
+    else previewPalette(presetId);
+  }
+
+  // Capture phase so this fires before the panel's focusTrap Escape handler:
+  // the first Escape drops the preview instead of closing Settings.
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !$palettePreview) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancelPalettePreview();
+  }
+
+  onMount(() => {
+    window.addEventListener('keydown', onWindowKeydown, true);
+  });
+
+  onDestroy(() => {
+    window.removeEventListener('keydown', onWindowKeydown, true);
+    cancelPalettePreview(); // a preview must never survive navigation
+  });
+
   function onSlotTheme(id: TimeSlotId, e: Event) {
     const v = (e.target as HTMLSelectElement).value;
     setTimeSlot(id, { theme: v === 'auto' ? undefined : (v as PaletteTheme) });
@@ -92,31 +124,70 @@
     <span id="sp-palettes-label">{$t('settings.palettes.title')}</span>
   </div>
 
-  <!-- Preset gallery: mini preview renders the variant of the resolved theme -->
+  <!-- Preset gallery: mini preview renders the variant of the resolved theme.
+       The eye toggle live-previews the preset on the whole app (#1891). -->
   <div class="preset-grid" role="radiogroup" aria-labelledby="sp-palettes-label" tabindex="-1" onkeydown={onPresetGroupKeydown}>
     {#each PALETTE_PRESETS as preset (preset.id)}
       {@const v = preset[$paletteResolution.theme]}
-      <button
-        type="button"
-        class="preset-card"
-        class:active={$paletteResolution.presetId === preset.id}
-        role="radio"
-        aria-checked={$paletteResolution.presetId === preset.id}
-        onclick={() => selectPalettePreset(preset.id)}
-      >
-        <span class="preset-preview" style="background: {v.bg}; border-color: {v.border};">
-          <span class="pv-line" style="background: {v.textPrimary};"></span>
-          <span class="pv-line sm" style="background: {v.textMuted};"></span>
-          <span class="pv-accents">
-            {#each v.accents as accent (accent)}
-              <span class="pv-dot" style="background: {accent};"></span>
-            {/each}
+      {@const previewed = $palettePreview?.presetId === preset.id}
+      <div class="preset-cell">
+        <button
+          type="button"
+          class="preset-card"
+          class:active={$paletteResolution.presetId === preset.id}
+          class:previewed
+          role="radio"
+          aria-checked={$paletteResolution.presetId === preset.id}
+          onclick={() => selectPalettePreset(preset.id)}
+        >
+          <span class="preset-preview" style="background: {v.bg}; border-color: {v.border};">
+            <span class="pv-line" style="background: {v.textPrimary};"></span>
+            <span class="pv-line sm" style="background: {v.textMuted};"></span>
+            <span class="pv-accents">
+              {#each v.accents as accent (accent)}
+                <span class="pv-dot" style="background: {accent};"></span>
+              {/each}
+            </span>
           </span>
-        </span>
-        <span class="preset-name mono">{$t(`settings.palettes.presets.${preset.id}`)}</span>
-      </button>
+          <span class="preset-name mono">{$t(`settings.palettes.presets.${preset.id}`)}</span>
+        </button>
+        <button
+          type="button"
+          class="preview-toggle"
+          class:previewed
+          aria-pressed={previewed}
+          aria-label={$t('settings.palettes.previewPreset', {
+            values: { name: $t(`settings.palettes.presets.${preset.id}`) },
+          })}
+          title={$t('settings.palettes.preview')}
+          onclick={() => onPreviewToggle(preset.id)}
+        >
+          <Eye size={11} />
+        </button>
+      </div>
     {/each}
   </div>
+
+  <!-- Preview action bar — commits through selectPalettePreset or restores
+       the committed palette -->
+  {#if $palettePreview}
+    <div class="preview-bar" role="status" transition:enter={{ y: 4, duration: 140 }}>
+      <Eye size={12} />
+      <span class="preview-label">
+        {$t('settings.palettes.previewing', {
+          values: { name: $t(`settings.palettes.presets.${$palettePreview.presetId}`) },
+        })}
+      </span>
+      <button type="button" class="preview-action confirm mono" onclick={() => commitPalettePreview()}>
+        <Check size={11} />
+        {$t('settings.palettes.confirmPreview')}
+      </button>
+      <button type="button" class="preview-action mono" onclick={() => cancelPalettePreview()}>
+        <X size={11} />
+        {$t('settings.palettes.cancelPreview')}
+      </button>
+    </div>
+  {/if}
   <p class="hint" style="margin-top: 0;">{$t('settings.palettes.hint')}</p>
 </div>
 
@@ -322,6 +393,109 @@
     border-color: var(--xp);
   }
   .preset-card:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
+  .preset-card.previewed {
+    border-color: var(--xp);
+    border-style: dashed;
+  }
+
+  /* Card + live-preview eye toggle wrapper — the eye can't nest inside the
+     card button, so it overlays the preview swatch corner. */
+  .preset-cell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .preset-cell .preset-card {
+    flex: 1;
+  }
+
+  .preview-toggle {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--elevated);
+    color: var(--text-muted);
+    cursor: pointer;
+    /* Always discoverable (touch has no hover) — subtle until engaged. */
+    opacity: 0.55;
+    transition:
+      opacity var(--t-fast),
+      color var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .preset-cell:hover .preview-toggle,
+  .preview-toggle:focus-visible,
+  .preview-toggle.previewed {
+    opacity: 1;
+  }
+  .preview-toggle:hover,
+  .preview-toggle.previewed {
+    color: var(--xp);
+    border-color: var(--xp);
+  }
+  .preview-toggle:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
+
+  /* ── Preview action bar ── */
+  .preview-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface-accent);
+    color: var(--text-muted);
+  }
+
+  .preview-label {
+    flex: 1;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .preview-action {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--text-secondary);
+    font-size: 10px;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .preview-action:hover {
+    color: var(--xp);
+    border-color: var(--xp);
+  }
+  .preview-action.confirm {
+    color: var(--xp);
+    border-color: var(--xp);
+  }
+  .preview-action:focus-visible {
     outline: 2px solid var(--xp);
     outline-offset: 2px;
   }
