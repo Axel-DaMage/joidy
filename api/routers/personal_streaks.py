@@ -323,18 +323,23 @@ class CheckInData(BaseModel):
         return _validate_date_window(v, max_future_days=MAX_CHECKIN_FUTURE_DAYS, field="check_date")
 
 
+# Module-level alias: inside ``FailDayData`` the field name ``date`` shadows
+# the ``datetime.date`` import in the class body, so any annotation spelling
+# that references ``date`` directly (quoted or not — pydantic re-evaluates
+# string annotations against the class namespace) resolves to the field
+# default ``None`` and ``None | None`` raises TypeError at import time.
+_OptDate = date | None
+
+
 class FailDayData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # The day to mark as intentionally missed; defaults to the logical today.
-    # Quoted annotations: the field name `date` shadows the imported
-    # ``datetime.date`` inside the class body, so eager evaluation of
-    # ``date | None`` would see the field default ``None`` instead.
-    date: "date | None" = None
+    date: _OptDate = None
 
     @field_validator("date")
     @classmethod
-    def date_in_window(cls, v: "date | None") -> "date | None":
+    def date_in_window(cls, v: _OptDate) -> _OptDate:
         return _validate_date_window(v, max_future_days=MAX_CHECKIN_FUTURE_DAYS, field="date")
 
 

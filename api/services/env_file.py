@@ -122,7 +122,7 @@ def _parse_env_file(env_file: Path) -> dict[str, str]:
     return env_vars
 
 
-def read_env() -> dict:
+def read_env() -> dict[str, str]:
     """Parse the env file into a dict, ignoring comments and blank lines.
 
     Uses a regular-file check instead of ``exists``: when the bind mount
