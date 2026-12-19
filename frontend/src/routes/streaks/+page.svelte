@@ -5,9 +5,10 @@
   import { resolve } from '$app/paths';
   import { afterNavigate, replaceState } from '$app/navigation';
   import { scale } from 'svelte/transition';
-  import { X, ChevronRight, Shuffle, CheckCheck, Share2 } from '$lib/icons';
+  import { X, ChevronRight, Shuffle, CheckCheck, Share2, Ban } from '$lib/icons';
   import StreakStatsPanel from '$lib/components/StreakStatsPanel.svelte';
   import StreakListPanel from '$lib/components/StreakListPanel.svelte';
+  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import { api, type PersonalStreak, type StreakStats } from '$lib/api';
   import {
     loadUserSettings,
@@ -97,6 +98,9 @@
   let deleteConfirmName = $state<string>('');
   let deleteConfirmTheme = $state('solid');
 
+  // ── Fail-day confirmation (#1901) ─────────────────────────────────────────
+  let failConfirmStreak = $state<PersonalStreak | null>(null);
+
   const visibleStreaks = $derived(
     streaks.filter((s) => (showArchived ? s.is_archived : !s.is_archived))
   );
@@ -145,8 +149,38 @@
   const consumeCreateDeepLink = createIntentConsumer(() => {
     openCreate();
     // /streaks consumes no other params — a bare resolve() URL is enough.
-    replaceState(resolve('/streaks'), page.state);
+    void replaceState(resolve('/streaks'), page.state).catch((e) =>
+      logger.error('[streaks] create deep-link replaceState failed:', e)
+    );
   });
+
+  // Deep-link support: /streaks?streak=<id> — status-bar streak pill (#1662).
+  //
+  // Kit 3 pitfall (#1700, and the crash behind #1901): a shallow `replaceState`
+  // rewrites `page.state` — always a fresh object — but NEVER `page.url`. The
+  // old `$effect` read `?streak=` from `page.url` and stripped it via
+  // `replaceState(..., page.state)`: every call refreshed `page.state`, which
+  // re-invalidated the effect while `page.url` kept the param forever — an
+  // unbounded replaceState loop that hammered the History API until the tab
+  // died. The param is consumed imperatively instead: `afterNavigate` covers
+  // in-app navigations (Kit skips navigation callbacks for `replaceState`
+  // callers, so our own cleanup can't retrigger it) and `onMount` covers the
+  // initial 'enter' navigation Kit 3 never dispatches to afterNavigate — the
+  // same caveat documented in routes/notes/+page.svelte.
+  function consumeStreakParam(url: {
+    searchParams: Pick<URLSearchParams, 'get'>;
+  }): void {
+    const streakParam = url.searchParams.get('streak');
+    if (!streakParam) return;
+    // /streaks consumes no other params — a bare resolve() URL is enough.
+    void replaceState(resolve('/streaks'), page.state).catch((e) =>
+      logger.error('[streaks] deep-link replaceState failed:', e)
+    );
+    const id = Number(streakParam);
+    if (!Number.isInteger(id) || id <= 0 || selectedId === id) return;
+    selectedId = id;
+    ensureStreakHeatmap();
+  }
 
   // ── Load ──────────────────────────────────────────────────────────────────
   onMount(async () => {
@@ -184,6 +218,11 @@
       if (selectedId) ensureStreakHeatmap();
     }
 
+    // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
+    // consume a direct-load /streaks?streak=<id> deep-link here (it wins over
+    // the persisted/snapshot selection restored above).
+    consumeStreakParam(page.url);
+
     const cached = getCachedData<PersonalStreak[]>('streaks');
     const cachedStats = getCachedData<StreakStats>('stats');
     if (cached) streaks = cached;
@@ -214,32 +253,15 @@
     window.addEventListener('beforeunload', handleBeforeUnload);
   });
 
-  // Deep-link support: /streaks?streak=<id> — status-bar streak pill (#1662).
-  // The param is consumed once so manual selection isn't overridden, and the
-  // `mounted` guard keeps replaceState off the SSR path. page.url/page.state
-  // are tracked deps, so this re-runs on URL changes — an intentional upgrade
-  // over legacy `$:` (SPA deep-links now work; re-runs no-op after consume).
-  $effect(() => {
-    if (mounted) {
-      const streakParam = page.url.searchParams.get('streak');
-      if (streakParam) {
-        // /streaks consumes no other params — a bare resolve() URL is enough.
-        replaceState(resolve('/streaks'), page.state);
-        const id = Number(streakParam);
-        if (Number.isInteger(id) && id > 0) {
-          selectedId = id;
-          ensureStreakHeatmap();
-        }
-      }
-    }
-  });
-
   // Consumed imperatively like /goals does: afterNavigate covers in-app
   // navigations and onMount the initial 'enter' load (Kit 3 never dispatches
   // it to afterNavigate) — a legacy `$:` read of page.url would not re-run on
   // SPA navigation (same caveat as routes/notes/+page.svelte).
   afterNavigate((nav) => {
-    if (nav.to?.url) consumeCreateDeepLink(nav.to.url);
+    if (nav.to?.url) {
+      consumeCreateDeepLink(nav.to.url);
+      consumeStreakParam(nav.to.url);
+    }
   });
 
   // Persist the viewed streak so re-entering the page restores it (#1504).
@@ -318,6 +340,32 @@
     } finally {
       busy.delete(id);
     }
+  }
+
+  // Manual per-day fail (#1901): resolves today's pending check-in without
+  // counting a check-in — pendingStreaks/notifications stop nagging for the
+  // day. Reversible: a real check-in flips the failed record back.
+  async function failDay(id: number) {
+    if (busy.has(id)) return;
+    busy.add(id);
+    try {
+      const today = new Date();
+      const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+      const updated = await api.personalStreaks.failDay(id, { date: localDate });
+      streaks = streaks.map((s) => (s.id === id ? updated : s));
+      stats = await api.personalStreaks.stats();
+      notifyStreaksUpdated();
+    } catch (e) {
+      logger.error('[streaks] fail-day error:', e);
+      showNotification($t('streaks.connectionError'), 'error');
+    } finally {
+      busy.delete(id);
+    }
+  }
+
+  function askFailDay(id: number) {
+    failConfirmStreak = streaks.find((s) => s.id === id) ?? null;
   }
 
   async function checkinAllCurrent() {
@@ -485,6 +533,7 @@
         }}
         onEdit={openEdit}
         onDelete={deleteStreak}
+        onFail={askFailDay}
       />
 
       <!-- ── Resize handle ─────────────────────────────────────────────────────── -->
@@ -571,6 +620,20 @@
                       <span class="counter-label mono">{streakUnitLabel(selected)}</span>
                     {/if}
                   </button>
+                  {#if !selected.is_archived && !selected.is_system && !selected.today_checked && !isStreakCompleted(selected)}
+                    <!-- Manual per-day fail (#1901): rejects today's pending
+                         check-in so reminders stop nagging for this day. -->
+                    <button
+                      class="counter-fail-btn"
+                      onclick={() => askFailDay(selected.id)}
+                      disabled={busy.has(selected.id)}
+                      title={$t('streaks.failDay')}
+                      aria-label={$t('streaks.failDayName', { values: { name: selected.name } })}
+                    >
+                      <Ban size={10} />
+                      <span>{$t('streaks.failDay')}</span>
+                    </button>
+                  {/if}
                 </div>
               </div>
 
@@ -738,6 +801,19 @@
   </div>
 {/if}
 
+<!-- Fail-day confirmation (#1901) -->
+<ConfirmDialog
+  open={failConfirmStreak !== null}
+  title={$t('streaks.failDayTitle')}
+  message={failConfirmStreak
+    ? $t('streaks.failDayConfirm', { values: { name: failConfirmStreak.name } })
+    : ''}
+  confirmLabel={$t('streaks.failDayConfirmBtn')}
+  danger
+  onConfirm={() => failConfirmStreak !== null && failDay(failConfirmStreak.id)}
+  onClose={() => (failConfirmStreak = null)}
+/>
+
 {#if StreakCreateModal}
   <StreakCreateModal
     bind:open={showModal}
@@ -897,6 +973,33 @@
   .streak-share-btn:hover {
     border-color: var(--theme-ac, var(--xp));
     color: var(--text-primary);
+  }
+
+  /* Secondary "mark day as failed" action under the check-in ring (#1901). */
+  .counter-fail-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 9px;
+    font-family: var(--font-mono);
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+
+  .counter-fail-btn:hover {
+    border-color: var(--error);
+    color: var(--error);
+  }
+
+  .counter-fail-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .counter-title {

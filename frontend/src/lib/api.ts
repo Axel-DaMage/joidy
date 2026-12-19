@@ -442,6 +442,7 @@ function _dispatchChatSse(event: string, data: string, handlers: ChatStreamHandl
 export interface StreakDay {
   date: string;
   checked: boolean;
+  failed?: boolean;
   note?: string;
   mood?: number;
 }
@@ -1568,6 +1569,8 @@ export const api = {
       req<PersonalStreak>('POST', `/personal-streaks/${id}/checkin`, data || {}),
     undo: (id: number) => req<PersonalStreak>('DELETE', `/personal-streaks/${id}/checkin`),
     freeze: (id: number) => req<PersonalStreak>('POST', `/personal-streaks/${id}/freeze`),
+    failDay: (id: number, data?: { date?: string }) =>
+      req<PersonalStreak>('POST', `/personal-streaks/${id}/fail-day`, data || {}),
     stats: () => req<StreakStats>('GET', '/personal-streaks/stats'),
     categories: () => req<string[]>('GET', '/personal-streaks/categories'),
     history: (id: number, days = 90) =>

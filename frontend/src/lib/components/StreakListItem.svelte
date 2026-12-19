@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Lock, Settings, X } from '$lib/icons';
+  import { Ban, Check, Lock, Settings, X } from '$lib/icons';
         import StreakIcon from './StreakIcon.svelte';
   import { liquidGlass } from '$lib/actions/liquidGlass';
   import { t } from 'svelte-i18n';
@@ -24,6 +24,8 @@
     onEdit?: (streak: PersonalStreak) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDelete?: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onFail?: (id: number) => void;
   }
 
   const {
@@ -36,6 +38,7 @@
     onSelect = undefined,
     onEdit = undefined,
     onDelete = undefined,
+    onFail = undefined,
   }: Props = $props();
 
   function emitSelect() {
@@ -48,6 +51,10 @@
 
   function emitDelete() {
     onDelete?.(streak.id);
+  }
+
+  function emitFail() {
+    onFail?.(streak.id);
   }
 </script>
 
@@ -128,6 +135,18 @@
         <Lock size={12} />
       </button>
     {:else}
+      <!-- Manual per-day fail (#1901): only shown while today's check-in is
+           still pending — checked/archived days can't be retro-failed here. -->
+      {#if !streak.is_archived && !streak.today_checked}
+        <button
+          class="item-action-btn fail"
+          onclick={(e) => { e.stopPropagation(); emitFail(); }}
+          title={$t('streaks.failDay')}
+          aria-label={$t('streaks.failDayName', { values: { name: streak.name } })}
+        >
+          <Ban size={12} />
+        </button>
+      {/if}
       <button
         class="item-action-btn danger"
         onclick={(e) => { e.stopPropagation(); emitDelete(); }}
@@ -431,6 +450,11 @@
   }
 
   .item-action-btn.danger:hover {
+    border-color: var(--error);
+    color: var(--error);
+  }
+
+  .item-action-btn.fail:hover {
     border-color: var(--error);
     color: var(--error);
   }

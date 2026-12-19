@@ -31,6 +31,8 @@
     onEdit: (streak: PersonalStreak) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDelete: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onFail?: (id: number) => void;
   }
 
   /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
@@ -51,6 +53,7 @@
     onSelect,
     onEdit,
     onDelete,
+    onFail = undefined,
   }: Props = $props();
   /* eslint-enable prefer-const */
 </script>
@@ -130,6 +133,7 @@
             onSelect={onSelect}
             onEdit={onEdit}
             onDelete={onDelete}
+            onFail={onFail}
           />
         </div>
       {/each}
