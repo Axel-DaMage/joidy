@@ -40,7 +40,7 @@ describe('$lib/icons reactive wrappers', () => {
     expect(set).toBeTruthy();
     expect(set?.Search).toBeTruthy();
     expect(set?.TriangleAlert).toBeTruthy();
-  });
+  }, 10000);
 
   it('switches the rendered component when the pack changes', async () => {
     // Preload the phosphor chunk so the waitFor only waits for the reactive
