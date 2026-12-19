@@ -484,6 +484,7 @@
       "integrations": "Integrations",
       "ai": "AI",
       "app": "App",
+      "desktop": "Desktop",
       "session": "Session",
       "services": "Services",
       "developer": "Developer"
@@ -496,11 +497,27 @@
       "integrations": "Connections to GitHub, Google, Strava, contacts and Spotify.",
       "ai": "AI keys and models (Gemini, OpenAI-compatible, embeddings).",
       "app": "Install Joidy as an app on your device.",
+      "desktop": "Desktop app version and updates.",
       "session": "Current user and sign out.",
       "services": "Status and control of Joidy services.",
       "developer": "Repository and development mode."
     },
     "saveHint": "Save applies all configuration changes. Empty secret fields never overwrite existing values.",
+    "desktop": {
+      "version": "App version",
+      "server": "Server",
+      "hint": "Checks GitHub Releases for a newer desktop build.",
+      "check": "Check for updates",
+      "checking": "Checking…",
+      "upToDate": "Joidy is up to date",
+      "available": "Version {version} is available",
+      "install": "Download and install",
+      "downloading": "Downloading…",
+      "downloadingPercent": "Downloading… {percent}%",
+      "installed": "Update installed — restart to apply it",
+      "restart": "Restart now",
+      "error": "Could not check for updates"
+    },
     "vault": {
       "inboxFolder": "Vault inbox folder",
       "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from Obsidian land. Created automatically; changing the name renames (or adopts) the folder without deleting anything."

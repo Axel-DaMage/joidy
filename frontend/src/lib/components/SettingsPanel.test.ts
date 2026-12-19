@@ -7,13 +7,14 @@ import { render, cleanup, waitFor } from '@testing-library/svelte';
 // señal, nunca veían las actualizaciones de loadConfig(): el botón
 // «Conectar con Google» no aparecía aunque el backend reportara las creds.
 
-const { apiMock } = vi.hoisted(() => ({
+const { apiMock, isTauriMock } = vi.hoisted(() => ({
   apiMock: {
     config: {
       get: vi.fn(),
       update: vi.fn(),
     },
   },
+  isTauriMock: vi.fn(() => false),
 }));
 
 vi.mock('$lib/api', () => ({ api: apiMock }));
@@ -21,6 +22,9 @@ vi.mock('$lib/api', () => ({ api: apiMock }));
 vi.mock('$lib/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), log: vi.fn(), debug: vi.fn() },
 }));
+
+// #1911 — la sección Escritorio solo existe dentro del shell Tauri.
+vi.mock('$lib/utils/tauri', () => ({ isTauriRuntime: isTauriMock }));
 
 vi.mock('svelte-i18n', () => ({
   t: {
@@ -74,6 +78,7 @@ vi.mock('./SettingsApp.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsSession.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsServices.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsDeveloper.svelte', () => ({ default: () => null }));
+vi.mock('./SettingsDesktop.svelte', () => ({ default: () => null }));
 
 // Marco de sección → stub passthrough (solo renderiza children).
 vi.mock('./SettingsSection.svelte', () => ({ default: SettingsSectionStub }));
@@ -197,5 +202,29 @@ describe('SettingsPanel — guard de Ctrl+S (#1304)', () => {
     expect(payload).not.toHaveProperty('gemini_api_key');
     expect(payload).not.toHaveProperty('telegram_bot_token');
     expect(payload).not.toHaveProperty('telegram_allowed_user_id');
+  });
+});
+
+// #1911 — la entrada «Escritorio» del rail es desktopOnly: no aparece en un
+// navegador normal y sí dentro del webview de Tauri. El mock de i18n devuelve
+// la key literal, así que el botón lleva el texto `settings.nav.desktop`.
+describe('SettingsPanel — gate desktopOnly de la sección Escritorio', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cleanup();
+    isTauriMock.mockReturnValue(false);
+    apiMock.config.get.mockResolvedValue({ configured_keys: [] });
+  });
+
+  it('oculta «Escritorio» fuera del runtime Tauri', async () => {
+    const { queryByText } = render(SettingsPanel, { onClose: vi.fn() });
+    await waitFor(() => expect(apiMock.config.get).toHaveBeenCalled());
+    expect(queryByText('settings.nav.desktop')).toBeNull();
+  });
+
+  it('muestra «Escritorio» dentro del shell Tauri', async () => {
+    isTauriMock.mockReturnValue(true);
+    const { getByText } = render(SettingsPanel, { onClose: vi.fn() });
+    await waitFor(() => expect(getByText('settings.nav.desktop')).toBeTruthy());
   });
 });

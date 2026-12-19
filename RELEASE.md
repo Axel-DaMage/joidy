@@ -61,7 +61,14 @@ per-file `sed` edits (which shipped wrong versions three times: #753, #754,
 | `README.md` | `JOIDY-vX.Y.Z` badge + pinned installer URLs |
 | `INSTALL.md`, `scripts/install.sh`, `scripts/install.ps1` | pinned installer URLs (template refs like `${TAG}` are preserved) |
 | `docs/index.md`, `docs/api.md`, `docs/architecture.md`, `docs/troubleshooting.md` | metadata `version` (+ `last_updated` in troubleshooting) |
+| `desktop/src-tauri/tauri.conf.json` | top-level `"version"` — the value the updater manifest reports (#1911) |
+| `desktop/src-tauri/Cargo.toml` | `[package] version` |
+| `desktop/src-tauri/Cargo.lock` | `joidy-desktop` package version field only |
+| `desktop/package.json`, `desktop/package-lock.json` | `joidy-desktop` package version fields only |
 | `CHANGELOG.md` | `[unreleased]` compare link |
+
+The `desktop/*` files are only touched when `desktop/` exists, so the bump
+stays correct on branches predating #1911.
 
 `sha256sums` stay `SKIP` in the tagged commit because the release tarball
 does not exist until the tag is pushed; the workflow's "Inject release

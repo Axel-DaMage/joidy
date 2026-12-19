@@ -83,6 +83,16 @@ yay -S joidy
 git clone https://github.com/Axel-DaMage/joidy.git && cd joidy && cp .env.example .env && docker compose up -d
 ```
 
+### Desktop app (Linux / Windows)
+
+Native desktop shell (Tauri 2, ~10 MB) that wraps the running Joidy stack in
+a dedicated window — download `Joidy_*.AppImage` / `.deb` (Linux) or
+`Joidy_*-setup.exe` / `.msi` (Windows) from
+[Releases](https://github.com/Axel-DaMage/joidy/releases). Requires `joidy up`
+first (it is a thin client, no bundled backend); point it at another server
+with `JOIDY_SERVER_URL`. Details:
+[docs/desktop.md](docs/desktop.md).
+
 → Guía completa de instalación: [INSTALL.md](INSTALL.md)
 
 ---
