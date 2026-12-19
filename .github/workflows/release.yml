@@ -55,6 +55,21 @@ jobs:
           fi
           echo "Dispatch inputs are valid"
 
+      - name: Check GH_PAT is available
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          # The release pushes to protected main (ruleset admin bypass,
+          # #1252) and `gh release create` below all authenticate as the
+          # repo owner through GH_PAT. Fail fast — the CI gate polls for
+          # up to 45 min, so a missing secret discovered afterwards would
+          # waste the whole window.
+          if [ -z "$GH_PAT" ]; then
+            echo "::error::GH_PAT secret is not set — required for release pushes and 'gh release create' (#1252)."
+            exit 1
+          fi
+          echo "GH_PAT is set"
+
       # Release gate (#1464): never tag a commit whose CI is red, cancelled
       # or missing. A push to main fires CI and this workflow at the same
       # time, so the gate POLLS until this commit's latest CI run reaches
@@ -71,6 +86,26 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          # Anti-loop guard (#1252): the version-bump and AUR-checksum
+          # commits this workflow pushes to main are authenticated with
+          # GH_PAT, and PAT pushes DO retrigger this workflow
+          # (GITHUB_TOKEN pushes did not). Without this check each push
+          # would start a fresh release run that bumps and pushes again
+          # forever. Yield on our own automation commits — the
+          # github-actions identity configured below plus the exact
+          # chore: subjects this workflow writes — BEFORE the CI poll
+          # and before any mutation or tag.
+          AUTHOR="$(git log -1 --format='%an <%ae>' HEAD)"
+          SUBJECT="$(git log -1 --format='%s' HEAD)"
+          if [ "$AUTHOR" = "github-actions <github-actions@github.com>" ]; then
+            case "$SUBJECT" in
+              "chore: bump version strings to "*|"chore: inject AUR source sha256sums for "*)
+                echo "Head commit '${SUBJECT}' is this workflow's own automation output — yielding to prevent an infinite release loop."
+                echo "yield=true" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
+          fi
           DEADLINE=$((SECONDS + 2700))   # 45 min cap — CI should take ~10
           NONE_POLLS=0
           API_ERRORS=0
@@ -228,28 +263,49 @@ jobs:
         if: steps.ci_gate.outputs.yield != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
+          # The main branch ruleset (#1252) rejects GITHUB_TOKEN pushes —
+          # only the RepositoryRole admin bypass actor gets through, so
+          # the pushes below authenticate as the repo owner via GH_PAT.
+          # actions/checkout persisted GITHUB_TOKEN as an http.extraheader
+          # in .git/config; drop it so each request carries exactly ONE
+          # Authorization header (a second, stale header would make the
+          # authenticated identity ambiguous). Every push then supplies
+          # the PAT per-command, so it never lands in .git/config, the
+          # remote URL or the credential store — same pattern as
+          # publish.yml's homebrew push.
+          git config --local --unset-all http.https://github.com/.extraheader || true
           git add -A
           if ! git diff --quiet --cached; then
             git commit -m "chore: bump version strings to ${VERSION}"
-            git push
+            # PAT pushes DO retrigger this workflow — the anti-loop guard
+            # in the CI-gate step yields on this commit's chore: subject.
+            AUTH_B64=$(printf 'x-access-token:%s' "$GH_PAT" | base64 -w0)
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" push
           fi
 
       - name: Create tag
         if: steps.ci_gate.outputs.yield != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           # Tag the commit with the version bump.
           git tag "$VERSION"
-          git push origin "$VERSION"
+          # Same per-command GH_PAT auth as the commit push above — the
+          # checkout-persisted GITHUB_TOKEN header was removed there, so
+          # an explicit credential is required.
+          AUTH_B64=$(printf 'x-access-token:%s' "$GH_PAT" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" push origin "$VERSION"
 
       - name: Inject release checksums
         if: steps.ci_gate.outputs.yield != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           # The tag now exists — download the exact source tarball users
           # (and makepkg on AUR installs) will fetch and record its sha256
@@ -295,9 +351,11 @@ jobs:
             git config user.name "github-actions"
             git config user.email "github-actions@github.com"
             git commit -m "chore: inject AUR source sha256sums for ${VERSION}"
-            # Same credentials as the version-bump push (GITHUB_TOKEN) —
-            # pushes made with it do not retrigger this workflow.
-            git push
+            # Same GH_PAT admin identity as the version-bump push (#1252).
+            # PAT pushes DO retrigger this workflow — the anti-loop guard
+            # in the CI-gate step yields on this commit's chore: subject.
+            AUTH_B64=$(printf 'x-access-token:%s' "$GH_PAT" | base64 -w0)
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" push
           fi
 
           # SHA256SUMS.txt covers every file end users download: the source
@@ -315,6 +373,8 @@ jobs:
           # GH_PAT should be a fine-grained PAT scoped to Axel-DaMage/joidy
           # (and Axel-DaMage/homebrew-tap, also consumed by publish.yml)
           # with "Contents: Read and write" — not a classic PAT (#1297).
+          # It is also the push identity for the version-bump, tag and
+          # AUR-checksum pushes above (#1252).
           GITHUB_TOKEN: ${{ secrets.GH_PAT }}
           VERSION: ${{ steps.version.outputs.version }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
