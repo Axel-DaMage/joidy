@@ -138,7 +138,7 @@
     downloadNotesExport()
       .catch((e) => {
         logger.error('[notes] Notes export failed:', e);
-        showNotification('No se pudieron exportar las notas.', 'error');
+        showNotification($t('notesPage.exportError'), 'error');
       })
       .finally(() => {
         exportInFlight = false;

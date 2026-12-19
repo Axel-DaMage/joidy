@@ -245,7 +245,7 @@
       transform: rotate(360deg);
     }
   }
-  .logo {
+  .app-header .logo {
     user-select: none;
     font-size: 15px;
     letter-spacing: 0.12em;
@@ -317,7 +317,7 @@
     margin-right: 12px;
   }
 
-  .status-pill {
+  .status-live .status-pill {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -334,20 +334,20 @@
 
   /* #1662 — status pills are real links now: pointer, hover lift and a
      visible focus ring for keyboard users. */
-  .status-nav {
+  .status-live .status-nav {
     cursor: pointer;
     text-decoration: none;
   }
-  .status-nav:hover {
+  .status-live .status-nav:hover {
     border-color: currentColor;
     filter: brightness(1.12);
   }
-  .status-nav:focus-visible {
+  .status-live .status-nav:focus-visible {
     outline: 1px solid var(--xp);
     outline-offset: 1px;
   }
 
-  .status-time {
+  .status-live .status-time {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -360,24 +360,24 @@
     padding: 0 8px;
   }
 
-  .status-date {
+  .status-live .status-date {
     text-transform: capitalize;
   }
 
   /* #1662 — persistent streak pill. The tier classes evolve the pill's
      color and shape with the streak length (milestones 7/30/100/365). */
-  .status-streak {
+  .status-live .status-streak {
     gap: 5px;
     position: relative;
   }
-  .status-streak .streak-days {
+  .status-live .status-streak .streak-days {
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
   /* Pending check-ins render as a floating notification badge on the pill
      corner — clearly a count of things to do, never a second number in the
      streak readout. */
-  .streak-pending-badge {
+  .status-live .streak-pending-badge {
     position: absolute;
     top: -6px;
     right: -6px;
@@ -396,33 +396,33 @@
   }
 
   /* seed (0–6d): dim flame, neutral */
-  .status-streak.tier-seed {
+  .status-live .status-streak.tier-seed {
     color: var(--text-muted);
     border-color: var(--border);
     background: var(--surface);
   }
   /* sprout (7–29d): accent color */
-  .status-streak.tier-sprout {
+  .status-live .status-streak.tier-sprout {
     color: var(--accent);
     border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
     background: color-mix(in srgb, var(--accent) 10%, transparent);
   }
   /* grown (30–99d): brighter accent + subtle glow */
-  .status-streak.tier-grown {
+  .status-live .status-streak.tier-grown {
     color: var(--xp);
     border-color: color-mix(in srgb, var(--xp) 55%, var(--border));
     background: color-mix(in srgb, var(--xp) 14%, transparent);
     box-shadow: 0 0 8px color-mix(in srgb, var(--xp) 30%, transparent);
   }
   /* established (100–364d): pulsing glow */
-  .status-streak.tier-established {
+  .status-live .status-streak.tier-established {
     color: var(--xp);
     border-color: color-mix(in srgb, var(--xp) 65%, var(--border));
     background: color-mix(in srgb, var(--xp) 16%, transparent);
     animation: streak-tier-pulse 2.4s ease-in-out infinite;
   }
   /* legendary (365d+): distinct filled badge shape + trophy glyph */
-  .status-streak.tier-legendary {
+  .status-live .status-streak.tier-legendary {
     color: var(--xp-contrast-text, var(--bg));
     background: var(--accent-gradient, var(--xp));
     border-color: transparent;
@@ -440,14 +440,14 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .status-streak.tier-established {
+    .status-live .status-streak.tier-established {
       animation: none;
       box-shadow: 0 0 8px color-mix(in srgb, var(--xp) 40%, transparent);
     }
   }
 
-  .status-tasks.has-pending,
-  .status-streak.has-pending {
+  .status-live .status-tasks.has-pending,
+  .status-live .status-streak.has-pending {
     color: var(--accent-contrast, var(--warning, #f59e0b));
     border-color: color-mix(
       in srgb,
@@ -462,7 +462,7 @@
     font-weight: 600;
   }
 
-  .status-tasks.is-completed {
+  .status-live .status-tasks.is-completed {
     color: var(--success, #10b981);
     border-color: color-mix(in srgb, var(--success, #10b981) 35%, var(--border));
     background: color-mix(in srgb, var(--success, #10b981) 12%, transparent);
