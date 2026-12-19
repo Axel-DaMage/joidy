@@ -217,6 +217,94 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - _Nothing yet_
 
+## [2.3.0] - 2026-12-19
+
+Minor release: notification center, manual streak-day control, integrations
+UX overhaul, and the fix for a long-standing `/streaks` browser crash.
+
+### Added
+
+- **Notification center** — persistent bell panel in the app header collecting
+  every app notification (WS events, XP/level-ups, streak updates, vault sync,
+  reminders) with unread badge, click-through navigation to internal/external
+  targets, and a 100-entry localStorage-backed history that survives reloads
+  (#1900, #1903)
+- **Manual per-day streak fail** — reject a pending day so reminders stop
+  nagging without counting a check-in; reversible, idempotent, with UI action
+  and `joidy streaks fail` CLI parity (#1901, #1905)
+- **Palette preset preview** — live-preview any palette across the whole app
+  from Settings without persisting; confirm/cancel/Escape flow (#1891, #1895)
+- **Gmail Pub/Sub topic configurable from Settings** — no more manual `.env`
+  editing; inline input with guidance in the push notifications row (#1897, #1902)
+- `joidy integrations status` CLI command (#1888)
+
+### Fixed
+
+- **`/streaks` browser crash** — root-caused two independent loops: an unbounded
+  `replaceState` loop in the `?streak=` deep-link effect (SvelteKit 3 never
+  rewrites `page.url`) and self-invalidating reactive `SvelteMap`/`SvelteDate`
+  in the heatmap derived re-rendering the grids on every tick (#1901, #1905)
+- **Google/Gmail status honesty** — status endpoints no longer report
+  "connected" for dead or expired OAuth grants (#1887, #1888)
+- **OAuth popup** — callback window now self-closes (~700ms) and the settings
+  panel refreshes instantly via postMessage instead of 3s polling (#1897, #1902)
+- **Unified integrations rows** — single-line GitHub-style rows across all
+  integrations; duplicate Gmail header removed; consistent mailbox rows
+  (#1897, #1902)
+- **Pomodoro personalization** — focus mode no longer clobbers persisted
+  durations; `/timers` presets honor configured work/break minutes (#1890, #1894)
+- **Streak visual themes** — theme switching no longer reflows layout; radii
+  normalized to standard tokens (#1892, #1893)
+- **Weekly review layout** — action buttons never wrap to two lines; goal
+  accent colors preserved; calendar centered on the screen axis (#1898, #1899)
+
+## [2.2.0] - 2026-12-14
+
+Minor release: the daily-ritual system, weekly goal review, palette presets
+and the completed Svelte 5 runes migration. License migrated to
+AGPL-3.0-or-later. (Changelog section written retroactively in the v2.3.0
+release.)
+
+### Added
+
+- **Daily ritual system** — once-per-day session tracking with configurable
+  day cutoff (#1831), locked takeover UI with calendar step (#1837), on-demand
+  close-day flow (#1839), unified logical day boundary (#1840), full-page
+  ritual experience with goal-styled cards and focus duration picker
+  (#1878–#1881)
+- **Ritual XP economy** — XP events reward execution over planning (#1827),
+  wired to streak check-in hooks (#1838)
+- **System "Daily Ritual" streak** — permanent, undeletable, locked controls,
+  resets on miss (#1833)
+- **Weekly goal review** with active-goal cap (#1836), deterministic daily
+  shortlist and adaptive goal limit (#1832)
+- **Managed vault inbox folder** with unified inbox triage (#1835)
+- **Palette presets** with scheduled switching (#1834) and global icon-pack
+  switching via reactive wrappers (#1842)
+- **Onboarding personalization** — vault folders, ritual, pomodoro and theme
+  steps in the setup wizard (#1830)
+- **Vault** — configurable generated-file folders and event-driven daily
+  notes (#1841)
+- **Dashboard** — tree/bonsai plant stages with max-level animations (#1829),
+  share-level CTA (#1854, #1869), 24h GitHub digest in the status bar (#1882)
+
+### Changed
+
+- **License** — migrated to AGPL-3.0-or-later (#1847)
+- **Frontend** — mechanical Svelte 5 runes migration completed; goals
+  god-component extracted (`NewGoalPanel`, `HistoryTab`); lint warning sweeps
+  across routes, components, stores and utils (#1855–#1868)
+
+### Fixed
+
+- **Gamification** — no XP farming from vault imports (#1851); `note_edited`
+  XP reverted when the note is deleted (#1858)
+- **Widgets** — frames stay fixed while only inner elements animate (#1877);
+  pomodoro widget fits short screens (#1876, #1824)
+- **Command palette** — deterministic navigation intents (#1852)
+- **CI** — push-triggered release auto-runs yield to manual dispatches (#1806);
+  oras/SBOM publish retries against registry flakes (#1805)
+
 ## [2.1.1] - 2026-12-08
 
 Patch release: repairs the publish pipeline that shipped broken since
@@ -534,7 +622,9 @@ First beta of the 2.0 series: the goals planning suite, native integrations and 
 - Responsive base layout and mobile streak actions.
 - CI pipeline: API tests, frontend typecheck, Docker build smoke test.
 
-[unreleased]: https://github.com/Axel-DaMage/joidy/compare/v2.1.1...HEAD
+[unreleased]: https://github.com/Axel-DaMage/joidy/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/Axel-DaMage/joidy/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/Axel-DaMage/joidy/compare/v2.1.1...v2.2.0
 [2.1.0]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.2...v2.1.0
 [2.0.0-beta.2]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.1...v2.0.0-beta.2
 [2.0.0-beta.1]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.0...v2.0.0-beta.1
