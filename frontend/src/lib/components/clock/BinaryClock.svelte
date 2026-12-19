@@ -2,7 +2,7 @@
   import type { ClockStyleProps } from './types';
   import { clockSegments } from './segments';
 
-  let {
+  const {
     hours,
     minutes,
     seconds,
@@ -12,8 +12,8 @@
   }: ClockStyleProps = $props();
 
   // One column of 4 bits per decimal digit (true binary-coded-decimal clock).
-  let layout = $derived(clockSegments({ hours, minutes, seconds, h }, mode));
-  let ghostHours = $derived(layout.ghostLead > 0);
+  const layout = $derived(clockSegments({ hours, minutes, seconds, h }, mode));
+  const ghostHours = $derived(layout.ghostLead > 0);
 
   function bitsOf(ch: string): boolean[] {
     const v = parseInt(ch, 10);

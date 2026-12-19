@@ -282,7 +282,12 @@
       "watchStop": "Stop",
       "watchOk": "Watch registered",
       "watchStopped": "Watch stopped",
-      "watchError": "Could not update the watch"
+      "watchError": "Could not update the watch",
+      "watchTopicLabel": "Pub/Sub topic",
+      "watchTopicHint": "Push notifications need a Pub/Sub topic. Create one in Google Cloud Console (Pub/Sub → Topics) and paste its full resource name here.",
+      "watchTopicLink": "Google Cloud Pub/Sub",
+      "watchTopicSaved": "Pub/Sub topic saved",
+      "watchTopicError": "Could not save the Pub/Sub topic"
     },
     "accounts": {
       "title": "Connected mailboxes",
@@ -293,7 +298,14 @@
       "disconnecting": "Disconnecting…",
       "disconnected": "Account disconnected",
       "disconnectError": "Could not disconnect the account",
-      "pending": "Pending mailbox"
+      "pending": "Pending mailbox",
+      "active": "Active",
+      "inactive": "Inactive"
+    }
+  },
+  "google": {
+    "settings": {
+      "authFailed": "Google authorization failed or was cancelled."
     }
   },
   "executionPage": {
@@ -352,12 +364,8 @@
     "focusStop": "Stop focus",
     "focusOf": "of {minutes} min",
     "focusXpHint": "Estimated XP on stop: +{xp}",
-    "focusCfgWork": "Focus (min)",
-    "focusCfgBreak": "Break (min)",
-    "focusCfgCycles": "Cycles",
     "optPomodoro": "Pomodoro",
     "optPomodoroHint": "Work and break minutes — saved the same way as on Home.",
-    "optFocus": "Focus mode",
     "optView": "View",
     "optShowQueue": "Show execution queue",
     "optShowCalendar": "Show sacred calendar",
@@ -493,6 +501,10 @@
       "developer": "Repository and development mode."
     },
     "saveHint": "Save applies all configuration changes. Empty secret fields never overwrite existing values.",
+    "vault": {
+      "inboxFolder": "Vault inbox folder",
+      "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from Obsidian land. Created automatically; changing the name renames (or adopts) the folder without deleting anything."
+    },
     "appearance": "Appearance",
     "theme": "Theme",
     "dark": "dark",
@@ -532,7 +544,59 @@
       "connected": "Connected",
       "disconnected": "Not connected"
     },
-    "accentContrastWarn": "Low contrast in {theme} mode"
+    "accentContrastWarn": "Low contrast in {theme} mode",
+    "palettes": {
+      "title": "Palettes",
+      "hint": "Full visual styles — surfaces, text, borders and accents. Your custom accent colors apply on top.",
+      "presets": {
+        "joidy": "Joidy",
+        "ember": "Ember",
+        "ocean": "Ocean",
+        "forest": "Forest",
+        "rose": "Rose",
+        "nebula": "Nebula",
+        "graphite": "Graphite"
+      },
+      "mode": "Switching",
+      "modes": {
+        "fixed": "Fixed",
+        "system": "System",
+        "time": "Time of day",
+        "weekday": "Day of week",
+        "rotate": "Daily rotation"
+      },
+      "modeHints": {
+        "fixed": "The selected palette stays active until you change it.",
+        "system": "The palette follows your system's light/dark preference.",
+        "time": "The palette shifts between dawn, day, dusk and night slots.",
+        "weekday": "A palette per day of the week; unset days use the fixed preset.",
+        "rotate": "A different palette every day, cycling through the rotation pool."
+      },
+      "slotHour": "From",
+      "slotPreset": "Palette",
+      "slotTheme": "Theme",
+      "themeAuto": "Auto",
+      "inherit": "Default",
+      "slots": {
+        "dawn": "Dawn",
+        "day": "Day",
+        "dusk": "Dusk",
+        "night": "Night"
+      },
+      "rotatePool": "Rotation pool",
+      "customAccents": "Your custom accent colors override the preset accents.",
+      "resetAccents": "Use preset accents",
+      "preview": "Preview",
+      "previewPreset": "Preview {name}",
+      "previewing": "Previewing {name} — not applied yet",
+      "confirmPreview": "Apply",
+      "cancelPreview": "Cancel"
+    },
+    "onboarding": {
+      "title": "Setup wizard",
+      "rerun": "Re-open",
+      "hint": "Walk through the setup decisions again (vault folders, ritual, pomodoro, theme)."
+    }
   },
   "quickCapture": {
     "placeholder": "Capture a quick idea...",
@@ -661,9 +725,17 @@
     "optional": "(Optional)",
     "descriptionPlaceholder": "Motivation, details or rules for this goal...",
     "repeatFrequency": "Repeat Frequency",
+    "temporality": {
+      "ONEOFF": "One-off",
+      "DAILY": "Daily",
+      "WEEKLY": "Weekly",
+      "MONTHLY": "Monthly",
+      "ANNUAL": "Annual"
+    },
     "failIconEmoji": "Fail Icon / Emoji",
     "emoji": "Emoji",
     "icon": "Icon",
+    "useSuggestion": "use suggestion",
     "identityColor": "Identity Color",
     "measurementType": "Measurement Type",
     "countNumeric": "Numeric Count",
@@ -692,7 +764,12 @@
     "noNotesMatch": "No matches",
     "tagSync": "Tag Sync",
     "manualUpdate": "Manual update",
+    "autoTracking": "Auto-tracking",
     "preview": "Preview",
+    "previewGoalName": "Goal name...",
+    "createGoal": "Create goal",
+    "createGoalError": "Could not create the goal",
+    "createNoteError": "Could not create the note",
     "editGoalModal": "Edit Goal",
     "title": "Title",
     "measurement": "Measurement",
@@ -1259,6 +1336,7 @@
     "visualTheme": "Visual theme",
     "offsetPlaceholder": "Calculated automatically",
     "freezeHint": "Protects your streak if you miss a day.",
+    "systemLockedHint": "System streak: only the icon, color, theme and description can be customized.",
     "cancel": "Cancel",
     "update": "Update",
     "create": "Create Streak",
@@ -1387,7 +1465,48 @@
     "archived": "Archived",
     "failed": "Failed",
     "stateGroup": "State",
-    "clearFilter": "Clear filter"
+    "clearFilter": "Clear filter",
+    "paused": "Paused"
+  },
+  "goalReview": {
+    "pageTitle": "Weekly goal review — Joidy",
+    "title": "Weekly review",
+    "loading": "Loading review…",
+    "loadError": "Could not load the review.",
+    "bannerTitle": "Weekly goal review due",
+    "bannerSub": "{active} active goals in the pool — a short pass keeps it healthy.",
+    "bannerCta": "Start review",
+    "bannerSkip": "Skip this week",
+    "backToGoals": "Back to goals",
+    "settingsTitle": "Review settings",
+    "weekdayLabel": "Review day",
+    "capSettingLabel": "Active goal cap",
+    "capHint": "Soft cap: when active goals exceed it, the review suggests pausing — it never blocks.",
+    "activeVsCap": "{active}/{cap} active",
+    "overCap": "You have {active} active goals (cap {cap}). Consider pausing until you are under the cap.",
+    "stillOverCap": "Still over the cap ({active}/{cap}) — you can pause more from the goals list.",
+    "progress": "{done} of {total}",
+    "keepActive": "Keep active",
+    "pause": "Pause",
+    "archive": "Archive",
+    "skipWeek": "Skip this week",
+    "finish": "Finish",
+    "doneTitle": "Review complete",
+    "doneSummary": "{kept} kept active · {paused} paused · {archived} archived",
+    "lastActivity": "Last activity {when}",
+    "empty": "No active goals to review.",
+    "temporalityDaily": "Daily",
+    "temporalityWeekly": "Weekly",
+    "temporalityMonthly": "Monthly",
+    "temporalityAnnual": "Annual",
+    "temporalityOneoff": "One-off",
+    "weekdayMon": "Monday",
+    "weekdayTue": "Tuesday",
+    "weekdayWed": "Wednesday",
+    "weekdayThu": "Thursday",
+    "weekdayFri": "Friday",
+    "weekdaySat": "Saturday",
+    "weekdaySun": "Sunday"
   },
   "chat": {
     "assistantName": "Joidy Assistant",
@@ -1418,6 +1537,8 @@
     "skip": "Skip"
   },
   "setupWizard": {
+    "welcomeTitle": "Welcome to Joidy!",
+    "dialogLabel": "Joidy setup wizard",
     "introDesc": "It looks like this is your first time here. Let's do a quick setup to secure your system before getting started.",
     "startSetup": "Start Setup",
     "secureTitle": "Secure your system",
@@ -1429,7 +1550,12 @@
     "vaultTitle": "Connect your Vault (Optional)",
     "vaultDesc": "If you use Obsidian, enter the path to your vault (e.g. ~/Documents/notes/my-vault). Otherwise, leave it blank and Joidy will use its internal storage.",
     "vaultPath": "Vault Path (e.g. ~/Documents/notes/my-vault)",
+    "vaultPathPlaceholder": "~/Documents/notes/my-vault",
+    "vaultPathHint": "Example: ~/Documents/notes/my-vault — joidy up expands ~ automatically",
+    "doneTitle": "All Set!",
     "doneDesc": "Your environment has been secured and configured successfully. Redirecting to the system...",
+    "setupSuccess": "Setup complete!",
+    "setupError": "Error configuring the system",
     "errorMismatch": "Passwords do not match",
     "errorTooShort": "Password must be at least 4 characters",
     "passwordHint": "Minimum {min} characters — a passphrase is stronger than a complex word.",
@@ -1439,7 +1565,42 @@
     "strengthWeak": "Weak",
     "strengthFair": "Fair",
     "strengthGood": "Good",
-    "strengthStrong": "Strong"
+    "strengthStrong": "Strong",
+    "stepIndicator": "Step {current} of {total}",
+    "skip": "Skip",
+    "close": "Close",
+    "saving": "Saving...",
+    "finishSetup": "Finish Setup",
+    "foldersTitle": "Vault structure",
+    "foldersDesc": "Joidy organizes your vault with a handful of folders. Rename them as you like — they are created automatically when you continue.",
+    "folderInbox": "Inbox",
+    "folderObjectives": "Objectives",
+    "folderDailyNotes": "Daily notes",
+    "folderSkills": "Skills overview",
+    "folderExists": "Already exists in the vault",
+    "folderInvalid": "Invalid folder name",
+    "folderDuplicate": "Another folder already uses this name",
+    "backendSyncError": "Some preferences could not be saved to the backend. You can re-open setup to retry.",
+    "foldersDetectionFailed": "Could not read the vault — these names will be used anyway.",
+    "ritualTitle": "Your daily ritual",
+    "ritualDesc": "Preferences for Joidy's daily ritual. You can change them later in Settings.",
+    "cutoffHour": "Day cutoff hour",
+    "cutoffHourHint": "Before this hour, the ritual still counts as the previous day.",
+    "weeklyReviewDay": "Weekly review day",
+    "secondaryLimit": "Secondary-goal limit",
+    "secondaryAuto": "Automatic",
+    "secondaryManual": "Manual",
+    "startupLock": "Mandatory Startup lock",
+    "startupLockHint": "Requires completing the Startup ritual before using the app.",
+    "workstyleTitle": "Your work style",
+    "workstyleDesc": "Your Pomodoro session lengths. Adjustable later.",
+    "workMinutes": "Work minutes",
+    "breakMinutes": "Break minutes",
+    "appearanceTitle": "Appearance",
+    "appearanceDesc": "Choose the Joidy theme.",
+    "themeDark": "Dark",
+    "themeLight": "Light",
+    "doneRerun": "Your preferences have been saved."
   },
   "folderPicker": {
     "title": "Move note to folder",
@@ -1506,7 +1667,9 @@
       "toggleTheme": "Toggle theme",
       "toggleDevMode": "Toggle dev mode",
       "exportNotes": "Export notes",
-      "exportHint": "Export"
+      "exportHint": "Export",
+      "closeDay": "Close day",
+      "closeDayHint": "Ritual"
     }
   },
   "topicClusters": {
@@ -1536,7 +1699,9 @@
     "showActiveLabel": "Back to active streaks",
     "showArchivedLabel": "View archived streaks",
     "emptyMessage": "No streaks yet. Create one to get started!",
-    "emptyAction": "Create a new one"
+    "emptyAction": "Create a new one",
+    "systemBadge": "SYSTEM",
+    "systemNoDelete": "System streak — cannot be deleted"
   },
   "streakHeatmap": {
     "week": "Week",
@@ -1594,7 +1759,12 @@
     "recentNotesEmpty": "No recent notes",
     "viewAllNotes": "View all →",
     "pomodorosDone": "{done} of {total} pomodoros completed",
-    "ghViewAll": "View all in dashboard"
+    "ghViewAll": "View all in dashboard",
+    "ghDigestTitle": "Changes since yesterday",
+    "ghNoChanges": "No changes in the last 24 h",
+    "ghMerged": "merged",
+    "ghClosed": "closed",
+    "ghDigestMsg": "GitHub: {merged} PRs merged · {closedPrs} PRs closed · {closedIssues} issues closed since yesterday"
   },
   "graph": {
     "searchPlaceholder": "Search graph...",
@@ -1644,6 +1814,18 @@
     "globalError": "Global error",
     "rejectedPromise": "Rejected promise"
   },
+  "notifications": {
+    "title": "Notifications",
+    "unread": "{count} unread",
+    "empty": "No notifications yet",
+    "markAllRead": "Mark all as read",
+    "clearHistory": "Clear history",
+    "justNow": "now",
+    "minutesAgo": "{count}m ago",
+    "hoursAgo": "{count}h ago",
+    "daysAgo": "{count}d ago",
+    "event": "Event: {type}"
+  },
   "ai": {
     "title": "Artificial Intelligence",
     "checking": "Checking…",
@@ -1672,6 +1854,11 @@
     "streakCompleted": "Streak completed",
     "alreadyCheckedIn": "Already checked in today",
     "checkIn": "Check in",
+    "failDay": "Mark day as failed",
+    "failDayName": "Mark day as failed: {name}",
+    "failDayTitle": "Mark day as failed?",
+    "failDayConfirm": "Mark today as failed for {name}? The pending check-in will be resolved and reminders for that day will stop.",
+    "failDayConfirmBtn": "Mark failed",
     "finished": "FINISHED",
     "days": "DAYS",
     "shareMilestone": "Share streak milestone",
@@ -1704,7 +1891,8 @@
     "unitDays": "DAYS",
     "unitWeeks": "WEEKS",
     "unitMonths": "MONTHS",
-    "completedDays": "Completed {progress} days"
+    "completedDays": "Completed {progress} days",
+    "systemCheckinBlocked": "The ritual streak is checked in when you complete the daily ritual"
   },
   "home": {
     "modules": {
@@ -1714,9 +1902,13 @@
       "ciudad": "City",
       "orbita": "Orbit"
     },
+    "stagePreview": "stage",
+    "stagePreviewLabel": "Stage {n}",
     "days": "days",
     "xp": "xp",
     "notes": "notes",
+    "shareLevel": "Share level",
+    "levelReached": "Level reached",
     "focusMode": "Focus Mode",
     "startFocusMode": "Start focus mode",
     "recentNotes": "Recent notes",
@@ -2206,6 +2398,143 @@
       "BOOLEAN": "Done / Not done",
       "COUNT": "Numeric count",
       "PERCENT": "Percentage"
+    }
+  },
+  "ritual": {
+    "title": "Startup ritual",
+    "loading": "Loading your ritual…",
+    "noSteps": "No steps left for today.",
+    "progress": "Progress",
+    "stepOf": "Step {current} of {total}",
+    "continue": "Continue",
+    "back": "Back",
+    "skipToday": "Skip today",
+    "doStartup": "Do Startup",
+    "skipConfirmTitle": "Skip today's ritual?",
+    "skipConfirmMessage": "You can pick it back up anytime from the “Do Startup” button in the header.",
+    "skipConfirm": "Yes, skip today",
+    "skipError": "Couldn't skip the ritual. Please try again.",
+    "completeError": "Couldn't complete the ritual. Please try again.",
+    "timerHint": "The ritual is in progress — finish or skip to return to the app.",
+    "close": {
+      "button": "Close day",
+      "buttonTitle": "Close today",
+      "confirmTitle": "Close the day?",
+      "confirmMessage": "This marks the ritual day as closed and awards close XP once. It does not lock the app: you can keep working and later activity still counts. Pending items can be picked up in the next Startup.",
+      "retroLabel": "One-line retrospective (optional)",
+      "retroPlaceholder": "What are you taking away from today?",
+      "confirm": "Close day",
+      "closing": "Closing…",
+      "error": "Couldn't close the day. Please try again.",
+      "summaryTitle": "Day closed",
+      "summaryIntro": "A quick recap of today's close.",
+      "completedGoals": "Completed goals",
+      "pendingGoals": "Pending goals",
+      "xp": "Close XP",
+      "xpUnknown": "Appears when awarded",
+      "autoClosed": "Previous sessions auto-closed",
+      "nonBlocking": "You can keep working: closing the day does not lock the app or stop activity tracking.",
+      "done": "Done"
+    },
+    "steps": {
+      "close_yesterday": {
+        "label": "Close yesterday",
+        "title": "Close out yesterday",
+        "hint": "Review what's still open from yesterday and decide what to do with each item.",
+        "carry": "Carry to today",
+        "carryHint": "The item stays active for today.",
+        "drop": "Drop",
+        "dropHint": "The item is dropped with no penalty."
+      },
+      "checkin": {
+        "label": "Check-in",
+        "title": "How are you arriving today?",
+        "hint": "A quick state check to tune today's suggestions.",
+        "energy": "Energy"
+      },
+      "empty": {
+        "label": "Empty inbox",
+        "title": "Empty the inbox",
+        "hint": "Triage each item: to a goal, to today, keep as a note, or delete it."
+      },
+      "choose": {
+        "label": "Choose focus",
+        "title": "Choose today's focus",
+        "hint": "One primary goal and a few secondary ones. Light tasks never count toward the limit."
+      },
+      "schedule": {
+        "label": "Schedule",
+        "title": "Schedule your day",
+        "hint": "Place the chosen goals on today's calendar.",
+        "hintOrder": "Order the goals for the day; the first is your priority.",
+        "orderList": "Order for the day",
+        "moveUp": "Move up",
+        "moveDown": "Move down"
+      },
+      "launch": {
+        "label": "Launch",
+        "title": "Launch your day",
+        "hint": "All set. One last look and enter focus mode."
+      }
+    },
+    "choose": {
+      "primary": "Primary goal",
+      "makePrimary": "Make primary",
+      "secondary": "Secondary goals",
+      "addSecondary": "Add secondary",
+      "removeSecondary": "Remove",
+      "lightTasks": "Light tasks",
+      "addLight": "Add light task",
+      "lightPlaceholder": "Light task name…",
+      "noGoals": "You have no active goals.",
+      "noGoalsFallback": "Create a goal first, then come back to the ritual.",
+      "createFirstHint": "Create your first goal here without leaving the ritual.",
+      "createPlaceholder": "Your primary goal name…",
+      "createAction": "Create and choose",
+      "createError": "Could not create the goal.",
+      "reasons": {
+        "other": "Suggested"
+      },
+      "limitSource": {
+        "manual": "Manual limit",
+        "base": "Base limit",
+        "adaptive": "Adaptive limit",
+        "capacity": "Based on your capacity"
+      }
+    },
+    "schedule": {
+      "placeTitle": "Goals to schedule",
+      "noFixedTime": "No fixed time",
+      "pending": "Pending",
+      "addBlock": "Schedule block",
+      "template": "Template",
+      "noTemplate": "No template",
+      "railHint": "Drag a goal onto the calendar or schedule it with no fixed time.",
+      "lockedNote": "Ritual mode: you can only schedule the chosen goals."
+    },
+    "empty": {
+      "dumpBtn": "Dump everything",
+      "dumpPlaceholder": "Write fast, triage later…",
+      "toGoal": "To goal",
+      "toToday": "To today",
+      "keepNote": "Keep as note",
+      "delete": "Delete",
+      "allTriaged": "Inbox zero. Nice work!",
+      "triageError": "Couldn't triage the item.",
+      "origin": {
+        "note": "Note",
+        "goal": "Goal",
+        "vault_note": "Vault note"
+      }
+    },
+    "launch": {
+      "blocks": "Scheduled blocks",
+      "lights": "Light tasks",
+      "secondary": "Secondary",
+      "focusNote": "Focus note",
+      "duration": "First pomodoro length",
+      "minutesShort": "{count} min",
+      "launchBtn": "Enter focus mode"
     }
   }
 }

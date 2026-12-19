@@ -30,10 +30,12 @@
     rebuildGraph: () => void;
     saveGroups: () => void;
     addColorGroup: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     removeColorGroup: (idx: number) => void;
     resetForces: () => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     searchQuery = $bindable(),
     showNotes = $bindable(),
@@ -61,6 +63,7 @@
     removeColorGroup,
     resetForces,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let showSettingsPanel = $state(false);
   let activeSection: 'filters' | 'groups' | 'display' | 'forces' | null = $state('filters');
@@ -210,7 +213,7 @@
             </p>
 
             <div class="groups-list">
-              {#each colorGroups as group, idx}
+              {#each colorGroups as group, idx (idx)}
                 <div class="group-row">
                   <input
                     type="color"

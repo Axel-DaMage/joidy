@@ -5,6 +5,9 @@ import { SESSION_RESET_EVENT } from './session';
 interface PageSnapshot {
   path: string;
   timestamp: number;
+  // Opaque per-page state bag — each route stores its own key shape; consumers
+  // read keys they wrote themselves, so a shared value type isn't possible.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   state: Record<string, any>;
   scrollPositions: Record<string, number>;
 }
@@ -61,19 +64,6 @@ export function getSnapshot(path: string): PageSnapshot | null {
   if (!s) return null;
   if (Date.now() - s.timestamp > SNAPSHOT_TTL) return null;
   return s;
-}
-
-export function hasSnapshot(path: string): boolean {
-  return getSnapshot(path) !== null;
-}
-
-export function clearSnapshot(path: string): void {
-  snapshots.update(s => {
-    const next = { ...s };
-    delete next[path];
-    return next;
-  });
-  persist();
 }
 
 // Drop captured page state on session reset (logout / 401) — snapshots may

@@ -1,16 +1,16 @@
 <script lang="ts">
   import ChartCard from './ChartCard.svelte';
-  import CodeXml from 'lucide-svelte/icons/code-xml';
+  import { CodeXml } from '$lib/icons';
   import type { GithubSummary } from '$lib/api';
   import { t } from 'svelte-i18n';
 
   // Languages weighted by commits in the window (primary language per repo).
-  let { summary, loading = false }: { summary?: GithubSummary | null; loading?: boolean } = $props();
+  const { summary, loading = false }: { summary?: GithubSummary | null; loading?: boolean } = $props();
 
-  let langs = $derived(summary?.languages ?? []);
+  const langs = $derived(summary?.languages ?? []);
   // Legend stays bounded: top 5 + an "Other" row aggregating the tail.
-  let shown = $derived(langs.slice(0, 5));
-  let rest = $derived.by(() => {
+  const shown = $derived(langs.slice(0, 5));
+  const rest = $derived.by(() => {
     const tail = langs.slice(5);
     if (tail.length === 0) return null;
     return {
@@ -18,7 +18,7 @@
       share: Math.round(tail.reduce((a, l) => a + l.share, 0) * 10) / 10,
     };
   });
-  let langLabel = (name: string | null) => name ?? $t('analyticsPage.github.noLanguage');
+  const langLabel = (name: string | null) => name ?? $t('analyticsPage.github.noLanguage');
 </script>
 
 <ChartCard title={$t('analyticsPage.github.langsTitle')}>

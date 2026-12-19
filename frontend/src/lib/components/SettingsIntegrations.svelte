@@ -9,9 +9,11 @@
 
   interface Props {
     systemConfig: SystemConfig;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     isConfigured: (key: string) => boolean;
   }
 
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
   let { systemConfig = $bindable(), isConfigured }: Props = $props();
 
 
@@ -30,3 +32,13 @@
     <SettingsSpotify />
   {/if}
 </div>
+
+<style>
+  /* Vertical rhythm between integration blocks (#1897): a consistent gap
+     instead of collapsing against each other's 6px row padding. */
+  .section-content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+</style>

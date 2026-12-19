@@ -8,15 +8,10 @@
 
   import { onMount, onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { t } from 'svelte-i18n';
-  import Music from 'lucide-svelte/icons/music';
-  import Play from 'lucide-svelte/icons/play';
-  import Pause from 'lucide-svelte/icons/pause';
-  import SkipForward from 'lucide-svelte/icons/skip-forward';
-  import SkipBack from 'lucide-svelte/icons/skip-back';
-  import ExternalLink from 'lucide-svelte/icons/external-link';
-  import Crown from 'lucide-svelte/icons/crown';
-  import { api, type SpotifyPlaybackState, type SpotifyStatus } from '$lib/api';
+  import { Music, Play, Pause, SkipForward, SkipBack, ExternalLink, Crown } from '$lib/icons';
+              import { api, type SpotifyPlaybackState, type SpotifyStatus } from '$lib/api';
   import {
     getSpotifyTokenOverride,
     spotifyErrorStatus,
@@ -121,7 +116,7 @@
     <span class="sp-title"><Music size={12} /> Spotify</span>
     <button
       class="sp-open"
-      onclick={() => goto('/spotify')}
+      onclick={() => goto(resolve('/spotify'))}
       title={$t('spotify.openPage')}
       aria-label={$t('spotify.openPage')}
     >
@@ -132,12 +127,12 @@
   {#if loading}
     <div class="sp-skel"></div>
   {:else if !isConnected}
-    <button class="sp-connect" onclick={() => goto('/spotify')}>
+    <button class="sp-connect" onclick={() => goto(resolve('/spotify'))}>
       <Music size={16} />
       <span>{$t('spotify.connectShort')}</span>
     </button>
   {:else if notice === 'expired'}
-    <button class="sp-connect" onclick={() => goto('/spotify')}>
+    <button class="sp-connect" onclick={() => goto(resolve('/spotify'))}>
       <Music size={16} />
       <span>{$t('spotify.reconnect')}</span>
     </button>

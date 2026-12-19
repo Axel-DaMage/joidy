@@ -180,6 +180,7 @@ async def daily_recap(
             "suggestions": [],
         }
     if target_date is None:
+        # Local midnight is deliberate (#1818 audit): the recap covers a user-picked calendar date.
         target_date = get_local_today().isoformat()
 
     try:

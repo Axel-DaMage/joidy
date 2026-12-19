@@ -1,8 +1,6 @@
 <script lang="ts">
-  import Download from 'lucide-svelte/icons/download';
-  import Copy from 'lucide-svelte/icons/copy';
-  import X from 'lucide-svelte/icons/x';
-  import ModalDialog from '$lib/components/ModalDialog.svelte';
+  import { Download, Copy, X } from '$lib/icons';
+      import ModalDialog from '$lib/components/ModalDialog.svelte';
   import AchievementCard from '$lib/components/AchievementCard.svelte';
   import { currentAchievement, closeShare } from '$lib/stores/shareAchievement';
   import { showNotification } from '$lib/stores/gamification';
@@ -12,7 +10,7 @@
   let cardEl: HTMLElement | null = $state(null);
   let busy = $state(false);
 
-  let achievement = $derived($currentAchievement);
+  const achievement = $derived($currentAchievement);
 
   async function exportPng(): Promise<Blob | null> {
     if (!cardEl) return null;
@@ -86,55 +84,53 @@
   size="md"
   onClose={closeShare}
 >
-  {#snippet children()}
-    {#if achievement}
-      <div class="share-body">
-        <div class="card-preview" bind:this={cardEl}>
-          <AchievementCard
-            title={achievement.title}
-            icon={achievement.icon}
-            value={achievement.value}
-            subtitle={achievement.subtitle}
-            color={achievement.color}
-          />
-        </div>
+{#if achievement}
+  <div class="share-body">
+    <div class="card-preview" bind:this={cardEl}>
+      <AchievementCard
+        title={achievement.title}
+        icon={achievement.icon}
+        value={achievement.value}
+        subtitle={achievement.subtitle}
+        color={achievement.color}
+      />
+    </div>
 
-        <p class="privacy-notice">
-          Se compartirá solo el logro, no tus datos personales.
-        </p>
+    <p class="privacy-notice">
+      Se compartirá solo el logro, no tus datos personales.
+    </p>
 
-        <div class="share-actions">
-          <button
-            class="share-btn primary"
-            onclick={handleDownload}
-            disabled={busy}
-            aria-label={$t('shareAchievement.downloadPng')}
-          >
-            <Download size={15} />
-            <span>{$t('shareAchievement.downloadPng')}</span>
-          </button>
-          <button
-            class="share-btn"
-            onclick={handleCopy}
-            disabled={busy}
-            aria-label={$t('shareAchievement.copyClipboard')}
-          >
-            <Copy size={15} />
-            <span>{$t('shareAchievement.copyClipboard')}</span>
-          </button>
-          <button
-            class="share-btn ghost"
-            onclick={closeShare}
-            disabled={busy}
-            aria-label={$t('shareAchievement.close')}
-          >
-            <X size={15} />
-            <span>{$t('shareAchievement.close')}</span>
-          </button>
-        </div>
-      </div>
-    {/if}
-  {/snippet}
+    <div class="share-actions">
+      <button
+        class="share-btn primary"
+        onclick={handleDownload}
+        disabled={busy}
+        aria-label={$t('shareAchievement.downloadPng')}
+      >
+        <Download size={15} />
+        <span>{$t('shareAchievement.downloadPng')}</span>
+      </button>
+      <button
+        class="share-btn"
+        onclick={handleCopy}
+        disabled={busy}
+        aria-label={$t('shareAchievement.copyClipboard')}
+      >
+        <Copy size={15} />
+        <span>{$t('shareAchievement.copyClipboard')}</span>
+      </button>
+      <button
+        class="share-btn ghost"
+        onclick={closeShare}
+        disabled={busy}
+        aria-label={$t('shareAchievement.close')}
+      >
+        <X size={15} />
+        <span>{$t('shareAchievement.close')}</span>
+      </button>
+    </div>
+  </div>
+{/if}
 </ModalDialog>
 
 <style>

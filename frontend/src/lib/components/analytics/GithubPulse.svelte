@@ -1,11 +1,11 @@
 <script lang="ts">
   import ChartCard from './ChartCard.svelte';
-  import Activity from 'lucide-svelte/icons/activity';
+  import { Activity } from '$lib/icons';
   import type { GithubSummary } from '$lib/api';
   import { t } from 'svelte-i18n';
 
   // GitHub "pulse": contribution calendar, merge stats and discussion threads.
-  let { summary, loading = false }: { summary?: GithubSummary | null; loading?: boolean } = $props();
+  const { summary, loading = false }: { summary?: GithubSummary | null; loading?: boolean } = $props();
 
   const nf = new Intl.NumberFormat();
   const compact = (n: number) =>
@@ -25,7 +25,7 @@
   }
 
   type Stat = { value: string; label: string; hint?: string };
-  let stats = $derived.by<Stat[]>(() => {
+  const stats = $derived.by<Stat[]>(() => {
     const s = summary;
     if (!s) return [];
     const { prs, threads, calendar } = s;

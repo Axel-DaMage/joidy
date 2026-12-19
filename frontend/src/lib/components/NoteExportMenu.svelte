@@ -1,11 +1,11 @@
 <script lang="ts">
-  import Download from 'lucide-svelte/icons/download';
+  import { Download } from '$lib/icons';
   import type { Note } from '$lib/api';
   import { downloadMarkdown, downloadHTML, copyNoteAsMarkdown } from '$lib/utils/export';
   import { showNotification } from '$lib/stores/gamification';
   import { menuNav } from '$lib/actions/menuNav';
 
-  let { note }: { note: Note } = $props();
+  const { note }: { note: Note } = $props();
 
   let showExportMenu = $state(false);
 </script>
@@ -31,7 +31,6 @@
 
   {#if showExportMenu}
     <!-- Backdrop to close dropdown on outside click -->
-    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
     <div
       style="position: fixed; inset: 0; z-index: var(--z-dropdown); cursor: default;"
       onclick={() => (showExportMenu = false)}

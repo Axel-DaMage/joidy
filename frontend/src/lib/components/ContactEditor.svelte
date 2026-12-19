@@ -18,27 +18,26 @@
     type ContactPhoneDraft,
     type ContactOrgDraft,
   } from '$lib/utils/contacts';
-  import Plus from 'lucide-svelte/icons/plus';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
+  import { Plus, Trash2, TriangleAlert } from '$lib/icons';
 
   interface Props {
     open: boolean;
     /** null → create mode; a Contact → edit mode (full detail preferred). */
     contact: Contact | null;
     groups: ContactGroup[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSaved?: (contact: Contact) => void;
     /** Refetch the contact after a 409 etag conflict (parent remounts us). */
     onReload?: () => void | Promise<void>;
     onClose?: () => void;
   }
 
-  let { open = false, contact = null, groups = [], onSaved, onReload, onClose }: Props = $props();
+  const { open = false, contact = null, groups = [], onSaved, onReload, onClose }: Props = $props();
 
   const isEdit = $derived(!!contact?.resource_name);
   const uid = $props.id();
 
-  let draft = $state<ContactDraft>(untrack(() => contactToDraft(contact)));
+  const draft = $state<ContactDraft>(untrack(() => contactToDraft(contact)));
   let saving = $state(false);
   let saveError = $state('');
   let conflict = $state(false);

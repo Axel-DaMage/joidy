@@ -11,9 +11,9 @@
     children?: Snippet;
   }
 
-  let { id, index = 0, children }: Props = $props();
+  const { id, index = 0, children }: Props = $props();
 
-  let label = $derived(WIDGET_REGISTRY[id]?.label ?? id);
+  const label = $derived(WIDGET_REGISTRY[id]?.label ?? id);
 </script>
 
 <div
@@ -34,11 +34,13 @@
     background: transparent;
     overflow: hidden;
     box-shadow: none;
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-height: 0;
   }
 
   .widget-content {
     width: 100%;
+    min-height: 0;
   }
 
   /* Force-neutral container even if older accent styles remain in cache/builds. */

@@ -1,18 +1,22 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import ExternalLink from 'lucide-svelte/icons/external-link';
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { ExternalLink } from '$lib/icons';
+  // Same brand-icon precedent as SettingsGithub (GithubLogoIcon): lucide has
+  // no Google mark, phosphor-svelte ships the real "G" (#257/#1543).
+  import { GoogleLogoIcon } from 'phosphor-svelte';
   import SettingsGmail from './SettingsGmail.svelte';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
+  import { t } from 'svelte-i18n';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
   interface Props {
     systemConfig: SystemConfig;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     isConfigured: (key: string) => boolean;
   }
 
-  let { systemConfig = $bindable(), isConfigured }: Props = $props();
+  const { systemConfig = $bindable(), isConfigured }: Props = $props();
 
   let googleConnected = $state(false);
   let googleConnecting = $state(false);
@@ -25,20 +29,39 @@
   let destroyed = false;
 
   onMount(async () => {
+    window.addEventListener('message', onOAuthMessage);
     await checkGoogleStatus();
   });
 
   onDestroy(() => {
     destroyed = true;
-    if (googlePollInterval) {
-      clearInterval(googlePollInterval);
-      googlePollInterval = null;
-    }
-    if (googlePollTimeout) {
-      clearTimeout(googlePollTimeout);
-      googlePollTimeout = null;
-    }
+    window.removeEventListener('message', onOAuthMessage);
+    stopPolling();
   });
+
+  /** Instant refresh: the OAuth callback page postMessages
+   * `{type:'joidy-oauth', ok, provider}` to window.opener before closing
+   * (#1897). The 3s poll below stays as fallback for blocked-closing or
+   * missed messages. */
+  function onOAuthMessage(event: MessageEvent) {
+    const data = event.data as { type?: string; ok?: boolean; provider?: string } | null;
+    if (!data || data.type !== 'joidy-oauth') return;
+    // The additional-mailbox flow posts provider 'gmail' — SettingsGmail
+    // owns that refresh; only the shared Google connection is handled here.
+    if (data.provider && data.provider !== 'google') return;
+    if (data.ok) {
+      void checkGoogleStatus().then(() => {
+        if (destroyed || !googleConnected) return;
+        stopPolling();
+        googleConnecting = false;
+        showNotification('Google conectado correctamente', 'success');
+      });
+    } else if (googleConnecting) {
+      stopPolling();
+      googleConnecting = false;
+      googleError = $t('google.settings.authFailed');
+    }
+  }
 
   async function checkGoogleStatus() {
     try {
@@ -79,7 +102,9 @@
       }
 
       const data = await api.google.authUrl();
-      window.open(data.url, '_blank', 'noopener,noreferrer');
+      // No noopener/noreferrer: the callback postMessages its result back
+      // through window.opener (joidy-oauth) for the instant refresh (#1897).
+      window.open(data.url, '_blank');
       // The callback persists the tokens server-side; poll until status flips.
       googlePollInterval = setInterval(async () => {
         await checkGoogleStatus();
@@ -97,8 +122,8 @@
           googleError = 'Se agotó el tiempo de espera (5 min). Intenta de nuevo.';
         }
       }, 300000);
-    } catch (e: any) {
-      googleError = e.message || 'Error iniciando autenticación con Google';
+    } catch (e) {
+      googleError = e instanceof Error ? e.message : 'Error iniciando autenticación con Google';
       googleConnecting = false;
     }
   }
@@ -110,8 +135,8 @@
       await api.google.disconnect();
       googleConnected = false;
       showNotification('Google desconectado', 'info');
-    } catch (e: any) {
-      googleError = e.message || 'Error al desconectar Google';
+    } catch (e) {
+      googleError = e instanceof Error ? e.message : 'Error al desconectar Google';
     }
   }
 
@@ -120,50 +145,55 @@
     try {
       await api.google.gmail(10);
       showNotification('Gmail OK: token válido y leído con éxito', 'success');
-    } catch (e: any) {
-      showNotification('Gmail falló: ' + (e.message || 'error'), 'error');
+    } catch (e) {
+      showNotification('Gmail falló: ' + (e instanceof Error ? e.message : 'error'), 'error');
     } finally {
       testingGmail = false;
     }
   }
 </script>
 
-<!-- Google OAuth (GitHub-style one-click flow) -->
-<div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
-  <div class="row-label">
-    <span>Google (Calendar · Tasks · Gmail · Contacts)</span>
-    {#if googleConnected}
-      <span class="intg-status on"><span class="dot"></span>Conectado</span>
-    {:else if isConfigured('google_client_id')}
-      <span class="intg-status warn"><span class="dot"></span>+ configurado</span>
-    {:else}
-      <span class="intg-status off"><span class="dot"></span>No conectado</span>
-    {/if}
-  </div>
+<!-- Google integration — ONE unified card: the OAuth row owns the shared
+     connection and Gmail lives inside it as a sub-block (icon-differentiated),
+     matching the GitHub single-row anatomy (#1897). -->
+<div class="google-card">
+  <div class="row">
+    <div class="row-label">
+      <GoogleLogoIcon size={13} />
+      <span>Google (Calendar · Tasks · Gmail · Contacts)</span>
+      {#if googleConnected}
+        <span class="intg-status on"><span class="dot"></span>Conectado</span>
+      {:else if isConfigured('google_client_id')}
+        <span class="intg-status warn"><span class="dot"></span>+ configurado</span>
+      {:else}
+        <span class="intg-status off"><span class="dot"></span>No conectado</span>
+      {/if}
+    </div>
 
-  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-    {#if googleConnecting}
-      <span class="mono" style="font-size: 12px; color: var(--text-muted);">
-        Abre la ventana de Google y da permiso… (esperando hasta 5 min)
-      </span>
-    {:else if googleConnected}
-      <button class="intg-btn ghost" onclick={testGmail} disabled={testingGmail}>
-        {testingGmail ? 'Probando...' : 'Probar Gmail'}
-      </button>
-      <button class="intg-btn ghost" onclick={disconnectGoogle}>Desconectar</button>
-    {:else if isConfigured('google_client_id')}
-      <button class="intg-btn" onclick={startGoogleAuth}>Conectar con Google</button>
-    {:else}
-      <button
-        class="intg-btn"
-        onclick={() => {
-          showAdvancedGoogle = true;
-          showNotification('Pega tu Client ID y Secret de Google y guarda', 'info');
-        }}
-      >
-        Configurar
-      </button>
-    {/if}
+    <div class="row-actions">
+      {#if googleConnecting}
+        <span class="mono" style="font-size: 12px; color: var(--text-muted);">
+          Abre la ventana de Google y da permiso… (esperando hasta 5 min)
+        </span>
+      {:else if googleConnected}
+        <button class="intg-btn ghost" onclick={testGmail} disabled={testingGmail}>
+          {testingGmail ? 'Probando...' : 'Probar Gmail'}
+        </button>
+        <button class="intg-btn ghost" onclick={disconnectGoogle}>Desconectar</button>
+      {:else if isConfigured('google_client_id')}
+        <button class="intg-btn" onclick={startGoogleAuth}>Conectar con Google</button>
+      {:else}
+        <button
+          class="intg-btn"
+          onclick={() => {
+            showAdvancedGoogle = true;
+            showNotification('Pega tu Client ID y Secret de Google y guarda', 'info');
+          }}
+        >
+          Configurar
+        </button>
+      {/if}
+    </div>
   </div>
 
   {#if googleError}
@@ -254,18 +284,29 @@
       </div>
     </div>
   {/if}
+
+  <!-- Gmail capability + watch status (#42) — sub-block inside the Google card
+       since it reuses the same connection; reconnect re-runs this flow. -->
+  <SettingsGmail googleConnected={googleConnected} onReconnect={startGoogleAuth} />
 </div>
 
-<!-- Gmail capability + watch status (#42) — lives under the Google OAuth group
-     since it reuses the same connection; reconnect re-runs this flow. -->
-<SettingsGmail googleConnected={googleConnected} onReconnect={startGoogleAuth} />
-
 <style>
+  /* Panel Border Standard: boxed interior panel, never a flat divider. */
+  .google-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: var(--s3);
+  }
   .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 6px 0;
+    gap: 8px;
+    flex-wrap: wrap;
   }
   .row-label {
     display: flex;
@@ -273,6 +314,13 @@
     gap: 7px;
     font-size: 12px;
     color: var(--text-secondary);
+    min-width: 0;
+  }
+  .row-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
   }
   .hint {
     font-size: 11px;

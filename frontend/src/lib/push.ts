@@ -48,9 +48,9 @@ export async function initPushNotifications(): Promise<void> {
     });
 
     await sendSubscriptionToServer(subscription);
-  } catch (e: any) {
+  } catch (e) {
     // 503 = VAPID not configured — this is an optional feature, not an error
-    const msg = e?.message || String(e);
+    const msg = e instanceof Error ? e.message : String(e);
     if (msg.includes('503') || msg.includes('VAPID not configured')) {
       return; // Silent fail — push notifications are optional
     }
@@ -85,7 +85,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer | null): string {
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = atob(base64);
   const outputArray = new Uint8Array(rawData.length);
   for (let i = 0; i < rawData.length; ++i) {

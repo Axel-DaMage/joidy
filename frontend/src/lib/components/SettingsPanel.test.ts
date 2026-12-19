@@ -24,6 +24,7 @@ vi.mock('$lib/utils/logger', () => ({
 
 vi.mock('svelte-i18n', () => ({
   t: {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (fn: (v: unknown) => void) => {
       fn((k: string) => k);
       return { unsubscribe() {} };
@@ -33,22 +34,29 @@ vi.mock('svelte-i18n', () => ({
 
 // Stores que gobiernan la visibilidad de secciones en el rail (#1671):
 // devMode true para que la sección IA sea navegable; sin install prompt.
-vi.mock('$lib/stores/settings', () => ({
-  devMode: {
-    subscribe: (fn: (v: boolean) => void) => {
-      fn(true);
-      return { unsubscribe() {} };
+vi.mock('$lib/stores/settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('$lib/stores/settings')>();
+  return {
+    ...actual,
+    devMode: {
+      // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+      subscribe: (fn: (v: boolean) => void) => {
+        fn(true);
+        return { unsubscribe() {} };
+      },
     },
-  },
-}));
+  };
+});
 vi.mock('$lib/stores/pwa', () => ({
   deferredPrompt: {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (fn: (v: null) => void) => {
       fn(null);
       return { unsubscribe() {} };
     },
   },
   isAppInstalled: {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (fn: (v: boolean) => void) => {
       fn(false);
       return { unsubscribe() {} };

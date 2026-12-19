@@ -8,22 +8,20 @@
 
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
-  import ListMusic from 'lucide-svelte/icons/list-music';
-  import Play from 'lucide-svelte/icons/play';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
-  import ChevronUp from 'lucide-svelte/icons/chevron-up';
-  import Music from 'lucide-svelte/icons/music';
-  import { api, type SpotifyPlaylist, type SpotifyTrack } from '$lib/api';
+  import { ListMusic, Play, ChevronDown, ChevronUp, Music } from '$lib/icons';
+          import { api, type SpotifyPlaylist, type SpotifyTrack } from '$lib/api';
   import { formatDuration, spotifyErrorStatus } from '$lib/utils/spotify';
   import { logger } from '$lib/utils/logger';
 
   interface Props {
     token?: string | null;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onPlayContext?: (contextUri: string | null | undefined) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onPlayUris?: (uris: string[], offsetPosition?: number | null) => void;
   }
 
-  let { token = null, onPlayContext, onPlayUris }: Props = $props();
+  const { token = null, onPlayContext, onPlayUris }: Props = $props();
 
   const PAGE_SIZE = 20;
 
@@ -98,7 +96,7 @@
 
   {#if loading}
     <div class="pl-grid">
-      {#each Array(4) as _}
+      {#each [0, 1, 2, 3] as i (i)}
         <div class="pl-skel"></div>
       {/each}
     </div>

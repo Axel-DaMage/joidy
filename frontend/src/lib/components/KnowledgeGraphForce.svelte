@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { browser } from '$app/env';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { graphData, selectedTag } from '$lib/stores/graph';
   import type { GraphNode, GraphEdge } from '$lib/api';
   // forceCollide is the only d3 export used here — importing it from the
@@ -19,6 +20,7 @@
   // ForceGraph constructor is dynamically imported; typed loosely since
   // force-graph uses a Kapsule factory pattern with complex generics not
   // fully captured by its .d.ts (callbacks expect NodeObject, we use GraphNode).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- force-graph's Kapsule factory generics aren't fully captured by its .d.ts
   let ForceGraph: any = null;
 
   // GraphNode extended with force-graph runtime properties (x, y added by the simulation)
@@ -33,7 +35,7 @@
     data?: { nodes: GraphNode[]; edges: GraphEdge[] } | null;
   }
 
-  let {
+  const {
     width = 800,
     height = 600,
     focusId = null,
@@ -44,6 +46,7 @@
   // $state.raw: the force-graph instance mutates its own internals every
   // simulation tick — deep-proxying it makes every $effect that touches it
   // re-fire per tick and deadlocks hydration (#1271).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- force-graph instance type isn't exported cleanly; instance mutates internals per tick
   let graph: any = $state.raw(null);
   let lastFocusId: number | string | null = $state(null);
   let searchQuery = $state('');
@@ -86,7 +89,7 @@
 
   // Use the `data` prop if provided (for timeline/search filtering, #373),
   // otherwise fall back to the global graph store.
-  let effectiveData = $derived(data || $graphData);
+  const effectiveData = $derived(data || $graphData);
 
   // ── Accessibility (#1309) ──────────────────────────────────────────────
   // Non-visual equivalent: a labelled summary plus a keyboard-navigable
@@ -94,7 +97,7 @@
   // (WCAG 1.1.1 / 2.1.1).
   let announcement = $state('');
 
-  let a11yData = $derived(filterGraphData(effectiveData, {
+  const a11yData = $derived(filterGraphData(effectiveData, {
     showNotes,
     showTags,
     showUnresolved,
@@ -103,7 +106,7 @@
     showCooccurrences,
   }));
 
-  let graphSummary = $derived($t('a11y.graphSummary', {
+  const graphSummary = $derived($t('a11y.graphSummary', {
     values: {
       notes: a11yData.nodes.filter((n) => n.type === 'note').length,
       tags: a11yData.nodes.filter((n) => n.type !== 'note').length,
@@ -124,6 +127,7 @@
   // reads) AND .set()/.clear() (invalidations) on it — a reactive map makes
   // the effect invalidate itself and deadlock hydration (#1271). It's only
   // read imperatively inside canvas paint callbacks anyway.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- intentionally non-reactive: reads+writes happen in one effect and a reactive map would deadlock it (#1271)
   const neighbors = new Map<number | string, Set<number | string>>();
   $effect(() => {
     neighbors.clear();
@@ -261,11 +265,11 @@
     const nodeType = getNodeType(node);
     // goto() (client-side) instead of window.location.href (full reload).
     if (nodeType === 'note') {
-      goto(`/notes?id=${node.id}`);
+      goto(resolve(`/notes?id=${node.id}`));
     } else if (nodeType === 'tag') {
-      goto(`/notes?search=${encodeURIComponent('tag:' + node.name)}`);
+      goto(resolve(`/notes?search=${encodeURIComponent('tag:' + node.name)}`));
     } else if (nodeType === 'unresolved') {
-      goto(`/notes?new=1&title=${encodeURIComponent(node.title || '')}`);
+      goto(resolve(`/notes?new=1&title=${encodeURIComponent(node.title || '')}`));
     }
   }
 
@@ -280,7 +284,9 @@
       if (saved) {
         try {
           colorGroups = JSON.parse(saved);
-        } catch (e) {}
+        } catch {
+          /* malformed stored groups — keep defaults */
+        }
       } else {
         // Default presets
         colorGroups = [
@@ -397,7 +403,7 @@
       if (enableCollision) {
         graph.d3Force(
           'collide',
-          forceCollide((node: any) => {
+          forceCollide((node: ForceGraphNode) => {
             const isTag = node.type === 'tag';
             const r = isTag ? 4.8 : 3.4;
             return r + 8; // radius + padding for collision physics

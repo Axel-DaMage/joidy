@@ -3,23 +3,13 @@
   // Replaces the old centered GoalCard widget: one row per goal with identity,
   // state, operational meta, inline progress and quick actions. The whole row
   // opens the goal editor; management actions stay available on hover.
-  import Pin from 'lucide-svelte/icons/pin';
-  import Target from 'lucide-svelte/icons/target';
-  import Tag from 'lucide-svelte/icons/tag';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import CheckCircle2 from 'lucide-svelte/icons/check-circle-2';
-  import XCircle from 'lucide-svelte/icons/x-circle';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import Archive from 'lucide-svelte/icons/archive';
-  import ArchiveRestore from 'lucide-svelte/icons/archive-restore';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import Sun from 'lucide-svelte/icons/sun';
-  import Moon from 'lucide-svelte/icons/moon';
-  import StreakIcon from './StreakIcon.svelte';
+  import { Pin, Target, Tag, FileText, CheckCircle2, XCircle, Trash2, Archive, ArchiveRestore, ChevronRight, Sun, Moon } from '$lib/icons';
+                        import StreakIcon from './StreakIcon.svelte';
   import ProgressBar from './ProgressBar.svelte';
   import { getGoalContext } from '$lib/stores/goalContext';
   import { goalPriorityLabel } from '$lib/utils/goalTriage';
   import type { Goal, GoalContext } from '$lib/api';
+  import type { GoalContextValue } from '$lib/stores/goalContext';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -30,19 +20,19 @@
     selected?: boolean;
   }
 
-  let { goal, pinned = false, selected = false }: Props = $props();
+  const { goal, pinned = false, selected = false }: Props = $props();
 
   // Shared context set once by GoalList (#351). Accessed via ctx.* so the
   // getters stay reactive; falls back to no-op defaults outside a provider.
-  const ctx = getGoalContext() ?? {
-    tags: [] as any[],
-    notes: [] as any[],
-    getGoalColor: (_g: Goal) => '#c8a96e',
+  const ctx: GoalContextValue = getGoalContext() ?? {
+    tags: [],
+    notes: [],
+    getGoalColor: () => '#c8a96e',
     TEMPORALITY_LABELS: {} as Record<string, string>,
     STATE_LABELS: {} as Record<string, string>,
-    formatFailConfig: (_c: string) => '',
-    onTogglePin: (_id: number) => {},
-    onClick: (_g: Goal) => {},
+    formatFailConfig: () => '',
+    onTogglePin: () => {},
+    onClick: () => {},
     onComplete: undefined,
     onFail: undefined,
     onDelete: undefined,
@@ -52,15 +42,15 @@
   const tagsMap = new Map(ctx.tags.map((tg) => [tg.id, tg]));
   const notesMap = new Map(ctx.notes.map((n) => [n.id, n]));
 
-  let isDone = $derived(goal.state === 'COMPLETED' || goal.is_completed);
+  const isDone = $derived(goal.state === 'COMPLETED' || goal.is_completed);
   // Effective state for the chip: an ACTIVE goal flagged is_completed reads
   // as completed everywhere else in the UI.
-  let resolvedState = $derived(isDone && goal.state !== 'CANCELLED' ? 'COMPLETED' : goal.state);
-  let showStateChip = $derived(resolvedState !== 'ACTIVE');
-  let goalColor = $derived(ctx.getGoalColor(goal));
+  const resolvedState = $derived(isDone && goal.state !== 'CANCELLED' ? 'COMPLETED' : goal.state);
+  const showStateChip = $derived(resolvedState !== 'ACTIVE');
+  const goalColor = $derived(ctx.getGoalColor(goal));
 
-  let progressPct = $derived(isDone ? 100 : goal.progress_pct);
-  let progressText = $derived.by(() => {
+  const progressPct = $derived(isDone ? 100 : goal.progress_pct);
+  const progressText = $derived.by(() => {
     if (goal.measurement_type === 'PERCENT') {
       return isDone ? '100%' : `${goal.current_value}%`;
     }
@@ -68,7 +58,7 @@
     return `${goal.current_value}/${goal.target_value}`;
   });
 
-  let linkedLabel = $derived.by(() => {
+  const linkedLabel = $derived.by(() => {
     if (goal.tag_id) return tagsMap.get(goal.tag_id)?.name ?? '';
     if (goal.note_id) return notesMap.get(goal.note_id)?.title ?? '';
     return '';
@@ -78,15 +68,15 @@
     MORNING: { icon: Sun, key: 'contextMorning' },
     NIGHT: { icon: Moon, key: 'contextNight' },
   };
-  let contextMeta = $derived(CONTEXT_META[goal.context ?? 'ANY']);
+  const contextMeta = $derived(CONTEXT_META[goal.context ?? 'ANY']);
 
   // Action visibility mirrors the today dashboard: complete is offered for
   // goals that can still be decided; archive/fail hide on terminal states.
-  let canComplete = $derived(goal.state === 'ACTIVE' || goal.state === 'FAILED');
-  let canFail = $derived(
+  const canComplete = $derived(goal.state === 'ACTIVE' || goal.state === 'FAILED');
+  const canFail = $derived(
     goal.state === 'ACTIVE' || goal.state === 'PAUSED' || goal.state === 'FAILED'
   );
-  let canArchive = $derived(goal.state !== 'COMPLETED' && !isDone);
+  const canArchive = $derived(goal.state !== 'COMPLETED' && !isDone);
 </script>
 
 <div

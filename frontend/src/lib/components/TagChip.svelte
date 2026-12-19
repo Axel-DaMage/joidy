@@ -6,34 +6,36 @@
     tag: string;
     removable?: boolean;
     isAI?: boolean;
-    onremove?: ((tag: string) => void) | undefined;
-    onclick?: ((tag: string) => void) | undefined;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onRemove?: ((tag: string) => void) | undefined;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onClick?: ((tag: string) => void) | undefined;
   }
 
-  let {
+  const {
     tag,
     removable = false,
     isAI = false,
-    onremove = undefined,
-    onclick = undefined,
+    onRemove = undefined,
+    onClick = undefined,
   }: Props = $props();
 
   function handleClick(e: MouseEvent) {
     e.stopPropagation();
-    onclick?.(tag);
+    onClick?.(tag);
   }
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();
-      onclick?.(tag);
+      onClick?.(tag);
     }
   }
 
   function handleRemove(e: MouseEvent) {
     e.stopPropagation();
-    onremove?.(tag);
+    onRemove?.(tag);
   }
 </script>
 

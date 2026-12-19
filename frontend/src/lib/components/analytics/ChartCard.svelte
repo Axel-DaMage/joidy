@@ -3,7 +3,7 @@
 
   // Shared card shell for the analytics carousel slides (#1499) — same
   // surface/border/header treatment as the .dash-card used across the app.
-  let {
+  const {
     title,
     icon,
     actions,

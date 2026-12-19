@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { Terminal } from 'lucide-svelte';
+  import { Terminal } from '$lib/icons';
   import { vimModeEnabled, isTouchDevice } from '$lib/stores/vim';
   import { t } from 'svelte-i18n';
 
   // Coarse-pointer-only devices can't use modal editing — show the toggle
   // disabled with the hint instead of hiding the row, so the setting's
   // behavior stays discoverable (#1666).
-  let touchOnly = $derived(isTouchDevice());
+  const touchOnly = $derived(isTouchDevice());
 </script>
 
 <!-- Editor — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->

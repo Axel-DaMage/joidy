@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Copy, Flag, Pause, Play, RotateCcw } from 'lucide-svelte';
+  import { Copy, Flag, Pause, Play, RotateCcw } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';

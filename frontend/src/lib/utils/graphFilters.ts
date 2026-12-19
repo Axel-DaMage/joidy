@@ -28,8 +28,10 @@ export function filterGraphData(
   });
 
   const nodeIds = new Set(filteredNodes.map((n) => n.id));
-  const getEdgeSourceId = (e: any) => (typeof e.source === 'object' ? e.source.id : e.source);
-  const getEdgeTargetId = (e: any) => (typeof e.target === 'object' ? e.target.id : e.target);
+  const getEdgeSourceId = (e: GraphEdge) =>
+    (typeof e.source === 'object' ? (e.source as { id: number | string }).id : e.source);
+  const getEdgeTargetId = (e: GraphEdge) =>
+    (typeof e.target === 'object' ? (e.target as { id: number | string }).id : e.target);
 
   // 2. Filter edges based on visible nodes and type
   let filteredEdges = edges.filter((e) => {

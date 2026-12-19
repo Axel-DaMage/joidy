@@ -1,17 +1,19 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { backdropIn, enter } from '$lib/utils/motion';
-  import Search from 'lucide-svelte/icons/search';
-  import CornerDownLeft from 'lucide-svelte/icons/corner-down-left';
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { Search, CornerDownLeft } from '$lib/icons';
+    import DynamicIcon from './DynamicIcon.svelte';
   import { notes } from '$lib/stores/notes';
   import { themeMode, devMode } from '$lib/stores/settings';
   import { isOpen, close } from '$lib/stores/commandPalette';
-  import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
   import { createTimerRegistry } from '$lib/utils/timer';
   import { focusTrap } from '$lib/actions/focusTrap';
+  import { ritualCloseAvailable } from '$lib/stores/ritual';
+  import { CLOSE_DAY_REQUEST_EVENT } from './ritual/closeDay';
 
   // Component-scoped timers: cleared on destroy so callbacks can't fire after
   // unmount (#1003).
@@ -32,67 +34,67 @@
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goDashboard',
       icon: 'Home',
-      action: () => goto('/'),
+      action: () => goto(resolve('/')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goNotes',
       icon: 'BookOpen',
-      action: () => goto('/notes'),
+      action: () => goto(resolve('/notes')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goGoals',
       icon: 'Target',
-      action: () => goto('/goals'),
+      action: () => goto(resolve('/goals')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goAnalytics',
       icon: 'ChartColumn',
-      action: () => goto('/analytics'),
+      action: () => goto(resolve('/analytics')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goGraph',
       icon: 'Network',
-      action: () => goto('/graph'),
+      action: () => goto(resolve('/graph')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goSkills',
       icon: 'Zap',
-      action: () => goto('/skills'),
+      action: () => goto(resolve('/skills')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goStreaks',
       icon: 'Flame',
-      action: () => goto('/streaks'),
+      action: () => goto(resolve('/streaks')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goAi',
       icon: 'Brain',
-      action: () => goto('/ai'),
+      action: () => goto(resolve('/ai')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goCalendar',
       icon: 'Calendar',
-      action: () => goto('/calendar'),
+      action: () => goto(resolve('/calendar')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goStrava',
       icon: 'Activity',
-      action: () => goto('/strava'),
+      action: () => goto(resolve('/strava')),
     },
     {
       type: 'commandPalette.groups.navigation',
       title: 'commandPalette.items.goOffline',
       icon: 'CloudOff',
-      action: () => goto('/offline'),
+      action: () => goto(resolve('/offline')),
     },
     {
       type: 'commandPalette.groups.navigation',
@@ -108,7 +110,7 @@
       title: 'commandPalette.items.createNote',
       icon: 'Plus',
       action: () => {
-        goto('/notes?new=1');
+        goto(resolve('/notes?new=1'));
       },
     },
     {
@@ -116,9 +118,10 @@
       title: 'commandPalette.items.createGoal',
       icon: 'Target',
       action: () => {
-        goto('/goals');
-        // intentional: must fire after navigation even if the palette unmounts
-        setTimeout(() => window.dispatchEvent(new CustomEvent('joidy:new-goal')), 100);
+        // URL-driven intent (#1271): the goals page consumes `?new=1` via its
+        // afterNavigate deep-link handler, so the create form opens
+        // deterministically instead of racing a timed window event.
+        goto(resolve('/goals?new=1'));
       },
     },
     {
@@ -126,9 +129,8 @@
       title: 'commandPalette.items.createStreak',
       icon: 'Flame',
       action: () => {
-        goto('/streaks');
-        // intentional: must fire after navigation even if the palette unmounts
-        setTimeout(() => window.dispatchEvent(new CustomEvent('joidy:new-streak')), 100);
+        // Same contract as goals: /streaks?new=1 opens the create modal.
+        goto(resolve('/streaks?new=1'));
       },
     },
     {
@@ -161,7 +163,7 @@
       icon: 'Download',
       hint: 'commandPalette.items.exportHint',
       action: () => {
-        goto('/notes?export=1');
+        goto(resolve('/notes?export=1'));
         // intentional: must fire after navigation even if the palette unmounts
         setTimeout(() => window.dispatchEvent(new CustomEvent('joidy:export-notes')), 150);
       },
@@ -172,6 +174,9 @@
   let selectedIndex = $state(0);
   let searchInput = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLElement | null>(null);
+  // While keyboard-navigating (arrows/typing), a resting cursor must not steal
+  // the selection — real mouse movement over the list re-enables hover.
+  let suppressMouseHover = $state(false);
 
   function fuzzyMatch(text: string, pattern: string): boolean {
     if (!pattern) return true;
@@ -200,9 +205,12 @@
     return pi === p.length ? 100 : 0;
   }
 
+  // `$notes` (auto-subscription) is a tracked read — `get(notes)` is invisible
+  // to the runes dependency graph and would serve stale tags/results while the
+  // palette stays open (#1271).
   const allTags = $derived.by(() => {
-    const ns = get(notes);
-    const set = new Set<string>();
+    const ns = $notes;
+    const set = new SvelteSet<string>();
     for (const n of ns) {
       for (const tag of n.tags) {
         if (tag) set.add(tag);
@@ -224,15 +232,29 @@
           title: `#${tag}`,
           icon: 'Hash',
           hint: tag,
-          action: () => goto(`/notes?tag=${encodeURIComponent(tag)}`),
+          action: () => goto(resolve(`/notes?tag=${encodeURIComponent(tag)}`)),
         }));
     }
 
     const items: Command[] = [];
 
+    // Manual close is contextual (#1813): it appears only once today's
+    // Startup is completed/skipped and disappears after the session closes.
+    const closeDayCommands: Command[] = $ritualCloseAvailable
+      ? [
+          {
+            type: 'commandPalette.groups.actions',
+            title: 'commandPalette.items.closeDay',
+            icon: 'Sunset',
+            hint: 'commandPalette.items.closeDayHint',
+            action: () => window.dispatchEvent(new CustomEvent(CLOSE_DAY_REQUEST_EVENT)),
+          },
+        ]
+      : [];
+
     // Command defs store i18n keys — resolve them here so search/sort/grouping
     // operate on the localized strings (#1272).
-    const allCommands = [...navCommands, ...actionCommands].map((c) => ({
+    const allCommands = [...navCommands, ...actionCommands, ...closeDayCommands].map((c) => ({
       ...c,
       type: $t(c.type),
       title: $t(c.title),
@@ -240,16 +262,10 @@
     }));
     const matchingCommands = allCommands
       .filter((c) => fuzzyMatch(c.title, q))
-      .map((c) => ({ ...c, _score: fuzzyScore(c.title, q) }))
-      .sort((a, b) => (b as any)._score - (a as any)._score)
-      .map((c) => {
-        const rest = c as any;
-        delete rest._score;
-        return rest as Command;
-      });
+      .sort((a, b) => fuzzyScore(b.title, q) - fuzzyScore(a.title, q));
     items.push(...matchingCommands);
 
-    const ns = get(notes);
+    const ns = $notes;
     if (ns && ns.length > 0) {
       const matchingNotes = ns
         .filter((n) => fuzzyMatch(n.title, q) || fuzzyMatch(n.content, q))
@@ -259,7 +275,7 @@
           title: n.title || $t('commandPalette.untitled'),
           icon: 'FileText',
           hint: n.tags.length ? `#${n.tags[0]}` : undefined,
-          action: () => goto(`/notes?id=${n.id}`),
+          action: () => goto(resolve(`/notes?id=${n.id}`)),
         }));
       items.push(...matchingNotes);
     }
@@ -268,7 +284,7 @@
   });
 
   $effect(() => {
-    query;
+    void query;
     selectedIndex = 0;
   });
 
@@ -276,6 +292,7 @@
     if ($isOpen) {
       query = '';
       selectedIndex = 0;
+      suppressMouseHover = false;
       timers.timeout(() => searchInput?.focus(), 20);
     }
   });
@@ -309,11 +326,13 @@
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (filteredItems.length === 0) return;
+      suppressMouseHover = true;
       selectedIndex = (selectedIndex + 1) % filteredItems.length;
       scrollToSelected();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (filteredItems.length === 0) return;
+      suppressMouseHover = true;
       selectedIndex = (selectedIndex - 1 + filteredItems.length) % filteredItems.length;
       scrollToSelected();
     } else if (e.key === 'Enter') {
@@ -338,8 +357,10 @@
   });
 </script>
 
+<svelte:window onmousemove={() => (suppressMouseHover = false)} />
+
 {#if $isOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     class="cp-backdrop"
     role="dialog"
@@ -359,6 +380,7 @@
         <input
           bind:this={searchInput}
           bind:value={query}
+          oninput={() => (suppressMouseHover = true)}
           class="cp-input"
           type="text"
           role="combobox"
@@ -402,7 +424,9 @@
               aria-selected={index === selectedIndex}
               aria-posinset={index + 1}
               aria-setsize={filteredItems.length}
-              onmouseenter={() => (selectedIndex = index)}
+              onmouseenter={() => {
+                if (!suppressMouseHover) selectedIndex = index;
+              }}
               onclick={() => selectItem(index)}
             >
               <DynamicIcon name={item.icon} size={14} />

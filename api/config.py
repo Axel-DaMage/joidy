@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     # Obsidian
     obsidian_webhook_secret: str | None = None  # Optional secret for /webhook/obsidian
     obsidian_vault_path: str = "/vault"  # Container-internal mount path of the Obsidian vault
+    daily_notes_folder: str = "Diario"  # Vault-relative folder for generated daily notes
+    vault_objectives_folder: str = "Objetivos"  # Vault-relative folder for managed goal files
+    vault_skills_folder: str = "Habilidades"  # Vault-relative folder for the generated skills overview
 
     # Google OAuth (Calendar, Tasks, Gmail, Contacts)
     google_client_id: str = ""
@@ -107,6 +110,12 @@ class Settings(BaseSettings):
     # IANA zone name (e.g. "America/Santiago", "Europe/Madrid"). Defaults to UTC
     # so behaviour is unchanged when not configured. See issue #650.
     user_timezone: str = "UTC"
+
+    # Local hour (0-23) at which the daily-ritual day rolls over (#1808).
+    # Sits next to user_timezone: both are inputs to
+    # services.timezone_utils.get_ritual_day(). The default 04:00 keeps work
+    # past midnight inside the same ritual day; env var RITUAL_DAY_CUTOFF_HOUR.
+    ritual_day_cutoff_hour: int = 4
 
 
 settings = Settings()

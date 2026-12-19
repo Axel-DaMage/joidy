@@ -99,13 +99,13 @@ test.describe('Settings — Integraciones', () => {
 });
 
 test.describe('Settings — Obsidian Vault', () => {
-  test('vault path input and mode toggle (aislado/nativo) are visible', async ({ page }) => {
+  test('vault path and managed folder inputs are visible', async ({ page }) => {
     await openSettings(page, '#vault');
     const section = page.locator('#settings-vault');
     const pathInput = section.locator('input').first();
     await expect(pathInput).toBeVisible({ timeout: 5000 });
-    await expect(section.locator('text=aislado').first()).toBeVisible({ timeout: 5000 });
-    await expect(section.locator('text=nativo').first()).toBeVisible({ timeout: 5000 });
+    await expect(section.locator('text=Carpeta de objetivos').first()).toBeVisible({ timeout: 5000 });
+    await expect(section.locator('text=Carpeta de habilidades').first()).toBeVisible({ timeout: 5000 });
   });
 });
 

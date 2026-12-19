@@ -2,6 +2,7 @@
   import TagChip from './TagChip.svelte';
   import { aiSuggestions, findNoteByTitle } from '$lib/stores/notes';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { extractTagsFromContent, escapeRegExp } from '$lib/utils/noteContent';
   import { t } from 'svelte-i18n';
 
@@ -54,7 +55,7 @@
       .split('\n')
       .map((line) => {
         if (/^#\s*Tags?:\s*/i.test(line)) {
-          let newLine = line.replace(regex2, '').trim();
+          const newLine = line.replace(regex2, '').trim();
           // if only "# Tags:" is left, remove the line
           if (/^#\s*Tags?:\s*$/i.test(newLine)) return '';
           return newLine;
@@ -86,15 +87,15 @@
 
 <!-- Tags bar -->
 <div class="tags-bar">
-  {#each tags as tag}
+  {#each tags as tag (tag)}
     <TagChip
       {tag}
       removable
-      onremove={removeTag}
-      onclick={(tag) => {
+      onRemove={removeTag}
+      onClick={(tag) => {
         const linkedNote = findNoteByTitle(tag);
         if (linkedNote) {
-          goto(`/notes?id=${linkedNote.id}`);
+          goto(resolve(`/notes?id=${linkedNote.id}`));
         }
       }}
     />
@@ -110,7 +111,7 @@
     <span class="ai-label" title={$t('aiDisclosure.tagTooltip')}
       >ia:<span class="visually-hidden"> {$t('aiDisclosure.tagTooltip')}</span></span
     >
-    {#each $aiSuggestions as s}
+    {#each $aiSuggestions as s (s.tag)}
       <button class="suggestion-chip" onclick={() => acceptSuggestion(s.tag)}>
         {s.tag} <span class="conf">{Math.round(s.confidence * 100)}%</span>
       </button>

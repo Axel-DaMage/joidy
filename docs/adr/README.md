@@ -13,6 +13,7 @@ significant architectural decision, its context, and its consequences.
 | [0004](0004-postgresql-pgvector.md) | PostgreSQL + pgvector as Primary Database | Accepted |
 | [0005](0005-rate-limiting-strategy.md) | In-Memory Rate Limiting | Accepted |
 | [0006](0006-websocket-realtime.md) | WebSocket for Real-Time Communication | Accepted |
+| [0007](0007-agpl-license.md) | License Migration GPL-3.0 → AGPL-3.0-or-later | Accepted |
 
 ## Format
 

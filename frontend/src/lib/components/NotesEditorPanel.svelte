@@ -1,13 +1,6 @@
 <script lang="ts">
-  import Search from 'lucide-svelte/icons/search';
-  import FilePen from 'lucide-svelte/icons/file-pen';
-  import Plus from 'lucide-svelte/icons/plus';
-  import Box from 'lucide-svelte/icons/box';
-  import Calculator from 'lucide-svelte/icons/calculator';
-  import Calendar from 'lucide-svelte/icons/calendar';
-  import History from 'lucide-svelte/icons/history';
-  import PenTool from 'lucide-svelte/icons/pen-tool';
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { Search, FilePen, Plus, Box, Calculator, Calendar, History, PenTool } from '$lib/icons';
+                import DynamicIcon from './DynamicIcon.svelte';
   import QuickCaptureWidget from './QuickCaptureWidget.svelte';
   import ScientificCalculator from './ScientificCalculator.svelte';
   import { notes } from '$lib/stores/notes';
@@ -55,11 +48,11 @@
           initialTitle={$dailyInitialTitle}
           hasPrev={$hasPrev}
           hasNext={$hasNext}
-          onsave={handleSave}
-          oncancel={closeEditor}
-          ondelete={handleDelete}
-          onprev={goToPrev}
-          onnext={goToNext}
+          onSave={handleSave}
+          onCancel={closeEditor}
+          onDelete={handleDelete}
+          onPrev={goToPrev}
+          onNext={goToNext}
         />
       {:else if $NoteEditorError}
         <div class="editor-loading caption editor-load-error">
@@ -119,7 +112,7 @@
           <div class="dash-divider"></div>
           <div class="dash-widget-title"><History size={13} /> Recientes</div>
           <div class="recent-list">
-            {#each $notes.slice(0, 3) as note}
+            {#each $notes.slice(0, 3) as note (note.id)}
               {@const vis = getNoteVisual(note)}
               <button class="recent-item" onclick={() => openNote(note)}>
                 <DynamicIcon

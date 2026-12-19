@@ -17,7 +17,7 @@ def test_vault_write_daily_ok(mock_write, client: TestClient):
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
-    assert data["file"].startswith("_joidy/daily/")
+    assert data["file"].startswith("Diario/")
     assert data["file"].endswith(".md")
     mock_write.assert_called_once()
 

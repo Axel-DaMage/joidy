@@ -6,13 +6,11 @@
   import type { CalendarDayMetrics, PlanSuggestion } from '$lib/api';
   import type { DayItem } from './types';
   import DayBadges from './DayBadges.svelte';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Repeat from 'lucide-svelte/icons/repeat';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import { t } from 'svelte-i18n';
+  import { Lock, Repeat, Sparkles } from '$lib/icons';
+      import { t } from 'svelte-i18n';
   import { locale } from '$lib/stores/locale';
 
-  let {
+  const {
     days,
     metricsByDay,
     planByDay,
@@ -30,9 +28,13 @@
     todayKey: string;
     selectedDay: string | null;
     showMetrics: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpenItem: (item: DayItem) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onAcceptSuggestion: (s: PlanSuggestion) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     taskTitle: (taskId: number) => string;
   } = $props();
 
@@ -74,7 +76,7 @@
         {#if day.items.length === 0 && (planByDay.get(day.key) ?? []).length === 0}
           <span class="caption empty-agenda-day">{$t('calendar.noEventsDay')}</span>
         {:else}
-          {#each day.items as item}
+          {#each day.items as item (item.id)}
             <button
               class="agenda-item-pill {priorityClass(item)}"
               class:done={item.kind === 'task' && item.task.done}

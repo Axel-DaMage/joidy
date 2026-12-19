@@ -20,16 +20,15 @@
   // for info/success/level and `role="alert"` (assertive) for errors. The
   // regions stay mounted even when empty; a live region that only appears
   // together with its content is not reliably announced.
-  $: politeToasts = $notifications.filter((n) => n.type !== 'error');
-  $: errorToasts = $notifications.filter((n) => n.type === 'error');
+  const politeToasts = $derived($notifications.filter((n) => n.type !== 'error'));
+  const errorToasts = $derived($notifications.filter((n) => n.type === 'error'));
 </script>
 
 {#snippet toast(notif: Notification)}
   {@const cfg = TYPE_CONFIG[notif.type] ?? TYPE_CONFIG.info}
   {#if notif.href}
-    <a
-      class="toast toast-{notif.type}"
-      href={notif.href}
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- notif.href is a dynamic route or external URL; resolve() only accepts route literals -->
+    <a class="toast toast-{notif.type}" href={notif.href}
       transition:enter={{ y: -20, duration: 200 }}
       onclick={() => dismissNotification(notif.id)}
     >

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { backdropIn, dialogIn } from '$lib/utils/motion';
-  import X from 'lucide-svelte/icons/x';
+  import { X } from '$lib/icons';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
 
-  let {
+  const {
     open = false,
     title = '',
     size = 'md',
@@ -29,8 +29,6 @@
 </script>
 
 {#if open}
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="modal-overlay"
     role="presentation"

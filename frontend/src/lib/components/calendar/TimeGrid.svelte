@@ -8,16 +8,14 @@
   import type { CalendarDayMetrics, CalendarTask, PlanSuggestion } from '$lib/api';
   import type { DayItem } from './types';
   import DayBadges from './DayBadges.svelte';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Repeat from 'lucide-svelte/icons/repeat';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import { t } from 'svelte-i18n';
+  import { Lock, Repeat, Sparkles } from '$lib/icons';
+      import { t } from 'svelte-i18n';
 
   const DAY_MINUTES = 24 * 60;
   const HOURS = Array.from({ length: 24 }, (_, i) => i);
   const HOUR_PX = 44;
 
-  let {
+  const {
     columns,
     itemsByDay,
     metricsByDay,
@@ -52,14 +50,22 @@
     /** Hide the day-label header row (single-column day view repeats the
      * toolbar's range label). */
     showHeader?: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpenItem: (item: DayItem) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTaskDragStart: (e: DragEvent, task: CalendarTask) => void;
     onTaskDragEnd: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDragOver: (e: DragEvent, dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDragLeave: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDrop: (e: DragEvent, dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onAcceptSuggestion: (s: PlanSuggestion) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     taskTitle: (taskId: number) => string;
   } = $props();
 
@@ -111,7 +117,7 @@
     {#each columns as col (col.key)}
       {@const parts = split(itemsByDay.get(col.key) ?? [])}
       <div class="tg-allday-cell">
-        {#each parts.allDay as item}
+        {#each parts.allDay as item (item.id)}
           <button
             class="tg-pill"
             class:google={item.kind === 'google'}
@@ -137,7 +143,7 @@
         HOUR_PX}px;"
     >
       <div class="tg-hours">
-        {#each HOURS as h}
+        {#each HOURS as h (h)}
           <span class="tg-hour caption" style="top: {h * HOUR_PX}px;"
             >{String(h).padStart(2, '0')}:00</span
           >
@@ -155,10 +161,10 @@
           ondragleave={() => onCellDragLeave(col.key)}
           ondrop={(e) => onCellDrop(e, col.key)}
         >
-          {#each HOURS as h}
+          {#each HOURS as h (h)}
             <span class="tg-line" style="top: {h * HOUR_PX}px;"></span>
           {/each}
-          {#each parts.timed as item}
+          {#each parts.timed as item (item.id)}
             <button
               class="tg-block {priorityClass(item)}"
               class:google={item.kind === 'google'}

@@ -10,35 +10,30 @@
 </script>
 
 <script lang="ts">
-  import X from 'lucide-svelte/icons/x';
-  import Calendar from 'lucide-svelte/icons/calendar';
-  import Snowflake from 'lucide-svelte/icons/snowflake';
-  import Target from 'lucide-svelte/icons/target';
-  import Clock from 'lucide-svelte/icons/clock';
-  import Archive from 'lucide-svelte/icons/archive';
-  import StreakIcon from '$lib/components/StreakIcon.svelte';
+  import { X, Calendar, Lock, Snowflake, Target, Clock, Archive } from '$lib/icons';
+              import StreakIcon from '$lib/components/StreakIcon.svelte';
   import LazyIconPicker from '$lib/components/LazyIconPicker.svelte';
   import type { PersonalStreak } from '$lib/api';
   import { suggestEmoji, suggestIcon, suggestIconKey } from '$lib/utils/iconSuggest';
   import { liquidGlass } from '$lib/actions/liquidGlass';
   import { focusTrap } from '$lib/actions/focusTrap';
-  import { getContrastColor } from '$lib/stores/settings';
   import { t } from 'svelte-i18n';
 
   interface Props {
     open?: boolean;
     editStreak?: PersonalStreak | null;
-    onclose?: () => void;
-    onsave?: (data: StreakSavePayload) => void;
-    onarchive?: () => void;
+    onClose?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onSave?: (data: StreakSavePayload) => void;
+    onArchive?: () => void;
   }
 
-  let {
+  const {
     open = $bindable(false),
     editStreak = null,
-    onclose = undefined,
-    onsave = undefined,
-    onarchive = undefined,
+    onClose = undefined,
+    onSave = undefined,
+    onArchive = undefined,
   }: Props = $props();
 
   // ── Form state ──────────────────────────────────────────────────────────────
@@ -106,15 +101,6 @@
     }
   });
 
-  const CATEGORIES = [
-    { id: 'general',     label: 'General',     icon: 'Layers' },
-    { id: 'salud',       label: 'Salud',       icon: 'Heart' },
-    { id: 'estudio',     label: 'Estudio',     icon: 'BookOpen' },
-    { id: 'fitness',     label: 'Fitness',     icon: 'Dumbbell' },
-    { id: 'creatividad', label: 'Creatividad', icon: 'Palette' },
-    { id: 'habito',      label: 'Hábito',      icon: 'Repeat' },
-    { id: 'trabajo',     label: 'Trabajo',     icon: 'Briefcase' },
-  ];
 
   const THEMES = [
     { id: 'solid',    label: 'Sólido' },
@@ -128,7 +114,6 @@
   ];
 
   // ── Sections ────────────────────────────────────────────────────────────────
-  let activeSection = $state('basics');
 
   // ── Lifecycle ───────────────────────────────────────────────────────────────
   $effect(() => {
@@ -153,7 +138,6 @@
     } else if (open) {
       resetForm();
     }
-    if (open) activeSection = 'basics';
   });
 
   function resetForm() {
@@ -165,11 +149,11 @@
     frequencyDays = 1; snowballMode = false; freezeCount = 0;
   }
 
-  function close() { onclose?.(); }
+  function close() { onClose?.(); }
 
   function save() {
     if (!name.trim()) return;
-    onsave?.({
+    onSave?.({
       name: name.trim(),
       emoji: useIcon ? '' : emoji,
       icon: useIcon ? icon : '',
@@ -189,20 +173,24 @@
   }
 
   function archive() {
-    onarchive?.();
+    onArchive?.();
   }
 
   function onBackdrop(e: MouseEvent) {
     if (e.target === e.currentTarget) close();
   }
 
-  let isEdit = $derived(!!editStreak);
-  let canSave = $derived(name.trim().length > 0);
+  const isEdit = $derived(!!editStreak);
+  // System streaks (e.g. daily_ritual): only cosmetics are editable — the
+  // streak's rules (name, frequency, dates, freezes, snowball) are locked
+  // server-side and rendered read-only here (#1815).
+  const isSystem = $derived(!!editStreak?.is_system);
+  const canSave = $derived(name.trim().length > 0);
 
   // #1092 — sugerencia automática de icono/emoji al escribir el nombre
-  let suggestedEmoji = $derived(suggestEmoji(name, '🔥'));
-  let suggestedIcon = $derived(suggestIcon(name, 'Flame'));
-  let hasSuggestion = $derived(suggestIconKey(name) !== null);
+  const suggestedEmoji = $derived(suggestEmoji(name, '🔥'));
+  const suggestedIcon = $derived(suggestIcon(name, 'Flame'));
+  const hasSuggestion = $derived(suggestIconKey(name) !== null);
   $effect(() => {
     if (!emojiManual) emoji = suggestedEmoji;
     if (!iconManual) icon = suggestedIcon;
@@ -218,7 +206,7 @@
     }
   }
 
-  let previewStyle = $derived(`--theme-ac: ${color};`);
+  const previewStyle = $derived(`--theme-ac: ${color};`);
 
   function previewFreqLabel(): string {
     if (frequency === 'weekly') return $t('streakCreateModal.weekly');
@@ -232,10 +220,8 @@
 
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="modal-backdrop" role="presentation" onclick={onBackdrop}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="modal-panel"
       role="dialog"
@@ -250,13 +236,20 @@
         <button class="close-btn" onclick={close} aria-label={$t('streakCreateModal.close')}><X size={14} /></button>
       </div>
 
+      {#if isSystem}
+        <div class="system-lock-hint" role="note">
+          <Lock size={12} />
+          <span>{$t('streakCreateModal.systemLockedHint')}</span>
+        </div>
+      {/if}
+
       <div class="modal-body">
         <div class="modal-grid">
           <!-- Left column: hard data -->
           <div class="modal-col modal-col-data">
             <div class="field">
               <label for="streak-modal-name">{$t('streakCreateModal.name')}</label>
-              <input id="streak-modal-name" bind:value={name} placeholder={$t('streakCreateModal.namePlaceholder')} />
+              <input id="streak-modal-name" bind:value={name} placeholder={$t('streakCreateModal.namePlaceholder')} disabled={isSystem} />
             </div>
 
             <div class="field">
@@ -267,17 +260,17 @@
             <div class="field">
               <span class="field-label">{$t('streakCreateModal.frequency')}</span>
               <div class="freq-row">
-                <button class="freq-btn" class:selected={frequency === 'daily'} aria-pressed={frequency === 'daily'} onclick={() => { frequency = 'daily'; frequencyDays = 1; }}>{$t('streakCreateModal.daily')}</button>
-                <button class="freq-btn" class:selected={frequency === 'weekly'} aria-pressed={frequency === 'weekly'} onclick={() => { frequency = 'weekly'; frequencyDays = 1; }}>{$t('streakCreateModal.weekly')}</button>
-                <button class="freq-btn" class:selected={frequency === 'monthly'} aria-pressed={frequency === 'monthly'} onclick={() => { frequency = 'monthly'; frequencyDays = 1; }}>{$t('streakCreateModal.monthly')}</button>
-                <button class="freq-btn" class:selected={frequency === 'every_n'} aria-pressed={frequency === 'every_n'} onclick={() => { frequency = 'every_n'; }}>{$t('streakCreateModal.everyN')}</button>
+                <button class="freq-btn" class:selected={frequency === 'daily'} aria-pressed={frequency === 'daily'} disabled={isSystem} onclick={() => { frequency = 'daily'; frequencyDays = 1; }}>{$t('streakCreateModal.daily')}</button>
+                <button class="freq-btn" class:selected={frequency === 'weekly'} aria-pressed={frequency === 'weekly'} disabled={isSystem} onclick={() => { frequency = 'weekly'; frequencyDays = 1; }}>{$t('streakCreateModal.weekly')}</button>
+                <button class="freq-btn" class:selected={frequency === 'monthly'} aria-pressed={frequency === 'monthly'} disabled={isSystem} onclick={() => { frequency = 'monthly'; frequencyDays = 1; }}>{$t('streakCreateModal.monthly')}</button>
+                <button class="freq-btn" class:selected={frequency === 'every_n'} aria-pressed={frequency === 'every_n'} disabled={isSystem} onclick={() => { frequency = 'every_n'; }}>{$t('streakCreateModal.everyN')}</button>
               </div>
             </div>
 
             {#if frequency === 'every_n'}
               <div class="freq-n-row">
                 <span class="freq-n-label">{$t('streakCreateModal.every')}</span>
-                <input type="number" bind:value={frequencyDays} min="1" max="365" class="freq-n-input" aria-label={$t('streakCreateModal.everyNDays')} />
+                <input type="number" bind:value={frequencyDays} min="1" max="365" class="freq-n-input" disabled={isSystem} aria-label={$t('streakCreateModal.everyNDays')} />
                 <span class="freq-n-label">{$t('streakCreateModal.days')}</span>
               </div>
             {/if}
@@ -289,7 +282,7 @@
 
             <div class="field">
               <label for="streak-modal-target-date"><Target size={11} /> Fecha objetivo <span class="optional">(op.)</span></label>
-              <input id="streak-modal-target-date" type="date" bind:value={targetDate} />
+              <input id="streak-modal-target-date" type="date" bind:value={targetDate} disabled={isSystem} />
             </div>
 
             <div class="field">
@@ -300,13 +293,13 @@
 
             <div class="field">
               <label for="streak-modal-freezes"><Snowflake size={11} /> Freezes (escudos)</label>
-              <input id="streak-modal-freezes" type="number" bind:value={freezeCount} min="0" max="30" />
+              <input id="streak-modal-freezes" type="number" bind:value={freezeCount} min="0" max="30" disabled={isSystem} />
               <span class="field-hint">{$t('streakCreateModal.freezeHint')}</span>
             </div>
 
             <div class="field">
               <label class="checkbox-label">
-                <input type="checkbox" bind:checked={snowballMode} class="snowball-checkbox" />
+                <input type="checkbox" bind:checked={snowballMode} class="snowball-checkbox" disabled={isSystem} />
                 <span>Modo persistente / Bola de nieve (nunca falla)</span>
               </label>
               <span class="field-hint">Si omites algún día, la racha nunca se reinicia ni se rompe; se conserva para seguir acumulando.</span>
@@ -315,7 +308,7 @@
             <div class="field">
               <span class="field-label">{$t('streakCreateModal.visualTheme')}</span>
               <div class="theme-grid">
-                {#each THEMES as themeOpt}
+                {#each THEMES as themeOpt (themeOpt.id)}
                   <button class="theme-btn" class:selected={theme === themeOpt.id} aria-pressed={theme === themeOpt.id} onclick={() => theme = themeOpt.id}>
                     {themeOpt.label}
                   </button>
@@ -366,7 +359,7 @@
             {#if !useIcon}
               <div class="field icon-picker-field">
                 <div class="emoji-grid">
-                  {#each EMOJIS as e}
+                  {#each EMOJIS as e (e)}
                     <button class="emoji-btn" class:selected={emoji === e} aria-pressed={emoji === e} onclick={() => { emoji = e; emojiManual = true; }}>{e}</button>
                   {/each}
                 </div>
@@ -380,7 +373,7 @@
             <div class="field">
               <span class="field-label">{$t('streakCreateModal.color')}</span>
               <div class="color-grid">
-                {#each COLOR_PRESETS as c}
+                {#each COLOR_PRESETS as c (c.hex)}
                   <button
                     class="color-btn"
                     class:selected={color === c.hex}
@@ -416,7 +409,7 @@
       </div>
 
       <div class="modal-footer" class:theme-sketch={theme === 'sketch'} class:theme-glow={theme === 'glow'} class:theme-gradient={theme === 'gradient'} class:theme-neon={theme === 'neon'}>
-        {#if isEdit}
+        {#if isEdit && !isSystem}
           <button class="btn-archive" onclick={archive} title={editStreak?.is_archived ? 'Desarchivar racha' : 'Archivar racha'}>
             <Archive size={14} />
             {editStreak?.is_archived ? 'Desarchivar' : 'Archivar'}
@@ -444,7 +437,7 @@
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 24px);
     background: var(--bg); border: 1px solid var(--border);
-    border-radius: 12px; display: flex; flex-direction: column;
+    border-radius: var(--r-xl); display: flex; flex-direction: column;
     overflow: hidden;
     transition: height 0.25s ease;
   }
@@ -463,6 +456,15 @@
     cursor: pointer; padding: 4px; display: flex; border-radius: var(--r);
   }
   .close-btn:hover { color: var(--text-primary); }
+
+  .system-lock-hint {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 20px;
+    font-size: 11px;
+    color: var(--text-muted);
+    background: color-mix(in srgb, var(--xp) 7%, var(--surface));
+    border-bottom: 1px solid var(--border);
+  }
 
   .modal-body {
     overflow-y: auto;
@@ -487,7 +489,7 @@
     display: flex; align-items: center; gap: 16px;
     padding: 18px 20px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r);
     background: var(--surface);
     position: relative;
     overflow: hidden;
@@ -556,10 +558,10 @@
     box-shadow: inset 0 0 10px rgba(0,0,0,0.15);
   }
   .preview-card.theme-lcd .preview-name {
-    color: color-mix(in srgb, var(--theme-ac) 20%, black); font-weight: 700;
+    color: color-mix(in srgb, var(--theme-ac) 20%, black);
   }
   .preview-card.theme-lcd .preview-meta {
-    color: color-mix(in srgb, var(--theme-ac) 20%, black); opacity: 0.7; font-weight: 600;
+    color: color-mix(in srgb, var(--theme-ac) 20%, black); opacity: 0.7;
   }
   .preview-card.theme-lcd .preview-emoji,
   .preview-card.theme-lcd .preview-icon :global(svg) {
@@ -573,7 +575,6 @@
   }
   .preview-card.theme-neon .preview-name {
     color: var(--text-primary);
-    font-weight: 600;
     text-shadow: 0 0 8px color-mix(in srgb, var(--theme-ac) 45%, transparent);
   }
   .preview-card.theme-neon .preview-meta {
@@ -590,7 +591,7 @@
   }
 
   .preview-card.theme-sketch {
-    border: 1px dashed var(--theme-ac); border-radius: 2px;
+    border: 1px dashed var(--theme-ac);
   }
 
   .preview-icon {
@@ -639,7 +640,7 @@
 
   .field input {
     background: var(--surface); border: 1px solid var(--border);
-    padding: 8px 12px; border-radius: 4px; color: var(--text-primary);
+    padding: 8px 12px; border-radius: var(--r); color: var(--text-primary);
     font-size: 13px; outline: none; transition: border-color 0.15s;
   }
   .field input:focus { border-color: var(--text-muted); }
@@ -688,7 +689,7 @@
   .freq-btn {
     flex: 1; padding: 7px; font-size: 12px;
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; color: var(--text-muted); cursor: pointer;
+    border-radius: var(--r); color: var(--text-muted); cursor: pointer;
     transition: all 0.15s; font-family: var(--font-mono);
   }
   .freq-btn:hover { border-color: var(--text-muted); }
@@ -697,7 +698,7 @@
   .freq-n-row {
     display: flex; align-items: center; gap: 8px;
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; padding: 8px 12px;
+    border-radius: var(--r); padding: 8px 12px;
   }
   .freq-n-label {
     font-size: 12px; color: var(--text-muted); font-family: var(--font-mono);
@@ -706,7 +707,7 @@
   .freq-n-input {
     width: 60px;
     background: var(--bg); border: 1px solid var(--border);
-    border-radius: 4px; padding: 4px 8px; color: var(--text-primary);
+    border-radius: var(--r); padding: 4px 8px; color: var(--text-primary);
     font-size: 13px; outline: none; text-align: center;
     -moz-appearance: textfield; appearance: textfield;
   }
@@ -725,14 +726,14 @@
   .icon-type-btn {
     flex: 1; padding: 6px; font-size: 11px; font-family: var(--font-mono);
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; color: var(--text-muted); cursor: pointer;
+    border-radius: var(--r); color: var(--text-muted); cursor: pointer;
     transition: all 0.15s;
   }
   .icon-type-btn.selected { border-color: var(--text-primary); color: var(--text-primary); }
   .icon-suggest-btn {
     align-self: center;
     padding: 3px 10px; font-size: 10px; font-family: var(--font-mono);
-    background: transparent; border: 1px solid var(--border); border-radius: 4px;
+    background: transparent; border: 1px solid var(--border); border-radius: var(--r);
     color: var(--text-muted); cursor: pointer; transition: all 0.15s;
   }
   .icon-suggest-btn:hover { color: var(--text-primary); border-color: var(--text-primary); }
@@ -764,7 +765,7 @@
   .emoji-btn {
     width: 36px; height: 36px; font-size: 18px;
     background: none; border: 1px solid transparent;
-    cursor: pointer; border-radius: 4px; display: flex;
+    cursor: pointer; border-radius: var(--r); display: flex;
     align-items: center; justify-content: center; transition: all 0.15s;
     filter: contrast(1.15) brightness(1.1); color: inherit; line-height: 1;
   }
@@ -780,7 +781,7 @@
   .theme-btn {
     padding: 8px 4px; font-size: 11px;
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; color: var(--text-muted);
+    border-radius: var(--r); color: var(--text-muted);
     cursor: pointer; transition: all 0.15s; font-family: var(--font-mono);
     text-align: center;
     white-space: nowrap;
@@ -800,7 +801,7 @@
   .color-btn {
     width: 32px; height: 32px;
     border: 2px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--r-lg-md);
     cursor: pointer;
     transition: all 0.15s;
     padding: 0;
@@ -826,7 +827,7 @@
     width: 36px;
     height: 36px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-lg-md);
     flex-shrink: 0;
     overflow: hidden;
     position: relative;
@@ -850,7 +851,7 @@
     flex: none;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     padding: 8px 12px;
     font-size: 13px;
     color: var(--text-primary);
@@ -871,7 +872,7 @@
 
   .btn-cancel {
     padding: 8px 16px; background: var(--elevated);
-    border: 1px solid var(--border); border-radius: 6px;
+    border: 1px solid var(--border); border-radius: var(--r-lg-md);
     color: var(--text-secondary); font-size: 13px; cursor: pointer;
     transition: all 0.2s;
   }
@@ -880,7 +881,7 @@
   .btn-archive {
     display: inline-flex; align-items: center; gap: 6px;
     padding: 8px 14px; background: var(--surface);
-    border: 1px solid var(--border); border-radius: 8px;
+    border: 1px solid var(--border); border-radius: var(--r-lg);
     color: var(--text-secondary); font-size: 13px; font-weight: 500;
     cursor: pointer; transition: all 0.15s;
   }
@@ -888,7 +889,7 @@
 
   .btn-save {
     padding: 8px 20px; background: var(--btn-color, var(--text-primary));
-    border: none; border-radius: 6px; color: var(--bg);
+    border: none; border-radius: var(--r-lg-md); color: var(--bg);
     font-size: 13px; font-weight: 600; cursor: pointer;
     transition: all 0.2s;
   }
@@ -900,7 +901,6 @@
   .modal-footer.theme-sketch .btn-cancel,
   .modal-footer.theme-sketch .btn-archive {
     border: 1px dashed var(--text-muted);
-    border-radius: 2px;
     background: transparent;
     color: var(--text-primary);
   }

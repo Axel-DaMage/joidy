@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
-  import { TriangleAlert } from 'lucide-svelte';
+  import { TriangleAlert } from '$lib/icons';
   import EmptyState from '$lib/components/EmptyState.svelte';
   import {
     formatActivityDateTime,
@@ -33,7 +33,7 @@
     activityId: number;
   }
 
-  let { activityId }: Props = $props();
+  const { activityId }: Props = $props();
 
   let activity = $state<StravaActivity | null>(null);
   let streams = $state<StravaStreams | null>(null);

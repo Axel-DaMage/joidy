@@ -10,10 +10,10 @@
   interface Props {
     /** Double-click on the preview asks the container to show the editor
      *  again (relevant on layouts where the preview replaces the editor). */
-    onrequestedit?: () => void;
+    onRequestEdit?: () => void;
   }
 
-  let { onrequestedit }: Props = $props();
+  const { onRequestEdit }: Props = $props();
 
   // Preview renders lag typing by at most this much (#935 requires <150ms).
   const PREVIEW_DEBOUNCE_MS = 120;
@@ -32,7 +32,7 @@
     return () => clearTimeout(debounceTimer);
   });
 
-  let renderedHtml = $derived(renderMarkdown(debouncedContent));
+  const renderedHtml = $derived(renderMarkdown(debouncedContent));
 
   function renderMarkdown(md: string): string {
     if (!md.trim())
@@ -43,11 +43,12 @@
 
 <div
   class="preview"
-  ondblclick={() => onrequestedit?.()}
+  ondblclick={() => onRequestEdit?.()}
   role="button"
   tabindex="-1"
   aria-label={$t('goalEditor.previewPaneLabel')}
 >
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
   {@html renderedHtml}
 </div>
 

@@ -4,10 +4,13 @@ import { api } from '$lib/api';
 import { getToken, SESSION_RESET_EVENT } from '$lib/stores/session';
 import { logger } from './logger';
 import type { ClockStyleId } from './clock';
+import type { PalettePrefs } from './palettes';
 
 export interface UserSettings {
   appearance?: {
     clockStyle?: ClockStyleId;
+    /** Palette preset + dynamic switching preferences (#1820). */
+    palette?: PalettePrefs;
   };
   dashboard?: {
     moduleId?: string;
@@ -92,6 +95,35 @@ export interface UserSettings {
     /** Vim-style modal editing in the note editor (#1666); default off. */
     vimMode?: boolean;
   };
+  onboarding?: {
+    /** Optional wizard steps already answered or skipped (#1819). */
+    completedSteps?: string[];
+    /** True while a first-run pass was interrupted after core setup (#1819). */
+    pending?: boolean;
+    /** ISO timestamp of a fully completed wizard pass. */
+    completedAt?: string;
+  };
+  vaultFolders?: {
+    /** Joidy-managed vault folder names chosen during onboarding (#1819). */
+    inbox?: string;
+    objectives?: string;
+    dailyNotes?: string;
+    skills?: string;
+  };
+  ritual?: {
+    /** Vault folder holding routine templates the Startup's Schedule step can
+     * attach to a block (read-only reference, #1812). */
+    templatesFolder?: string;
+    /** Hour (0–23) when the day rolls over for the daily ritual (#1807). */
+    dayCutoffHour?: number;
+    /** Weekday of the weekly review — backend `date.weekday()` convention:
+     * 0 = Monday … 6 = Sunday. */
+    weeklyReviewDay?: number;
+    /** Max concurrent secondary goals: 'auto' or a manual cap (#1807). */
+    secondaryGoalLimit?: 'auto' | number;
+    /** Whether the mandatory Startup lock is enabled (#1807). */
+    startupLock?: boolean;
+  };
 }
 
 const KEY = 'joidy-user-settings-v1';
@@ -121,7 +153,9 @@ export function setCachedData<T>(key: keyof typeof CACHE_KEYS, data: T): void {
   if (typeof sessionStorage === 'undefined') return;
   try {
     sessionStorage.setItem(CACHE_KEYS[key], JSON.stringify({ data, ts: Date.now() }));
-  } catch {}
+  } catch {
+    /* storage unavailable/full — cache is best-effort */
+  }
 }
 
 export function loadUserSettings(): UserSettings {
@@ -165,6 +199,9 @@ export function mergeUserSettings(
       layers: { ...base.calendarUi?.layers, ...overlay.calendarUi?.layers },
     },
     editorUi: { ...base.editorUi, ...overlay.editorUi },
+    onboarding: { ...base.onboarding, ...overlay.onboarding },
+    vaultFolders: { ...base.vaultFolders, ...overlay.vaultFolders },
+    ritual: { ...base.ritual, ...overlay.ritual },
   };
 }
 
@@ -193,6 +230,15 @@ export const REMOTE_SETTINGS_KEY = 'ui-preferences';
  * the durable remote blob.
  */
 export const userSettingsHydrated = writable(false);
+
+/**
+ * `true` only after a successful remote read/merge of `ui-preferences` —
+ * the exact point where derived writes become safe. Separate mirrors (for
+ * example `user_settings:pomodoro`) must gate on this, not merely on
+ * authentication, so a stale boot cache can never overwrite the durable
+ * remote state before reconciliation (#1764).
+ */
+export const userSettingsRemoteSynced = writable(false);
 
 const HYDRATE_TIMEOUT_MS = 10_000;
 const REMOTE_PERSIST_DEBOUNCE_MS = 1_000;
@@ -277,6 +323,7 @@ function reconcileRemote(): Promise<void> {
       if (gen !== hydrateGen) return; // session reset mid-flight — drop
       applyRemoteBlob(res?.value);
       remoteSynced = true;
+      userSettingsRemoteSynced.set(true);
     })
     .catch((e: unknown) => logger.warn('[userSettings] remote reconcile failed:', e))
     .finally(() => {
@@ -302,6 +349,7 @@ export function ensureUserSettingsHydrated(): Promise<void> {
   // it never deadlock. `remoteSynced` stays false — nothing may be written.
   if (!getToken()) {
     hydrateSettled = true;
+    userSettingsRemoteSynced.set(false);
     userSettingsHydrated.set(true);
     return Promise.resolve();
   }
@@ -321,6 +369,7 @@ export function ensureUserSettingsHydrated(): Promise<void> {
       // A successful read (including `value: null`, which seeds remote from
       // local on flush) is the only thing that enables remote writes.
       remoteSynced = true;
+      userSettingsRemoteSynced.set(true);
     })
     .catch((e: unknown) =>
       logger.warn('[userSettings] remote hydrate failed, using local cache:', e)
@@ -352,6 +401,7 @@ if (browser) {
     hydrateGen++;
     hydrateSettled = false;
     remoteSynced = false;
+    userSettingsRemoteSynced.set(false);
     userSettingsHydrated.set(false);
   });
 }

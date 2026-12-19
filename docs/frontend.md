@@ -378,7 +378,6 @@ resetPomodoro(): void
 accentColors: Writable<string[]>
 activeIconPack: Writable<'lucide' | 'phosphor' | 'material'>
 use24HourClock: Writable<boolean>
-writeInObsidian: Writable<boolean>
 showFrontmatter: Writable<boolean>
 showHiddenFiles: Writable<boolean>
 showTrash: Writable<boolean>

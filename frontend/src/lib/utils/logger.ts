@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- logger implementation wraps console */
 import { dev } from '$app/env';
 import { browser } from '$app/env';
 
@@ -16,6 +17,7 @@ function getLogLevel(): number {
 
 const currentLevel = getLogLevel();
 
+// eslint-disable-next-line no-unused-vars -- rest param intentionally swallows dependency args
 function makeLog(level: LogLevel): (...args: unknown[]) => void {
   if (LEVELS[level] > currentLevel) return noop;
   switch (level) {

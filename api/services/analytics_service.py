@@ -295,6 +295,7 @@ def _streaks(db: Session, stats: UserStats | None) -> dict:
     active_freqs = [row[0] or 1 for row in freq_rows]
     total_checkins = db.query(func.count(StreakCheckIn.id)).scalar() or 0
 
+    # Local midnight is deliberate (#1818 audit): analytics windows are statistical lookbacks.
     thirty_ago = get_local_today() - timedelta(days=CHECKIN_RATE_WINDOW_DAYS)
     possible = sum(CHECKIN_RATE_WINDOW_DAYS // freq for freq in active_freqs)
     actual = (

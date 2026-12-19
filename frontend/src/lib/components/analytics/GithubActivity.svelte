@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { SvelteDate } from 'svelte/reactivity';
   import { scaleBand, scaleLinear, stack, max, type SeriesPoint } from 'd3';
-  import GitPullRequest from 'lucide-svelte/icons/git-pull-request';
+  import { GitPullRequest } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';
@@ -21,7 +22,7 @@
     stale?: boolean;
   };
 
-  let { github, loading = false }: { github?: Payload; loading?: boolean } = $props();
+  const { github, loading = false }: { github?: Payload; loading?: boolean } = $props();
 
   let W = $state(0);
   let H = $state(0);
@@ -47,46 +48,46 @@
     [3, 1, 0, 1], [5, 1, 1, 0], [4, 2, 0, 1], [7, 1, 1, 2], [6, 2, 1, 1], [9, 3, 1, 1],
     [5, 1, 0, 2], [8, 2, 2, 1], [10, 3, 1, 2], [7, 2, 1, 1], [12, 3, 2, 2], [9, 2, 1, 1],
   ];
-  let real = $derived(github?.weekly ?? []);
-  let showGhost = $derived(!github?.available || real.length === 0);
-  let ghostWeeks = $derived.by<WeekRow[]>(() => {
-    const monday = new Date();
+  const real = $derived(github?.weekly ?? []);
+  const showGhost = $derived(!github?.available || real.length === 0);
+  const ghostWeeks = $derived.by<WeekRow[]>(() => {
+    const monday = new SvelteDate();
     monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
     return GHOST.map(([pushes, pull_requests, issues, comments], i) => {
-      const d = new Date(monday);
+      const d = new SvelteDate(monday);
       d.setDate(monday.getDate() - (GHOST.length - 1 - i) * 7);
       return { week_start: d.toISOString().slice(0, 10), pushes, pull_requests, issues, comments };
     });
   });
-  let weeks = $derived(showGhost ? ghostWeeks : real);
+  const weeks = $derived(showGhost ? ghostWeeks : real);
 
   function openSettings() {
     window.dispatchEvent(new CustomEvent('joidy:open-settings'));
   }
-  let series = $derived(stack<WeekRow>().keys(KEYS)(weeks));
+  const series = $derived(stack<WeekRow>().keys(KEYS)(weeks));
 
-  let x = $derived(
+  const x = $derived(
     scaleBand<number>()
       .domain(weeks.map((_, i) => i))
       .range([M.left, Math.max(M.left + 1, W - M.right)])
       .paddingInner(0.35)
       .paddingOuter(0.15)
   );
-  let maxTotal = $derived(
+  const maxTotal = $derived(
     Math.max(
       4,
       max(weeks, (w) => w.pushes + w.pull_requests + w.issues + w.comments) ?? 0
     )
   );
-  let y = $derived(
+  const y = $derived(
     scaleLinear()
       .domain([0, maxTotal])
       .nice()
       .range([Math.max(M.top + 1, H - M.bottom), M.top])
   );
-  let yTicks = $derived(y.ticks(4));
+  const yTicks = $derived(y.ticks(4));
 
-  let weekFmt = $derived(new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' }));
+  const weekFmt = $derived(new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' }));
   function weekLabel(i: number): string {
     const w = weeks[i];
     return w ? weekFmt.format(parseLocalDate(w.week_start)) : '';

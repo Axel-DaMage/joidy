@@ -3,8 +3,8 @@
 ## Metadata
 
 ```yaml
-last_updated: 2026-12-04
-version: 2.1.0
+last_updated: 2026-12-08
+version: 2.1.1
 ```
 
 ---

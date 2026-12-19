@@ -1,18 +1,10 @@
 <script lang="ts">
-  import {
-    AlarmClock,
-    ArrowDownToLine,
-    Flag,
-    Hourglass,
-    Pause,
-    Play,
-    Plus,
-    Timer,
-    X,
-  } from 'lucide-svelte';
+  import { AlarmClock, ArrowDownToLine, Flag, Hourglass, Pause, Play, Plus, Timer, X } from '$lib/icons';
   import { t } from 'svelte-i18n';
+  import { get } from 'svelte/store';
   import { locale as localeStore } from '$lib/stores/locale';
   import { use24HourClock } from '$lib/stores/settings';
+  import { breakMins, workMins } from '$lib/stores/pomodoro';
   import {
     addMinuteToTimer,
     addTimer,
@@ -74,11 +66,13 @@
       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  // Quick actions honor the user's pomodoro prefs (store defaults 25/5 apply
+  // until hydration) — read at click time, no new persistence (#1890).
   function startPomodoro() {
-    addTimer($t('timers.timer.pomodoro'), 25 * 60_000, { awardXp: true });
+    addTimer($t('timers.timer.pomodoro'), get(workMins) * 60_000, { awardXp: true });
   }
   function startBreak() {
-    addTimer($t('timers.timer.shortBreak'), 5 * 60_000);
+    addTimer($t('timers.timer.shortBreak'), get(breakMins) * 60_000);
   }
 
   // SVG ring geometry (shared size with the timer cards).

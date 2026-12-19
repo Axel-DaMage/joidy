@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/JOIDY-v2.1.0-blue?style=for-the-badge" alt="Joidy">
+  <img src="https://img.shields.io/badge/JOIDY-v2.1.1-blue?style=for-the-badge" alt="Joidy">
 </p>
 
 <p align="center">
@@ -7,7 +7,7 @@
     <img src="https://img.shields.io/github/actions/workflow/status/Axel-DaMage/joidy/ci.yml?style=for-the-badge&logo=github" alt="CI">
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-GPL_v3-181717?style=for-the-badge" alt="License">
+    <img src="https://img.shields.io/badge/License-AGPL_v3-181717?style=for-the-badge" alt="License">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/releases">
     <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?include_prereleases&sort=semver&style=for-the-badge" alt="Release">
@@ -47,7 +47,7 @@ Personal knowledge management system with gamification — notes, goals, plannin
 ### Linux / macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.1.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.1.1/scripts/install.sh | bash
 ```
 
 Clona el repo, genera secretos automáticamente e instala el comando `joidy`. Luego:
@@ -65,10 +65,10 @@ Docker Desktop en Windows requiere WSL2. El camino más simple:
 # 1. Instala WSL2 con Ubuntu (como Administrador, una sola vez):
 wsl --install
 # 2. Reinicia y abre Ubuntu desde el menú de inicio, luego pega:
-#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.1.0/scripts/install.sh | bash
+#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.1.1/scripts/install.sh | bash
 ```
 
-> PowerShell nativo (sin WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.1.0/scripts/install.ps1 | iex`
+> PowerShell nativo (sin WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.1.1/scripts/install.ps1 | iex`
 
 ### Otros métodos
 
@@ -284,4 +284,4 @@ See [QUICKSTART.md](QUICKSTART.md) for a step-by-step dev onboarding guide.
 
 ## License
 
-GNU General Public License v3.0. See [LICENSE](LICENSE).
+GNU Affero General Public License v3.0. See [LICENSE](LICENSE).

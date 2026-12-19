@@ -8,13 +8,13 @@
 
   interface Props {
     /** Called after each content edit so the container can trigger autosave. */
-    oninput?: () => void;
+    onInput?: () => void;
   }
 
-  let { oninput }: Props = $props();
+  const { onInput }: Props = $props();
 
-  let lineCount = $derived(Math.max(1, goalEditor.content.split('\n').length));
-  let lineNumbers = $derived(Array.from({ length: lineCount }, (_, i) => i + 1));
+  const lineCount = $derived(Math.max(1, goalEditor.content.split('\n').length));
+  const lineNumbers = $derived(Array.from({ length: lineCount }, (_, i) => i + 1));
 
   let backdropEl = $state<HTMLElement | undefined>();
   let textareaEl = $state<HTMLTextAreaElement | undefined>();
@@ -28,7 +28,7 @@
 
   function updateContent(e: Event) {
     goalEditor.content = (e.currentTarget as HTMLTextAreaElement).value;
-    oninput?.();
+    onInput?.();
   }
 
   function highlightMarkdown(text: string): string {
@@ -50,7 +50,7 @@
       '<span style="font-weight: bold; color: var(--text-primary);">$1$2$1</span>'
     );
     html = html.replace(
-      /(?<!\*)\*([^\s\*](?:.*?[^\s\*])?)\*(?!\*)/g,
+      /(?<!\*)\*([^\s*](?:.*?[^\s*])?)\*(?!\*)/g,
       '<span style="font-style: italic; color: var(--text-secondary);">*$1*</span>'
     );
     html = html.replace(
@@ -96,11 +96,12 @@
 
 <div class="editor-container">
   <div class="line-gutter" aria-hidden="true">
-    {#each lineNumbers as line}
+    {#each lineNumbers as line (line)}
       <div class="line-number">{line}</div>
     {/each}
   </div>
   <div class="backdrop" bind:this={backdropEl} aria-hidden="true">
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
     <div class="highlights">{@html editorHighlightedHtml}</div>
   </div>
   <textarea

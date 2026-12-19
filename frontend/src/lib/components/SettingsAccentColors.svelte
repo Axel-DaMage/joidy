@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AlertTriangle, Minus, Plus } from 'lucide-svelte';
+  import { AlertTriangle, Minus, Plus } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import {
     accentColors,
@@ -11,10 +11,14 @@
   // Non-blocking WCAG check (#1655): flag picks whose contrast vs the active
   // theme background falls below the 3:1 UI floor. The applied palette is
   // still auto-corrected — this only tells the user their raw pick is dim.
-  $: warnings = new Set(getAccentWarnings($accentColors, $themeMode).map((w) => w.index));
-  $: warningLabel = $t('settings.accentContrastWarn', {
-    values: { theme: $t(`settings.${$themeMode}`) },
-  });
+  const warnings = $derived(
+    new Set(getAccentWarnings($accentColors, $themeMode).map((w) => w.index))
+  );
+  const warningLabel = $derived(
+    $t('settings.accentContrastWarn', {
+      values: { theme: $t(`settings.${$themeMode}`) },
+    })
+  );
 
   function onColorPicker(i: number, e: Event) {
     accentColors.setColor(i, (e.target as HTMLInputElement).value);
@@ -26,46 +30,16 @@
     if (/^#[0-9a-fA-F]{6}$/.test(full)) accentColors.setColor(i, full);
   }
 
-  $: gradientPreview =
+  const gradientPreview = $derived(
     $accentColors.length === 1
       ? $accentColors[0]
-      : `linear-gradient(to right, ${$accentColors.join(', ')})`;
+      : `linear-gradient(to right, ${$accentColors.join(', ')})`
+  );
 
-  let offsetPx = 0;
-  let isDragging = false;
-  let startX = 0;
-  let baseColors: string[] = [];
-
-  function getFloatedColors(): string[] {
-    if (baseColors.length < 2) return $accentColors;
-    const n = baseColors.length;
-    const pxPerColor = 120;
-    const fullShift = offsetPx / pxPerColor;
-    const result: string[] = [];
-    for (let i = 0; i < n; i++) {
-      const targetIdx = i + fullShift;
-      const lo = Math.floor(targetIdx);
-      const hi = lo + 1;
-      const t = targetIdx - lo;
-      const loIdx = ((lo % n) + n) % n;
-      const hiIdx = ((hi % n) + n) % n;
-      result.push(lerp(baseColors[loIdx], baseColors[hiIdx], t));
-    }
-    return result;
-  }
-
-  function lerp(c1: string, c2: string, t: number): string {
-    const r1 = parseInt(c1.slice(1, 3), 16);
-    const g1 = parseInt(c1.slice(3, 5), 16);
-    const b1 = parseInt(c1.slice(5, 7), 16);
-    const r2 = parseInt(c2.slice(1, 3), 16);
-    const g2 = parseInt(c2.slice(3, 5), 16);
-    const b2 = parseInt(c2.slice(5, 7), 16);
-    const r = Math.round(r1 + (r2 - r1) * t);
-    const g = Math.round(g1 + (g2 - g1) * t);
-    const b = Math.round(b1 + (b2 - b1) * t);
-    return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-  }
+  let offsetPx = $state(0);
+  let isDragging = $state(false);
+  let startX = $state(0);
+  let baseColors: string[] = $state([]);
 
   function onGradientMouseDown(e: MouseEvent) {
     isDragging = true;
@@ -116,7 +90,7 @@
 
 <!-- Per-color rows -->
 <div class="color-list">
-  {#each $accentColors as color, i}
+  {#each $accentColors as color, i (i)}
     <div class="color-entry">
       <span class="color-idx mono">{i + 1}</span>
       <input

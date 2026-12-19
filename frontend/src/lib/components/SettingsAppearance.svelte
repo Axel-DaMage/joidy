@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Clock, Clock3, Languages, Moon, Shapes, Sparkles, Sun } from 'lucide-svelte';
+  import { Clock, Clock3, Languages, Moon, Shapes, Sparkles, Sun } from '$lib/icons';
   import SettingsAccentColors from './SettingsAccentColors.svelte';
+  import SettingsPalettes from './SettingsPalettes.svelte';
   import {
     activeIconPack,
     use24HourClock,
@@ -16,7 +17,6 @@
   const ICON_PACKS: { value: IconPack; label: string }[] = [
     { value: 'lucide', label: 'Lucide (Por Defecto)' },
     { value: 'phosphor', label: 'Phosphor' },
-    { value: 'material', label: 'Material' },
   ];
 
   // Language selector options (#370). The store holds the full BCP-47 tag
@@ -26,7 +26,7 @@
     { value: 'en', label: 'English' },
   ];
 
-  $: currentLocale = mapToSupportedLocale($localeStore);
+  const currentLocale = $derived(mapToSupportedLocale($localeStore));
 
   function onLocaleChange(e: Event) {
     const value = (e.target as HTMLSelectElement).value as SupportedLocale;
@@ -92,7 +92,7 @@
       <span id="sa-clock-style-label">{$t('settings.clockStyle')}</span>
     </div>
     <select class="setting-input mono" aria-labelledby="sa-clock-style-label" bind:value={$clockStyle}>
-      {#each CLOCK_STYLES as style}
+      {#each CLOCK_STYLES as style (style)}
         <option value={style}>{$t(`settings.clockStyles.${style}`)}</option>
       {/each}
     </select>
@@ -106,12 +106,15 @@
       <span id="sa-language-label">{$t('settings.language')}</span>
     </div>
     <select class="setting-input mono" aria-labelledby="sa-language-label" value={currentLocale} onchange={onLocaleChange}>
-      {#each LANGUAGE_OPTIONS as lang}
+      {#each LANGUAGE_OPTIONS as lang (lang.value)}
         <option value={lang.value}>{lang.label}</option>
       {/each}
     </select>
     <p class="hint" style="margin-top: 2px;">{$t('settings.languageHint')}</p>
   </div>
+
+  <!-- Palette presets + dynamic switching (#1820) -->
+  <SettingsPalettes />
 
   <SettingsAccentColors />
 
@@ -125,11 +128,11 @@
       <span id="sa-iconpack-label">Set de Iconos (Alternativa Emojis)</span>
     </div>
     <select class="setting-input mono" aria-labelledby="sa-iconpack-label" bind:value={$activeIconPack}>
-      {#each ICON_PACKS as pack}
+      {#each ICON_PACKS as pack (pack.value)}
         <option value={pack.value}>{pack.label}</option>
       {/each}
     </select>
-    <p class="hint" style="margin-top: 2px;">Los iconos cambiarán en los conectores y notas.</p>
+    <p class="hint" style="margin-top: 2px;">Los iconos cambian en toda la aplicación.</p>
   </div>
 </div>
 

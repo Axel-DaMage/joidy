@@ -1,24 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import {
-    ChevronDown,
-    ChevronUp,
-    FileText,
-    Pause,
-    Play,
-    Plus,
-    Repeat,
-    RotateCcw,
-    SkipForward,
-    Sparkles,
-    Target,
-    Timer,
-    X,
-  } from 'lucide-svelte';
+  import { ChevronDown, ChevronUp, FileText, Pause, Play, Plus, Repeat, RotateCcw, SkipForward, Sparkles, Target, Timer, X } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { api, type Goal, type Note } from '$lib/api';
   import {
+    breakMins as pomodoroBreakMins,
     phase as pomodoroPhase,
     resetTimer as resetPomodoro,
     running as pomodoroRunning,
@@ -26,6 +13,7 @@
     skipTimer as skipPomodoro,
     toggleTimer as togglePomodoro,
     totalSec as pomodoroTotalSec,
+    workMins as pomodoroWorkMins,
   } from '$lib/stores/pomodoro';
   import { logger } from '$lib/utils/logger';
   import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
@@ -48,14 +36,17 @@
     key: string;
     awardXp?: boolean;
   }
-  const PRESETS: Preset[] = [
-    { minutes: 25, key: 'timers.timer.pomodoro', awardXp: true },
-    { minutes: 5, key: 'timers.timer.shortBreak' },
+  // Pomodoro/short-break presets follow the user's personalized durations —
+  // the stores' defaults (25/5) apply until initPomodoroSettings() hydrates.
+  // Long break stays fixed: LONG_MINS is not user-configurable (#1890).
+  const PRESETS: Preset[] = $derived([
+    { minutes: $pomodoroWorkMins, key: 'timers.timer.pomodoro', awardXp: true },
+    { minutes: $pomodoroBreakMins, key: 'timers.timer.shortBreak' },
     { minutes: 15, key: 'timers.timer.longBreak' },
     { minutes: 1, key: 'timers.timer.presetMins' },
     { minutes: 10, key: 'timers.timer.presetMins' },
     { minutes: 60, key: 'timers.timer.presetMins' },
-  ];
+  ]);
 
   /** Ring swatches — the first entry is "default" (falls back to --xp). */
   const COLOR_SWATCHES = [

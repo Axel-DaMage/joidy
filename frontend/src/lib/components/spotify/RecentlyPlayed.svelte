@@ -5,9 +5,8 @@
 
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
-  import History from 'lucide-svelte/icons/history';
-  import Music from 'lucide-svelte/icons/music';
-  import { api, type SpotifyTrack } from '$lib/api';
+  import { History, Music } from '$lib/icons';
+    import { api, type SpotifyTrack } from '$lib/api';
   import { formatPlayedAt, spotifyErrorStatus } from '$lib/utils/spotify';
   import { logger } from '$lib/utils/logger';
 
@@ -18,12 +17,13 @@
 
   interface Props {
     token?: string | null;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onPlayUris?: (uris: string[], offsetPosition?: number | null) => void;
     /** Bumped by the parent to force a refetch (e.g. after OAuth connect). */
     refreshKey?: number;
   }
 
-  let { token = null, onPlayUris, refreshKey = 0 }: Props = $props();
+  const { token = null, onPlayUris, refreshKey = 0 }: Props = $props();
 
   const LIMIT = 15;
 
@@ -63,7 +63,7 @@
 
   {#if loading}
     <div class="rp-list">
-      {#each Array(5) as _}
+      {#each [0, 1, 2, 3, 4] as i (i)}
         <div class="rp-skel"></div>
       {/each}
     </div>

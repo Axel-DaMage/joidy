@@ -1,11 +1,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import StickyNote from 'lucide-svelte/icons/sticky-note';
-  import CalendarClock from 'lucide-svelte/icons/calendar-clock';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
-  import Plus from 'lucide-svelte/icons/plus';
-  import ExternalLink from 'lucide-svelte/icons/external-link';
-  import { api, type Goal, type Note } from '$lib/api';
+  import { resolve } from '$app/paths';
+  import { StickyNote, CalendarClock, ChevronDown, Plus, ExternalLink } from '$lib/icons';
+          import { api, type Goal, type Note } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
   import { createNote } from '$lib/stores/notes';
@@ -23,10 +20,10 @@
    *  - task  → compact read-only details (schedule, priority, recurrence).
    */
 
-  let { item }: { item: ExecutionItem | null } = $props();
+  const { item }: { item: ExecutionItem | null } = $props();
 
-  let goal = $derived(item?.kind === 'goal' ? item.goal : null);
-  let task = $derived(item?.kind === 'task' ? item.task : null);
+  const goal = $derived(item?.kind === 'goal' ? item.goal : null);
+  const task = $derived(item?.kind === 'task' ? item.task : null);
 
   // ── Linked note state ──────────────────────────────────────────────────
   let note = $state<Note | null>(null);
@@ -121,7 +118,7 @@
   }
 
   function openInNotes() {
-    if (note) void goto(`/notes?id=${note.id}`);
+    if (note) void goto(resolve(`/notes?id=${note.id}`));
   }
 
 </script>
@@ -181,6 +178,7 @@
         >
           <span class="note-preview-title">{note.title}</span>
           <span class="note-preview-body">
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
             {@html renderMarkdown(note.content || '')}
           </span>
         </button>

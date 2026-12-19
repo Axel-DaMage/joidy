@@ -340,8 +340,9 @@ async def gmail_status(
     account = await _resolve_account(db, uid, account_id)
     if account is not None:
         caps = eas.account_capabilities(account)
+        account_connected = await eas.get_account_access_token(db, account) is not None
         return {
-            "connected": bool(account.credentials),
+            "connected": account_connected,
             "gmail_read": caps["read"],
             "gmail_modify": caps["modify"],
             "gmail_send": caps["send"],
@@ -350,7 +351,7 @@ async def gmail_status(
         }
     caps = gms.gmail_capabilities(db)
     return {
-        "connected": gts.is_connected(db),
+        "connected": await gts.has_valid_connection(db),
         "gmail_read": caps["read"],
         "gmail_modify": caps["modify"],
         "gmail_send": caps["send"],
@@ -428,18 +429,20 @@ async def handle_gmail_connect_callback(code: str, error: str, state: str, db: S
     shared ``google_tokens`` row.
     """
     if error:
-        return oauth_flow.callback_page(ok=False, message="Error de autorización con Google")
+        return oauth_flow.callback_page(ok=False, message="Error de autorización con Google", provider="gmail")
     if not code:
-        return oauth_flow.callback_page(ok=False, message="Falta el código de autorización")
+        return oauth_flow.callback_page(ok=False, message="Falta el código de autorización", provider="gmail")
     if not oauth_state.verify_state(state, "gmail"):
-        return oauth_flow.callback_page(ok=False, message="Estado OAuth inválido o expirado", status_code=403)
+        return oauth_flow.callback_page(
+            ok=False, message="Estado OAuth inválido o expirado", status_code=403, provider="gmail"
+        )
 
     try:
         tokens = await gs.exchange_code(code)
     except httpx.HTTPStatusError:
-        return oauth_flow.callback_page(ok=False, message="Intercambio de token con Google falló")
+        return oauth_flow.callback_page(ok=False, message="Intercambio de token con Google falló", provider="gmail")
     except RuntimeError:
-        return oauth_flow.callback_page(ok=False, message="Google OAuth no está configurado")
+        return oauth_flow.callback_page(ok=False, message="Google OAuth no está configurado", provider="gmail")
 
     access_token = tokens.get("access_token", "")
     address = PLACEHOLDER_EMAIL
@@ -452,7 +455,7 @@ async def handle_gmail_connect_callback(code: str, error: str, state: str, db: S
             profile = None
 
     await eas.store_gmail_tokens(db, 1, address, tokens, profile=profile)
-    return oauth_flow.callback_page(ok=True, message="Cuenta de Gmail conectada")
+    return oauth_flow.callback_page(ok=True, message="Cuenta de Gmail conectada", provider="gmail")
 
 
 @router.patch("/accounts/{account_id}", response_model=EmailAccountOut)

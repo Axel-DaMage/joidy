@@ -31,6 +31,7 @@ const PURGED_KEYS = [
   'joidy_route_cache',
   'joidy_github_cache_v2',
   'joidy-user-settings-v1',
+  'joidy-palette-snapshot',
   'joidy-achievements',
   'joidy-last-ping',
   'joidy-weather-location',

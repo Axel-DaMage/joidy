@@ -385,13 +385,6 @@ export async function loadAssignmentsForRange(dates: string[]): Promise<void> {
   storeAssignmentResults(await fetchAssignmentKeys(missing));
 }
 
-/** Drop the cached assignments — callers re-run their range prefetch so the
- * next paint reflects the server truth. */
-export function invalidatePlanningAssignments(): void {
-  planningAssignments.set({});
-  planningEventSources.set({});
-}
-
 type AssignableGoal = Pick<Goal, 'id' | 'temporality'>;
 
 /** Optimistically assign `goal` to `date` (normalized by its temporality)

@@ -70,9 +70,7 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
   const m = l - c / 2;
-  let r = 0;
-  let g = 0;
-  let b = 0;
+  let r: number, g: number, b: number;
 
   if (h < 60) {
     r = c;
@@ -141,6 +139,15 @@ const THEME_SURFACES: Record<PaletteTheme, { bg: string; surface: string; text: 
   dark: { bg: '#000000', surface: '#000000', text: '#ffffff' },
   light: { bg: '#ffffff', surface: '#ffffff', text: '#000000' },
 };
+
+/** Contrast reference points for palette derivation — the extremes for the
+ *  stock themes, or the active preset variant's own values so accent floors
+ *  hold against tinted surfaces too (#1820). */
+export interface PaletteSurfaces {
+  bg: string;
+  surface: string;
+  text: string;
+}
 
 /** WCAG 2.x contrast ratio between two hex colors (1–21). */
 function contrastRatio(hexA: string, hexB: string): number {
@@ -221,10 +228,15 @@ const SEMANTIC_BASES: Record<string, string> = {
 /**
  * Compute every derived accent token for `theme` from the user's base colors.
  * Returns a `--token → value` map for `documentElement.style`. Pure function —
- * DOM access lives in applyColors().
+ * DOM access lives in applyColors(). `surfaces` overrides the stock theme
+ * extremes so contrast floors hold against a preset's tinted surfaces (#1820).
  */
-export function derivePalette(colors: string[], theme: PaletteTheme = 'dark'): Record<string, string> {
-  const { bg, surface, text } = THEME_SURFACES[theme];
+export function derivePalette(
+  colors: string[],
+  theme: PaletteTheme = 'dark',
+  surfaces?: PaletteSurfaces
+): Record<string, string> {
+  const { bg, surface, text } = surfaces ?? THEME_SURFACES[theme];
   const primary = colors[0] ?? DEFAULT_COLORS[0];
   // Fewer than 3 picks: derive the missing voices as tints/shades of the
   // primary mixed toward the theme text color (≈ previous color-mix fallback).
@@ -354,13 +366,31 @@ function persist(colors: string[]) {
 // flips without re-reading the store (module-level subscription below).
 let lastAppliedColors: string[] | null = null;
 
+// The palette engine (#1820) overrides the derivation surfaces so contrast
+// floors are computed against the active preset variant's actual bg/surface
+// — stock themes fall back to THEME_SURFACES.
+let activeSurfaces: PaletteSurfaces | null = null;
+
+export function setPaletteSurfaces(surfaces: PaletteSurfaces | null) {
+  activeSurfaces = surfaces;
+}
+
 function applyColors(colors: string[]) {
   if (!browser) return;
   lastAppliedColors = [...colors];
-  const palette = derivePalette(colors, activePaletteTheme());
+  const palette = derivePalette(colors, activePaletteTheme(), activeSurfaces ?? undefined);
   for (const [token, value] of Object.entries(palette)) {
     document.documentElement.style.setProperty(token, value);
   }
+}
+
+/**
+ * Re-derive and re-apply the last applied accent trio. Used when
+ * `data-theme` flips outside the themeMode store — the palette engine's
+ * dynamic switching modes own the attribute then (#1820).
+ */
+export function refreshAccentPalette() {
+  if (browser && lastAppliedColors) applyColors(lastAppliedColors);
 }
 
 function createAccentStore() {
@@ -375,6 +405,19 @@ function createAccentStore() {
       update(() => saved);
       persist(saved);
       applyColors(saved);
+    },
+
+    /**
+     * Replace the whole trio at once (#1820). `applyDom: false` syncs the
+     * store + persistence only — the palette engine lerps the accent tokens
+     * itself so a preset swap never snaps accents while surfaces animate.
+     */
+    setAll(colors: string[], { applyDom = true }: { applyDom?: boolean } = {}) {
+      const next = normalizeColors(colors);
+      persist(next);
+      if (applyDom) applyColors(next);
+      else lastAppliedColors = [...next];
+      update(() => next);
     },
 
     setColor(index: number, color: string) {
@@ -419,7 +462,7 @@ export const accentColor = {
   init: () => accentColors.init(),
 };
 
-export type IconPack = 'lucide' | 'phosphor' | 'material';
+export type IconPack = 'lucide' | 'phosphor';
 
 function createIconPackStore() {
   // Start with 'lucide' for SSR — set() applies the real value client-side
@@ -428,7 +471,9 @@ function createIconPackStore() {
     subscribe,
     init() {
       if (browser) {
-        const saved = (localStorage.getItem('joidy-icon-pack') as IconPack) || 'lucide';
+        const raw = localStorage.getItem('joidy-icon-pack');
+        // 'material' was never implemented — sanitize legacy values.
+        const saved: IconPack = raw === 'phosphor' ? 'phosphor' : 'lucide';
         set(saved);
       }
     },
@@ -451,6 +496,7 @@ function createBooleanStore(key: string, defaultValue: boolean = false) {
     if (saved !== null) set(saved === 'true');
   }
   return {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (run: (v: boolean) => void, invalidate?: () => void) => {
       ensureInit();
       return subscribe(run, invalidate);
@@ -473,7 +519,6 @@ function createBooleanStore(key: string, defaultValue: boolean = false) {
 export const showFrontmatter = createBooleanStore('joidy-show-frontmatter', false);
 export const showTrash = createBooleanStore('joidy-show-trash', true);
 export const showHiddenFiles = createBooleanStore('joidy-show-hidden', false);
-export const writeInObsidian = createBooleanStore('joidy-write-obsidian', false);
 export const use24HourClock = createBooleanStore('joidy-use-24h-clock', true);
 export const hideTagsLine = createBooleanStore('joidy-hide-tags-line', true);
 
@@ -497,6 +542,7 @@ function createClockStyleStore() {
   }
 
   return {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (run: (v: ClockStyleId) => void, invalidate?: () => void) => {
       ensureInit();
       return subscribe(run, invalidate);
@@ -560,6 +606,7 @@ function createThemeModeStore() {
   }
 
   return {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     subscribe: (run: (v: ThemeMode) => void, invalidate?: () => void) => {
       ensureInit();
       return subscribe(run, invalidate);
@@ -684,4 +731,4 @@ function createDevModeStore() {
 
 export const devMode = createDevModeStore();
 
-export { MAX_COLORS };
+export { MAX_COLORS, DEFAULT_COLORS as DEFAULT_ACCENT_COLORS };

@@ -1,9 +1,6 @@
 <script lang="ts">
-  import GitCompare from 'lucide-svelte/icons/git-compare';
-  import ArrowUp from 'lucide-svelte/icons/arrow-up';
-  import ArrowDown from 'lucide-svelte/icons/arrow-down';
-  import Minus from 'lucide-svelte/icons/minus';
-  import ChartCard from './ChartCard.svelte';
+  import { GitCompare, ArrowUp, ArrowDown, Minus } from '$lib/icons';
+        import ChartCard from './ChartCard.svelte';
   import type { AnalyticsOverview } from '$lib/api';
   import { t } from 'svelte-i18n';
 
@@ -12,7 +9,7 @@
   // day. Deltas below ±5% read as "flat" so noise is not shown as a trend.
   type Summary = AnalyticsOverview['summary'];
 
-  let { summary }: { summary?: Summary } = $props();
+  const { summary }: { summary?: Summary } = $props();
 
   interface Metric {
     key: string;
@@ -21,7 +18,7 @@
     suffix?: string;
   }
 
-  let metrics = $derived.by<Metric[]>(() => {
+  const metrics = $derived.by<Metric[]>(() => {
     const s = summary;
     if (!s) return [];
     const perDay = (xp: number, d: number) => (d > 0 ? Math.round(xp / d) : 0);

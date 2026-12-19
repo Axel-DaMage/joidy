@@ -11,14 +11,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
-  import ArrowLeft from 'lucide-svelte/icons/arrow-left';
-  import Archive from 'lucide-svelte/icons/archive';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import ArchiveRestore from 'lucide-svelte/icons/archive-restore';
-  import MailOpen from 'lucide-svelte/icons/mail-open';
-  import Reply from 'lucide-svelte/icons/reply';
-  import Paperclip from 'lucide-svelte/icons/paperclip';
-  import Download from 'lucide-svelte/icons/download';
+  import { ArrowLeft, Archive, Trash2, ArchiveRestore, MailOpen, Reply, Paperclip, Download } from '$lib/icons';
 
   interface Props {
     message: GmailMessage;
@@ -26,14 +19,19 @@
     canSend: boolean;
     loading?: boolean;
     onBack: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onArchive: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTrash: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onUntrash: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onToggleRead: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onReply: (message: GmailMessage) => void;
   }
 
-  let {
+  const {
     message,
     canModify,
     canSend,
@@ -148,6 +146,7 @@
         {#if hasHtml}
           <!-- body_html is raw sender HTML — rendered only after DOMPurify
                sanitization in sanitizeEmailHtml; never render it raw. -->
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
           {@html sanitizedHtml}
         {:else if hasText}
           <pre class="gmail-text">{message.body_text}</pre>

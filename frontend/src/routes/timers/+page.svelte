@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AlarmClock, Timer, Hourglass, Plus } from 'lucide-svelte';
+  import { AlarmClock, Timer, Hourglass, Plus } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import AlarmsPanel from '$lib/components/timers/AlarmsPanel.svelte';
   import TimersPanel from '$lib/components/timers/TimersPanel.svelte';
@@ -65,7 +65,7 @@
             {$t('timers.alarm.new')}
           </button>
         </header>
-        <AlarmsPanel onedit={openEditAlarm} />
+        <AlarmsPanel onEdit={openEditAlarm} />
       </section>
 
       <section
@@ -86,8 +86,8 @@
 {#if editorOpen}
   <AlarmEditorModal
     alarm={editing}
-    onsave={onAlarmSave}
-    onclose={() => {
+    onSave={onAlarmSave}
+    onClose={() => {
       editorOpen = false;
       editing = null;
     }}

@@ -9,11 +9,8 @@
 
   import { onMount, onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
-  import Music from 'lucide-svelte/icons/music';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
-  import Unlink from 'lucide-svelte/icons/unlink';
-  import Crown from 'lucide-svelte/icons/crown';
-  import EmptyState from '$lib/components/EmptyState.svelte';
+  import { Music, RefreshCw, Unlink, Crown } from '$lib/icons';
+        import EmptyState from '$lib/components/EmptyState.svelte';
   import NowPlayingCard from '$lib/components/spotify/NowPlayingCard.svelte';
   import TopCharts from '$lib/components/spotify/TopCharts.svelte';
   import PlaylistGrid from '$lib/components/spotify/PlaylistGrid.svelte';
@@ -134,8 +131,8 @@
           connectError = $t('spotify.connectTimeout');
         }
       }, 300000);
-    } catch (e: any) {
-      connectError = e?.message || $t('spotify.connectError');
+    } catch (e) {
+      connectError = e instanceof Error ? e.message : $t('spotify.connectError');
       connecting = false;
     }
   }
@@ -150,8 +147,8 @@
       } else {
         showNotification($t('spotify.disconnected'), 'info');
       }
-    } catch (e: any) {
-      showNotification(e?.message || $t('spotify.disconnectError'), 'error');
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : $t('spotify.disconnectError'), 'error');
     }
     status = null;
     playback = null;

@@ -134,6 +134,27 @@ def test_google_status_not_connected(client):
     assert resp.json()["connected"] is False
 
 
+def test_google_status_false_when_expired_grant_cannot_refresh(client, db_session, monkeypatch):
+    """A stored refresh token is not enough: once the access token expires,
+    status must reflect that Google rejected the grant instead of reporting a
+    false-positive connection."""
+    _configure_secret(monkeypatch)
+    gts.store_tokens(
+        db_session,
+        access_token="EXPIRED_ACCESS",
+        refresh_token="REVOKED_REFRESH",
+        expires_in=-100,
+        token_type="Bearer",
+        scope="calendar tasks",
+    )
+
+    with patch("services.google_token_service.refresh_access_token", new=AsyncMock(return_value=None)):
+        resp = client.get("/integrations/google/status")
+
+    assert resp.status_code == 200
+    assert resp.json()["connected"] is False
+
+
 def test_google_connect_persists_tokens(client, db_session, monkeypatch):
     _configure_secret(monkeypatch)
     monkeypatch.setattr("services.google_service.settings.google_client_id", "google-client-id")

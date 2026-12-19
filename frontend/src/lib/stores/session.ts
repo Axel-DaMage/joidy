@@ -117,6 +117,7 @@ function clearServiceWorkerCaches(): void {
 }
 
 export const isAuthenticated = {
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   subscribe: (run: (value: boolean) => void) => {
     return session.subscribe((s) => run(!!s));
   },
@@ -146,14 +147,6 @@ export function getRefreshToken(): string | null {
   }
 }
 
-export function saveToken(token: string) {
-  if (!browser) return;
-  // Route through the store so $session.token stays in sync — the previous
-  // implementation mutated localStorage only, leaving the in-memory session
-  // stale while getToken() returned the new token (#1305).
-  session.setToken(token);
-}
-
 /**
  * Custom event fired on logout/session reset so user-scoped stores can drop
  * their in-memory state without importing each other (avoids import cycles:
@@ -168,6 +161,8 @@ const USER_DATA_KEYS = [
   'joidy_route_cache',
   'joidy_github_cache_v2',
   'joidy-user-settings-v1',
+  // Resolved palette render cache (#1820) — account preference, not device state.
+  'joidy-palette-snapshot',
   'joidy-last-ping',
   // Geolocation coords + cached weather payload (#1325).
   'joidy-weather-location',
@@ -176,6 +171,10 @@ const USER_DATA_KEYS = [
   'joidy-graph-color-groups',
   // Vault folder paths → icon/color metadata (#1325).
   'joidy-folder-meta',
+  // Notification-center history (#1900) — messages embed note titles and
+  // other user content; also cleared via SESSION_RESET_EVENT in
+  // notifications.ts.
+  'joidy-notification-history',
 ] as const;
 
 const USER_DATA_PREFIXES = [

@@ -1,16 +1,14 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { dev } from '$app/env';
   import { fly } from 'svelte/transition';
-  import { ChevronLeft, ChevronRight } from 'lucide-svelte';
+  import { ChevronLeft, ChevronRight } from '$lib/icons';
   import Plant from '$lib/components/Plant.svelte';
   import GalaxyModule from '$lib/components/GalaxyModule.svelte';
   import MountainModule from '$lib/components/MountainModule.svelte';
   import CityModule from '$lib/components/CityModule.svelte';
   import OrbitModule from '$lib/components/OrbitModule.svelte';
-  import XPBar from '$lib/components/XPBar.svelte';
   import PomodoroWidget from '$lib/components/PomodoroWidget.svelte';
   import MoodWidget from '$lib/components/MoodWidget.svelte';
   import TimeWidget from '$lib/components/TimeWidget.svelte';
@@ -36,7 +34,7 @@
     userSettingsHydrated,
   } from '$lib/utils/userSettings';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
-  import { routeCache } from '$lib/stores/routeCache';
+
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
 
@@ -53,6 +51,9 @@
   let moduleIdx = $state(0);
   let slideDir = $state(1);
   let modulePrefsReady = $state(false);
+  // #1822 — dev-mode stage preview: force any module stage (0-6, incl. max)
+  // without needing the XP. null = real progression.
+  let previewStage = $state<number | null>(null);
 
   function prevModule() {
     slideDir = -1;
@@ -231,7 +232,7 @@
     patchUserSettings({ dashboard: { activityTab: tab } });
   }
 
-  let recentNotes = $derived(
+  const recentNotes = $derived(
     [...$notes].sort((a, b) => {
       const dateA = new Date(a.updated_at || a.created_at).getTime();
       const dateB = new Date(b.updated_at || b.created_at).getTime();
@@ -254,7 +255,7 @@
           loadGitHubData(ghFilter),
         ]);
         repoColors = Object.fromEntries(
-          (reposRes.repos || []).map((r: any) => [r.full_name, r.color || 'var(--accent)'])
+          (reposRes.repos || []).map((r) => [r.full_name, r.color || 'var(--accent)'])
         );
       } else {
         githubIssues = [];
@@ -267,7 +268,7 @@
     }
   }
 
-  let isWilted = $derived.by(() => {
+  const isWilted = $derived.by(() => {
     if (!$lastActivity) return false;
     const last = new Date($lastActivity);
     if (isNaN(last.getTime())) return false;
@@ -304,6 +305,8 @@
     // #1164 — restaurar filtros de GitHub guardados (después del cache de
     // datos: las prefs del usuario tienen prioridad sobre el cache TTL).
     const savedDash = savedUserSettings.dashboard;
+    const savedModuleIdx = MODULES.findIndex((m) => m.id === savedDash?.moduleId);
+    if (savedModuleIdx >= 0) moduleIdx = savedModuleIdx;
     if (savedDash?.githubFilter) ghFilter = savedDash.githubFilter;
     if (savedDash?.githubType) ghType = savedDash.githubType;
     if (savedDash?.githubState) ghState = savedDash.githubState;
@@ -357,7 +360,7 @@
               : Promise.resolve(),
           ]);
           repoColors = Object.fromEntries(
-            (reposRes.repos || []).map((r: any) => [r.full_name, r.color || 'var(--accent)'])
+            (reposRes.repos || []).map((r) => [r.full_name, r.color || 'var(--accent)'])
           );
           writeGithubCache({
             connected: githubConnected,
@@ -440,14 +443,6 @@
     }
   });
 
-  // Widget renderers per panel
-  function leftWidgets(layout: typeof $dashboardLayout) {
-    return layout.left;
-  }
-  function rightWidgets(layout: typeof $dashboardLayout) {
-    return layout.right;
-  }
-
   // Resizable panel synced with notes
   let panelWidth = $state(260);
 
@@ -464,8 +459,7 @@
     return () => window.removeEventListener('resize', updateModuleSize);
   });
 
-  // Share-level button removed per user request — TODO(#1513) re-enable.
-  // The share infrastructure lives in lib/stores/shareAchievement.ts.
+
 </script>
 
 {#snippet renderWidget(wid: string)}
@@ -492,21 +486,21 @@
         {#key moduleIdx}
           <div class="module-slide" in:fly={{ x: slideDir * 40, duration: 220, opacity: 0 }}>
             {#if MODULES[moduleIdx].id === 'planta'}
-              <Plant size={moduleSize} wilted={isWilted} />
+              <Plant size={moduleSize} wilted={isWilted} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'galaxia'}
-              <GalaxyModule size={moduleSize} />
+              <GalaxyModule size={moduleSize} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'montana'}
-              <MountainModule size={moduleSize} />
+              <MountainModule size={moduleSize} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'ciudad'}
-              <CityModule size={moduleSize} />
+              <CityModule size={moduleSize} {previewStage} />
             {:else if MODULES[moduleIdx].id === 'orbita'}
-              <OrbitModule size={moduleSize} />
+              <OrbitModule size={moduleSize} {previewStage} />
             {/if}
           </div>
         {/key}
       </div>
       <div class="module-dots">
-        {#each MODULES as _, idx}
+        {#each MODULES as _, idx (idx)}
           <button
             class="dot"
             class:active={idx === moduleIdx}
@@ -518,6 +512,21 @@
           ></button>
         {/each}
       </div>
+      {#if $devMode}
+        <!-- #1822 — dev-only stage preview, incl. the max stage (6) -->
+        <div class="stage-preview">
+          <span class="stage-preview-label mono">{$t('home.stagePreview')}</span>
+          {#each [0, 1, 2, 3, 4, 5, 6] as s (s)}
+            <button
+              class="stage-btn mono"
+              class:active={previewStage === s}
+              onclick={() => (previewStage = previewStage === s ? null : s)}
+              aria-label={$t('home.stagePreviewLabel', { values: { n: s } })}
+              title={$t('home.stagePreviewLabel', { values: { n: s } })}
+            >{s}</button>
+          {/each}
+        </div>
+      {/if}
     </div>
   {:else if wid === 'stats-xp'}
     <div class="widget-centered">
@@ -542,7 +551,6 @@
           <span class="stat-label label">{$t('home.notes')}</span>
         </div>
       </div>
-      <!-- share-level button removed per user request — TODO(#1513) re-enable -->
     </div>
   {:else if wid === 'time-widget'}
     <TimeWidget />
@@ -720,6 +728,45 @@
     border-radius: 3px;
   }
 
+  /* #1822 — dev-mode stage preview row */
+  .stage-preview {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .stage-preview-label {
+    font-size: 8px;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    margin-right: 2px;
+    text-transform: uppercase;
+  }
+
+  .stage-btn {
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--text-muted);
+    font-size: 8px;
+    padding: 0;
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .stage-btn:hover {
+    border-color: var(--text-muted);
+    color: var(--text-secondary);
+  }
+  .stage-btn.active {
+    border-color: var(--text-secondary);
+    color: var(--text-primary);
+  }
+
 
   .widget-centered {
     display: flex;
@@ -738,6 +785,7 @@
     width: 100%;
     max-width: 240px;
   }
+
 
   .stat {
     display: flex;

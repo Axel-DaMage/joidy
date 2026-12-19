@@ -7,7 +7,7 @@
   import { miniMonthCells, densityScore } from './types';
   import { t } from 'svelte-i18n';
 
-  let {
+  const {
     year,
     todayKey,
     selectedDay,
@@ -19,7 +19,9 @@
     todayKey: string;
     selectedDay: string | null;
     metricsByDay: Map<string, CalendarDayMetrics>;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onJumpToMonth: (month: number, dayKey?: string) => void;
   } = $props();
 
@@ -27,13 +29,13 @@
 </script>
 
 <div class="year-grid">
-  {#each MONTHS as m}
+  {#each MONTHS as m (m)}
     <div class="year-month">
       <button class="year-month-title" onclick={() => onJumpToMonth(m)}>
         {$t(`calendar.months.${m}`)}
       </button>
       <div class="year-mini-grid">
-        {#each miniMonthCells(year, m) as cell}
+        {#each miniMonthCells(year, m) as cell, i (i)}
           {#if cell === null}
             <span class="ym-blank"></span>
           {:else}

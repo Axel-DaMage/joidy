@@ -30,12 +30,16 @@ export interface Insight {
 
 export interface InsightCtx {
   /** Translate helper (component's $t) for nested labels like XP type names. */
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   t: (key: string, options?: { values?: Record<string, string | number> }) => string;
   /** Format an ISO date for display. */
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   fmtDate: (iso: string) => string;
   /** Format weekday index (Mon=0..Sun=6) as a full weekday name. */
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   fmtWeekday: (i: number) => string;
   /** Format an hour (0-23) for display, honoring 12/24h preference. */
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   fmtHour: (h: number) => string;
 }
 
@@ -199,6 +203,7 @@ export const cellValue = (c: SeasonCell): number => c.xp ?? c.count;
 /** Sum seasonality cells per hour (0-23), optionally filtered by weekday. */
 export function hoursFromCells(
   cells: SeasonCell[],
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   weekdayFilter?: (weekday: number) => boolean
 ): number[] {
   const hours = new Array(24).fill(0);

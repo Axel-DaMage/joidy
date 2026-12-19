@@ -8,13 +8,11 @@
   import type { DayItem, GridCell } from './types';
   import { densityScore, moodGlyph } from './types';
   import DayBadges from './DayBadges.svelte';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Repeat from 'lucide-svelte/icons/repeat';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import { t } from 'svelte-i18n';
+  import { Lock, Repeat, Sparkles } from '$lib/icons';
+      import { t } from 'svelte-i18n';
   import { popIn, staggerDelay } from '$lib/utils/motion';
 
-  let {
+  const {
     cells,
     itemsByDay,
     metricsByDay,
@@ -45,14 +43,22 @@
     draggedTaskId: number | null;
     heatmap: boolean;
     showMetrics: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpenItem: (item: DayItem) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTaskDragStart: (e: DragEvent, task: CalendarTask) => void;
     onTaskDragEnd: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDragOver: (e: DragEvent, dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDragLeave: (dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDrop: (e: DragEvent, dayKey: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onAcceptSuggestion: (s: PlanSuggestion) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     taskTitle: (taskId: number) => string;
   } = $props();
 
@@ -74,7 +80,7 @@
 </script>
 
 <div class="weekday-row">
-  {#each Array(7) as _, i}
+  {#each [0, 1, 2, 3, 4, 5, 6] as i (i)}
     <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
   {/each}
 </div>
@@ -105,7 +111,7 @@
         {/if}
       </span>
       <span class="cell-items">
-        {#each items.slice(0, heatmap ? 1 : 3) as item}
+        {#each items.slice(0, heatmap ? 1 : 3) as item (item.id)}
           {#if item.kind === 'google'}
             <span
               class="chip chip-google"

@@ -8,7 +8,7 @@
   import { moodGlyph } from './types';
   import { t } from 'svelte-i18n';
 
-  let {
+  const {
     metrics,
     compact = true,
   }: {

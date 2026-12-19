@@ -1,6 +1,6 @@
 """Shared worker → API credential with single-flight refresh (#1302).
 
-Every worker task (vault watcher, _joidy/ daily writer, calendar sync)
+Every worker task (vault watcher, generated-files writer, calendar sync)
 authenticates to the API with the INTERNAL_API_TOKEN service credential
 (#1275). Concurrent 401-retry paths used to race on an unguarded module
 global, so a burst of 401s triggered a token-refresh stampede. All fetches

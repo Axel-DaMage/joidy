@@ -28,24 +28,25 @@
     hasPrev?: boolean;
     hasNext?: boolean;
     initialTitle?: string;
-    onsave?: (payload: { title: string; content: string; tags: string[] }) => void;
-    oncancel?: () => void;
-    ondelete?: () => void;
-    onprev?: () => void;
-    onnext?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onSave?: (payload: { title: string; content: string; tags: string[] }) => void;
+    onCancel?: () => void;
+    onDelete?: () => void;
+    onPrev?: () => void;
+    onNext?: () => void;
   }
 
-  let {
+  const {
     note = null,
     momentary = false,
     hasPrev = false,
     hasNext = false,
     initialTitle = '',
-    onsave = undefined,
-    oncancel = undefined,
-    ondelete = undefined,
-    onprev = undefined,
-    onnext = undefined,
+    onSave = undefined,
+    onCancel = undefined,
+    onDelete = undefined,
+    onPrev = undefined,
+    onNext = undefined,
   }: NoteEditorProps = $props();
 
   let title = $state('');
@@ -88,7 +89,7 @@
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
   // New notes (note === null) also get a draft slot so untitled content is never lost (#1129). It is cleared in handleSave once the note is created with a real title.
-  let draftKey = $derived(note ? `${DRAFT_PREFIX}${note.id}` : `${DRAFT_PREFIX}new`);
+  const draftKey = $derived(note ? `${DRAFT_PREFIX}${note.id}` : `${DRAFT_PREFIX}new`);
 
   const history = new UndoHistory();
 
@@ -130,13 +131,13 @@
     }
   });
 
-  let rawFrontmatterMatch = $derived(content.match(/^---\r?\n[\s\S]*?\r?\n---/));
-  let rawFrontmatter = $derived(rawFrontmatterMatch ? rawFrontmatterMatch[0] : '');
+  const rawFrontmatterMatch = $derived(content.match(/^---\r?\n[\s\S]*?\r?\n---/));
+  const rawFrontmatter = $derived(rawFrontmatterMatch ? rawFrontmatterMatch[0] : '');
 
-  let tagsLineMatch = $derived(content.match(/^#\s*Tags?:\s*.*$/im));
-  let currentTagsLine = $derived(tagsLineMatch ? tagsLineMatch[0] : '');
+  const tagsLineMatch = $derived(content.match(/^#\s*Tags?:\s*.*$/im));
+  const currentTagsLine = $derived(tagsLineMatch ? tagsLineMatch[0] : '');
 
-  let visibleEditorContent = $derived(
+  const visibleEditorContent = $derived(
     (() => {
       let val = content;
       if (!$showFrontmatter && rawFrontmatter) {
@@ -150,10 +151,10 @@
   );
 
   // Cheap computations stay on visibleEditorContent (instant feedback)
-  let wordCount = $derived(
+  const wordCount = $derived(
     visibleEditorContent.trim() ? visibleEditorContent.trim().split(/\s+/).length : 0
   );
-  let charCount = $derived(visibleEditorContent.length);
+  const charCount = $derived(visibleEditorContent.length);
 
   function onContentChange() {
     triggerAutosave();
@@ -229,7 +230,7 @@
     // save payload is built so a just-typed `# Tags:` line is not lost.
     contentRef?.flushTagSync?.();
     saving = true;
-    onsave?.({ title: title.trim(), content, tags });
+    onSave?.({ title: title.trim(), content, tags });
     saving = false;
     saved = true;
     clearDraft(draftKey);
@@ -249,14 +250,14 @@
       zenMode,
       hasPrev,
       hasNext,
-      prev: () => onprev?.(),
-      next: () => onnext?.(),
+      prev: () => onPrev?.(),
+      next: () => onNext?.(),
     });
   }
 
   // Vim badge in the toolbar (#1666): only meaningful while the raw textarea
   // is actually on screen — hidden in preview/WYSIWYG and on touch devices.
-  let vimBadgeMode = $derived(
+  const vimBadgeMode = $derived(
     $vimModeEnabled && !isTouchDevice() && !previewMode && !wysiwygMode ? $vimEditorMode : null
   );
 
@@ -365,10 +366,10 @@
     {insertAtCursor}
     {handleSave}
     vimMode={vimBadgeMode}
-    onPrev={() => onprev?.()}
-    onNext={() => onnext?.()}
-    onDelete={() => ondelete?.()}
-    onCancel={() => oncancel?.()}
+    onPrev={() => onPrev?.()}
+    onNext={() => onNext?.()}
+    onDelete={() => onDelete?.()}
+    onCancel={() => onCancel?.()}
   />
 
   <!-- Title -->

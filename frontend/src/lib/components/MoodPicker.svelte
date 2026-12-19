@@ -13,10 +13,11 @@
   interface Props {
     /** Called after a mood is saved successfully (e.g. to swap the CTA for a
      *  "logged" confirmation in the analytics empty state). */
-    onlogged?: (score: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onLogged?: (score: number) => void;
   }
 
-  let { onlogged }: Props = $props();
+  const { onLogged }: Props = $props();
 
   let saving = $state(false);
 
@@ -28,7 +29,7 @@
       const entry = await saveMood(score, $todayMood?.note ?? null);
       if (entry) {
         showNotification($t('mood.saved'), 'success');
-        onlogged?.(score);
+        onLogged?.(score);
       } else {
         showNotification($t('mood.error'), 'error');
       }

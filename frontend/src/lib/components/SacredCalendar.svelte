@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { SvelteDate } from 'svelte/reactivity';
   import { api, type CalendarEvent, type GoogleCalendarListItem } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
   import { use24HourClock } from '$lib/stores/settings';
   import { locale as localeStore } from '$lib/stores/locale';
   import EmptyState from '$lib/components/EmptyState.svelte';
-  import CalendarDays from 'lucide-svelte/icons/calendar-days';
-  import Settings from 'lucide-svelte/icons/settings';
-  import { t } from 'svelte-i18n';
+  import { CalendarDays, Settings } from '$lib/icons';
+    import { t } from 'svelte-i18n';
 
   /**
    * "Calendario sagrado" — read-only side panel for the execution view (#1201).
@@ -35,9 +35,9 @@
   let now = $state(new Date());
   let nowTimer: ReturnType<typeof setInterval> | null = null;
 
-  let todayEvents = $derived.by(() => {
+  const todayEvents = $derived.by(() => {
     const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const dayEnd = new Date(dayStart);
+    const dayEnd = new SvelteDate(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
     return events
       .filter((ev) => {
@@ -47,7 +47,7 @@
       .sort((a, b) => a.start_at.localeCompare(b.start_at));
   });
 
-  let timeFormatter = $derived(
+  const timeFormatter = $derived(
     new Intl.DateTimeFormat($localeStore, {
       hour: '2-digit',
       minute: '2-digit',
@@ -89,7 +89,7 @@
 
   async function loadEvents(): Promise<void> {
     const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const dayEnd = new Date(dayStart);
+    const dayEnd = new SvelteDate(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
     try {
       events = await api.google.calendarEvents({

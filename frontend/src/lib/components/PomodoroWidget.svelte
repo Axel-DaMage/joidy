@@ -1,8 +1,6 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
-  import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
-  import SkipForward from 'lucide-svelte/icons/skip-forward';
-  import { t } from 'svelte-i18n';
+  import { RotateCcw, SkipForward } from '$lib/icons';
+    import { t } from 'svelte-i18n';
 
   // ── Timer ──────────────────────────────────────────────────────────────────
   import {
@@ -25,9 +23,9 @@
   const R = 58;
   const CIRC = 2 * Math.PI * R;
 
-  $: progress = $secondsLeft / $totalSec;
-  $: dashOffset = CIRC * (1 - progress);
-  $: timerParts = getTimerParts($secondsLeft);
+  const progress = $derived($secondsLeft / $totalSec);
+  const dashOffset = $derived(CIRC * (1 - progress));
+  const timerParts = $derived(getTimerParts($secondsLeft));
 
   // Unique per-instance id — avoids #pomodoroRingBlend collisions on
   // double-mount (#1309)
@@ -39,18 +37,21 @@
     longBreak: 'DESCANSO LARGO',
   };
 
-  $: timeLeft =
+  const timeLeft = $derived(
     timerParts.h > 0
       ? `${timerParts.hours}:${timerParts.minutes}:${timerParts.seconds}`
-      : `${timerParts.minutes}:${timerParts.seconds}`;
-  $: timerLabel = $t('a11y.pomodoroTime', {
-    values: { phase: PHASE_LABEL[$phase] ?? $phase, time: timeLeft },
-  });
+      : `${timerParts.minutes}:${timerParts.seconds}`
+  );
+  const timerLabel = $derived(
+    $t('a11y.pomodoroTime', {
+      values: { phase: PHASE_LABEL[$phase] ?? $phase, time: timeLeft },
+    })
+  );
 </script>
 
 <div class="pomodoro">
   <!-- Phase title — role="status" announces transitions politely (#1309) -->
-  <span class="phase-title mono" role="status">{PHASE_LABEL[$phase]}</span>
+  <span class="visually-hidden" role="status">{PHASE_LABEL[$phase]}</span>
 
   <!-- Big ring (the 'circular' clock style owns its own dial — #707) -->
   <div class="ring-wrap" role="timer" aria-label={timerLabel}>
@@ -64,7 +65,7 @@
             values: { done: $pomodorosDone % 4, total: 4 },
           })}
         >
-          {#each Array(4) as _, i}
+          {#each Array(4) as _, i (i)}
             <span class="pdot" class:lit={i < $pomodorosDone % 4} aria-hidden="true"></span>
           {/each}
         </div>
@@ -106,7 +107,7 @@
             values: { done: $pomodorosDone % 4, total: 4 },
           })}
         >
-          {#each Array(4) as _, i}
+          {#each Array(4) as _, i (i)}
             <span class="pdot" class:lit={i < $pomodorosDone % 4} aria-hidden="true"></span>
           {/each}
         </div>
@@ -166,24 +167,19 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    padding: 14px 0 10px;
+    gap: 8px;
+    padding: 10px 0;
     width: 100%;
-  }
-
-  /* ── Phase title ── */
-  .phase-title {
-    font-size: 10px;
-    font-weight: 500;
-    color: var(--text-primary);
-    letter-spacing: 0.14em;
   }
 
   /* ── Ring ── */
   .ring-wrap {
     position: relative;
-    width: 150px;
-    height: 150px;
+    /* Escalas con la altura del viewport: en pantallas bajas el anillo
+       encoge en vez de desbordar el marco del widget. */
+    width: min(150px, 22vh);
+    height: min(150px, 22vh);
+    max-width: 100%;
     flex-shrink: 0;
   }
 
@@ -210,12 +206,37 @@
     padding-bottom: 26px;
   }
 
+  /* Cajón de lectura estándar: todos los estilos de reloj ocupan la misma
+     caja vertical (34px) dentro del anillo; los estilos con padding,
+     sombras o columnas (flip, material, binary) se escalan a la altura
+     equivalente de una línea de texto. */
   .timer {
-    font-size: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 34px;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 30px;
     font-weight: 300;
     color: var(--text-primary);
     line-height: 1;
     letter-spacing: 0.04em;
+  }
+
+  .timer :global(.flip-clock) {
+    font-size: 0.62em;
+  }
+  .timer :global(.binary-clock) {
+    font-size: 0.66em;
+  }
+  .timer :global(.material-clock) {
+    font-size: 0.7em;
+    padding: 0.1em 0.3em;
+  }
+  .timer :global(.flip-card) {
+    padding: 0.06em 0.08em;
+    box-shadow: none;
   }
 
   /* El esqueleto HH:MM:SS (#1093) right-alinea los dígitos para contextos de
@@ -361,27 +382,25 @@
     color: var(--text-muted);
   }
 
-  @media (max-width: 768px) {
-    .ring-wrap {
-      width: 130px;
-      height: 130px;
-    }
-    .timer {
-      font-size: 28px;
-    }
-  }
-
   @media (max-width: 480px) {
-    .ring-wrap {
-      width: 120px;
-      height: 120px;
-    }
     .timer {
       font-size: 26px;
     }
     .ctrl-main {
       padding: 5px var(--s3_5);
       min-width: 64px;
+    }
+  }
+
+  /* Pantallas bajas: compactar el resto del widget junto al anillo. */
+  @media (max-height: 560px) {
+    .pomodoro {
+      gap: 5px;
+      padding: 6px 0;
+    }
+    .timer {
+      height: 28px;
+      font-size: 24px;
     }
   }
 </style>

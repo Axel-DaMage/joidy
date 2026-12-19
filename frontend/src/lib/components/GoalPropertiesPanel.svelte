@@ -21,17 +21,19 @@
     notes?: Note[];
     tags?: Tag[];
     /** Called with the server-updated goal after every persisted change. */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onUpdate?: (goal: Goal) => void;
     /** Create a new note and return it so it can be linked immediately. */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
   }
 
-  let { notes = [], tags = [], onUpdate, onCreateNote }: Props = $props();
+  const { notes = [], tags = [], onUpdate, onCreateNote }: Props = $props();
 
   // Tracks in-flight property saves so the panel can show a subtle indicator
   // without blocking further edits (last write wins, like the context chips).
   let updatingCount = $state(0);
-  let updating = $derived(updatingCount > 0);
+  const updating = $derived(updatingCount > 0);
 
   async function updateGoal(patch: Partial<Goal>) {
     const current = goalEditor.goal;
@@ -95,10 +97,10 @@
 
   const MILESTONE_STEPS = [25, 50, 75, 100];
 
-  let goal = $derived(goalEditor.goal);
-  let progressPct = $derived(Math.max(0, Math.min(100, Math.round(goal?.progress_pct ?? 0))));
-  let currentValue = $derived(goal?.current_value ?? 0);
-  let targetValue = $derived(goal?.target_value ?? 1);
+  const goal = $derived(goalEditor.goal);
+  const progressPct = $derived(Math.max(0, Math.min(100, Math.round(goal?.progress_pct ?? 0))));
+  const currentValue = $derived(goal?.current_value ?? 0);
+  const targetValue = $derived(goal?.target_value ?? 1);
 
   function formatDate(iso: string | null | undefined): string {
     if (!iso) return '—';
@@ -188,7 +190,7 @@
             class="progress-fill"
             style="width: {progressPct}%; background: {goal.color || 'var(--accent)'};"
           ></div>
-          {#each MILESTONE_STEPS as step}
+          {#each MILESTONE_STEPS as step (step)}
             <span
               class="milestone-dot"
               class:reached={progressPct >= step}
@@ -256,7 +258,7 @@
             disabled={updating}
           >
             <option value={null}>{$t('goalDetail.manualUpdate')}</option>
-            {#each notes as n}
+            {#each notes as n (n.id)}
               {@const tagId = tags.find((tg) => tg.name === n.title)?.id}
               {#if tagId}
                 <option value={tagId}>{n.title} ({$t('goalEditor.autoTracking')})</option>

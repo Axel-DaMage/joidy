@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import UTC, datetime
 
@@ -53,14 +54,17 @@ from services.vault_paths import normalize_source_path, resolve_confined_source_
 from sqlalchemy import text
 from sqlalchemy.orm import Session, defer, selectinload
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/notes", tags=["notes"])
 
 
 # "calendar" (#1658): vault notes quick-captured from a calendar event.
 ALLOWED_SOURCES = {"joidy", "obsidian", "api", "import", "calendar"}
 # Provenance only the internal service token may claim (#1332): a regular
-# client asserting "obsidian" would trigger the vault_synced broadcast and
-# the note_imported_obsidian XP event meant for real watcher traffic.
+# client asserting "obsidian" would trigger the vault_synced broadcast meant
+# for real watcher traffic. These labels also carry a zero-XP guarantee —
+# see _IMPORT_SOURCES in note_service (#1828).
 _INTERNAL_SOURCES = {"obsidian", "import"}
 
 
@@ -242,7 +246,7 @@ def _validated_source_path(
 
     The path must normalize onto the canonical vault domain and resolve,
     after ``realpath``, strictly inside the effective vault root as a ``.md``
-    file outside hidden dirs (``.obsidian`` …) and ``_joidy/`` — so prefix
+    file outside hidden dirs (``.obsidian`` …) and hidden directories — so prefix
     confusion, traversal, symlink escapes, and Joidy/Obsidian internals are
     all refused (#1287, #1314).
 
@@ -412,6 +416,18 @@ def create_note(
     bulk_import = internal and _is_truthy_header(x_bulk_import)
     # Internal-only provenance is clamped to "joidy" for regular clients.
     source = data.source if internal or data.source not in _INTERNAL_SOURCES else "joidy"
+    # Quick-capture routing (#1811): a note captured with the ``inbox`` tag
+    # and no explicit file target lands inside the managed vault inbox folder
+    # instead of staying folderless. Without a vault — or for watcher traffic
+    # that already carries a path — this is a no-op; older folderless
+    # ``inbox`` notes remain valid and still appear in the unified inbox.
+    if data.source_path is None and not from_vault and "inbox" in data.tags:
+        try:
+            from services.inbox_service import next_inbox_capture_path
+
+            data.source_path = next_inbox_capture_path(db, data.title)
+        except Exception:
+            logger.exception("Failed to route inbox capture to the managed folder")
     _validated_source_path(
         db,
         data.source_path,

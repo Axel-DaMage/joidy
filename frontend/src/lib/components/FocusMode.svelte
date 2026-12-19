@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { fade, scale } from 'svelte/transition';
-  import Target from 'lucide-svelte/icons/target';
+  import { Target } from '$lib/icons';
   import {
     isActive,
     focusSession,
@@ -43,7 +43,7 @@
 
   // Re-format immediately when the 24h/12h preference changes.
   $effect(() => {
-    $use24HourClock;
+    void $use24HourClock;
     updateFocusClock();
   });
 
@@ -77,9 +77,9 @@
   const R = 90;
   const CIRC = 2 * Math.PI * R;
 
-  let progress = $derived($secondsLeft / $totalSec);
-  let dashOffset = $derived(CIRC * (1 - progress));
-  let timerParts = $derived(getTimerParts($secondsLeft));
+  const progress = $derived($secondsLeft / $totalSec);
+  const dashOffset = $derived(CIRC * (1 - progress));
+  const timerParts = $derived(getTimerParts($secondsLeft));
 
   const PHASE_LABEL: Record<string, string> = {
     work: 'TRABAJO',
@@ -87,7 +87,7 @@
     longBreak: 'DESCANSO LARGO',
   };
 
-  let activeNoteTitle = $derived.by(() => {
+  const activeNoteTitle = $derived.by(() => {
     const session = $focusSession;
     if (!session?.noteId) return null;
     const n = $notes.find((note) => String(note.id) === String(session.noteId));
@@ -148,7 +148,6 @@
 </script>
 
 {#if $isActive}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="focus-overlay"
     role="dialog"
@@ -187,7 +186,7 @@
             <div class="ring-overlay dots-overlay">
               <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
               <div class="pomo-dots">
-                {#each Array(4) as _, i}
+                {#each [0, 1, 2, 3] as i (i)}
                   <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
                 {/each}
               </div>
@@ -220,7 +219,7 @@
               <span class="timer"><ClockDisplay mode="timer" {progress} {...timerParts} /></span>
               <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
               <div class="pomo-dots">
-                {#each Array(4) as _, i}
+                {#each [0, 1, 2, 3] as i (i)}
                   <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
                 {/each}
               </div>

@@ -3,7 +3,7 @@
   // GoalStatsRail in the editor tab. Same visual language as the rail:
   // uppercase mono micro-labels, colored dots per goal. Clicking a day jumps
   // to the planning tab with that date selected.
-  import CalendarRange from 'lucide-svelte/icons/calendar-range';
+  import { CalendarRange } from '$lib/icons';
   import type { Goal } from '$lib/api';
   import { t } from 'svelte-i18n';
 
@@ -19,11 +19,13 @@
   interface Props {
     days: Day[];
     todayIso: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     getGoalColor: (goal: Goal) => string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelectDay: (iso: string) => void;
   }
 
-  let { days, todayIso, getGoalColor, onSelectDay }: Props = $props();
+  const { days, todayIso, getGoalColor, onSelectDay }: Props = $props();
 
   function dayLabel(iso: string): string {
     const d = new Date(iso + 'T12:00:00');
@@ -39,7 +41,7 @@
     return getGoalColor(entry.goal);
   }
 
-  let isEmpty = $derived(days.every((d) => d.entries.length === 0));
+  const isEmpty = $derived(days.every((d) => d.entries.length === 0));
 </script>
 
 <div class="gup" aria-label={$t('goalsPage.editorRail.upcoming')}>

@@ -4,8 +4,11 @@
   // ?q= (search), ?group= (contactGroups/{id}) and ?contact= (people/{id}
   // deep link — also the target of [[Contact:Name]] note wikilinks).
   import { onMount, onDestroy } from 'svelte';
+  import { SvelteURLSearchParams } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { pushState, replaceState } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import type { ResolvedPathname } from '$app/types';
   import { api, type Contact, type ContactGroup } from '$lib/api';
   import { contactsStatus, loadContactsStatus } from '$lib/stores/contacts';
   import { startGoogleConnect, type GoogleConnectHandle } from '$lib/utils/googleConnect';
@@ -25,20 +28,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
-  import Search from 'lucide-svelte/icons/search';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
-  import Plus from 'lucide-svelte/icons/plus';
-  import Pencil from 'lucide-svelte/icons/pencil';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import Settings from 'lucide-svelte/icons/settings';
-  import Users from 'lucide-svelte/icons/users';
-  import Mail from 'lucide-svelte/icons/mail';
-  import Phone from 'lucide-svelte/icons/phone';
-  import Building2 from 'lucide-svelte/icons/building-2';
-  import Cake from 'lucide-svelte/icons/cake';
-  import Globe from 'lucide-svelte/icons/globe';
-  import MapPin from 'lucide-svelte/icons/map-pin';
-  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
+  import { Search, RefreshCw, Plus, Pencil, Trash2, Settings, Users, Mail, Phone, Building2, Cake, Globe, MapPin, NotebookPen } from '$lib/icons';
 
   // ── URL-derived state ────────────────────────────────────────────────────
   const urlQ = $derived(page.url.searchParams.get('q') ?? '');
@@ -170,13 +160,13 @@
     const q = searchInput;
     if (searchDebounce) clearTimeout(searchDebounce);
     searchDebounce = setTimeout(() => {
-      const params = new URLSearchParams();
+      const params = new SvelteURLSearchParams();
       if (urlGroup) params.set('group', urlGroup);
       const trimmed = q.trim();
       if (trimmed) params.set('q', trimmed);
       // A new search invalidates the open detail — results changed.
       const qs = params.toString();
-      const target = `/contactos${qs ? `?${qs}` : ''}`;
+      const target = qs ? resolve(`/contactos?${qs}`) : resolve('/contactos');
       if (`${page.url.pathname}${page.url.search}` !== target) {
         replaceState(target, page.state);
       }
@@ -207,19 +197,21 @@
 
   // ── Navigation helpers ───────────────────────────────────────────────────
   // eslint-disable-next-line no-unused-vars -- 'params' only names the callback signature
-  function urlWithParams(mutate: (params: URLSearchParams) => void): string {
+  function urlWithParams(mutate: (params: URLSearchParams) => void): ResolvedPathname {
     const params = new URLSearchParams(page.url.search);
     mutate(params);
     const qs = params.toString();
-    return `/contactos${qs ? `?${qs}` : ''}`;
+    return qs ? resolve(`/contactos?${qs}`) : resolve('/contactos');
   }
 
   function selectContact(resourceName: string): void {
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- urlWithParams() already returns a resolve()d path
     pushState(urlWithParams((p) => p.set('contact', resourceName)), page.state);
   }
 
   function selectGroup(resourceName: string | null): void {
     replaceState(
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- urlWithParams() already returns a resolve()d path
       urlWithParams((p) => {
         if (resourceName) p.set('group', resourceName);
         else p.delete('group');
@@ -299,6 +291,7 @@
       await api.contacts.remove(target.resource_name);
       contacts = contacts.filter((c) => c.resource_name !== target.resource_name);
       if (selected?.resource_name === target.resource_name) {
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- urlWithParams() already returns a resolve()d path
         replaceState(urlWithParams((p) => p.delete('contact')), page.state);
         selected = null;
       }
@@ -643,7 +636,7 @@
                     <div class="detail-label"><Globe size={12} /> {$t('contacts.urls')}</div>
                     {#each selected.urls as url, i (url.value ?? `url-${i}`)}
                       {#if url.value}
-                        <a class="detail-line" href={url.value} target="_blank" rel="noopener noreferrer">
+                        <a class="detail-line" href={url.value} target="_blank" rel="noopener noreferrer external">
                           {url.value}
                         </a>
                       {/if}

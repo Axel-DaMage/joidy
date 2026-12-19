@@ -1,16 +1,17 @@
 <script lang="ts">
 	import { createIconPickerStore } from '$lib/stores/iconPicker';
 	import DynamicIcon from './DynamicIcon.svelte';
-	import Search from 'lucide-svelte/icons/search';
+	import { Search } from '$lib/icons';
 	import { t } from 'svelte-i18n';
 
 	interface Props {
 		selected?: string;
 		color?: string;
+		// eslint-disable-next-line no-unused-vars -- type-position param name is documentation
 		onSelect: (icon: string) => void;
 	}
 
-	let { selected = '', color, onSelect }: Props = $props();
+	const { selected = '', color, onSelect }: Props = $props();
 
 	const picker = createIconPickerStore();
 	const { searchTerm, visibleIcons, filteredAll } = picker;
@@ -34,7 +35,7 @@
 	</div>
 
 	<div class="icon-grid scrollbar-hide" role="listbox" aria-label={$t('iconPicker.title')} onscroll={(e) => picker.handleScroll(e)}>
-		{#each $visibleIcons as icon}
+		{#each $visibleIcons as icon (icon)}
 			<button
 				type="button"
 				class="icon-btn"

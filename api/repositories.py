@@ -14,7 +14,7 @@ from models.github import GitHubItem, GitHubRepo
 from models.goal import Goal, GoalState
 from models.personal_streaks import StreakCheckIn
 from models.skill import Skill
-from services.timezone_utils import get_local_today
+from services.timezone_utils import get_logical_today
 from sqlalchemy.orm import Session
 
 
@@ -91,7 +91,9 @@ class StreakRecordRepository(BaseRepository[StreakRecord]):
         super().__init__(db, StreakRecord)
 
     def get_today(self) -> StreakRecord | None:
-        today = get_local_today()
+        # Logical (cutoff-aware) day — must match the date gamification_engine
+        # writes into StreakRecord.activity_date (#1818).
+        today = get_logical_today()
         return self._db.query(StreakRecord).filter(StreakRecord.activity_date == today).first()
 
 

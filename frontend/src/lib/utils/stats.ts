@@ -25,6 +25,7 @@ export interface LinearRegressionResult {
   slope: number;
   intercept: number;
   /** Predicted y for a given x (index). */
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   predict: (x: number) => number;
 }
 

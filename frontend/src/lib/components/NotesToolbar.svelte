@@ -1,23 +1,11 @@
 <script lang="ts">
-  import Search from 'lucide-svelte/icons/search';
-  import Plus from 'lucide-svelte/icons/plus';
-  import X from 'lucide-svelte/icons/x';
-  import List from 'lucide-svelte/icons/list';
-  import FolderTree from 'lucide-svelte/icons/folder-tree';
-  import FolderPlus from 'lucide-svelte/icons/folder-plus';
-  import ChevronsUpDown from 'lucide-svelte/icons/chevrons-up-down';
-  import ArrowUpDown from 'lucide-svelte/icons/arrow-up-down';
-  import Settings from 'lucide-svelte/icons/settings';
-  import SquareCheckBig from 'lucide-svelte/icons/square-check-big';
-  import FilePen from 'lucide-svelte/icons/file-pen';
-  import DynamicIcon from './DynamicIcon.svelte';
+  import { Search, X, List, FolderTree, FolderPlus, ChevronsUpDown, ArrowUpDown, SquareCheckBig, FilePen } from '$lib/icons';
   import {
     notes,
     selectedNoteIds,
     bulkMode,
     selectAllNotes,
     clearNoteSelection,
-    deleteSelectedNotes,
     tagSelectedNotes,
     untagSelectedNotes,
   } from '$lib/stores/notes';
@@ -38,7 +26,6 @@
     toggleCollapseAll,
     handleCreateFolder,
     persist,
-    handleDelete,
   } from '$lib/utils/notesPage';
   import type { SortMode } from '$lib/utils/fileTree';
   import PromptDialog from './PromptDialog.svelte';
@@ -108,7 +95,6 @@
       </button>
       {#if showSortMenu}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           id="notes-sort-menu"
           class="sort-menu"

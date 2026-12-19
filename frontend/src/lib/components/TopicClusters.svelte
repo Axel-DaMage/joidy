@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { api } from '$lib/api';
   import { goto } from '$app/navigation';
-  import { Layers } from 'lucide-svelte';
+  import { resolve } from '$app/paths';
+  import { Layers } from '$lib/icons';
   import AiDisclosure from './AiDisclosure.svelte';
   import { t } from 'svelte-i18n';
 
@@ -19,15 +21,15 @@
       } else {
         clusters = resp.clusters;
       }
-    } catch (e: any) {
-      error = e.message || 'Error al cargar temas';
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Error al cargar temas';
     } finally {
       loading = false;
     }
   });
 
   function toggle(clusterId: number) {
-    const next = new Set(expanded);
+    const next = new SvelteSet(expanded);
     if (next.has(clusterId)) next.delete(clusterId);
     else next.add(clusterId);
     expanded = next;
@@ -57,11 +59,11 @@
       </div>
       {#if expanded.has(cluster.cluster_id)}
         <div class="cluster-titles">
-          {#each cluster.titles as title}
+          {#each cluster.titles as title, i (i)}
             <div class="cluster-title-item">• {title}</div>
           {/each}
           {#if cluster.note_ids.length > 0}
-            <button class="cluster-open-btn" onclick={(e) => { e.stopPropagation(); goto(`/notes?id=${cluster.note_ids[0]}`); }}>
+            <button class="cluster-open-btn" onclick={(e) => { e.stopPropagation(); goto(resolve(`/notes?id=${cluster.note_ids[0]}`)); }}>
               Abrir primera nota
             </button>
           {/if}

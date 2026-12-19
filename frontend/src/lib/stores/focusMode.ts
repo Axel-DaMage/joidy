@@ -1,8 +1,8 @@
-import { writable, get, derived } from 'svelte/store';
+import { writable, get } from 'svelte/store';
 import { logger } from '$lib/utils/logger';
 import {
   phase, running, secondsLeft, pomodorosDone, totalSec,
-  workMins, breakMins, startTimer, stopTimer, resetTimer,
+  workMins, startTimer, stopTimer, resetTimer, setSessionWorkMinutes,
 } from './pomodoro';
 import { showNotification, showXPGain, pingActivity } from './gamification';
 import { uiSidebarOpen } from './ui';
@@ -25,6 +25,8 @@ export interface QueuedNotification {
   id: string;
   message: string;
   type: 'info' | 'success' | 'level' | 'error';
+  /** Click-through target preserved across focus-mode queueing (#1900). */
+  href?: string;
   queuedAt: number;
 }
 
@@ -46,14 +48,6 @@ export const focusSession = writable<FocusSession>({
   noteId: null,
   xpEarned: 0,
 });
-
-export const elapsedSeconds = derived(
-  [focusSession, isActive],
-  ([$session, $active]) => {
-    if (!$active || $session.startTime === null) return 0;
-    return Math.floor((Date.now() - $session.startTime) / 1000);
-  }
-);
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const n = Number(value);
@@ -124,18 +118,19 @@ function isNotificationAllowed(message: string, type: string): boolean {
 
 export function queueNotificationIfActive(
   message: string,
-  type: QueuedNotification['type'] = 'info'
+  type: QueuedNotification['type'] = 'info',
+  href?: string
 ) {
   if (!get(isActive)) {
-    showNotification(message, type);
+    showNotification(message, type, href);
     return;
   }
   if (isNotificationAllowed(message, type)) {
-    showNotification(message, type);
+    showNotification(message, type, href);
     return;
   }
   const id = `fq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  queuedNotifications.update((q) => [...q, { id, message, type, queuedAt: Date.now() }]);
+  queuedNotifications.update((q) => [...q, { id, message, type, href, queuedAt: Date.now() }]);
 }
 
 function deliverQueuedNotifications() {
@@ -145,13 +140,9 @@ function deliverQueuedNotifications() {
   for (const n of queued) {
     // intentional: fires on the notifications store, not component state —
     // delivery must complete even if the focus overlay unmounted (#1003)
-    setTimeout(() => showNotification(n.message, n.type), 100);
+    setTimeout(() => showNotification(n.message, n.type, n.href), 100);
   }
   queuedNotifications.set([]);
-}
-
-export function dismissQueuedNotification(id: string) {
-  queuedNotifications.update((q) => q.filter((n) => n.id !== id));
 }
 
 let savedSidebarState: boolean | null = null;
@@ -168,8 +159,11 @@ function deactivateZenMode() {
   }
 }
 
-export function startFocusMode(noteId?: string) {
-  const cfg = get(config);
+export function startFocusMode(noteId?: string, durationMins?: number) {
+  // The pomodoro prefs are the single source of truth for the default
+  // session length; durationMins is a one-off override (e.g. the ritual's
+  // launch step lets the user pick the first pomodoro length).
+  const dur = clampInt(durationMins ?? get(workMins), 5, 180, get(workMins));
   const isTimerRunning = get(running);
   const isWorkPhase = get(phase) === 'work';
   const totalSeconds = get(totalSec);
@@ -178,11 +172,15 @@ export function startFocusMode(noteId?: string) {
   const isSessionActive = isTimerRunning || hasProgress || !isWorkPhase;
 
   if (!isSessionActive) {
-    workMins.set(cfg.duration);
-    breakMins.set(cfg.breakDuration);
+    // Reset first: it clears phase/counters AND any stale session override.
     resetTimer();
+    // A one-off length is a transient per-session override — never written
+    // to workMins/breakMins, so the persisted pomodoro prefs survive focus
+    // sessions (#1890). It must be applied after resetTimer() (which clears
+    // overrides) and before startTimer() so totalSec/secondsLeft use it.
+    setSessionWorkMinutes(durationMins !== undefined ? dur : null);
     phase.set('work');
-    secondsLeft.set(cfg.duration * 60);
+    secondsLeft.set(dur * 60);
     pomodorosDone.set(0);
     startTimer();
   } else if (!isTimerRunning) {
@@ -192,14 +190,14 @@ export function startFocusMode(noteId?: string) {
   activateZenMode();
   focusSession.set({
     startTime: Date.now(),
-    duration: cfg.duration,
+    duration: dur,
     noteId: noteId ?? null,
     xpEarned: 0,
   });
   queuedNotifications.set([]);
   isActive.set(true);
   logger.info(
-    `[focusMode] Started focus session (${cfg.duration} min)${noteId ? ` for note ${noteId}` : ''}${isSessionActive ? ' (preserving timer state)' : ''}`
+    `[focusMode] Started focus session (${dur} min)${noteId ? ` for note ${noteId}` : ''}${isSessionActive ? ' (preserving timer state)' : ''}`
   );
 }
 

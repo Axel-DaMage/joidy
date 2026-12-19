@@ -125,7 +125,6 @@ export async function authGoto(page: Page, path: string): Promise<void> {
  * Extended test fixture that auto-authenticates before each test.
  */
 export const test = base.extend({
-  // eslint-disable-next-line no-empty-pattern
   page: async ({ page }, use) => {
     await authenticate(page);
     await use(page);

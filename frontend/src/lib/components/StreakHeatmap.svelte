@@ -15,18 +15,17 @@
   import { loadPref, savePref } from '$lib/utils/persistedState';
   import { monthCells, weekDayKeys, type GridCell } from './calendar/types';
   import { popIn, staggerDelay } from '$lib/utils/motion';
-  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import { t } from 'svelte-i18n';
+  import { ChevronLeft, ChevronRight } from '$lib/icons';
+    import { t } from 'svelte-i18n';
 
-  let {
+  const {
     history = [],
     color = '#c8a96e',
     startDate = null,
     targetDate = null,
     /** ISO date string currently highlighted by the parent */
     selectedDate = null,
-    onselect = (_date: string) => {},
+    onSelect = () => {},
     /** allow navigating N months into the future (0 = only up to current month) */
     maxFutureMonths = 0,
     /** If true, hide the view selection tabs */
@@ -37,7 +36,8 @@
     startDate?: string | null;
     targetDate?: string | null;
     selectedDate?: string | null;
-    onselect?: (date: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onSelect?: (date: string) => void;
     maxFutureMonths?: number;
     hideTabs?: boolean;
   } = $props();
@@ -78,9 +78,15 @@
   const targetIso = $derived(targetDate || null);
 
   const dayDataMap = $derived.by(() => {
-    const newMap = new Map<string, any>();
+    // Plain Map/Date, NOT SvelteMap/SvelteDate (#1901): these are built and
+    // mutated inside this derivation, so they need no reactivity — with the
+    // reactive classes the cursor.setDate()/newMap.set() writes invalidated
+    // the very derived that read them, re-rendering the grids on every tick
+    // until the tab died.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- intentional (#1901): reactive SvelteMap/SvelteDate mutated inside this derivation self-invalidate it and re-render the grids on every tick
+    const newMap = new Map<string, StreakDay & { failed?: boolean }>();
     for (const item of history) {
-      if (item.checked || (item as any).failed) newMap.set(item.date, item);
+      if (item.checked || (item as StreakDay & { failed?: boolean }).failed) newMap.set(item.date, item);
     }
 
     // Infer "assumed" activity for the untracked period: a streak whose
@@ -102,10 +108,11 @@
         ? new Date(firstRecorded.getFullYear(), firstRecorded.getMonth(), firstRecorded.getDate() - 1)
         : new Date(today.getFullYear(), today.getMonth(), today.getDate());
       if (!Number.isNaN(start.getTime()) && start <= end) {
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- intentional (#1901): see newMap above
         const cursor = new Date(start);
         while (cursor <= end) {
           const iso = localIso(cursor);
-          if (!newMap.has(iso)) newMap.set(iso, { checked: true });
+          if (!newMap.has(iso)) newMap.set(iso, { date: iso, checked: true });
           cursor.setDate(cursor.getDate() + 1);
         }
       }
@@ -132,7 +139,7 @@
     isSelected: boolean;
   }
 
-  function toHeatCell(cell: GridCell, dataMap: Map<string, any>): HeatCell {
+  function toHeatCell(cell: GridCell, dataMap: Map<string, StreakDay & { failed?: boolean }>): HeatCell {
     const data = dataMap.get(cell.key);
     return {
       key: cell.key,
@@ -173,7 +180,7 @@
 
   function selectDay(key: string) {
     if (!key) return;
-    onselect(key);
+    onSelect(key);
   }
 
   /**
@@ -311,7 +318,7 @@
     {#if view === 'week'}
       <div class="grid-wrap">
         <div class="weekday-row">
-          {#each Array(7) as _, i}
+          {#each [0, 1, 2, 3, 4, 5, 6] as i (i)}
             <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
           {/each}
         </div>
@@ -320,7 +327,7 @@
     {:else if view === 'month'}
       <div class="grid-wrap">
         <div class="weekday-row">
-          {#each Array(7) as _, i}
+          {#each [0, 1, 2, 3, 4, 5, 6] as i (i)}
             <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
           {/each}
         </div>
@@ -329,7 +336,7 @@
     {:else}
       <div class="grid-wrap">
         <div class="weekday-row">
-          {#each Array(7) as _, i}
+          {#each [0, 1, 2, 3, 4, 5, 6] as i (i)}
             <span class="weekday caption">{$t(`calendar.weekDays.${i}`)}</span>
           {/each}
         </div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ChartColumn from 'lucide-svelte/icons/chart-column';
+  import { ChartColumn } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';
@@ -12,13 +12,13 @@
   // when the window holds an uneven number of each one.
   type DayRow = AnalyticsOverview['daily_activity'][number];
 
-  let { activity }: { activity?: DayRow[] } = $props();
+  const { activity }: { activity?: DayRow[] } = $props();
 
-  let avgs = $derived(avgXpByWeekday(activity ?? []));
-  let max = $derived(Math.max(1, ...avgs));
-  let best = $derived(avgs.indexOf(Math.max(...avgs)));
-  let hasData = $derived(avgs.some((v) => v > 0));
-  let dayNames = $derived(
+  const avgs = $derived(avgXpByWeekday(activity ?? []));
+  const max = $derived(Math.max(1, ...avgs));
+  const best = $derived(avgs.indexOf(Math.max(...avgs)));
+  const hasData = $derived(avgs.some((v) => v > 0));
+  const dayNames = $derived(
     Array.from({ length: 7 }, (_, i) =>
       new Intl.DateTimeFormat($locale, { weekday: 'short' })
         .format(new Date(2024, 0, 1 + i))

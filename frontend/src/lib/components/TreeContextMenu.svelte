@@ -1,62 +1,50 @@
 <script lang="ts">
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import type { FlatNode } from '$lib/utils/fileTree';
-  import SquarePen from 'lucide-svelte/icons/square-pen';
-  import MoveRight from 'lucide-svelte/icons/move-right';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import FilePlus from 'lucide-svelte/icons/file-plus';
-  import FolderX from 'lucide-svelte/icons/folder-x';
-  import { menuNav } from '$lib/actions/menuNav';
+  import { SquarePen, MoveRight, Trash2, FilePlus, FolderX } from '$lib/icons';
+          import { menuNav } from '$lib/actions/menuNav';
   import { t } from 'svelte-i18n';
 
   interface Props {
     x: number;
     y: number;
     node: FlatNode;
-    onclose?: () => void;
-    onrename?: (detail: { node: FlatNode }) => void;
-    onmove?: (detail: { node: FlatNode }) => void;
+    onClose?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onRename?: (detail: { node: FlatNode }) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onMove?: (detail: { node: FlatNode }) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     ondeleteNote?: (detail: { node: FlatNode }) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onnewNoteInFolder?: (detail: { node: FlatNode }) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     ondeleteFolder?: (detail: { node: FlatNode }) => void;
   }
 
-  let {
+  const {
     x,
     y,
     node,
-    onclose = undefined,
-    onrename = undefined,
-    onmove = undefined,
+    onClose = undefined,
+    onRename = undefined,
+    onMove = undefined,
     ondeleteNote = undefined,
     onnewNoteInFolder = undefined,
     ondeleteFolder = undefined,
   }: Props = $props();
 
-  // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:*`
-  // callers working, the `on*` props are the runes-style callback API (#1271).
-  const dispatch = createEventDispatcher<{
-    close: void;
-    rename: { node: FlatNode };
-    move: { node: FlatNode };
-    deleteNote: { node: FlatNode };
-    newNoteInFolder: { node: FlatNode };
-    deleteFolder: { node: FlatNode };
-  }>();
-
   type CtxAction = 'rename' | 'move' | 'deleteNote' | 'newNoteInFolder' | 'deleteFolder';
 
   function emitClose() {
-    dispatch('close');
-    onclose?.();
+    onClose?.();
   }
 
   function handleItem(action: CtxAction) {
     return () => {
-      dispatch(action, { node });
       const onAction = {
-        rename: onrename,
-        move: onmove,
+        rename: onRename,
+        move: onMove,
         deleteNote: ondeleteNote,
         newNoteInFolder: onnewNoteInFolder,
         deleteFolder: ondeleteFolder,
@@ -95,7 +83,6 @@
   });
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="ctx-menu"
   bind:this={menuEl}

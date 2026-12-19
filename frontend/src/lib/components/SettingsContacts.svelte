@@ -16,10 +16,11 @@
 
   interface Props {
     systemConfig: SystemConfig;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     isConfigured: (key: string) => boolean;
   }
 
-  let { systemConfig = $bindable(), isConfigured }: Props = $props();
+  const { systemConfig = $bindable(), isConfigured }: Props = $props();
 
   let connecting = $state(false);
   let connectHandle: GoogleConnectHandle | null = null;

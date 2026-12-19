@@ -12,7 +12,9 @@ interface TickMessage {
 }
 
 const scope = self as unknown as {
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   onmessage: ((e: MessageEvent<'start' | 'stop'>) => void) | null;
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   postMessage: (msg: TickMessage) => void;
 };
 

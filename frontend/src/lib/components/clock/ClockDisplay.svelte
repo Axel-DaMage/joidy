@@ -30,7 +30,7 @@
     }
   }
 
-  let {
+  const {
     mode = 'clock',
     size = 'md',
     hours,

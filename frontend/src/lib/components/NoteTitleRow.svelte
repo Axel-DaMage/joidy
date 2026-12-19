@@ -1,7 +1,6 @@
 <script lang="ts">
   import DynamicIcon from './DynamicIcon.svelte';
   import NoteIconSettingsModal from './NoteIconSettingsModal.svelte';
-  import { activeIconPack } from '$lib/stores/settings';
   import { extractFrontmatter, getFileIcon } from '$lib/utils/fileTree';
   import { updateFrontmatterInContent } from '$lib/utils/noteContent';
   import { t } from 'svelte-i18n';
@@ -16,6 +15,7 @@
     handleSave: () => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     note,
     title = $bindable(),
@@ -24,6 +24,7 @@
     onContentChange,
     handleSave,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let showIconSettings = $state(false);
   let customColor = $state('#ffffff');
@@ -33,17 +34,18 @@
     customColor = fm.color || '#ffffff';
   });
 
-  let iconMeta = $derived(extractFrontmatter(content || note?.content || ''));
-  let noteIcon = $derived(
+  const iconMeta = $derived(extractFrontmatter(content || note?.content || ''));
+  const noteIcon = $derived(
     iconMeta.icon || (note ? getFileIcon(note.title, content || note.content || '') : 'File')
   );
-  let noteIconColor = $derived(iconMeta.color || undefined);
-  let noteIconPack = $derived(iconMeta.pack || undefined);
+  const noteIconColor = $derived(iconMeta.color || undefined);
+  const noteIconPack = $derived(iconMeta.pack || undefined);
 
   function pickIcon(ic: string) {
+    // Note: iconPack frontmatter is no longer written — icon names are
+    // canonical lucide names and the pack is purely a render-time concern.
     updateFrontmatterMany([
       ['icon', ic],
-      ['iconPack', $activeIconPack],
     ]);
   }
 

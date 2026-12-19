@@ -1,8 +1,6 @@
 <script lang="ts">
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import FlaskConical from 'lucide-svelte/icons/flask-conical';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
-  import { t } from 'svelte-i18n';
+  import { Sparkles, FlaskConical, ChevronDown } from '$lib/icons';
+      import { t } from 'svelte-i18n';
   import type { Insight, InsightTone } from '$lib/utils/insights';
   import { insightIcon } from './insightIcons';
 
@@ -11,7 +9,7 @@
   // sentence and (for percentages) a thin meter. Cards share the column height
   // equally so the panel never scrolls; a "how it's calculated" note sits at
   // the bottom.
-  let {
+  const {
     items = [],
     methodKey,
     methodOpen = true,

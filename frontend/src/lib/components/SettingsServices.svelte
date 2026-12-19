@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { LoaderCircle, Moon, Power, Sun, TriangleAlert } from 'lucide-svelte';
+  import { LoaderCircle, Moon, Power, Sun, TriangleAlert } from '$lib/icons';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
 
@@ -36,9 +36,9 @@
     powerError = '';
     try {
       powerStatus = await api.power.status();
-    } catch (e: any) {
+    } catch (e) {
       powerStatus = null;
-      powerError = e.message || 'No se pudo obtener el estado de los servicios';
+      powerError = e instanceof Error ? e.message : 'No se pudo obtener el estado de los servicios';
     } finally {
       powerLoading = false;
     }
@@ -53,8 +53,8 @@
       powerMessage = result.message;
       showNotification(result.message, 'success');
       await loadPowerStatus();
-    } catch (e: any) {
-      powerError = e.message || 'Error al hibernar servicios';
+    } catch (e) {
+      powerError = e instanceof Error ? e.message : 'Error al hibernar servicios';
       showNotification(powerError, 'error');
     } finally {
       powerActionLoading = null;
@@ -70,8 +70,8 @@
       powerMessage = result.message;
       showNotification(result.message, 'success');
       await loadPowerStatus();
-    } catch (e: any) {
-      powerError = e.message || 'Error al despertar servicios';
+    } catch (e) {
+      powerError = e instanceof Error ? e.message : 'Error al despertar servicios';
       showNotification(powerError, 'error');
     } finally {
       powerActionLoading = null;
@@ -87,8 +87,8 @@
       powerMessage = result.message;
       showNotification(result.message, 'info');
       await loadPowerStatus();
-    } catch (e: any) {
-      powerError = e.message || 'Error al apagar servicios';
+    } catch (e) {
+      powerError = e instanceof Error ? e.message : 'Error al apagar servicios';
       showNotification(powerError, 'error');
     } finally {
       powerActionLoading = null;
@@ -109,7 +109,7 @@
   {:else}
     <!-- Service status list -->
     <div class="power-service-list">
-      {#each powerStatus.services as svc}
+      {#each powerStatus.services as svc (svc.name)}
         <div class="power-service-row">
           <span class="power-service-name">{SERVICE_LABELS[svc.name] || svc.name}</span>
           <span

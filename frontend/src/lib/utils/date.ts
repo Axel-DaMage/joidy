@@ -69,24 +69,3 @@ export function isToday(date: string | Date): boolean {
     d.getFullYear() === today.getFullYear()
   );
 }
-
-export function isThisWeek(date: string | Date): boolean {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  const now = new Date();
-  const weekStart = new Date(now);
-  weekStart.setDate(now.getDate() - now.getDay());
-  weekStart.setHours(0, 0, 0, 0);
-  return d >= weekStart;
-}
-
-export function getDaysInMonth(year: number, month: number): number {
-  return new Date(year, month + 1, 0).getDate();
-}
-
-export function getMonthName(month: number): string {
-  const months = [
-    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
-  ];
-  return months[month];
-}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
+  import { RotateCcw } from '$lib/icons';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -8,7 +8,7 @@
     onDismiss: () => void;
   }
 
-  let { show = $bindable(), onApply, onDismiss }: Props = $props();
+  const { show = $bindable(), onApply, onDismiss }: Props = $props();
 </script>
 
 {#if show}

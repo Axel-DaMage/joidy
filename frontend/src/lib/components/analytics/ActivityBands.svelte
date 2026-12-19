@@ -1,9 +1,6 @@
 <script lang="ts">
-  import Sun from 'lucide-svelte/icons/sun';
-  import Moon from 'lucide-svelte/icons/moon';
-  import Sunrise from 'lucide-svelte/icons/sunrise';
-  import Sunset from 'lucide-svelte/icons/sunset';
-  import ChartCard from './ChartCard.svelte';
+  import { Sun, Moon, Sunrise, Sunset } from '$lib/icons';
+        import ChartCard from './ChartCard.svelte';
   import type { AnalyticsOverview } from '$lib/api';
   import { cellValue } from '$lib/utils/insights';
   import { t } from 'svelte-i18n';
@@ -12,7 +9,7 @@
   // each 6-hour band — the horizontal companion to the radial clock.
   type Seasonality = AnalyticsOverview['seasonality'];
 
-  let { seasonality }: { seasonality?: Seasonality } = $props();
+  const { seasonality }: { seasonality?: Seasonality } = $props();
 
   const BANDS = [
     { key: 'night', from: 0, to: 6, icon: Moon },
@@ -21,7 +18,7 @@
     { key: 'evening', from: 18, to: 24, icon: Sunset },
   ] as const;
 
-  let shares = $derived.by(() => {
+  const shares = $derived.by(() => {
     const cells = seasonality?.cells ?? [];
     const sums = BANDS.map((b) =>
       cells.reduce((acc, c) => (c.hour >= b.from && c.hour < b.to ? acc + cellValue(c) : acc), 0)
@@ -35,7 +32,7 @@
       top: total > 0 && sums[i] === top,
     }));
   });
-  let hasData = $derived(shares.some((s) => s.pct > 0));
+  const hasData = $derived(shares.some((s) => s.pct > 0));
 </script>
 
 <ChartCard title={$t('analyticsPage.bands.title')}>

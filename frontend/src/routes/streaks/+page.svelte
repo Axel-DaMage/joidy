@@ -1,17 +1,14 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
-  import { replaceState } from '$app/navigation';
+  import { afterNavigate, replaceState } from '$app/navigation';
   import { scale } from 'svelte/transition';
-  import X from 'lucide-svelte/icons/x';
-  import Snowflake from 'lucide-svelte/icons/snowflake';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import Shuffle from 'lucide-svelte/icons/shuffle';
-  import CheckCheck from 'lucide-svelte/icons/check-check';
-  import StreakListItem from '$lib/components/StreakListItem.svelte';
+  import { X, ChevronRight, Shuffle, CheckCheck, Share2, Ban } from '$lib/icons';
   import StreakStatsPanel from '$lib/components/StreakStatsPanel.svelte';
   import StreakListPanel from '$lib/components/StreakListPanel.svelte';
+  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import { api, type PersonalStreak, type StreakStats } from '$lib/api';
   import {
     loadUserSettings,
@@ -20,6 +17,7 @@
     setCachedData,
   } from '$lib/utils/userSettings';
   import { loadPref } from '$lib/utils/persistedState';
+  import { createIntentConsumer } from '$lib/utils/deepLinkIntent';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
   import { locale as localeStore } from '$lib/stores/locale';
   import { openShare } from '$lib/stores/shareAchievement';
@@ -27,17 +25,17 @@
   import { focusTrap } from '$lib/actions/focusTrap';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
-  import Share2 from 'lucide-svelte/icons/share-2';
-  import { t } from 'svelte-i18n';
+    import { t } from 'svelte-i18n';
 
   // Lazy-load heavy components so they are split into separate chunks and
   // only downloaded when actually needed (#347). Failed chunks surface an
   // error + retry instead of an invisible/infinite loader (#1459).
   import type { StreakSavePayload } from '$lib/components/StreakCreateModal.svelte';
   // StreakCreateModal (558 lines) — loaded when the user opens the create/edit modal.
-  let StreakCreateModal: typeof import('$lib/components/StreakCreateModal.svelte').default | null =
-    null;
-  let modalChunkError = false;
+  let StreakCreateModal = $state<
+    typeof import('$lib/components/StreakCreateModal.svelte').default | null
+  >(null);
+  let modalChunkError = $state(false);
   let modalChunkLoading = false;
   function ensureStreakCreateModal() {
     if (!StreakCreateModal && !modalChunkError && !modalChunkLoading) {
@@ -56,8 +54,10 @@
     ensureStreakCreateModal();
   }
   // StreakHeatmap (calendar family) — loaded when a streak is selected for detail view.
-  let StreakHeatmap: typeof import('$lib/components/StreakHeatmap.svelte').default | null = null;
-  let heatmapChunkError = false;
+  let StreakHeatmap = $state<
+    typeof import('$lib/components/StreakHeatmap.svelte').default | null
+  >(null);
+  let heatmapChunkError = $state(false);
   let heatmapChunkLoading = false;
   function ensureStreakHeatmap() {
     if (!StreakHeatmap && !heatmapChunkError && !heatmapChunkLoading) {
@@ -76,50 +76,61 @@
     ensureStreakHeatmap();
   }
 
-  let streaks: PersonalStreak[] = [];
-  let stats: StreakStats | null = null;
-  let loading = true;
-  let error = '';
-  let mounted = false;
+  let streaks = $state<PersonalStreak[]>([]);
+  let stats = $state<StreakStats | null>(null);
+  let loading = $state(true);
+  let error = $state('');
+  let mounted = $state(false);
 
   // Resizable panel synced with notes
-  let panelWidth = 260;
+  let panelWidth = $state(260);
 
   // ── Selection ─────────────────────────────────────────────────────────────
-  let selectedId: number | null = null;
-  $: selected = streaks.find((s) => s.id === selectedId) || null;
+  let selectedId = $state<number | null>(null);
+  const selected = $derived(streaks.find((s) => s.id === selectedId) || null);
 
   // ── Filter / Search ───────────────────────────────────────────────────────
-  let searchQuery = '';
-  let showArchived = false;
+  let searchQuery = $state('');
+  let showArchived = $state(false);
 
   // ── Delete confirmation ───────────────────────────────────────────────────
-  let deleteConfirm: number | null = null;
-  let deleteConfirmName: string = '';
-  let deleteConfirmTheme = 'solid';
+  let deleteConfirm = $state<number | null>(null);
+  let deleteConfirmName = $state<string>('');
+  let deleteConfirmTheme = $state('solid');
 
-  $: visibleStreaks = streaks.filter((s) => (showArchived ? s.is_archived : !s.is_archived));
+  // ── Fail-day confirmation (#1901) ─────────────────────────────────────────
+  let failConfirmStreak = $state<PersonalStreak | null>(null);
 
-  $: filteredStreaks = visibleStreaks.filter((s) => {
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
-    }
-    return true;
-  });
+  const visibleStreaks = $derived(
+    streaks.filter((s) => (showArchived ? s.is_archived : !s.is_archived))
+  );
 
-  $: pendingCount = filteredStreaks.filter((s) => !s.today_checked && !s.is_archived).length;
-  $: doneCount = filteredStreaks.filter((s) => s.today_checked).length;
-  $: activeCheckinCandidates = streaks.filter(
-    (s) => !s.is_archived && !s.today_checked && !isStreakCompleted(s)
+  const filteredStreaks = $derived(
+    visibleStreaks
+      .filter((s) => {
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
+        }
+        return true;
+      })
+      // System streaks (e.g. the Daily Ritual) pin to the top (#1815).
+      .sort((a, b) => Number(b.is_system ?? false) - Number(a.is_system ?? false))
+  );
+
+  const doneCount = $derived(filteredStreaks.filter((s) => s.today_checked).length);
+  const activeCheckinCandidates = $derived(
+    streaks.filter(
+      (s) => !s.is_archived && !s.today_checked && !s.is_system && !isStreakCompleted(s)
+    )
   );
 
   // ── Modal ─────────────────────────────────────────────────────────────────
-  let showModal = false;
-  let editTarget: PersonalStreak | null = null;
+  let showModal = $state(false);
+  let editTarget = $state<PersonalStreak | null>(null);
 
   // ── Check-in state ────────────────────────────────────────────────────────
-  let busy = new Set<number>();
+  const busy = new SvelteSet<number>();
 
   function notifyStreaksUpdated() {
     if (typeof window !== 'undefined') {
@@ -127,9 +138,58 @@
     }
   }
 
+  // Deep-link support: /streaks?new=1 opens the create modal (command palette
+  // "new streak" intent, #1271). `new` is an event-like, retriggerable intent:
+  // consumed on EVERY observation — a second /streaks?new=1 with an identical
+  // href must still reopen the modal — so NO href dedupe (keying it on the
+  // full href swallowed re-triggers). Consumption is idempotent
+  // (openCreate()), which keeps the onMount + afterNavigate
+  // double-observation on SPA arrival harmless. Single-use: the param is
+  // stripped once handled so reloads don't reopen the modal.
+  const consumeCreateDeepLink = createIntentConsumer(() => {
+    openCreate();
+    // /streaks consumes no other params — a bare resolve() URL is enough.
+    void replaceState(resolve('/streaks'), page.state).catch((e) =>
+      logger.error('[streaks] create deep-link replaceState failed:', e)
+    );
+  });
+
+  // Deep-link support: /streaks?streak=<id> — status-bar streak pill (#1662).
+  //
+  // Kit 3 pitfall (#1700, and the crash behind #1901): a shallow `replaceState`
+  // rewrites `page.state` — always a fresh object — but NEVER `page.url`. The
+  // old `$effect` read `?streak=` from `page.url` and stripped it via
+  // `replaceState(..., page.state)`: every call refreshed `page.state`, which
+  // re-invalidated the effect while `page.url` kept the param forever — an
+  // unbounded replaceState loop that hammered the History API until the tab
+  // died. The param is consumed imperatively instead: `afterNavigate` covers
+  // in-app navigations (Kit skips navigation callbacks for `replaceState`
+  // callers, so our own cleanup can't retrigger it) and `onMount` covers the
+  // initial 'enter' navigation Kit 3 never dispatches to afterNavigate — the
+  // same caveat documented in routes/notes/+page.svelte.
+  function consumeStreakParam(url: {
+    searchParams: Pick<URLSearchParams, 'get'>;
+  }): void {
+    const streakParam = url.searchParams.get('streak');
+    if (!streakParam) return;
+    // /streaks consumes no other params — a bare resolve() URL is enough.
+    void replaceState(resolve('/streaks'), page.state).catch((e) =>
+      logger.error('[streaks] deep-link replaceState failed:', e)
+    );
+    const id = Number(streakParam);
+    if (!Number.isInteger(id) || id <= 0 || selectedId === id) return;
+    selectedId = id;
+    ensureStreakHeatmap();
+  }
+
   // ── Load ──────────────────────────────────────────────────────────────────
   onMount(async () => {
     mounted = true;
+
+    // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
+    // consume a direct-load /streaks?new=1 deep-link here (same caveat as
+    // routes/notes/+page.svelte).
+    consumeCreateDeepLink(page.url);
 
     // Shared with the notes list (#1673): the pref lives under
     // `joidy.notes.panelWidth`; the legacy notesUi blob is the fallback.
@@ -157,6 +217,11 @@
       searchQuery = snap.state.searchQuery ?? '';
       if (selectedId) ensureStreakHeatmap();
     }
+
+    // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
+    // consume a direct-load /streaks?streak=<id> deep-link here (it wins over
+    // the persisted/snapshot selection restored above).
+    consumeStreakParam(page.url);
 
     const cached = getCachedData<PersonalStreak[]>('streaks');
     const cachedStats = getCachedData<StreakStats>('stats');
@@ -188,26 +253,23 @@
     window.addEventListener('beforeunload', handleBeforeUnload);
   });
 
-  // Deep-link support: /streaks?streak=<id> — status-bar streak pill (#1662).
-  // The param is consumed once so manual selection isn't overridden, and the
-  // `mounted` guard keeps replaceState off the SSR path.
-  $: if (mounted) {
-    const streakParam = page.url.searchParams.get('streak');
-    if (streakParam) {
-      // /streaks consumes no other params — a bare resolve() URL is enough.
-      replaceState(resolve('/streaks'), page.state);
-      const id = Number(streakParam);
-      if (Number.isInteger(id) && id > 0) {
-        selectedId = id;
-        ensureStreakHeatmap();
-      }
+  // Consumed imperatively like /goals does: afterNavigate covers in-app
+  // navigations and onMount the initial 'enter' load (Kit 3 never dispatches
+  // it to afterNavigate) — a legacy `$:` read of page.url would not re-run on
+  // SPA navigation (same caveat as routes/notes/+page.svelte).
+  afterNavigate((nav) => {
+    if (nav.to?.url) {
+      consumeCreateDeepLink(nav.to.url);
+      consumeStreakParam(nav.to.url);
     }
-  }
+  });
 
   // Persist the viewed streak so re-entering the page restores it (#1504).
-  $: if (mounted) {
-    patchUserSettings({ streaksUi: { selectedId, showArchived } });
-  }
+  $effect(() => {
+    if (mounted) {
+      patchUserSettings({ streaksUi: { selectedId, showArchived } });
+    }
+  });
 
   onDestroy(() => window.removeEventListener('beforeunload', handleBeforeUnload));
 
@@ -228,8 +290,6 @@
       } else {
         const created = await api.personalStreaks.create(data);
         streaks = [...streaks, created];
-        // Force reactivity
-        streaks = streaks;
         selectedId = created.id;
         ensureStreakHeatmap();
       }
@@ -263,7 +323,7 @@
 
   async function checkin(id: number) {
     if (busy.has(id)) return;
-    busy = new Set(busy).add(id);
+    busy.add(id);
     try {
       const today = new Date();
       const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -279,8 +339,33 @@
       showNotification($t('streaks.connectionError'), 'error');
     } finally {
       busy.delete(id);
-      busy = new Set(busy);
     }
+  }
+
+  // Manual per-day fail (#1901): resolves today's pending check-in without
+  // counting a check-in — pendingStreaks/notifications stop nagging for the
+  // day. Reversible: a real check-in flips the failed record back.
+  async function failDay(id: number) {
+    if (busy.has(id)) return;
+    busy.add(id);
+    try {
+      const today = new Date();
+      const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+      const updated = await api.personalStreaks.failDay(id, { date: localDate });
+      streaks = streaks.map((s) => (s.id === id ? updated : s));
+      stats = await api.personalStreaks.stats();
+      notifyStreaksUpdated();
+    } catch (e) {
+      logger.error('[streaks] fail-day error:', e);
+      showNotification($t('streaks.connectionError'), 'error');
+    } finally {
+      busy.delete(id);
+    }
+  }
+
+  function askFailDay(id: number) {
+    failConfirmStreak = streaks.find((s) => s.id === id) ?? null;
   }
 
   async function checkinAllCurrent() {
@@ -317,39 +402,7 @@
     deleteConfirmName = '';
   }
 
-  async function undo(id: number) {
-    if (busy.has(id)) return;
-    busy = new Set(busy).add(id);
-    try {
-      const updated = await api.personalStreaks.undo(id);
-      streaks = streaks.map((s) => (s.id === id ? updated : s));
-      stats = await api.personalStreaks.stats();
-      notifyStreaksUpdated();
-    } catch (e) {
-      logger.error('[streaks] undo error:', e);
-      showNotification($t('streaks.connectionError'), 'error');
-    } finally {
-      busy.delete(id);
-      busy = new Set(busy);
-    }
-  }
-
-  async function useFreeze(id: number) {
-    if (busy.has(id)) return;
-    busy = new Set(busy).add(id);
-    try {
-      const updated = await api.personalStreaks.freeze(id);
-      streaks = streaks.map((s) => (s.id === id ? updated : s));
-      notifyStreaksUpdated();
-    } catch (e: any) {
-      logger.error('[streaks] freeze error:', e);
-    } finally {
-      busy.delete(id);
-      busy = new Set(busy);
-    }
-  }
-
-  let deleteTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  const deleteTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
   async function deleteStreak(id: number) {
     if (deleteConfirm !== id) {
@@ -480,6 +533,7 @@
         }}
         onEdit={openEdit}
         onDelete={deleteStreak}
+        onFail={askFailDay}
       />
 
       <!-- ── Resize handle ─────────────────────────────────────────────────────── -->
@@ -534,23 +588,29 @@
                       : selected.color || 'var(--xp)'};"
                     onclick={() =>
                       !selected.is_archived &&
+                      !selected.is_system &&
                       !selected.today_checked &&
                       !isStreakCompleted(selected) &&
                       checkin(selected.id)}
                     disabled={selected.is_archived ||
+                      selected.is_system ||
                       selected.today_checked ||
                       busy.has(selected.id) ||
                       isStreakCompleted(selected)}
-                    title={isStreakCompleted(selected)
-                      ? $t('streaks.streakCompleted')
-                      : selected.today_checked
-                        ? $t('streaks.alreadyCheckedIn')
-                        : $t('streaks.checkIn')}
-                    aria-label={isStreakCompleted(selected)
-                      ? $t('streaks.streakCompleted')
-                      : selected.today_checked
-                        ? $t('streaks.alreadyCheckedIn')
-                        : $t('streaks.checkIn')}
+                    title={selected.is_system
+                      ? $t('streaks.systemCheckinBlocked')
+                      : isStreakCompleted(selected)
+                        ? $t('streaks.streakCompleted')
+                        : selected.today_checked
+                          ? $t('streaks.alreadyCheckedIn')
+                          : $t('streaks.checkIn')}
+                    aria-label={selected.is_system
+                      ? $t('streaks.systemCheckinBlocked')
+                      : isStreakCompleted(selected)
+                        ? $t('streaks.streakCompleted')
+                        : selected.today_checked
+                          ? $t('streaks.alreadyCheckedIn')
+                          : $t('streaks.checkIn')}
                   >
                     {#if isStreakCompleted(selected)}
                       <span class="counter-num mono" style="color: var(--target);">✓</span>
@@ -560,6 +620,20 @@
                       <span class="counter-label mono">{streakUnitLabel(selected)}</span>
                     {/if}
                   </button>
+                  {#if !selected.is_archived && !selected.is_system && !selected.today_checked && !isStreakCompleted(selected)}
+                    <!-- Manual per-day fail (#1901): rejects today's pending
+                         check-in so reminders stop nagging for this day. -->
+                    <button
+                      class="counter-fail-btn"
+                      onclick={() => askFailDay(selected.id)}
+                      disabled={busy.has(selected.id)}
+                      title={$t('streaks.failDay')}
+                      aria-label={$t('streaks.failDayName', { values: { name: selected.name } })}
+                    >
+                      <Ban size={10} />
+                      <span>{$t('streaks.failDay')}</span>
+                    </button>
+                  {/if}
                 </div>
               </div>
 
@@ -727,16 +801,29 @@
   </div>
 {/if}
 
+<!-- Fail-day confirmation (#1901) -->
+<ConfirmDialog
+  open={failConfirmStreak !== null}
+  title={$t('streaks.failDayTitle')}
+  message={failConfirmStreak
+    ? $t('streaks.failDayConfirm', { values: { name: failConfirmStreak.name } })
+    : ''}
+  confirmLabel={$t('streaks.failDayConfirmBtn')}
+  danger
+  onConfirm={() => failConfirmStreak !== null && failDay(failConfirmStreak.id)}
+  onClose={() => (failConfirmStreak = null)}
+/>
+
 {#if StreakCreateModal}
   <StreakCreateModal
     bind:open={showModal}
     editStreak={editTarget}
-    onclose={() => {
+    onClose={() => {
       showModal = false;
       editTarget = null;
     }}
-    onsave={handleSave}
-    onarchive={() =>
+    onSave={handleSave}
+    onArchive={() =>
       editTarget?.id != null && archiveStreak(editTarget.id, !editTarget.is_archived)}
   />
 {:else if showModal && modalChunkError}
@@ -886,6 +973,33 @@
   .streak-share-btn:hover {
     border-color: var(--theme-ac, var(--xp));
     color: var(--text-primary);
+  }
+
+  /* Secondary "mark day as failed" action under the check-in ring (#1901). */
+  .counter-fail-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 9px;
+    font-family: var(--font-mono);
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+
+  .counter-fail-btn:hover {
+    border-color: var(--error);
+    color: var(--error);
+  }
+
+  .counter-fail-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .counter-title {
@@ -1114,7 +1228,7 @@
     max-width: 400px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r-xl);
     overflow: hidden;
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
     display: flex;
@@ -1176,7 +1290,7 @@
     padding: 10px 16px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-lg-md);
     color: var(--text-secondary);
     font-size: 13px;
     font-weight: 500;
@@ -1193,7 +1307,7 @@
     padding: 10px 16px;
     background: var(--error);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--r-lg-md);
     color: white;
     font-size: 13px;
     font-weight: 600;
@@ -1207,12 +1321,10 @@
   /* Sketch theme for delete modal */
   .delete-modal.theme-sketch {
     border: 1px dashed var(--text-muted);
-    border-radius: 2px;
   }
   .delete-modal.theme-sketch .btn-danger,
   .delete-modal.theme-sketch .btn-cancel {
     border: 1px dashed var(--text-muted);
-    border-radius: 2px;
     background: transparent;
     color: var(--text-primary);
   }
@@ -1287,7 +1399,6 @@
     border-color: color-mix(in srgb, var(--theme-ac) 70%, black);
     background: transparent;
     color: color-mix(in srgb, var(--theme-ac) 20%, black);
-    font-weight: 700;
   }
   .delete-modal.theme-lcd .btn-danger:hover {
     border-color: color-mix(in srgb, var(--theme-ac) 20%, black);

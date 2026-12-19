@@ -58,7 +58,9 @@ function loadLocalUnlocked(): UnlockMap {
     if (saved) {
       return JSON.parse(saved) as UnlockMap;
     }
-  } catch {}
+  } catch {
+    /* malformed JSON — return empty */
+  }
   return {};
 }
 
@@ -199,37 +201,3 @@ function createAchievementsStore() {
 }
 
 export const achievements = createAchievementsStore();
-
-export function checkAndUnlockAchievement(
-  condition:
-    'note_count' | 'goal_completed' | 'streak_days' | 'tag_count' | 'skill_count' | 'plant_stage',
-  value: number
-) {
-  const rules: Record<string, number | string> = {
-    note_count: 1,
-    goal_completed: 1,
-    streak_days: 7,
-    tag_count: 1,
-    skill_count: 10,
-    plant_stage: 1,
-  };
-
-  const mapping: Record<string, string> = {
-    '1': 'first_note',
-    '10': 'ten_notes',
-    '50': 'fifty_notes',
-    'goal_completed-1': 'goal_completed',
-    'streak_days-7': 'week_streak',
-    'streak_days-30': 'month_streak',
-    'tag_count-1': 'first_tag',
-    'skill_count-10': 'ten_skills',
-    'plant_stage-1': 'plant_sprout',
-    'plant_stage-6': 'plant_tree',
-  };
-
-  const key = `${condition}-${value}`;
-  const achievementId = mapping[key];
-  if (achievementId) {
-    achievements.unlock(achievementId);
-  }
-}

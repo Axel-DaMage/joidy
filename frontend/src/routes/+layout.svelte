@@ -16,8 +16,10 @@
   import StatusBarTimers from '$lib/components/StatusBarTimers.svelte';
   import Login from '$lib/components/Login.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
+  import NotificationCenter from '$lib/components/NotificationCenter.svelte';
+  import { recordNotification } from '$lib/stores/notifications';
   import { api, apiWsUrl, refreshAccessToken, type Goal, type PersonalStreak } from '$lib/api';
-  import { session, isAuthenticated, getToken } from '$lib/stores/session';
+  import { isAuthenticated, getToken } from '$lib/stores/session';
   import { appHeaderTabs } from '$lib/stores/appHeader';
 
   // WAI-ARIA tabs pattern for the header tab strip: arrows/Home/End move
@@ -60,6 +62,7 @@
     devMode,
     themeMode,
   } from '$lib/stores/settings';
+  import { initPalettes, syncPalettesFromSettings } from '$lib/stores/palettes';
   import {
     ensureUserSettingsHydrated,
     getCachedData,
@@ -77,10 +80,18 @@
   import { initPushNotifications } from '$lib/push';
   import { logger } from '$lib/utils/logger';
   import { onboarding } from '$lib/stores/onboarding';
+  import { openShare } from '$lib/stores/shareAchievement';
+  import { Share2 } from '$lib/icons';
+  import { loadPref, savePref } from '$lib/utils/persistedState';
   import { locale as localeStore } from '$lib/stores/locale';
   import { initI18n } from '$lib/i18n';
   import { t } from 'svelte-i18n';
   import OnboardingTour from '$lib/components/OnboardingTour.svelte';
+  import {
+    setupWizardOpen,
+    closeSetupWizard,
+    maybeResumeSetupWizard,
+  } from '$lib/stores/setupWizard';
   import { achievements } from '$lib/stores/achievements';
   import { initConnectionStore } from '$lib/stores/connection';
   import { loadNotes } from '$lib/stores/notes';
@@ -96,6 +107,16 @@
   import { syncStore } from '$lib/stores/sync';
   import { toggle as toggleCommandPalette } from '$lib/stores/commandPalette';
   import ConflictResolutionModal from '$lib/components/ConflictResolutionModal.svelte';
+  import RitualTakeover from '$lib/components/ritual/RitualTakeover.svelte';
+  import CloseDayControls from '$lib/components/ritual/CloseDayControls.svelte';
+  import {
+    initRitualPolling,
+    refreshRitual,
+    requestStartup,
+    ritualDoStartupAvailable,
+    ritualTakeoverOpen,
+  } from '$lib/stores/ritual';
+  import { close as closeCommandPalette } from '$lib/stores/commandPalette';
   import OfflineIndicator from '$lib/components/OfflineIndicator.svelte';
   import AlertOverlay from '$lib/components/timers/AlertOverlay.svelte';
   import { initOfflineSync } from '$lib/stores/offlineSync';
@@ -119,46 +140,99 @@
 
   type NavItemStatus = 'ready' | 'dev' | 'placeholder';
 
+  const { children }: { children?: import('svelte').Snippet } = $props();
+
   // Initialize i18n once — syncs svelte-i18n with the locale store (#370).
   initI18n();
 
   // Reactive so labels re-render when the locale changes.
-  $: navItems = [
-    { href: '/', label: $t('nav.home'), icon: 'Home', status: 'ready' },
-    { href: '/notes', label: $t('nav.notes'), icon: 'BookOpen', status: 'ready' },
-    { href: '/graph', label: $t('nav.graph'), icon: 'Network', status: 'dev' },
-    { href: '/skills', label: $t('nav.skills'), icon: 'Zap', status: 'dev' },
-    { href: '/ai', label: $t('nav.ai'), icon: 'Brain', status: 'dev' },
-    { href: '/streaks', label: $t('nav.streaks'), icon: 'Flame', status: 'ready' },
-    { href: '/goals', label: $t('nav.goals'), icon: 'Target', status: 'ready' },
-    { href: '/gmail', label: $t('nav.gmail'), icon: 'Send', status: 'ready' },
-    { href: '/contactos', label: $t('nav.contacts'), icon: 'Users', status: 'dev' },
-    { href: '/calendar', label: $t('nav.calendar'), icon: 'Calendar', status: 'ready' },
-    { href: '/timers', label: $t('nav.timers'), icon: 'AlarmClock', status: 'ready' },
+  const navItems = $derived([
+    { href: resolve('/'), label: $t('nav.home'), icon: 'Home', status: 'ready' },
+    { href: resolve('/notes'), label: $t('nav.notes'), icon: 'BookOpen', status: 'ready' },
+    { href: resolve('/graph'), label: $t('nav.graph'), icon: 'Network', status: 'dev' },
+    { href: resolve('/skills'), label: $t('nav.skills'), icon: 'Zap', status: 'dev' },
+    { href: resolve('/ai'), label: $t('nav.ai'), icon: 'Brain', status: 'dev' },
+    { href: resolve('/streaks'), label: $t('nav.streaks'), icon: 'Flame', status: 'ready' },
+    { href: resolve('/goals'), label: $t('nav.goals'), icon: 'Target', status: 'ready' },
+    { href: resolve('/gmail'), label: $t('nav.gmail'), icon: 'Send', status: 'ready' },
+    { href: resolve('/contactos'), label: $t('nav.contacts'), icon: 'Users', status: 'dev' },
+    { href: resolve('/calendar'), label: $t('nav.calendar'), icon: 'Calendar', status: 'ready' },
+    { href: resolve('/timers'), label: $t('nav.timers'), icon: 'AlarmClock', status: 'ready' },
     // Strava integration page (#44) — appended last to keep merges clean.
-    { href: '/strava', label: $t('nav.strava'), icon: 'Activity', status: 'dev' },
+    { href: resolve('/strava'), label: $t('nav.strava'), icon: 'Activity', status: 'dev' },
     // #45 — Spotify integration (backend merged via #1448).
-    { href: '/spotify', label: $t('nav.spotify'), icon: 'Music', status: 'dev' },
+    { href: resolve('/spotify'), label: $t('nav.spotify'), icon: 'Music', status: 'dev' },
     // #1665 — analytics is pinned to the bottom of the rail, separated from
     // the primary nav group by a hairline divider (.nav-separator).
-    { href: '/analytics', label: $t('nav.analytics'), icon: 'ChartColumn', status: 'ready', pinned: true },
-  ] as { href: string; label: string; icon: string; status: NavItemStatus; pinned?: boolean }[];
+    { href: resolve('/analytics'), label: $t('nav.analytics'), icon: 'ChartColumn', status: 'ready', pinned: true },
+  ] as { href: string; label: string; icon: string; status: NavItemStatus; pinned?: boolean }[]);
 
   // Clock engine (#969): alarms must keep ticking wherever the user is in the
   // app. Only starts once authenticated — it pulls persisted alarms from the
   // API, which 401s (and force-logs-out) on the login screen otherwise.
-  $: if (browser && $isAuthenticated) initTimersEngine();
+  $effect(() => {
+    if (browser && $isAuthenticated) initTimersEngine();
+  });
 
   // Remote-backed UI preferences (#1764): hydrate the /user-settings blob
   // into the localStorage render cache before the app shell mounts, so
   // boot-time persistence effects cannot overwrite saved preferences with
   // defaults. Idempotent + non-blocking (settles on failure too).
-  $: if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
+  $effect(() => {
+    if (browser && $isAuthenticated) void ensureUserSettingsHydrated();
+  });
+  // Palette boot uses the local render cache so the first paint is immediate;
+  // once the remote ui-preferences blob has been reconciled, hot-apply the
+  // authoritative palette instead of waiting for a reload or manual edit.
+  let palettesSyncedAfterHydration = false;
+  $effect(() => {
+    if (!$isAuthenticated) palettesSyncedAfterHydration = false;
+  });
+  $effect(() => {
+    if (
+      browser &&
+      $isAuthenticated &&
+      $userSettingsHydrated &&
+      !palettesSyncedAfterHydration
+    ) {
+      palettesSyncedAfterHydration = true;
+      syncPalettesFromSettings();
+    }
+  });
+
+  // The pomodoro stores initialize on mount for the login/setup screens too;
+  // once the remote-backed blob has merged, re-read it so a fresher device
+  // wins before any dependent mirror write or pomodoro UI renders (#1764).
+  $effect(() => {
+    if (browser && $isAuthenticated && $userSettingsHydrated) initPomodoroSettings();
+  });
+
+  // Daily Startup ritual lock (#1809): first read on init/login; refocus
+  // polling is wired in onMount via initRitualPolling(). While the session
+  // reports pending/in_progress only the takeover renders.
+  $effect(() => {
+    if (browser && $isAuthenticated) void refreshRitual();
+  });
+
+  // The palette must never navigate while the ritual takeover or the setup
+  // wizard owns the screen — close it proactively when either engages.
+  $effect(() => {
+    if ($ritualTakeoverOpen || $setupWizardOpen) closeCommandPalette();
+  });
+
+  // Interrupted first-run resume (#1819): once the remote-backed settings
+  // blob has hydrated, an `onboarding.pending` flag re-opens the wizard
+  // overlay at its first unanswered step. One-shot per page load.
+  $effect(() => {
+    if (browser && $isAuthenticated && $userSettingsHydrated) maybeResumeSetupWizard();
+  });
 
   // Push subscription sync (#1546): the push endpoints require auth, so
   // running this on the login screen 401s → forced logout + a spurious
   // "Sesión expirada" toast for anyone who once granted permission.
-  $: if (browser && $isAuthenticated) initPushNotifications();
+  $effect(() => {
+    if (browser && $isAuthenticated) initPushNotifications();
+  });
 
   // Track page views on route changes (foreground-only, debounced in the
   // store). This runs in afterNavigate — a legacy `$:` statement never
@@ -169,10 +243,14 @@
     }
   });
 
-  let now = new Date();
-  let pendingTasks = 0;
-  let pendingStreaks = 0;
-  let streaksNotified = false;
+  let now = $state(new Date());
+  let pendingTasks = $state(0);
+  let pendingStreaks = $state(0);
+  // Pending-streak reminder cadence (#1900): while check-ins stay pending the
+  // reminder re-fires at most once per interval instead of once per session;
+  // the timestamp re-arms as soon as nothing is pending.
+  const STREAK_REMINDER_INTERVAL_MS = 30 * 60 * 1000;
+  let lastStreakReminderAt = 0;
   let lastFooterStatsFetch = 0;
   let lastStatsLoad = 0;
 
@@ -180,32 +258,62 @@
   // check-in is pending) and evolves through milestone tiers. It binds to
   // whichever streak is ahead: the daily-activity streak from gamification
   // or the longest-running active personal streak.
-  let topStreak: PersonalStreak | null = null;
+  let topStreak = $state<PersonalStreak | null>(null);
 
-  $: displayStreak = Math.max($currentStreak, topStreak?.current_streak ?? 0);
-  $: streakTier = streakTierFor(displayStreak);
+  const displayStreak = $derived(Math.max($currentStreak, topStreak?.current_streak ?? 0));
+  const streakTier = $derived(streakTierFor(displayStreak));
   // The icon itself evolves with the tier: spark → kindling → flame →
   // blaze → trophy (#257: dynamic name → DynamicIcon).
-  let streakPillIcon: StreakPillIcon;
-  $: streakPillIcon = streakTierIcon(streakTier);
+  const streakPillIcon: StreakPillIcon = $derived(streakTierIcon(streakTier));
 
-  $: currentTime = now.toLocaleTimeString($localeStore, {
-    hour: $use24HourClock ? '2-digit' : 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: !$use24HourClock,
-  });
+  // Level milestones that warrant a shareable achievement card (#1513). The
+  // CTA stays visible in the header — dashboard only — until the milestone is
+  // shared once (device-level pref, #1673 utils).
+  const LEVEL_MILESTONES = [10, 25, 50, 75, 100];
+  let lastSharedMilestone = $state(
+    loadPref<number>('dashboard', 'sharedLevelMilestone', 0, {
+      isValid: (v) => typeof v === 'number' && v >= 0,
+    })
+  );
+  const highestMilestoneReached = $derived(
+    LEVEL_MILESTONES.reduce((max, m) => ($globalLevel >= m ? m : max), 0)
+  );
+  const hasUnsharedMilestone = $derived(highestMilestoneReached > lastSharedMilestone);
+  const showShareLevelCta = $derived(page.url.pathname === '/' && hasUnsharedMilestone);
 
-  $: currentDate = now.toLocaleDateString($localeStore, {
-    weekday: 'short',
-    day: '2-digit',
-    month: 'short',
-  });
+  function shareLevel() {
+    lastSharedMilestone = highestMilestoneReached;
+    savePref('dashboard', 'sharedLevelMilestone', lastSharedMilestone);
+    openShare({
+      title: $t('home.levelReached'),
+      icon: 'TrendingUp',
+      value: `NVL ${$globalLevel}`,
+      subtitle: `${$totalXP.toLocaleString()} XP`,
+      color: 'var(--xp)',
+    });
+  }
 
-  let mounted = false;
-  let needsSetup = false;
-  let checkingSetup = true;
-  let setupCheckFailed = false;
+  const currentTime = $derived(
+    now.toLocaleTimeString($localeStore, {
+      hour: $use24HourClock ? '2-digit' : 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: !$use24HourClock,
+    })
+  );
+
+  const currentDate = $derived(
+    now.toLocaleDateString($localeStore, {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+    })
+  );
+
+  let mounted = $state(false);
+  let needsSetup = $state(false);
+  let checkingSetup = $state(true);
+  let setupCheckFailed = $state(false);
 
   // A hung/failed setup-status request used to leave the app on an empty
   // viewport forever (no spinner, no error — #1459). Each attempt has a
@@ -297,6 +405,10 @@
     activeIconPack.init();
     themeMode.init();
     const cleanupTheme = initTheme();
+    // Palette engine (#1820): resolves preset + theme (fixed/system/time/
+    // weekday/rotate) and applies tokens. Runs after accentColors.init()
+    // so legacy custom accent trios are detected before presets apply.
+    const cleanupPalettes = initPalettes();
     initPomodoroSettings();
     initFocusModeConfig();
     const cleanupKeyboard = initKeyboardNavigation();
@@ -312,6 +424,10 @@
     // Internal usage tracking (#250) — only records while the app is in the
     // foreground. Starts a session on mount and ends it on cleanup.
     const cleanupUsage = initUsageTracking();
+
+    // Ritual lock polling (#1809): re-reads /ritual/today on window focus and
+    // tab-visible so completions on other devices unlock (or re-lock) here.
+    const cleanupRitual = initRitualPolling();
     if ($isAuthenticated) {
       trackSessionStart();
     }
@@ -328,13 +444,13 @@
 
     // Connect to WebSocket for real-time notifications
     let ws: WebSocket | null = null;
-    let wsReconnectTimeout: any = null;
+    let wsReconnectTimeout: ReturnType<typeof setTimeout> | null = null;
     let wsRetryDelay = 1000;
 
     // Coalesce WS-triggered note refetches: a bulk vault sync emits one
     // `vault_synced` message per file, and each forced loadNotes pays a full
     // notes.set() subscriber propagation on the main thread (#1494).
-    let notesRefreshTimeout: any = null;
+    let notesRefreshTimeout: ReturnType<typeof setTimeout> | null = null;
     const scheduleNotesRefresh = () => {
       if (notesRefreshTimeout) clearTimeout(notesRefreshTimeout);
       notesRefreshTimeout = setTimeout(() => {
@@ -368,11 +484,12 @@
       if (files > 1) {
         queueNotificationIfActive(
           $t('sync.syncedManyFromVault', { values: { count: files } }),
-          'info'
+          'info',
+          resolve('/notes')
         );
       }
       if (xp > 0) {
-        queueNotificationIfActive($t('layout.xpGained', { values: { xp } }), 'level');
+        queueNotificationIfActive($t('layout.xpGained', { values: { xp } }), 'level', resolve('/'));
       }
     };
 
@@ -418,7 +535,8 @@
             if (!vaultSyncActive) {
               queueNotificationIfActive(
                 $t('layout.noteCreated', { values: { title: msg.title } }),
-                'success'
+                'success',
+                resolve('/notes')
               );
             }
             scheduleNotesRefresh();
@@ -426,7 +544,8 @@
             if (!vaultSyncActive) {
               queueNotificationIfActive(
                 $t('layout.noteUpdated', { values: { title: msg.title } }),
-                'info'
+                'info',
+                resolve('/notes')
               );
             }
             scheduleNotesRefresh();
@@ -438,14 +557,16 @@
             } else {
               queueNotificationIfActive(
                 $t('layout.xpGained', { values: { xp: msg.xp } }),
-                'level'
+                'level',
+                resolve('/')
               );
             }
             scheduleStatsRefresh();
           } else if (msg.type === 'streak_updated') {
             queueNotificationIfActive(
               $t('layout.streakReached', { values: { days: msg.streak } }),
-              'info'
+              'info',
+              resolve('/streaks')
             );
             scheduleStatsRefresh();
           } else if (msg.type === 'vault_synced') {
@@ -455,7 +576,8 @@
             if (syncBurst.recordFile() === 1 && !vaultSyncActive) {
               queueNotificationIfActive(
                 $t('sync.syncedFromVault', { values: { title: msg.title } }),
-                'info'
+                'info',
+                resolve('/notes')
               );
             }
             scheduleNotesRefresh();
@@ -470,8 +592,16 @@
             vaultSyncTimeout = null;
             flushSyncBurst();
             vaultSyncActive = true;
+            // Lifecycle markers never toast, but the notification center
+            // history still records them (#1900).
+            recordNotification($t('sync.syncingVault'), 'info', resolve('/notes'));
           } else if (msg.type === 'vault_sync_complete') {
             scheduleNotesRefresh();
+            recordNotification(
+              $t('sync.totalSynced', { values: { count: Number(msg.total_synced) || 0 } }),
+              'info',
+              resolve('/notes')
+            );
             if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
             vaultSyncTimeout = null;
             flushSyncBurst();
@@ -479,6 +609,20 @@
             vaultSyncTimeout = setTimeout(() => {
               vaultSyncPulse = false;
             }, 2000);
+          } else if (msg.type === 'pong') {
+            // Keepalive reply — not a user-facing notification.
+          } else if (typeof msg.type === 'string') {
+            // Forward-compat (#1900): any broadcast type the handler does not
+            // know yet (e.g. future gmail/push events) still lands in the
+            // history instead of being silently dropped.
+            recordNotification(
+              typeof msg.message === 'string'
+                ? msg.message
+                : typeof msg.title === 'string'
+                  ? msg.title
+                  : $t('notifications.event', { values: { type: msg.type } }),
+              'info'
+            );
           }
         } catch (e) {
           logger.error('[layout] Error parsing WebSocket message:', e);
@@ -580,11 +724,17 @@
             topStreak = pickTopStreak(streaks);
             setCachedData('streaks', streaks);
 
-            if (newPendingStreaks > 0 && !streaksNotified) {
-              streaksNotified = true;
+            // Periodic reminder (#1900): re-notify every
+            // STREAK_REMINDER_INTERVAL_MS while streaks remain pending
+            // instead of once per session; re-arms when none are pending.
+            if (newPendingStreaks === 0) {
+              lastStreakReminderAt = 0;
+            } else if (Date.now() - lastStreakReminderAt >= STREAK_REMINDER_INTERVAL_MS) {
+              lastStreakReminderAt = Date.now();
               showNotification(
                 $t('layout.pendingStreaksToday', { values: { count: newPendingStreaks } }),
-                'info'
+                'info',
+                resolve('/streaks')
               );
             }
           })
@@ -642,7 +792,7 @@
       error?: Error
     ) => {
       const msg = error?.message || String(error) || $t('layout.globalError');
-      console.error('[Global onerror]', error);
+      logger.error('[Global onerror]', error);
       showNotification($t('layout.unexpectedError', { values: { message: msg } }), 'error');
     };
     window.onerror = handleOnerror;
@@ -653,7 +803,7 @@
       // "new version" reload, not a generic error toast (#1459).
       if (isChunkLoadError(reason)) return;
       const msg = reason?.message || String(reason) || $t('layout.rejectedPromise');
-      console.error('[Unhandled rejection]', reason);
+      logger.error('[Unhandled rejection]', reason);
       showNotification($t('layout.unexpectedError', { values: { message: msg } }), 'error');
     };
     window.addEventListener('unhandledrejection', handleUnhandledRejection);
@@ -714,8 +864,11 @@
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 
-    // Command palette toggle (Cmd/Ctrl+K)
+    // Command palette toggle (Cmd/Ctrl+K). Inert while the ritual takeover
+    // or the setup wizard owns the screen — palette navigation would bypass
+    // the lock (#1809).
     const handleCommandPaletteKey = (e: KeyboardEvent) => {
+      if ($ritualTakeoverOpen || $setupWizardOpen) return;
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         toggleCommandPalette();
@@ -765,8 +918,10 @@
       if (pillTimeout) clearTimeout(pillTimeout);
       if (vaultSyncTimeout) clearTimeout(vaultSyncTimeout);
       if (cleanupTheme) cleanupTheme();
+      if (cleanupPalettes) cleanupPalettes();
       if (cleanupKeyboard) cleanupKeyboard();
       if (cleanupConnection) cleanupConnection();
+      cleanupRitual();
       if (cleanupOfflineSync) cleanupOfflineSync();
       cleanupChunkRecovery();
       if (cleanupUsage) cleanupUsage();
@@ -776,22 +931,24 @@
       syncStore.stopPolling();
     };
   });
-  let showConnectedPill = false;
-  let pillTimeout: any = null;
+  let showConnectedPill = $state(false);
+  let pillTimeout: ReturnType<typeof setTimeout> | null = null;
 
   // Vault sync indicator state (#73).
-  let vaultSyncActive = false;
-  let vaultSyncPulse = false;
-  let vaultSyncTimeout: any = null;
+  let vaultSyncActive = $state(false);
+  let vaultSyncPulse = $state(false);
+  let vaultSyncTimeout: ReturnType<typeof setTimeout> | null = null;
 
-  $: if ($isOnline && $wasOffline) {
-    showConnectedPill = true;
-    wasOffline.set(false);
-    if (pillTimeout) clearTimeout(pillTimeout);
-    pillTimeout = setTimeout(() => {
-      showConnectedPill = false;
-    }, 4000);
-  }
+  $effect(() => {
+    if ($isOnline && $wasOffline) {
+      showConnectedPill = true;
+      wasOffline.set(false);
+      if (pillTimeout) clearTimeout(pillTimeout);
+      pillTimeout = setTimeout(() => {
+        showConnectedPill = false;
+      }, 4000);
+    }
+  });
 </script>
 
 {#if !mounted || checkingSetup}
@@ -822,6 +979,20 @@
     <span class="boot-text">{$t('layout.loading')}</span>
   </div>
 {:else}
+  {#if $ritualTakeoverOpen && $setupWizardOpen}
+    <!-- Onboarding beats the ritual lock (#1819): an interrupted first-run /
+         re-run wizard owns the screen — the lock stays engaged underneath
+         and the takeover renders again as soon as the wizard closes. -->
+    <SetupWizard mode="rerun" onClose={closeSetupWizard} />
+    <Toast />
+  {:else if $ritualTakeoverOpen}
+    <!-- Ritual lock (#1809): the takeover replaces the ENTIRE app shell —
+         sidebar, header tabs, status-bar actions, palette and the routed
+         page are all unmounted, so no navigation is reachable by mouse,
+         keyboard shortcut, command palette or direct URL. -->
+    <RitualTakeover />
+    <Toast />
+  {:else}
   <div class="app-shell">
     <!-- Skip link: first tab stop on every route (#1268). The click handler
          moves focus explicitly because SPA hash navigation does not reliably
@@ -839,6 +1010,25 @@
     <header class="app-header">
       <span class="logo mono">JOIDY</span>
 
+      <!-- #1809/#1819 — persistent "Do Startup" entry: after a skip, or
+           while the session is pending/in_progress with the startup lock
+           disabled — until completed or day rollover. -->
+      {#if $ritualDoStartupAvailable}
+        <button
+          type="button"
+          class="btn btn-primary ritual-resume"
+          onclick={() => requestStartup()}
+        >
+          <DynamicIcon name="Sunrise" size={13} />
+          {$t('ritual.doStartup')}
+        </button>
+      {/if}
+
+      <!-- #1813 — manual close stays reachable from every route once the
+           Startup is completed/skipped; the component also owns confirm and
+           end-of-day summary modals. -->
+      <CloseDayControls />
+
       {#if $appHeaderTabs}
         <div
           class="header-tabs"
@@ -850,6 +1040,7 @@
           {#each $appHeaderTabs.tabs as tab (tab.id)}
             {@const Icon = tab.icon}
             {#if tab.href}
+              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- tab.href is a dynamic route string; resolve() only accepts route literals -->
               <a class="header-tab" href={tab.href}>
                 <Icon size={14} /><span class="header-tab-label">{tab.label}</span>
               </a>
@@ -861,7 +1052,7 @@
                 class:active={$appHeaderTabs.activeId === tab.id}
                 aria-selected={$appHeaderTabs.activeId === tab.id}
                 tabindex={$appHeaderTabs.activeId === tab.id ? 0 : -1}
-                onclick={() => $appHeaderTabs?.onselect(tab.id)}
+                onclick={() => $appHeaderTabs?.onSelect(tab.id)}
               >
                 <Icon size={14} /><span class="header-tab-label">{tab.label}</span>
                 {#if tab.badge && tab.badge > 0}
@@ -940,7 +1131,7 @@
                     class:active={control.activeId === opt.id}
                     aria-pressed={control.activeId === opt.id}
                     title={opt.title}
-                    onclick={() => control.onselect(opt.id)}>{opt.label}</button
+                    onclick={() => control.onSelect(opt.id)}>{opt.label}</button
                   >
                 {/each}
               </div>
@@ -953,7 +1144,7 @@
                 title={control.title}
                 aria-label={control.title}
                 disabled={control.disabled}
-                onclick={control.onclick}
+                onclick={control.onClick}
               >
                 <ActionIcon size={14} />
               </button>
@@ -1008,7 +1199,20 @@
           style="font-size:11px; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;"
           >{$t('common.level')} {$globalLevel}</span
         >
+        {#if showShareLevelCta}
+          <button
+            class="level-share-btn"
+            onclick={shareLevel}
+            title={$t('home.shareLevel')}
+            aria-label="{$t('home.shareLevel')} {$globalLevel}"
+          >
+            <Share2 size={11} />
+            <span>{$t('home.shareLevel')}</span>
+          </button>
+        {/if}
       </span>
+      <!-- Notification center (#1900): bell + persistent history panel. -->
+      <NotificationCenter />
       <button
         class="btn btn-ghost btn-icon"
         title={$t('common.settings')}
@@ -1022,15 +1226,15 @@
 
     <!-- Sidebar -->
     <nav class="app-sidebar">
-      {#each navItems as { href, label, icon, status, pinned }}
+      {#each navItems as { href, label, icon, status, pinned } (href)}
         {#if pinned && (status === 'ready' || $devMode)}
           <div class="nav-separator" aria-hidden="true"></div>
         {/if}
         {#if status === 'ready' || $devMode}
           {@const active =
             page.url.pathname === href || (page.url.pathname.startsWith(href) && href !== '/')}
-          <a
-            {href}
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- navItems[] hrefs are already wrapped in resolve() above -->
+          <a {href}
             class="nav-item"
             class:active
             class:nav-dev={status === 'dev'}
@@ -1054,14 +1258,13 @@
          the shared page-entrance beat (intro only; exits stay instant
          so two pages never overlap in the layout). -->
     {#key page.url.pathname}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <main
         class="app-main"
         id="main-content"
         tabindex="-1"
         in:rise={{ duration: 240, y: 6 }}
       >
-        <slot />
+        {@render children?.()}
       </main>
     {/key}
 
@@ -1181,9 +1384,15 @@
        overlay must render from any route, not only /timers. -->
   <AlertOverlay />
   <OnboardingTour />
+  <!-- Setup wizard re-run (#1819): Settings re-entry point + auto-resume of
+       a first-run interrupted after the core setup POST. -->
+  {#if $setupWizardOpen}
+    <SetupWizard mode="rerun" onClose={closeSetupWizard} />
+  {/if}
   <ConflictResolutionModal />
   <OfflineIndicator />
   <ShareAchievementModal />
+  {/if}
 {/if}
 
 <!-- Stale-chunk prompt (#1459): shown when a lazy import failed after the
@@ -1728,6 +1937,26 @@
     box-shadow: 0 0 10px color-mix(in srgb, var(--success) 10%, transparent);
   }
 
+  .level-share-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10px;
+    font-family: var(--font-sans);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+
+  .level-share-btn:hover {
+    border-color: var(--xp);
+    color: var(--xp);
+  }
+
   .pulse-dot {
     width: 6px;
     height: 6px;
@@ -1854,5 +2083,15 @@
     opacity: 1;
     pointer-events: auto;
     transform: translateY(0);
+  }
+
+  /* #1809 — "Do Startup" re-entry while today's ritual was skipped. */
+  .ritual-resume {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 10px;
+    font-size: 12px;
+    padding: 4px 12px;
   }
 </style>

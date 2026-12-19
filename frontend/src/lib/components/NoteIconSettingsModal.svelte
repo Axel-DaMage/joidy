@@ -5,12 +5,16 @@
   interface Props {
     open: boolean;
     customColor: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     updateFrontmatter: (key: string, value: string) => void;
     /** Batch variant so multi-key updates trigger a single save (#1307). */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     updateFrontmatterMany?: (entries: [string, string][]) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     pickIcon: (icon: string) => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     open = $bindable(),
     customColor = $bindable(),
@@ -18,6 +22,7 @@
     updateFrontmatterMany,
     pickIcon,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   function resetIcon() {
     const entries: [string, string][] = [
@@ -37,9 +42,9 @@
 
 <!-- Icon customize modal -->
 {#if open}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div class="folder-modal-backdrop" onclick={() => (open = false)} role="presentation">
-    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
       class="folder-modal"
       onclick={(e) => e.stopPropagation()}

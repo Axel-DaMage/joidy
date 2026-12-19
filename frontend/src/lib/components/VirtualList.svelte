@@ -1,13 +1,15 @@
-<script lang="ts">
+<script lang="ts" generics="T">
   import { onMount, tick } from 'svelte';
 
   interface Props {
-    items?: any[];
+    items?: T[];
     /** This now acts as a default/fallback height */
     itemHeight?: number;
     buffer?: number;
-    getKey?: (item: any, index: number) => any;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    getKey?: (item: T, index: number) => number | string;
     scrollTop?: number;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onScrollChange?: (scrollTop: number) => void;
     /** Fired when the user scrolls within `bottomThreshold` pixels of the end. */
     onNearBottom?: () => void;
@@ -18,11 +20,12 @@
     ariaLabel?: string | undefined;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     items = [],
     itemHeight = 32,
     buffer = 5,
-    getKey = (item, i) => item.id ?? i,
+    getKey = (item: T, i: number) => (item as { id?: number | string }).id ?? i,
     scrollTop = $bindable(0),
     onScrollChange = () => {},
     onNearBottom = () => {},
@@ -30,6 +33,7 @@
     role = undefined,
     ariaLabel = undefined,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let containerEl: HTMLElement;
   let containerHeight = $state(400);
@@ -44,7 +48,7 @@
   });
 
   // Calculate cumulative positions based on measured heights or fallback
-  let positions: number[] = $derived.by(() => {
+  const positions: number[] = $derived.by(() => {
     let currentY = 0;
     return items.map((_, i) => {
       const p = currentY;
@@ -54,7 +58,7 @@
   });
 
   // Calculate total height
-  let totalHeight = $derived(
+  const totalHeight = $derived(
     positions.length > 0
       ? positions[positions.length - 1] + (heights[heights.length - 1] || itemHeight)
       : 0
@@ -89,11 +93,11 @@
     return 0;
   }
 
-  let startIndex = $derived(Math.max(0, findIndex(scrollTop) - buffer));
-  let endIndex = $derived(Math.min(items.length, findIndex(scrollTop + containerHeight) + buffer + 1));
+  const startIndex = $derived(Math.max(0, findIndex(scrollTop) - buffer));
+  const endIndex = $derived(Math.min(items.length, findIndex(scrollTop + containerHeight) + buffer + 1));
 
-  let visibleItems = $derived(items.slice(startIndex, endIndex));
-  let offsetY = $derived(positions[startIndex] || 0);
+  const visibleItems = $derived(items.slice(startIndex, endIndex));
+  const offsetY = $derived(positions[startIndex] || 0);
 
   function onScroll(e: Event) {
     const target = e.target as HTMLElement;

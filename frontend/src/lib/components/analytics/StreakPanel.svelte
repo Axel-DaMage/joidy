@@ -1,9 +1,6 @@
 <script lang="ts">
-  import Flame from 'lucide-svelte/icons/flame';
-  import Award from 'lucide-svelte/icons/award';
-  import CalendarCheck from 'lucide-svelte/icons/calendar-check';
-  import Target from 'lucide-svelte/icons/target';
-  import ChartCard from './ChartCard.svelte';
+  import { Flame, Award, CalendarCheck, Target } from '$lib/icons';
+        import ChartCard from './ChartCard.svelte';
   import CountUp from '$lib/components/CountUp.svelte';
   import type { AnalyticsOverview } from '$lib/api';
   import { t } from 'svelte-i18n';
@@ -13,12 +10,12 @@
   // (0–100) from the API — it must not be scaled again.
   type Streaks = AnalyticsOverview['streaks'];
 
-  let { streaks }: { streaks?: Streaks } = $props();
+  const { streaks }: { streaks?: Streaks } = $props();
 
-  let current = $derived(streaks?.current_streak ?? 0);
-  let record = $derived(streaks?.longest_streak ?? 0);
-  let rate = $derived(Math.min(100, Math.max(0, streaks?.checkin_rate_30d ?? 0)));
-  let toRecord = $derived(record > 0 ? Math.min(100, (current / record) * 100) : 0);
+  const current = $derived(streaks?.current_streak ?? 0);
+  const record = $derived(streaks?.longest_streak ?? 0);
+  const rate = $derived(Math.min(100, Math.max(0, streaks?.checkin_rate_30d ?? 0)));
+  const toRecord = $derived(record > 0 ? Math.min(100, (current / record) * 100) : 0);
 
   const R = 34;
   const CIRC = 2 * Math.PI * R;

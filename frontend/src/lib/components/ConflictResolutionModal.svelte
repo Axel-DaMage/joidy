@@ -1,33 +1,31 @@
 <script lang="ts">
   import { syncStore, type SyncConflict, type ConflictResolution } from '$lib/stores/sync';
   import ModalDialog from './ModalDialog.svelte';
-  import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import Upload from 'lucide-svelte/icons/upload';
-  import Download from 'lucide-svelte/icons/download';
-  import GitMerge from 'lucide-svelte/icons/git-merge';
-  import { t } from 'svelte-i18n';
+  import { TriangleAlert, FileText, Download, GitMerge } from '$lib/icons';
+          import { t } from 'svelte-i18n';
 
-  let selectedConflict: SyncConflict | null = null;
-  let resolution: ConflictResolution | null = null;
-  let mergedContent = '';
-  let resolving = false;
+  let selectedConflict: SyncConflict | null = $state(null);
+  let resolution: ConflictResolution | null = $state(null);
+  let mergedContent = $state('');
+  let resolving = $state(false);
 
   // Auto-open modal only for conflicts the user hasn't dismissed this session.
   // The dismissed set lives in the syncStore so it persists across navigations
   // (component is recreated on each route change, local state would be lost).
-  $: {
+  $effect(() => {
     const undismissed = $syncStore.conflicts.filter((c) => !$syncStore.dismissed.has(c.note_id));
     if (undismissed.length > 0 && !selectedConflict) {
       selectedConflict = undismissed[0];
       resolution = null;
       mergedContent = '';
     }
-  }
+  });
 
-  $: if ($syncStore.conflicts.length === 0) {
-    selectedConflict = null;
-  }
+  $effect(() => {
+    if ($syncStore.conflicts.length === 0) {
+      selectedConflict = null;
+    }
+  });
 
   async function handleResolve() {
     if (!selectedConflict || !resolution) return;

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # the port is not published to the host but must stay reachable on the
     # internal compose network (Prometheus scrape, container healthchecks).
     worker_bind_addr: str = "127.0.0.1"
+    # User-local ritual day inputs for the fallback daily writer (#1814).
+    user_timezone: str = "UTC"
+    ritual_day_cutoff_hour: int = 4
 
 
 settings = Settings()

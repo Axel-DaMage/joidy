@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Layers from 'lucide-svelte/icons/layers';
+  import { Layers } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import CountUp from '$lib/components/CountUp.svelte';
   import type { AnalyticsOverview } from '$lib/api';
@@ -9,7 +9,7 @@
   // legend with counts and shares.
   type GoalsStats = AnalyticsOverview['goals'];
 
-  let { goals }: { goals?: GoalsStats } = $props();
+  const { goals }: { goals?: GoalsStats } = $props();
 
   const STATE_ORDER = ['ACTIVE', 'COMPLETED', 'INBOX', 'PAUSED', 'FAILED', 'CANCELLED'];
   const STATE_COLORS: Record<string, string> = {
@@ -26,12 +26,12 @@
     return i < 0 ? 99 : i;
   };
 
-  let rows = $derived(
+  const rows = $derived(
     Object.entries(goals?.by_state ?? {})
       .filter(([, n]) => n > 0)
       .sort((a, b) => order(a[0]) - order(b[0]))
   );
-  let total = $derived(rows.reduce((a, [, n]) => a + n, 0));
+  const total = $derived(rows.reduce((a, [, n]) => a + n, 0));
 
   function stateLabel(state: string): string {
     const key = `analyticsPage.goals.states.${state}`;

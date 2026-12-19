@@ -56,6 +56,7 @@ export function startGoogleConnect(opts: GoogleConnectOptions): GoogleConnectHan
     }
   }
 
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   let settle!: (result: GoogleConnectResult) => void;
   const done = new Promise<GoogleConnectResult>((resolve) => {
     settle = (result) => {
@@ -70,7 +71,10 @@ export function startGoogleConnect(opts: GoogleConnectOptions): GoogleConnectHan
     try {
       await opts.persistCredentials?.();
       const data = await (opts.getAuthUrl ?? (() => api.google.authUrl()))();
-      window.open(data.url, '_blank', 'noopener,noreferrer');
+      // No noopener/noreferrer: the OAuth callback postMessages its result
+      // back through window.opener (joidy-oauth) so the settings panel can
+      // refresh instantly (#1897).
+      window.open(data.url, '_blank');
     } catch {
       settle('error');
       return;

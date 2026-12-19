@@ -250,6 +250,12 @@ def _validate_port_value(key: str, value: str) -> str:
     return value
 
 
+def _validate_hour_value(key: str, value: str) -> str:
+    if not _INT_RE.fullmatch(value) or not (0 <= int(value) <= 23):
+        raise ValueError(f"{key}: expected an hour 0-23 (got {value!r})")
+    return value
+
+
 _TOKEN_DESC = "letters, digits and _ - . : / @ + = $ only"  # noqa: S105 — validation hint text, not a password
 _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     # Paths & folders
@@ -280,6 +286,9 @@ _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     "GITHUB_CLIENT_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "GOOGLE_CLIENT_ID": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "GOOGLE_CLIENT_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
+    # Pub/Sub resource name "projects/<p>/topics/<t>" — the permissive token
+    # charset covers the slashes (#1897).
+    "GOOGLE_GMAIL_PUBSUB_TOPIC": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "STRAVA_CLIENT_ID": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "STRAVA_CLIENT_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "SPOTIFY_CLIENT_ID": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
@@ -313,6 +322,7 @@ _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     "JOIDY_IDLE_TIMEOUT": _regex_validator(_INT_RE, "digits only"),
     "JOIDY_IDLE_POLL_SECONDS": _regex_validator(_INT_RE, "digits only"),
     "ESBUILD_WORKERS": _regex_validator(_INT_RE, "digits only"),
+    "RITUAL_DAY_CUTOFF_HOUR": _validate_hour_value,
     "FRONTEND_PORT": _validate_port_value,
     "API_PORT": _validate_port_value,
     "AI_SERVICE_PORT": _validate_port_value,

@@ -1,6 +1,6 @@
 <script lang="ts">
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
-  import { Flame, Gauge, Route, Timer, TrendingUp } from 'lucide-svelte';
+  import { Flame, Gauge, Route, Timer, TrendingUp } from '$lib/icons';
   import {
     formatActivityDate,
     formatDistance,
@@ -16,10 +16,11 @@
 
   interface Props {
     activity: StravaActivity;
-    onselect?: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onSelect?: (id: number) => void;
   }
 
-  let { activity, onselect }: Props = $props();
+  const { activity, onSelect }: Props = $props();
 
   const category = $derived(sportCategory(activity.sport_type, activity.type));
   const iconName = $derived(sportIconName(category));
@@ -40,7 +41,7 @@
   );
 
   function handleClick() {
-    onselect?.(activity.id);
+    onSelect?.(activity.id);
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -51,8 +52,6 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="strava-card"
   role="button"

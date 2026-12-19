@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api, type EmbeddingFailure } from '$lib/api';
   import Card from './Card.svelte';
-  import { TriangleAlert } from 'lucide-svelte';
+  import { TriangleAlert } from '$lib/icons';
   import { getLocale } from '$lib/stores/locale';
   import { t } from 'svelte-i18n';
 
@@ -18,7 +18,7 @@
     error = null;
     try {
       failures = await api.embeddings.deadLetters();
-    } catch (e) {
+    } catch {
       error = 'No se pudieron cargar los embeddings fallidos.';
       failures = [];
     } finally {

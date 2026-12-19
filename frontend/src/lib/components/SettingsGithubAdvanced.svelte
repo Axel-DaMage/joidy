@@ -1,13 +1,14 @@
 <script lang="ts">
-  import ExternalLink from 'lucide-svelte/icons/external-link';
+  import { ExternalLink } from '$lib/icons';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
   interface Props {
     systemConfig: SystemConfig;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     isConfigured: (key: string) => boolean;
   }
 
-  let { systemConfig = $bindable(), isConfigured }: Props = $props();
+  const { systemConfig = $bindable(), isConfigured }: Props = $props();
 </script>
 
 <!-- GitHub Manual / Advanced Config -->

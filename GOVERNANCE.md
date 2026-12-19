@@ -44,7 +44,7 @@ Política de revisión (objetivos realistas, no SLA garantizado):
 Joidy tiene un **factor de bus de 1**: hoy el proyecto depende de una sola persona. Esto se declara abiertamente:
 
 - Si el mantenedor no está disponible, el proyecto puede quedar temporalmente en pausa; los issues y PRs abiertos seguirán ahí.
-- El código es GPL-3.0-or-later: cualquiera puede hacer fork y continuar el proyecto sin restricciones de licencia.
+- El código es AGPL-3.0-or-later: cualquiera puede hacer fork y continuar el proyecto sin restricciones de licencia.
 - El mantenedor está abierto a incorporar co-mantenedores que demuestren contribuciones sostenidas y de calidad; la sucesión se negociaría en público antes de cualquier transferencia.
 - La continuidad del proyecto no está garantizada por ninguna entidad externa.
 

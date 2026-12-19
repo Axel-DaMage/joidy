@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteDate } from 'svelte/reactivity';
   import TopicClusters from '$lib/components/TopicClusters.svelte';
   import { graphData, graphLoading, loadGraph, selectedTag } from '$lib/stores/graph';
   import BetaBanner from '$lib/components/BetaBanner.svelte';
@@ -48,16 +49,16 @@
     return () => clearTimeout(timer);
   });
 
-  let noteCount = $derived($graphData.nodes.filter((n: GraphNode) => n.type === 'note').length);
-  let tagCount = $derived($graphData.nodes.filter((n: GraphNode) => n.type === 'tag').length);
-  let linkCount = $derived($graphData.edges.filter((e: GraphEdge) => e.type === 'linked').length);
-  let taggedCount = $derived($graphData.edges.filter((e: GraphEdge) => e.type === 'tagged').length);
+  const noteCount = $derived($graphData.nodes.filter((n: GraphNode) => n.type === 'note').length);
+  const tagCount = $derived($graphData.nodes.filter((n: GraphNode) => n.type === 'tag').length);
+  const linkCount = $derived($graphData.edges.filter((e: GraphEdge) => e.type === 'linked').length);
+  const taggedCount = $derived($graphData.edges.filter((e: GraphEdge) => e.type === 'tagged').length);
 
   // Filtered graph data based on timeline and search (#373)
-  let filteredGraphData = $derived.by(() => {
+  const filteredGraphData = $derived.by(() => {
     if (!dateFilterEnabled && !graphSearchDebounced) return $graphData;
 
-    const cutoff = new Date();
+    const cutoff = new SvelteDate();
     cutoff.setDate(cutoff.getDate() - dateRange);
     const cutoffStr = cutoff.toISOString().slice(0, 10);
     const searchLower = graphSearchDebounced.toLowerCase();

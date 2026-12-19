@@ -8,10 +8,8 @@
   // 401/403/404/429 to UI states).
 
   import { t } from 'svelte-i18n';
-  import Users from 'lucide-svelte/icons/users';
-  import Music from 'lucide-svelte/icons/music';
-  import Play from 'lucide-svelte/icons/play';
-  import { api, type SpotifyArtist, type SpotifyTrack } from '$lib/api';
+  import { Users, Music, Play } from '$lib/icons';
+      import { api, type SpotifyArtist, type SpotifyTrack } from '$lib/api';
   import { formatDuration, spotifyErrorStatus } from '$lib/utils/spotify';
   import { logger } from '$lib/utils/logger';
 
@@ -20,11 +18,13 @@
 
   interface Props {
     token?: string | null;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onPlayContext?: (contextUri: string | null | undefined) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onPlayUris?: (uris: string[], offsetPosition?: number | null) => void;
   }
 
-  let { token = null, onPlayContext, onPlayUris }: Props = $props();
+  const { token = null, onPlayContext, onPlayUris }: Props = $props();
 
   const TIME_RANGES: { value: TimeRange; labelKey: string }[] = [
     { value: 'short_term', labelKey: 'rangeShort' },
@@ -61,8 +61,8 @@
   // Fetch on mount and whenever tab or range changes (the effect's first run
   // covers the initial load — no separate onMount needed).
   $effect(() => {
-    kind;
-    timeRange;
+    void kind;
+    void timeRange;
     load();
   });
 
@@ -118,7 +118,7 @@
       </button>
     </div>
     <div class="tc-ranges">
-      {#each TIME_RANGES as r}
+      {#each TIME_RANGES as r (r.value)}
         <button
           class="tc-range"
           class:active={timeRange === r.value}
@@ -130,7 +130,7 @@
 
   {#if loading}
     <div class="tc-skeleton">
-      {#each Array(6) as _}
+      {#each [0, 1, 2, 3, 4, 5] as i (i)}
         <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
         <div class="tc-skel-row m-skeleton"></div>
       {/each}

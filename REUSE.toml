@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # REUSE licensing metadata for Joidy — https://reuse.software/spec-3.3/
 #
@@ -20,7 +20,7 @@ version = 1
 path = "**"
 precedence = "closest"
 SPDX-FileCopyrightText = "2025 D4MAG3_WIZ4RD and contributors"
-SPDX-License-Identifier = "GPL-3.0-or-later"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 # --- Third-party content: NOT project copyright ---------------------------
 
@@ -42,4 +42,4 @@ SPDX-FileCopyrightText = [
     "Contributor Covenant contributors (https://www.contributor-covenant.org)",
     "2025 D4MAG3_WIZ4RD and contributors",
 ]
-SPDX-License-Identifier = "CC-BY-4.0 AND GPL-3.0-or-later"
+SPDX-License-Identifier = "CC-BY-4.0 AND AGPL-3.0-or-later"

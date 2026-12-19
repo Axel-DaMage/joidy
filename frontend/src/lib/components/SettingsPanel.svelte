@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { browser } from '$app/env';
-  import { ArrowLeft, CircleCheckBig, Save, TriangleAlert } from 'lucide-svelte';
+  import { ArrowLeft, CircleCheckBig, Save, TriangleAlert } from '$lib/icons';
   import DynamicIcon from './DynamicIcon.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import SettingsAppearance from './SettingsAppearance.svelte';
@@ -30,6 +30,7 @@
     onClose?: () => void;
   }
 
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
   let { section = $bindable('appearance'), onClose }: Props = $props();
 
   // Section order mirrors the old drawer stack (#1671). `devOnly`/`installOnly`
@@ -74,6 +75,9 @@
     gemini_api_key: '',
     obsidian_vault_path: '',
     daily_notes_folder: '',
+    vault_inbox_folder: '',
+    vault_objectives_folder: '',
+    vault_skills_folder: '',
     github_token: '',
     github_username: '',
     github_client_id: '',
@@ -137,6 +141,9 @@
         gemini_api_key: config.gemini_api_key || '',
         obsidian_vault_path: config.obsidian_vault_path || '',
         daily_notes_folder: config.daily_notes_folder || '',
+        vault_inbox_folder: config.vault_inbox_folder || '',
+        vault_objectives_folder: config.vault_objectives_folder || '',
+        vault_skills_folder: config.vault_skills_folder || '',
         github_token: '',
         github_username: config.github_username || '',
         github_client_id: config.github_client_id || '',
@@ -167,7 +174,7 @@
       savedTimer = null;
     }
     try {
-      const configToSave: Record<string, any> = { ...systemConfig };
+      const configToSave: Record<string, string> = { ...systemConfig };
       // Omit empty secrets so we don't overwrite existing configured values
       // with empty strings. GET /config never returns secret values, so these
       // fields are always '' here even when configured on the server (#1304).
@@ -188,7 +195,7 @@
           ([k, v]) =>
             (v || isConfigured(k)) && k !== 'telegram_bot_token' && k !== 'telegram_allowed_user_id'
         )
-        .map(([k, v]) => k);
+        .map(([k]) => k);
       if (result.requires_restart && result.restart_reason) {
         configRestartNotice = result.restart_reason;
       }
@@ -197,8 +204,8 @@
         configSaved = false;
         savedTimer = null;
       }, 2500);
-    } catch (e: any) {
-      configMessage = 'Error: ' + (e.message || 'Failed to save');
+    } catch (e) {
+      configMessage = 'Error: ' + (e instanceof Error ? e.message : 'Failed to save');
     } finally {
       configSaving = false;
     }

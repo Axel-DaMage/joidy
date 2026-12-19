@@ -1,3 +1,4 @@
+import json
 import os
 import re
 
@@ -5,8 +6,8 @@ from config import settings
 from models.note import EmbeddingFailure, Note, NoteEmbedding, NoteLink, NoteTag, Tag
 from services.gamification_engine import (
     GamificationResult,
+    no_award_result,
     process_event,
-    xp_for,
 )
 from services.goal_service import sync_goals_from_note
 from services.response_cache import invalidate_cache_groups
@@ -19,6 +20,57 @@ from services.tag_graph import (
 from services.vault_paths import normalize_source_path, resolve_confined_source_path
 from sqlalchemy import insert
 from sqlalchemy.orm import Session, selectinload
+
+# Provenance reserved for ingested (pre-existing) content — the notes router
+# already clamps these to "joidy" for non-internal callers (#1332). Content
+# arriving under them, or via ``from_vault`` watcher/webhook traffic, is
+# inventory rather than accomplishment and must never award XP or
+# streak/first-of-day credit (#1828). A genuinely new vault write cannot be
+# distinguished from migrated or sync-dropped content, so the anti-farming
+# rule is conservative: no vault-ingested write earns anything.
+_IMPORT_SOURCES = {"obsidian", "import"}
+
+# XP events attributable to a note's lifetime and therefore reversible on
+# deletion: the creation award (the creation event itself plus the per-tag
+# ``tag_added`` rows fired during ``create_note``, which carry ``note_id``
+# metadata since #1828) and every ``note_edited`` award from ``update_note``.
+# Without the edit rows a create→edit→delete cycle would farm XP.
+_REVERSIBLE_XP_EVENT_TYPES = ("note_created", "note_imported_obsidian", "tag_added", "note_edited")
+
+
+def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
+    """Return each note's lifetime award as recorded in the XPEvent ledger
+    (#1828): creation XP plus every ``note_edited`` award attributed to it.
+
+    Deletion reversal must reconcile with the ledger rather than assume flat
+    values: imported notes (zero award) revert zero, and notes awarded under a
+    different XP table revert what they were really granted. Rows without
+    ``note_id`` in ``metadata_json`` (e.g. ``tag_added`` events written before
+    #1828) cannot be attributed and are not reverted.
+    """
+    from models.gamification import XPEvent
+
+    awarded: dict[int, int] = {}
+    if not note_ids:
+        return awarded
+    rows = (
+        db.query(XPEvent.xp, XPEvent.metadata_json)
+        .filter(
+            XPEvent.event_type.in_(_REVERSIBLE_XP_EVENT_TYPES),
+            XPEvent.xp > 0,
+            XPEvent.metadata_json.like('%"note_id":%'),
+        )
+        .all()
+    )
+    for xp, metadata_json in rows:
+        try:
+            metadata = json.loads(metadata_json)
+        except (TypeError, ValueError):
+            continue
+        note_id = metadata.get("note_id") if isinstance(metadata, dict) else None
+        if note_id in note_ids:
+            awarded[note_id] = awarded.get(note_id, 0) + xp
+    return awarded
 
 
 def rebuild_derived_data(db: Session) -> None:
@@ -37,7 +89,7 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
     Confinement (#1287, #1314): the target is resolved with
     ``resolve_confined_source_path`` — realpath + commonpath against the
     effective vault root, ``.md`` only, and no hidden dirs (``.obsidian`` …)
-    or ``_joidy/`` — so prefix confusion (``/vault_evil``) and planted
+    or hidden directories — so prefix confusion (``/vault_evil``) and planted
     symlinks can never redirect the write outside the vault.
     """
     if from_vault:
@@ -163,14 +215,24 @@ def create_note(
     db.flush()
     touched_tag_ids: set[int] = set()
 
+    # Ingestion of pre-existing content (vault watcher, webhook, bulk import)
+    # is not an accomplishment: skip the creation event, the per-tag awards
+    # and any streak/first-of-day side effects entirely (#1828).
+    earns_xp = not from_vault and source not in _IMPORT_SOURCES
+
     for tag_name in tags:
         tag = get_or_create_tag(db, tag_name)
         db.add(NoteTag(note_id=note.id, tag_id=tag.id))
         touched_tag_ids.add(tag.id)
-        process_event(db, "tag_added")
+        if earns_xp:
+            # The note_id lets deletion reversal attribute this creation-time
+            # tag award back to the note (#1828).
+            process_event(db, "tag_added", {"note_id": note.id})
 
-    event = "note_imported_obsidian" if source == "obsidian" else "note_created"
-    gami = process_event(db, event, {"note_id": note.id})
+    if earns_xp:
+        gami = process_event(db, "note_created", {"note_id": note.id})
+    else:
+        gami = no_award_result(db)
 
     sync_note_links(db, note.id, content)
     if sync_goals:
@@ -232,6 +294,11 @@ def update_note(
 
     gami = None
     touched_tag_ids: set[int] = set()
+    # Vault-sourced updates (watcher live events, bulk re-scans, webhook
+    # syncs) ingest content the user did not produce through Joidy — same
+    # zero-award rule as create_note (#1828). Joidy-side edits of vault notes
+    # still earn note_edited as before.
+    earns_xp = not from_vault
 
     if title is not None:
         note.title = sanitize_title(title)
@@ -243,7 +310,7 @@ def update_note(
         content = sanitize_content(content)
         old_len = len(note.content)
         note.content = content
-        if abs(len(content) - old_len) > 50:
+        if earns_xp and abs(len(content) - old_len) > 50:
             gami = process_event(db, "note_edited", {"note_id": note.id})
     if tags is not None:
         touched_tag_ids = {tag_id for (tag_id,) in db.query(NoteTag.tag_id).filter(NoteTag.note_id == note_id).all()}
@@ -258,7 +325,10 @@ def update_note(
             touched_tag_ids.add(tag.id)
 
     if gami is None:
-        gami = process_event(db, "note_edited", {"note_id": note.id})
+        if earns_xp:
+            gami = process_event(db, "note_edited", {"note_id": note.id})
+        else:
+            gami = no_award_result(db)
 
     if content is not None:
         sync_note_links(db, note.id, content)
@@ -308,14 +378,19 @@ def delete_note(db: Session, note_id: int) -> bool:
 
     touched_tag_ids = {nt.tag_id for nt in note.tags}
 
-    # Revert XP awarded for note creation to prevent XP farming
+    # Revert the XP actually awarded over the note's lifetime to prevent XP
+    # farming — reconciled against the ledger (#1828): an imported note that
+    # earned nothing reverts zero, and a user note reverts its recorded
+    # note_created + creation-time tag_added + note_edited rows rather than a
+    # flat guess — so create→edit→delete cycles net zero too.
     from models.gamification import UserStats, XPEvent
 
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
     if stats:
-        xp_to_revert = xp_for("note_created", db, 10)
-        stats.total_xp = max(0, stats.total_xp - xp_to_revert)
-        db.add(XPEvent(event_type="note_deleted", xp=-xp_to_revert, metadata_json=f'{{"note_id": {note_id}}}'))
+        xp_to_revert = _note_xp_awards_by_note(db, {note_id}).get(note_id, 0)
+        if xp_to_revert:
+            stats.total_xp = max(0, stats.total_xp - xp_to_revert)
+            db.add(XPEvent(event_type="note_deleted", xp=-xp_to_revert, metadata_json=f'{{"note_id": {note_id}}}'))
 
     db.delete(note)
     sync_tag_cooccurrences_for_tags(db, touched_tag_ids)
@@ -449,20 +524,24 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
     deleted_ids = [n.id for n in notes]
     touched_tag_ids = {nt.tag_id for n in notes for nt in n.tags}
 
-    # Revert XP awarded for note creation to prevent XP farming — one
-    # UserStats read, one ``note_deleted`` XPEvent row per deleted note, and
-    # a single clamped subtraction (equivalent to the sequential per-note
-    # ``max(0, total - xp)`` updates).
+    # Revert the XP actually awarded over each note's lifetime to prevent XP
+    # farming — reconciled per note against the XPEvent ledger (#1828)
+    # instead of the flat ``note_created`` value: one UserStats read, one
+    # ledger lookup (creation + note_edited awards), one ``note_deleted`` row
+    # per note that had a recorded award, and a single clamped subtraction
+    # (equivalent to the sequential per-note ``max(0, total - xp)`` updates).
     from models.gamification import UserStats, XPEvent
 
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
     if stats:
-        xp_to_revert = xp_for("note_created", db, 10)
-        stats.total_xp = max(0, stats.total_xp - xp_to_revert * len(deleted_ids))
-        db.add_all(
-            XPEvent(event_type="note_deleted", xp=-xp_to_revert, metadata_json=f'{{"note_id": {nid}}}')
-            for nid in deleted_ids
-        )
+        awards = _note_xp_awards_by_note(db, set(deleted_ids))
+        total_revert = sum(awards.values())
+        if total_revert:
+            stats.total_xp = max(0, stats.total_xp - total_revert)
+            db.add_all(
+                XPEvent(event_type="note_deleted", xp=-xp, metadata_json=f'{{"note_id": {nid}}}')
+                for nid, xp in awards.items()
+            )
 
     from models.github import GitHubItem
     from models.goal import Goal

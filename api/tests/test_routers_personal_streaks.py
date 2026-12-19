@@ -135,8 +135,9 @@ def test_undo_checkin(client: TestClient):
     create = client.post("/personal-streaks/", json={"name": "Undo Streak"})
     streak_id = create.json()["id"]
 
-    today = date.today().isoformat()
-    client.post(f"/personal-streaks/{streak_id}/checkin", json={"check_date": today})
+    # No explicit check_date: undo targets the server-side logical day (#1818),
+    # so the check-in must be written against the same default.
+    client.post(f"/personal-streaks/{streak_id}/checkin", json={})
     response = client.delete(f"/personal-streaks/{streak_id}/checkin")
     assert response.status_code == 200
     assert response.json()["today_checked"] is False
@@ -415,3 +416,129 @@ def test_mood_valid_payload_still_works(client: TestClient):
     resp = client.post("/mood/", json={"score": 4, "note": "Solid day"})
     assert resp.status_code == 200
     assert resp.json()["score"] == 4
+
+
+# ── POST /{id}/fail-day — manual per-day fail/skip (#1901) ─────────────────────
+
+
+def test_fail_day_marks_today_failed(client: TestClient):
+    """Failing today resolves the pending check-in and records a failed day."""
+    create = client.post("/personal-streaks/", json={"name": "Fail Streak"})
+    streak_id = create.json()["id"]
+    assert create.json()["today_checked"] is False
+    assert create.json()["total_checkins"] == 0
+
+    response = client.post(f"/personal-streaks/{streak_id}/fail-day", json={})
+    assert response.status_code == 200
+    data = response.json()
+    # Pending check-in is resolved, but no check-in was counted.
+    assert data["today_checked"] is True
+    assert data["total_checkins"] == 0
+    today_entry = data["history"][-1]
+    assert today_entry["checked"] is False
+    assert today_entry["failed"] is True
+
+
+def test_fail_day_past_date(client: TestClient):
+    """A past unchecked day can be retro-failed; today stays pending."""
+    create = client.post("/personal-streaks/", json={"name": "Retro Fail"})
+    streak_id = create.json()["id"]
+
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    response = client.post(f"/personal-streaks/{streak_id}/fail-day", json={"date": yesterday})
+    assert response.status_code == 200
+    data = response.json()
+    past_entry = next(h for h in data["history"] if h["date"] == yesterday)
+    assert past_entry["failed"] is True
+    assert past_entry["checked"] is False
+    # Today is still an unresolved pending check-in.
+    assert data["today_checked"] is False
+
+
+def test_fail_day_rejects_invalid_dates(client: TestClient):
+    create = client.post("/personal-streaks/", json={"name": "Date Guard"})
+    streak_id = create.json()["id"]
+
+    far_past = (date.today() - timedelta(days=6 * 366)).isoformat()
+    future = (date.today() + timedelta(days=3)).isoformat()
+    for bad in (far_past, future):
+        response = client.post(f"/personal-streaks/{streak_id}/fail-day", json={"date": bad})
+        assert response.status_code == 422, f"expected 422 for {bad}"
+
+
+def test_fail_day_already_checked_in(client: TestClient):
+    """A real check-in (or a spent freeze) covers the day — cannot retro-fail."""
+    create = client.post("/personal-streaks/", json={"name": "Checked Day"})
+    streak_id = create.json()["id"]
+    client.post(f"/personal-streaks/{streak_id}/checkin", json={})
+
+    response = client.post(f"/personal-streaks/{streak_id}/fail-day", json={})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Day already checked in"
+
+
+def test_fail_day_is_idempotent(client: TestClient, db_session):
+    create = client.post("/personal-streaks/", json={"name": "Idempotent Fail"})
+    streak_id = create.json()["id"]
+
+    assert client.post(f"/personal-streaks/{streak_id}/fail-day", json={}).status_code == 200
+    response = client.post(f"/personal-streaks/{streak_id}/fail-day", json={})
+    assert response.status_code == 200
+
+    rows = db_session.query(StreakCheckIn).filter(StreakCheckIn.streak_id == streak_id).all()
+    assert len(rows) == 1
+    assert rows[0].failed is True
+
+
+def test_fail_day_reversed_by_checkin(client: TestClient):
+    """Checking in after a manual fail flips the record back to a real check-in."""
+    create = client.post("/personal-streaks/", json={"name": "Fail Then Check"})
+    streak_id = create.json()["id"]
+
+    client.post(f"/personal-streaks/{streak_id}/fail-day", json={})
+    response = client.post(f"/personal-streaks/{streak_id}/checkin", json={})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["today_checked"] is True
+    assert data["total_checkins"] == 1
+    today_entry = data["history"][-1]
+    assert today_entry["checked"] is True
+    assert "failed" not in today_entry
+
+
+def test_undo_checkin_clears_failed_day(client: TestClient, db_session):
+    """Undoing removes the failed record — the day is pending again."""
+    create = client.post("/personal-streaks/", json={"name": "Undo Fail"})
+    streak_id = create.json()["id"]
+
+    client.post(f"/personal-streaks/{streak_id}/fail-day", json={})
+    response = client.delete(f"/personal-streaks/{streak_id}/checkin")
+    assert response.status_code == 200
+    assert response.json()["today_checked"] is False
+    assert db_session.query(StreakCheckIn).filter(StreakCheckIn.streak_id == streak_id).count() == 0
+
+
+def test_fail_day_not_found(client: TestClient):
+    response = client.post("/personal-streaks/9999/fail-day", json={})
+    assert response.status_code == 404
+
+
+def test_fail_day_excluded_from_stats(client: TestClient):
+    """A failed day is not a check-in for global stats."""
+    client.post("/personal-streaks/", json={"name": "Stats Fail"})
+    resp = client.post("/personal-streaks/", json={"name": "Stats Fail 2"})
+    streak_id = resp.json()["id"]
+
+    before = client.get("/personal-streaks/stats").json()["total_checkins"]
+    client.post(f"/personal-streaks/{streak_id}/fail-day", json={})
+    after = client.get("/personal-streaks/stats").json()["total_checkins"]
+    assert after == before
+
+
+def test_fail_day_system_streak_forbidden(client: TestClient, db_session):
+    """System streaks are ritual-driven — manual fail marks are rejected."""
+    from services.personal_streak_service import DAILY_RITUAL_SYSTEM_KEY, ensure_system_streak
+
+    streak = ensure_system_streak(db_session, DAILY_RITUAL_SYSTEM_KEY)
+    response = client.post(f"/personal-streaks/{streak.id}/fail-day", json={})
+    assert response.status_code == 403

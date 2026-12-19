@@ -9,9 +9,8 @@
 
   import { onMount, onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
-  import Music from 'lucide-svelte/icons/music';
-  import ExternalLink from 'lucide-svelte/icons/external-link';
-  import { api, type SpotifyStatus } from '$lib/api';
+  import { Music, ExternalLink } from '$lib/icons';
+    import { api, type SpotifyStatus } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
   import {
     getSpotifyTokenOverride,
@@ -95,8 +94,8 @@
           connectError = $t('spotify.connectTimeout');
         }
       }, 300000);
-    } catch (e: any) {
-      connectError = e?.message || $t('spotify.connectError');
+    } catch (e) {
+      connectError = e instanceof Error ? e.message : $t('spotify.connectError');
       connecting = false;
     }
   }
@@ -112,8 +111,8 @@
       } else {
         showNotification($t('spotify.disconnected'), 'info');
       }
-    } catch (e: any) {
-      showNotification(e?.message || $t('spotify.disconnectError'), 'error');
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : $t('spotify.disconnectError'), 'error');
     } finally {
       disconnecting = false;
     }

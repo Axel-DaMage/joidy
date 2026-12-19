@@ -25,7 +25,7 @@ Incluye estas badges en forks o herramientas relacionadas:
 
 ```markdown
 [![Joidy](https://img.shields.io/badge/Powered%20by-Joidy-8B5CF6)](https://github.com/Axel-DaMage/joidy)
-[![License](https://img.shields.io/badge/License-GPL_v3-181717)](https://github.com/Axel-DaMage/joidy/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/License-AGPL_v3-181717)](https://github.com/Axel-DaMage/joidy/blob/main/LICENSE)
 ```
 
 ## Código de conducta

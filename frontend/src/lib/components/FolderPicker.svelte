@@ -1,47 +1,36 @@
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte';
   import type { FlatNode } from '$lib/utils/fileTree';
-  import FolderRoot from 'lucide-svelte/icons/folder-root';
+  import { FolderRoot } from '$lib/icons';
   import DynamicIcon from './DynamicIcon.svelte';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
 
   interface Props {
     flatNodes?: FlatNode[];
-    onclose?: () => void;
-    onselect?: (path: string) => void;
+    onClose?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onSelect?: (path: string) => void;
   }
 
-  let { flatNodes = [], onclose = undefined, onselect = undefined }: Props = $props();
-
-  // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:close`
-  // callers working, the `on*` props are the runes-style callback API (#1271).
-  const dispatch = createEventDispatcher<{
-    close: void;
-    select: string;
-  }>();
+  const { flatNodes = [], onClose = undefined, onSelect = undefined }: Props = $props();
 
   function emitClose() {
-    dispatch('close');
-    onclose?.();
+    onClose?.();
   }
 
   function emitSelect(path: string) {
-    dispatch('select', path);
-    onselect?.(path);
+    onSelect?.(path);
   }
 
   let selectedPath = $state('');
   let search = $state('');
 
-  let folders = $derived(flatNodes.filter(n => n.type === 'folder' && (!search || n.path.toLowerCase().includes(search.toLowerCase()))));
+  const folders = $derived(flatNodes.filter(n => n.type === 'folder' && (!search || n.path.toLowerCase().includes(search.toLowerCase()))));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="folder-picker-backdrop" onclick={emitClose} role="presentation">
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="folder-picker"
     onclick={(e) => e.stopPropagation()}
@@ -64,7 +53,7 @@
         <FolderRoot size={12} />
         (Raíz)
       </button>
-      {#each folders as f}
+      {#each folders as f (f.path)}
         <button
           class="folder-opt"
           class:selected={selectedPath === f.path}

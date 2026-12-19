@@ -1,11 +1,6 @@
 <script lang="ts">
-  import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
-  import SkipForward from 'lucide-svelte/icons/skip-forward';
-  import TimerIcon from 'lucide-svelte/icons/timer';
-  import Crosshair from 'lucide-svelte/icons/crosshair';
-  import Play from 'lucide-svelte/icons/play';
-  import Square from 'lucide-svelte/icons/square';
-  import {
+  import { RotateCcw, SkipForward, Timer as TimerIcon, Crosshair, Play, Square } from '$lib/icons';
+            import {
     phase,
     running,
     secondsLeft,
@@ -20,8 +15,6 @@
   import {
     isActive as focusActive,
     focusSession,
-    config as focusConfig,
-    updateConfig,
     startFocusMode,
     stopFocusMode,
   } from '$lib/stores/focusMode';
@@ -38,9 +31,9 @@
   const R = 42;
   const CIRC = 2 * Math.PI * R;
 
-  let progress = $derived($secondsLeft / $totalSec);
-  let dashOffset = $derived(CIRC * (1 - progress));
-  let timerParts = $derived(getTimerParts($secondsLeft));
+  const progress = $derived($secondsLeft / $totalSec);
+  const dashOffset = $derived(CIRC * (1 - progress));
+  const timerParts = $derived(getTimerParts($secondsLeft));
 
   const PHASE_LABEL_KEYS: Record<string, string> = {
     work: 'executionPage.phase.work',
@@ -57,45 +50,27 @@
     return () => clearInterval(id);
   });
 
-  let focusElapsedSec = $derived(
+  const focusElapsedSec = $derived(
     $focusActive && $focusSession.startTime !== null
       ? Math.max(0, Math.floor((now - $focusSession.startTime) / 1000))
       : 0
   );
-  let focusElapsedLabel = $derived(
+  const focusElapsedLabel = $derived(
     `${String(Math.floor(focusElapsedSec / 60)).padStart(2, '0')}:${String(
       focusElapsedSec % 60
     ).padStart(2, '0')}`
   );
 
-  // Live XP estimate — mirrors stopFocusMode()'s award formula.
-  let focusXpEstimate = $derived.by(() => {
+  // Live XP estimate — mirrors stopFocusMode()'s award formula. The pomodoro
+  // workMins pref is the single source of truth for the default length
+  // (#1890); focusSession.duration carries one-off overrides.
+  const focusXpEstimate = $derived.by(() => {
     if (!$focusActive || $focusSession.startTime === null) return 0;
     const elapsedMin = Math.max(1, Math.round(focusElapsedSec / 60));
-    let xp = Math.min(elapsedMin, $focusSession.duration || $focusConfig.duration);
+    let xp = Math.min(elapsedMin, $focusSession.duration || $workMins);
     if ($running && xp < 5) xp = 5;
     return xp;
   });
-
-  // Focus config inputs — local state so typing doesn't fight the store;
-  // committed on change.
-  let fDur = $state(25);
-  let fBrk = $state(5);
-  let fCyc = $state(4);
-  $effect(() => {
-    const c = $focusConfig;
-    fDur = c.duration;
-    fBrk = c.breakDuration;
-    fCyc = c.cyclesBeforeLongBreak;
-  });
-
-  function commitFocusConfig() {
-    updateConfig({
-      duration: Number(fDur),
-      breakDuration: Number(fBrk),
-      cyclesBeforeLongBreak: Number(fCyc),
-    });
-  }
 
   function toggleFocus() {
     if ($focusActive) {
@@ -125,7 +100,7 @@
               values: { done: $pomodorosDone % 4, total: 4 },
             })}
           >
-            {#each Array(4) as _, i}
+            {#each [0, 1, 2, 3] as i (i)}
               <span class="pdot" class:lit={i < $pomodorosDone % 4} aria-hidden="true"></span>
             {/each}
           </div>
@@ -165,7 +140,7 @@
               values: { done: $pomodorosDone % 4, total: 4 },
             })}
           >
-            {#each Array(4) as _, i}
+            {#each [0, 1, 2, 3] as i (i)}
               <span class="pdot" class:lit={i < $pomodorosDone % 4} aria-hidden="true"></span>
             {/each}
           </div>
@@ -237,7 +212,7 @@
       <div class="focus-session">
         <span class="focus-elapsed mono">{focusElapsedLabel}</span>
         <span class="focus-meta caption">
-          {$t('executionPage.focusOf', { values: { minutes: $focusSession.duration || $focusConfig.duration } })}
+          {$t('executionPage.focusOf', { values: { minutes: $focusSession.duration || $workMins } })}
         </span>
       </div>
       <button class="btn btn-ghost focus-stop" onclick={() => stopFocusMode()}>
@@ -249,42 +224,6 @@
         <Play size={12} />
         {$t('executionPage.focusStart')}
       </button>
-
-      <div class="focus-config">
-        <label class="cfg-field">
-          <span class="cfg-label">{$t('executionPage.focusCfgWork')}</span>
-          <input
-            type="number"
-            min="1"
-            max="180"
-            class="dur-input mono"
-            bind:value={fDur}
-            onchange={commitFocusConfig}
-          />
-        </label>
-        <label class="cfg-field">
-          <span class="cfg-label">{$t('executionPage.focusCfgBreak')}</span>
-          <input
-            type="number"
-            min="1"
-            max="120"
-            class="dur-input mono"
-            bind:value={fBrk}
-            onchange={commitFocusConfig}
-          />
-        </label>
-        <label class="cfg-field">
-          <span class="cfg-label">{$t('executionPage.focusCfgCycles')}</span>
-          <input
-            type="number"
-            min="1"
-            max="20"
-            class="dur-input mono"
-            bind:value={fCyc}
-            onchange={commitFocusConfig}
-          />
-        </label>
-      </div>
     {/if}
   </div>
 </section>
@@ -557,37 +496,6 @@
   }
   .focus-start:hover {
     background: color-mix(in srgb, var(--xp) 10%, transparent);
-  }
-
-  .focus-config {
-    display: flex;
-    gap: var(--s2);
-  }
-
-  .cfg-field {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .cfg-label {
-    font-size: 9px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-  }
-
-  .cfg-field .dur-input {
-    width: 100%;
-    text-align: left;
-    font-size: 12px;
-    padding: 4px 6px;
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
   }
 
 </style>

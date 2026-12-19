@@ -1,11 +1,7 @@
 <script lang="ts">
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import Sun from 'lucide-svelte/icons/sun';
-  import Moon from 'lucide-svelte/icons/moon';
-  import Zap from 'lucide-svelte/icons/zap';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import ListPlus from 'lucide-svelte/icons/list-plus';
-  import { t } from 'svelte-i18n';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { Inbox, Sun, Moon, Zap, Trash2, ListPlus } from '$lib/icons';
+            import { t } from 'svelte-i18n';
   import { api, type Goal, type GoalContext } from '$lib/api';
   import {
     GOAL_CONTEXTS,
@@ -21,13 +17,16 @@
 
   interface Props {
     goals: Goal[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpen?: (goal: Goal) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     getGoalColor?: (goal: Goal) => string;
   }
 
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
   let { goals = $bindable(), onOpen, getGoalColor = () => 'var(--accent)' }: Props = $props();
 
-  let items = $derived(inboxGoals(goals));
+  const items = $derived(inboxGoals(goals));
 
   const CONTEXT_ICONS: Record<GoalContext, typeof Zap> = {
     ANY: Zap,
@@ -71,7 +70,7 @@
   }
 
   function setBusy(goalId: number, busy: boolean) {
-    const next = new Set(busyIds);
+    const next = new SvelteSet(busyIds);
     if (busy) next.add(goalId);
     else next.delete(goalId);
     busyIds = next;

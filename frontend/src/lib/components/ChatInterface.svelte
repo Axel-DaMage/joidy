@@ -1,11 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import Send from 'lucide-svelte/icons/send';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import LoaderCircle from 'lucide-svelte/icons/loader-circle';
-  import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
-  import { Marked } from 'marked';
+  import { Send, Sparkles, Trash2, LoaderCircle, RotateCcw } from '$lib/icons';
+          import { Marked } from 'marked';
   import DOMPurify from 'dompurify';
   import { authorizeUploadUrls } from '$lib/utils/markdown';
   import {
@@ -40,8 +36,8 @@
     'Dame un resumen de mi progreso',
   ];
 
-  let isEmpty = $derived($messages.length === 0);
-  let activeSuggestions = $derived(isEmpty ? defaultSuggestions : $suggestions);
+  const isEmpty = $derived($messages.length === 0);
+  const activeSuggestions = $derived(isEmpty ? defaultSuggestions : $suggestions);
 
   async function scrollToBottom() {
     await tick();
@@ -57,8 +53,8 @@
   }
 
   $effect(() => {
-    $messages.length;
-    $isLoading;
+    void $messages.length;
+    void $isLoading;
     scrollToBottom();
   });
 
@@ -121,7 +117,7 @@
           Pregunta sobre tus notas, metas y progreso. Joidy usa tu contexto personal para responder.
         </p>
         <div class="suggestions">
-          {#each defaultSuggestions as s}
+          {#each defaultSuggestions as s (s)}
             <button
               class="suggestion-chip"
               onclick={() => handleSuggestion(s)}
@@ -142,6 +138,7 @@
               {msg.role === 'user' ? $t('chat.you') : $t('chat.assistantName')}:
             </span>
             {#if msg.role === 'assistant'}
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
               <div class="markdown">{@html renderMarkdown(msg.content)}</div>
               {#if msg.sources?.length}
                 <div class="sources">
@@ -178,7 +175,7 @@
 
       {#if activeSuggestions.length && !$isLoading}
         <div class="followup-suggestions">
-          {#each activeSuggestions as s}
+          {#each activeSuggestions as s, i (i)}
             <button class="suggestion-chip small" onclick={() => handleSuggestion(s)}>
               {s}
             </button>

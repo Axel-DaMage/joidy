@@ -6,21 +6,9 @@
   //   <768px     single column with a tab bar to switch panes
   // Panes (GoalEditorContent / GoalEditorPreview / GoalPropertiesPanel) read
   // and write the store directly — no prop drilling past one level.
-  import { createEventDispatcher, onDestroy, onMount } from 'svelte';
-  import Eye from 'lucide-svelte/icons/eye';
-  import EyeOff from 'lucide-svelte/icons/eye-off';
-  import Save from 'lucide-svelte/icons/save';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import X from 'lucide-svelte/icons/x';
-  import Maximize from 'lucide-svelte/icons/maximize';
-  import Settings from 'lucide-svelte/icons/settings';
-  import CheckCircle2 from 'lucide-svelte/icons/check-circle-2';
-  import Sun from 'lucide-svelte/icons/sun';
-  import Moon from 'lucide-svelte/icons/moon';
-  import Zap from 'lucide-svelte/icons/zap';
-  import Pencil from 'lucide-svelte/icons/pencil';
-  import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
-  import 'highlight.js/styles/github-dark.css';
+  import { onDestroy, onMount } from 'svelte';
+  import { Eye, EyeOff, Save, Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
+                          import 'highlight.js/styles/github-dark.css';
   import { api, type Goal, type GoalContext, type Note, type Tag as TagType } from '$lib/api';
   import { t } from 'svelte-i18n';
   import { logger } from '$lib/utils/logger';
@@ -42,21 +30,37 @@
     content?: string;
     notes?: Note[];
     tags?: TagType[];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
+    // Runes-style callback props — the Svelte 5 replacement for
+    // createEventDispatcher events (#1271).
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onSave?: (detail: { title: string; content: string }) => void;
+    onCancel?: () => void;
+    onDelete?: () => void;
+    onComplete?: () => void;
+    onEdit?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onContextChange?: (detail: { context: GoalContext; goal: Goal }) => void;
+    /** Fired when the properties panel persists a field change (#935). */
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onGoalUpdate?: (detail: { goal: Goal }) => void;
   }
 
-  let { goal = null, content = '', notes = [], tags = [], onCreateNote }: Props = $props();
-
-  const dispatch = createEventDispatcher<{
-    save: { title: string; content: string };
-    cancel: void;
-    delete: void;
-    complete: void;
-    edit: void;
-    contextChange: { context: GoalContext; goal: Goal };
-    /** Fired when the properties panel persists a field change (#935). */
-    goalUpdate: { goal: Goal };
-  }>();
+  const {
+    goal = null,
+    content = '',
+    notes = [],
+    tags = [],
+    onCreateNote,
+    onSave = undefined,
+    onCancel = undefined,
+    onDelete = undefined,
+    onComplete = undefined,
+    onEdit = undefined,
+    onContextChange = undefined,
+    onGoalUpdate = undefined,
+  }: Props = $props();
 
   // ── Store sync ─────────────────────────────────────────────────────────────
   // The store is the single source of truth for panes; props flow in one way.
@@ -97,11 +101,7 @@
   // ── Energy context (#1200) ────────────────────────────────────────────────
   // ANY is the default so classification stays optional. Persisted immediately
   // via the goal update endpoint.
-  let goalContext = $state<GoalContext>('ANY');
-
-  $effect(() => {
-    goalContext = goal?.context ?? 'ANY';
-  });
+  let goalContext = $derived<GoalContext>(goal?.context ?? 'ANY');
 
   const CONTEXT_OPTIONS: GoalContext[] = ['ANY', 'MORNING', 'NIGHT'];
   const CONTEXT_LABEL_KEYS: Record<GoalContext, string> = {
@@ -123,7 +123,7 @@
     try {
       const updated = await api.goals.update(goal.id, { context: ctx });
       goalEditor.goal = updated;
-      dispatch('contextChange', { context: ctx, goal: updated });
+      onContextChange?.({ context: ctx, goal: updated });
     } catch (e) {
       goalContext = prev;
       logger.error('[GoalEditor] context update failed:', e);
@@ -137,7 +137,7 @@
   let showRecoveryPrompt = $state(false);
   let recoveredDraft = $state<{ title: string; content: string; tags: string[] } | null>(null);
 
-  let draftKey = $derived(goal ? `joidy-goal-draft-${goal.id}` : null);
+  const draftKey = $derived(goal ? `joidy-goal-draft-${goal.id}` : null);
 
   function saveDraft() {
     if (!draftKey) return;
@@ -197,7 +197,7 @@
       timers.timeout(() => (goalEditor.deleteConfirm = false), 3000);
       return;
     }
-    dispatch('delete');
+    onDelete?.();
   }
 
   // ── Zen mode (#270): sync with body class to hide layout chrome ────────────
@@ -214,15 +214,15 @@
     saveDraft();
   });
 
-  let wordCount = $derived(
+  const wordCount = $derived(
     goalEditor.content.trim() ? goalEditor.content.trim().split(/\s+/).length : 0
   );
-  let charCount = $derived(goalEditor.content.length);
+  const charCount = $derived(goalEditor.content.length);
 
   async function handleSave() {
     if (!goalEditor.title.trim()) return;
     goalEditor.saving = true;
-    dispatch('save', { title: goalEditor.title.trim(), content: goalEditor.content });
+    onSave?.({ title: goalEditor.title.trim(), content: goalEditor.content });
     goalEditor.saving = false;
     goalEditor.saved = true;
     if (draftKey) clearDraft(draftKey);
@@ -243,7 +243,7 @@
   }
 
   function handleGoalUpdate(updated: Goal) {
-    dispatch('goalUpdate', { goal: updated });
+    onGoalUpdate?.({ goal: updated });
   }
 
   const PANE_ORDER: GoalEditorPane[] = ['editor', 'preview', 'properties'];
@@ -274,7 +274,7 @@
       if (goalEditor.zenMode) {
         goalEditor.zenMode = false;
       } else {
-        dispatch('cancel');
+        onCancel?.();
       }
     }
   }
@@ -299,7 +299,7 @@
             aria-label={$t('goalsPage.contextLabel')}
             title={$t('goalsPage.contextHelper')}
           >
-            {#each CONTEXT_OPTIONS as ctx}
+            {#each CONTEXT_OPTIONS as ctx (ctx)}
               <button
                 class="context-chip"
                 class:active={goalContext === ctx}
@@ -348,7 +348,7 @@
         <button
           class="toolbar-btn complete-btn"
           class:completed={goal?.is_completed}
-          onclick={() => dispatch('complete')}
+          onclick={() => onComplete?.()}
           title={goal?.is_completed ? 'Marcar como pendiente' : 'Completar objetivo'}
         >
           <CheckCircle2 size={14} />
@@ -370,7 +370,7 @@
 
         <button
           class="toolbar-btn"
-          onclick={() => dispatch('edit')}
+          onclick={() => onEdit?.()}
           title={$t('goalEditor.editGoalSettings')}
         >
           <Settings size={14} />
@@ -389,7 +389,7 @@
 
         <button
           class="toolbar-btn"
-          onclick={() => dispatch('cancel')}
+          onclick={() => onCancel?.()}
           title={$t('goalEditor.close')}
           aria-label={$t('goalEditor.close')}
         >
@@ -472,7 +472,7 @@
       aria-labelledby="goal-tab-editor"
       aria-label={$t('goalEditor.editorPaneLabel')}
     >
-      <GoalEditorContent oninput={triggerAutosave} />
+      <GoalEditorContent onInput={triggerAutosave} />
     </div>
     <div
       class="pane pane-preview"
@@ -481,7 +481,7 @@
       aria-labelledby="goal-tab-preview"
       aria-label={$t('goalEditor.previewPaneLabel')}
     >
-      <GoalEditorPreview onrequestedit={showEditorPane} />
+      <GoalEditorPreview onRequestEdit={showEditorPane} />
     </div>
     <div
       class="pane pane-properties"

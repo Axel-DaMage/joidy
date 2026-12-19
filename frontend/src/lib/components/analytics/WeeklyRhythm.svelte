@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import CalendarRange from 'lucide-svelte/icons/calendar-range';
+  import { SvelteDate, SvelteMap } from 'svelte/reactivity';
+  import { CalendarRange } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';
@@ -20,7 +21,7 @@
 
   type DayRow = AnalyticsOverview['daily_activity'][number];
 
-  let { activity }: { activity?: DayRow[] } = $props();
+  const { activity }: { activity?: DayRow[] } = $props();
 
   interface Week {
     start: Date;
@@ -29,11 +30,11 @@
     days: number;
   }
 
-  let weeks = $derived.by<Week[]>(() => {
-    const map = new Map<string, Week>();
+  const weeks = $derived.by<Week[]>(() => {
+    const map = new SvelteMap<string, Week>();
     for (const d of activity ?? []) {
       const date = parseLocalDate(d.date);
-      const start = new Date(date);
+      const start = new SvelteDate(date);
       start.setDate(date.getDate() - ((date.getDay() + 6) % 7));
       const key = start.toDateString();
       const w = map.get(key) ?? { start, xp: 0, active: 0, days: 0 };
@@ -44,16 +45,16 @@
     }
     return [...map.values()];
   });
-  let max = $derived(Math.max(1, ...weeks.map((w) => w.xp)));
-  let avg = $derived(weeks.length ? weeks.reduce((a, w) => a + w.xp, 0) / weeks.length : 0);
-  let bestIdx = $derived(weeks.findIndex((w) => w.xp === Math.max(...weeks.map((x) => x.xp))));
-  let hasData = $derived(weeks.some((w) => w.xp > 0));
+  const max = $derived(Math.max(1, ...weeks.map((w) => w.xp)));
+  const avg = $derived(weeks.length ? weeks.reduce((a, w) => a + w.xp, 0) / weeks.length : 0);
+  const bestIdx = $derived(weeks.findIndex((w) => w.xp === Math.max(...weeks.map((x) => x.xp))));
+  const hasData = $derived(weeks.some((w) => w.xp > 0));
 
-  let monthFmt = $derived(new Intl.DateTimeFormat($locale, { month: 'short' }));
-  let dayFmt = $derived(new Intl.DateTimeFormat($locale, { day: 'numeric', month: 'short' }));
+  const monthFmt = $derived(new Intl.DateTimeFormat($locale, { month: 'short' }));
+  const dayFmt = $derived(new Intl.DateTimeFormat($locale, { day: 'numeric', month: 'short' }));
   // Month name under the first week of each month, skipped when it would
   // collide with the previous label.
-  let monthLabels = $derived.by(() => {
+  const monthLabels = $derived.by(() => {
     let last = -99;
     return weeks.map((w, i) => {
       const newMonth = i === 0 || w.start.getMonth() !== weeks[i - 1].start.getMonth();
@@ -107,7 +108,7 @@
         {/each}
       </div>
       <div class="wr-axis">
-        {#each weeks as _w, i (i)}
+        {#each [...weeks.keys()] as i (i)}
           <span class="wr-tick mono">{monthLabels[i]}</span>
         {/each}
       </div>

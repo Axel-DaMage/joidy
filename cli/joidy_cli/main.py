@@ -18,6 +18,7 @@ import typer
 from . import __version__, interactive, output, stack
 from .commands.auth import auth_app
 from .commands.goals import goals_app
+from .commands.integrations import integrations_app
 from .commands.meta import commands as _commands_cmd
 from .commands.meta import completion as _completion_cmd
 from .commands.notes import notes_app
@@ -43,6 +44,7 @@ app.add_typer(auth_app, name="auth")
 app.add_typer(notes_app, name="notes")
 app.add_typer(goals_app, name="goals")
 app.add_typer(streaks_app, name="streaks")
+app.add_typer(integrations_app, name="integrations")
 
 system_app = typer.Typer(help="Manage the Docker stack (delegated to scripts/joidy.sh).", no_args_is_help=True)
 app.add_typer(system_app, name="system")

@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { writable, derived } from 'svelte/store';
 import { browser } from '$app/env';
 import { SESSION_RESET_EVENT } from './session';
 
@@ -8,6 +8,99 @@ export interface Notification {
   type: 'info' | 'success' | 'level' | 'error';
   /** Optional link target rendered inside the toast (#1200 inbox shortcut). */
   href?: string;
+}
+
+/**
+ * Persistent history entry (#1900). Every emitted notification also lands
+ * here — newest first — so the header bell can reopen past events after the
+ * 4s toast lifetime. Entries carry user content (note titles, conflict
+ * names), so the key is registered in `USER_DATA_KEYS` (session.ts) and the
+ * store is wiped on SESSION_RESET_EVENT alongside the toasts.
+ */
+export interface NotificationHistoryEntry {
+  id: string;
+  message: string;
+  type: 'info' | 'success' | 'level' | 'error';
+  href?: string;
+  createdAt: number;
+  read: boolean;
+}
+
+export const NOTIFICATION_HISTORY_KEY = 'joidy-notification-history';
+// Hard bound on the persisted list — same flood-safety rationale as
+// MAX_NOTIFICATIONS for the toast list (#1500).
+const MAX_HISTORY_ENTRIES = 100;
+
+function loadHistory(): NotificationHistoryEntry[] {
+  if (!browser) return [];
+  try {
+    const raw = localStorage.getItem(NOTIFICATION_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (e): e is NotificationHistoryEntry =>
+        typeof e === 'object' &&
+        e !== null &&
+        typeof (e as NotificationHistoryEntry).id === 'string' &&
+        typeof (e as NotificationHistoryEntry).message === 'string' &&
+        typeof (e as NotificationHistoryEntry).createdAt === 'number' &&
+        typeof (e as NotificationHistoryEntry).read === 'boolean'
+    );
+  } catch {
+    return [];
+  }
+}
+
+export const notificationHistory = writable<NotificationHistoryEntry[]>(loadHistory());
+export const unreadNotificationCount = derived(notificationHistory, (entries) =>
+  entries.reduce((count, e) => count + (e.read ? 0 : 1), 0)
+);
+
+if (browser) {
+  // Persist on every mutation (subscribe fires synchronously). Storage can
+  // throw (private mode, quota) — degrade to in-memory history, never crash.
+  notificationHistory.subscribe((entries) => {
+    try {
+      localStorage.setItem(NOTIFICATION_HISTORY_KEY, JSON.stringify(entries));
+    } catch {
+      /* best-effort persistence */
+    }
+  });
+}
+
+/**
+ * Append an entry to the persistent history WITHOUT firing a toast — used by
+ * the WS handler for message types that never toast (#1900).
+ */
+export function recordNotification(
+  message: string,
+  type: NotificationHistoryEntry['type'] = 'info',
+  href?: string
+): void {
+  const entry: NotificationHistoryEntry = {
+    id: `hist-${++nextNotificationId}`,
+    message,
+    type,
+    href,
+    createdAt: Date.now(),
+    read: false,
+  };
+  notificationHistory.update((h) => [entry, ...h].slice(0, MAX_HISTORY_ENTRIES));
+}
+
+export function markNotificationRead(id: string): void {
+  notificationHistory.update((h) =>
+    h.map((e) => (e.id === id && !e.read ? { ...e, read: true } : e))
+  );
+}
+
+export function markAllNotificationsRead(): void {
+  notificationHistory.update((h) => h.map((e) => (e.read ? e : { ...e, read: true })));
+}
+
+export function clearNotificationHistory(): void {
+  notificationHistory.set([]);
 }
 
 export const notifications = writable<Notification[]>([]);
@@ -52,6 +145,11 @@ export function showNotification(
     }, 3000)
   );
 
+  // Single choke point (#1900): every toast that survives dedup also lands
+  // in the persistent history — deduped repeats are intentionally skipped so
+  // a flood cannot spam the archive either.
+  recordNotification(message, type, href);
+
   const id = `notif-${++nextNotificationId}`;
   notifications.update(ns => [...ns, { id, message, type, href }].slice(-MAX_NOTIFICATIONS));
   // intentional: auto-dismiss one-shot on a module store; tracked in
@@ -82,12 +180,20 @@ export function clearAllNotificationTimers(): void {
   dismissTimers.clear();
 }
 
-// Drop pending toasts on session reset (logout / 401) — messages can embed
-// user content (note titles, conflict names) that must not leak to the next
-// user on the same browser profile (#1325).
+// Drop pending toasts + history on session reset (logout / 401) — messages
+// can embed user content (note titles, conflict names) that must not leak to
+// the next user on the same browser profile (#1325, #1900).
 if (browser) {
   window.addEventListener(SESSION_RESET_EVENT, () => {
     clearAllNotificationTimers();
     notifications.set([]);
+    notificationHistory.set([]);
+    // The subscribe above just re-persisted `[]` — remove the key entirely
+    // so nothing survives the reset.
+    try {
+      localStorage.removeItem(NOTIFICATION_HISTORY_KEY);
+    } catch {
+      /* best-effort cleanup */
+    }
   });
 }

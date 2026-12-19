@@ -1,8 +1,8 @@
 <script lang="ts">
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
-  import Search from 'lucide-svelte/icons/search';
-  import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
-  import { goto } from '$app/navigation';
+  import { Search, SlidersHorizontal } from '$lib/icons';
+    import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import type { Note } from '$lib/api';
   import { folderMetaStore } from '$lib/stores/settings';
   import { extractFrontmatter, getFileIcon } from '$lib/utils/fileTree';
@@ -24,13 +24,17 @@
     // los persista en UserSettings y sobrevivan a salir/entrar del dashboard.
     ghState?: string;
     ghSearch?: string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSetFilter: (filter: string) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSetType: (type: string) => void;
     activeTab?: 'github' | 'recent-notes';
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onTabChange?: ((tab: 'github' | 'recent-notes') => void) | undefined;
     recentNotes?: Note[];
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     accentColor = '#6366F1',
     githubConnected = false,
@@ -50,6 +54,7 @@
     onTabChange = undefined,
     recentNotes = [],
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   // #1095 — el cuerpo ya no se dimensiona con un tope de filas (height fija), es dinámico
   const recentNotesLimit = 8;
@@ -59,10 +64,10 @@
   // the header keeps only the segmented tabs, search and one toggle button.
   let filtersOpen = $state(false);
 
-  let hasActiveFilters = $derived(ghType !== 'all' || ghFilter !== 'created' || ghState !== 'all');
+  const hasActiveFilters = $derived(ghType !== 'all' || ghFilter !== 'created' || ghState !== 'all');
 
-  let visiblePRs = $derived(githubPRs.filter((pr) => ghMatchesState(pr, ghState) && ghMatchesSearch(pr, ghSearch)));
-  let visibleIssues = $derived(githubIssues.filter((issue) => ghMatchesState(issue, ghState) && ghMatchesSearch(issue, ghSearch)));
+  const visiblePRs = $derived(githubPRs.filter((pr) => ghMatchesState(pr, ghState) && ghMatchesSearch(pr, ghSearch)));
+  const visibleIssues = $derived(githubIssues.filter((issue) => ghMatchesState(issue, ghState) && ghMatchesSearch(issue, ghSearch)));
 
   function ghMatchesState(item: { state?: string; merged_at?: string | null }, state: string): boolean {
     if (state === 'open') return item.state === 'open';
@@ -86,13 +91,13 @@
     }
   }
 
-  function getPrBadgeInfo(pr: any): { icon: string; color: string } {
+  function getPrBadgeInfo(pr: { state?: string; merged_at?: string | null }): { icon: string; color: string } {
     if (pr.merged_at) return { icon: 'GitMerge', color: '#8250DF' };
     if (pr.state === 'open') return { icon: 'GitPullRequest', color: '#238636' };
     return { icon: 'XCircle', color: '#F85149' };
   }
 
-  function getIssueInfo(issue: any): { icon: string; color: string } {
+  function getIssueInfo(issue: { state?: string }): { icon: string; color: string } {
     if (issue.state === 'open') return { icon: 'CircleDot', color: '#238636' };
     return { icon: 'Circle', color: '#8250DF' };
   }
@@ -238,7 +243,7 @@
           {/if}
         </div>
       {:else}
-        <a href="/notes" class="view-all-link">{$t('widgets.viewAllNotes')}</a>
+        <a href={resolve('/notes')} class="view-all-link">{$t('widgets.viewAllNotes')}</a>
       {/if}
     </div>
   </div>
@@ -247,7 +252,7 @@
     {#if githubConnected && activeTab === 'github'}
       {#if githubLoading && githubIssues.length === 0 && githubPRs.length === 0}
         <div class="github-skeleton">
-          {#each Array(skeletonRows) as _, idx}
+          {#each [...Array(skeletonRows).keys()] as idx (idx)}
             <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
             <div class="skeleton-row" style="animation-delay: {idx * 80}ms">
               <span class="skeleton-icon m-skeleton"></span>
@@ -260,7 +265,7 @@
           {#if ghType === 'all' || ghType === 'prs'}
             {#each visiblePRs as pr (pr.id)}
               {@const prInfo = getPrBadgeInfo(pr)}
-              <a href={pr.url} target="_blank" rel="noopener" class="gh-item" style="--repo-color: {repoColors[pr.repo] || accentColor}" title="{pr.repo} #{pr.number} — {pr.title}">
+              <a href={pr.url} target="_blank" rel="noopener noreferrer external" class="gh-item" style="--repo-color: {repoColors[pr.repo] || accentColor}" title="{pr.repo} #{pr.number} — {pr.title}">
                 <span class="gh-badge-icon"><DynamicIcon name={prInfo.icon} size={14} color={prInfo.color} /></span>
                 <span class="gh-meta mono">{pr.repo} #{pr.number}</span>
                 <span class="gh-identity">
@@ -272,7 +277,7 @@
           {#if ghType === 'all' || ghType === 'issues'}
             {#each visibleIssues as issue (issue.id)}
               {@const issueInfo = getIssueInfo(issue)}
-              <a href={issue.url} target="_blank" rel="noopener" class="gh-item" style="--repo-color: {repoColors[issue.repo] || accentColor}" title="{issue.repo} #{issue.number} — {issue.title}">
+              <a href={issue.url} target="_blank" rel="noopener noreferrer external" class="gh-item" style="--repo-color: {repoColors[issue.repo] || accentColor}" title="{issue.repo} #{issue.number} — {issue.title}">
                 <span class="gh-badge-icon"><DynamicIcon name={issueInfo.icon} size={14} color={issueInfo.color} /></span>
                 <span class="gh-meta mono">{issue.repo} #{issue.number}</span>
                 <span class="gh-identity">
@@ -304,7 +309,7 @@
               type="button"
               class="rn-item"
               title={note.title}
-              onclick={() => goto(`/notes?id=${note.id}`)}
+              onclick={() => goto(resolve(`/notes?id=${note.id}`))}
             >
               <span class="rn-icon"><DynamicIcon name={meta.icon} size={12} color={meta.color} pack={meta.pack} /></span>
               <span class="rn-title truncate">{note.title}</span>

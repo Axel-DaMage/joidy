@@ -5,10 +5,8 @@
   import { displayTagName } from '$lib/utils/format';
   import BetaBanner from '$lib/components/BetaBanner.svelte';
   import { openShare } from '$lib/stores/shareAchievement';
-  import Search from 'lucide-svelte/icons/search';
-  import X from 'lucide-svelte/icons/x';
-  import Share2 from 'lucide-svelte/icons/share-2';
-  import { t } from 'svelte-i18n';
+  import { Search, X, Share2 } from '$lib/icons';
+      import { t } from 'svelte-i18n';
 
   // Lazy-load the heavy SkillTree (236 lines, pulls in d3) so it is split
   // into a separate chunk and only downloaded when the page is opened (#347).
@@ -63,17 +61,14 @@
     });
   }
 
-  let filteredSkills = $derived(skills.filter(s => {
+  const filteredSkills = $derived(skills.filter(s => {
     if (searchQuery && !s.tag_name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
     if (levelFilter && s.level !== levelFilter) return false;
     return true;
   }));
 
-  let topSkill = $derived([...skills].sort((a, b) => b.note_count - a.note_count)[0]);
-  let totalUnlocked = $derived(skills.filter(s => s.level !== 'locked').length);
-  let recentlyUnlocked = $derived(skills.filter(s => s.first_unlocked_at).sort((a, b) =>
-    new Date(b.first_unlocked_at!).getTime() - new Date(a.first_unlocked_at!).getTime()
-  ).slice(0, 3));
+  const topSkill = $derived([...skills].sort((a, b) => b.note_count - a.note_count)[0]);
+  const totalUnlocked = $derived(skills.filter(s => s.level !== 'locked').length);
 
   onMount(async () => {
     try {
@@ -159,7 +154,7 @@
           class:active={levelFilter === null}
           onclick={() => levelFilter = null}
         >{$t('skills.all')}</button>
-        {#each LEVEL_ORDER as level}
+        {#each LEVEL_ORDER as level (level)}
           <button
             class="level-filter-btn"
             class:active={levelFilter === level}
@@ -170,7 +165,7 @@
       </div>
 
       <div class="skills-scroll">
-        {#each filteredSkills as skill}
+        {#each filteredSkills as skill (skill.tag_name)}
           <div class="skill-row">
             <div class="skill-info">
               <span class="skill-name">{displayTagName(skill.tag_name)}</span>
@@ -199,7 +194,7 @@
 
   <!-- Legend -->
   <div class="legend">
-    {#each ['apprentice', 'journeyman', 'expert', 'master'] as level}
+    {#each ['apprentice', 'journeyman', 'expert', 'master'] as level (level)}
       <div class="legend-item">
         <div class="legend-dot" data-level={level}></div>
         <span class="caption">{LEVEL_LABELS[level]}</span>

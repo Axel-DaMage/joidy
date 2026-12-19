@@ -1,5 +1,5 @@
 <script lang="ts">
-  import FlaskConical from 'lucide-svelte/icons/flask-conical';
+  import { FlaskConical } from '$lib/icons';
   import { t } from 'svelte-i18n';
 </script>
 

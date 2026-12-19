@@ -140,7 +140,9 @@ describe('tweenNumber', () => {
   });
 
   it('eases between values via rAF and is cancellable', () => {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     const cbs: Array<(now: number) => void> = [];
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => {
       cbs.push(cb);
       return cbs.length;

@@ -17,14 +17,3 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     return false;
   }
 }
-
-export async function readFromClipboard(): Promise<string | null> {
-  try {
-    if (navigator.clipboard && navigator.clipboard.readText) {
-      return await navigator.clipboard.readText();
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}

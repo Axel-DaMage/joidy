@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteDate, SvelteMap } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { api, type CalendarTask, type Goal } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
@@ -21,17 +23,8 @@
   import ExecTimerCard from '$lib/components/execution/ExecTimerCard.svelte';
   import ExecGoalNotes from '$lib/components/execution/ExecGoalNotes.svelte';
   import ExecOptionsDialog from '$lib/components/execution/ExecOptionsDialog.svelte';
-  import Check from 'lucide-svelte/icons/check';
-  import Crosshair from 'lucide-svelte/icons/crosshair';
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import Moon from 'lucide-svelte/icons/moon';
-  import Pause from 'lucide-svelte/icons/pause';
-  import SettingsIcon from 'lucide-svelte/icons/settings';
-  import Sunrise from 'lucide-svelte/icons/sunrise';
-  import Target from 'lucide-svelte/icons/target';
-  import Timer from 'lucide-svelte/icons/timer';
-  import Zap from 'lucide-svelte/icons/zap';
-  import { t } from 'svelte-i18n';
+  import { Check, Crosshair, Inbox, Moon, Pause, Settings as SettingsIcon, Sunrise, Target, Timer, Zap } from '$lib/icons';
+                    import { t } from 'svelte-i18n';
 
   /**
    * «Modo Ejecución» (#1201): single-focus view that merges the goals
@@ -70,21 +63,21 @@
   // below the cutoff → MORNING, else NIGHT.
   const localContext = resolveExecutionContext(new Date().getHours());
 
-  let queue = $derived(buildExecutionQueue(goalItems, taskItems, goalDayRank));
-  let heroItem = $derived(queue.find((i) => i.key === promotedKey) ?? queue[0] ?? null);
-  let restItems = $derived(heroItem ? queue.filter((i) => i.key !== heroItem.key) : []);
+  const queue = $derived(buildExecutionQueue(goalItems, taskItems, goalDayRank));
+  const heroItem = $derived(queue.find((i) => i.key === promotedKey) ?? queue[0] ?? null);
+  const restItems = $derived(heroItem ? queue.filter((i) => i.key !== heroItem.key) : []);
 
   // First-run onboarding: nothing queued AND the user never triaged a goal to
   // an energy context AND the inbox is empty → explain capture → triage →
   // execute instead of showing a bare empty state.
-  let showOnboarding = $derived(
+  const showOnboarding = $derived(
     !loading &&
       queue.length === 0 &&
       !allGoals.some((g) => g.context !== 'ANY') &&
       inboxGoals(allGoals).length === 0
   );
 
-  let pomTime = $derived(
+  const pomTime = $derived(
     `${String(Math.floor($secondsLeft / 60)).padStart(2, '0')}:${String($secondsLeft % 60).padStart(
       2,
       '0'
@@ -132,7 +125,7 @@
         // Planning assignments for the next 7 days — goals assigned today or
         // soon outrank unassigned ones in the execution queue.
         ...Array.from({ length: 7 }, (_, i) => {
-          const d = new Date();
+          const d = new SvelteDate();
           d.setDate(d.getDate() + i);
           return api.planning
             .getAssignments(d.toLocaleDateString('en-CA'))
@@ -142,7 +135,7 @@
       goalItems = gq.items;
       taskItems = tq;
       allGoals = all;
-      const rank = new Map<number, number>();
+      const rank = new SvelteMap<number, number>();
       assignDays.forEach((res, dayIdx) => {
         res?.goal_ids.forEach((gid) => {
           if (!rank.has(gid)) rank.set(gid, dayIdx);
@@ -231,7 +224,7 @@
       >
         <SettingsIcon size={15} />
       </button>
-      <a class="btn btn-ghost inbox-link" href="/goals?tab=inbox">
+      <a class="btn btn-ghost inbox-link" href={resolve('/goals?tab=inbox')}>
         <Inbox size={14} />
         {$t('executionPage.toInbox')}
       </a>
@@ -265,7 +258,7 @@
               <span>{$t('executionPage.stepExecuteHint')}</span>
             </li>
           </ol>
-          <a class="btn btn-primary" href="/goals?tab=inbox">
+          <a class="btn btn-primary" href={resolve('/goals?tab=inbox')}>
             <Inbox size={14} />
             {$t('executionPage.goToInbox')}
           </a>
@@ -275,7 +268,7 @@
           title={$t('executionPage.emptyTitle')}
           message={$t('executionPage.emptyHint')}
           actionLabel={$t('executionPage.goToInbox')}
-          onAction={() => goto('/goals?tab=inbox')}
+          onAction={() => goto(resolve('/goals?tab=inbox'))}
         >
           {#snippet icon()}<Check size={44} />{/snippet}
         </EmptyState>

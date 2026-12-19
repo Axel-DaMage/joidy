@@ -4,41 +4,14 @@
   import { page } from '$app/state';
   import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import Plus from 'lucide-svelte/icons/plus';
-  import Check from 'lucide-svelte/icons/check';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
-  import Calendar from 'lucide-svelte/icons/calendar';
-  import CalendarDays from 'lucide-svelte/icons/calendar-days';
-  import Clock from 'lucide-svelte/icons/clock';
-  import Pencil from 'lucide-svelte/icons/pencil';
-  import X from 'lucide-svelte/icons/x';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
-  import Settings from 'lucide-svelte/icons/settings';
-  import Palette from 'lucide-svelte/icons/palette';
-  import Hexagon from 'lucide-svelte/icons/hexagon';
-  import Inbox from 'lucide-svelte/icons/inbox';
-  import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
-  import FilePen from 'lucide-svelte/icons/file-pen';
-  import Tag from 'lucide-svelte/icons/tag';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import Pin from 'lucide-svelte/icons/pin';
-  import PinOff from 'lucide-svelte/icons/pin-off';
-  import Zap from 'lucide-svelte/icons/zap';
-  import List from 'lucide-svelte/icons/list';
-  import HistoryIcon from 'lucide-svelte/icons/history';
-  import Ban from 'lucide-svelte/icons/ban';
-  import Flame from 'lucide-svelte/icons/flame';
-  import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
-  import Percent from 'lucide-svelte/icons/percent';
-  import Lock from 'lucide-svelte/icons/lock';
-  import Target from 'lucide-svelte/icons/target';
-  import {
+  import { Plus, Check, ChevronDown, Calendar, CalendarClock, CalendarDays, Clock, Pencil, X, ChevronRight, ChevronLeft, Settings, Palette, Hexagon, Inbox, TriangleAlert, FilePen, Tag, FileText, Pin, PinOff, Zap, List, Lock, Target } from '$lib/icons';
+                                                            import {
     api,
     type CalendarEvent,
     type CalendarTask,
     type Goal,
     type GoalContext,
+    type GoalReviewStatus,
     type Tag as TagType,
     type Note,
     type PersonalStreak,
@@ -79,21 +52,16 @@
   import GoalList from '$lib/components/GoalList.svelte';
   import GoalStatsRail from '$lib/components/GoalStatsRail.svelte';
   import GoalUpcoming from '$lib/components/GoalUpcoming.svelte';
-  import {
-    GOAL_PRIORITY_OPTIONS,
-    goalPriorityScore,
-    inboxCount,
-    type GoalPrioritySelection,
-  } from '$lib/utils/goalTriage';
+  import NewGoalPanel from '$lib/components/goals/NewGoalPanel.svelte';
+  import HistoryTab from '$lib/components/goals/HistoryTab.svelte';
+  import { inboxCount } from '$lib/utils/goalTriage';
   import { safeExternalUrl } from '$lib/utils/markdownFormat';
   import { localDayKey } from '$lib/utils/date';
   import {
-    buildHistoryEvents,
-    computeHistoryStats,
-    daysBeforeKey,
-    groupHistoryEvents,
-    type HistoryEvent,
-    type HistoryEventKind,
+    HISTORY_DEFAULT_RANGE,
+    HISTORY_RANGE_OPTIONS,
+    HISTORY_STATE_FILTERS,
+    type HistoryStateFilter,
   } from '$lib/utils/goalsHistory';
   import { applyGamificationResult, showXPGain } from '$lib/stores/gamification';
   import { showNotification } from '$lib/stores/notifications';
@@ -105,52 +73,14 @@
   } from '$lib/utils/userSettings';
   import { loadPref, savePref, removePref } from '$lib/utils/persistedState';
   import { logger } from '$lib/utils/logger';
-  import {
-    GOALS_SPECIFIC_COLOR_PRESETS,
-    DEFAULT_GOAL_COLOR,
-    TEMPORALITY_COLORS,
-  } from '$lib/utils/goalColors';
-  import {
-    suggestEmoji,
-    suggestIcon,
-    suggestIconKey,
-  } from '$lib/utils/iconSuggest';
+  import { isCreateIntent } from '$lib/utils/deepLinkIntent';
+  import { TEMPORALITY_COLORS } from '$lib/utils/goalColors';
   import StreakIcon from '$lib/components/StreakIcon.svelte';
-  import LazyIconPicker from '$lib/components/LazyIconPicker.svelte';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
   import GoalFromEventModal, { type GoalEventSeed } from '$lib/components/GoalFromEventModal.svelte';
-  import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
-  import { focusTrap } from '$lib/actions/focusTrap';
   import { marquee } from '$lib/actions/marquee';
   import { t } from 'svelte-i18n';
   import { locale } from '$lib/stores/locale';
-
-  // Lazy-load the StreakHeatmap (calendar family) so it is split into a
-  // separate chunk and only downloaded when the history tab is active — the
-  // only tab that renders it (#347). A failed chunk surfaces an
-  // error + retry instead of leaving the slot empty forever (#1459).
-  let StreakHeatmap = $state<typeof import('$lib/components/StreakHeatmap.svelte').default | null>(
-    null
-  );
-  let heatmapChunkError = $state(false);
-  let heatmapChunkLoading = $state(false);
-  function loadStreakHeatmap() {
-    if (StreakHeatmap || heatmapChunkLoading) return;
-    heatmapChunkLoading = true;
-    heatmapChunkError = false;
-    import('$lib/components/StreakHeatmap.svelte')
-      .then((m) => (StreakHeatmap = m.default))
-      .catch((err) => {
-        logger.error('[goals] StreakHeatmap chunk failed:', err);
-        heatmapChunkError = true;
-      })
-      .finally(() => (heatmapChunkLoading = false));
-  }
-  $effect(() => {
-    if (currentTab === 'history' && !StreakHeatmap && !heatmapChunkError) {
-      loadStreakHeatmap();
-    }
-  });
 
   let goals = $state<Goal[]>([]);
   let tags = $state<TagType[]>([]);
@@ -163,13 +93,13 @@
     appHeaderTabs.set({
       label: 'Goals sections',
       activeId: currentTab,
-      onselect: (id) => {
+      onSelect: (id) => {
         if (id === 'editor' || id === 'inbox' || id === 'planning' || id === 'history') {
           currentTab = id;
         }
       },
       tabs: [
-        { id: 'exec', label: $t('executionPage.tabLabel'), icon: Zap, href: '/goals/ejecucion' },
+        { id: 'exec', label: $t('executionPage.tabLabel'), icon: Zap, href: resolve('/goals/ejecucion') },
         { id: 'editor', label: 'Editor', icon: Pencil },
         {
           id: 'inbox',
@@ -183,17 +113,33 @@
     });
   });
   onDestroy(() => appHeaderTabs.set(null));
-  let currentPlanningTab = $state<'WEEKLY' | 'MONTHLY' | 'ANNUAL'>('ANNUAL');
+  const currentPlanningTab = $state<'WEEKLY' | 'MONTHLY' | 'ANNUAL'>('ANNUAL');
   let showAddForm = $state(false);
+  // Bumped on every "open the new-goal form" request — including re-triggered
+  // `?new=1` deep links while the panel is already open — so NewGoalPanel can
+  // re-arm the icon/emoji suggestion (#1092).
+  let newGoalOpenSignal = $state(0);
   let goalSearchQuery = $state('');
   let goalFilterState = $state<string | null>(null);
   // Energy-context filter for the editor list (#1200); persisted in goalsUi.
   let goalContextFilter = $state<GoalContext | null>(null);
   // Matches the states rendered by GoalFilters.svelte (null = "Todos")
-  const VALID_EDITOR_FILTERS = ['PINNED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'FAILED', 'INBOX'] as const;
+  const VALID_EDITOR_FILTERS = [
+    'PINNED',
+    'ACTIVE',
+    'PAUSED',
+    'COMPLETED',
+    'CANCELLED',
+    'FAILED',
+    'INBOX',
+  ] as const;
   const VALID_POOL_FILTERS = ['recent', 'active', 'completed', 'failed'] as const;
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-  let inboxBadgeCount = $derived(inboxCount(goals));
+  const inboxBadgeCount = $derived(inboxCount(goals));
+  // Weekly goal review (#1817) — null until the status call lands; the
+  // editor-tab banner shows only while `due`.
+  let reviewStatus = $state<GoalReviewStatus | null>(null);
+  let reviewSkipBusy = $state(false);
   let pinnedGoals = $state<Set<number>>(new Set());
   // Last goal opened in the goal editor (/goals/[id]) — persisted so the
   // editor list can highlight it across sessions (#1673).
@@ -211,171 +157,6 @@
     patchUserSettings({ goalsUi: { pinnedGoalIds: [...newPinned] } });
   }
 
-  const EMOJIS = Array.from(
-    new Set([
-      '🔴',
-      '❌',
-      '⚠️',
-      '📉',
-      '⛔',
-      '🌧️',
-      '🔥',
-      '💪',
-      '🏃',
-      '🚴',
-      '🏊',
-      '🏋️',
-      '🤸',
-      '🧘',
-      '❤️',
-      '💚',
-      '💙',
-      '💛',
-      '🧠',
-      '👁️',
-      '👂',
-      '👃',
-      '💊',
-      '💉',
-      '🩹',
-      '🩺',
-      '📚',
-      '📖',
-      '📝',
-      '✍️',
-      '📓',
-      '📔',
-      '📕',
-      '📗',
-      '📘',
-      '🖊️',
-      '🖍️',
-      '📜',
-      '📋',
-      '🗂️',
-      '🎨',
-      '🎭',
-      '🎬',
-      '🎤',
-      '🎧',
-      '🎵',
-      '🎶',
-      '🎸',
-      '🎹',
-      '🎺',
-      '🎷',
-      '📸',
-      '🖼️',
-      '🌿',
-      '🍀',
-      '🌱',
-      '🌲',
-      '🌳',
-      '🌴',
-      '🌵',
-      '🌾',
-      '🌻',
-      '🌺',
-      '🌸',
-      '🌼',
-      '🌷',
-      '🌹',
-      '🌎',
-      '🍎',
-      '🍊',
-      '🍋',
-      '🍌',
-      '🍇',
-      '🍓',
-      '🥗',
-      '🥙',
-      '🍕',
-      '🍔',
-      '🍟',
-      '🌮',
-      '☕',
-      '🍵',
-      '💻',
-      '📱',
-      '⌚',
-      '🎮',
-      '🧩',
-      '🪀',
-      '🪁',
-      '🎯',
-      '🔐',
-      '🔒',
-      '🔓',
-      '🔑',
-      '⚙️',
-      '🔧',
-      '🔨',
-      '⚒️',
-      '✈️',
-      '🚂',
-      '🚗',
-      '🚙',
-      '🚕',
-      '🚌',
-      '🚎',
-      '🏎️',
-      '🚓',
-      '🚑',
-      '🚒',
-      '🚐',
-      '🛻',
-      '🚚',
-      '🚛',
-      '🚜',
-      '☀️',
-      '🌤️',
-      '⛅',
-      '🌥️',
-      '☁️',
-      '🌦️',
-      '🌧️',
-      '⛈️',
-      '🌩️',
-      '🌨️',
-      '❄️',
-      '☃️',
-      '⛄',
-      '🌊',
-      '💧',
-      '💦',
-      '😀',
-      '😃',
-      '😄',
-      '😁',
-      '😆',
-      '😊',
-      '☺️',
-      '😉',
-      '😌',
-      '😚',
-      '😍',
-      '🤩',
-      '😘',
-      '🥰',
-      '😏',
-      '😐',
-      '🥇',
-      '🥈',
-      '🥉',
-      '🏆',
-      '🎖️',
-      '🏅',
-      '⭐',
-      '🌟',
-      '✨',
-      '💫',
-      '🎊',
-      '🎉',
-      '🎁',
-    ])
-  );
-
-  const TEMPORALITIES: Goal['temporality'][] = ['ONEOFF', 'DAILY', 'WEEKLY', 'MONTHLY', 'ANNUAL'];
   const TEMPORALITY_LABELS: Record<string, string> = {
     ONEOFF: 'Indefinido',
     DAILY: 'Diario',
@@ -391,202 +172,25 @@
     FAILED: 'Fallido',
     CANCELLED: 'Cancelado',
   };
-  const COLOR_PRESETS = GOALS_SPECIFIC_COLOR_PRESETS;
 
   // Deletion confirmation modal state
   let goalToDelete = $state<Goal | null>(null);
 
-  // New goal form
-  let newTitle = $state('');
-  let newDescription = $state('');
-  let newTargetValue = $state(1);
-  let newTemporality = $state<Goal['temporality']>('ONEOFF');
-  let newMeasurement = $state<Goal['measurement_type']>('COUNT');
-  let newFailConfig = $state<Goal['fail_config']>('STATIC');
-  let newFailEmoji = $state('🔴');
-  let newFailIcon = $state('Activity');
-  let newGoalColor = $state(DEFAULT_GOAL_COLOR);
-  let newMaxAssignmentDays = $state<number | null>(null);
-  let newPriority = $state<GoalPrioritySelection>('NONE');
-  let useFailIcon = $state(false);
-  // #1092 — la elección manual del usuario no se sobreescribe
-  let newFailEmojiManual = $state(false);
-  let newFailIconManual = $state(false);
-  let newTagId = $state<number | null>(null);
-  let newNoteId = $state<number | null>(null);
-  let saving = $state(false);
-
-  // #1092 — sugerencia automática de icono/emoji al escribir el título
-  let suggestedFailEmoji = $derived(suggestEmoji(newTitle));
-  let suggestedFailIcon = $derived(suggestIcon(newTitle));
-  let hasFailSuggestion = $derived(suggestIconKey(newTitle) !== null);
-
-  $effect(() => {
-    if (!newFailEmojiManual) newFailEmoji = suggestedFailEmoji;
-  });
-  $effect(() => {
-    if (!newFailIconManual) newFailIcon = suggestedFailIcon;
-  });
-
-  function useFailSuggestion() {
-    if (useFailIcon) {
-      newFailIcon = suggestedFailIcon;
-      newFailIconManual = false;
-    } else {
-      newFailEmoji = suggestedFailEmoji;
-      newFailEmojiManual = false;
-    }
-  }
-
   // Untriaged inbox captures (#1200) live in their own tab — they must not
   // leak into dashboards, planning lists or statistics.
   const isListGoal = (g: Goal) => g.state !== 'INBOX' && g.state !== 'CANCELLED';
-  let planningGoals = $derived(goals.filter(isListGoal));
-  let pendingGoals = $derived(goals.filter((g) => g.pending_removal));
-
-  let historyData = $state<any[]>([]);
-  $effect(() => {
-    const dataMap = new Map();
-    // Procesar fallidos
-    for (const g of goals) {
-      if (g.state === 'FAILED' && g.updated_at) {
-        const date = g.updated_at.split('T')[0];
-        if (!dataMap.has(date)) {
-          dataMap.set(date, { date, checked: false, failed: true, failEmoji: g.fail_emoji });
-        } else {
-          dataMap.get(date).failed = true;
-          dataMap.get(date).failEmoji = g.fail_emoji;
-        }
-      }
-    }
-    // Procesar completados (los completados se superponen y tienen prioridad sobre fallidos)
-    for (const g of goals) {
-      if ((g.state === 'COMPLETED' || g.is_completed) && g.completed_at) {
-        const date = g.completed_at.split('T')[0];
-        if (!dataMap.has(date)) {
-          dataMap.set(date, { date, checked: true, failed: false, failEmoji: null });
-        } else {
-          dataMap.get(date).checked = true;
-        }
-      }
-    }
-    historyData = Array.from(dataMap.values());
-  });
+  const planningGoals = $derived(goals.filter(isListGoal));
+  const pendingGoals = $derived(goals.filter((g) => g.pending_removal));
 
   // ── History tab state (#1669) ──
-  // Timeline/agenda model: each goal contributes at most one feed entry from
-  // its terminal state. The feed groups entries by local day (newest first)
-  // and the heatmap acts as a navigator that scrolls the feed to the day.
-  // Feed/stats logic lives in $lib/utils/goalsHistory.ts.
+  // The page owns the four filter states so persistence (onMount restore,
+  // savePref/patchUserSettings effects) and the syncToday midnight rollover
+  // keep working unchanged; HistoryTab receives them as $bindable props
+  // (#1271). Feed/stats logic lives in $lib/utils/goalsHistory.ts.
   let selectedHistoryDate = $state<string | null>(localDayKey(new Date()));
-
-  const historyEvents: HistoryEvent[] = $derived(buildHistoryEvents(goals));
-
-  // Filters — persisted in goalsUi next to the editor prefs.
-  type HistoryStateFilter = 'ALL' | HistoryEventKind;
-  const HISTORY_STATE_FILTERS: HistoryStateFilter[] = ['ALL', 'COMPLETED', 'FAILED', 'CANCELLED'];
-  const HISTORY_STATE_LABEL_KEYS: Record<HistoryStateFilter, string> = {
-    ALL: 'goalsPage.history.stateAll',
-    COMPLETED: 'goalsPage.history.stateCompleted',
-    FAILED: 'goalsPage.history.stateFailed',
-    CANCELLED: 'goalsPage.history.stateCancelled',
-  };
-  // 0 = all time; mirrors analyticsUi.rangeDays preset style (#1499).
-  const HISTORY_RANGE_OPTIONS = [7, 30, 90, 365, 0] as const;
-  const HISTORY_RANGE_LABEL_KEYS: Record<number, string> = {
-    7: 'goalsPage.history.range7d',
-    30: 'goalsPage.history.range30d',
-    90: 'goalsPage.history.range90d',
-    365: 'goalsPage.history.range365d',
-    0: 'goalsPage.history.rangeAll',
-  };
-  const HISTORY_DEFAULT_RANGE = 90;
-
   let historyStateFilter = $state<HistoryStateFilter>('ALL');
   let historyGoalFilter = $state<number | null>(null);
   let historyRangeDays = $state<number>(HISTORY_DEFAULT_RANGE);
-
-  const historyRangeStart = $derived.by(() =>
-    historyRangeDays <= 0 ? null : daysBeforeKey(todayIso, historyRangeDays)
-  );
-
-  // Events scoped by period + goal — the summary strip ignores the state
-  // filter so it always describes the whole selected period.
-  const historyScopedEvents = $derived(
-    historyEvents.filter(
-      (e) =>
-        (historyGoalFilter === null || e.goal.id === historyGoalFilter) &&
-        (!historyRangeStart || e.date >= historyRangeStart)
-    )
-  );
-
-  const filteredHistoryEvents = $derived(
-    historyScopedEvents.filter(
-      (e) => historyStateFilter === 'ALL' || e.kind === historyStateFilter
-    )
-  );
-
-  // Chronological agenda groups for the feed column.
-  const historyGroups = $derived(groupHistoryEvents(filteredHistoryEvents));
-
-  // Goal filter only lists goals that actually produced history entries.
-  const historyGoalOptions = $derived(
-    [...new Map(historyEvents.map((e) => [e.goal.id, e.goal])).values()].sort((a, b) =>
-      a.title.localeCompare(b.title)
-    )
-  );
-
-  // Summary strip: per-period KPIs in the analytics card language.
-  const historyStats = $derived(computeHistoryStats(historyScopedEvents));
-
-  const historyFiltersActive = $derived(
-    historyStateFilter !== 'ALL' ||
-      historyGoalFilter !== null ||
-      historyRangeDays !== HISTORY_DEFAULT_RANGE
-  );
-
-  function clearHistoryFilters() {
-    historyStateFilter = 'ALL';
-    historyGoalFilter = null;
-    historyRangeDays = HISTORY_DEFAULT_RANGE;
-  }
-
-  let historyFeedEl = $state<HTMLElement | null>(null);
-
-  // Heatmap → feed navigation: picking a day scrolls its agenda group into
-  // view and marks it selected. Honors prefers-reduced-motion (#1657).
-  $effect(() => {
-    const el = historyFeedEl;
-    const date = selectedHistoryDate;
-    const groups = historyGroups;
-    if (!el || !date || currentTab !== 'history' || groups.length === 0) return;
-    const group = el.querySelector(`[data-hist-date="${date}"]`);
-    if (!(group instanceof HTMLElement)) return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    group.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
-  });
-
-  function formatHistoryDate(iso: string | null): string {
-    if (!iso) return '';
-    const [y, m, d] = iso.split('-').map(Number);
-    const date = new Date(y, m - 1, d);
-    const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-    const MONTHS = [
-      'enero',
-      'febrero',
-      'marzo',
-      'abril',
-      'mayo',
-      'junio',
-      'julio',
-      'agosto',
-      'septiembre',
-      'octubre',
-      'noviembre',
-      'diciembre',
-    ];
-    return `${DAYS[date.getDay()]}, ${d} de ${MONTHS[m - 1]} de ${y}`;
-  }
 
   let loadError = $state('');
 
@@ -619,7 +223,7 @@
       // Analytics moved to its own page (#1499) — migrate the legacy tab.
       if (savedTab === 'analytics') {
         removePref('goals', 'tab');
-        void goto('/analytics', { replaceState: true });
+        void goto(resolve('/analytics'), { replaceState: true });
       } else if (savedTab && (VALID_TABS as readonly string[]).includes(savedTab)) {
         currentTab = savedTab as typeof currentTab;
       }
@@ -740,6 +344,14 @@
       }
     }
 
+    // Weekly review banner (#1817) — independent fetch so an outage can
+    // never break the goals load; silent option keeps failures quiet.
+    try {
+      reviewStatus = await api.goals.reviewStatus({ silent: true });
+    } catch (e) {
+      logger.debug('[goals] review status unavailable:', e);
+    }
+
     })();
 
     // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
@@ -753,62 +365,6 @@
       document.removeEventListener('visibilitychange', onVisible);
     };
   });
-
-  let addError = $state('');
-
-  async function addGoal() {
-    if (!newTitle.trim()) return;
-    saving = true;
-    addError = '';
-    try {
-      const g = await api.goals.create({
-        title: newTitle.trim(),
-        description: '',
-        target_value: newTargetValue,
-        temporality: newTemporality,
-        measurement_type: newMeasurement,
-        fail_config: newFailConfig,
-        fail_emoji: useFailIcon ? newFailIcon : newFailEmoji,
-        color: newGoalColor,
-        tag_id: newTagId,
-        note_id: newNoteId,
-        max_assignment_days: newMaxAssignmentDays,
-        priority: goalPriorityScore(newPriority),
-      });
-      goals = [g, ...goals];
-      showAddForm = false;
-      newTitle = '';
-      // #1092 — reactivar la sugerencia para el próximo objetivo
-      newFailEmojiManual = false;
-      newFailIconManual = false;
-      newTargetValue = 1;
-      newTagId = null;
-      newNoteId = null;
-      newMaxAssignmentDays = null;
-      newPriority = 'NONE';
-      // #1142 — permanecer en la vista general; el objetivo ya aparece en la lista
-    } catch (e) {
-      addError = 'Error al crear el objetivo.';
-    } finally {
-      saving = false;
-    }
-  }
-
-  // #1141 — crear una nota nueva desde el picker y enlazarla al objetivo.
-  async function createNoteAndLink(title: string) {
-    try {
-      const n = await api.notes.create({
-        title,
-        content: `# ${title}\n`,
-        tags: [],
-      });
-      notes = [n, ...notes];
-      newNoteId = n.id;
-    } catch (e) {
-      logger.error('[goals] createNoteAndLink failed:', e);
-      addError = 'Error al crear la nota.';
-    }
-  }
 
   async function completeGoal(id: number) {
     const result = await api.goals.complete(id);
@@ -836,6 +392,20 @@
       goals = goals.map((g) => (g.id === id ? result : g));
     } catch (e) {
       logger.error('Error al actualizar estado:', e);
+    }
+  }
+
+  // Weekly review entry point (#1817): the banner asks at most once per week;
+  // skipping marks the cycle done with no penalty.
+  async function skipWeeklyReview() {
+    if (reviewSkipBusy) return;
+    reviewSkipBusy = true;
+    try {
+      reviewStatus = await api.goals.reviewComplete(true);
+    } catch (e) {
+      logger.error('[goals] review skip failed:', e);
+    } finally {
+      reviewSkipBusy = false;
     }
   }
 
@@ -906,22 +476,26 @@
   // Planning selection + assignments live in the shared planning-calendar
   // store (#1660). `selDay` resolves a concrete day for this surface (the
   // shared selection is nullable — /calendar unselects on re-click).
-  let selDay = $derived($planningSelectedDay ?? todayIso);
+  const selDay = $derived($planningSelectedDay ?? todayIso);
   // Read aliases for the agenda rail / day detail; writes go through the
   // store actions (assignGoal/unassignGoal/refreshAssignmentsForDate), which
   // also repost goal_event_ids so event-source links survive (#1645).
-  let assignments = $derived($planningAssignments);
-  let assignmentEventSources = $derived($planningEventSources);
+  const assignments = $derived($planningAssignments);
+  const assignmentEventSources = $derived($planningEventSources);
 
   let poolFilter = $state<'recent' | 'active' | 'completed' | 'failed'>('recent');
   // Vestigial pref target (#1234): assignments now always mirror into the
   // calendar (setAssignments passes create_calendar_task=true), so the
   // toggle UI is gone — but the #1673 loadPref/savePref calls below still
   // round-trip this key, so it must remain declared.
-  let mirrorToCalendar = $state(false);
+  const mirrorToCalendar = $state(false);
 
-  let filteredUnassignedGoals = $derived.by(() => {
-    let unassigned = goals.filter((g) => isListGoal(g) && !isAssigned(g.id, selDay));
+  const filteredUnassignedGoals = $derived.by(() => {
+    // PAUSED goals are shelved — they stay out of the assignment pool just
+    // like they stay out of the execution queue (#1817).
+    let unassigned = goals.filter(
+      (g) => isListGoal(g) && g.state !== 'PAUSED' && !isAssigned(g.id, selDay)
+    );
     if (poolFilter === 'active') {
       unassigned = unassigned.filter((g) => g.state === 'ACTIVE');
     } else if (poolFilter === 'completed') {
@@ -1014,11 +588,13 @@
   // (`joidy.calendar.*`, #1660/#1673); assignments always mirror to the
   // calendar so there is no mirrorToCalendar pref anymore.
 
-  // Deep-link support: /goals?tab=inbox (used by Quick Capture toasts, #1200)
-  // and /goals?tab=planning&date=YYYY-MM-DD (used by the /calendar quick-nav,
-  // #1668). `tab` is persistent — it stays in the URL so reloads and shared
-  // links restore the section; `date` is single-use and is stripped once
-  // consumed so manual navigation isn't overridden.
+  // Deep-link support: /goals?tab=inbox (used by Quick Capture toasts, #1200),
+  // /goals?tab=planning&date=YYYY-MM-DD (used by the /calendar quick-nav,
+  // #1668) and /goals?new=1 (used by the command palette's "new goal" intent,
+  // #1271). `tab` is persistent — it stays in the URL so reloads and shared
+  // links restore the section; `date` is single-use and stripped once
+  // consumed so manual navigation isn't overridden. `new` is event-like and
+  // retriggerable — see the consumption note below.
   //
   // Kit 3 pitfall behind a Firefox crash loop: a shallow `replaceState`
   // updates `page.state`/`page.shallow` but NOT `page.url`. The old `$effect`
@@ -1037,13 +613,39 @@
   // afterNavigate observe the same target URL (`page.url` keeps `?date=`
   // because shallow replaceState never rewrites it). A deep-link with a
   // different query has a new href and is still consumed; re-navigating to
-  // the same URL is a no-op.
+  // the same URL is a no-op. The dedupe covers the STATE-LIKE params only —
+  // `new` bypasses it deliberately (see below).
   let lastDeepLinkHref: string | null = null;
+
+  function stripDeepLinkParams(url: Pick<URL, 'href'>, params: readonly string[]): void {
+    const clean = new URL(url.href);
+    for (const param of params) clean.searchParams.delete(param);
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
+    void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
+      logger.error(e)
+    );
+  }
 
   function consumeDeepLinkParams(
     url: Pick<URL, 'href'> & { searchParams: Pick<URLSearchParams, 'get'> }
   ): void {
-    if (url.href === lastDeepLinkHref) return;
+    // `new` is an event-like, retriggerable intent (#1271): it is consumed on
+    // EVERY observation BEFORE the href dedupe, so a second /goals?new=1
+    // intent — identical href — still reopens the form (keying the dedupe on
+    // the full href swallowed re-triggers). Consumption is idempotent
+    // (showAddForm = true), which keeps the onMount + afterNavigate
+    // double-observation on SPA arrival harmless. Single-use: the param is
+    // stripped once handled.
+    const wantsNew = isCreateIntent(url);
+    if (wantsNew) {
+      // Same open-path reset toggleNewGoalForm applies (#1092).
+      newGoalOpenSignal++;
+      showAddForm = true;
+    }
+    if (url.href === lastDeepLinkHref) {
+      if (wantsNew) stripDeepLinkParams(url, ['new', 'date']);
+      return;
+    }
     const tabParam = url.searchParams.get('tab');
     const dateParam = url.searchParams.get('date');
     if (tabParam === 'analytics') {
@@ -1054,18 +656,11 @@
     }
     const validTab = tabParam !== null && (VALID_TABS as readonly string[]).includes(tabParam);
     const validDate = dateParam !== null && ISO_DAY.test(dateParam);
-    if (!validTab && !validDate) return;
+    if (!validTab && !validDate && !wantsNew) return;
     lastDeepLinkHref = url.href;
     if (validTab) currentTab = tabParam as typeof currentTab;
     if (validDate && dateParam) selectPlanningDay(dateParam);
-    if (dateParam !== null) {
-      const clean = new URL(url.href);
-      clean.searchParams.delete('date');
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
-      void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch((e) =>
-        logger.error(e)
-      );
-    }
+    if (dateParam !== null || wantsNew) stripDeepLinkParams(url, ['date', 'new']);
   }
 
   afterNavigate((nav) => {
@@ -1106,9 +701,9 @@
   let dragGoalId = $state<number | null>(null);
 
   // 'agenda' is a /calendar-only view — coerce back to the month grid here.
-  let plnView = $derived<'month' | 'week'>($planningView === 'agenda' ? 'month' : $planningView);
+  const plnView = $derived<'month' | 'week'>($planningView === 'agenda' ? 'month' : $planningView);
 
-  let planningPeriodLabel = $derived.by(() => {
+  const planningPeriodLabel = $derived.by(() => {
     if (plnView === 'month') {
       const d = new Date($planningCursor + 'T12:00:00');
       const label = d.toLocaleDateString($locale, { month: 'long', year: 'numeric' });
@@ -1122,7 +717,7 @@
 
   // Union of every day iso currently visible across the three grid modes —
   // bounds the assignment prefetch and the tasks-layer fetch.
-  let planningVisibleDays = $derived.by(() => {
+  const planningVisibleDays = $derived.by(() => {
     const days = new Set<string>();
     for (const c of monthCellsFor($planningCursor)) days.add(c.iso);
     for (const d of weekDaysFor($planningCursor)) days.add(d);
@@ -1255,7 +850,7 @@
   // a Google event (google_event_id) suppress the cached Google copy so each
   // item appears once — same dedup rule as /calendar. Events that seeded a
   // goal-from-event assignment are likewise represented by the goal chip.
-  let agendaByDay = $derived.by(() => {
+  const agendaByDay = $derived.by(() => {
     const byDay = new Map<string, PlanningAgendaEntry[]>();
     const mirroredGoogleIds = new Set(
       rangeTasks.map((t) => t.google_event_id).filter((id): id is string => id !== null)
@@ -1294,7 +889,7 @@
   });
 
   // Selected-day agenda for the detail rail.
-  let dayAgendaItems = $derived.by(() => agendaByDay.get(selDay) ?? []);
+  const dayAgendaItems = $derived.by(() => agendaByDay.get(selDay) ?? []);
 
   function agendaEntryColor(item: PlanningAgendaEntry): string {
     if (item.kind === 'event') return item.event.color ?? 'var(--text-muted)';
@@ -1369,7 +964,7 @@
 
   // Notes layer: badge counting notes created on each day — the notes list is
   // already loaded for the linked-note controls, no extra fetch needed.
-  let notesCountByDay = $derived.by(() => {
+  const notesCountByDay = $derived.by(() => {
     const byDay = new Map<string, number>();
     for (const note of notes) {
       const key = note.created_at.slice(0, 10);
@@ -1527,24 +1122,21 @@
     // reload (#1673). The [id] page also records it for direct URL loads.
     lastEditedGoalId = goal.id;
     savePref('goals', 'editorGoalId', goal.id);
-    goto(`/goals/${goal.id}`);
+    goto(resolve('/goals/[id]', { id: String(goal.id) }));
   }
 
   // Shared toggle for every "Nuevo Objetivo" entry point (editor toolbar,
   // today header, empty state). Re-enables the fail icon/emoji suggestion
   // each time the form opens (#1092).
   function toggleNewGoalForm() {
-    if (!showAddForm) {
-      newFailEmojiManual = false;
-      newFailIconManual = false;
-    }
+    if (!showAddForm) newGoalOpenSignal++;
     showAddForm = !showAddForm;
   }
 
   // KPI rail stats for the editor tab — derived from the already-loaded goals
   // list; "today" reuses the planning assignments map (today + next 6 days
   // are prefetched on mount).
-  let editorRailStats = $derived.by(() => {
+  const editorRailStats = $derived.by(() => {
     const managed = goals.filter(isListGoal);
     const todayAssigned = managed.filter((g) => isAssigned(g.id, todayIso));
     return {
@@ -1561,7 +1153,7 @@
 
   // 7-day agenda for the editor rail column — reuses the same normalized
   // assignment keys the planning calendar prefetches.
-  let upcomingWeek = $derived.by(() => {
+  const upcomingWeek = $derived.by(() => {
     const managed = goals.filter(isListGoal);
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(todayIso + 'T12:00:00');
@@ -1772,7 +1364,7 @@
                         aria-label={$t('goalsPage.openNote')}
                         onclick={(e) => {
                           e.stopPropagation();
-                          void goto(`/notes?id=${goal.note_id}`);
+                          void goto(resolve(`/notes?id=${goal.note_id}`));
                         }}
                       >
                         <FileText size={13} />
@@ -1795,11 +1387,11 @@
               chipsForDay={planningChipsForDay}
               badgesForDay={planningBadgesForDay}
               maxChips={CHIP_DENSITY_LIMITS[$chipDensity]}
-              onselectday={(iso) => jumpToPlanningDay(iso)}
-              onchipclick={onPlanningChipClick}
-              onchipremove={onPlanningChipRemove}
-              oncelldragover={(e) => e.preventDefault()}
-              oncelldrop={onCellDrop}
+              onSelectDay={(iso) => jumpToPlanningDay(iso)}
+              onChipClick={onPlanningChipClick}
+              onChipRemove={onPlanningChipRemove}
+              onCellDragOver={(e) => e.preventDefault()}
+              onCellDrop={onCellDrop}
             />
           </div>
 
@@ -1953,242 +1545,45 @@
     {/if}
 
     {#if currentTab === 'history'}
+      <!-- Layout shell stays here so the page's scoped .tab-content/
+           .history-layout selectors keep applying; HistoryTab renders the
+           two columns inside (#1271). -->
       <div class="tab-content fade-in history-layout">
-        <!-- Navigator column: annual heatmap + filters -->
-        <div class="history-nav-col">
-          <div class="hist-card hist-map-card">
-            <div class="hist-card-header">
-              <span class="hist-card-title">
-                <Calendar size={11} />
-                {$t('goalsPage.yearMap')}
-              </span>
-            </div>
-            {#if historyData.length === 0}
-              <div class="empty-state">{$t('goalsPage.noActivityYet')}</div>
-            {:else}
-              <div class="history-heatmap-wrap">
-                {#if StreakHeatmap}
-                  <StreakHeatmap
-                    history={historyData}
-                    color="var(--success)"
-                    selectedDate={selectedHistoryDate}
-                    onselect={(date) => (selectedHistoryDate = date)}
-                  />
-                {:else if heatmapChunkError}
-                  <div class="heatmap-chunk-error caption">
-                    <span>{$t('common.loadFailed')}</span>
-                    <button class="btn btn-ghost" onclick={loadStreakHeatmap}
-                      >{$t('common.retry')}</button
-                    >
-                  </div>
-                {/if}
-              </div>
-            {/if}
-          </div>
-
-          <div class="hist-card hist-filters-card">
-            <div class="hist-card-header">
-              <span class="hist-card-title">
-                <SlidersHorizontal size={11} />
-                {$t('goalsPage.history.filters')}
-              </span>
-              {#if historyFiltersActive}
-                <button class="hist-clear-btn" onclick={clearHistoryFilters}>
-                  {$t('goalsPage.history.clear')}
-                </button>
-              {/if}
-            </div>
-
-            <div
-              class="hist-filter-group"
-              role="group"
-              aria-label={$t('goalsPage.history.stateLabel')}
-            >
-              {#each HISTORY_STATE_FILTERS as s (s)}
-                <button
-                  class="hist-chip"
-                  class:active={historyStateFilter === s}
-                  aria-pressed={historyStateFilter === s}
-                  title={$t(HISTORY_STATE_LABEL_KEYS[s])}
-                  onclick={() => (historyStateFilter = s)}
-                >
-                  {$t(HISTORY_STATE_LABEL_KEYS[s])}
-                </button>
-              {/each}
-            </div>
-
-            <label class="hist-field">
-              <span class="hist-field-label">{$t('goalsPage.history.goalLabel')}</span>
-              <select class="input" bind:value={historyGoalFilter}>
-                <option value={null}>{$t('goalsPage.history.allGoals')}</option>
-                {#each historyGoalOptions as g (g.id)}
-                  <option value={g.id}>{g.title}</option>
-                {/each}
-              </select>
-            </label>
-
-            <div
-              class="hist-filter-group"
-              role="group"
-              aria-label={$t('goalsPage.history.rangeLabel')}
-            >
-              {#each HISTORY_RANGE_OPTIONS as r (r)}
-                <button
-                  class="hist-chip"
-                  class:active={historyRangeDays === r}
-                  aria-pressed={historyRangeDays === r}
-                  title={$t(HISTORY_RANGE_LABEL_KEYS[r])}
-                  onclick={() => (historyRangeDays = r)}
-                >
-                  {$t(HISTORY_RANGE_LABEL_KEYS[r])}
-                </button>
-              {/each}
-            </div>
-          </div>
-        </div>
-
-        <!-- Main column: compact summary bar + chronological agenda feed -->
-        <div class="history-main-col">
-          <div class="hist-card hist-feed-card">
-            <div class="hist-card-header">
-              <span class="hist-card-title">
-                <HistoryIcon size={11} />
-                {$t('goalsPage.history.timeline')}
-              </span>
-              <span class="hist-feed-count"
-                >{$t('goalsPage.history.events', {
-                  values: { count: filteredHistoryEvents.length },
-                })}</span
-              >
-            </div>
-            <div class="hist-stats" aria-label={$t('goalsPage.history.statsLabel')}>
-              <span class="hist-stat success">
-                <span class="hist-stat-icon"><Check size={11} /></span>
-                <span class="hist-stat-val">{historyStats.completed}</span>
-                <span class="hist-stat-label">{$t('goalsPage.history.statCompleted')}</span>
-              </span>
-              <span class="hist-stat failed">
-                <span class="hist-stat-icon"><X size={11} /></span>
-                <span class="hist-stat-val">{historyStats.failed}</span>
-                <span class="hist-stat-label">{$t('goalsPage.history.statFailed')}</span>
-              </span>
-              <span class="hist-stat cancelled">
-                <span class="hist-stat-icon"><Ban size={11} /></span>
-                <span class="hist-stat-val">{historyStats.cancelled}</span>
-                <span class="hist-stat-label">{$t('goalsPage.history.statCancelled')}</span>
-              </span>
-              <span class="hist-stat rate">
-                <span class="hist-stat-icon"><Percent size={11} /></span>
-                <span class="hist-stat-val"
-                  >{historyStats.effectiveness === null
-                    ? '—'
-                    : `${historyStats.effectiveness}%`}</span
-                >
-                <span class="hist-stat-label">{$t('goalsPage.history.statRate')}</span>
-              </span>
-              <span class="hist-stat streak">
-                <span class="hist-stat-icon"><Flame size={11} /></span>
-                <span class="hist-stat-val"
-                  >{$t('goalsPage.history.streakDays', {
-                    values: { count: historyStats.bestStreak },
-                  })}</span
-                >
-                <span class="hist-stat-label">{$t('goalsPage.history.statStreak')}</span>
-              </span>
-            </div>
-            <div class="hist-feed" bind:this={historyFeedEl}>
-              {#each historyGroups as group (group.date)}
-                {@const doneCount = group.items.filter((e) => e.kind === 'COMPLETED').length}
-                {@const failedCount = group.items.filter((e) => e.kind === 'FAILED').length}
-                {@const cancelledCount = group.items.filter(
-                  (e) => e.kind === 'CANCELLED'
-                ).length}
-                <div
-                  class="hist-day"
-                  data-hist-date={group.date}
-                  class:selected={group.date === selectedHistoryDate}
-                  class:today={group.date === todayIso}
-                >
-                  <button
-                    class="hist-day-head"
-                    onclick={() => (selectedHistoryDate = group.date)}
-                    aria-current={group.date === selectedHistoryDate ? 'date' : undefined}
-                  >
-                    <span class="hist-day-date">{formatHistoryDate(group.date)}</span>
-                    <span class="hist-day-badges">
-                      {#if doneCount > 0}
-                        <span class="hist-mini success"><Check size={9} />{doneCount}</span>
-                      {/if}
-                      {#if failedCount > 0}
-                        <span class="hist-mini failed"><X size={9} />{failedCount}</span>
-                      {/if}
-                      {#if cancelledCount > 0}
-                        <span class="hist-mini cancelled"><Ban size={9} />{cancelledCount}</span>
-                      {/if}
-                    </span>
-                  </button>
-                  <div class="hist-day-items">
-                    {#each group.items as ev (`${ev.goal.id}-${ev.kind}`)}
-                      <div
-                        class="hist-event"
-                        class:completed={ev.kind === 'COMPLETED'}
-                        class:failed={ev.kind === 'FAILED'}
-                        class:cancelled={ev.kind === 'CANCELLED'}
-                      >
-                        {#if ev.goal.fail_emoji}
-                          <span class="hist-ev-emoji">
-                            <StreakIcon
-                              name={ev.goal.fail_emoji}
-                              size={13}
-                              color={getGoalColor(ev.goal)}
-                            />
-                          </span>
-                        {/if}
-                        <button
-                          class="hist-ev-title"
-                          onclick={() => openGoalEditor(ev.goal)}
-                          title="{ev.goal.title} · {TEMPORALITY_LABELS[ev.goal.temporality] ||
-                            ev.goal.temporality}"
-                        >
-                          {ev.goal.title}
-                        </button>
-                        {#if ev.time}<span class="hist-ev-time">{ev.time}</span>{/if}
-                        <span
-                          class="hist-ev-status"
-                          class:success={ev.kind === 'COMPLETED'}
-                          class:error={ev.kind === 'FAILED'}
-                          class:warning={ev.kind === 'CANCELLED'}
-                        >
-                          {#if ev.kind === 'COMPLETED'}
-                            <Check size={10} />{$t('goalsPage.completed')}
-                          {:else if ev.kind === 'FAILED'}
-                            <X size={10} />{$t('goalsPage.failed')}
-                          {:else}
-                            <Ban size={10} />{$t('goalsPage.history.cancelled')}
-                          {/if}
-                        </span>
-                      </div>
-                    {/each}
-                  </div>
-                </div>
-              {:else}
-                <div class="history-detail-empty">
-                  <div class="history-detail-icon">
-                    <HistoryIcon size={40} strokeWidth={1} />
-                  </div>
-                  <span class="history-detail-msg">{$t('goalsPage.history.empty')}</span>
-                  <span class="history-detail-msg hist-empty-hint"
-                    >{$t('goalsPage.history.emptyHint')}</span
-                  >
-                </div>
-              {/each}
-            </div>
-          </div>
-        </div>
+        <HistoryTab
+          {goals}
+          {todayIso}
+          bind:selectedHistoryDate
+          bind:historyStateFilter
+          bind:historyGoalFilter
+          bind:historyRangeDays
+          {getGoalColor}
+          {TEMPORALITY_LABELS}
+          onOpen={openGoalEditor}
+        />
       </div>
     {/if}
     {#if currentTab === 'editor'}
       <div class="tab-content fade-in editor-tab">
+        {#if reviewStatus?.due}
+          <!-- Weekly review prompt (#1817): offered at most once per week.
+               Standalone for now — the daily-startup ritual (#1807) will embed
+               the same GoalReviewFlow component in its locked UI. -->
+          <div class="review-banner" role="note">
+            <CalendarClock size={16} aria-hidden="true" />
+            <div class="review-banner-text">
+              <span class="review-banner-title">{$t('goalReview.bannerTitle')}</span>
+              <span class="review-banner-sub">
+                {$t('goalReview.bannerSub', { values: { active: reviewStatus.active_count } })}
+              </span>
+            </div>
+            <a class="btn btn-primary review-banner-cta" href={resolve('/goals/review')}>
+              {$t('goalReview.bannerCta')}
+            </a>
+            <button class="btn btn-ghost" onclick={skipWeeklyReview} disabled={reviewSkipBusy}>
+              {$t('goalReview.bannerSkip')}
+            </button>
+          </div>
+        {/if}
         <div class="editor-toolbar">
           <GoalFilters
             bind:query={goalSearchQuery}
@@ -2248,345 +1643,15 @@
     {/if}
   </div>
 
-  <!-- ── New Goal Slide-Down Panel ── -->
-  {#if showAddForm}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <div
-      class="new-goal-backdrop"
-      onclick={(e) => {
-        if (e.target === e.currentTarget) showAddForm = false;
-      }}
-      role="presentation"
-    >
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <div
-        class="new-goal-panel slide-down"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="new-goal-heading"
-        tabindex="-1"
-        use:focusTrap={{ initialFocus: '#new-goal-title', onEscape: () => (showAddForm = false) }}
-      >
-        <div class="new-goal-header">
-          <div class="new-goal-title-row">
-            <div class="new-goal-icon-wrap">
-              <Plus size={16} />
-            </div>
-            <div>
-              <h3 id="new-goal-heading" class="new-goal-heading">{$t('goalsPage.newGoal')}</h3>
-              <span class="new-goal-sub">{$t('goalsPage.newGoalSub')}</span>
-            </div>
-          </div>
-          <button
-            class="history-close-btn"
-            onclick={() => (showAddForm = false)}
-            title={$t('goalsPage.cancel')}
-            aria-label={$t('goalsPage.closeForm')}
-          >
-            <X size={15} />
-          </button>
-        </div>
-
-        <div class="new-goal-body">
-          <div class="ng-columns">
-            <!-- Column 1: Basics -->
-            <div class="ng-col">
-              <span class="ng-col-title">{$t('goalsPage.basics')}</span>
-              <div class="form-field">
-                <label for="new-goal-title" class="label">{$t('goalsPage.goalTitle')}</label>
-                <input
-                  id="new-goal-title"
-                  class="input w-full"
-                  bind:value={newTitle}
-                  placeholder={$t('goalsPage.goalTitlePlaceholder')}
-                  maxlength="38"
-                />
-              </div>
-
-              <div class="form-field">
-                <span class="label">{$t('goalsPage.repeatFrequency')}</span>
-                <div class="ng-freq-grid">
-                  {#each TEMPORALITIES as temp}
-                    <button
-                      class="ng-freq-btn"
-                      class:active={newTemporality === temp}
-                      aria-pressed={newTemporality === temp}
-                      onclick={() => (newTemporality = temp)}
-                    >
-                      {temp === 'DAILY'
-                        ? 'Diario'
-                        : temp === 'WEEKLY'
-                          ? 'Semanal'
-                          : temp === 'MONTHLY'
-                            ? 'Mensual'
-                            : temp === 'ANNUAL'
-                              ? 'Anual'
-                              : 'Único'}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-              <div class="form-field">
-                <label for="new-goal-measurement" class="label">{$t('goalsPage.measurementType')}</label>
-                <select id="new-goal-measurement" class="input w-full" bind:value={newMeasurement}>
-                  <option value="COUNT">{$t('goalsPage.countNumeric')}</option>
-                  <option value="BOOLEAN">{$t('goalsPage.booleanDone')}</option>
-                  <option value="PERCENT">{$t('goalsPage.percent')}</option>
-                </select>
-              </div>
-              <div class="form-field">
-                <label for="new-goal-target" class="label">{$t('goalsPage.targetGoal')}</label>
-                <input
-                  id="new-goal-target"
-                  class="input w-full"
-                  type="number"
-                  bind:value={newTargetValue}
-                  min="1"
-                  disabled={newMeasurement === 'BOOLEAN'}
-                />
-              </div>
-
-              <div class="form-field">
-                <span class="label">{$t('goalsPage.priority')}</span>
-                <div class="ng-priority-row">
-                  {#each GOAL_PRIORITY_OPTIONS as p (p)}
-                    <button
-                      class="ng-priority-btn"
-                      class:active={newPriority === p}
-                      aria-pressed={newPriority === p}
-                      onclick={() => (newPriority = p)}
-                      title={p === 'NONE' ? $t('goalsPage.priorityNone') : $t('goalsPage.priorityLevel', { values: { level: p } })}
-                    >
-                      {p === 'NONE' ? '—' : p}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-            </div>
-
-            <!-- Column 2: Appearance -->
-            <div class="ng-col">
-              <span class="ng-col-title">{$t('goalsPage.appearance')}</span>
-              <div class="form-field">
-                <div
-                  style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;"
-                >
-                  <span class="label" style="margin:0;">{$t('goalsPage.failIconEmoji')}</span>
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    {#if hasFailSuggestion && (useFailIcon ? newFailIcon !== suggestedFailIcon : newFailEmoji !== suggestedFailEmoji)}
-                      <button type="button" class="icon-suggest-btn" onclick={useFailSuggestion}>
-                        usar sugerencia
-                      </button>
-                    {/if}
-                    <div class="icon-toggle-row">
-                      <button
-                        class="icon-type-btn"
-                        class:selected={!useFailIcon}
-                        onclick={() => (useFailIcon = false)}>{$t('goalsPage.emoji')}</button
-                      >
-                      <button
-                        class="icon-type-btn"
-                        class:selected={useFailIcon}
-                        onclick={() => (useFailIcon = true)}>{$t('goalsPage.icon')}</button
-                      >
-                    </div>
-                  </div>
-                </div>
-                {#if !useFailIcon}
-                  <div class="ng-picker-field">
-                    <div class="emoji-grid">
-                      {#each EMOJIS as e}
-                        <button
-                          class="emoji-btn"
-                          class:selected={newFailEmoji === e}
-                          onclick={() => {
-                            newFailEmoji = e;
-                            newFailEmojiManual = true;
-                          }}>{e}</button
-                        >
-                      {/each}
-                    </div>
-                  </div>
-                {:else}
-                  <div class="ng-picker-field ng-picker-icon">
-                    <LazyIconPicker
-                      selected={newFailIcon}
-                      color={newGoalColor}
-                      onSelect={(ic) => {
-                        newFailIcon = ic;
-                        newFailIconManual = true;
-                      }}
-                    />
-                  </div>
-                {/if}
-              </div>
-
-              <div class="form-field">
-                <span class="label">{$t('goalsPage.identityColor')}</span>
-                <div class="ng-color-grid">
-                  {#each COLOR_PRESETS as c}
-                    <button
-                      class="ng-color-btn"
-                      class:selected={newGoalColor === c.hex}
-                      aria-pressed={newGoalColor === c.hex}
-                      style="background: {c.hex};"
-                      onclick={() => (newGoalColor = c.hex)}
-                      title={c.name}
-                      aria-label={c.name}
-                    ></button>
-                  {/each}
-                </div>
-                <div class="ng-color-manual-row">
-                  <div class="ng-color-swatch-wrapper" style="background: {newGoalColor};">
-                    <input
-                      type="color"
-                      class="ng-color-swatch"
-                      value={newGoalColor}
-                      oninput={(e) => (newGoalColor = e.currentTarget.value)}
-                      aria-label={$t('goalsPage.goalColor')}
-                    />
-                  </div>
-                  <input
-                    type="text"
-                    class="ng-hex-input mono"
-                    maxlength="7"
-                    bind:value={newGoalColor}
-                    placeholder="#c8a96e"
-                    aria-label={$t('goalsPage.goalColorHex')}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <!-- Column 3: Advanced -->
-            <div class="ng-col">
-              <span class="ng-col-title">{$t('goalsPage.advanced')}</span>
-              <div class="form-field">
-                <label for="new-goal-max-days" class="label"
-                  >{$t('goalsPage.limitDays')}
-                  <span class="optional">{$t('goalsPage.limitDaysOptional')}</span></label
-                >
-                <input
-                  id="new-goal-max-days"
-                  class="input w-full"
-                  type="number"
-                  bind:value={newMaxAssignmentDays}
-                  min="1"
-                  placeholder={$t('goalsPage.unlimited')}
-                />
-              </div>
-
-              <div class="form-field">
-                <span class="label">{$t('goalsPage.failPolicy')}</span>
-                <div class="ng-fail-options">
-                  <button
-                    class="ng-fail-btn"
-                    class:active={newFailConfig === 'STATIC'}
-                    aria-pressed={newFailConfig === 'STATIC'}
-                    onclick={() => (newFailConfig = 'STATIC')}
-                  >
-                    <strong>{$t('goalsPage.static')}</strong>
-                    <span>{$t('goalsPage.staticDesc')}</span>
-                  </button>
-                  <button
-                    class="ng-fail-btn"
-                    class:active={newFailConfig === 'ROLLOVER'}
-                    aria-pressed={newFailConfig === 'ROLLOVER'}
-                    onclick={() => (newFailConfig = 'ROLLOVER')}
-                  >
-                    <strong>{$t('goalsPage.rollover')}</strong>
-                    <span>{$t('goalsPage.rolloverDesc')}</span>
-                  </button>
-                  <button
-                    class="ng-fail-btn"
-                    class:active={newFailConfig === 'SNOWBALL'}
-                    aria-pressed={newFailConfig === 'SNOWBALL'}
-                    onclick={() => (newFailConfig = 'SNOWBALL')}
-                  >
-                    <strong>{$t('goalsPage.snowball')}</strong>
-                    <span>{$t('goalsPage.snowballDesc')}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="form-field">
-                <label for="new-goal-note" class="label">{$t('goalsPage.linkToProject')}</label>
-                <NoteLinkPicker
-                  {notes}
-                  bind:value={newNoteId}
-                  id="new-goal-note"
-                  placeholder={$t('goalsPage.searchNote')}
-                  onCreateNote={createNoteAndLink}
-                />
-              </div>
-              <div class="form-field">
-                <label for="new-goal-tag" class="label">{$t('goalsPage.tagSync')}</label>
-                <select id="new-goal-tag" class="input w-full" bind:value={newTagId}>
-                  <option value={null}>{$t('goalsPage.manualUpdate')}</option>
-                  {#each notes as n}
-                    {@const tagId = tags.find((t) => t.name === n.title)?.id}
-                    {#if tagId}
-                      <option value={tagId}>{n.title} (Auto-rastreo)</option>
-                    {/if}
-                  {/each}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <!-- Bottom Preview Section -->
-          <div class="ng-bottom-preview">
-            <span class="ng-preview-label">{$t('goalsPage.preview')}</span>
-            <div
-              class="goal-card preview-card-live"
-              style="border-color: {newGoalColor}; background: color-mix(in srgb, {newGoalColor} 5%, var(--surface));"
-            >
-              <div class="goal-main">
-                <div class="goal-title">
-                  <span
-                    class="emoji-badge"
-                    style="display:flex; align-items:center; margin-right:8px;"
-                  >
-                    {#if useFailIcon}
-                      <StreakIcon name={newFailIcon} size={16} color={newGoalColor} />
-                    {:else}
-                      {newFailEmoji}
-                    {/if}
-                  </span>
-                  {newTitle || 'Nombre del Objetivo...'}
-                </div>
-              </div>
-              <div class="goal-progress" style="width: 100px;">
-                <div class="progress-meta">
-                  <span class="mono caption">0/{newTargetValue}</span>
-                </div>
-                <div class="progress-track" style="height: 4px;">
-                  <div class="progress-fill" style="width: 0%; background: {newGoalColor};"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="new-goal-footer">
-          {#if addError}
-            <span class="ng-error">{addError}</span>
-          {:else}
-            <span></span>
-          {/if}
-          <div class="new-goal-actions">
-            <button class="btn btn-ghost" onclick={() => (showAddForm = false)}
-              >{$t('goalsPage.cancel')}</button
-            >
-            <button class="btn btn-primary" onclick={addGoal} disabled={saving || !newTitle.trim()}>
-              {saving ? 'Guardando...' : 'Crear objetivo'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  {/if}
+  <!-- ── New Goal Slide-Down Panel (extracted component, #1271) ── -->
+  <NewGoalPanel
+    bind:open={showAddForm}
+    openSignal={newGoalOpenSignal}
+    {notes}
+    {tags}
+    onCreated={(g) => (goals = [g, ...goals])}
+    onNoteCreated={(n) => (notes = [n, ...notes])}
+  />
 
   {#if pendingGoals.length > 0}
     <ModalDialog open={true} title="⚠ Objetivos Huérfanos" size="md" onClose={() => {}}>
@@ -2780,7 +1845,7 @@
             class="btn btn-ghost"
             href={safeExternalUrl(detail.event.html_link)}
             target="_blank"
-            rel="noopener noreferrer">{$t('goalsPage.openInGoogle')}</a
+            rel="noopener noreferrer external">{$t('goalsPage.openInGoogle')}</a
           >
         {/if}
         {#if detail.kind === 'task' && detail.task.goal_id}
@@ -2790,7 +1855,7 @@
             onclick={() => {
               const gid = detail.task.goal_id;
               agendaDetail = null;
-              if (gid) goto(`/goals/${gid}`);
+              if (gid) goto(resolve('/goals/[id]', { id: String(gid) }));
             }}
           >
             {$t('goalsPage.viewGoal')}
@@ -2801,7 +1866,7 @@
           class="btn btn-ghost"
           onclick={() => {
             agendaDetail = null;
-            goto('/calendar');
+            goto(resolve('/calendar'));
           }}
         >
           {$t('goalsPage.openCalendar')}
@@ -3514,14 +2579,6 @@
     color: var(--error);
     border: 1px solid color-mix(in srgb, var(--error) 20%, transparent);
   }
-  .heatmap-chunk-error {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    padding: 24px;
-    color: var(--text-muted);
-  }
   .goals-body.full-width {
     max-width: none;
     margin: 0;
@@ -3561,6 +2618,45 @@
     overflow: hidden;
     box-sizing: border-box;
   }
+  /* Weekly review prompt (#1817) — boxed interior panel above the toolbar. */
+  .review-banner {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    margin: 10px 0 0;
+    padding: var(--s2) var(--s3);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--accent);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .review-banner-text {
+    flex: 1;
+    min-width: 160px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .review-banner-title {
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text-primary);
+  }
+  .review-banner-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .review-banner-cta {
+    height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .editor-toolbar {
     display: flex;
     align-items: center;
@@ -3604,538 +2700,6 @@
     }
   }
   /* ── New Goal Centered Modal ── */
-  .new-goal-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-modal);
-    background: color-mix(in srgb, var(--bg) 75%, transparent);
-    backdrop-filter: blur(4px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .new-goal-panel {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: 0 24px 80px color-mix(in srgb, var(--bg) 60%, transparent);
-    display: flex;
-    flex-direction: column;
-    max-height: calc(100vh - 24px);
-    width: min(1280px, calc(100vw - 24px));
-    border-radius: 12px;
-    overflow: hidden;
-  }
-  .slide-down {
-    animation: modalPopIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  }
-  @keyframes modalPopIn {
-    from {
-      transform: scale(0.95) translateY(10px);
-      opacity: 0;
-    }
-    to {
-      transform: scale(1) translateY(0);
-      opacity: 1;
-    }
-  }
-  .new-goal-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--s4) var(--s6);
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-    flex-shrink: 0;
-  }
-  .new-goal-title-row {
-    display: flex;
-    align-items: center;
-    gap: var(--s3);
-  }
-  .new-goal-icon-wrap {
-    width: 32px;
-    height: 32px;
-    background: var(--surface-active);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-secondary);
-    flex-shrink: 0;
-  }
-  .new-goal-heading {
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--text-muted);
-    margin: 0;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-family: var(--font-mono);
-  }
-  .new-goal-sub {
-    display: none;
-  }
-
-  .history-close-btn {
-    width: 28px;
-    height: 28px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    line-height: 1;
-    transition: all var(--duration-fast) ease;
-    flex-shrink: 0;
-  }
-
-  .history-close-btn:hover {
-    color: var(--text-primary);
-    background: var(--surface-hover);
-    border-color: var(--border-hover, var(--border));
-  }
-
-  .new-goal-body {
-    flex: 1;
-    overflow-y: auto;
-    padding: var(--s5) var(--s6);
-    display: flex;
-    flex-direction: column;
-    gap: var(--s4);
-    min-height: 0;
-    overscroll-behavior: contain;
-  }
-
-  .ng-bottom-preview {
-    margin-top: var(--s4);
-    padding-top: var(--s4);
-    border-top: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    /* The preview is purely visual (no interactive children). Disable pointer
-       events so it can never intercept clicks meant for the color dots above it
-       when both share the same stacking context (#203). */
-    pointer-events: none;
-  }
-  .ng-preview-label {
-    font-size: 10px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    text-align: center;
-  }
-
-  .ng-columns {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 20px;
-    align-items: stretch;
-  }
-  .ng-col {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    min-width: 0;
-  }
-  .ng-col-title {
-    font-size: 11px;
-    font-family: var(--font-mono);
-    font-weight: 700;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    text-align: center;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .ng-freq-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-  }
-  .ng-priority-row {
-    display: flex;
-    gap: 6px;
-  }
-  .ng-priority-btn {
-    flex: 1;
-    padding: 8px 0;
-    font-size: 12px;
-    font-family: var(--font-mono);
-    background: var(--surface-hover);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: all 0.2s;
-  }
-  .ng-priority-btn:hover {
-    border-color: var(--text-muted);
-  }
-  .ng-priority-btn.active {
-    background: var(--surface-active);
-    color: var(--text-primary);
-    border-color: var(--text-primary);
-  }
-  .ng-freq-btn {
-    padding: 10px;
-    font-size: 12px;
-    background: var(--surface-hover);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: all 0.2s;
-  }
-  .ng-freq-btn:hover {
-    border-color: var(--text-muted);
-  }
-  .ng-freq-btn.active {
-    background: var(--surface-active);
-    color: var(--text-primary);
-    border-color: var(--text-primary);
-  }
-
-  /* Fixed-height picker container — switching between emoji and icon
-     modes does not resize the modal (#726, matches StreakCreateModal pattern). */
-  .ng-picker-field {
-    height: 280px;
-    min-height: 280px;
-    max-height: 280px;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface-hover);
-    padding: var(--s2);
-  }
-  .ng-picker-field > :global(*) {
-    height: 100%;
-    min-height: 0;
-    max-height: 100%;
-  }
-  .ng-picker-icon {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .ng-fail-options {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .ng-fail-btn {
-    display: flex;
-    flex-direction: column;
-    padding: 12px;
-    background: var(--surface-hover);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    text-align: left;
-    cursor: pointer;
-    transition: all 0.2s;
-  }
-  .ng-fail-btn strong {
-    font-size: 13px;
-    color: var(--text-secondary);
-  }
-  .ng-fail-btn span {
-    font-size: 11px;
-    color: var(--text-muted);
-    margin-top: 2px;
-  }
-  .ng-fail-btn:hover {
-    border-color: var(--text-muted);
-  }
-  .ng-fail-btn.active {
-    background: rgba(var(--primary-rgb, 139, 92, 246), 0.1);
-    border-color: var(--primary);
-  }
-
-  .new-goal-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--s4) var(--s6);
-    border-top: 1px solid var(--border);
-    background: var(--surface);
-    flex-shrink: 0;
-  }
-  .new-goal-actions {
-    display: flex;
-    gap: var(--s3);
-  }
-  .ng-error {
-    font-size: 12px;
-    color: var(--error);
-    font-family: var(--font-mono);
-  }
-  .optional {
-    font-size: 10px;
-    color: var(--text-muted);
-    font-style: italic;
-  }
-
-  /* Color picker — matches StreakCreateModal pattern */
-  .ng-color-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));
-    gap: 6px;
-    padding: 4px;
-  }
-  .ng-color-btn {
-    width: 32px;
-    height: 32px;
-    border: 2px solid transparent;
-    border-radius: var(--r);
-    cursor: pointer;
-    transition: all 0.15s;
-    padding: 0;
-  }
-  .ng-color-btn:hover {
-    transform: scale(1.1);
-    border-color: var(--text-muted);
-  }
-  .ng-color-btn.selected {
-    border-color: var(--text-primary);
-    box-shadow:
-      0 0 0 1px var(--bg),
-      0 0 0 3px var(--text-primary);
-  }
-  .ng-color-manual-row {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin-top: 8px;
-  }
-  .ng-color-swatch-wrapper {
-    width: 36px;
-    height: 36px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    flex-shrink: 0;
-    overflow: hidden;
-    position: relative;
-    cursor: pointer;
-  }
-  .ng-color-swatch {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: none;
-    padding: 0;
-    cursor: pointer;
-    opacity: 0;
-  }
-  .ng-color-swatch::-webkit-color-swatch-wrapper {
-    padding: 0;
-  }
-  .ng-color-swatch::-webkit-color-swatch {
-    border: none;
-  }
-  .ng-color-swatch::-moz-color-swatch {
-    border: none;
-  }
-  .ng-hex-input {
-    width: 90px;
-    flex: none;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 8px 12px;
-    font-size: 13px;
-    color: var(--text-primary);
-    outline: none;
-    transition: border-color 0.15s;
-  }
-  .ng-hex-input:focus {
-    border-color: var(--text-muted);
-  }
-  .ng-hex-input:focus-visible {
-    outline: 2px solid var(--xp);
-    outline-offset: 2px;
-  }
-
-  /* Responsive — stack columns on narrow viewports (#726) */
-  @media (max-width: 900px) {
-    .ng-columns {
-      grid-template-columns: 1fr;
-      gap: var(--s4);
-    }
-    .ng-col-title {
-      text-align: left;
-    }
-    .new-goal-panel {
-      width: calc(100vw - 16px);
-    }
-  }
-  @media (max-width: 640px) {
-    .new-goal-panel {
-      max-height: calc(100vh - 16px);
-      border-radius: var(--r-lg);
-    }
-    .new-goal-header,
-    .new-goal-body,
-    .new-goal-footer {
-      padding-left: var(--s4);
-      padding-right: var(--s4);
-    }
-    .ng-picker-field {
-      height: 220px;
-      min-height: 220px;
-      max-height: 220px;
-    }
-  }
-
-  .form-field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  .label {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    margin-bottom: 6px;
-    text-align: center;
-    white-space: nowrap;
-  }
-  .w-full {
-    width: 100%;
-  }
-
-  .icon-toggle-row {
-    display: flex;
-    gap: 6px;
-  }
-  .icon-type-btn {
-    flex: 1;
-    padding: 4px 12px;
-    font-size: 11px;
-    font-family: var(--font-mono);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: all 0.15s;
-  }
-  .icon-type-btn.selected {
-    border-color: var(--text-primary);
-    color: var(--text-primary);
-  }
-  .icon-suggest-btn {
-    padding: 4px 10px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    background: transparent;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: all 0.15s;
-  }
-  .icon-suggest-btn:hover {
-    color: var(--text-primary);
-    border-color: var(--text-primary);
-  }
-
-  .emoji-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
-    gap: 4px;
-    height: 100%;
-    overflow-y: auto;
-    align-content: start;
-  }
-  .emoji-btn {
-    width: 32px;
-    height: 32px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 16px;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: all 0.2s;
-  }
-  .emoji-btn:hover {
-    background: var(--elevated);
-  }
-  .emoji-btn.selected {
-    border-color: var(--text-primary);
-    background: var(--elevated);
-  }
-
-  .goal-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s3) var(--s4);
-    display: flex;
-    align-items: center;
-    gap: var(--s4);
-    margin-bottom: var(--s2);
-    transition: all 0.2s ease;
-  }
-  .goal-main {
-    flex: 1;
-    min-width: 0;
-  }
-  .goal-title {
-    font-size: 14px;
-    color: var(--text-primary);
-    font-weight: 500;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .emoji-badge {
-    font-size: 16px;
-  }
-  .goal-progress {
-    width: 140px;
-    flex-shrink: 0;
-  }
-  .progress-meta {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 6px;
-  }
-  .progress-track {
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    border-radius: 4px;
-    overflow: hidden;
-  }
-  .progress-fill {
-    height: 100%;
-    background: var(--xp);
-    transition: width 0.3s ease;
-  }
-  .empty-state {
-    padding: 32px;
-    text-align: center;
-    color: var(--text-muted);
-    font-size: 14px;
-    background: var(--surface-hover);
-    border-radius: var(--r);
-    border: 1px dashed var(--border);
-  }
   /* Planning Tabs */
   /* Hierarchical Planning */
   /* Modal de Consistencia */
@@ -4210,7 +2774,8 @@
     background: color-mix(in srgb, var(--error) 10%, transparent);
   }
 
-  /* ── History Tab (#1669): navigator rail + summary strip + agenda feed ── */
+  /* ── History Tab (#1669) layout shell — the grid wrapper is rendered here
+     while its two columns live in components/goals/HistoryTab.svelte (#1271). */
   .history-layout {
     display: grid;
     grid-template-columns: minmax(240px, 260px) 1fr;
@@ -4219,400 +2784,6 @@
     flex: 1;
     min-height: 0;
     height: 100%;
-  }
-
-  .history-nav-col {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s3);
-    min-height: 0;
-    overflow-y: auto;
-  }
-
-  /* Card shell in the analytics .ac-card visual language. */
-  .hist-card {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s3);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s3) var(--s4);
-    min-height: 0;
-    transition:
-      border-color var(--t-normal),
-      background var(--t-normal);
-  }
-  .hist-card:hover {
-    border-color: var(--primary);
-  }
-  .hist-card-header {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-    min-width: 0;
-    flex-shrink: 0;
-  }
-  .hist-card-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-  }
-  .hist-clear-btn {
-    margin-left: auto;
-    flex-shrink: 0;
-    background: none;
-    border: none;
-    padding: 0;
-    color: var(--link);
-    font-size: 10px;
-    font-family: var(--font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    cursor: pointer;
-  }
-  .hist-clear-btn:hover {
-    text-decoration: underline;
-  }
-
-  .hist-map-card {
-    flex: none;
-    padding: var(--s2) var(--s3);
-    gap: var(--s2);
-  }
-  .hist-filters-card {
-    padding: var(--s2) var(--s3);
-    gap: var(--s2);
-  }
-  .history-heatmap-wrap {
-    flex: 1;
-    display: flex;
-    align-items: stretch;
-    min-height: 0;
-  }
-
-  /* Filters */
-  .hist-filter-group {
-    display: flex;
-    flex-wrap: nowrap;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    overflow: hidden;
-    flex-shrink: 0;
-  }
-  .hist-chip {
-    flex: 1;
-    min-width: 0;
-    padding: 4px 2px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    text-align: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--text-muted);
-    background: transparent;
-    border: none;
-    border-right: 1px solid var(--border);
-    border-radius: 0;
-    cursor: pointer;
-    transition:
-      color var(--t-fast),
-      background var(--t-fast);
-  }
-  .hist-chip:last-child {
-    border-right: none;
-  }
-  .hist-chip:hover {
-    color: var(--text-primary);
-    background: var(--hover);
-  }
-  .hist-chip.active {
-    color: var(--text-primary);
-    background: color-mix(in srgb, var(--xp) 12%, transparent);
-  }
-  .hist-field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-  .hist-field-label {
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-  }
-  .hist-field .input {
-    width: 100%;
-  }
-
-  /* Main column */
-  .history-main-col {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s3);
-    min-height: 0;
-  }
-
-  /* Compact summary bar: five inline KPIs on a single hairline row inside
-     the feed card — same metrics, a fraction of the vertical cost. */
-  .hist-stats {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    column-gap: var(--s4);
-    row-gap: 4px;
-    flex-shrink: 0;
-    padding-bottom: var(--s2);
-    border-bottom: 1px solid var(--border-light);
-    animation: hist-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  }
-  .hist-stat {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-width: 0;
-    white-space: nowrap;
-  }
-  @keyframes hist-in {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-  .hist-stat-icon {
-    display: flex;
-    color: var(--text-muted);
-  }
-  .hist-stat.success .hist-stat-icon {
-    color: var(--success);
-  }
-  .hist-stat.failed .hist-stat-icon {
-    color: var(--error);
-  }
-  .hist-stat.cancelled .hist-stat-icon {
-    color: var(--warning);
-  }
-  .hist-stat.rate .hist-stat-icon {
-    color: var(--xp);
-  }
-  .hist-stat.streak .hist-stat-icon {
-    color: var(--today);
-  }
-  .hist-stat-val {
-    font-size: 12px;
-    font-weight: 700;
-    font-family: var(--font-mono);
-    line-height: 1.1;
-    color: var(--text-primary);
-    white-space: nowrap;
-  }
-  .hist-stat-label {
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
-  }
-
-  /* Agenda feed */
-  .hist-feed-card {
-    flex: 1;
-    overflow: hidden;
-  }
-  .hist-feed-count {
-    margin-left: auto;
-    flex-shrink: 0;
-    font-size: 10px;
-    color: var(--text-muted);
-    font-family: var(--font-mono);
-    white-space: nowrap;
-  }
-  .hist-feed {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s2);
-  }
-  .hist-day {
-    flex-shrink: 0;
-    border-radius: var(--r);
-    transition: outline-color var(--t-fast);
-  }
-  .hist-day.selected {
-    outline: 1px solid color-mix(in srgb, var(--link) 60%, transparent);
-    outline-offset: -1px;
-  }
-  /* Slim sticky divider: the date row pins to the feed top while its events
-     scroll underneath, keeping the agenda context visible at all times. */
-  .hist-day-head {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-    width: 100%;
-    padding: 4px 10px;
-    background: var(--surface);
-    border: none;
-    border-bottom: 1px solid var(--border-light);
-    border-radius: var(--r) var(--r) 0 0;
-    cursor: pointer;
-    color: var(--text-primary);
-    transition: background var(--t-fast);
-  }
-  .hist-day-head:hover {
-    background: color-mix(in srgb, var(--text-primary) 4%, var(--surface));
-  }
-  .hist-day-date {
-    font-size: 10px;
-    font-weight: 700;
-    font-family: var(--font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-muted);
-    text-align: left;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-  }
-  .hist-day.today .hist-day-date {
-    color: var(--xp);
-  }
-  .hist-day.selected .hist-day-head {
-    background: color-mix(in srgb, var(--link) 8%, var(--surface));
-  }
-  .hist-day.selected .hist-day-date {
-    color: var(--link);
-  }
-  .hist-day-badges {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-  .hist-mini {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    font-size: 10px;
-    font-family: var(--font-mono);
-  }
-  .hist-mini.success {
-    color: var(--success);
-  }
-  .hist-mini.failed {
-    color: var(--error);
-  }
-  .hist-mini.cancelled {
-    color: var(--warning);
-  }
-  .hist-day-items {
-    display: flex;
-    flex-direction: column;
-    padding: 2px 0;
-  }
-  /* Dense event row (~26px): status lives in the colored left edge + the
-     compact right-hand indicator; temporality moved to the title tooltip. */
-  .hist-event {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 10px;
-    font-size: 12px;
-    border-left: 2px solid transparent;
-  }
-  .hist-event + .hist-event {
-    border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
-  }
-  .hist-event.completed {
-    border-left-color: var(--success);
-  }
-  .hist-event.failed {
-    border-left-color: var(--error);
-  }
-  .hist-event.cancelled {
-    border-left-color: var(--warning);
-  }
-  .hist-ev-emoji {
-    display: flex;
-    flex-shrink: 0;
-  }
-  .hist-ev-title {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    background: none;
-    border: none;
-    padding: 0;
-    color: var(--text-primary);
-    font-size: 12px;
-    font-weight: 600;
-    text-align: left;
-    cursor: pointer;
-  }
-  .hist-ev-title:hover {
-    color: var(--link);
-  }
-  .hist-ev-time {
-    flex-shrink: 0;
-    font-size: 10px;
-    font-family: var(--font-mono);
-    color: var(--text-muted);
-  }
-  .hist-ev-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-    font-size: 9px;
-    font-weight: 700;
-    font-family: var(--font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    white-space: nowrap;
-  }
-  .hist-ev-status.success {
-    color: var(--success);
-  }
-  .hist-ev-status.error {
-    color: var(--error);
-  }
-  .hist-ev-status.warning {
-    color: var(--warning);
-  }
-  .hist-empty-hint {
-    max-width: none;
-    font-size: 11px;
   }
 
   @media (max-width: 1100px) {
@@ -4630,29 +2801,6 @@
       height: auto;
       overflow-y: auto;
     }
-    .history-nav-col,
-    .history-main-col {
-      /* column-flow items must not shrink below their content height */
-      flex-shrink: 0;
-      overflow: visible;
-    }
-    .hist-map-card {
-      flex: none;
-    }
-    .hist-feed-card {
-      min-height: 320px;
-    }
-    .hist-feed {
-      /* keep the feed a scrollable region; without a cap it expands to
-         full content height (~1.6k px) inside the page-level scroller */
-      max-height: 60vh;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hist-stats {
-      animation: none;
-    }
   }
 
   .history-detail-empty {
@@ -4665,14 +2813,6 @@
     height: 100%;
     padding: var(--s5);
     text-align: center;
-  }
-
-  .history-detail-icon {
-    color: var(--text-muted);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 0.5;
   }
 
   .history-detail-msg {

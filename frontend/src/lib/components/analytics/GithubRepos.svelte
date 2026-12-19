@@ -1,15 +1,14 @@
 <script lang="ts">
   import ChartCard from './ChartCard.svelte';
-  import FolderGit2 from 'lucide-svelte/icons/folder-git-2';
-  import Lock from 'lucide-svelte/icons/lock';
-  import type { GithubSummary } from '$lib/api';
+  import { FolderGit2, Lock } from '$lib/icons';
+    import type { GithubSummary } from '$lib/api';
   import { t } from 'svelte-i18n';
 
   // Top repositories by commits in the window (GitHub GraphQL summary).
-  let { summary, loading = false }: { summary?: GithubSummary | null; loading?: boolean } = $props();
+  const { summary, loading = false }: { summary?: GithubSummary | null; loading?: boolean } = $props();
 
-  let repos = $derived(summary?.repos ?? []);
-  let maxCommits = $derived(Math.max(1, ...repos.map((r) => r.commits)));
+  const repos = $derived(summary?.repos ?? []);
+  const maxCommits = $derived(Math.max(1, ...repos.map((r) => r.commits)));
 </script>
 
 <ChartCard title={$t('analyticsPage.github.reposTitle')}>

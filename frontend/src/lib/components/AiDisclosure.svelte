@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Sparkles } from 'lucide-svelte';
+  import { Sparkles } from '$lib/icons';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -11,7 +11,7 @@
     showLink?: boolean;
   }
 
-  let { provider = '', compact = false, showLink = true }: Props = $props();
+  const { provider = '', compact = false, showLink = true }: Props = $props();
 
   // Public docs page describing which data goes to which AI provider (#1395).
   const DOCS_URL =

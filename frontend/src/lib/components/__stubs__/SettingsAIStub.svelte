@@ -1,6 +1,7 @@
 <script lang="ts">
   // Stub runes que replica cómo SettingsAI real consume isConfigured().
-  let { isConfigured }: { isConfigured: (key: string) => boolean } = $props();
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+  const { isConfigured }: { isConfigured: (key: string) => boolean } = $props();
 
   const openaiConfigured = $derived(isConfigured('openai_api_key'));
 </script>

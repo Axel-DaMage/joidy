@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- e2e helpers log progress to stdout */
 /**
  * Global teardown for E2E tests — cleans up test data left in the database (#565).
  *

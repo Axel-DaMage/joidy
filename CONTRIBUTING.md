@@ -28,7 +28,7 @@ Este proyecto sigue un [Código de Conducta](CODE_OF_CONDUCT.md). Al participar,
 
 ## Certificado de Origen del Desarrollador (DCO)
 
-Joidy adopta el [Developer Certificate of Origin](https://developercertificate.org/) (DCO) v1.1 — el mismo mecanismo ligero usado por el kernel de Linux y los proyectos de la CNCF — en lugar de un CLA. Al contribuir certificas que tienes derecho a enviar tu trabajo y que lo licencias bajo `GPL-3.0-or-later` (*inbound = outbound*: tu contribución entra bajo la misma licencia del proyecto; ver [LICENSE](LICENSE)).
+Joidy adopta el [Developer Certificate of Origin](https://developercertificate.org/) (DCO) v1.1 — el mismo mecanismo ligero usado por el kernel de Linux y los proyectos de la CNCF — en lugar de un CLA. Al contribuir certificas que tienes derecho a enviar tu trabajo y que lo licencias bajo `AGPL-3.0-or-later` (*inbound = outbound*: tu contribución entra bajo la misma licencia del proyecto; ver [LICENSE](LICENSE)).
 
 ### Cómo firmar tus commits
 
@@ -214,7 +214,7 @@ El repositorio cumple la especificación [REUSE](https://reuse.software/) (#1384
 <!-- REUSE-IgnoreStart -->
 ```python
 # SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 ```
 <!-- REUSE-IgnoreEnd -->
 
@@ -342,7 +342,7 @@ El uso de herramientas de IA (agentes de código como Devin, asistentes de autoc
 - **Divulgación:** conserva los trailers de divulgación de IA en los commits (`Generated with ...`, `Co-Authored-By: ...`) y declara en la descripción del PR que la contribución usó asistencia de IA.
 - **Sin código generado oculto:** no envíes código generado por IA sin divulgarlo; la autoría y la compatibilidad de licencia del resultado son responsabilidad del remitente.
 - **Misma barra de calidad:** el código asistido por IA pasa exactamente la misma revisión, CI y tests que cualquier otra contribución — la asistencia no reduce los requisitos.
-- **Licencias:** no pegues código proveniente de fuentes con licencias incompatibles con `GPL-3.0-or-later` (las herramientas de IA pueden reproducir código con copyright o licencia de terceros); eres responsable de verificar la compatibilidad de licencias de todo lo que envías.
+- **Licencias:** no pegues código proveniente de fuentes con licencias incompatibles con `AGPL-3.0-or-later` (las herramientas de IA pueden reproducir código con copyright o licencia de terceros); eres responsable de verificar la compatibilidad de licencias de todo lo que envías.
 
 ## Reportar Bugs
 

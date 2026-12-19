@@ -30,6 +30,7 @@
     onRedo: () => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
     content = $bindable(),
     tags = $bindable(),
@@ -49,6 +50,7 @@
     onUndo,
     onRedo,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let backdropEl = $state<HTMLElement | undefined>();
   let lineGutterEl = $state<HTMLElement | undefined>();
@@ -76,10 +78,10 @@
     for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) n++;
     return n;
   }
-  let lineCount = $derived(countLines(visibleEditorContent));
+  const lineCount = $derived(countLines(visibleEditorContent));
   // One pre-formatted text node replaces the old {#each} of one div per line
   // (2,000+ DOM nodes recreated on every newline on large notes, #1311).
-  let lineNumbersText = $derived(
+  const lineNumbersText = $derived(
     Array.from({ length: lineCount }, (_, i) => i + 1).join('\n')
   );
 
@@ -158,7 +160,7 @@
   let vimCaret = $state(0);
   // Touch-only devices never get modal editing — it would trap the virtual
   // keyboard in NORMAL mode. Touch laptops (fine+coarse pointer) keep it.
-  let vimActive = $derived($vimModeEnabled && !isTouchDevice());
+  const vimActive = $derived($vimModeEnabled && !isTouchDevice());
 
   // Fresh engine every time vim mode kicks in so a stale pending operator or
   // insert session never leaks across toggles/notes.
@@ -225,7 +227,7 @@
   // a highlighted span at the caret offset. It renders in a layer stacked
   // between the syntax backdrop and the (transparent-text) textarea, sharing
   // their exact box model so the block lands on the character under the caret.
-  let vimCaretHtml = $derived(
+  const vimCaretHtml = $derived(
     (() => {
       const text = visibleEditorContent;
       const pos = Math.min(Math.max(0, vimCaret), text.length);
@@ -244,7 +246,7 @@
   // `---` as setext/`<hr>` and turndown can't emit YAML back, so a round-trip
   // would corrupt it. It's re-attached on every change instead — regardless
   // of the showFrontmatter preference (#1304).
-  let wysiwygContent = $derived(
+  const wysiwygContent = $derived(
     visibleEditorContent.replace(/^---\r?\n[\s\S]*?\r?\n---[\r\n]*/, '')
   );
 
@@ -308,8 +310,8 @@
       bind:this={wysiwygRef}
       content={wysiwygContent}
       placeholder="Escribe algo... (Ctrl+S para guardar)"
-      oncontentchange={handleWysiwygChange}
-      onsave={handleSave}
+      onContentChange={handleWysiwygChange}
+      onSave={handleSave}
     />
   {:else}
     <div class="editor-container">
@@ -317,10 +319,12 @@
         <pre class="line-numbers">{lineNumbersText}</pre>
       </div>
       <div class="backdrop" bind:this={backdropEl} aria-hidden="true">
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
         <div class="highlights">{@html editorHighlightedHtml}</div>
       </div>
       {#if vimActive && $vimEditorMode === 'normal'}
         <div class="vim-caret-layer" bind:this={vimCaretEl} aria-hidden="true">
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
           <div class="vim-caret-text">{@html vimCaretHtml}</div>
         </div>
       {/if}

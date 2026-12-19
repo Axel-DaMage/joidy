@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import TagChip from './TagChip.svelte';
   import { findNoteByTitle } from '$lib/stores/notes';
-  import { folderMetaStore, updateFolderMeta } from '$lib/stores/settings';
-  import Settings from 'lucide-svelte/icons/settings';
+  import { folderMetaStore } from '$lib/stores/settings';
+  import { Settings } from '$lib/icons';
   import type { Note } from '$lib/api';
   import DynamicIcon from './DynamicIcon.svelte';
   import { extractFrontmatter, getFileIcon } from '$lib/utils/fileTree';
@@ -17,44 +17,39 @@
     showTags?: boolean;
     selected?: boolean;
     bulkMode?: boolean;
-    // Dual-emit during the Svelte 5 migration: `dispatch` keeps legacy `on:*`
-    // callers working, these `on*` props are the runes-style callback API (#1271).
-    onselect?: (note: Note) => void;
-    ondelete?: (id: number) => void;
-    oncustomize?: (detail: {
+    // Runes-style callback props — the Svelte 5 replacement for
+    // createEventDispatcher events (#1271).
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onSelect?: (note: Note) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onDelete?: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onCustomize?: (detail: {
       path: string;
       icon: string | null;
       color: string | null;
       note?: Note;
     }) => void;
-    ontoggleSelect?: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onToggleSelect?: (id: number) => void;
   }
 
-  let {
+  const {
     note,
     active = false,
     showTags = true,
     selected = false,
     bulkMode = false,
-    onselect = undefined,
-    oncustomize = undefined,
-    ontoggleSelect = undefined,
+    onSelect = undefined,
+    onCustomize = undefined,
+    onToggleSelect = undefined,
   }: Props = $props();
-
-  const dispatch = createEventDispatcher<{
-    select: Note;
-    delete: number;
-    customize: { path: string; icon: string | null; color: string | null; note?: Note };
-    toggleSelect: number;
-  }>();
 
   function emitSelect() {
     if (bulkMode) {
-      dispatch('toggleSelect', note.id);
-      ontoggleSelect?.(note.id);
+      onToggleSelect?.(note.id);
     } else {
-      dispatch('select', note);
-      onselect?.(note);
+      onSelect?.(note);
     }
   }
 
@@ -84,7 +79,7 @@
     return note.source_path || `note-${note.id}`;
   }
 
-  function onCustomize(e: Event) {
+  function handleCustomize(e: Event) {
     e.stopPropagation();
     const detail = {
       path: getMetaKey(),
@@ -92,11 +87,10 @@
       color: getFileMeta().color ?? null,
       note,
     };
-    dispatch('customize', detail);
-    oncustomize?.(detail);
+    onCustomize?.(detail);
   }
 
-  let meta = $derived(getFileMeta());
+  const meta = $derived(getFileMeta());
 </script>
 
 <div
@@ -124,10 +118,7 @@
         checked={selected}
         aria-label={$t('noteCard.select', { values: { title: note.title } })}
         onclick={(e) => e.stopPropagation()}
-        onchange={() => {
-          dispatch('toggleSelect', note.id);
-          ontoggleSelect?.(note.id);
-        }}
+        onchange={() => onToggleSelect?.(note.id)}
       />
     {/if}
     <div class="note-icon">
@@ -141,7 +132,7 @@
         class="note-settings-btn"
         title={$t('noteCard.customize')}
         aria-label={$t('noteCard.customize')}
-        onclick={onCustomize}
+        onclick={handleCustomize}
       >
         <Settings size={10} />
       </button>
@@ -149,13 +140,13 @@
   </div>
   {#if showTags && note.tags.length > 0}
     <div class="note-tags">
-      {#each note.tags.slice(0, 4) as tag}
+      {#each note.tags.slice(0, 4) as tag (tag)}
         <TagChip
           {tag}
-          onclick={(tag) => {
+          onClick={(tag) => {
             const linkedNote = findNoteByTitle(tag);
             if (linkedNote) {
-              goto(`/notes?id=${linkedNote.id}`);
+              goto(resolve(`/notes?id=${linkedNote.id}`));
             }
           }}
         />

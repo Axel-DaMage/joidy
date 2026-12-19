@@ -14,7 +14,7 @@
     label?: string;
   }
 
-  let {
+  const {
     value = 0,
     max = 100,
     color = '',
@@ -23,7 +23,7 @@
     label = '',
   }: Props = $props();
 
-  let pct = $derived(max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0);
+  const pct = $derived(max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0);
 </script>
 
 <div

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SvelteDate } from 'svelte/reactivity';
-  import { AlarmClock, Pencil, Trash2 } from 'lucide-svelte';
+  import { AlarmClock, Pencil, Trash2 } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { locale as localeStore } from '$lib/stores/locale';
   import { use24HourClock } from '$lib/stores/settings';
@@ -14,7 +14,8 @@
     type Alarm,
   } from '$lib/stores/timers';
 
-  let { onedit }: { onedit: (alarm: Alarm) => void } = $props();
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+  const { onEdit }: { onEdit: (alarm: Alarm) => void } = $props();
 
   const DOW_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
   const DAY_MS = 24 * 3600_000;
@@ -75,7 +76,7 @@
               <button
                 type="button"
                 class="alarm-main"
-                onclick={() => onedit(a)}
+                onclick={() => onEdit(a)}
                 aria-label={$t('timers.alarm.edit')}
               >
                 <span class="alarm-time mono">{formatTime(a)}</span>
@@ -104,7 +105,7 @@
                   type="button"
                   class="btn btn-ghost btn-icon"
                   aria-label={$t('timers.alarm.edit')}
-                  onclick={() => onedit(a)}><Pencil size={14} /></button
+                  onclick={() => onEdit(a)}><Pencil size={14} /></button
                 >
                 <button
                   type="button"
@@ -128,7 +129,7 @@
               <button
                 type="button"
                 class="alarm-main"
-                onclick={() => onedit(a)}
+                onclick={() => onEdit(a)}
                 aria-label={$t('timers.alarm.edit')}
               >
                 <span class="alarm-time mono">{formatTime(a)}</span>
@@ -151,7 +152,7 @@
                   type="button"
                   class="btn btn-ghost btn-icon"
                   aria-label={$t('timers.alarm.edit')}
-                  onclick={() => onedit(a)}><Pencil size={14} /></button
+                  onclick={() => onEdit(a)}><Pencil size={14} /></button
                 >
                 <button
                   type="button"

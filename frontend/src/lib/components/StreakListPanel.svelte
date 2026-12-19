@@ -1,9 +1,6 @@
 <script lang="ts">
-  import Plus from 'lucide-svelte/icons/plus';
-  import Archive from 'lucide-svelte/icons/archive';
-  import Search from 'lucide-svelte/icons/search';
-  import Flame from 'lucide-svelte/icons/flame';
-  import StreakListItem from './StreakListItem.svelte';
+  import { Plus, Archive, Search, Flame } from '$lib/icons';
+        import StreakListItem from './StreakListItem.svelte';
   import EmptyState from './EmptyState.svelte';
   import { rise, staggerDelay } from '$lib/utils/motion';
   import type { PersonalStreak } from '$lib/api';
@@ -18,19 +15,28 @@
     searchQuery: string;
     showArchived: boolean;
     doneCount: number;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     streakLabel: (n: number) => string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     freqLabel: (s: PersonalStreak) => string;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     isStreakCompleted: (s: PersonalStreak) => boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     getDaysForCompletion: (s: PersonalStreak) => string;
     onToggleArchive: () => void;
     onCreate: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelect: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onEdit: (streak: PersonalStreak) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDelete: (id: number) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onFail?: (id: number) => void;
   }
 
+  /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
-    streaks,
     filteredStreaks,
     loading,
     error,
@@ -47,7 +53,9 @@
     onSelect,
     onEdit,
     onDelete,
+    onFail = undefined,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 </script>
 
 <div class="list-panel">
@@ -122,9 +130,10 @@
             {freqLabel}
             {isStreakCompleted}
             {getDaysForCompletion}
-            on:select={(e) => onSelect(e.detail)}
-            on:edit={(e) => onEdit(e.detail)}
-            on:delete={(e) => onDelete(e.detail)}
+            onSelect={onSelect}
+            onEdit={onEdit}
+            onDelete={onDelete}
+            onFail={onFail}
           />
         </div>
       {/each}

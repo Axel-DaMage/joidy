@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { SlidersHorizontal } from 'lucide-svelte';
+  import { SlidersHorizontal } from '$lib/icons';
   // Lucide dropped brand icons, so DynamicIcon name="Github" never resolved —
   // it pulled the full ~855 kB lucide chunk just to render a Circle fallback
   // (#1543). Phosphor ships the real GitHub mark; import it directly (#257).
@@ -13,9 +13,11 @@
 
   interface Props {
     systemConfig: SystemConfig;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     isConfigured: (key: string) => boolean;
   }
 
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
   let { systemConfig = $bindable(), isConfigured }: Props = $props();
 
   let githubConnected = $state(false);
@@ -58,7 +60,7 @@
       if (githubUsername && !githubUsernameInput) {
         githubUsernameInput = githubUsername;
       }
-    } catch (e) {
+    } catch {
       githubConnected = false;
       githubUsername = '';
     }
@@ -82,8 +84,8 @@
       } else {
         githubAuthError = `No se encontró el usuario @${trimmed} en GitHub`;
       }
-    } catch (e: any) {
-      githubAuthError = e.message || 'Error al conectar con usuario de GitHub';
+    } catch (e) {
+      githubAuthError = e instanceof Error ? e.message : 'Error al conectar con usuario de GitHub';
     } finally {
       githubConnectingUsername = false;
     }
@@ -117,8 +119,8 @@
         window.open(githubVerificationUri, '_blank', 'noopener,noreferrer');
       }
       await pollGithubDeviceCode();
-    } catch (e: any) {
-      githubAuthError = e.message || 'Error iniciando autenticación con GitHub';
+    } catch (e) {
+      githubAuthError = e instanceof Error ? e.message : 'Error iniciando autenticación con GitHub';
       githubAuthLoading = false;
     }
   }
@@ -161,12 +163,12 @@
       // Don't reschedule if the panel was destroyed mid-poll (#1003).
       if (destroyed || !githubPollToken) return;
       githubPollTimer = setTimeout(pollGithubDeviceCode, githubPollInterval * 1000);
-    } catch (e: any) {
+    } catch (e) {
       if (githubPollTimer) {
         clearTimeout(githubPollTimer);
         githubPollTimer = null;
       }
-      githubAuthError = e.message || 'Error verificando autorización de GitHub';
+      githubAuthError = e instanceof Error ? e.message : 'Error verificando autorización de GitHub';
       githubAuthLoading = false;
     }
   }
@@ -174,7 +176,7 @@
   async function disconnectGithub() {
     try {
       await api.github.revoke();
-    } catch (e) {
+    } catch {
       // Ignorar errores de revoke; de todos modos borramos el token
     }
     await api.config.update({ github_token: '', github_username: '' });

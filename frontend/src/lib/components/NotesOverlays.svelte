@@ -43,10 +43,8 @@
 <!-- Create folder modal -->
 {#if $creatingFolder}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="folder-modal-backdrop" role="presentation" onclick={() => ($creatingFolder = false)}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="folder-modal"
       role="dialog"
@@ -81,7 +79,7 @@
           style="width:100%; box-sizing:border-box;"
         >
           <option value="">(Raíz)</option>
-          {#each $flatNodes.filter((n) => n.type === 'folder') as f}
+          {#each $flatNodes.filter((n) => n.type === 'folder') as f (f.path)}
             <option value={f.path}>{f.path}</option>
           {/each}
         </select>
@@ -129,7 +127,7 @@
               $creatingFolder = false;
               await refreshTree();
             } catch (e) {
-              showNotification((e as any).message || 'Error al crear carpeta', 'error');
+              showNotification(e instanceof Error ? e.message : 'Error al crear carpeta', 'error');
             }
           }}>{$t('notesPage.create')}</button
         >
@@ -144,22 +142,20 @@
       x={$ctxMenu.x}
       y={$ctxMenu.y}
       node={$ctxMenu.node}
-      on:close={() => ($ctxMenu = null)}
-      on:rename={handleRename}
-      on:move={handleMove}
-      on:deleteNote={handleDeleteNote}
-      on:newNoteInFolder={handleNewNoteInFolder}
-      on:deleteFolder={handleDeleteFolder}
+      onClose={() => ($ctxMenu = null)}
+      onRename={handleRename}
+      onMove={handleMove}
+      ondeleteNote={handleDeleteNote}
+      onnewNoteInFolder={handleNewNoteInFolder}
+      ondeleteFolder={handleDeleteFolder}
     />
   {/if}
 {/key}
 
 {#if $renamingNode}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="folder-modal-backdrop" role="presentation" onclick={() => ($renamingNode = null)}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="folder-modal"
       role="dialog"
@@ -191,8 +187,8 @@
 {#if $movingNode}
   <FolderPicker
     flatNodes={$flatNodes}
-    on:close={() => ($movingNode = null)}
-    on:select={(e) => confirmMove(e.detail)}
+    onClose={() => ($movingNode = null)}
+    onSelect={confirmMove}
   />
 {/if}
 
@@ -211,10 +207,8 @@
 
 {#if $editingFolder}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="folder-modal-backdrop" role="presentation" onclick={() => ($editingFolder = null)}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="folder-modal"
       role="dialog"

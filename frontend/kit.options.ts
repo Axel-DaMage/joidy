@@ -89,7 +89,7 @@ export const kitOptions: Config = {
       // The sha256 pins the anti-FOUC theme bootstrap in app.html — it must
       // be regenerated (sha256 of the exact <script> body) whenever that
       // inline script changes.
-      'script-src': ['self', src('sha256-SwCUq3cit6aT8FrR7jN/j+zlKIVx9C9o+J5wWtnAzh0=')],
+      'script-src': ['self', src('sha256-Z6uCa8rxalaCMIjnWrbVzBAvA09OxJyWhqRJ1RiUH84=')],
       // Svelte component styles, TipTap marks and rendered markdown all
       // rely on style attributes; dev adds 'unsafe-inline' anyway.
       'style-src': ['self', 'unsafe-inline'],
@@ -106,6 +106,10 @@ export const kitOptions: Config = {
       // lib/stores/pomodoro.ts); blob: covers generated media blobs.
       'media-src': ['self', 'data:', 'blob:'],
       'worker-src': ['self', 'blob:'],
+      // Firefox does not implement worker-src — workers fall back to
+      // child-src (then script-src/default-src), so the blob: timer
+      // worker was blocked there. Keep both directives.
+      'child-src': ['self', 'blob:'],
       'manifest-src': ['self'],
       'object-src': ['none'],
       'frame-src': ['none'],

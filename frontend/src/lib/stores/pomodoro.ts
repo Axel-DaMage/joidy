@@ -1,7 +1,12 @@
 import { writable, get, derived } from 'svelte/store';
 import { api } from '$lib/api';
+import { getToken } from '$lib/stores/session';
 import { logger } from '$lib/utils/logger';
-import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
+import {
+  loadUserSettings,
+  patchUserSettings,
+  userSettingsRemoteSynced,
+} from '$lib/utils/userSettings';
 import { showNotification } from './gamification';
 
 export type Phase = 'work' | 'break' | 'longBreak';
@@ -16,11 +21,21 @@ export const secondsLeft = writable(25 * 60);
 export const pomodorosDone = writable(0);
 let pomodoroPrefsReady = false;
 
+// Transient per-session work-length override (e.g. focus mode launched with
+// a one-off duration). NEVER persisted — it sits outside the
+// workMins/breakMins subscribe-persist path, so callers get a temporary
+// session length without clobbering the user's pomodoro prefs (#1890).
+const sessionWorkMinutes = writable<number | null>(null);
+
+export function setSessionWorkMinutes(mins: number | null) {
+  sessionWorkMinutes.set(mins);
+}
+
 // Derived purely for total seconds based on current phase and presets
 export const totalSec = derived(
-  [phase, workMins, breakMins],
-  ([$phase, $workMins, $breakMins]) => {
-    if ($phase === 'work') return $workMins * 60;
+  [phase, workMins, breakMins, sessionWorkMinutes],
+  ([$phase, $workMins, $breakMins, $sessionWorkMinutes]) => {
+    if ($phase === 'work') return ($sessionWorkMinutes ?? $workMins) * 60;
     if ($phase === 'break') return $breakMins * 60;
     return LONG_MINS * 60;
   }
@@ -38,7 +53,11 @@ function debouncedPersist() {
 }
 
 workMins.subscribe(val => {
-  if (!get(running) && get(phase) === 'work') secondsLeft.set(val * 60);
+  // A live session override keeps its own countdown — editing the pref
+  // mid-session must not resize a paused one-off session (#1890).
+  if (!get(running) && get(phase) === 'work' && get(sessionWorkMinutes) === null) {
+    secondsLeft.set(val * 60);
+  }
   debouncedPersist();
 });
 breakMins.subscribe(val => {
@@ -52,13 +71,54 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
-function persistPomodoroPrefs() {
-  patchUserSettings({
-    pomodoro: {
-      workMins: get(workMins),
-      breakMins: get(breakMins),
-    }
+let remoteMirrorSubscription: (() => void) | null = null;
+
+function writePomodoroMirror() {
+  // Read the blob at write time rather than capturing the store values: when
+  // this fires after remote hydration, the blob has already been reconciled
+  // and is the authoritative render cache (#1764).
+  const saved = loadUserSettings().pomodoro;
+  const prefs = {
+    workMins: clampInt(saved?.workMins ?? get(workMins), 1, 180, 25),
+    breakMins: clampInt(saved?.breakMins ?? get(breakMins), 1, 120, 5),
+  };
+  api.userSettings.set('pomodoro', prefs).catch((e: unknown) => {
+    logger.warn('[pomodoro] remote prefs mirror failed:', e);
   });
+}
+
+function queuePomodoroMirror() {
+  if (!getToken()) return;
+  if (get(userSettingsRemoteSynced)) {
+    writePomodoroMirror();
+    return;
+  }
+  // Never write before the ui-preferences blob has been read and merged —
+  // a stale boot cache would otherwise clobber the durable remote state.
+  // When sync completes (including a later reconcile), flush once using the
+  // post-merge blob.
+  if (remoteMirrorSubscription) return;
+  remoteMirrorSubscription = userSettingsRemoteSynced.subscribe((synced) => {
+    if (!synced) return;
+    remoteMirrorSubscription?.();
+    remoteMirrorSubscription = null;
+    if (getToken()) writePomodoroMirror();
+  });
+}
+
+function persistPomodoroPrefs() {
+  const prefs = {
+    workMins: get(workMins),
+    breakMins: get(breakMins),
+  };
+  patchUserSettings({ pomodoro: prefs });
+  // Best-effort mirror under its own user-settings key so backend readers
+  // (e.g. the ritual shortlist capacity check, #1819) can resolve the
+  // configured durations without parsing the whole UI blob. Silent — the
+  // local blob stays the render cache and never blocks on this write. Skip
+  // while unauthenticated: a 401 here would trip the global expired-session
+  // handling during first-run setup, before the wizard's auto-login exists.
+  queuePomodoroMirror();
 }
 
 export function initPomodoroSettings() {
@@ -198,8 +258,10 @@ export function advance(natural = false) {
 
   if (currentPhase === 'work') {
     if (natural) {
-      awardPomodoroXp(get(workMins));
+      awardPomodoroXp(get(sessionWorkMinutes) ?? get(workMins));
     }
+    // One-off session lengths die with the work phase they applied to.
+    sessionWorkMinutes.set(null);
     const done = get(pomodorosDone) + 1;
     pomodorosDone.set(done);
     phase.set(done % 4 === 0 ? 'longBreak' : 'break');
@@ -256,6 +318,7 @@ export function toggleTimer() {
 
 export function resetTimer() {
   stopTimer();
+  sessionWorkMinutes.set(null);
   phase.set('work');
   pomodorosDone.set(0);
   secondsLeft.set(get(workMins) * 60);

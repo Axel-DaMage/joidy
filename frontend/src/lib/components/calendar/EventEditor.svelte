@@ -14,11 +14,8 @@
     CalendarTaskRecurrence,
   } from '$lib/api';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import Copy from 'lucide-svelte/icons/copy';
-  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
-  import ExternalLink from 'lucide-svelte/icons/external-link';
-  import { t } from 'svelte-i18n';
+  import { Trash2, Copy, NotebookPen, ExternalLink } from '$lib/icons';
+        import { t } from 'svelte-i18n';
   import { safeExternalUrl } from '$lib/utils/markdownFormat';
 
   export interface EventEditorSave {
@@ -43,13 +40,15 @@
     location: string | null;
   }
 
-  let {
+  const {
     open,
     mode,
     task = null,
     googleEvent = null,
     initialDate = null,
     initialTime = null,
+    initialGoalId = null,
+    initialTitle = null,
     goals = [],
     connected = false,
     saving = false,
@@ -66,14 +65,23 @@
     googleEvent?: CalendarEvent | null;
     initialDate?: string | null;
     initialTime?: string | null;
+    /** Create-mode seed: prefill the goal link (locked ritual placement, #1812). */
+    initialGoalId?: number | null;
+    /** Create-mode seed: prefill the title. */
+    initialTitle?: string | null;
     goals?: Goal[];
     connected?: boolean;
     saving?: boolean;
     onClose: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSaveTask: (payload: EventEditorSave) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSaveGoogle: (event: CalendarEvent, patch: GoogleEventSave) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDelete?: (task: CalendarTask) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onDuplicate?: (task: CalendarTask) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (task: CalendarTask) => void;
   } = $props();
 
@@ -150,7 +158,7 @@
       goalId = null;
       publishToGoogle = false;
     } else {
-      title = '';
+      title = initialTitle ?? '';
       date = initialDate ?? '';
       startTime = initialTime?.slice(0, 5) ?? '';
       endTime = '';
@@ -161,7 +169,7 @@
       description = '';
       location = '';
       attendees = '';
-      goalId = null;
+      goalId = initialGoalId;
       publishToGoogle = false;
     }
   });
@@ -272,7 +280,7 @@
         <label class="editor-field">
           <span class="caption">{$t('calendar.priority')}</span>
           <select class="input" bind:value={priority}>
-            {#each PRIORITIES as p}
+            {#each PRIORITIES as p (p)}
               <option value={p}>{$t(`calendar.priorities.${p}`)}</option>
             {/each}
           </select>
@@ -320,7 +328,7 @@
       <div class="editor-row color-row">
         <span class="caption">{$t('calendar.editor.color')}</span>
         <div class="swatches" role="radiogroup" aria-label={$t('calendar.editor.color')}>
-          {#each COLOR_SWATCHES as swatch}
+          {#each COLOR_SWATCHES as swatch (swatch.label)}
             <button
               type="button"
               class="swatch"
@@ -380,7 +388,7 @@
             class="btn btn-ghost editor-btn"
             href={safeExternalUrl(googleEvent?.html_link)}
             target="_blank"
-            rel="noopener noreferrer"
+            rel="noopener noreferrer external"
           >
             <ExternalLink size={12} />
             {$t('calendar.editor.openInGoogle')}
