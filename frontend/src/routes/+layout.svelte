@@ -26,7 +26,8 @@
   import {
     totalXP,
     globalLevel,
-    nextStageXP,
+    xpToNextLevel,
+    MAX_LEVEL,
     showNotification,
   } from '$lib/stores/gamification';
   import { running, secondsLeft, phase, initPomodoroSettings } from '$lib/stores/pomodoro';
@@ -554,14 +555,19 @@
         style="font-size:13px; color: var(--xp); display: flex; align-items: center; gap: 8px;"
       >
         <span>
-          {#if $nextStageXP}
-            {$totalXP.toLocaleString()}
-            <span style="font-size:10px; color: var(--text-muted);"
-              >/ {$nextStageXP.toLocaleString()} xp</span
-            >
-          {:else}
-            <span style="font-size:12px; font-weight: 700;">MAX</span>
-          {/if}
+          {$totalXP.toLocaleString()}
+          <span style="font-size:10px; color: var(--text-muted);">
+            {#if $xpToNextLevel !== null}
+              {$t('gamification.xpToLevel', {
+                values: {
+                  xp: $xpToNextLevel.toLocaleString(),
+                  level: Math.min($globalLevel + 1, MAX_LEVEL),
+                },
+              })}
+            {:else}
+              · {$t('gamification.maxLevel')}
+            {/if}
+          </span>
         </span>
         <span
           style="font-size:11px; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;"

@@ -101,16 +101,28 @@ class TestGamificationLogicalDay:
         ge.process_event(db_session, "note_created")
         assert _stats(db_session).last_activity_date == MAR10
 
+    def _expected_note_xp(self, db_session, day) -> int:
+        """Weighted note_created XP the engine would award on ``day``.
+
+        Within-day effort weighting (#1828) counts prior same-type awards in
+        the logical-day window — which only contains the just-written row when
+        the wall clock happens to fall inside the pinned window, so compute
+        the expectation instead of assuming a flat 10.
+        """
+        cfg = ge.get_economy_config(db_session)
+        occurrence = max(1, ge._same_type_count_today(db_session, "note_created", day))
+        return ge.weighted_xp(10, occurrence, cfg.decay_factor, cfg.decay_free_after)
+
     def test_midnight_crossing_stays_in_same_logical_day(self, db_session, pin_time):
         """The core fix: 23:30 and 01:30 are ONE day — no duplicate daily XP."""
         pin_time(_at(MAR9, 23, 30))
         first = ge.process_event(db_session, "note_created")
         # First activity of the logical day: note XP + daily_activity bonus.
-        assert first.xp_awarded == 10 + 15
+        assert first.xp_awarded == self._expected_note_xp(db_session, MAR9) + 15
 
         pin_time(_at(MAR10, 1, 30))  # past midnight, same logical day
         second = ge.process_event(db_session, "note_created")
-        assert second.xp_awarded == 10  # no second daily bonus
+        assert second.xp_awarded == self._expected_note_xp(db_session, MAR9)  # no second daily bonus
         stats = _stats(db_session)
         assert stats.current_streak == 1
         assert stats.last_activity_date == MAR9
@@ -122,7 +134,9 @@ class TestGamificationLogicalDay:
 
         pin_time(_at(MAR10, 4, 30))  # past the 04:00 cutoff → new logical day
         result = ge.process_event(db_session, "note_created")
-        assert result.xp_awarded == 10 + 15  # daily bonus again, exactly once
+        # Daily bonus again, exactly once; the note XP itself is what the
+        # weighting engine yields for this logical day.
+        assert result.xp_awarded == self._expected_note_xp(db_session, MAR10) + 15
         stats = _stats(db_session)
         assert stats.current_streak == 2  # consecutive logical days
         assert stats.last_activity_date == MAR10

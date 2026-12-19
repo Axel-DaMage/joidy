@@ -22,6 +22,7 @@ def test_ping_event_returns_ok(client: TestClient):
 
 def test_creating_note_awards_xp(client: TestClient):
     stats_before = client.get("/gamification/stats").json()
-    client.post("/notes/", json={"title": "XP Note", "content": "Test", "tags": []})
+    # Content must clear the substance floor (#1828) — trivial notes earn 0.
+    client.post("/notes/", json={"title": "XP Note", "content": "A note with real substance.", "tags": []})
     stats_after = client.get("/gamification/stats").json()
     assert stats_after["total_xp"] >= stats_before["total_xp"] + 10

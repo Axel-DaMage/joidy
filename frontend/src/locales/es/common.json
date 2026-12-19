@@ -1374,6 +1374,22 @@
   "plant": {
     "stageLabel": "Etapa: {stage} (Nivel {level})"
   },
+  "gamification": {
+    "levelUp": "¡Nivel {level} alcanzado!",
+    "streakMilestone": "¡Hito de racha de {days} días!",
+    "plantEvolved": "¡Tu planta evolucionó a {stage}!",
+    "streakDays": "¡Racha de {days} días!",
+    "xpToLevel": "+{xp} XP para NVL {level}",
+    "xpToNextLevel": "{xp} XP para el nivel {level}",
+    "levelProgressText": "Nivel {level}, {progress}% hasta el siguiente nivel",
+    "maxLevel": "NIVEL MÁX",
+    "plantStage": "Planta: {stage}",
+    "freezeAction": "Usar un congelador de racha",
+    "freezeTitle": "Congelador de racha — protege tu racha si fallas un día",
+    "freezeEmpty": "Aún no tienes congeladores de racha",
+    "freezeUsed": "Congelador de racha activado",
+    "freezeError": "No se pudo usar el congelador de racha."
+  },
   "noteCard": {
     "customize": "Personalizar",
     "select": "Seleccionar nota {title}"
