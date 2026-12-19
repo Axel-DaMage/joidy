@@ -76,6 +76,28 @@ def test_streaks_freeze_none_available(invoke, api):
     assert result.exit_code == 2
 
 
+def test_streaks_fail(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json={**STREAK, "today_checked": True})
+    result = invoke("streaks", "fail", "3")
+    assert result.exit_code == 0
+    assert api.records[-1].method == "POST"
+    assert api.records[-1].url.path == "/personal-streaks/3/fail-day"
+    assert last_body(api) == {}
+
+
+def test_streaks_fail_with_date(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=STREAK)
+    result = invoke("streaks", "fail", "3", "--date", "2026-01-10")
+    assert result.exit_code == 0
+    assert last_body(api) == {"date": "2026-01-10"}
+
+
+def test_streaks_fail_already_checked_in(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(400, json={"detail": "Day already checked in"})
+    result = invoke("streaks", "fail", "3")
+    assert result.exit_code == 2
+
+
 def test_streaks_history(invoke, api):
     hist = [{"date": "2026-01-10", "note": "", "mood": 4, "created_at": None}]
     api.respond["fn"] = lambda req: httpx.Response(200, json=hist)

@@ -145,6 +145,27 @@ def freeze(
     flags.emit(client_mod.call(flags.client(), "POST", f"/personal-streaks/{streak_id}/freeze"))
 
 
+@streaks_app.command("fail")
+def fail(
+    ctx: typer.Context,
+    streak_id: Annotated[int, typer.Argument(help="Streak ID.")],
+    date: Annotated[
+        str | None, typer.Option("--date", help="Date to mark as failed, YYYY-MM-DD (default: today).")
+    ] = None,
+    json: JSONOpt = False,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Mark a day as manually failed/skipped (resolves the pending check-in)."""
+    flags = Flags.make(ctx, json=json, jq=jq, yes=yes, api_url=api_url, token=token)
+    body: dict = {}
+    if date is not None:
+        body["date"] = date
+    flags.emit(client_mod.call(flags.client(), "POST", f"/personal-streaks/{streak_id}/fail-day", body=body))
+
+
 @streaks_app.command("history")
 def history(
     ctx: typer.Context,
