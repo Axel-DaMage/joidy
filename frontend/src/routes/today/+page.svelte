@@ -48,11 +48,10 @@
   let refreshing = $state(false);
   const checkingIn = new SvelteSet<number>();
 
-  const streakList = $derived(todayStreaks(streaks));
-  const doneCount = $derived(
-    streaks.filter((s) => !s.is_archived && s.today_checked).length
-  );
-  const activeStreakCount = $derived(streaks.filter((s) => !s.is_archived).length);
+  const eligibleStreaks = $derived(todayStreaks(streaks, Number.POSITIVE_INFINITY));
+  const streakList = $derived(eligibleStreaks.slice(0, 5));
+  const doneCount = $derived(eligibleStreaks.filter((s) => s.today_checked).length);
+  const activeStreakCount = $derived(eligibleStreaks.length);
   const goalSelection = $derived(
     selectTodayGoals({
       goals,
@@ -86,26 +85,26 @@
     if (refreshing) return;
     refreshing = true;
     try {
-      const [streaksRes, goalsRes] = await Promise.all([
+      const assignmentsPromise = api.planning
+        .getAssignments(localDayKey(new Date()))
+        .then((res) => res.goal_ids)
+        .catch((e) => {
+          logger.warn('[today] planning assignments unavailable:', e);
+          return [];
+        });
+      const [streaksRes, goalsRes, assignmentIdsRes] = await Promise.all([
         api.personalStreaks.list(),
         api.goals.list(0, 200),
+        assignmentsPromise,
       ]);
       streaks = streaksRes;
       goals = goalsRes;
+      assignmentIds = assignmentIdsRes;
     } catch (e) {
       logger.error('[today] load error:', e);
     } finally {
       loading = false;
       refreshing = false;
-    }
-    // Planning assignments are the mid-tier fallback — a failure here only
-    // means the goals panel falls through to active goals.
-    try {
-      const res = await api.planning.getAssignments(localDayKey(new Date()));
-      assignmentIds = res.goal_ids;
-    } catch (e) {
-      assignmentIds = [];
-      logger.warn('[today] planning assignments unavailable:', e);
     }
   }
 
@@ -147,8 +146,7 @@
 </svelte:head>
 
 <div class="today-page">
-  <header class="today-head">
-    <h1>{$t('today.title')}</h1>
+  <header class="today-head" aria-label={$t('today.title')}>
     <span class="today-date">{formatDate(new Date())}</span>
   </header>
 
@@ -303,12 +301,6 @@
     display: flex;
     align-items: baseline;
     gap: var(--s2);
-  }
-  .today-head h1 {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 700;
-    color: var(--text-primary);
   }
   .today-date {
     font-size: 12px;
