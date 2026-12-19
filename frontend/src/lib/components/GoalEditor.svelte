@@ -33,7 +33,7 @@
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
     // Runes-style callback props — the Svelte 5 replacement for
-    // createEventDispatcher events (#1271).
+    // component event dispatching (#1271).
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSave?: (detail: { title: string; content: string }) => void;
     onCancel?: () => void;

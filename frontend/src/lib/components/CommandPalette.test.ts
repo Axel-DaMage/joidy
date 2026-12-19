@@ -76,7 +76,7 @@ describe('CommandPalette — reactive note results (#1271)', () => {
   });
 });
 
-describe('CommandPalette — deterministic creation intents (#1271)', () => {
+describe('CommandPalette — deterministic deep-link intents (#1271)', () => {
   beforeEach(() => {
     cleanup();
     notes.set([]);
@@ -120,5 +120,26 @@ describe('CommandPalette — deterministic creation intents (#1271)', () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(dispatchSpy).not.toHaveBeenCalled();
     window.removeEventListener('joidy:new-streak', dispatchSpy);
+  });
+
+  it('export notes navigates to /notes?export=1 without a timed window event', async () => {
+    const dispatchSpy = vi.fn();
+    window.addEventListener('joidy:export-notes', dispatchSpy);
+
+    render(CommandPalette);
+    await openPalette();
+
+    const label = get(t)('commandPalette.items.exportNotes');
+    const item = await screen.findByText(label);
+    await fireEvent.click(item);
+
+    expect(gotoMock).toHaveBeenCalledWith('/notes?export=1');
+
+    // Regression guard: the old implementation raced navigation against a
+    // 150ms setTimeout dispatch — nothing may be dispatched anymore; the
+    // notes page consumes ?export=1 as a deep-link instead.
+    await new Promise((r) => setTimeout(r, 150));
+    expect(dispatchSpy).not.toHaveBeenCalled();
+    window.removeEventListener('joidy:export-notes', dispatchSpy);
   });
 });

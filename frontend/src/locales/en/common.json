@@ -1216,6 +1216,7 @@
     "deleteFolder": "Delete",
     "resizePanel": "Resize panel",
     "treeLabel": "Notes tree",
+    "exportError": "Could not export notes.",
     "noResults": "No results.",
     "emptyNotes": "No notes."
   },
