@@ -17,7 +17,7 @@
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     getDaysForCompletion: (s: PersonalStreak) => string;
     // Runes-style callback props — the Svelte 5 replacement for
-    // createEventDispatcher events (#1271).
+    // component event dispatching (#1271).
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onSelect?: (id: number) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation

@@ -12,10 +12,13 @@
   // en una carga directa (F5 o link externo) afterNavigate NO se dispara —
   // el estado inicial se sincroniza también en onMount desde page ($app/state,
   // lectura puntual no reactiva).
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import { notes, loadNotes } from '$lib/stores/notes';
   import { api } from '$lib/api';
+  import { getToken } from '$lib/stores/session';
+  import { showNotification } from '$lib/stores/notifications';
+  import { logger } from '$lib/utils/logger';
   import { loadUserSettings } from '$lib/utils/userSettings';
   import { loadPref } from '$lib/utils/persistedState';
   import { getSnapshot } from '$lib/stores/pageSnapshots';
@@ -104,10 +107,75 @@
     }
   }
 
+  // Deep-link /notes?export=1 (intención "export notes" de la paleta, #1271):
+  // dispara la descarga del ZIP de notas y elimina el param para que una
+  // recarga no repita la descarga. A diferencia de `?new=1`, exportar NO es
+  // idempotente — dos ejecuciones = dos descargas — así que se deduplica con
+  // un guard en vuelo en lugar de confiar en la idempotencia del handler
+  // (la doble observación onMount + afterNavigate al llegar por SPA queda
+  // coalescida). Kit 3 nunca despacha callbacks de navegación a quien llama
+  // replaceState, así que la limpieza del param no puede re-dispararse
+  // (mismo patrón que routes/streaks/+page.svelte).
+  let exportInFlight = false;
+
+  function consumeExportParam(url: {
+    searchParams: Pick<URLSearchParams, 'get'>;
+    href: string;
+  }): void {
+    if (url.searchParams.get('export') !== '1') return;
+    // /notes consume otros params (id, new, search, title) — se elimina solo
+    // `export` conservando el resto, a diferencia de /streaks que usa una URL
+    // desnuda. page.url.searchParams es ReadonlyURLSearchParams (Kit 3), así
+    // que se opera sobre una copia.
+    const clean = new URL(url.href);
+    clean.searchParams.delete('export');
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
+    void replaceState(`${clean.pathname}${clean.search}${clean.hash}`, page.state).catch(
+      (e) => logger.error('[notes] export deep-link replaceState failed:', e)
+    );
+    if (exportInFlight) return;
+    exportInFlight = true;
+    downloadNotesExport()
+      .catch((e) => {
+        logger.error('[notes] Notes export failed:', e);
+        showNotification('No se pudieron exportar las notas.', 'error');
+      })
+      .finally(() => {
+        exportInFlight = false;
+      });
+  }
+
+  // Los endpoints de exportación exigen Bearer, así que un <a href> o un goto
+  // a api.export.zipUrl() devolvería 401: se hace fetch autenticado y se
+  // guarda el blob con un anchor sintético (mismo patrón que los adjuntos de
+  // Gmail en lib/utils/gmail.ts).
+  async function downloadNotesExport(): Promise<void> {
+    const token = getToken();
+    const res = await fetch(api.export.zipUrl(), {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error(`Notes export failed with status ${res.status}`);
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const filename =
+      /filename="?([^";]+)"?/.exec(disposition)?.[1] ??
+      `joidy-notes-${new Date().toISOString().slice(0, 10)}.zip`;
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    // Se revoca tras dar al click tiempo de iniciar la descarga.
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+
   afterNavigate((nav) => {
     const url = nav.to?.url;
     if (!url) return;
     syncFromUrl(url);
+    consumeExportParam(url);
   });
 
   // Handle URL changes reactively
@@ -145,6 +213,8 @@
     // Kit 3: la navegación inicial ('enter') no pasa por afterNavigate (ver
     // arriba) — sincroniza el estado URL (?id, ?new, ?search, ?title) aquí.
     syncFromUrl(page.url);
+    // Misma salvedad: un deep-link directo /notes?export=1 se consume aquí.
+    consumeExportParam(page.url);
 
     // Load prefs from localStorage FIRST (synchronous) — before any async
     // operation so we know the target scroll position ASAP. View prefs live
