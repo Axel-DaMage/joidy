@@ -58,6 +58,7 @@ DEFAULT_XP_TABLE = {
     "ritual_streak_milestone_7": 100,
     "ritual_streak_milestone_30": 100,
     "ritual_streak_milestone_100": 100,
+    "ritual_streak_milestone_365": 100,
 }
 
 DEFAULT_PLANT_STAGES = [
@@ -197,6 +198,7 @@ RITUAL_EVENT_TYPES = frozenset(
         "ritual_streak_milestone_7",
         "ritual_streak_milestone_30",
         "ritual_streak_milestone_100",
+        "ritual_streak_milestone_365",
     }
 )
 
