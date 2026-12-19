@@ -516,7 +516,7 @@ def _has_nested_quantifier(pattern: str) -> bool:
                 inner_has_quantifier = stack.pop()
                 quantifier_end = _quantifier_end(pattern, i + 1)
                 quantified = quantifier_end is not None
-                i = quantifier_end if quantified else i + 1
+                i = quantifier_end if quantifier_end is not None else i + 1
                 if quantified and inner_has_quantifier:
                     return True
                 if stack and (inner_has_quantifier or quantified):
