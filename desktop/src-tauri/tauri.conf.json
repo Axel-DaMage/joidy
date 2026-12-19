@@ -26,7 +26,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage", "nsis", "wix"],
+    "targets": [
+      "deb",
+      "appimage",
+      "nsis",
+      "wix"
+    ],
     "createUpdaterArtifacts": true,
     "category": "Utility",
     "shortDescription": "Joidy desktop client",
@@ -38,9 +43,6 @@
       "icons/icon.png",
       "icons/icon.ico"
     ],
-    "linux": {
-      "mainCategory": "Utility"
-    },
     "windows": {
       "nsis": {
         "installMode": "currentUser"
