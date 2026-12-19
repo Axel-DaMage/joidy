@@ -18,7 +18,7 @@ bleach==6.4.0
 bcrypt==5.1.0
 prometheus-client==0.26.0
 pywebpush==2.5.0
-cryptography==50.0.2
+cryptography==51.0.1
 # aiodocker is a runtime dependency: routers/system.py lazily imports it for
 # the /system/power endpoints (container management from the web UI).
 aiodocker==0.27.0
