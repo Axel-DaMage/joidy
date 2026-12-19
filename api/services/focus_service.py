@@ -14,6 +14,7 @@ stores and validates rules; enforcement belongs to the desktop shell (#1911).
 import logging
 import re
 from datetime import UTC, date, datetime, timedelta
+from math import ceil
 from typing import Any
 
 from config import settings
@@ -59,11 +60,12 @@ MAX_RULE_PATTERN_LEN = 200
 MAX_RULESET_NAME_LEN = 64
 MAX_IMPORT_BYTES = 64 * 1024
 
-# Nested-quantifier heuristic: ``(x+)+``, ``(.*)*`` and friends are the classic
-# catastrophic-backtracking shapes. Regex rules are deterministic matching
-# data for the desktop shell; anything needing nested quantifiers is almost
-# certainly a mistake, and an unsafe one.
-_UNSAFE_REGEX_SHAPE = re.compile(r"\([^()]*[+*][^()]*\)\s*[+*{]|\([^()]*\{[^()]*\}[^()]*\)\s*[+*{]")
+# Best-effort nag throttling + clean-session XP floor (#1912 review): nags are
+# attempts, not guarantees — one per cooldown window per session; clean XP
+# requires at least 90% of the planned duration (30s floor for tiny sessions).
+NAG_MIN_INTERVAL_SECONDS = 60
+CLEAN_SESSION_MIN_ELAPSED_RATIO = 0.9
+CLEAN_SESSION_MIN_ELAPSED_SECONDS = 30
 
 # Deterministic presets — the GET /focus/rules/presets contract.
 _RULE_PRESETS: dict[str, dict[str, Any]] = {
@@ -215,8 +217,16 @@ def record_event(
     is_distraction = event_type in DISTRACTION_EVENT_TYPES
     events = list(session.distraction_events or [])
     if event_type != EVENT_HEARTBEAT and len(events) < MAX_DISTRACTION_EVENTS:
-        at = (occurred_at or _utcnow()).astimezone(UTC).isoformat()
-        events.append({"type": event_type, "occurred_at": at, "metadata": metadata or {}})
+        recorded_at = _utcnow()
+        occurred = _as_utc(occurred_at) if occurred_at is not None else recorded_at
+        events.append(
+            {
+                "type": event_type,
+                "occurred_at": occurred.isoformat(),
+                "recorded_at": recorded_at.isoformat(),
+                "metadata": metadata or {},
+            }
+        )
     if is_distraction:
         session.distraction_count = (session.distraction_count or 0) + 1
     session.distraction_events = events
@@ -225,13 +235,48 @@ def record_event(
     return session, is_distraction
 
 
+def _event_timestamp(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return _as_utc(datetime.fromisoformat(value.replace("Z", "+00:00")))
+    except ValueError:
+        return None
+
+
+def _nag_recently_attempted(session: FocusSession) -> bool:
+    last_attempt: datetime | None = None
+    for event in session.distraction_events or []:
+        if not isinstance(event, dict):
+            continue
+        attempted_at = _event_timestamp(event.get("nagged_at"))
+        if attempted_at is not None and (last_attempt is None or attempted_at > last_attempt):
+            last_attempt = attempted_at
+    return last_attempt is not None and (_utcnow() - last_attempt).total_seconds() < NAG_MIN_INTERVAL_SECONDS
+
+
+def _mark_nag_attempt(db: Session, session: FocusSession) -> None:
+    events = list(session.distraction_events or [])
+    if not events or not isinstance(events[-1], dict):
+        return
+    events[-1] = {**events[-1], "nagged_at": _utcnow().isoformat()}
+    session.distraction_events = events
+    db.commit()
+
+
 async def send_distraction_nag(db: Session, user_id: int, session: FocusSession) -> bool:
     """Best-effort "you left focus mode" nag over every configured channel.
 
     Web Push (all subscriptions) + Telegram (when the bot is configured and
     restricted to a known user id, which doubles as the private chat id).
     Never raises — a notification outage must not fail the event request.
+    Server-side throttling lives in the JSON ledger so retried/offline events
+    cannot spam push/Telegram channels.
     """
+    if _nag_recently_attempted(session):
+        return False
+    _mark_nag_attempt(db, session)
+
     sent = False
     body = (
         f"You left focus mode ({session.distraction_count} distraction"
@@ -242,8 +287,9 @@ async def send_distraction_nag(db: Session, user_id: int, session: FocusSession)
     if settings.vapid_private_key:
         try:
             from services.push_service import send_push_to_user
+            from starlette.concurrency import run_in_threadpool
 
-            send_push_to_user(db, user_id, "Focus Mode", body)
+            await run_in_threadpool(send_push_to_user, db, user_id, "Focus Mode", body)
             sent = True
         except Exception:
             logger.warning("Focus nag: web push failed", exc_info=True)
@@ -265,6 +311,14 @@ async def send_distraction_nag(db: Session, user_id: int, session: FocusSession)
 
 def _focus_dedup_key(session_id: int) -> str:
     return f"focus_clean:{session_id}"
+
+
+def _clean_session_min_elapsed(session: FocusSession) -> int:
+    planned_seconds = max(0, session.planned_minutes or 0) * 60
+    return max(
+        CLEAN_SESSION_MIN_ELAPSED_SECONDS,
+        ceil(planned_seconds * CLEAN_SESSION_MIN_ELAPSED_RATIO),
+    )
 
 
 def finish_session(
@@ -295,7 +349,8 @@ def finish_session(
     db.commit()
 
     gami = None
-    if status == FOCUS_COMPLETED and (session.distraction_count or 0) == 0:
+    clean_enough = (session.elapsed_seconds or 0) >= _clean_session_min_elapsed(session)
+    if status == FOCUS_COMPLETED and (session.distraction_count or 0) == 0 and clean_enough:
         from services.gamification_engine import process_event
 
         gami = process_event(
@@ -398,17 +453,119 @@ def get_stats(db: Session, user_id: int) -> dict[str, Any]:
 # ── Ruleset ───────────────────────────────────────────────────────────
 
 
+def _quantifier_end(pattern: str, start: int) -> int | None:
+    """Return the index after a valid quantifier starting at ``start``."""
+    if start >= len(pattern):
+        return None
+    if pattern[start] in "*+?":
+        return start + 1
+    if pattern[start] != "{":
+        return None
+    i = start + 1
+    while i < len(pattern) and pattern[i].isdigit():
+        i += 1
+    if i == start + 1:
+        return None
+    if i < len(pattern) and pattern[i] == "}":
+        return i + 1
+    if i < len(pattern) and pattern[i] == ",":
+        i += 1
+        while i < len(pattern) and pattern[i].isdigit():
+            i += 1
+        if i < len(pattern) and pattern[i] == "}":
+            return i + 1
+    return None
+
+
+def _has_nested_quantifier(pattern: str) -> bool:
+    """Detect ``(x+)+``-style nested quantifiers without running user regexes.
+
+    The ledger is bounded to 200 chars, but deterministic scanning keeps the
+    validator linear and avoids handing unbounded user-controlled patterns to
+    a backtracking regex engine (CodeQL py/polynomial-redos).
+    """
+    stack: list[bool] = []
+    in_class = False
+    i = 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "\\":
+            i += 2
+            continue
+        if in_class:
+            if char == "]":
+                in_class = False
+            i += 1
+            continue
+        if char == "[":
+            in_class = True
+            i += 1
+            continue
+        if pattern.startswith("(?#", i):
+            end = pattern.find(")", i + 3)
+            i = len(pattern) if end == -1 else end + 1
+            continue
+        if char == "(":
+            stack.append(False)
+            i += 1
+            if i < len(pattern) and pattern[i] == "?":
+                i += 1
+            continue
+        if char == ")":
+            if stack:
+                inner_has_quantifier = stack.pop()
+                quantifier_end = _quantifier_end(pattern, i + 1)
+                quantified = quantifier_end is not None
+                i = quantifier_end if quantified else i + 1
+                if quantified and inner_has_quantifier:
+                    return True
+                if stack and (inner_has_quantifier or quantified):
+                    stack[-1] = True
+            else:
+                i += 1
+            continue
+        quantifier_end = _quantifier_end(pattern, i)
+        if quantifier_end is not None:
+            for idx in range(len(stack)):
+                stack[idx] = True
+            i = quantifier_end
+            continue
+        i += 1
+    return False
+
+
+def _is_ascii_alnum(char: str) -> bool:
+    return ("0" <= char <= "9") or ("A" <= char <= "Z") or ("a" <= char <= "z")
+
+
+def _is_valid_domain_rule(pattern: str) -> bool:
+    labels = pattern.split(".")
+    if len(labels) < 2:
+        return False
+    for index, label in enumerate(labels):
+        if not label or len(label) > 63:
+            return False
+        if not _is_ascii_alnum(label[0]) or not _is_ascii_alnum(label[-1]):
+            return False
+        if any(not (_is_ascii_alnum(char) or char == "-") for char in label[1:-1]):
+            return False
+        if index == len(labels) - 1:
+            if len(label) < 2 or not all(char.isascii() and char.isalpha() for char in label):
+                return False
+    return True
+
+
 def _validate_pattern(pattern: str, rule_type: str) -> None:
     """Reject malformed or unsafe rule patterns (raises FocusError 422)."""
     if rule_type == RULE_TYPE_REGEX:
-        if _UNSAFE_REGEX_SHAPE.search(pattern):
+        if _has_nested_quantifier(pattern):
             raise FocusError(f"Unsafe regex rule rejected (nested quantifier): {pattern!r}", 422)
         try:
             re.compile(pattern)
         except re.error as exc:
             raise FocusError(f"Invalid regex rule {pattern!r}: {exc}", 422) from exc
     elif rule_type == RULE_TYPE_DOMAIN:
-        if not re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}", pattern):
+        if not _is_valid_domain_rule(pattern):
             raise FocusError(f"Invalid domain rule: {pattern!r}", 422)
     elif rule_type == RULE_TYPE_URL_PREFIX:
         if not pattern.startswith(("http://", "https://")):

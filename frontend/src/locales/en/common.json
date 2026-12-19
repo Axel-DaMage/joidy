@@ -1641,6 +1641,8 @@
     "abandonDesc": "Leaving early marks the session as abandoned and forfeits the clean-session XP bonus. {count} distraction(s) recorded so far.",
     "abandonStay": "Stay focused",
     "abandonConfirm": "Abandon session",
+    "nagTitle": "You left focus mode",
+    "nagBody": "Your session is still active — distractions are being recorded.",
     "showNote": "Show note"
   },
   "focusPage": {

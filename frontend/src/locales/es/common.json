@@ -1641,6 +1641,8 @@
     "abandonDesc": "Salir antes de tiempo marca la sesión como abandonada y pierdes el bonus de XP por sesión limpia. {count} distracción(es) registradas hasta ahora.",
     "abandonStay": "Seguir enfocado",
     "abandonConfirm": "Abandonar sesión",
+    "nagTitle": "Saliste del modo enfoque",
+    "nagBody": "Tu sesión sigue activa — las distracciones se están registrando.",
     "showNote": "Mostrar nota"
   },
   "focusPage": {

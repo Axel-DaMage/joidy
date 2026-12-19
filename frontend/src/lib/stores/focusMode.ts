@@ -1,4 +1,5 @@
 import { writable, get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { logger } from '$lib/utils/logger';
 import { api, type FocusEventType, type FocusSessionStatus } from '$lib/api';
 import {
@@ -139,6 +140,18 @@ function isNotificationAllowed(message: string, type: string): boolean {
   );
 }
 
+let fallbackIdCounter = 0;
+
+function secureRandomHex(byteLength = 8): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(byteLength);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+  fallbackIdCounter += 1;
+  return `${Date.now().toString(36)}${fallbackIdCounter.toString(36)}`;
+}
+
 export function queueNotificationIfActive(
   message: string,
   type: QueuedNotification['type'] = 'info',
@@ -152,7 +165,7 @@ export function queueNotificationIfActive(
     showNotification(message, type, href);
     return;
   }
-  const id = `fq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const id = `fq-${Date.now()}-${secureRandomHex()}`;
   queuedNotifications.update((q) => [...q, { id, message, type, href, queuedAt: Date.now() }]);
 }
 
@@ -238,7 +251,7 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
 
 export function stopFocusMode(options?: { stopTimer?: boolean; status?: FocusSessionStatus }) {
   if (!get(isActive)) return;
-  const status = options?.status ?? 'completed';
+  const status = options?.status ?? 'abandoned';
   const session = get(focusSession);
   const wasRunning = get(running);
   if (options?.stopTimer) {
@@ -248,7 +261,7 @@ export function stopFocusMode(options?: { stopTimer?: boolean; status?: FocusSes
   const elapsedSeconds = session.startTime !== null
     ? Math.max(0, Math.round((Date.now() - session.startTime) / 1000))
     : 0;
-  if (session.startTime !== null) {
+  if (status === 'completed' && session.startTime !== null) {
     const elapsedMin = Math.max(1, Math.round((Date.now() - session.startTime) / 60000));
     xpEarned = Math.min(elapsedMin, session.duration);
     if (wasRunning && xpEarned < 5) xpEarned = 5;
@@ -306,7 +319,7 @@ function newClientSessionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return `focus-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return `focus-${Date.now()}-${secureRandomHex(12)}`;
 }
 
 function saveActiveSessionRecord(record: ActiveSessionRecord) {
@@ -469,8 +482,8 @@ function sendFocusNag() {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
   try {
-    new Notification('Saliste del modo enfoque', {
-      body: 'Tu sesión sigue activa — las distracciones se están registrando.',
+    new Notification(get(t)('focus.nagTitle'), {
+      body: get(t)('focus.nagBody'),
       icon: '/favicon.png',
       badge: '/favicon.png',
       tag: 'focus-nag',

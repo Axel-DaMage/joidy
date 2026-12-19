@@ -77,8 +77,10 @@ test.describe('Home — focus mode', () => {
     await focusBtn.click();
     // Focus mode overlay should appear
     await expect(page.locator('.focus-overlay')).toBeVisible({ timeout: 5000 });
-    // Press Escape to exit if overlay appeared
+    // Escape opens the explicit abandon confirmation — there is no silent exit.
     await page.keyboard.press('Escape');
+    await expect(page.locator('.abandon-card')).toBeVisible({ timeout: 5000 });
+    await page.locator('.abandon-card').getByRole('button', { name: /abandonar sesión/i }).click();
     await expect(page.locator('.focus-overlay')).not.toBeVisible({ timeout: 5000 });
   });
 });

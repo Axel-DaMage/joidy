@@ -185,7 +185,7 @@
       earnedXp = Math.max(5, session?.duration ?? 5);
       if (autoStopTimeout) clearTimeout(autoStopTimeout);
       autoStopTimeout = setTimeout(() => {
-        stopFocusMode();
+        stopFocusMode({ status: 'completed' });
       }, 3000);
     }
   });
@@ -205,14 +205,18 @@
     }
   });
 
-  // Esc no longer exits silently (#1912): it routes through the same explicit
-  // abandon confirmation as the exit button and the navigation guard.
+  // Esc opens the explicit abandon confirmation; while it is open, Esc is the
+  // dialog's safe "stay focused" path — there is still no silent exit (#1912).
   function handleKeydown(e: KeyboardEvent) {
     if (!$isActive) return;
-    if (e.key === 'Escape' && !$abandonConfirmOpen) {
+    if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      requestAbandon();
+      if ($abandonConfirmOpen) {
+        cancelAbandon();
+      } else {
+        requestAbandon();
+      }
     }
   }
 
@@ -425,6 +429,7 @@
           aria-modal="true"
           aria-labelledby="abandon-title"
           aria-describedby="abandon-desc"
+          use:focusTrap={{ initialFocus: '.abandon-actions .btn', restoreFocus: false }}
           in:scale={reducedMotion ? { duration: 0 } : { duration: 200, start: 0.95, opacity: 0 }}
         >
           <div class="abandon-icon"><TriangleAlert size={22} /></div>

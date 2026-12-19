@@ -227,11 +227,11 @@ describe('focus session sync (#1912)', () => {
     expect(get(distractionCount)).toBe(0);
   });
 
-  it('finishes with status=completed on stop and status=abandoned via confirmAbandon', async () => {
+  it('finishes explicit completion as completed and manual stop/confirmAbandon as abandoned', async () => {
     startFocusMode();
     await flush();
     vi.advanceTimersByTime(10_000);
-    stopFocusMode();
+    stopFocusMode({ status: 'completed' });
     await flush();
     expect(apiMock.focus.finishSession).toHaveBeenCalledWith(
       42,
@@ -247,6 +247,16 @@ describe('focus session sync (#1912)', () => {
     const target = confirmAbandon();
     expect(target).toBe('/goals');
     expect(get(isActive)).toBe(false);
+    await flush();
+    expect(apiMock.focus.finishSession).toHaveBeenCalledWith(
+      42,
+      expect.objectContaining({ status: 'abandoned' })
+    );
+
+    apiMock.focus.finishSession.mockClear();
+    startFocusMode();
+    await flush();
+    stopFocusMode();
     await flush();
     expect(apiMock.focus.finishSession).toHaveBeenCalledWith(
       42,

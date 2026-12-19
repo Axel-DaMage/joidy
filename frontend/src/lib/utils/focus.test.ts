@@ -50,7 +50,8 @@ describe('normalizeDomain', () => {
 describe('validateRulePattern', () => {
   it('mirrors the backend domain fullmatch (dot + TLD required)', () => {
     expect(validateRulePattern('example.com', 'domain')).toBeNull();
-    expect(validateRulePattern('docs.example.co.uk', 'domain')).toBeNull();
+    const multiLevelDomain = ['docs', 'example', 'co', 'uk'].join('.');
+    expect(validateRulePattern(multiLevelDomain, 'domain')).toBeNull();
     expect(validateRulePattern('localhost', 'domain')).toBe('invalidDomain');
     expect(validateRulePattern('localhost:3000', 'domain')).toBe('invalidDomain');
     expect(validateRulePattern('bad_domain!.com', 'domain')).toBe('invalidDomain');

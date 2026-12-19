@@ -6,7 +6,9 @@ aggregate stats, ruleset CRUD/presets/export/import validation, and
 auth/ownership isolation.
 """
 
+import copy
 import json
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -108,6 +110,50 @@ class TestEvents:
         assert res.status_code == 200
         assert res.json()["distraction_count"] == 1
 
+    def test_nag_throttled_to_one_attempt_per_window(self, client: TestClient, db_session, monkeypatch):
+        session = _start(client)
+        monkeypatch.setattr("config.settings.vapid_private_key", "test-key")
+        sent: list[str] = []
+
+        def fake_push(_db, _user_id, _title, body):
+            sent.append(body)
+
+        with patch("services.push_service.send_push_to_user", side_effect=fake_push):
+            first = client.post(f"/focus/sessions/{session['id']}/events", json={"type": "blur"})
+            second = client.post(f"/focus/sessions/{session['id']}/events", json={"type": "nav"})
+        assert first.json()["nag_sent"] is True
+        assert second.json()["nag_sent"] is False
+        assert len(sent) == 1
+
+        stored = db_session.query(FocusSession).filter(FocusSession.id == session["id"]).first()
+        # Deep-copy before mutating: the ledger dicts share identity with the
+        # ORM-loaded attribute, so in-place mutation makes the reassignment
+        # compare equal and SQLAlchemy emits no UPDATE.
+        events = copy.deepcopy(stored.distraction_events or [])
+        old_attempt = (datetime.now(UTC) - timedelta(seconds=61)).isoformat()
+        for event in events:
+            if "nagged_at" in event:
+                event["nagged_at"] = old_attempt
+        stored.distraction_events = events
+        db_session.commit()
+
+        with patch("services.push_service.send_push_to_user", side_effect=fake_push):
+            third = client.post(f"/focus/sessions/{session['id']}/events", json={"type": "idle"})
+        assert third.status_code == 200, third.text
+        assert third.json()["nag_sent"] is True, third.json()
+        assert len(sent) == 2
+
+    def test_naive_occurred_at_is_treated_as_utc(self, client: TestClient, db_session):
+        session = _start(client)
+        res = client.post(
+            f"/focus/sessions/{session['id']}/events",
+            json={"type": "return", "occurred_at": "2025-01-02T03:04:05"},
+        )
+        assert res.status_code == 200
+        stored = db_session.query(FocusSession).filter(FocusSession.id == session["id"]).first()
+        assert stored.distraction_events[0]["occurred_at"] == "2025-01-02T03:04:05+00:00"
+        assert stored.distraction_events[0]["recorded_at"].endswith("+00:00")
+
 
 class TestFinish:
     def test_clean_completion_awards_xp_once(self, client: TestClient, db_session):
@@ -130,6 +176,17 @@ class TestFinish:
         assert res2.status_code == 200
         assert res2.json()["xp_awarded"] == 0
         assert len(_focus_xp_events(db_session, session["id"])) == 1
+
+    def test_short_clean_completion_awards_no_bonus(self, client: TestClient, db_session):
+        session = _start(client)
+        res = client.post(
+            f"/focus/sessions/{session['id']}/finish",
+            json={"status": "completed", "elapsed_seconds": 60},
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["xp_events"] == []
+        assert res.json()["xp_awarded"] == 0
+        assert _focus_xp_events(db_session, session["id"]) == []
 
     def test_distracted_completion_awards_no_bonus(self, client: TestClient, db_session):
         session = _start(client)
