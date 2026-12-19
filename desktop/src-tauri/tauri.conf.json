@@ -30,7 +30,7 @@
       "deb",
       "appimage",
       "nsis",
-      "wix"
+      "msi"
     ],
     "createUpdaterArtifacts": true,
     "category": "Utility",
