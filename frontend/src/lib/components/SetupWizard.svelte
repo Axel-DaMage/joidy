@@ -145,7 +145,10 @@ import { refreshRitual } from '$lib/stores/ritual';
         ]);
         const pre = backendPrefill({
           vaultInboxFolder: cfg.status === 'fulfilled' ? cfg.value.vault_inbox_folder : undefined,
+          vaultObjectivesFolder:
+            cfg.status === 'fulfilled' ? cfg.value.vault_objectives_folder : undefined,
           dailyNotesFolder: cfg.status === 'fulfilled' ? cfg.value.daily_notes_folder : undefined,
+          vaultSkillsFolder: cfg.status === 'fulfilled' ? cfg.value.vault_skills_folder : undefined,
           cutoffHour: cfg.status === 'fulfilled' ? cfg.value.ritual_day_cutoff_hour : undefined,
           reviewWeekday: review.status === 'fulfilled' ? review.value.review_weekday : undefined,
           secondaryLimit: secLimit.status === 'fulfilled' ? secLimit.value.value : undefined,
@@ -322,9 +325,11 @@ import { refreshRitual } from '$lib/stores/ritual';
   /** Persist the folder names and, when a session exists, push them to the
    *  backend: `daily_notes_folder` + managed-folder keys via POST /config —
    *  the inbox key owns its rename/adopt/create matrix server-side (#1811),
-   *  so the inbox is deliberately NOT pre-created here. The remaining
-   *  managed folders are still created best-effort. Sanitized through
-   *  resolveVaultFolders so a skipped step never stores an invalid name. */
+   *  so the inbox is deliberately NOT pre-created here, and POST /config now
+   *  also materializes the other managed folders eagerly (#1819). The
+   *  /folders loop below stays as a harmless best-effort belt on top of
+   *  that. Sanitized through resolveVaultFolders so a skipped step never
+   *  stores an invalid name. */
   async function applyFolderChoices() {
     const names = resolveVaultFolders(folderNames);
     folderNames = names;
