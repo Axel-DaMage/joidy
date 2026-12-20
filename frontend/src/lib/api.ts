@@ -1323,6 +1323,91 @@ export interface RitualInboxItem {
   origin: string;
 }
 
+// ── Focus Mode v2 (#1912) ────────────────────────────────────────────────────
+// Backend contract: POST /focus/sessions {client_session_id,note_id?,
+// planned_minutes}; POST /focus/sessions/{id}/events {type,occurred_at?,
+// metadata?}; POST /focus/sessions/{id}/finish {status,elapsed_seconds,
+// pomodoros_done?}; GET /focus/sessions?limit&offset; GET /focus/stats;
+// GET/PUT /focus/rules; GET /focus/rules/presets; GET /focus/rules/export;
+// POST /focus/rules/import. Field-level shape is still stabilizing on the
+// backend, so DTO fields are optional — the store/page normalize defensively.
+
+export type FocusEventType = 'blur' | 'nav' | 'idle' | 'return' | 'heartbeat';
+export type FocusSessionStatus = 'completed' | 'abandoned';
+
+export interface FocusSessionDto {
+  id?: number;
+  user_id?: number;
+  client_session_id?: string;
+  note_id?: number | null;
+  planned_minutes?: number;
+  status?: string;
+  distraction_count?: number;
+  distraction_events?: { type?: string; occurred_at?: string; metadata?: Record<string, unknown> }[];
+  pomodoros_done?: number;
+  elapsed_seconds?: number;
+  started_at?: string | null;
+  ended_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  // Present on the /finish response (clean-session bonus lives server-side).
+  xp_awarded?: number | null;
+  xp_events?: string[];
+  message?: string;
+}
+
+export interface FocusEventAck {
+  session_id?: number;
+  distraction_count?: number;
+  nag_sent?: boolean;
+}
+
+export interface FocusStatsDto {
+  total_sessions?: number;
+  active_sessions?: number;
+  completed_sessions?: number;
+  abandoned_sessions?: number;
+  clean_sessions?: number;
+  total_minutes?: number;
+  total_distractions?: number;
+  completion_rate?: number;
+  current_streak?: number;
+  longest_streak?: number;
+  by_day?: { day: string; sessions: number; minutes: number; distractions: number }[];
+  by_hour?: { hour: number; sessions: number; minutes: number }[];
+  [key: string]: unknown;
+}
+
+// ── Web-filter ruleset — deterministic data for future shell enforcement.
+export type FocusRuleType = 'domain' | 'url_prefix' | 'regex';
+export interface FocusRuleDto {
+  pattern: string;
+  type: FocusRuleType;
+}
+export interface FocusRuleSetDto {
+  id?: number;
+  user_id?: number;
+  mode?: string;
+  rules?: FocusRuleDto[];
+  enabled?: boolean;
+  name?: string;
+  preset?: string | null;
+  updated_at?: string | null;
+}
+export interface FocusRulePresetDto {
+  preset?: string;
+  name?: string;
+  mode?: string;
+  rules?: FocusRuleDto[];
+}
+export interface FocusRulesExportDto {
+  version?: number;
+  name?: string;
+  mode?: string;
+  enabled?: boolean;
+  rules?: FocusRuleDto[];
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
@@ -2516,5 +2601,56 @@ export const api = {
      * the same inbox stays usable outside the ritual flow. */
     inbox: () =>
       req<RitualInboxItem[]>('GET', '/inbox', undefined, { silent: true }),
+  },
+
+  // ── Focus Mode v2 (#1912) — session sync + stats + web-filter rules.
+  // Session lifecycle calls are silent: an offline backend must never spam
+  // error toasts inside the immersive overlay — the store logs instead.
+  focus: {
+    startSession: (data: {
+      client_session_id: string;
+      note_id?: number | string | null;
+      planned_minutes: number;
+    }) => req<FocusSessionDto>('POST', '/focus/sessions', data, { silent: true }),
+    sendEvent: (
+      sessionId: number | string,
+      data: { type: FocusEventType; occurred_at?: string; metadata?: Record<string, unknown> }
+    ) =>
+      req<FocusEventAck>(
+        'POST',
+        `/focus/sessions/${encodeURIComponent(String(sessionId))}/events`,
+        data,
+        { silent: true }
+      ),
+    finishSession: (
+      sessionId: number | string,
+      data: { status: FocusSessionStatus; elapsed_seconds: number; pomodoros_done?: number }
+    ) =>
+      req<FocusSessionDto>(
+        'POST',
+        `/focus/sessions/${encodeURIComponent(String(sessionId))}/finish`,
+        data,
+        { silent: true }
+      ),
+    sessions: (limit = 50, offset = 0) =>
+      req<FocusSessionDto[] | { sessions?: FocusSessionDto[] }>(
+        'GET',
+        `/focus/sessions?limit=${limit}&offset=${offset}`,
+        undefined,
+        { silent: true }
+      ),
+    stats: () => req<FocusStatsDto>('GET', '/focus/stats', undefined, { silent: true }),
+    // Web-filter rules — normalized client-side by utils/focus.ts.
+    getRules: () => req<FocusRuleSetDto>('GET', '/focus/rules', undefined, { silent: true }),
+    putRules: (data: {
+      mode: string;
+      rules: FocusRuleDto[];
+      enabled: boolean;
+      name: string;
+      preset?: string | null;
+    }) => req<FocusRuleSetDto>('PUT', '/focus/rules', data),
+    rulePresets: () => req<FocusRulePresetDto[]>('GET', '/focus/rules/presets', undefined, { silent: true }),
+    exportRules: () => req<FocusRulesExportDto>('GET', '/focus/rules/export', undefined, { silent: true }),
+    importRules: (payload: unknown) => req<FocusRuleSetDto>('POST', '/focus/rules/import', payload),
   },
 };

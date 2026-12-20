@@ -12,6 +12,7 @@
     "calendar": "Calendar",
     "analytics": "Analytics",
     "timers": "Clock",
+    "focus": "Focus",
     "strava": "Strava",
     "contacts": "Contacts",
     "spotify": "Spotify"
@@ -1694,7 +1695,83 @@
     "session": "Focus session",
     "queuedNotifications": "Queued notifications",
     "exit": "Exit focus mode",
-    "clock": "Current time"
+    "clock": "Current time",
+    "distractions": "distractions",
+    "distractionWarning": "Distractions detected — the clean-session bonus is at risk",
+    "streakAtRisk": "Streak at risk — get back to work",
+    "abandonTitle": "Abandon focus session?",
+    "abandonDesc": "Leaving early marks the session as abandoned and forfeits the clean-session XP bonus. {count} distraction(s) recorded so far.",
+    "abandonStay": "Stay focused",
+    "abandonConfirm": "Abandon session",
+    "nagTitle": "You left focus mode",
+    "nagBody": "Your session is still active — distractions are being recorded.",
+    "showNote": "Show note"
+  },
+  "focusPage": {
+    "pageTitle": "Focus — Joidy",
+    "loading": "Loading focus data…",
+    "backendDown": "Focus stats are unavailable right now — the API may still be starting.",
+    "historyTitle": "Session history",
+    "historyEmpty": "No focus sessions recorded yet.",
+    "statusCompleted": "Done",
+    "statusAbandoned": "Abandoned",
+    "rulesTitle": "Web filter rules",
+    "presetsTitle": "Presets",
+    "modeLabel": "Filter mode",
+    "modes": {
+      "allowlist": "Allowlist",
+      "blocklist": "Blocklist"
+    },
+    "enabledLabel": "Filter enabled",
+    "modeHints": {
+      "blocklist": "Blocklist: everything is allowed except matching rules.",
+      "allowlist": "Allowlist: everything is blocked except matching rules."
+    },
+    "rulesListTitle": "Filter rules",
+    "listEmpty": "No rules yet",
+    "ruleTypeLabel": "Rule type",
+    "ruleTypes": {
+      "domain": "Domain",
+      "url_prefix": "URL prefix",
+      "regex": "Regex"
+    },
+    "placeholders": {
+      "domain": "example.com",
+      "url_prefix": "https://example.com/app",
+      "regex": ".*\\.example\\.com"
+    },
+    "add": "Add rule",
+    "removeRule": "Remove {pattern}",
+    "ruleErrors": {
+      "empty": "Enter a rule pattern first.",
+      "tooLong": "That pattern is too long (200 chars max).",
+      "invalidDomain": "Enter a domain like example.com (letters, digits, dashes, dots).",
+      "invalidUrlPrefix": "URL prefix rules must start with http:// or https://.",
+      "invalidRegex": "That regex doesn't compile.",
+      "unsafeRegex": "Nested quantifiers like (x+)+ are unsafe — simplify the regex.",
+      "invalidType": "Unknown rule type."
+    },
+    "save": "Save rules",
+    "saving": "Saving…",
+    "rulesSaved": "Focus rules saved",
+    "export": "Export rules",
+    "import": "Import rules",
+    "importPlaceholder": "Paste exported rules JSON here…",
+    "importApply": "Apply import",
+    "importError": "That file doesn't look like a valid rules export.",
+    "importDone": "Rules imported",
+    "presets": {
+      "deep_work": "Deep work (strict allowlist)",
+      "study": "Study (social + games blocked)",
+      "open_work": "Open work (blocklist only)"
+    },
+    "kpi": {
+      "sessions": "Sessions",
+      "focusTime": "Focus time",
+      "clean": "Clean",
+      "distractions": "Distractions",
+      "streak": "Streak"
+    }
   },
   "commandPalette": {
     "label": "Command palette",

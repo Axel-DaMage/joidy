@@ -12,6 +12,7 @@
     "calendar": "Calendario",
     "analytics": "Analítica",
     "timers": "Reloj",
+    "focus": "Enfoque",
     "strava": "Strava",
     "contacts": "Contactos",
     "spotify": "Spotify"
@@ -1694,7 +1695,83 @@
     "session": "Sesión de enfoque",
     "queuedNotifications": "Notificaciones en cola",
     "exit": "Salir del modo enfoque",
-    "clock": "Hora actual"
+    "clock": "Hora actual",
+    "distractions": "distracciones",
+    "distractionWarning": "Distracciones detectadas — el bonus de sesión limpia está en riesgo",
+    "streakAtRisk": "Racha en riesgo — vuelve al trabajo",
+    "abandonTitle": "¿Abandonar la sesión de enfoque?",
+    "abandonDesc": "Salir antes de tiempo marca la sesión como abandonada y pierdes el bonus de XP por sesión limpia. {count} distracción(es) registradas hasta ahora.",
+    "abandonStay": "Seguir enfocado",
+    "abandonConfirm": "Abandonar sesión",
+    "nagTitle": "Saliste del modo enfoque",
+    "nagBody": "Tu sesión sigue activa — las distracciones se están registrando.",
+    "showNote": "Mostrar nota"
+  },
+  "focusPage": {
+    "pageTitle": "Enfoque — Joidy",
+    "loading": "Cargando datos de enfoque…",
+    "backendDown": "Las estadísticas de enfoque no están disponibles — la API puede estar arrancando.",
+    "historyTitle": "Historial de sesiones",
+    "historyEmpty": "Todavía no hay sesiones de enfoque registradas.",
+    "statusCompleted": "Hecha",
+    "statusAbandoned": "Abandonada",
+    "rulesTitle": "Reglas de filtrado web",
+    "presetsTitle": "Presets",
+    "modeLabel": "Modo de filtrado",
+    "modes": {
+      "allowlist": "Lista permitida",
+      "blocklist": "Lista bloqueada"
+    },
+    "enabledLabel": "Filtro activo",
+    "modeHints": {
+      "blocklist": "Bloqueo: todo está permitido salvo las reglas que coincidan.",
+      "allowlist": "Permiso: todo está bloqueado salvo las reglas que coincidan."
+    },
+    "rulesListTitle": "Reglas de filtrado",
+    "listEmpty": "Sin reglas todavía",
+    "ruleTypeLabel": "Tipo de regla",
+    "ruleTypes": {
+      "domain": "Dominio",
+      "url_prefix": "Prefijo URL",
+      "regex": "Regex"
+    },
+    "placeholders": {
+      "domain": "ejemplo.com",
+      "url_prefix": "https://ejemplo.com/app",
+      "regex": ".*\\.ejemplo\\.com"
+    },
+    "add": "Añadir regla",
+    "removeRule": "Quitar {pattern}",
+    "ruleErrors": {
+      "empty": "Escribe primero un patrón de regla.",
+      "tooLong": "Ese patrón es demasiado largo (máx. 200 caracteres).",
+      "invalidDomain": "Introduce un dominio como ejemplo.com (letras, dígitos, guiones, puntos).",
+      "invalidUrlPrefix": "Las reglas de prefijo URL deben empezar por http:// o https://.",
+      "invalidRegex": "Esa expresión regular no compila.",
+      "unsafeRegex": "Los cuantificadores anidados como (x+)+ son inseguros — simplifica la regex.",
+      "invalidType": "Tipo de regla desconocido."
+    },
+    "save": "Guardar reglas",
+    "saving": "Guardando…",
+    "rulesSaved": "Reglas de enfoque guardadas",
+    "export": "Exportar reglas",
+    "import": "Importar reglas",
+    "importPlaceholder": "Pega aquí el JSON de reglas exportado…",
+    "importApply": "Aplicar importación",
+    "importError": "Ese archivo no parece una exportación de reglas válida.",
+    "importDone": "Reglas importadas",
+    "presets": {
+      "deep_work": "Trabajo profundo (lista estricta)",
+      "study": "Estudio (sociales + juegos bloqueados)",
+      "open_work": "Trabajo abierto (solo bloqueos)"
+    },
+    "kpi": {
+      "sessions": "Sesiones",
+      "focusTime": "Tiempo de enfoque",
+      "clean": "Limpias",
+      "distractions": "Distracciones",
+      "streak": "Racha"
+    }
   },
   "commandPalette": {
     "label": "Paleta de comandos",

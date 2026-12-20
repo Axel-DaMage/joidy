@@ -82,6 +82,9 @@ DEFAULT_XP_TABLE = {
     # earned/consumed shields auditable through the same event log.
     "streak_freeze_earned": 0,
     "streak_freeze_consumed": 0,
+    # Focus Mode v2 (#1912): bonus for a session completed with zero
+    # distractions, dedup-keyed per session id so replays never double-award.
+    "focus_clean_session": 25,
 }
 
 # Plant growth is re-keyed onto the 1–100 level curve (#1828): the seven

@@ -1,12 +1,18 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { fade, scale } from 'svelte/transition';
-  import { Target } from '$lib/icons';
+  import { goto } from '$app/navigation';
+  import { Target, TriangleAlert, EyeOff, X } from '$lib/icons';
   import {
     isActive,
     focusSession,
     queuedNotifications,
     stopFocusMode,
+    distractionCount,
+    abandonConfirmOpen,
+    requestAbandon,
+    cancelAbandon,
+    confirmAbandon,
   } from '$lib/stores/focusMode';
   import {
     phase,
@@ -16,7 +22,11 @@
     pomodorosDone,
     toggleTimer,
   } from '$lib/stores/pomodoro';
-  import { notes } from '$lib/stores/notes';
+  import { notes, updateNote } from '$lib/stores/notes';
+  import { NoteEditorComp, NoteEditorError } from '$lib/stores/notesUi';
+  import { ensureNoteEditor } from '$lib/utils/notesPage';
+  import { api, type Note } from '$lib/api';
+  import { logger } from '$lib/utils/logger';
   import { use24HourClock, clockStyle } from '$lib/stores/settings';
   import {
     getTimezone,
@@ -91,7 +101,74 @@
     const session = $focusSession;
     if (!session?.noteId) return null;
     const n = $notes.find((note) => String(note.id) === String(session.noteId));
-    return n?.title ?? null;
+    return n?.title ?? focusNote?.title ?? null;
+  });
+
+  // ── Linked note editor (#1912) ──────────────────────────────────────────────
+  // The immersive view embeds the real NoteEditor (lazy chunk shared with
+  // /notes via ensureNoteEditor — never a second implementation). The note is
+  // fetched fresh so deferred-content list entries still open fully loaded.
+  let focusNote = $state<Note | null>(null);
+  let notePaneOpen = $state(true);
+  let noteLoadError = $state(false);
+  let noteRequestedFor: string | null = null;
+
+  $effect(() => {
+    const noteId = $focusSession?.noteId ?? null;
+    if (!$isActive || !noteId) {
+      if (!noteId) focusNote = null;
+      return;
+    }
+    ensureNoteEditor();
+    const cached = $notes.find((n) => String(n.id) === String(noteId));
+    if (cached && !focusNote) focusNote = cached;
+    if (noteRequestedFor === noteId) return;
+    noteRequestedFor = noteId;
+    const numericId = Number(noteId);
+    if (!Number.isFinite(numericId)) return;
+    api.notes
+      .get(numericId)
+      .then((full) => {
+        if (noteRequestedFor !== noteId) return;
+        focusNote = full;
+        noteLoadError = false;
+      })
+      .catch((e: unknown) => {
+        if (noteRequestedFor !== noteId) return;
+        logger.warn('[focusMode] linked note fetch failed:', e);
+        noteLoadError = true;
+      });
+  });
+
+  function handleFocusNoteSave(payload: { title: string; content: string; tags: string[] }) {
+    if (!focusNote) return;
+    void updateNote(focusNote.id, payload);
+  }
+
+  function collapseNotePane() {
+    notePaneOpen = false;
+  }
+
+  // ── Immersive fullscreen (#1912) ─────────────────────────────────────────────
+  // The overlay is already an opaque fixed layer covering all app chrome; the
+  // Fullscreen API removes the browser chrome too. Best-effort — denied or
+  // unsupported requests degrade to the plain overlay.
+  let overlayEl = $state<HTMLDivElement | null>(null);
+
+  $effect(() => {
+    if (!$isActive || !overlayEl) return;
+    if (typeof document === 'undefined') return;
+    const el = overlayEl;
+    if (!document.fullscreenElement && typeof el.requestFullscreen === 'function') {
+      el.requestFullscreen().catch(() => {
+        // Fullscreen denied/unsupported — the overlay still covers everything.
+      });
+    }
+    return () => {
+      if (document.fullscreenElement === el && typeof document.exitFullscreen === 'function') {
+        document.exitFullscreen().catch(() => {});
+      }
+    };
   });
 
   let completed = $state(false);
@@ -108,7 +185,7 @@
       earnedXp = Math.max(5, session?.duration ?? 5);
       if (autoStopTimeout) clearTimeout(autoStopTimeout);
       autoStopTimeout = setTimeout(() => {
-        stopFocusMode();
+        stopFocusMode({ status: 'completed' });
       }, 3000);
     }
   });
@@ -117,6 +194,10 @@
     if (!$isActive) {
       completed = false;
       earnedXp = 0;
+      focusNote = null;
+      noteRequestedFor = null;
+      noteLoadError = false;
+      notePaneOpen = true;
       if (autoStopTimeout) {
         clearTimeout(autoStopTimeout);
         autoStopTimeout = null;
@@ -124,12 +205,18 @@
     }
   });
 
+  // Esc opens the explicit abandon confirmation; while it is open, Esc is the
+  // dialog's safe "stay focused" path — there is still no silent exit (#1912).
   function handleKeydown(e: KeyboardEvent) {
     if (!$isActive) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      stopFocusMode();
+      if ($abandonConfirmOpen) {
+        cancelAbandon();
+      } else {
+        requestAbandon();
+      }
     }
   }
 
@@ -143,7 +230,15 @@
   });
 
   function handleExit() {
-    stopFocusMode();
+    requestAbandon();
+  }
+
+  function handleConfirmAbandon() {
+    const target = confirmAbandon();
+    if (target) {
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- target is a dynamic path parked by the nav guard, not a route literal
+      void goto(target);
+    }
   }
 </script>
 
@@ -155,81 +250,148 @@
     aria-label={$t('focus.modeLabel')}
     tabindex="-1"
     use:focusTrap
+    bind:this={overlayEl}
     in:fade={reducedMotion ? { duration: 0 } : { duration: 220 }}
     out:fade={reducedMotion ? { duration: 0 } : { duration: 180 }}
   >
-    <div class="focus-content">
-      <div class="focus-clock mono" aria-label={$t('focus.clock')} title={clockStr}>
-        <ClockDisplay mode="clock" size="lg" {...clockParts} />
+    <!-- Minimal HUD: clock, timer readout, distraction counter, exit.
+         Everything else is hidden — this is the only chrome (#1912). -->
+    <header class="focus-hud">
+      <div class="hud-clock mono" aria-label={$t('focus.clock')} title={clockStr}>
+        <ClockDisplay mode="clock" size="sm" {...clockParts} />
       </div>
 
-      {#if activeNoteTitle}
-        <div class="focus-note-title" in:fade={{ duration: 200 }}>
-          <Target size={13} />
-          <span class="note-title-text">{activeNoteTitle}</span>
-        </div>
-      {:else}
-        <div class="focus-note-title placeholder">
-          <Target size={13} />
-          <span class="note-title-text">{$t('focus.session')}</span>
-        </div>
-      {/if}
+      <div class="hud-center">
+        {#if activeNoteTitle}
+          <div class="hud-note-title" in:fade={{ duration: reducedMotion ? 0 : 200 }}>
+            <Target size={13} />
+            <span class="note-title-text">{activeNoteTitle}</span>
+          </div>
+        {:else}
+          <div class="hud-note-title placeholder">
+            <Target size={13} />
+            <span class="note-title-text">{$t('focus.session')}</span>
+          </div>
+        {/if}
+      </div>
 
-      {#if !completed}
-        <div
-          class="ring-wrap"
-          in:scale={reducedMotion ? { duration: 0 } : { duration: 300, start: 0.92, opacity: 0 }}
-        >
-          {#if $clockStyle === 'circular'}
-            <!-- Circular style owns the dial: it renders its own progress ring -->
-            <ClockDisplay mode="timer" {progress} {...timerParts} />
-            <div class="ring-overlay dots-overlay">
-              <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
-              <div class="pomo-dots">
-                {#each [0, 1, 2, 3] as i (i)}
-                  <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
-                {/each}
-              </div>
+      <div class="hud-right">
+        <div class="hud-timer" aria-live="off">
+          <ClockDisplay mode="timer" {progress} {...timerParts} size="sm" />
+          <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
+        </div>
+
+        {#if $distractionCount > 0}
+          <div
+            class="distraction-badge"
+            role="status"
+            title={$t('focus.distractionWarning')}
+          >
+            <EyeOff size={12} />
+            <span class="mono">{$distractionCount}</span>
+            <span class="badge-label">{$t('focus.distractions')}</span>
+          </div>
+        {/if}
+
+        <button class="hud-exit" onclick={handleExit} aria-label={$t('focus.exit')} title={$t('focus.exit')}>
+          <X size={14} />
+        </button>
+      </div>
+    </header>
+
+    {#if $distractionCount > 0 && $phase === 'work'}
+      <div class="streak-warning" role="alert" in:fade={{ duration: reducedMotion ? 0 : 180 }}>
+        <TriangleAlert size={12} />
+        {$t('focus.streakAtRisk')}
+      </div>
+    {/if}
+
+    <div class="focus-body">
+      {#if $focusSession?.noteId && notePaneOpen && !completed}
+        <div class="focus-editor-wrap">
+          {#if $NoteEditorComp && focusNote}
+            {@const Editor = $NoteEditorComp}
+            {#key focusNote.id}
+              <Editor
+                note={focusNote}
+                onSave={handleFocusNoteSave}
+                onCancel={collapseNotePane}
+              />
+            {/key}
+          {:else if $NoteEditorError || noteLoadError}
+            <div class="editor-loading caption editor-load-error">
+              <span>{$t('common.loadFailed')}</span>
+              <button class="btn btn-ghost" onclick={() => { noteRequestedFor = null; ensureNoteEditor(); }}
+                >{$t('common.retry')}</button
+              >
             </div>
           {:else}
-            <svg width="220" height="220" viewBox="0 0 220 220" class="ring-svg">
-              <defs>
-                <linearGradient id="focusRingBlend" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="var(--xp)" />
-                  <stop offset="52%" stop-color="var(--xp-2)" />
-                  <stop offset="100%" stop-color="var(--xp-3)" />
-                </linearGradient>
-              </defs>
-              <circle cx="110" cy="110" r={R} stroke="var(--border)" stroke-width="5" fill="none" />
-              <circle
-                cx="110"
-                cy="110"
-                r={R}
-                stroke="url(#focusRingBlend)"
-                stroke-width="5"
-                fill="none"
-                stroke-linecap="round"
-                stroke-dasharray={CIRC}
-                stroke-dashoffset={dashOffset}
-                transform="rotate(-90 110 110)"
-                style="transition: stroke-dashoffset 950ms linear;"
-              />
-            </svg>
-            <div class="ring-overlay">
-              <span class="timer"><ClockDisplay mode="timer" {progress} {...timerParts} /></span>
-              <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
-              <div class="pomo-dots">
-                {#each [0, 1, 2, 3] as i (i)}
-                  <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
-                {/each}
-              </div>
-            </div>
+            <div class="editor-loading caption">{$t('notesPage.editorLoading')}</div>
           {/if}
         </div>
+      {:else if !completed}
+        <div class="focus-center">
+          <div
+            class="ring-wrap"
+            in:scale={reducedMotion ? { duration: 0 } : { duration: 300, start: 0.92, opacity: 0 }}
+          >
+            {#if $clockStyle === 'circular'}
+              <!-- Circular style owns the dial: it renders its own progress ring -->
+              <ClockDisplay mode="timer" {progress} {...timerParts} />
+              <div class="ring-overlay dots-overlay">
+                <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
+                <div class="pomo-dots">
+                  {#each [0, 1, 2, 3] as i (i)}
+                    <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
+                  {/each}
+                </div>
+              </div>
+            {:else}
+              <svg width="220" height="220" viewBox="0 0 220 220" class="ring-svg">
+                <defs>
+                  <linearGradient id="focusRingBlend" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--xp)" />
+                    <stop offset="52%" stop-color="var(--xp-2)" />
+                    <stop offset="100%" stop-color="var(--xp-3)" />
+                  </linearGradient>
+                </defs>
+                <circle cx="110" cy="110" r={R} stroke="var(--border)" stroke-width="5" fill="none" />
+                <circle
+                  cx="110"
+                  cy="110"
+                  r={R}
+                  stroke="url(#focusRingBlend)"
+                  stroke-width="5"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-dasharray={CIRC}
+                  stroke-dashoffset={dashOffset}
+                  transform="rotate(-90 110 110)"
+                  style="transition: stroke-dashoffset 950ms linear;"
+                />
+              </svg>
+              <div class="ring-overlay">
+                <span class="timer"><ClockDisplay mode="timer" {progress} {...timerParts} /></span>
+                <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
+                <div class="pomo-dots">
+                  {#each [0, 1, 2, 3] as i (i)}
+                    <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+          </div>
 
-        <button class="ctrl-main" class:active={$running} onclick={toggleTimer}>
-          {$running ? 'Pausar' : 'Reanudar'}
-        </button>
+          <button class="ctrl-main" class:active={$running} onclick={toggleTimer}>
+            {$running ? 'Pausar' : 'Reanudar'}
+          </button>
+
+          {#if $focusSession?.noteId && !notePaneOpen}
+            <button class="reopen-note" onclick={() => (notePaneOpen = true)}>
+              {$t('focus.showNote')}
+            </button>
+          {/if}
+        </div>
       {:else}
         <div
           class="completion"
@@ -242,17 +404,50 @@
           <span class="completion-xp mono">+{earnedXp} XP</span>
         </div>
       {/if}
+    </div>
 
+    <footer class="focus-footer">
       {#if $queuedNotifications.length > 0}
         <div class="queued-count" title={$t('focus.queuedNotifications')}>
           {$queuedNotifications.length} notificación{#if $queuedNotifications.length !== 1}s{/if} en cola
         </div>
       {/if}
+    </footer>
 
-      <button class="exit-btn" onclick={handleExit} aria-label={$t('focus.exit')}>
-        Salir del modo enfoque
-      </button>
-    </div>
+    <!-- Explicit abandon confirmation (#1912): Esc, the exit button and the
+         navigation guard all land here — there is no silent way out. Rendered
+         inside the overlay because it sits above --z-modal. -->
+    {#if $abandonConfirmOpen}
+      <div
+        class="abandon-scrim"
+        in:fade={{ duration: reducedMotion ? 0 : 150 }}
+        role="presentation"
+      >
+        <div
+          class="abandon-card"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="abandon-title"
+          aria-describedby="abandon-desc"
+          use:focusTrap={{ initialFocus: '.abandon-actions .btn', restoreFocus: false }}
+          in:scale={reducedMotion ? { duration: 0 } : { duration: 200, start: 0.95, opacity: 0 }}
+        >
+          <div class="abandon-icon"><TriangleAlert size={22} /></div>
+          <h2 id="abandon-title" class="abandon-title">{$t('focus.abandonTitle')}</h2>
+          <p id="abandon-desc" class="abandon-desc">
+            {$t('focus.abandonDesc', { values: { count: $distractionCount } })}
+          </p>
+          <div class="abandon-actions">
+            <button class="btn" type="button" onclick={cancelAbandon}>
+              {$t('focus.abandonStay')}
+            </button>
+            <button class="btn abandon-danger" type="button" onclick={handleConfirmAbandon}>
+              {$t('focus.abandonConfirm')}
+            </button>
+          </div>
+        </div>
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -262,41 +457,44 @@
     inset: 0;
     z-index: var(--z-tooltip);
     display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--bg);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-  }
-  .focus-content {
-    display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: var(--s5);
-    padding: var(--s6);
-    max-width: 480px;
-    width: 100%;
+    background: var(--bg);
   }
-  .focus-clock {
-    font-size: 34px;
+
+  /* ── HUD (#1912) ── */
+  .focus-hud {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    padding: var(--s2) var(--s4);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    min-height: 44px;
+  }
+  .hud-clock {
+    font-size: 15px;
     font-weight: 300;
     color: var(--text-secondary);
     letter-spacing: 0.06em;
     line-height: 1;
-    text-align: center;
-    opacity: 0.85;
     user-select: none;
+    flex-shrink: 0;
   }
-  .focus-note-title {
+  .hud-center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
+  }
+  .hud-note-title {
     display: flex;
     align-items: center;
     gap: 8px;
     color: var(--text-secondary);
     font-size: 13px;
     max-width: 100%;
-    text-align: center;
   }
-  .focus-note-title.placeholder {
+  .hud-note-title.placeholder {
     color: var(--text-muted);
   }
   .note-title-text {
@@ -305,6 +503,114 @@
     white-space: nowrap;
     max-width: 380px;
   }
+  .hud-right {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    flex-shrink: 0;
+  }
+  .hud-timer {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .hud-timer .phase-label {
+    font-size: 10px;
+  }
+  .distraction-badge {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-full);
+    background: var(--surface);
+    color: var(--warning, var(--xp));
+    font-size: 11px;
+  }
+  .badge-label {
+    color: var(--text-muted);
+    font-size: 10px;
+  }
+  .hud-exit {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .hud-exit:hover {
+    color: var(--text-primary);
+    border-color: var(--text-muted);
+    background: var(--elevated);
+  }
+  .hud-exit:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
+  .streak-warning {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 4px 12px;
+    font-size: 11px;
+    color: var(--warning, var(--xp));
+    background: color-mix(in srgb, var(--warning, var(--xp)) 8%, transparent);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  /* ── Body ── */
+  .focus-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .focus-editor-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    background: var(--bg);
+  }
+  .editor-loading {
+    padding: 24px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .editor-load-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .focus-center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s5);
+    padding: var(--s6);
+  }
+  .focus-footer {
+    display: flex;
+    justify-content: center;
+    padding: var(--s2);
+    flex-shrink: 0;
+    min-height: 24px;
+  }
+
   .ring-wrap {
     position: relative;
     width: 220px;
@@ -390,10 +696,28 @@
     background: var(--xp-3);
     border-color: var(--xp-3);
   }
+  .reopen-note {
+    padding: 6px 16px;
+    font-size: 12px;
+    font-family: var(--font-sans);
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .reopen-note:hover {
+    color: var(--text-primary);
+    border-color: var(--text-muted);
+    background: var(--elevated);
+  }
   .completion {
+    flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: var(--s3);
     padding: var(--s5) 0;
   }
@@ -426,25 +750,60 @@
     border-radius: var(--r-full);
     background: var(--elevated);
   }
-  .exit-btn {
-    margin-top: var(--s3);
-    padding: 8px 20px;
-    font-size: 12px;
-    font-family: var(--font-sans);
-    color: var(--text-muted);
-    background: transparent;
+
+  /* ── Abandon confirmation (#1912) ── */
+  .abandon-scrim {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .abandon-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s3);
+    max-width: 380px;
+    width: calc(100% - 48px);
+    padding: var(--s5);
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r);
-    cursor: pointer;
-    transition: all var(--t-fast);
+    text-align: center;
   }
-  .exit-btn:hover {
+  .abandon-icon {
+    color: var(--warning, var(--xp));
+  }
+  .abandon-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
     color: var(--text-primary);
-    border-color: var(--text-muted);
-    background: var(--elevated);
   }
-  .exit-btn:focus-visible {
-    outline: 2px solid var(--xp);
-    outline-offset: 2px;
+  .abandon-desc {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+  .abandon-actions {
+    display: flex;
+    gap: var(--s2);
+    margin-top: var(--s2);
+  }
+  .abandon-danger {
+    background: var(--error);
+    border-color: var(--error);
+    color: #fff;
+  }
+  .abandon-danger:hover {
+    opacity: 0.85;
+    background: var(--error);
+    border-color: var(--error);
+    color: #fff;
   }
 </style>
