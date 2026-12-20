@@ -99,8 +99,8 @@ def test_internal_only_sources_award_no_xp(client: TestClient, db_session: Sessi
 
 
 def test_bulk_import_of_many_notes_does_not_farm(client: TestClient, db_session: Session, worker_headers):
-    """Importing a whole vault in one pass yields zero XP and zero streak."""
-    for i in range(10):
+    """Importing a 500+ note vault in one pass yields zero XP and zero streak."""
+    for i in range(500):
         resp = client.post(
             "/notes/",
             json={
@@ -158,6 +158,24 @@ def test_vault_watcher_update_awards_no_xp(client: TestClient, db_session: Sessi
     assert resp.status_code == 200
     assert resp.json()["gamification"]["xp_awarded"] == 0
     assert _xp_events(db_session, "note_edited") == []
+
+
+def test_goal_generated_backing_note_awards_no_xp(client: TestClient, db_session: Session):
+    """The boilerplate backing note auto-created with a goal is system-generated,
+    not substantive user work: creating/deleting goals cannot farm note XP."""
+    resp = client.post("/goals/", json={"title": "Boilerplate goal", "description": "", "temporality": "ONEOFF"})
+    assert resp.status_code == 201, resp.text
+    note_id = resp.json()["note_id"]
+    note = db_session.query(Note).filter(Note.id == note_id).one()
+    assert len(note.content.strip()) >= 12  # suppression is provenance, not the floor
+    assert _xp_events(db_session, "note_created", "tag_added") == []
+    stats = _stats(db_session)
+    assert stats is None or stats.total_xp == 0
+
+    assert client.delete(f"/goals/{resp.json()['id']}").status_code == 204
+    stats = _stats(db_session)
+    assert stats is None or stats.total_xp == 0
+    assert _xp_events(db_session, "note_created", "tag_added", "note_deleted") == []
 
 
 # ── Genuine user activity still earns XP ──────────────────────────────────────

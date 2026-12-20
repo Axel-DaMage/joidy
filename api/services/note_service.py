@@ -242,6 +242,7 @@ def create_note(
     rebuild_derived_data: bool = True,
     from_vault: bool = False,
     sync_goals: bool = True,
+    xp_eligible: bool = True,
 ):
     title = sanitize_title(title)
     content = sanitize_content(content)
@@ -271,7 +272,7 @@ def create_note(
     # Ingestion of pre-existing content (vault watcher, webhook, bulk import)
     # is not an accomplishment: skip the creation event, the per-tag awards
     # and any streak/first-of-day side effects entirely (#1828).
-    earns_xp = not from_vault and source not in _IMPORT_SOURCES
+    earns_xp = xp_eligible and not from_vault and source not in _IMPORT_SOURCES
     # Substance measure for the engine's trivial-content floor (#1828).
     substance_chars = len(content.strip())
 
