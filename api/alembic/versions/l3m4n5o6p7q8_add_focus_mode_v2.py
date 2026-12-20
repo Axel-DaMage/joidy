@@ -1,7 +1,7 @@
 """add focus_sessions + focus_rulesets for Focus Mode v2 Phase 1 (#1912)
 
 Revision ID: l3m4n5o6p7q8
-Revises: k2l3m4n5o6p7
+Revises: m3n4o5p6q7r8
 Create Date: 2026-12-29 00:00:00.000000
 
 Backend half of Focus Mode v2 (epic #1912). ``focus_sessions`` persists one
@@ -24,7 +24,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "l3m4n5o6p7q8"
-down_revision: str | None = "k2l3m4n5o6p7"
+down_revision: str | None = "m3n4o5p6q7r8"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
