@@ -48,29 +48,11 @@ describe('XPBar — level-first rendering (#1828)', () => {
     expect(bar?.getAttribute('aria-valuemax')).toBe('100');
   });
 
-  it('shows the XP-to-next-level hint with the next level number', () => {
+  it('does not render the duplicate xp-to-next hint (shown in header)', () => {
     mocks.globalLevel.set(12);
     mocks.xpToNextLevel.set(240);
     const { container } = render(XPBar, {});
-    const hint = container.querySelector('.xp-to-next');
-    expect(hint?.textContent).toContain('240');
-    expect(hint?.textContent).toContain('13');
-  });
-
-  it('renders the max-level state only when the server caps progression', () => {
-    mocks.globalLevel.set(100);
-    mocks.xpToNextLevel.set(null);
-    mocks.levelProgress.set(100);
-    const { container } = render(XPBar, {});
-    const hint = container.querySelector('.xp-to-next');
-    // es default locale: "NIVEL MÁX"
-    expect(hint?.textContent?.toUpperCase()).toContain('NIVEL');
-  });
-
-  it('does not show a max state while progression continues', () => {
-    mocks.xpToNextLevel.set(500);
-    const { container } = render(XPBar, {});
-    expect(container.querySelector('.xp-max')).toBeNull();
+    expect(container.querySelector('.xp-to-next')).toBeNull();
   });
 
   it('shows the plant stage as secondary info', () => {
