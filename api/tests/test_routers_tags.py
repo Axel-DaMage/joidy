@@ -6,7 +6,7 @@ from models.gamification import XPEvent
 
 
 def _topic_connected_events(db_session, child_id: int):
-    events = db_session.query(XPEvent).filter(XPEvent.event_type == "topic_connected").all()
+    events = db_session.query(XPEvent).filter(XPEvent.event_type == "topic_connected").order_by(XPEvent.id).all()
     return [e for e in events if json.loads(e.metadata_json or "{}").get("child_id") == child_id]
 
 
