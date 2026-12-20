@@ -211,6 +211,26 @@
     if (browser && $isAuthenticated) initPushNotifications();
   });
 
+  // WebSocket + footer stats engines (#1927): both hit authenticated
+  // endpoints, so starting them on the login screen floods the console —
+  // the tokenless WS handshake 403s and the backoff loop re-spams every
+  // few seconds, and the boot probes log one 401 per endpoint. Gated on
+  // the session like every other engine above: login starts them, logout
+  // tears them down via the effect cleanup.
+  $effect(() => {
+    if (!browser || !$isAuthenticated) return;
+    // WebSocket client (#1271): socket + reconnect backoff + vault-sync
+    // burst collapse; also wires the online/visibility reconnect hooks.
+    const cleanupWs = initWebSocketClient();
+    // Footer stats polling (#1271): 60s goals/streaks refresh loop +
+    // focus / visibility / `joidy:streaks-updated` triggers.
+    const cleanupFooterStats = initFooterStats();
+    return () => {
+      cleanupWs();
+      cleanupFooterStats();
+    };
+  });
+
   // Track page views on route changes (foreground-only, debounced in the
   // store). This runs in afterNavigate — a legacy `$:` statement never
   // re-runs on $app/state changes, so SPA navigations were invisible (#1305).
@@ -300,15 +320,9 @@
         .catch((e: unknown) => logger.warn('[layout] onboarding detection failed:', e));
     }
 
-    // WebSocket client (#1271): socket + reconnect backoff + vault-sync burst
-    // collapse; also wires the `online`/`visibilitychange` reconnect hooks.
-    const cleanupWs = initWebSocketClient();
     // PWA prompts (#1271): service-worker registration + install/update
     // banner wiring.
     const cleanupPwa = initPwaPrompts();
-    // Footer stats polling (#1271): 60s goals/streaks refresh loop + focus /
-    // visibility / `joidy:streaks-updated` triggers.
-    const cleanupFooterStats = initFooterStats();
     // Global error handlers (#1271): window.onerror + unhandledrejection →
     // unexpected-error toast (chunk-load errors excluded, owned by #1459).
     const cleanupGlobalErrors = initGlobalErrorHandlers();
@@ -317,9 +331,7 @@
     const cleanupGlobalShortcuts = initGlobalShortcuts();
 
     return () => {
-      cleanupWs();
       cleanupPwa();
-      cleanupFooterStats();
       cleanupGlobalErrors();
       cleanupGlobalShortcuts();
       // Stop the setup-status retry chain (scheduled timers + any retry a
