@@ -26,6 +26,7 @@ from models.daily_session import (
     STARTUP_SKIPPED,
     DailySession,
 )
+from models.gamification import XPEvent
 from models.goal import Goal, GoalState
 from repositories import ConfigRepository
 from services import personal_streak_service as _streak_service
@@ -94,21 +95,29 @@ def _refresh_daily_note(db: Session, ritual_day: date) -> None:
 def _checkin_ritual_streak(db: Session, ritual_day: date) -> None:
     """Check in the ``daily_ritual`` system streak and award milestone XP.
 
-    TODO(#1815): no-op until ``record_system_checkin`` merges — the guarded
-    import above keeps this wiring already in place. Once it lands, a
-    completed Startup checks in the session's ritual day (deduped per
-    (streak, day) inside the helper) and any reached streak milestone pays
-    ``ritual_streak_milestone_<n>`` once per ritual day (dedup-keyed).
+    A completed Startup checks in the session's ritual day (deduped per
+    (streak, day) inside the helper). A reached streak milestone pays
+    ``ritual_streak_milestone_<n>`` **once ever** — the xp_events ledger is
+    the source of truth: per-ritual-day dedup alone would re-pay the bonus
+    every day the streak stays at or above the milestone. The ledger check
+    also makes the award robust for deployments whose streak already crossed
+    a milestone before this logic ran (paid rows are never re-paid; a
+    milestone crossed but never paid is granted once on the next completion).
     """
     if record_system_checkin is None or compute_system_streak is None:
         return
     streak = record_system_checkin(db, DAILY_RITUAL_SYSTEM_KEY, ritual_day)
     current, _longest = compute_system_streak([c.check_date for c in streak.checkins])
+    awarded_milestones = {
+        row.event_type
+        for row in db.query(XPEvent.event_type).filter(XPEvent.event_type.like("ritual_streak_milestone_%")).all()
+    }
     for milestone in RITUAL_STREAK_MILESTONES:
-        if current >= milestone:
+        event_type = f"ritual_streak_milestone_{milestone}"
+        if current >= milestone and event_type not in awarded_milestones:
             award_ritual_event(
                 db,
-                f"ritual_streak_milestone_{milestone}",
+                event_type,
                 ritual_day,
                 metadata={"current_streak": current},
             )
@@ -203,8 +212,13 @@ def applicable_steps(previous_open: DailySession | None) -> tuple[str, ...]:
     return RITUAL_STEPS
 
 
-def record_step(db: Session, user_id: int, step: str) -> DailySession:
+def record_step(db: Session, user_id: int, step: str, data: dict | None = None) -> DailySession:
     """Persist the resume pointer for today's Startup (idempotent).
+
+    ``data`` is an optional, server-bounded step payload — today the check-in
+    step's self-report (``{"energy": 1-5}``, #1809). It is merged into
+    ``plan_json["checkin"]`` so a reload or second device resumes the values
+    and the daily note can render them (#1814).
 
     A completed Startup is terminal — later step writes are a no-op so two
     devices cannot regress a finished ritual. From ``pending`` or ``skipped``
@@ -217,6 +231,13 @@ def record_step(db: Session, user_id: int, step: str) -> DailySession:
         if session.startup_started_at is None:
             session.startup_started_at = datetime.now(UTC)
         session.startup_step = step
+        if data:
+            plan = dict(session.plan_json or {})
+            checkin = plan.get("checkin")
+            merged = dict(checkin) if isinstance(checkin, dict) else {}
+            merged.update(data)
+            plan["checkin"] = merged
+            session.plan_json = plan
     db.commit()
     db.refresh(session)
     return session
@@ -285,7 +306,9 @@ def complete_startup(
         session.startup_completed_at = now
         if session.startup_started_at is None:
             session.startup_started_at = now
-        session.plan_json = plan
+        # Merge over the existing document — ``record_step`` may have stored
+        # the check-in payload under ``plan_json["checkin"]`` already (#1809).
+        session.plan_json = {**(session.plan_json or {}), **plan}
     db.commit()
     db.refresh(session)
     # XP wiring (#1816): ``ritual_startup_completed`` pays once per ritual

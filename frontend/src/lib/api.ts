@@ -1228,6 +1228,9 @@ export interface RitualPlan {
   light_task_ids?: number[];
   carry_over_goal_ids?: number[];
   dropped_goal_ids?: number[];
+  /** Check-in step payload persisted via `POST /ritual/startup/step` `data`
+   * (#1809) — the self-reported energy scale the daily note renders. */
+  checkin?: { energy?: number | null };
 }
 
 /** Serialized `DailySession` row — the response shape of `POST /ritual/*`. */
@@ -2478,9 +2481,11 @@ export const api = {
     /** Lazily creates/returns today's session — drives the app-wide lock. */
     today: () => req<RitualToday>('GET', '/ritual/today', undefined, { silent: true }),
     /** Persist the resume pointer (step id) so a reload or a second device
-     * resumes in place. Idempotent; a completed Startup is terminal. */
-    startupStep: (step: RitualStepId) =>
-      req<RitualSession>('POST', '/ritual/startup/step', { step }),
+     * resumes in place — plus an optional `data` bag for step payloads
+     * (e.g. the check-in step's `{ energy }`). Idempotent; a completed
+     * Startup is terminal. */
+    startupStep: (step: RitualStepId, data?: Record<string, unknown>) =>
+      req<RitualSession>('POST', '/ritual/startup/step', { step, ...(data ? { data } : {}) }),
     /** Server-validated, idempotent completion of the Startup. The plan is
      * required: a primary goal plus optional secondaries and light tasks. */
     startupComplete: (plan: {

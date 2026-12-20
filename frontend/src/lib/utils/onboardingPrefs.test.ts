@@ -170,6 +170,57 @@ describe('backendPrefill', () => {
     expect(pre.vaultFolders.dailyNotes).toBeUndefined();
   });
 
+  it('maps all four managed folder keys end-to-end', () => {
+    const pre = backendPrefill({
+      vaultInboxFolder: 'Inbox BE',
+      vaultObjectivesFolder: '  Metas BE ',
+      dailyNotesFolder: 'Diario BE',
+      vaultSkillsFolder: 'Habilidades BE',
+    });
+    expect(pre.vaultFolders).toEqual({
+      inbox: 'Inbox BE',
+      objectives: 'Metas BE',
+      dailyNotes: 'Diario BE',
+      skills: 'Habilidades BE',
+    });
+  });
+
+  it('an explicit backend null emits the default — a cleared/never-set key cannot be resurrected by a stale cache', () => {
+    // GET /config reports unset public keys as null. The backend's effective
+    // folder is then its own default, so the wizard must hydrate to that —
+    // not to whatever the ui-preferences blob still holds (#1819).
+    const pre = backendPrefill({
+      vaultObjectivesFolder: null,
+      dailyNotesFolder: null,
+      vaultSkillsFolder: null,
+    });
+    expect(pre.vaultFolders).toEqual({
+      objectives: DEFAULT_VAULT_FOLDERS.objectives,
+      dailyNotes: DEFAULT_VAULT_FOLDERS.dailyNotes,
+      skills: DEFAULT_VAULT_FOLDERS.skills,
+    });
+    const folders = resolveVaultFolders({
+      inbox: 'Inbox viejo',
+      objectives: 'Metas viejas',
+      dailyNotes: 'Diario viejo',
+      skills: 'Skills viejas',
+      ...pre.vaultFolders,
+    });
+    expect(folders.objectives).toBe('Objetivos');
+    expect(folders.dailyNotes).toBe('Diario');
+    expect(folders.skills).toBe('Habilidades');
+    expect(folders.inbox).toBe('Inbox viejo'); // untouched: no override emitted
+  });
+
+  it('malformed and non-string folder values emit no override', () => {
+    const pre = backendPrefill({
+      vaultObjectivesFolder: 42,
+      vaultSkillsFolder: { name: 'Skills' },
+    });
+    expect(pre.vaultFolders.objectives).toBeUndefined();
+    expect(pre.vaultFolders.skills).toBeUndefined();
+  });
+
   it('parses the cutoff hour string into an int and rejects out-of-range', () => {
     expect(backendPrefill({ cutoffHour: '6' }).ritual.dayCutoffHour).toBe(6);
     expect(backendPrefill({ cutoffHour: '99' }).ritual.dayCutoffHour).toBeUndefined();

@@ -77,6 +77,7 @@ DEFAULT_XP_TABLE = {
     "ritual_streak_milestone_7": 100,
     "ritual_streak_milestone_30": 100,
     "ritual_streak_milestone_100": 100,
+    "ritual_streak_milestone_365": 100,
     # Freeze instrumentation rows (#1828) — 0-XP ledger entries that make
     # earned/consumed shields auditable through the same event log.
     "streak_freeze_earned": 0,
@@ -363,6 +364,7 @@ RITUAL_EVENT_TYPES = frozenset(
         "ritual_streak_milestone_7",
         "ritual_streak_milestone_30",
         "ritual_streak_milestone_100",
+        "ritual_streak_milestone_365",
     }
 )
 

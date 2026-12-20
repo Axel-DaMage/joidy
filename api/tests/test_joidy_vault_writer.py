@@ -530,6 +530,44 @@ class EventDrivenDailyTest(VaultWriterTestBase):
         self.assertIn("Minutos de foco: **25**", content)
         self.assertIn("Retrospectiva: Good day", content)
 
+    def test_daily_renders_checkin_energy(self) -> None:
+        """The check-in step's energy (plan_json.checkin, #1809) lands in the
+        Estado section (#1814); absent or out-of-range values stay unlogged."""
+        target = date(2025, 6, 15)
+        with self.Session() as db:
+            db.add(
+                DailySession(
+                    user_id=1,
+                    day=target,
+                    startup_status=STARTUP_COMPLETED,
+                    plan_json={"primary_goal_id": 1, "checkin": {"energy": 3}},
+                )
+            )
+            db.commit()
+            self.assertTrue(write_daily(db, target_date=target))
+        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        self.assertIn("Energía: **3/5**", content)
+
+    def test_daily_energy_defaults_to_unlogged(self) -> None:
+        target = date(2025, 6, 15)
+        for bad_checkin in (None, {"energy": 9}, {"energy": "high"}):
+            with self.Session() as db:
+                db.add(
+                    DailySession(
+                        user_id=1,
+                        day=target,
+                        startup_status=STARTUP_COMPLETED,
+                        plan_json={"checkin": bad_checkin} if bad_checkin is not None else {},
+                    )
+                )
+                db.commit()
+                self.assertTrue(write_daily(db, target_date=target))
+            content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+            self.assertIn("Energía: **sin registrar**", content, bad_checkin)
+            with self.Session() as db:
+                db.query(DailySession).delete()
+                db.commit()
+
     def test_rewrite_is_idempotent_and_leaves_no_temp_files(self) -> None:
         target = date(2025, 6, 15)
         with self.Session() as db:
