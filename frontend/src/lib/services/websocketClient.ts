@@ -82,6 +82,15 @@ export function initWebSocketClient(): () => void {
   const connectWS = () => {
     if (disposed || typeof window === 'undefined') return;
 
+    // Never attempt the handshake without a session token (#1927): the
+    // server rejects it with a 403 and the backoff loop would spam the
+    // console for the entire time the login screen is open — and the
+    // browser logs its own un-suppressible handshake error per attempt.
+    if (!getToken()) {
+      logger.info('[layout] No session token, skipping WebSocket connect');
+      return;
+    }
+
     if (!navigator.onLine) {
       logger.info('[layout] Offline, skipping WebSocket reconnect');
       return;
