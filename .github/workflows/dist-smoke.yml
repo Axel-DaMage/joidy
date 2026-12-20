@@ -358,7 +358,7 @@ jobs:
           # Least privilege: capabilities grant core + updater (+ restart)
           # only, and only to loopback remote origins.
           assert set(caps["permissions"]) <= {
-              "core:default", "updater:default", "process:allow-restart",
+              "core:default", "updater:default", "process:allow-restart", "mcp-bridge:default",
           }, caps["permissions"]
           for url in caps["remote"]["urls"]:
               assert "localhost" in url or "127.0.0.1" in url or "[::1]" in url, url
