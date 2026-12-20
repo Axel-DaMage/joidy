@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 from models.personal_streaks import StreakCheckIn
+from services.timezone_utils import get_logical_today
 
 
 def test_list_categories(client: TestClient):
@@ -97,7 +98,7 @@ def test_checkin_creates_checkin(client: TestClient):
     create = client.post("/personal-streaks/", json={"name": "Checkin Streak"})
     streak_id = create.json()["id"]
 
-    today = date.today().isoformat()
+    today = get_logical_today().isoformat()
     response = client.post(
         f"/personal-streaks/{streak_id}/checkin",
         json={
@@ -116,7 +117,7 @@ def test_checkin_updates_existing(client: TestClient, db_session):
     create = client.post("/personal-streaks/", json={"name": "Double Checkin"})
     streak_id = create.json()["id"]
 
-    today = date.today().isoformat()
+    today = get_logical_today().isoformat()
     client.post(f"/personal-streaks/{streak_id}/checkin", json={"note": "First", "check_date": today})
     response = client.post(f"/personal-streaks/{streak_id}/checkin", json={"note": "Updated", "check_date": today})
     assert response.status_code == 200
@@ -444,7 +445,7 @@ def test_fail_day_past_date(client: TestClient):
     create = client.post("/personal-streaks/", json={"name": "Retro Fail"})
     streak_id = create.json()["id"]
 
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    yesterday = (get_logical_today() - timedelta(days=1)).isoformat()
     response = client.post(f"/personal-streaks/{streak_id}/fail-day", json={"date": yesterday})
     assert response.status_code == 200
     data = response.json()
