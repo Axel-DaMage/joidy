@@ -148,7 +148,17 @@ Two concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounc
 - Entrances only: prefer `in:` (not `transition:`) on list items keyed by index, and skip entrances inside `VirtualList` rows (they remount on scroll).
 
 ### Gamification
-`api/services/gamification_engine.py`: XP events (note_created +10, note_edited +5, daily_activity +15, goal_completed +50), streaks (7/30/100/365d → +100 XP), plant stages (0→semilla, 300→brote, 1200→planton, 4000→joven, 10000→madura, 25000→floreciendo, 60000→arbol). Grace period: 1 missed day/week.
+`api/services/gamification_engine.py` + `api/services/xp_curve.py` (#1920 rebuilt
+the economy): level system 1–100 on a progressive curve (`MAX_LEVEL = 100`), base
+XP events (note_created 10, note_edited 5, daily_activity 15, goal_completed 50)
+subject to **within-day diminishing returns** (×0.65 decay per repeat of the same
+event type in a day; first-of-day is always full price) and a substance floor
+(light content awards 0). Ritual events (`ritual_startup_completed` 10,
+`ritual_startup_fast` 5, `ritual_primary_completed` 40, `ritual_day_closed` 10),
+`focus_clean_session` 25, streak freezes (`streak_freeze_earned/consumed` 0-XP
+ledger rows). Plant stages re-keyed onto the level curve. Grace period: 1 missed
+day/week. Tests asserting exact XP must use first-of-day events or account for
+the decay.
 
 ## Agent-First Execution Tips
 
