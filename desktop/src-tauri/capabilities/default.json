@@ -14,6 +14,7 @@
   "permissions": [
     "core:default",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "mcp-bridge:default"
   ]
 }
