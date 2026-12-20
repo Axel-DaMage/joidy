@@ -5,23 +5,48 @@ configurable local hour ``ritual_day_cutoff_hour`` (default 04:00), not at
 midnight — see ``services.timezone_utils.get_ritual_day``.
 """
 
+import json
 from datetime import date
+from typing import Any
 
 from database import get_db
 from fastapi import APIRouter, Depends
 from models.daily_session import DailySession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from services import ritual_service
 from services.auth_service import get_current_user
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/ritual", tags=["ritual"])
 
+# Cap on the serialized step ``data`` bag — it lands verbatim in the
+# session's ``plan_json`` document, so an unbounded payload would grow the
+# row without limit. The check-in payload is a handful of bytes; 4 KiB is
+# generous headroom for future step data.
+MAX_STEP_DATA_BYTES = 4096
+
 
 class StartupStepPayload(BaseModel):
-    """Resume pointer — the step id the takeover should reopen at."""
+    """Resume pointer — the step id the takeover should reopen at — plus an
+    optional ``data`` bag for step-scoped payloads (e.g. the check-in step's
+    ``{"energy": 1-5}``, #1809). Older clients that send only ``step`` keep
+    working unchanged."""
 
     step: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9_-]+$")
+    data: dict[str, Any] | None = None
+
+    @field_validator("data")
+    @classmethod
+    def _bounded_data(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return value
+        try:
+            serialized = json.dumps(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("data must be JSON-serializable") from exc
+        if len(serialized) > MAX_STEP_DATA_BYTES:
+            raise ValueError(f"data exceeds {MAX_STEP_DATA_BYTES} bytes")
+        return value
 
 
 class PlanPayload(BaseModel):
@@ -94,8 +119,9 @@ def startup_step(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
 ):
-    """Persist step progress so a reload or a second device resumes in place."""
-    return _serialize_session(ritual_service.record_step(db, user_id, payload.step))
+    """Persist step progress so a reload or a second device resumes in place.
+    ``data`` (optional) stores the step's payload — e.g. the check-in energy."""
+    return _serialize_session(ritual_service.record_step(db, user_id, payload.step, payload.data))
 
 
 @router.post("/startup/complete")

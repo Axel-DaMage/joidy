@@ -72,6 +72,7 @@ class RitualXpTest(unittest.TestCase):
                 "ritual_streak_milestone_7": 100,
                 "ritual_streak_milestone_30": 100,
                 "ritual_streak_milestone_100": 100,
+                "ritual_streak_milestone_365": 100,
             },
         )
 
@@ -129,7 +130,11 @@ class RitualXpTest(unittest.TestCase):
         self.assertEqual(len(self._events("ritual_day_closed")), 1)
 
     def test_each_streak_milestone_dedups_independently(self) -> None:
-        for milestone in ("ritual_streak_milestone_7", "ritual_streak_milestone_30"):
+        for milestone in (
+            "ritual_streak_milestone_7",
+            "ritual_streak_milestone_30",
+            "ritual_streak_milestone_365",
+        ):
             first = ge.award_ritual_event(self.db, milestone, RITUAL_DAY)
             replay = ge.award_ritual_event(self.db, milestone, RITUAL_DAY)
             self.assertEqual(first.xp_awarded, 100, milestone)

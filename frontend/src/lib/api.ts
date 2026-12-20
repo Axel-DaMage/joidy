@@ -253,6 +253,18 @@ export interface GamificationStats {
   next_stage_xp: number | null;
   xp_to_next_stage: number | null;
   last_activity_date: string | null;
+  // Server-driven level economy (#1828). Optional: older backends omit them
+  // entirely and the store falls back to a local estimate — `level` absent is
+  // NOT the same as `xp_to_next_level: null` (which means the level cap).
+  level?: number;
+  xp_to_next_level?: number | null;
+  /** Progress within the current level, 0–100 percent. */
+  level_progress?: number | null;
+  /** Stocked streak-freeze count for the global activity streak. */
+  streak_freezes?: number;
+  /** Lifetime freeze grants/usage counters (informational). */
+  streak_freezes_earned?: number;
+  streak_freezes_used?: number;
 }
 
 export interface GamificationResult {
@@ -269,6 +281,22 @@ export interface GamificationResult {
   next_stage_xp?: number | null;
   xp_to_next_stage?: number | null;
   last_activity_date?: string | null;
+  // Server-driven level economy (#1828) — same defensive-optional contract as
+  // GamificationStats; `level_changed` flags a level-up worth celebrating.
+  level?: number;
+  level_changed?: boolean;
+  xp_to_next_level?: number | null;
+  level_progress?: number | null;
+  streak_freezes?: number;
+  streak_freezes_earned?: number;
+  streak_freezes_used?: number;
+}
+
+/** POST /gamification/streak/freeze response (#1828). */
+export interface StreakFreezeResult {
+  ok: boolean;
+  streak_freezes: number;
+  message?: string;
 }
 
 export interface Skill {
@@ -1200,6 +1228,9 @@ export interface RitualPlan {
   light_task_ids?: number[];
   carry_over_goal_ids?: number[];
   dropped_goal_ids?: number[];
+  /** Check-in step payload persisted via `POST /ritual/startup/step` `data`
+   * (#1809) — the self-reported energy scale the daily note renders. */
+  checkin?: { energy?: number | null };
 }
 
 /** Serialized `DailySession` row — the response shape of `POST /ritual/*`. */
@@ -1379,6 +1410,10 @@ export const api = {
         undefined,
         opts
       ),
+    // Global activity-streak freeze (#1828). May 404 on backends that predate
+    // the freeze instrument — callers must handle the throw.
+    freezeStreak: () =>
+      req<StreakFreezeResult>('POST', '/gamification/streak/freeze'),
   },
 
   achievements: {
@@ -2446,9 +2481,11 @@ export const api = {
     /** Lazily creates/returns today's session — drives the app-wide lock. */
     today: () => req<RitualToday>('GET', '/ritual/today', undefined, { silent: true }),
     /** Persist the resume pointer (step id) so a reload or a second device
-     * resumes in place. Idempotent; a completed Startup is terminal. */
-    startupStep: (step: RitualStepId) =>
-      req<RitualSession>('POST', '/ritual/startup/step', { step }),
+     * resumes in place — plus an optional `data` bag for step payloads
+     * (e.g. the check-in step's `{ energy }`). Idempotent; a completed
+     * Startup is terminal. */
+    startupStep: (step: RitualStepId, data?: Record<string, unknown>) =>
+      req<RitualSession>('POST', '/ritual/startup/step', { step, ...(data ? { data } : {}) }),
     /** Server-validated, idempotent completion of the Startup. The plan is
      * required: a primary goal plus optional secondaries and light tasks. */
     startupComplete: (plan: {

@@ -64,17 +64,22 @@ class EngineDedupTest(unittest.TestCase):
 
     def test_distinct_dedup_keys_all_award(self) -> None:
         self._seed_daily_activity()
-        for _ in range(3):
+        # Distinct keys still record every award — but the repeat same-type
+        # payouts decay within the day (#1828): 15, 10, 6.
+        expected = [ge.weighted_xp(15, i + 1) for i in range(3)]
+        for want in expected:
             result = ge.process_event(self.db, "pomodoro_completed", dedup_key=f"pomodoro:{uuid4().hex}")
-            self.assertEqual(result.xp_awarded, 15)
+            self.assertEqual(result.xp_awarded, want)
         events = self.db.query(XPEvent).filter(XPEvent.event_type == "pomodoro_completed").all()
         self.assertEqual(len(events), 3)
 
-    def test_no_dedup_key_keeps_legacy_behavior(self) -> None:
+    def test_no_dedup_key_repeats_decay_within_day(self) -> None:
         self._seed_daily_activity()
-        for _ in range(2):
+        # Undeduped repeats still record each event; the economy just weights
+        # the same-type repeats (#1828): 10, then round(10 * 0.65) = 7.
+        for i in range(2):
             result = ge.process_event(self.db, "note_created", {"note_id": 1})
-            self.assertEqual(result.xp_awarded, 10)
+            self.assertEqual(result.xp_awarded, ge.weighted_xp(10, i + 1))
 
     def test_unique_index_is_the_backstop(self) -> None:
         """A pre-seeded event row makes a racing process_event a no-op, and a

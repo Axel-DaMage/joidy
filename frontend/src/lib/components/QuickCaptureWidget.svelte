@@ -127,7 +127,7 @@
     resize: vertical;
     background: var(--surface, rgba(255, 255, 255, 0.05));
     border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-    border-radius: 8px;
+    border-radius: var(--r);
     padding: 8px 10px;
     font-size: 13px;
     font-family: inherit;
@@ -155,7 +155,7 @@
     gap: 6px;
     padding: 6px 14px;
     border: none;
-    border-radius: 8px;
+    border-radius: var(--r);
     background: var(--accent, #e0e0e0);
     color: white;
     font-size: 12px;

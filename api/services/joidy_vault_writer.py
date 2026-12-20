@@ -671,11 +671,17 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
             db.query(MoodEntry).filter(MoodEntry.user_id == session.user_id, MoodEntry.entry_date == today).first()
         )
     mood_text = f"{mood_entry.score}/5" if mood_entry is not None else "sin registrar"
+    # Check-in energy rides in ``plan_json["checkin"]["energy"]`` (step data,
+    # #1809). Only a sane 1-5 integer renders — anything else stays unlogged.
+    checkin = plan.get("checkin")
+    energy = checkin.get("energy") if isinstance(checkin, dict) else None
+    energy_valid = isinstance(energy, int) and not isinstance(energy, bool) and 1 <= energy <= 5
+    energy_text = f"{energy}/5" if energy_valid else "sin registrar"
     plan_text = "\n".join(
         [
             "### Estado",
             f"- Ánimo: **{mood_text}**",
-            "- Energía: **sin registrar**",
+            f"- Energía: **{energy_text}**",
             "",
             "### Objetivo principal",
             *primary_lines,
