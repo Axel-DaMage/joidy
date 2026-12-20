@@ -30,6 +30,13 @@ def _start(client: TestClient, client_session_id: str | None = None, **kwargs) -
     return data
 
 
+def _backdate_start(db_session, session_id: int, seconds: int) -> None:
+    """Move started_at far enough back for a finish payload to be physically possible."""
+    stored = db_session.query(FocusSession).filter(FocusSession.id == session_id).one()
+    stored.started_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=seconds + 5)
+    db_session.commit()
+
+
 def _focus_xp_events(db_session, session_id: int):
     events = db_session.query(XPEvent).filter(XPEvent.event_type == "focus_clean_session").all()
     return [e for e in events if json.loads(e.metadata_json or "{}").get("session_id") == session_id]
@@ -158,6 +165,7 @@ class TestEvents:
 class TestFinish:
     def test_clean_completion_awards_xp_once(self, client: TestClient, db_session):
         session = _start(client)
+        _backdate_start(db_session, session["id"], 1500)
         res = client.post(
             f"/focus/sessions/{session['id']}/finish",
             json={"status": "completed", "elapsed_seconds": 1500, "pomodoros_done": 2},
@@ -179,6 +187,7 @@ class TestFinish:
 
     def test_short_clean_completion_awards_no_bonus(self, client: TestClient, db_session):
         session = _start(client)
+        _backdate_start(db_session, session["id"], 60)
         res = client.post(
             f"/focus/sessions/{session['id']}/finish",
             json={"status": "completed", "elapsed_seconds": 60},
@@ -191,6 +200,7 @@ class TestFinish:
     def test_distracted_completion_awards_no_bonus(self, client: TestClient, db_session):
         session = _start(client)
         client.post(f"/focus/sessions/{session['id']}/events", json={"type": "blur"})
+        _backdate_start(db_session, session["id"], 1500)
         res = client.post(
             f"/focus/sessions/{session['id']}/finish",
             json={"status": "completed", "elapsed_seconds": 1500},
@@ -200,6 +210,7 @@ class TestFinish:
 
     def test_abandoned_awards_no_bonus(self, client: TestClient, db_session):
         session = _start(client)
+        _backdate_start(db_session, session["id"], 120)
         res = client.post(
             f"/focus/sessions/{session['id']}/finish",
             json={"status": "abandoned", "elapsed_seconds": 120},
@@ -207,6 +218,15 @@ class TestFinish:
         assert res.status_code == 200
         assert res.json()["status"] == "abandoned"
         assert _focus_xp_events(db_session, session["id"]) == []
+
+    def test_impossible_elapsed_rejected(self, client: TestClient):
+        session = _start(client)
+        res = client.post(
+            f"/focus/sessions/{session['id']}/finish",
+            json={"status": "completed", "elapsed_seconds": 1500},
+        )
+        assert res.status_code == 422
+        assert "server-side session duration" in res.json()["detail"]
 
     def test_invalid_status_rejected(self, client: TestClient):
         session = _start(client)
@@ -229,10 +249,12 @@ class TestHistoryAndStats:
         returned_ids = {s["id"] for s in res2.json()}
         assert set(ids) <= returned_ids
 
-    def test_stats_aggregate(self, client: TestClient):
+    def test_stats_aggregate(self, client: TestClient, db_session):
         s1 = _start(client)
         s2 = _start(client)
         client.post(f"/focus/sessions/{s1['id']}/events", json={"type": "blur"})
+        _backdate_start(db_session, s1["id"], 1500)
+        _backdate_start(db_session, s2["id"], 300)
         client.post(
             f"/focus/sessions/{s1['id']}/finish",
             json={"status": "completed", "elapsed_seconds": 1500},

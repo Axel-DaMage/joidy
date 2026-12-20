@@ -64,6 +64,9 @@ MAX_IMPORT_BYTES = 64 * 1024
 # attempts, not guarantees — one per cooldown window per session; clean XP
 # requires at least 90% of the planned duration (30s floor for tiny sessions).
 NAG_MIN_INTERVAL_SECONDS = 60
+# Small allowance for client timer quantization/round-trip latency. The comparison
+# uses two server timestamps, so clock skew between devices is irrelevant.
+MAX_ELAPSED_EXCESS_SECONDS = 30
 CLEAN_SESSION_MIN_ELAPSED_RATIO = 0.9
 CLEAN_SESSION_MIN_ELAPSED_SECONDS = 30
 
@@ -341,8 +344,14 @@ def finish_session(
     if session.status != FOCUS_ACTIVE:
         return session, None
 
+    ended_at = _utcnow()
+    if session.started_at is not None:
+        server_elapsed = max(0.0, (ended_at - _as_utc(session.started_at)).total_seconds())
+        if elapsed_seconds > server_elapsed + MAX_ELAPSED_EXCESS_SECONDS:
+            raise FocusError("elapsed_seconds cannot exceed the server-side session duration", 422)
+
     session.status = status
-    session.ended_at = _utcnow()
+    session.ended_at = ended_at
     session.elapsed_seconds = max(0, elapsed_seconds)
     if pomodoros_done is not None:
         session.pomodoros_done = max(0, pomodoros_done)
