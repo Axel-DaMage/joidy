@@ -323,7 +323,7 @@ function maybeCelebrateLevelUp(result: GamificationResultType, prevLevel: number
   }
 }
 
-export function applyGamificationResult(result: GamificationResultType): void {
+export function applyGamificationResult(result: GamificationResultType, x?: number, y?: number): void {
   const prevStage = get(plantStage);
   const prevLevel = get(globalLevel);
 
@@ -343,7 +343,7 @@ export function applyGamificationResult(result: GamificationResultType): void {
   });
 
   if (result.xp_awarded > 0) {
-    showXPGain(result.xp_awarded);
+    showXPGain(result.xp_awarded, x, y);
   }
 
   maybeCelebrateLevelUp(result, prevLevel);
