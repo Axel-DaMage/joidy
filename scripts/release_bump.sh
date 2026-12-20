@@ -35,6 +35,9 @@
 #   README.md badge + pinned installer URLs,
 #   INSTALL.md / scripts/install.sh / scripts/install.ps1 pinned URLs,
 #   docs/{index,api,architecture,troubleshooting}.md metadata,
+#   desktop/src-tauri/{tauri.conf.json,Cargo.toml,Cargo.lock} +
+#   desktop/package{,-lock}.json app version fields (only when desktop/
+#   exists — branches cut before #1911 keep working),
 #   CHANGELOG.md [unreleased] compare link.
 
 set -euo pipefail
@@ -114,22 +117,65 @@ AUR_ERE="$(ere "$VERSION_AUR")"
 # (the successor of the old sed N-trick). Exits non-zero unless exactly $2
 # replacements were made — callers only mv the temp file on success.
 bump_named_version() {
-    local f="$1" want="$2" tmp
+    local f="$1" want="$2" name="${3:-joidy-frontend}" tmp
     [ -f "$f" ] || die "missing $f"
     tmp="$(mktemp)"
-    if ! awk -v ver="$VERSION_CLEAN" -v want="$want" '
+    if ! awk -v ver="$VERSION_CLEAN" -v want="$want" -v name="$name" '
         {
             if (prev_name && /"version": "/) {
                 sub(/"version": "[^"]*"/, "\"version\": \"" ver "\"")
                 replaced++
             }
-            prev_name = ($0 ~ /"name": "joidy-frontend",/)
+            prev_name = ($0 ~ "\"name\": \"" name "\",")
             print
         }
         END { exit (replaced == want) ? 0 : 1 }
     ' "$f" > "$tmp"; then
         rm -f "$tmp"
         die "failed to bump $f: expected $want package version field(s)"
+    fi
+    mv "$tmp" "$f"
+}
+
+# Same shape for TOML `name = "..."` / `version = "..."` pairs — used for the
+# joidy-desktop package entry inside desktop/src-tauri/Cargo.lock.
+bump_named_version_toml() {
+    local f="$1" want="$2" name="$3" tmp
+    [ -f "$f" ] || die "missing $f"
+    tmp="$(mktemp)"
+    if ! awk -v ver="$VERSION_CLEAN" -v want="$want" -v name="$name" '
+        {
+            if (prev_name && /^version = "/) {
+                sub(/^version = "[^"]*"/, "version = \"" ver "\"")
+                replaced++
+            }
+            prev_name = ($0 ~ "name = \"" name "\"")
+            print
+        }
+        END { exit (replaced == want) ? 0 : 1 }
+    ' "$f" > "$tmp"; then
+        rm -f "$tmp"
+        die "failed to bump $f: expected $want package version field(s) for $name"
+    fi
+    mv "$tmp" "$f"
+}
+
+# Rewrite the first top-level `version = "..."` in a TOML file (the
+# [package] version in desktop/src-tauri/Cargo.toml — dependency versions
+# live inline inside { } and are never at column 0).
+bump_toml_package_version() {
+    local f="$1" tmp
+    [ -f "$f" ] || die "missing $f"
+    tmp="$(mktemp)"
+    if ! awk -v ver="$VERSION_CLEAN" '
+        !done && /^version = "/ {
+            sub(/^version = "[^"]*"/, "version = \"" ver "\"")
+            done = 1
+        }
+        { print }
+    ' "$f" > "$tmp"; then
+        rm -f "$tmp"
+        die "failed to bump $f"
     fi
     mv "$tmp" "$f"
 }
@@ -242,7 +288,36 @@ bump_all() {
     fi
     mv "$tmp" pyproject.toml
 
-    # 10. CHANGELOG.md — point the [unreleased] compare link at the new tag.
+    # 10. Desktop app version fields (#1911) — the desktop shell must report
+    #     the same release version everywhere: tauri.conf.json drives the
+    #     updater manifest, Cargo.toml/Cargo.lock the Rust package, and the
+    #     two package.json files keep npm metadata in step. Skipped entirely
+    #     on trees without desktop/ (branches predating #1911).
+    if [ -f desktop/src-tauri/tauri.conf.json ]; then
+        # tauri.conf.json carries exactly one "version" key (top level);
+        # assert a single replacement so a future second field can't
+        # silently go unbumped.
+        tmp="$(mktemp)"
+        if ! awk -v ver="$VERSION_CLEAN" '
+            /"version": "/ {
+                sub(/"version": "[^"]*"/, "\"version\": \"" ver "\"")
+                replaced++
+            }
+            { print }
+            END { exit (replaced == 1) ? 0 : 1 }
+        ' desktop/src-tauri/tauri.conf.json > "$tmp"; then
+            rm -f "$tmp"
+            die "failed to bump desktop/src-tauri/tauri.conf.json: expected exactly 1 \"version\" field"
+        fi
+        mv "$tmp" desktop/src-tauri/tauri.conf.json
+
+        bump_toml_package_version desktop/src-tauri/Cargo.toml
+        bump_named_version_toml desktop/src-tauri/Cargo.lock 1 joidy-desktop
+        bump_named_version desktop/package.json 1 joidy-desktop
+        bump_named_version desktop/package-lock.json 2 joidy-desktop
+    fi
+
+    # 11. CHANGELOG.md — point the [unreleased] compare link at the new tag.
     sedi -E "s|^\[unreleased\]: .*compare/v[^ ]*\.\.\.HEAD|\[unreleased\]: https://github.com/Axel-DaMage/joidy/compare/v${VERSION_CLEAN}...HEAD|" CHANGELOG.md
 
     info "dependents regenerated"
@@ -358,6 +433,46 @@ verify_version() {
             vok "installer URLs pinned to v$VERSION_CLEAN"
         else
             vfail "installer URL refs not at v$VERSION_CLEAN: $(printf '%s' "$bad" | tr '\n' ' ')"
+        fi
+    fi
+
+    # Desktop app version fields (#1911) — every surface the desktop shell
+    # reports or ships must agree with the release version. Skipped when
+    # desktop/ does not exist (branches predating #1911).
+    if [ -f desktop/src-tauri/tauri.conf.json ]; then
+        n="$(grep -cF "\"version\": \"${VERSION_CLEAN}\"" desktop/src-tauri/tauri.conf.json || true)"
+        if [ "$n" = "1" ]; then
+            vok "desktop/src-tauri/tauri.conf.json version"
+        else
+            vfail "desktop/src-tauri/tauri.conf.json: expected exactly 1 '\"version\": \"${VERSION_CLEAN}\"' field, found $n"
+        fi
+
+        if grep -qE "^version = \"${V_ERE}\"" desktop/src-tauri/Cargo.toml; then
+            vok "desktop/src-tauri/Cargo.toml version"
+        else
+            vfail "desktop/src-tauri/Cargo.toml: missing 'version = \"$VERSION_CLEAN\"'"
+        fi
+
+        n="$(grep -A1 'name = "joidy-desktop"' desktop/src-tauri/Cargo.lock 2>/dev/null \
+            | grep -cF "version = \"${VERSION_CLEAN}\"" || true)"
+        if [ "$n" = "1" ]; then
+            vok "desktop/src-tauri/Cargo.lock version"
+        else
+            vfail "desktop/src-tauri/Cargo.lock: expected joidy-desktop at '$VERSION_CLEAN', found $n match(es)"
+        fi
+
+        n="$(grep -A1 '"name": "joidy-desktop"' desktop/package.json 2>/dev/null | grep -cF "\"version\": \"${VERSION_CLEAN}\"" || true)"
+        if [ "$n" = "1" ]; then
+            vok "desktop/package.json version"
+        else
+            vfail "desktop/package.json: expected own version '$VERSION_CLEAN', found $n match(es)"
+        fi
+
+        n="$(grep -A1 '"name": "joidy-desktop"' desktop/package-lock.json 2>/dev/null | grep -cF "\"version\": \"${VERSION_CLEAN}\"" || true)"
+        if [ "$n" = "2" ]; then
+            vok "desktop/package-lock.json version fields"
+        else
+            vfail "desktop/package-lock.json: expected 2 own version fields '$VERSION_CLEAN', found $n"
         fi
     fi
 

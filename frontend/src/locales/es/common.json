@@ -486,6 +486,7 @@
       "integrations": "Integraciones",
       "ai": "IA",
       "app": "Aplicación",
+      "desktop": "Escritorio",
       "session": "Sesión",
       "services": "Servicios",
       "developer": "Desarrollador"
@@ -498,11 +499,27 @@
       "integrations": "Conexiones con GitHub, Google, Strava, contactos y Spotify.",
       "ai": "Claves y modelos de IA (Gemini, OpenAI-compatible, embeddings).",
       "app": "Instala Joidy como aplicación en tu dispositivo.",
+      "desktop": "Versión de la app de escritorio y actualizaciones.",
       "session": "Usuario actual y cierre de sesión.",
       "services": "Estado y control de los servicios de Joidy.",
       "developer": "Repositorio y modo desarrollo."
     },
     "saveHint": "Guardar aplica todos los cambios de configuración. Los campos secretos vacíos no sobrescriben los valores existentes.",
+    "desktop": {
+      "version": "Versión de la app",
+      "server": "Servidor",
+      "hint": "Busca una build de escritorio más nueva en GitHub Releases.",
+      "check": "Buscar actualizaciones",
+      "checking": "Buscando…",
+      "upToDate": "Joidy está actualizado",
+      "available": "Versión {version} disponible",
+      "install": "Descargar e instalar",
+      "downloading": "Descargando…",
+      "downloadingPercent": "Descargando… {percent}%",
+      "installed": "Actualización instalada — reinicia para aplicarla",
+      "restart": "Reiniciar ahora",
+      "error": "No se pudo comprobar si hay actualizaciones"
+    },
     "vault": {
       "inboxFolder": "Carpeta de Inbox del vault",
       "inboxFolderHint": "Carpeta gestionada dentro de tu vault donde aterrizan las capturas rápidas y las notas que sueltes desde Obsidian. Se crea automáticamente; al cambiar el nombre se renombra (o adopta) sin borrar nada."
