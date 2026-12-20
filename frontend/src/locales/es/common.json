@@ -1,6 +1,7 @@
 {
   "nav": {
     "home": "Inicio",
+    "today": "Hoy",
     "notes": "Notas",
     "graph": "Grafo",
     "skills": "Habilidades",
@@ -606,6 +607,51 @@
     "toInbox": "Al Inbox",
     "inboxCreated": "Capturado en Inbox — clasifícalo cuando quieras",
     "inboxError": "No se pudo capturar en Inbox"
+  },
+  "today": {
+    "title": "Hoy",
+    "pageTitle": "Hoy — Joidy",
+    "refresh": "Actualizar",
+    "viewAll": "Ver todas",
+    "ritual": {
+      "title": "Arranque",
+      "loading": "Consultando el ritual de hoy…",
+      "unavailable": "El ritual diario aún no está disponible — se activa cuando llegue el servicio de arranque.",
+      "pending": "Tu ritual de arranque te está esperando.",
+      "in_progress": "Arranque en curso — retómalo donde lo dejaste.",
+      "completed": "Arranque completado. Que tengas un gran día.",
+      "skipped": "Arranque omitido — puedes retomarlo en cualquier momento de hoy.",
+      "closed": "El día está cerrado. Nos vemos mañana.",
+      "status": {
+        "pending": "Pendiente",
+        "in_progress": "En curso",
+        "completed": "Hecho",
+        "skipped": "Omitido"
+      }
+    },
+    "streaks": {
+      "title": "Rachas",
+      "empty": "Aún no tienes rachas activas.",
+      "checkInLabel": "Hacer check-in: {name}",
+      "health": {
+        "healthy": "Al día",
+        "grace": "Con gracia",
+        "at-risk": "En riesgo"
+      }
+    },
+    "capture": {
+      "title": "Captura rápida"
+    },
+    "goals": {
+      "title": "Objetivos de hoy",
+      "empty": "Nada planeado para hoy todavía.",
+      "primary": "Principal",
+      "source": {
+        "ritual": "De tu plan de arranque",
+        "planned": "Planeado para hoy",
+        "active": "Objetivos activos"
+      }
+    }
   },
   "mood": {
     "title": "ÁNIMO",
