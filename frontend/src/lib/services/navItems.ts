@@ -15,6 +15,8 @@ export interface NavItem {
 }
 
 const NAV_ITEM_DEFS = [
+  // #1909 — "Today" dashboard: the zero-decision entry point, listed first.
+  { path: '/today', labelKey: 'nav.today', icon: 'Sunrise', status: 'ready' },
   { path: '/', labelKey: 'nav.home', icon: 'Home', status: 'ready' },
   { path: '/notes', labelKey: 'nav.notes', icon: 'BookOpen', status: 'ready' },
   { path: '/graph', labelKey: 'nav.graph', icon: 'Network', status: 'dev' },

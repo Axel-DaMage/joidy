@@ -8,6 +8,8 @@ from repositories import XPEventRepository
 from services.gamification_engine import (
     PLANT_STAGES,
     GamificationResult,
+    consume_streak_freeze,
+    level_snapshot,
     no_award_result,
     process_event,
 )
@@ -33,6 +35,7 @@ def _cached_stats(db: Session):
 
     stage_name = PLANT_STAGES[stats.plant_stage][1] if stats.plant_stage < len(PLANT_STAGES) else PLANT_STAGES[-1][1]
     next_stage_xp = PLANT_STAGES[stats.plant_stage + 1][0] if stats.plant_stage + 1 < len(PLANT_STAGES) else None
+    level, xp_to_next_level, level_progress = level_snapshot(stats.total_xp, db)
 
     # Heal: active today but streak still at 0 (written by old buggy engine).
     # ``>=`` covers the #1818 switch-over window, same as the engine itself.
@@ -55,6 +58,13 @@ def _cached_stats(db: Session):
         "plant_stage_name": stage_name,
         "next_stage_xp": next_stage_xp,
         "xp_to_next_stage": (next_stage_xp - stats.total_xp) if next_stage_xp else None,
+        # Level economy (#1828)
+        "level": level,
+        "xp_to_next_level": xp_to_next_level,
+        "level_progress": level_progress,
+        "streak_freezes": stats.streak_freezes or 0,
+        "streak_freezes_earned": stats.streak_freezes_earned or 0,
+        "streak_freezes_used": stats.streak_freezes_used or 0,
         "last_activity_date": stats.last_activity_date.isoformat() if stats.last_activity_date else None,
     }
 
@@ -141,6 +151,8 @@ def _enriched_stats_response(gami: GamificationResult, stats: UserStats | None) 
         "longest_streak": stats.longest_streak if stats else 0,
         "next_stage_xp": next_stage_xp,
         "xp_to_next_stage": (next_stage_xp - gami.total_xp) if next_stage_xp else None,
+        "streak_freezes_earned": stats.streak_freezes_earned if stats else 0,
+        "streak_freezes_used": stats.streak_freezes_used if stats else 0,
         "last_activity_date": stats.last_activity_date.isoformat() if stats and stats.last_activity_date else None,
     }
 
@@ -181,3 +193,16 @@ def complete_pomodoro(data: PomodoroCompleteRequest, db: Session = Depends(get_d
 
     stats = db.query(UserStats).filter_by(id=1).first()
     return {"status": status, **_enriched_stats_response(gami, stats)}
+
+
+@router.post("/streak/freeze")
+def freeze_global_streak(db: Session = Depends(get_db)):
+    """Spend one stocked streak freeze to cover the current logical day (#1828).
+
+    Global-scope counterpart of ``POST /personal-streaks/{id}/freeze`` — the
+    shields are earned at global streak milestones and auto-consumed when a
+    gap would break the streak; this endpoint spends one proactively. The
+    covered day preserves the streak (it does not grow) and does not pay
+    the daily-activity bonus.
+    """
+    return consume_streak_freeze(db)

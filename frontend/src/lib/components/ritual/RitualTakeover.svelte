@@ -171,6 +171,9 @@
     ctx.orderedGoalIds = chosenGoalIds(ctx);
     steps = applicableSteps(ctx);
     stepIdx = resumeStepIndex(ctx);
+    // Restore the check-in energy persisted earlier (reload / second device).
+    const savedEnergy = ctx.session?.session.plan?.checkin?.energy;
+    if (typeof savedEnergy === 'number') energy = savedEnergy;
     loading = false;
 
     // Entering the takeover marks the session in_progress and persists the
@@ -181,9 +184,11 @@
   // ── Step persistence ─────────────────────────────────────────────────────
   // `POST /ritual/startup/step` stores the step id resume pointer; the plan
   // itself is validated and stored by `POST /ritual/startup/complete` (#1808).
-  async function persistStep(stepId: RitualStepId): Promise<void> {
+  // `data` rides along as the step's payload — the check-in step's energy
+  // scale is the only producer today (#1809).
+  async function persistStep(stepId: RitualStepId, data?: Record<string, unknown>): Promise<void> {
     try {
-      const session = await api.ritual.startupStep(stepId);
+      const session = await api.ritual.startupStep(stepId, data);
       applyRitualSession(session);
       if (ctx.session) ctx.session = { ...ctx.session, session };
     } catch (e) {
@@ -253,11 +258,16 @@
       }
       if (currentStep.id === 'choose') await materializeLightTasks();
 
+      // Leaving the check-in step ships its data payload so the energy
+      // pick survives reloads/devices and reaches the daily note (#1809).
+      const stepData =
+        currentStep.id === 'checkin' && energy !== null ? { energy } : undefined;
+
       const next = stepIdx + 1;
       if (next < steps.length) {
         stepIdx = next;
         stepSeconds = 0;
-        await persistStep(steps[next].id);
+        await persistStep(steps[next].id, stepData);
       }
     } finally {
       advancing = false;

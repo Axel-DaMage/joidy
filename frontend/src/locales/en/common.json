@@ -1,6 +1,7 @@
 {
   "nav": {
     "home": "Home",
+    "today": "Today",
     "notes": "Notes",
     "graph": "Graph",
     "skills": "Skills",
@@ -607,6 +608,51 @@
     "toInbox": "To Inbox",
     "inboxCreated": "Captured to Inbox — triage it anytime",
     "inboxError": "Could not capture to Inbox"
+  },
+  "today": {
+    "title": "Today",
+    "pageTitle": "Today — Joidy",
+    "refresh": "Refresh",
+    "viewAll": "View all",
+    "ritual": {
+      "title": "Startup",
+      "loading": "Checking today's ritual…",
+      "unavailable": "The daily ritual isn't available yet — it turns on when the startup service ships.",
+      "pending": "Your startup ritual is waiting for you.",
+      "in_progress": "Startup in progress — pick up where you left off.",
+      "completed": "Startup completed. Have a great day.",
+      "skipped": "Startup skipped — you can pick it back up anytime today.",
+      "closed": "The day is closed. See you tomorrow.",
+      "status": {
+        "pending": "Pending",
+        "in_progress": "In progress",
+        "completed": "Done",
+        "skipped": "Skipped"
+      }
+    },
+    "streaks": {
+      "title": "Streaks",
+      "empty": "No active streaks yet.",
+      "checkInLabel": "Check in: {name}",
+      "health": {
+        "healthy": "Done",
+        "grace": "Grace",
+        "at-risk": "At risk"
+      }
+    },
+    "capture": {
+      "title": "Quick capture"
+    },
+    "goals": {
+      "title": "Today's goals",
+      "empty": "Nothing planned for today yet.",
+      "primary": "Primary",
+      "source": {
+        "ritual": "From your startup plan",
+        "planned": "Planned for today",
+        "active": "Active goals"
+      }
+    }
   },
   "mood": {
     "title": "MOOD",
@@ -1374,6 +1420,22 @@
   },
   "plant": {
     "stageLabel": "Stage: {stage} (Level {level})"
+  },
+  "gamification": {
+    "levelUp": "Level {level} reached!",
+    "streakMilestone": "{days}-day streak milestone!",
+    "plantEvolved": "Your plant evolved to {stage}!",
+    "streakDays": "{days}-day streak!",
+    "xpToLevel": "+{xp} XP to LVL {level}",
+    "xpToNextLevel": "{xp} XP to level {level}",
+    "levelProgressText": "Level {level}, {progress}% to next level",
+    "maxLevel": "MAX LEVEL",
+    "plantStage": "Plant: {stage}",
+    "freezeAction": "Use a streak freeze",
+    "freezeTitle": "Streak freeze — protects your streak if you miss a day",
+    "freezeEmpty": "No streak freezes stocked yet",
+    "freezeUsed": "Streak freeze equipped",
+    "freezeError": "Could not use the streak freeze."
   },
   "noteCard": {
     "customize": "Customize",

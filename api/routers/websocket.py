@@ -191,13 +191,14 @@ async def notify_note_updated(note_id: int, title: str):
     )
 
 
-async def notify_xp_gained(xp: int, total_xp: int):
+async def notify_xp_gained(xp: int, total_xp: int, level: int | None = None):
     """Broadcast XP gain to all clients."""
     await manager.broadcast(
         {
             "type": "xp_gained",
             "xp": xp,
             "total_xp": total_xp,
+            "level": level,
         }
     )
 
@@ -253,9 +254,9 @@ def broadcast_note_updated(note_id: int, title: str):
     _schedule_broadcast(notify_note_updated(note_id, title))
 
 
-def broadcast_xp_gained(xp: int, total_xp: int):
+def broadcast_xp_gained(xp: int, total_xp: int, level: int | None = None):
     """Synchronous trigger to broadcast XP gain."""
-    _schedule_broadcast(notify_xp_gained(xp, total_xp))
+    _schedule_broadcast(notify_xp_gained(xp, total_xp, level))
 
 
 def broadcast_streak_updated(streak: int):

@@ -33,9 +33,19 @@ _IMPORT_SOURCES = {"obsidian", "import"}
 # XP events attributable to a note's lifetime and therefore reversible on
 # deletion: the creation award (the creation event itself plus the per-tag
 # ``tag_added`` rows fired during ``create_note``, which carry ``note_id``
-# metadata since #1828) and every ``note_edited`` award from ``update_note``.
-# Without the edit rows a create→edit→delete cycle would farm XP.
-_REVERSIBLE_XP_EVENT_TYPES = ("note_created", "note_imported_obsidian", "tag_added", "note_edited")
+# metadata since #1828), every ``note_edited`` award from ``update_note``,
+# and the rows that activity *unlocked* — the first-of-day ``daily_activity``
+# bonus and global ``streak_milestone_*`` payouts carry the triggering
+# ``note_id`` in their metadata. Without the follow-on rows a
+# create→delete churn cycle would still bank the daily bonus and milestone
+# XP; without the edit rows it would farm ``note_edited`` XP.
+_REVERSIBLE_XP_EVENT_TYPES = (
+    "note_created",
+    "note_imported_obsidian",
+    "tag_added",
+    "note_edited",
+    "daily_activity",
+)
 
 
 def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
@@ -56,7 +66,7 @@ def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
     rows = (
         db.query(XPEvent.xp, XPEvent.metadata_json)
         .filter(
-            XPEvent.event_type.in_(_REVERSIBLE_XP_EVENT_TYPES),
+            (XPEvent.event_type.in_(_REVERSIBLE_XP_EVENT_TYPES)) | XPEvent.event_type.like("streak_milestone_%"),
             XPEvent.xp > 0,
             XPEvent.metadata_json.like('%"note_id":%'),
         )
@@ -71,6 +81,49 @@ def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
         if note_id in note_ids:
             awarded[note_id] = awarded.get(note_id, 0) + xp
     return awarded
+
+
+def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
+    """Revoke streak-freeze grants a deleted note unlocked (#1828).
+
+    ``streak_freeze_earned`` rows are note-attributed like the milestone XP
+    they accompany — a churned milestone must not leave its shield behind.
+    Returns the number of shields revoked.
+    """
+    from models.gamification import UserStats, XPEvent
+
+    if not note_ids:
+        return 0
+    rows = (
+        db.query(XPEvent.metadata_json)
+        .filter(
+            XPEvent.event_type == "streak_freeze_earned",
+            XPEvent.metadata_json.like('%"note_id":%'),
+        )
+        .all()
+    )
+    revoke = 0
+    for (metadata_json,) in rows:
+        try:
+            metadata = json.loads(metadata_json)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(metadata, dict) and metadata.get("note_id") in note_ids:
+            revoke += int(metadata.get("granted") or 0)
+    if not revoke:
+        return 0
+    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    if stats:
+        stats.streak_freezes = max(0, (stats.streak_freezes or 0) - revoke)
+        stats.streak_freezes_earned = max(0, (stats.streak_freezes_earned or 0) - revoke)
+        db.add(
+            XPEvent(
+                event_type="streak_freeze_revoked",
+                xp=0,
+                metadata_json=json.dumps({"revoked": revoke, "note_ids": sorted(note_ids)}),
+            )
+        )
+    return revoke
 
 
 def rebuild_derived_data(db: Session) -> None:
@@ -189,6 +242,7 @@ def create_note(
     rebuild_derived_data: bool = True,
     from_vault: bool = False,
     sync_goals: bool = True,
+    xp_eligible: bool = True,
 ):
     title = sanitize_title(title)
     content = sanitize_content(content)
@@ -218,7 +272,9 @@ def create_note(
     # Ingestion of pre-existing content (vault watcher, webhook, bulk import)
     # is not an accomplishment: skip the creation event, the per-tag awards
     # and any streak/first-of-day side effects entirely (#1828).
-    earns_xp = not from_vault and source not in _IMPORT_SOURCES
+    earns_xp = xp_eligible and not from_vault and source not in _IMPORT_SOURCES
+    # Substance measure for the engine's trivial-content floor (#1828).
+    substance_chars = len(content.strip())
 
     for tag_name in tags:
         tag = get_or_create_tag(db, tag_name)
@@ -226,11 +282,13 @@ def create_note(
         touched_tag_ids.add(tag.id)
         if earns_xp:
             # The note_id lets deletion reversal attribute this creation-time
-            # tag award back to the note (#1828).
-            process_event(db, "tag_added", {"note_id": note.id})
+            # tag award back to the note, and content_length lets the engine
+            # apply the substance floor to the whole create burst — tags on a
+            # trivial note mint nothing either (#1828).
+            process_event(db, "tag_added", {"note_id": note.id, "content_length": substance_chars})
 
     if earns_xp:
-        gami = process_event(db, "note_created", {"note_id": note.id})
+        gami = process_event(db, "note_created", {"note_id": note.id, "content_length": substance_chars})
     else:
         gami = no_award_result(db)
 
@@ -310,8 +368,14 @@ def update_note(
         content = sanitize_content(content)
         old_len = len(note.content)
         note.content = content
-        if earns_xp and abs(len(content) - old_len) > 50:
-            gami = process_event(db, "note_edited", {"note_id": note.id})
+        if earns_xp:
+            # The edit-delta substance floor lives in the engine (#1828):
+            # small deltas return a zero-award result instead of minting.
+            gami = process_event(
+                db,
+                "note_edited",
+                {"note_id": note.id, "delta_chars": abs(len(content) - old_len)},
+            )
     if tags is not None:
         touched_tag_ids = {tag_id for (tag_id,) in db.query(NoteTag.tag_id).filter(NoteTag.note_id == note_id).all()}
         db.query(NoteTag).filter(NoteTag.note_id == note_id).delete()
@@ -326,7 +390,9 @@ def update_note(
 
     if gami is None:
         if earns_xp:
-            gami = process_event(db, "note_edited", {"note_id": note.id})
+            # Metadata-only writes (title/tags, no content delta) carry a
+            # zero delta — the engine floors them to a no-award result.
+            gami = process_event(db, "note_edited", {"note_id": note.id, "delta_chars": 0})
         else:
             gami = no_award_result(db)
 
@@ -391,6 +457,7 @@ def delete_note(db: Session, note_id: int) -> bool:
         if xp_to_revert:
             stats.total_xp = max(0, stats.total_xp - xp_to_revert)
             db.add(XPEvent(event_type="note_deleted", xp=-xp_to_revert, metadata_json=f'{{"note_id": {note_id}}}'))
+        _revoke_freeze_grants_by_note(db, {note_id})
 
     db.delete(note)
     sync_tag_cooccurrences_for_tags(db, touched_tag_ids)
@@ -542,6 +609,7 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
                 XPEvent(event_type="note_deleted", xp=-xp, metadata_json=f'{{"note_id": {nid}}}')
                 for nid, xp in awards.items()
             )
+        _revoke_freeze_grants_by_note(db, set(deleted_ids))
 
     from models.github import GitHubItem
     from models.goal import Goal

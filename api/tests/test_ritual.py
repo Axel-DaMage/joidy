@@ -154,6 +154,42 @@ class TestRecordStep:
         assert session.startup_status == "completed"
         assert session.startup_step == "launch"
 
+    def test_step_data_persists_checkin_payload(self, db_session):
+        """The check-in step's energy rides in ``data`` → plan_json.checkin (#1809)."""
+        session = ritual_service.record_step(db_session, USER, "empty", {"energy": 4})
+        assert session.plan_json["checkin"] == {"energy": 4}
+
+    def test_step_data_merges_across_calls(self, db_session):
+        ritual_service.record_step(db_session, USER, "empty", {"energy": 3})
+        session = ritual_service.record_step(db_session, USER, "choose", {"energy": 5})
+        assert session.plan_json["checkin"]["energy"] == 5
+
+    def test_step_without_data_leaves_checkin_untouched(self, db_session):
+        ritual_service.record_step(db_session, USER, "empty", {"energy": 2})
+        session = ritual_service.record_step(db_session, USER, "choose")
+        assert session.plan_json["checkin"]["energy"] == 2
+
+    def test_step_data_after_completed_is_noop(self, db_session):
+        """A completed Startup is terminal — check-in data cannot land after."""
+        goal = Goal(title="Primary")
+        db_session.add(goal)
+        db_session.commit()
+        ritual_service.record_step(db_session, USER, "choose", {"energy": 3})
+        ritual_service.complete_startup(db_session, USER, goal.id, [], [])
+        session = ritual_service.record_step(db_session, USER, "checkin", {"energy": 5})
+        assert session.plan_json["checkin"]["energy"] == 3
+
+    def test_checkin_data_survives_completion(self, db_session):
+        """complete_startup merges the plan over plan_json — the stored
+        check-in payload is not wiped out (#1809 + #1814 daily note)."""
+        goal = Goal(title="Primary")
+        db_session.add(goal)
+        db_session.commit()
+        ritual_service.record_step(db_session, USER, "empty", {"energy": 4})
+        session = ritual_service.complete_startup(db_session, USER, goal.id, [], [])
+        assert session.plan_json["checkin"] == {"energy": 4}
+        assert session.plan_json["primary_goal_id"] == goal.id
+
 
 class TestSkipAndComplete:
     def _goal(self, db_session, title="G", state=GoalState.ACTIVE) -> Goal:
@@ -361,6 +397,22 @@ class TestRouter:
     def test_step_endpoint_validates_slug(self, client):
         assert client.post("/ritual/startup/step", json={"step": "bad step!"}).status_code == 422
         assert client.post("/ritual/startup/step", json={"step": ""}).status_code == 422
+
+    def test_step_endpoint_accepts_data_payload(self, client):
+        resp = client.post("/ritual/startup/step", json={"step": "empty", "data": {"energy": 3}})
+        assert resp.status_code == 200
+        assert resp.json()["plan"]["checkin"]["energy"] == 3
+
+    def test_step_endpoint_rejects_oversized_data(self, client):
+        resp = client.post(
+            "/ritual/startup/step",
+            json={"step": "empty", "data": {"blob": "x" * 5000}},
+        )
+        assert resp.status_code == 422
+
+    def test_step_endpoint_rejects_non_object_data(self, client):
+        resp = client.post("/ritual/startup/step", json={"step": "empty", "data": "energy=3"})
+        assert resp.status_code == 422
 
     def test_skip_endpoint(self, client):
         resp = client.post("/ritual/startup/skip")
