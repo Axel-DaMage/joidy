@@ -50,9 +50,24 @@ fn server_url() -> tauri::Url {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+
+    // MCP automation bridge (#1929): debug builds only, loopback only. The
+    // control WebSocket is unauthenticated by design, so it must never ship
+    // in release bundles nor listen on LAN interfaces.
+    #[cfg(debug_assertions)]
+    {
+        builder = builder.plugin(
+            tauri_plugin_mcp_bridge::Builder::new()
+                .bind_address("127.0.0.1")
+                .build(),
+        );
+    }
+
+    builder
         .setup(|app| {
             // frontendDist already points at http://localhost:3000; only
             // navigate when the operator overrode the target — avoids a
