@@ -2,16 +2,13 @@
   import {
     totalXP,
     globalLevel,
-    xpToNextLevel,
     levelProgress,
     plantStageName,
     xpEvents,
     celebrations,
-    MAX_LEVEL,
   } from '$lib/stores/gamification';
   import { t } from 'svelte-i18n';
 
-  const nextLevel = $derived(Math.min($globalLevel + 1, MAX_LEVEL));
   const progressPct = $derived(Math.min(100, Math.max(0, $levelProgress)));
 </script>
 
@@ -20,15 +17,6 @@
     <div class="xp-badge">{$t('common.level')} {$globalLevel}</div>
     <div class="xp-stats">
       <span class="xp-current">{$totalXP.toLocaleString()}</span>
-      {#if $xpToNextLevel !== null}
-        <span class="xp-to-next"
-          >{$t('gamification.xpToNextLevel', {
-            values: { xp: $xpToNextLevel.toLocaleString(), level: nextLevel },
-          })}</span
-        >
-      {:else}
-        <span class="xp-to-next xp-max">{$t('gamification.maxLevel')}</span>
-      {/if}
     </div>
   </div>
   <div
@@ -137,20 +125,6 @@
     content: ' XP';
     font-size: 10px;
     color: var(--text-muted);
-  }
-
-  .xp-to-next {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .xp-max {
-    color: var(--xp);
-    font-weight: 700;
   }
 
   .progress-track {
