@@ -1420,6 +1420,22 @@
   "plant": {
     "stageLabel": "Stage: {stage} (Level {level})"
   },
+  "gamification": {
+    "levelUp": "Level {level} reached!",
+    "streakMilestone": "{days}-day streak milestone!",
+    "plantEvolved": "Your plant evolved to {stage}!",
+    "streakDays": "{days}-day streak!",
+    "xpToLevel": "+{xp} XP to LVL {level}",
+    "xpToNextLevel": "{xp} XP to level {level}",
+    "levelProgressText": "Level {level}, {progress}% to next level",
+    "maxLevel": "MAX LEVEL",
+    "plantStage": "Plant: {stage}",
+    "freezeAction": "Use a streak freeze",
+    "freezeTitle": "Streak freeze — protects your streak if you miss a day",
+    "freezeEmpty": "No streak freezes stocked yet",
+    "freezeUsed": "Streak freeze equipped",
+    "freezeError": "Could not use the streak freeze."
+  },
   "noteCard": {
     "customize": "Customize",
     "select": "Select note {title}"

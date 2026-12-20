@@ -3,6 +3,7 @@ streak grace period, plant stages, and the max-XP cap. The engine had only e2e
 tests, so XP-farming (#359) and timezone (#361) bugs went undetected."""
 
 import json
+import math
 import sys
 import types
 import unittest
@@ -27,6 +28,7 @@ from services.gamification_engine import (
     _compute_streak,
     process_event,
 )
+from services.xp_curve import MAX_LEVEL, cumulative_xp_for_level
 
 
 class GamificationTestBase(unittest.TestCase):
@@ -102,30 +104,34 @@ class XPAwardingTest(GamificationTestBase):
         )
         db.close()
 
-    def test_multiple_pomodoros_same_day_all_award(self):
+    def test_multiple_pomodoros_same_day_decay(self):
         db = self.Session()
         self._seed_daily_activity(db)
         first = process_event(db, "pomodoro_completed")
         db.commit()
         second = process_event(db, "pomodoro_completed")
         db.commit()
-        # Unlike daily_activity, several pomodoros per day are legitimate.
+        # Unlike daily_activity, several pomodoros per day are legitimate —
+        # but repeat same-type awards decay within the day (#1828):
+        # 15, then round(15 * 0.65) = 10.
         self.assertEqual(first.xp_awarded, 15)
-        self.assertEqual(second.xp_awarded, 15)
-        self.assertEqual(second.total_xp, 30)
+        self.assertEqual(second.xp_awarded, 10)
+        self.assertEqual(second.total_xp, 25)
         db.close()
 
-    def test_daily_activity_idempotent_per_day(self):
+    def test_daily_activity_ping_never_awards(self):
+        """#1828: the app-open ping pays nothing on its own — the daily bonus
+        only rides along with the first *meaningful* event of the day."""
         db = self.Session()
         first = process_event(db, "daily_activity")
         db.commit()
-        self.assertEqual(first.xp_awarded, 15)
+        self.assertEqual(first.xp_awarded, 0)
 
         second = process_event(db, "daily_activity")
         db.commit()
-        # Same day → no additional XP.
         self.assertEqual(second.xp_awarded, 0)
-        self.assertEqual(second.total_xp, first.total_xp)
+        self.assertEqual(second.total_xp, 0)
+        self.assertEqual(db.query(XPEvent).count(), 0)
         db.close()
 
 
@@ -193,15 +199,39 @@ class PlantStageTest(GamificationTestBase):
         db.close()
 
 
-class MaxXPCapTest(GamificationTestBase):
-    def test_no_xp_beyond_max_stage(self):
+class LevelCapTest(GamificationTestBase):
+    """#1828: the old flat 60k cap is gone — the level-100 curve is the only
+    ceiling, and only it stops further awards."""
+
+    def test_no_xp_beyond_max_level(self):
         db = self.Session()
         stats = ge._get_or_create_stats(db)
-        stats.total_xp = DEFAULT_PLANT_STAGES[-1][0]
+        stats.total_xp = math.ceil(cumulative_xp_for_level(MAX_LEVEL))
+        stats.level = MAX_LEVEL
         db.commit()
         result = process_event(db, "note_created")
         db.commit()
         self.assertEqual(result.xp_awarded, 0)
+        self.assertIn("Nivel máximo", result.message)
+        # A capped user's day is not even marked active.
+        self.assertIsNone(stats.last_activity_date)
+        db.close()
+
+    def test_below_max_level_still_awards(self):
+        """The old 60k wall no longer exists: progression continues smoothly
+        until the level curve itself tops out at 100."""
+        db = self.Session()
+        stats = ge._get_or_create_stats(db)
+        stats.last_activity_date = ge._today_utc()
+        # One event short of the level-100 threshold — the award crosses it.
+        stats.total_xp = math.ceil(cumulative_xp_for_level(MAX_LEVEL)) - 5
+        db.commit()
+        result = process_event(db, "note_created")
+        db.commit()
+        self.assertEqual(result.xp_awarded, 10)
+        self.assertEqual(result.level, MAX_LEVEL)  # crossing the last threshold
+        self.assertTrue(result.level_changed)
+        self.assertIsNone(result.xp_to_next_level)
         db.close()
 
 

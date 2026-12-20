@@ -407,6 +407,7 @@ def create_goal(data: GoalCreate, db: Session = Depends(get_db)):
             source="joidy",
             source_path=None,
             sync_goals=False,
+            xp_eligible=False,
         )
         note_id = note.id
 
