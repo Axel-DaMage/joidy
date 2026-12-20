@@ -208,6 +208,44 @@ class TestStreakMilestones:
         milestone_events = db_session.query(XPEvent).filter(XPEvent.event_type.like("ritual_streak_milestone_%")).all()
         assert milestone_events == []
 
+    def test_milestone_365_awarded_without_crash(self, db_session, monkeypatch):
+        """Day 365 must not 500: the event type and XP entry exist (#1807)."""
+        self._stub_checkin(monkeypatch, 365)
+        goal = _goal(db_session)
+        ritual_service.complete_startup(db_session, USER, goal.id, [], [])
+        for milestone in (7, 30, 100, 365):
+            events = _xp_events(db_session, f"ritual_streak_milestone_{milestone}")
+            assert len(events) == 1, milestone
+            assert events[0].xp == 100
+
+    def test_milestone_pays_once_across_days(self, db_session, monkeypatch):
+        """A streak sitting at/above a milestone pays it on the crossing day
+        only — not again every following day (#1807)."""
+        self._stub_checkin(monkeypatch, 30)
+        today = _today()
+        ritual_service._checkin_ritual_streak(db_session, today)
+        ritual_service._checkin_ritual_streak(db_session, today + timedelta(days=1))
+        ritual_service._checkin_ritual_streak(db_session, today + timedelta(days=2))
+        assert _xp_count(db_session, "ritual_streak_milestone_7") == 1
+        assert _xp_count(db_session, "ritual_streak_milestone_30") == 1
+
+    def test_milestone_already_in_ledger_is_not_repaid(self, db_session, monkeypatch):
+        """A milestone already present in xp_events (paid on an earlier day,
+        possibly before this logic shipped) is never granted again."""
+        db_session.add(
+            XPEvent(
+                event_type="ritual_streak_milestone_7",
+                xp=100,
+                dedup_key="ritual:2020-01-01:ritual_streak_milestone_7",
+            )
+        )
+        db_session.commit()
+        self._stub_checkin(monkeypatch, 30)
+        ritual_service._checkin_ritual_streak(db_session, _today())
+        assert _xp_count(db_session, "ritual_streak_milestone_7") == 1
+        # Milestones not yet in the ledger still pay once.
+        assert _xp_count(db_session, "ritual_streak_milestone_30") == 1
+
     def test_checkin_called_with_ritual_day_and_key(self, db_session, monkeypatch):
         calls = []
 
