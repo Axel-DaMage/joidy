@@ -5,7 +5,7 @@
 name = "joidy-desktop"
 # Version is kept in sync with the repo-root VERSION file by
 # scripts/release_bump.sh — do not bump by hand.
-version = "2.2.1"
+version = "2.4.0"
 description = "Joidy desktop shell — thin client for a running Joidy server"
 license = "AGPL-3.0-or-later"
 edition = "2021"
