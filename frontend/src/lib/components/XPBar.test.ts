@@ -37,29 +37,12 @@ describe('XPBar — level-first rendering (#1828)', () => {
     mocks.celebrations.set([]);
   });
 
-  it('shows the level badge and the intra-level progress bar', () => {
+  it('does not render the xp-bar-wrapper block', () => {
     mocks.globalLevel.set(12);
     mocks.levelProgress.set(42);
     const { container } = render(XPBar, {});
-    expect(container.querySelector('.xp-badge')?.textContent).toContain('12');
-    const bar = container.querySelector('[role="progressbar"]');
-    expect(bar).not.toBeNull();
-    expect(bar?.getAttribute('aria-valuenow')).toBe('42');
-    expect(bar?.getAttribute('aria-valuemax')).toBe('100');
-  });
-
-  it('does not render the duplicate xp-to-next hint (shown in header)', () => {
-    mocks.globalLevel.set(12);
-    mocks.xpToNextLevel.set(240);
-    const { container } = render(XPBar, {});
-    expect(container.querySelector('.xp-to-next')).toBeNull();
-  });
-
-  it('shows the plant stage as secondary info', () => {
-    mocks.plantStageName.set('brote');
-    const { container } = render(XPBar, {});
-    const plant = container.querySelector('.xp-plant');
-    expect(plant?.textContent).toContain('brote');
+    expect(container.querySelector('.xp-bar-wrapper')).toBeNull();
+    expect(container.querySelector('[role="progressbar"]')).toBeNull();
   });
 
   it('renders floating +XP events', () => {
