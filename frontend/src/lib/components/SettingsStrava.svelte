@@ -4,6 +4,7 @@
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
+  import { openExternal } from '$lib/utils/openExternal';
   import { t } from 'svelte-i18n';
   import type { StravaAthleteSummary } from '$lib/strava/types';
 
@@ -75,7 +76,7 @@
     statusError = '';
     try {
       const data = await api.strava.authUrl();
-      window.open(data.url, '_blank', 'noopener,noreferrer');
+      await openExternal(data.url);
       // The callback persists tokens server-side; poll until status flips.
       pollInterval = setInterval(async () => {
         await checkStatus();

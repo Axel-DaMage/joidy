@@ -7,6 +7,7 @@
  * out so the contacts page and SettingsContacts share it).
  */
 import { api } from '$lib/api';
+import { openExternal } from '$lib/utils/openExternal';
 
 export type GoogleConnectResult = 'connected' | 'timeout' | 'error' | 'cancelled';
 
@@ -71,10 +72,10 @@ export function startGoogleConnect(opts: GoogleConnectOptions): GoogleConnectHan
     try {
       await opts.persistCredentials?.();
       const data = await (opts.getAuthUrl ?? (() => api.google.authUrl()))();
-      // No noopener/noreferrer: the OAuth callback postMessages its result
-      // back through window.opener (joidy-oauth) so the settings panel can
-      // refresh instantly (#1897).
-      window.open(data.url, '_blank');
+      // Browser opens keep window.opener so the OAuth callback postMessages
+      // its result back (joidy-oauth, #1897); Tauri opens the system browser
+      // and relies on the status poll below.
+      await openExternal(data.url, '');
     } catch {
       settle('error');
       return;

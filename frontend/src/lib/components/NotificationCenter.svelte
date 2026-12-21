@@ -13,6 +13,7 @@
   } from '$lib/stores/notifications';
   import { dialogIn, backdropIn } from '$lib/utils/motion';
   import { locale } from '$lib/stores/locale';
+  import { openExternal } from '$lib/utils/openExternal';
 
   // Same type → icon/color map as Toast so an entry reads identically in the
   // toast and in the history panel.
@@ -68,7 +69,7 @@
     markNotificationRead(entry.id);
     if (!entry.href) return;
     if (/^https?:\/\//.test(entry.href)) {
-      window.open(entry.href, '_blank', 'noopener');
+      void openExternal(entry.href, 'noopener');
       return;
     }
     open = false;

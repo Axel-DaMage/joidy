@@ -17,6 +17,7 @@
     setSpotifyTokenOverride,
   } from '$lib/utils/spotify';
   import { logger } from '$lib/utils/logger';
+  import { openExternal } from '$lib/utils/openExternal';
 
   let status = $state<SpotifyStatus | null>(null);
   let connecting = $state(false);
@@ -71,7 +72,7 @@
     connectError = '';
     try {
       const data = await api.spotify.authUrl();
-      window.open(data.url, '_blank', 'noopener,noreferrer');
+      await openExternal(data.url);
       pollTimer = setInterval(async () => {
         if (destroyed || pollTimer === null) return;
         try {

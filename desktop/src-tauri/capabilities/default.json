@@ -15,6 +15,7 @@
     "core:default",
     "updater:default",
     "process:allow-restart",
+    "opener:default",
     "mcp-bridge:default"
   ]
 }
