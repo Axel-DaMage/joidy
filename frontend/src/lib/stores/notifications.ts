@@ -31,6 +31,18 @@ export const NOTIFICATION_HISTORY_KEY = 'joidy-notification-history';
 // MAX_NOTIFICATIONS for the toast list (#1500).
 const MAX_HISTORY_ENTRIES = 100;
 
+// History ids must stay unique across page reloads: the old `hist-${counter}`
+// scheme restarted the counter at 0 on every load, so new entries collided
+// with persisted ones and `{#each ... (entry.id)}` crashed the notification
+// panel with `each_key_duplicate`. (#1935)
+let nextHistoryId = 0;
+function generateHistoryId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `hist-${crypto.randomUUID()}`;
+  }
+  return `hist-${Date.now().toString(36)}-${++nextHistoryId}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function loadHistory(): NotificationHistoryEntry[] {
   if (!browser) return [];
   try {
@@ -38,7 +50,7 @@ function loadHistory(): NotificationHistoryEntry[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    const entries = parsed.filter(
       (e): e is NotificationHistoryEntry =>
         typeof e === 'object' &&
         e !== null &&
@@ -47,6 +59,20 @@ function loadHistory(): NotificationHistoryEntry[] {
         typeof (e as NotificationHistoryEntry).createdAt === 'number' &&
         typeof (e as NotificationHistoryEntry).read === 'boolean'
     );
+    // Repair duplicate ids from older builds so the panel can render.
+    const used = new Set(entries.map((e) => e.id));
+    const seen = new Set<string>();
+    return entries.map((e) => {
+      if (!seen.has(e.id)) {
+        seen.add(e.id);
+        return e;
+      }
+      let id = generateHistoryId();
+      while (used.has(id) || seen.has(id)) id = generateHistoryId();
+      used.add(id);
+      seen.add(id);
+      return { ...e, id };
+    });
   } catch {
     return [];
   }
@@ -79,7 +105,7 @@ export function recordNotification(
   href?: string
 ): void {
   const entry: NotificationHistoryEntry = {
-    id: `hist-${++nextNotificationId}`,
+    id: generateHistoryId(),
     message,
     type,
     href,
