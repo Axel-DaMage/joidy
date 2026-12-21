@@ -110,9 +110,7 @@ class _FakeEngine:
         self.connection = None
 
     def connect(self):
-        self.connection = _FakeConnection(
-            self._recorder, self._version_nums, self._probe_error
-        )
+        self.connection = _FakeConnection(self._recorder, self._version_nums, self._probe_error)
         return self.connection
 
 
@@ -215,9 +213,7 @@ class MissingRevisionDetectionTest(unittest.TestCase):
             mock.patch("database.engine", fake_engine),
             mock.patch(
                 "database.command.upgrade",
-                side_effect=CommandError(
-                    "Can't locate revision identified by 'b4c5d6e7f8a9'"
-                ),
+                side_effect=CommandError("Can't locate revision identified by 'b4c5d6e7f8a9'"),
             ),
             self.assertLogs("database", level="CRITICAL") as logs,
             self.assertRaises(CommandError),
@@ -308,9 +304,7 @@ class MissingRevisionDetectionTest(unittest.TestCase):
             mock.patch("database.engine", fake_engine),
             mock.patch(
                 "database.command.upgrade",
-                side_effect=CommandError(
-                    "Can't locate revision identified by 'deleted_down_rev'"
-                ),
+                side_effect=CommandError("Can't locate revision identified by 'deleted_down_rev'"),
             ),
             self.assertLogs("database", level="ERROR") as logs,
             self.assertRaises(CommandError),
@@ -334,9 +328,7 @@ class MissingRevisionDetectionTest(unittest.TestCase):
             mock.patch("database.engine", fake_engine),
             mock.patch(
                 "database.command.upgrade",
-                side_effect=CommandError(
-                    "Can't locate revision identified by 'b4c5d6e7f8a9'"
-                ),
+                side_effect=CommandError("Can't locate revision identified by 'b4c5d6e7f8a9'"),
             ),
             self.assertLogs("database", level="ERROR") as logs,
             self.assertRaises(CommandError),
@@ -362,9 +354,7 @@ class MissingRevisionDetectionTest(unittest.TestCase):
             mock.patch("database.engine", fake_engine),
             mock.patch(
                 "database.command.upgrade",
-                side_effect=CommandError(
-                    "Can't locate revision identified by 'b4c5d6e7f8a9'"
-                ),
+                side_effect=CommandError("Can't locate revision identified by 'b4c5d6e7f8a9'"),
             ),
             self.assertLogs("database", level="ERROR") as logs,
             self.assertRaises(CommandError),
@@ -392,9 +382,7 @@ class MissingRevisionDetectionTest(unittest.TestCase):
             mock.patch("database.engine", fake_engine),
             mock.patch(
                 "database.command.upgrade",
-                side_effect=CommandError(
-                    "Can't locate revision identified by 'b4c5d6e7f8a9'"
-                ),
+                side_effect=CommandError("Can't locate revision identified by 'b4c5d6e7f8a9'"),
             ),
             self.assertLogs("database", level="CRITICAL") as logs,
             self.assertRaises(CommandError),
@@ -421,9 +409,7 @@ class MissingRevisionDetectionTest(unittest.TestCase):
             mock.patch("database.engine", fake_engine),
             mock.patch(
                 "database.command.upgrade",
-                side_effect=CommandError(
-                    "Can't locate revision identified by 'deleted_down_rev'"
-                ),
+                side_effect=CommandError("Can't locate revision identified by 'deleted_down_rev'"),
             ),
             self.assertLogs("database", level="ERROR") as logs,
             self.assertRaises(CommandError),

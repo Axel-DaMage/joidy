@@ -2,13 +2,12 @@ import logging
 import re
 from pathlib import Path
 
+from alembic import command
 from alembic.config import Config
 from alembic.util.exc import CommandError
+from config import settings
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
-
-from alembic import command
-from config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +53,7 @@ def init_db():
 
 
 # Import all models so they are registered with Base.metadata.
-from models import *
+from models import *  # noqa: E402
 
 # Stable advisory-lock key used to serialize Alembic migrations across
 # uvicorn workers on cold start (#816). With ``--workers N`` every worker
@@ -103,11 +102,7 @@ def _current_db_revisions() -> set[str]:
     # generic path.
     try:
         with engine.connect() as conn:
-            return set(
-                conn.execute(text("SELECT version_num FROM alembic_version"))
-                .scalars()
-                .all()
-            )
+            return set(conn.execute(text("SELECT version_num FROM alembic_version")).scalars().all())
     except Exception:
         logger.debug(
             "Could not read alembic_version while diagnosing migration failure",
@@ -123,9 +118,7 @@ def _run_migrations() -> None:
         return
 
     cfg = Config(str(alembic_ini))
-    cfg.set_main_option(
-        "script_location", str(Path(__file__).resolve().parent / "alembic")
-    )
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parent / "alembic"))
     cfg.set_main_option("sqlalchemy.url", settings.database_url)
     # Migrations run in-process at every API boot, after setup_logging() —
     # alembic/env.py's fileConfig() would replace the root logger's handlers
