@@ -134,8 +134,8 @@ jobs:
   # SPDX-JSON + CycloneDX-JSON documents a scanner can ingest, derives the
   # THIRD-PARTY-NOTICES license report required by MIT/Apache/BSD attribution
   # clauses, enforces the license policy (see scripts/check_licenses.py), and
-  # attaches everything to the pushed images as OCI referrers plus to the
-  # GitHub release as downloadable assets.
+  # attaches SBOMs to pushed images as OCI referrers and publishes provenance
+  # attestations. Only the human-readable notices are attached to the release.
   #
   # Ordering caveat: `needs: docker` means images are already pushed when the
   # license check runs. A policy failure still fails the pipeline and blocks
@@ -148,7 +148,7 @@ jobs:
     needs: docker
     permissions:
       contents: write # gh release upload
-      # Attest the SBOM/notice assets to GitHub's attestation store (#1297).
+      # Attest the SBOMs/notices to GitHub's attestation store (#1297).
       attestations: write
       id-token: write # OIDC token that signs the attestations
     env:
@@ -201,18 +201,15 @@ jobs:
       - name: Generate THIRD-PARTY-NOTICES
         run: python3 scripts/generate_notices.py --output THIRD-PARTY-NOTICES.txt sbom/*.cdx.json
 
-      - name: Upload SBOM assets to the GitHub release
+      - name: Upload human-readable notices to the GitHub release
         if: github.event_name == 'release' || inputs.version != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.version || github.ref_name }}
-        run: gh release upload "$RELEASE_TAG" sbom/joidy-*.json THIRD-PARTY-NOTICES.txt --clobber
+        run: gh release upload "$RELEASE_TAG" THIRD-PARTY-NOTICES.txt --clobber
 
-      # Release assets upload FIRST: the SBOMs on the GitHub release are
-      # the user-facing artifact. The OCI-referrer attach below depends on
-      # registry reachability and must not block it (v2.1.1: runner DNS
-      # flakes killed the attach step three times before the upload ever
-      # ran).
+      # Publish the readable notices before the OCI-referrer attach. A
+      # registry outage must not prevent users from seeing license notices.
       - name: Attach SBOMs + notices as OCI referrers
         run: |
           set -euo pipefail
@@ -256,7 +253,7 @@ jobs:
       # this workflow run in GitHub's attestation store. Consumers verify
       # with `gh attestation verify <file> --repo Axel-DaMage/joidy`.
       # Runs LAST so an attestation-API outage cannot block the release
-      # asset upload above; a failure here still fails the job loudly.
+      # notices upload above; a failure here still fails the job loudly.
       - name: Attest SBOM + notices provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
