@@ -9,7 +9,7 @@ pkgbase = joidy
 	depends = docker
 	source = https://github.com/Axel-DaMage/joidy/archive/v2.4.0.tar.gz
 	source = joidy.install
-	sha256sums = SKIP
-	sha256sums = SKIP
+	sha256sums = 861f02f791117b16485df30549a2ada383c71b6c9cb10431b341013eebf28360
+	sha256sums = 1e450ad23eb90939a47e1c3e9c97e19fc20f41293843744bfc61ccedb67d049c
 
 pkgname = joidy
