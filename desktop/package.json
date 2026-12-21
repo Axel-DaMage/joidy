@@ -1,6 +1,6 @@
 {
   "name": "joidy-desktop",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "description": "Joidy desktop shell — Tauri 2 thin client for a running Joidy server",
   "scripts": {

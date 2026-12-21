@@ -96,6 +96,7 @@ no del plugin.
 |---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | Clave privada minisign del updater (salida de `npx tauri signer generate`) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Password de la clave (puede estar vacía) |
+| `GH_PAT` | Token fine-grained con `Contents: Read and write`, usado solo para adjuntar los artefactos a GitHub Releases |
 
 - La **clave pública** vive commiteada en
   `desktop/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). Si se
@@ -107,6 +108,8 @@ no del plugin.
 - `desktop-release.yml` corre en `release: [published]` +
   `workflow_dispatch` (matriz `ubuntu-latest`/`windows-latest`, acciones
   fijadas por SHA). Nunca en `pull_request` — consume secretos.
+- El permiso de `GITHUB_TOKEN` del job es de solo lectura; `GH_PAT` permite
+  al action fijado subir los artefactos sin ampliar ese permiso.
 
 ## Desarrollo
 
