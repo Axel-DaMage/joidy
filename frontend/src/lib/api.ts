@@ -1502,7 +1502,7 @@ export const api = {
   },
 
   achievements: {
-    list: () => req<AchievementRecord[]>('GET', '/achievements', undefined, { silent: true }),
+    list: () => req<AchievementRecord[]>('GET', '/achievements/', undefined, { silent: true }),
     unlock: (achievement_key: string, unlocked_at?: string) =>
       req<AchievementUnlockResult>(
         'POST',
