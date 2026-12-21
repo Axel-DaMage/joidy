@@ -9,6 +9,7 @@
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
   import { showNotification } from '$lib/stores/notifications';
+  import { openExternal } from '$lib/utils/openExternal';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
   interface Props {
@@ -116,7 +117,7 @@
       githubPollInterval = data.interval || 5;
       githubExpiresAt = Date.now() + (data.expires_in || 900) * 1000;
       if (githubVerificationUri) {
-        window.open(githubVerificationUri, '_blank', 'noopener,noreferrer');
+        await openExternal(githubVerificationUri);
       }
       await pollGithubDeviceCode();
     } catch (e) {

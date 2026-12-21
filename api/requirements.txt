@@ -1,24 +1,25 @@
-fastapi==0.165.1
-# fastapi 0.165.0 telemetry calls opentelemetry get_logger() positionally;
-# 1.46.0 made those params keyword-only -> every request raises TypeError (#1794).
-# Transitive dep pin; revisit when fastapi ships a compatible release.
-opentelemetry-api<1.46.0
-uvicorn[standard]==0.55.0
-sqlalchemy==2.1.9
+fastapi==0.168.3
+# fastapi 0.165 telemetry called opentelemetry get_logger() positionally;
+# 1.46.0 made those params keyword-only and broke requests (#1794).
+# fastapi 0.167 handles the 1.46 logs API migration; keep this transitive
+# upper bound under review with future fastapi/OpenTelemetry releases.
+opentelemetry-api<1.47.0
+uvicorn[standard]==0.58.0
+sqlalchemy==2.1.10
 alembic==1.20.1
 pydantic==2.14.4
 pydantic-settings==2.16.4
 httpx==0.29.0
-python-multipart==0.0.34
+python-multipart==0.0.36
 aiofiles==25.1.0
 psycopg2-binary==2.9.13
 pgvector==0.5.1
 pyjwt==2.15.1
 bleach==6.4.0
 bcrypt==5.1.0
-prometheus-client==0.26.0
+prometheus-client==0.27.0
 pywebpush==2.5.0
-cryptography==50.0.2
+cryptography==51.0.1
 # aiodocker is a runtime dependency: routers/system.py lazily imports it for
 # the /system/power endpoints (container management from the web UI).
 aiodocker==0.27.0

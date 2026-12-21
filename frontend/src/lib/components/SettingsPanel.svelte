@@ -14,11 +14,13 @@
   import SettingsSession from './SettingsSession.svelte';
   import SettingsServices from './SettingsServices.svelte';
   import SettingsDeveloper from './SettingsDeveloper.svelte';
+  import SettingsDesktop from './SettingsDesktop.svelte';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { enter } from '$lib/utils/motion';
   import { api } from '$lib/api';
   import { devMode } from '$lib/stores/settings';
   import { deferredPrompt, isAppInstalled } from '$lib/stores/pwa';
+  import { isTauriRuntime } from '$lib/utils/tauri';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
@@ -36,7 +38,13 @@
   // Section order mirrors the old drawer stack (#1671). `devOnly`/`installOnly`
   // sections only exist when their child would render content (SettingsAI is
   // devMode-gated, SettingsApp only while a PWA install prompt is available).
-  const SECTIONS: { id: string; icon: string; devOnly?: boolean; installOnly?: boolean }[] = [
+  const SECTIONS: {
+    id: string;
+    icon: string;
+    devOnly?: boolean;
+    installOnly?: boolean;
+    desktopOnly?: boolean;
+  }[] = [
     { id: 'appearance', icon: 'Palette' },
     { id: 'advanced', icon: 'Settings' },
     { id: 'editor', icon: 'PencilLine' },
@@ -44,15 +52,22 @@
     { id: 'integrations', icon: 'GitBranch' },
     { id: 'ai', icon: 'Zap', devOnly: true },
     { id: 'app', icon: 'CloudDownload', installOnly: true },
+    { id: 'desktop', icon: 'Monitor', desktopOnly: true },
     { id: 'session', icon: 'UserRound' },
     { id: 'services', icon: 'Power' },
     { id: 'developer', icon: 'Code' },
   ];
 
   const installable = $derived(!!$deferredPrompt && !$isAppInstalled);
+  // Sync once at mount: the Tauri runtime flag doesn't change while the window
+  // lives, so the desktop section can't flip on/off mid-session (#1911).
+  const desktopRuntime = isTauriRuntime();
   const visibleSections = $derived(
     SECTIONS.filter(
-      (s) => (!s.devOnly || $devMode) && (!s.installOnly || installable)
+      (s) =>
+        (!s.devOnly || $devMode) &&
+        (!s.installOnly || installable) &&
+        (!s.desktopOnly || desktopRuntime)
     )
   );
 
@@ -306,6 +321,15 @@
           icon="CloudDownload"
         >
           <SettingsApp />
+        </SettingsSection>
+      {:else if section === 'desktop'}
+        <SettingsSection
+          id="desktop"
+          title={$t('settings.nav.desktop')}
+          description={$t('settings.descriptions.desktop')}
+          icon="Monitor"
+        >
+          <SettingsDesktop />
         </SettingsSection>
       {:else if section === 'session'}
         <SettingsSection

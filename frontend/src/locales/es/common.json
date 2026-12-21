@@ -1,6 +1,7 @@
 {
   "nav": {
     "home": "Inicio",
+    "today": "Hoy",
     "notes": "Notas",
     "graph": "Grafo",
     "skills": "Habilidades",
@@ -11,6 +12,7 @@
     "calendar": "Calendario",
     "analytics": "Analítica",
     "timers": "Reloj",
+    "focus": "Enfoque",
     "strava": "Strava",
     "contacts": "Contactos",
     "spotify": "Spotify"
@@ -484,6 +486,7 @@
       "integrations": "Integraciones",
       "ai": "IA",
       "app": "Aplicación",
+      "desktop": "Escritorio",
       "session": "Sesión",
       "services": "Servicios",
       "developer": "Desarrollador"
@@ -496,11 +499,27 @@
       "integrations": "Conexiones con GitHub, Google, Strava, contactos y Spotify.",
       "ai": "Claves y modelos de IA (Gemini, OpenAI-compatible, embeddings).",
       "app": "Instala Joidy como aplicación en tu dispositivo.",
+      "desktop": "Versión de la app de escritorio y actualizaciones.",
       "session": "Usuario actual y cierre de sesión.",
       "services": "Estado y control de los servicios de Joidy.",
       "developer": "Repositorio y modo desarrollo."
     },
     "saveHint": "Guardar aplica todos los cambios de configuración. Los campos secretos vacíos no sobrescriben los valores existentes.",
+    "desktop": {
+      "version": "Versión de la app",
+      "server": "Servidor",
+      "hint": "Busca una build de escritorio más nueva en GitHub Releases.",
+      "check": "Buscar actualizaciones",
+      "checking": "Buscando…",
+      "upToDate": "Joidy está actualizado",
+      "available": "Versión {version} disponible",
+      "install": "Descargar e instalar",
+      "downloading": "Descargando…",
+      "downloadingPercent": "Descargando… {percent}%",
+      "installed": "Actualización instalada — reinicia para aplicarla",
+      "restart": "Reiniciar ahora",
+      "error": "No se pudo comprobar si hay actualizaciones"
+    },
     "vault": {
       "inboxFolder": "Carpeta de Inbox del vault",
       "inboxFolderHint": "Carpeta gestionada dentro de tu vault donde aterrizan las capturas rápidas y las notas que sueltes desde Obsidian. Se crea automáticamente; al cambiar el nombre se renombra (o adopta) sin borrar nada."
@@ -606,6 +625,51 @@
     "toInbox": "Al Inbox",
     "inboxCreated": "Capturado en Inbox — clasifícalo cuando quieras",
     "inboxError": "No se pudo capturar en Inbox"
+  },
+  "today": {
+    "title": "Hoy",
+    "pageTitle": "Hoy — Joidy",
+    "refresh": "Actualizar",
+    "viewAll": "Ver todas",
+    "ritual": {
+      "title": "Arranque",
+      "loading": "Consultando el ritual de hoy…",
+      "unavailable": "El ritual diario aún no está disponible — se activa cuando llegue el servicio de arranque.",
+      "pending": "Tu ritual de arranque te está esperando.",
+      "in_progress": "Arranque en curso — retómalo donde lo dejaste.",
+      "completed": "Arranque completado. Que tengas un gran día.",
+      "skipped": "Arranque omitido — puedes retomarlo en cualquier momento de hoy.",
+      "closed": "El día está cerrado. Nos vemos mañana.",
+      "status": {
+        "pending": "Pendiente",
+        "in_progress": "En curso",
+        "completed": "Hecho",
+        "skipped": "Omitido"
+      }
+    },
+    "streaks": {
+      "title": "Rachas",
+      "empty": "Aún no tienes rachas activas.",
+      "checkInLabel": "Hacer check-in: {name}",
+      "health": {
+        "healthy": "Al día",
+        "grace": "Con gracia",
+        "at-risk": "En riesgo"
+      }
+    },
+    "capture": {
+      "title": "Captura rápida"
+    },
+    "goals": {
+      "title": "Objetivos de hoy",
+      "empty": "Nada planeado para hoy todavía.",
+      "primary": "Principal",
+      "source": {
+        "ritual": "De tu plan de arranque",
+        "planned": "Planeado para hoy",
+        "active": "Objetivos activos"
+      }
+    }
   },
   "mood": {
     "title": "ÁNIMO",
@@ -1216,6 +1280,7 @@
     "deleteFolder": "Eliminar",
     "resizePanel": "Redimensionar panel",
     "treeLabel": "Árbol de notas",
+    "exportError": "No se pudieron exportar las notas.",
     "noResults": "Sin resultados.",
     "emptyNotes": "Sin notas."
   },
@@ -1372,6 +1437,22 @@
   },
   "plant": {
     "stageLabel": "Etapa: {stage} (Nivel {level})"
+  },
+  "gamification": {
+    "levelUp": "¡Nivel {level} alcanzado!",
+    "streakMilestone": "¡Hito de racha de {days} días!",
+    "plantEvolved": "¡Tu planta evolucionó a {stage}!",
+    "streakDays": "¡Racha de {days} días!",
+    "xpToLevel": "+{xp} XP para NVL {level}",
+    "xpToNextLevel": "{xp} XP para el nivel {level}",
+    "levelProgressText": "Nivel {level}, {progress}% hasta el siguiente nivel",
+    "maxLevel": "NIVEL MÁX",
+    "plantStage": "Planta: {stage}",
+    "freezeAction": "Usar un congelador de racha",
+    "freezeTitle": "Congelador de racha — protege tu racha si fallas un día",
+    "freezeEmpty": "Aún no tienes congeladores de racha",
+    "freezeUsed": "Congelador de racha activado",
+    "freezeError": "No se pudo usar el congelador de racha."
   },
   "noteCard": {
     "customize": "Personalizar",
@@ -1631,7 +1712,85 @@
     "session": "Sesión de enfoque",
     "queuedNotifications": "Notificaciones en cola",
     "exit": "Salir del modo enfoque",
-    "clock": "Hora actual"
+    "clock": "Hora actual",
+    "distractions": "distracciones",
+    "distractionWarning": "Distracciones detectadas — el bonus de sesión limpia está en riesgo",
+    "streakAtRisk": "Racha en riesgo — vuelve al trabajo",
+    "abandonTitle": "¿Abandonar la sesión de enfoque?",
+    "abandonDesc": "Salir antes de tiempo marca la sesión como abandonada y pierdes el bonus de XP por sesión limpia. {count} distracción(es) registradas hasta ahora.",
+    "abandonStay": "Seguir enfocado",
+    "abandonConfirm": "Abandonar sesión",
+    "nagTitle": "Saliste del modo enfoque",
+    "nagBody": "Tu sesión sigue activa — las distracciones se están registrando.",
+    "showNote": "Mostrar nota"
+  },
+  "focusPage": {
+    "construction": "En Construcción",
+    "constructionHint": "Activa el Modo Desarrollo en Ajustes para acceder a Enfoque.",
+    "pageTitle": "Enfoque — Joidy",
+    "loading": "Cargando datos de enfoque…",
+    "backendDown": "Las estadísticas de enfoque no están disponibles — la API puede estar arrancando.",
+    "historyTitle": "Historial de sesiones",
+    "historyEmpty": "Todavía no hay sesiones de enfoque registradas.",
+    "statusCompleted": "Hecha",
+    "statusAbandoned": "Abandonada",
+    "rulesTitle": "Reglas de filtrado web",
+    "presetsTitle": "Presets",
+    "modeLabel": "Modo de filtrado",
+    "modes": {
+      "allowlist": "Lista permitida",
+      "blocklist": "Lista bloqueada"
+    },
+    "enabledLabel": "Filtro activo",
+    "modeHints": {
+      "blocklist": "Bloqueo: todo está permitido salvo las reglas que coincidan.",
+      "allowlist": "Permiso: todo está bloqueado salvo las reglas que coincidan."
+    },
+    "rulesListTitle": "Reglas de filtrado",
+    "listEmpty": "Sin reglas todavía",
+    "ruleTypeLabel": "Tipo de regla",
+    "ruleTypes": {
+      "domain": "Dominio",
+      "url_prefix": "Prefijo URL",
+      "regex": "Regex"
+    },
+    "placeholders": {
+      "domain": "ejemplo.com",
+      "url_prefix": "https://ejemplo.com/app",
+      "regex": ".*\\.ejemplo\\.com"
+    },
+    "add": "Añadir regla",
+    "removeRule": "Quitar {pattern}",
+    "ruleErrors": {
+      "empty": "Escribe primero un patrón de regla.",
+      "tooLong": "Ese patrón es demasiado largo (máx. 200 caracteres).",
+      "invalidDomain": "Introduce un dominio como ejemplo.com (letras, dígitos, guiones, puntos).",
+      "invalidUrlPrefix": "Las reglas de prefijo URL deben empezar por http:// o https://.",
+      "invalidRegex": "Esa expresión regular no compila.",
+      "unsafeRegex": "Los cuantificadores anidados como (x+)+ son inseguros — simplifica la regex.",
+      "invalidType": "Tipo de regla desconocido."
+    },
+    "save": "Guardar reglas",
+    "saving": "Guardando…",
+    "rulesSaved": "Reglas de enfoque guardadas",
+    "export": "Exportar reglas",
+    "import": "Importar reglas",
+    "importPlaceholder": "Pega aquí el JSON de reglas exportado…",
+    "importApply": "Aplicar importación",
+    "importError": "Ese archivo no parece una exportación de reglas válida.",
+    "importDone": "Reglas importadas",
+    "presets": {
+      "deep_work": "Trabajo profundo (lista estricta)",
+      "study": "Estudio (sociales + juegos bloqueados)",
+      "open_work": "Trabajo abierto (solo bloqueos)"
+    },
+    "kpi": {
+      "sessions": "Sesiones",
+      "focusTime": "Tiempo de enfoque",
+      "clean": "Limpias",
+      "distractions": "Distracciones",
+      "streak": "Racha"
+    }
   },
   "commandPalette": {
     "label": "Paleta de comandos",

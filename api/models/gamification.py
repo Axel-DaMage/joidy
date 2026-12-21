@@ -47,5 +47,17 @@ class UserStats(Base):
     current_streak: Mapped[int] = mapped_column(Integer, default=0)
     longest_streak: Mapped[int] = mapped_column(Integer, default=0)
     plant_stage: Mapped[int] = mapped_column(Integer, default=0)
+    # Geometric 1–100 level derived from total_xp (#1828). Denormalized so
+    # clients never recompute the curve; the migration backfills it from
+    # total_xp and process_event keeps it in sync on every award.
+    level: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Global streak-freeze instrumentation (#1828): stock / lifetime earned /
+    # lifetime consumed. Earned at global streak milestones, auto-consumed
+    # when a gap would otherwise break the streak (or spent manually via
+    # POST /gamification/streak/freeze). Per-streak shields on
+    # PersonalStreak are a separate mechanism — these are the global ones.
+    streak_freezes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    streak_freezes_earned: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    streak_freezes_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     last_activity_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

@@ -4,6 +4,7 @@ from .chat_session import *
 from .config import *
 from .daily_session import *
 from .email_account import *
+from .focus import *
 from .gamification import *
 from .github import *
 from .goal import *

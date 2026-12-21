@@ -24,6 +24,7 @@
     filtered,
     flatNodes,
     listScrollEl,
+    registerListScrollEl,
     virtualScrollTop,
     __treeScrollTop,
     __listScrollTop,
@@ -96,7 +97,7 @@
 <div
   class="list-scroll"
   class:scroll-ready={$scrollReady}
-  bind:this={$listScrollEl}
+  use:registerListScrollEl
   onscroll={onListScroll}
 >
   {#if $notesLoading}

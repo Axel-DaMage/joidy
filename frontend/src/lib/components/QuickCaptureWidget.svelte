@@ -3,7 +3,6 @@
   import { createNote } from '$lib/stores/notes';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
-  import { showXPGain } from '$lib/stores/gamification';
   import { logger } from '$lib/utils/logger';
   import { Send, Inbox } from '$lib/icons';
 
@@ -17,23 +16,26 @@
     if (!trimmed || submitting) return;
     submitting = true;
     const title = trimmed.split('\n')[0].slice(0, 60) || $_('quickCapture.defaultTitle');
-    const note = await createNote(title, trimmed, ['inbox'], null);
+    // For keyboard submits there is no pointer position — anchor the XP
+    // float to the textarea that triggered the action (#1309). The amount
+    // itself comes from the server response via applyGamificationResult:
+    // hardcoding it here showed a wrong, duplicate float now that the XP
+    // economy decays repeated events within the day (#1923).
+    let x = point?.x;
+    let y = point?.y;
+    if (x === undefined || y === undefined) {
+      const rect = textareaEl?.getBoundingClientRect();
+      if (rect) {
+        x = rect.left + rect.width / 2;
+        y = rect.top;
+      }
+    }
+    const xpAnchor = x !== undefined && y !== undefined ? { x, y } : undefined;
+    const note = await createNote(title, trimmed, ['inbox'], null, xpAnchor);
     submitting = false;
     if (note) {
       text = '';
       showNotification($_('quickCapture.created'), 'success');
-      // For keyboard submits there is no pointer position — anchor the XP
-      // float to the textarea that triggered the action (#1309).
-      let x = point?.x;
-      let y = point?.y;
-      if (x === undefined || y === undefined) {
-        const rect = textareaEl?.getBoundingClientRect();
-        if (rect) {
-          x = rect.left + rect.width / 2;
-          y = rect.top;
-        }
-      }
-      showXPGain(10, x, y);
     } else {
       showNotification($_('quickCapture.error'), 'error');
     }
@@ -127,7 +129,7 @@
     resize: vertical;
     background: var(--surface, rgba(255, 255, 255, 0.05));
     border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-    border-radius: 8px;
+    border-radius: var(--r);
     padding: 8px 10px;
     font-size: 13px;
     font-family: inherit;
@@ -155,7 +157,7 @@
     gap: 6px;
     padding: 6px 14px;
     border: none;
-    border-radius: 8px;
+    border-radius: var(--r);
     background: var(--accent, #e0e0e0);
     color: white;
     font-size: 12px;

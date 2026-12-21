@@ -16,10 +16,12 @@ on:
     paths:
       - 'scripts/**'
       - 'aur/**'
+      - 'desktop/**'
       - 'install*.sh'
       - 'install*.ps1'
       - '.env.example'
       - '.github/workflows/dist-smoke.yml'
+      - '.github/workflows/desktop-release.yml'
       - '.github/workflows/release.yml'
       - '.github/workflows/aur-publish.yml'
       - '.github/workflows/publish.yml'
@@ -28,10 +30,12 @@ on:
     paths:
       - 'scripts/**'
       - 'aur/**'
+      - 'desktop/**'
       - 'install*.sh'
       - 'install*.ps1'
       - '.env.example'
       - '.github/workflows/dist-smoke.yml'
+      - '.github/workflows/desktop-release.yml'
       - '.github/workflows/release.yml'
       - '.github/workflows/aur-publish.yml'
       - '.github/workflows/publish.yml'
@@ -310,6 +314,90 @@ jobs:
       # --nodeps because the `docker` dependency is not installed in CI.
       - name: makepkg downloads and extracts sources
         run: su builder -c "cd /tmp/aur-check && makepkg --nobuild --nodeps"
+
+  # Desktop shell validation (#1911). Only runs when the workflow fires on a
+  # desktop/**-touching change (the path filters above), so unrelated PRs
+  # never pay for the WebKitGTK toolchain install.
+  desktop-shell:
+    name: Desktop shell (Tauri)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Cheap guards first: every desktop JSON must parse, and the fields the
+      # release flow depends on must be present and coherent.
+      - name: Validate desktop JSON configs
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+
+          conf_path = "desktop/src-tauri/tauri.conf.json"
+          conf = json.loads(pathlib.Path(conf_path).read_text())
+          caps = json.loads(pathlib.Path("desktop/src-tauri/capabilities/default.json").read_text())
+          pkg = json.loads(pathlib.Path("desktop/package.json").read_text())
+          lock = json.loads(pathlib.Path("desktop/package-lock.json").read_text())
+          version = pathlib.Path("VERSION").read_text().strip()
+
+          # App version must match the canonical VERSION file in all four
+          # places the release bump maintains (scripts/release_bump.sh).
+          assert conf["version"] == version, conf["version"]
+          assert pkg["version"] == version, pkg["version"]
+          assert lock["packages"][""]["version"] == version
+
+          # Thin-client contract: remote frontend, no bundled assets.
+          assert conf["build"]["frontendDist"].startswith("http"), \
+              conf["build"]["frontendDist"]
+
+          # Updater manifest must come from this repo's GitHub Releases.
+          endpoints = conf["plugins"]["updater"]["endpoints"]
+          assert any("github.com/Axel-DaMage/joidy/releases" in e for e in endpoints), endpoints
+          assert conf["plugins"]["updater"]["pubkey"], "updater pubkey missing"
+          assert conf["bundle"]["createUpdaterArtifacts"] is True
+
+          # Least privilege: capabilities grant core + updater (+ restart) +
+          # opener (default http/https/mailto/tel URLs only) + the debug MCP
+          # bridge, and only to loopback remote origins.
+          assert set(caps["permissions"]) <= {
+              "core:default", "updater:default", "process:allow-restart",
+              "opener:default", "mcp-bridge:default",
+          }, caps["permissions"]
+          for url in caps["remote"]["urls"]:
+              assert "localhost" in url or "127.0.0.1" in url or "[::1]" in url, url
+          print("desktop JSON configs valid (version", version + ")")
+          PY
+
+      - name: Install Rust toolchain components
+        run: rustup component add rustfmt clippy
+
+      - name: cargo fmt --check
+        run: cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --check
+
+      # WebKitGTK is only needed to *compile* the dependency tree, not to
+      # parse the config — so the JSON checks above still run first and fail
+      # fast on config mistakes.
+      - name: Install WebKitGTK build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libsoup-3.0-dev \
+            libappindicator3-dev \
+            librsvg2-dev
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: cargo check
+        working-directory: desktop/src-tauri
+        run: cargo check --locked
+
+      - name: cargo clippy
+        working-directory: desktop/src-tauri
+        run: cargo clippy --locked -- -D warnings
 
   release-bump-dry-run:
     name: release.yml bump dry run

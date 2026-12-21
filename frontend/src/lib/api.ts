@@ -253,6 +253,18 @@ export interface GamificationStats {
   next_stage_xp: number | null;
   xp_to_next_stage: number | null;
   last_activity_date: string | null;
+  // Server-driven level economy (#1828). Optional: older backends omit them
+  // entirely and the store falls back to a local estimate — `level` absent is
+  // NOT the same as `xp_to_next_level: null` (which means the level cap).
+  level?: number;
+  xp_to_next_level?: number | null;
+  /** Progress within the current level, 0–100 percent. */
+  level_progress?: number | null;
+  /** Stocked streak-freeze count for the global activity streak. */
+  streak_freezes?: number;
+  /** Lifetime freeze grants/usage counters (informational). */
+  streak_freezes_earned?: number;
+  streak_freezes_used?: number;
 }
 
 export interface GamificationResult {
@@ -269,6 +281,22 @@ export interface GamificationResult {
   next_stage_xp?: number | null;
   xp_to_next_stage?: number | null;
   last_activity_date?: string | null;
+  // Server-driven level economy (#1828) — same defensive-optional contract as
+  // GamificationStats; `level_changed` flags a level-up worth celebrating.
+  level?: number;
+  level_changed?: boolean;
+  xp_to_next_level?: number | null;
+  level_progress?: number | null;
+  streak_freezes?: number;
+  streak_freezes_earned?: number;
+  streak_freezes_used?: number;
+}
+
+/** POST /gamification/streak/freeze response (#1828). */
+export interface StreakFreezeResult {
+  ok: boolean;
+  streak_freezes: number;
+  message?: string;
 }
 
 export interface Skill {
@@ -1200,6 +1228,9 @@ export interface RitualPlan {
   light_task_ids?: number[];
   carry_over_goal_ids?: number[];
   dropped_goal_ids?: number[];
+  /** Check-in step payload persisted via `POST /ritual/startup/step` `data`
+   * (#1809) — the self-reported energy scale the daily note renders. */
+  checkin?: { energy?: number | null };
 }
 
 /** Serialized `DailySession` row — the response shape of `POST /ritual/*`. */
@@ -1292,6 +1323,91 @@ export interface RitualInboxItem {
   origin: string;
 }
 
+// ── Focus Mode v2 (#1912) ────────────────────────────────────────────────────
+// Backend contract: POST /focus/sessions {client_session_id,note_id?,
+// planned_minutes}; POST /focus/sessions/{id}/events {type,occurred_at?,
+// metadata?}; POST /focus/sessions/{id}/finish {status,elapsed_seconds,
+// pomodoros_done?}; GET /focus/sessions?limit&offset; GET /focus/stats;
+// GET/PUT /focus/rules; GET /focus/rules/presets; GET /focus/rules/export;
+// POST /focus/rules/import. Field-level shape is still stabilizing on the
+// backend, so DTO fields are optional — the store/page normalize defensively.
+
+export type FocusEventType = 'blur' | 'nav' | 'idle' | 'return' | 'heartbeat';
+export type FocusSessionStatus = 'completed' | 'abandoned';
+
+export interface FocusSessionDto {
+  id?: number;
+  user_id?: number;
+  client_session_id?: string;
+  note_id?: number | null;
+  planned_minutes?: number;
+  status?: string;
+  distraction_count?: number;
+  distraction_events?: { type?: string; occurred_at?: string; metadata?: Record<string, unknown> }[];
+  pomodoros_done?: number;
+  elapsed_seconds?: number;
+  started_at?: string | null;
+  ended_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  // Present on the /finish response (clean-session bonus lives server-side).
+  xp_awarded?: number | null;
+  xp_events?: string[];
+  message?: string;
+}
+
+export interface FocusEventAck {
+  session_id?: number;
+  distraction_count?: number;
+  nag_sent?: boolean;
+}
+
+export interface FocusStatsDto {
+  total_sessions?: number;
+  active_sessions?: number;
+  completed_sessions?: number;
+  abandoned_sessions?: number;
+  clean_sessions?: number;
+  total_minutes?: number;
+  total_distractions?: number;
+  completion_rate?: number;
+  current_streak?: number;
+  longest_streak?: number;
+  by_day?: { day: string; sessions: number; minutes: number; distractions: number }[];
+  by_hour?: { hour: number; sessions: number; minutes: number }[];
+  [key: string]: unknown;
+}
+
+// ── Web-filter ruleset — deterministic data for future shell enforcement.
+export type FocusRuleType = 'domain' | 'url_prefix' | 'regex';
+export interface FocusRuleDto {
+  pattern: string;
+  type: FocusRuleType;
+}
+export interface FocusRuleSetDto {
+  id?: number;
+  user_id?: number;
+  mode?: string;
+  rules?: FocusRuleDto[];
+  enabled?: boolean;
+  name?: string;
+  preset?: string | null;
+  updated_at?: string | null;
+}
+export interface FocusRulePresetDto {
+  preset?: string;
+  name?: string;
+  mode?: string;
+  rules?: FocusRuleDto[];
+}
+export interface FocusRulesExportDto {
+  version?: number;
+  name?: string;
+  mode?: string;
+  enabled?: boolean;
+  rules?: FocusRuleDto[];
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
@@ -1379,10 +1495,14 @@ export const api = {
         undefined,
         opts
       ),
+    // Global activity-streak freeze (#1828). May 404 on backends that predate
+    // the freeze instrument — callers must handle the throw.
+    freezeStreak: () =>
+      req<StreakFreezeResult>('POST', '/gamification/streak/freeze'),
   },
 
   achievements: {
-    list: () => req<AchievementRecord[]>('GET', '/achievements', undefined, { silent: true }),
+    list: () => req<AchievementRecord[]>('GET', '/achievements/', undefined, { silent: true }),
     unlock: (achievement_key: string, unlocked_at?: string) =>
       req<AchievementUnlockResult>(
         'POST',
@@ -2114,7 +2234,7 @@ export const api = {
         vault_inbox_folder: string | null;
         ritual_day_cutoff_hour: string | null;
         configured_keys: string[];
-      }>('GET', '/config/', undefined, opts),
+      }>('GET', '/config', undefined, opts),
     update: (data: {
       gemini_api_key?: string;
       obsidian_vault_path?: string;
@@ -2143,7 +2263,7 @@ export const api = {
         message: string;
         requires_restart?: boolean;
         restart_reason?: string;
-      }>('POST', '/config/', data),
+      }>('POST', '/config', data),
     keys: () =>
       req<{
         keys: { key: string; env_key: string; public: boolean; description: string }[];
@@ -2446,9 +2566,11 @@ export const api = {
     /** Lazily creates/returns today's session — drives the app-wide lock. */
     today: () => req<RitualToday>('GET', '/ritual/today', undefined, { silent: true }),
     /** Persist the resume pointer (step id) so a reload or a second device
-     * resumes in place. Idempotent; a completed Startup is terminal. */
-    startupStep: (step: RitualStepId) =>
-      req<RitualSession>('POST', '/ritual/startup/step', { step }),
+     * resumes in place — plus an optional `data` bag for step payloads
+     * (e.g. the check-in step's `{ energy }`). Idempotent; a completed
+     * Startup is terminal. */
+    startupStep: (step: RitualStepId, data?: Record<string, unknown>) =>
+      req<RitualSession>('POST', '/ritual/startup/step', { step, ...(data ? { data } : {}) }),
     /** Server-validated, idempotent completion of the Startup. The plan is
      * required: a primary goal plus optional secondaries and light tasks. */
     startupComplete: (plan: {
@@ -2479,5 +2601,56 @@ export const api = {
      * the same inbox stays usable outside the ritual flow. */
     inbox: () =>
       req<RitualInboxItem[]>('GET', '/inbox', undefined, { silent: true }),
+  },
+
+  // ── Focus Mode v2 (#1912) — session sync + stats + web-filter rules.
+  // Session lifecycle calls are silent: an offline backend must never spam
+  // error toasts inside the immersive overlay — the store logs instead.
+  focus: {
+    startSession: (data: {
+      client_session_id: string;
+      note_id?: number | string | null;
+      planned_minutes: number;
+    }) => req<FocusSessionDto>('POST', '/focus/sessions', data, { silent: true }),
+    sendEvent: (
+      sessionId: number | string,
+      data: { type: FocusEventType; occurred_at?: string; metadata?: Record<string, unknown> }
+    ) =>
+      req<FocusEventAck>(
+        'POST',
+        `/focus/sessions/${encodeURIComponent(String(sessionId))}/events`,
+        data,
+        { silent: true }
+      ),
+    finishSession: (
+      sessionId: number | string,
+      data: { status: FocusSessionStatus; elapsed_seconds: number; pomodoros_done?: number }
+    ) =>
+      req<FocusSessionDto>(
+        'POST',
+        `/focus/sessions/${encodeURIComponent(String(sessionId))}/finish`,
+        data,
+        { silent: true }
+      ),
+    sessions: (limit = 50, offset = 0) =>
+      req<FocusSessionDto[] | { sessions?: FocusSessionDto[] }>(
+        'GET',
+        `/focus/sessions?limit=${limit}&offset=${offset}`,
+        undefined,
+        { silent: true }
+      ),
+    stats: () => req<FocusStatsDto>('GET', '/focus/stats', undefined, { silent: true }),
+    // Web-filter rules — normalized client-side by utils/focus.ts.
+    getRules: () => req<FocusRuleSetDto>('GET', '/focus/rules', undefined, { silent: true }),
+    putRules: (data: {
+      mode: string;
+      rules: FocusRuleDto[];
+      enabled: boolean;
+      name: string;
+      preset?: string | null;
+    }) => req<FocusRuleSetDto>('PUT', '/focus/rules', data),
+    rulePresets: () => req<FocusRulePresetDto[]>('GET', '/focus/rules/presets', undefined, { silent: true }),
+    exportRules: () => req<FocusRulesExportDto>('GET', '/focus/rules/export', undefined, { silent: true }),
+    importRules: (payload: unknown) => req<FocusRuleSetDto>('POST', '/focus/rules/import', payload),
   },
 };

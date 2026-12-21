@@ -23,6 +23,7 @@
     spotifyErrorStatus,
   } from '$lib/utils/spotify';
   import { logger } from '$lib/utils/logger';
+  import { openExternal } from '$lib/utils/openExternal';
 
   type Notice = 'premium' | 'device' | 'rate' | 'expired' | null;
 
@@ -106,7 +107,7 @@
     connectError = '';
     try {
       const data = await api.spotify.authUrl();
-      window.open(data.url, '_blank', 'noopener,noreferrer');
+      await openExternal(data.url);
       // The callback persists tokens server-side; poll until connected.
       pollTimer = setInterval(async () => {
         if (destroyed || pollTimer === null) return;

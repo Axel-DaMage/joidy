@@ -136,3 +136,42 @@ def test_post_config_rejects_unsafe_pubsub_topic(client: TestClient, persisted_e
     assert resp.status_code == 400
     assert "google_gmail_pubsub_topic" in resp.json()["detail"]
     assert "GOOGLE_GMAIL_PUBSUB_TOPIC" not in read_env()
+
+
+# ── managed vault folders (#1819) ─────────────────────────────────────────
+# The three non-inbox managed folders used to be created only lazily on the
+# first generated write; POST /config now materializes them eagerly so a
+# Settings/onboarding rename is immediately visible in the vault. On-disk
+# rename/adopt of the previous folder is deliberately out of scope — only the
+# inbox owns that matrix (#1811).
+
+
+def test_post_config_creates_managed_folders_eagerly(client: TestClient, tmp_path):
+    """Saving daily/objectives/skills keys materializes the dirs in the vault."""
+    vault = tmp_path / "isolated-vault"  # autouse per-test vault root (#1463)
+    resp = client.post(
+        "/config",
+        json={
+            "daily_notes_folder": "Journal",
+            "vault_objectives_folder": "Metas",
+            "vault_skills_folder": "Areas/Skills",
+        },
+    )
+    assert resp.status_code == 200
+    assert (vault / "Journal").is_dir()
+    assert (vault / "Metas").is_dir()
+    assert (vault / "Areas" / "Skills").is_dir()
+
+    # Idempotent: a rerun/skip posts the same values and stays a 200 no-op.
+    resp = client.post("/config", json={"vault_objectives_folder": "Metas"})
+    assert resp.status_code == 200
+    assert (vault / "Metas").is_dir()
+
+
+def test_post_config_unrelated_keys_do_not_create_managed_folders(client: TestClient, tmp_path):
+    """An update that touches no managed-folder key must not create dirs."""
+    vault = tmp_path / "isolated-vault"
+    resp = client.post("/config", json={"github_username": "octocat"})
+    assert resp.status_code == 200
+    for name in ("Diario", "Objetivos", "Habilidades"):
+        assert not (vault / name).exists()

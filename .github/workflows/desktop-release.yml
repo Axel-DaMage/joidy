@@ -1,0 +1,115 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Builds the Tauri 2 desktop shell (desktop/, #1911) for Linux and Windows and
+# attaches installers + signed updater artifacts to the GitHub Release.
+#
+# Triggers: `release: [published]` (the real flow — release.yml creates the
+# release, this workflow fills it with desktop assets) and manual
+# `workflow_dispatch` for pipeline testing. NEVER on pull_request: it
+# consumes secrets (the updater signing key), same policy as release.yml /
+# publish.yml (#1252).
+#
+# Maintainer secrets required for *signed* updater artifacts (see
+# docs/desktop.md "Code signing & updater"):
+#   TAURI_SIGNING_PRIVATE_KEY          minisign private key (tauri signer generate)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD key password (empty is allowed)
+# Without them the workflow still succeeds and uploads unsigned installers,
+# but no `latest.json` update manifest is produced and the in-app updater
+# can never verify an update.
+name: Desktop Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: >-
+          Existing release tag to upload assets to (e.g. v2.3.0).
+          Leave empty to create a draft release named after the version in
+          desktop/src-tauri/tauri.conf.json.
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark a generated release as pre-release (dispatch without tag)'
+        type: boolean
+        required: false
+        default: true
+
+# Fail closed: every job must declare its own permissions explicitly
+# (same convention as release.yml).
+permissions: {}
+
+jobs:
+  build:
+    name: Desktop bundle (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+          - platform: windows
+            os: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Tauri 2 Linux build prerequisites (WebKitGTK + tray/AppImage tooling).
+      # See https://v2.tauri.app/start/prerequisites/#linux
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libsoup-3.0-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Install desktop npm dependencies
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri
+
+      # Unsigned installers still ship without the secret — the updater is
+      # the only feature lost — so warn loudly instead of failing the job.
+      - name: Check updater signing key is available
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set — bundles will be unsigned and no 'latest.json' updater manifest will be attached to the release. See docs/desktop.md."
+          fi
+
+      - name: Build bundles and upload to release
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        env:
+          # Keep the workflow token read-only; the fine-grained repo PAT is
+          # used only by this pinned action to attach release assets.
+          GITHUB_TOKEN: ${{ secrets.GH_PAT }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG_NAME: ${{ github.event.release.tag_name || inputs.tag }}
+          PRERELEASE: ${{ github.event.release.prerelease || inputs.prerelease }}
+        with:
+          projectPath: desktop
+          # Empty TAG_NAME falls back to the app version in tauri.conf.json
+          # inside the action (new draft release — dispatch smoke tests only).
+          tagName: ${{ env.TAG_NAME }}
+          releaseName: Joidy Desktop ${{ env.TAG_NAME }}
+          prerelease: ${{ env.PRERELEASE }}
+          # NSIS setup.exe is the preferred Windows updater artifact (MSI is
+          # still uploaded to the release for manual installs).
+          updaterJsonPreferNsis: true

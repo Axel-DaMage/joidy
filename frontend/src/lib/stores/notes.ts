@@ -158,7 +158,7 @@ export async function loadMore(): Promise<void> {
   }
 }
 
-export async function createNote(title: string, content: string, tags: string[], sourcePath?: string | null): Promise<Note | null> {
+export async function createNote(title: string, content: string, tags: string[], sourcePath?: string | null, xpAnchor?: { x: number; y: number }): Promise<Note | null> {
   // When offline, queue the change instead of failing.
   if (browser && !get(offlineIsOnline)) {
     try {
@@ -192,7 +192,7 @@ export async function createNote(title: string, content: string, tags: string[],
         ? ns.map((n) => (n.id === result.id ? result : n))
         : [result, ...ns]
     );
-    applyGamificationResult(result.gamification);
+    applyGamificationResult(result.gamification, xpAnchor?.x, xpAnchor?.y);
     if (browser) putNote(result).catch(() => {});
     return result;
   } catch (e) {

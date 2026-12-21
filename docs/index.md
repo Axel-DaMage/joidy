@@ -51,12 +51,14 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 14 | [Monitoring](MONITORING.md) | Métricas Prometheus, endpoint `/metrics`, Grafana |
 | 15 | [Comunidad](COMMUNITY.md) | Canales de participación, contribuciones, código de conducta |
 | 16 | [Real-Time & Security](realtime-security.md) | WebSockets, error handling, rate limiting, seguridad |
+| 17 | [Cumplimiento de Seguridad](security-compliance.md) | Autoevaluación CRA (UE 2024/2847) y EU AI Act, política de vulnerabilidades, gap assessment |
+| 18 | [Desktop](desktop.md) | App de escritorio Tauri 2 (Linux/Windows), instalación, auto-actualización y firma |
 
 ### Architecture Decision Records
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 17 | [ADRs](adr/README.md) | Índice de Architecture Decision Records (0001–0006) |
+| 19 | [ADRs](adr/README.md) | Índice de Architecture Decision Records (0001–0006) |
 
 ---
 

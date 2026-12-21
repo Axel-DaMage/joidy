@@ -480,8 +480,9 @@ export function isSortMode(value: unknown): value is SortMode {
   return typeof value === 'string' && SORT_MODES.includes(value as SortMode);
 }
 
-// ── List scroll & persistence helpers (sidebar list body owns the DOM el via
-// the listScrollEl store). ──
+// ── List scroll & persistence helpers (sidebar list body owns the DOM el and
+// registers it via use:registerListScrollEl; listScrollEl is a read-only
+// handle — see notesUi.ts). ──
 export function currentItemCount() {
   return get(ui.viewMode) === 'tree' ? get(ui.flatNodes).length : get(ui.filtered).length;
 }

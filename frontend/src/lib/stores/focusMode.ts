@@ -1,11 +1,17 @@
 import { writable, get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { logger } from '$lib/utils/logger';
+import { api, type FocusEventType, type FocusSessionStatus } from '$lib/api';
 import {
   phase, running, secondsLeft, pomodorosDone, totalSec,
   workMins, startTimer, stopTimer, resetTimer, setSessionWorkMinutes,
 } from './pomodoro';
 import { showNotification, showXPGain, pingActivity } from './gamification';
 import { uiSidebarOpen } from './ui';
+import {
+  DEFAULT_FOCUS_ALLOWED_ROUTES,
+  isFocusRouteAllowed,
+} from '$lib/utils/focus';
 
 export interface FocusModeConfig {
   duration: number;
@@ -48,6 +54,24 @@ export const focusSession = writable<FocusSession>({
   noteId: null,
   xpEarned: 0,
 });
+
+// ── Focus Mode v2 (#1912) — session sync + distraction state ──────────────────
+
+/** Client-generated idempotency key for the live session (#1912). Stable for
+ * the whole session lifetime, persisted so a retried POST or an in-flight
+ * reload can't mint duplicate server sessions. */
+export const sessionClientId = writable<string | null>(null);
+/** Distraction events counted this session (authoritative value is adopted
+ * from the backend's event ack when it returns `distraction_count`). */
+export const distractionCount = writable(0);
+/** Explicit-abandon flow (#1912): Esc/navigation never exits silently. */
+export const abandonConfirmOpen = writable(false);
+/** Route the navigation guard cancelled and parked while the abandon
+ * confirmation is up — resumed after a confirmed abandon. */
+export const pendingAbandonTarget = writable<string | null>(null);
+/** Routes reachable mid-session without tripping the guard. The path where
+ * the session started is always implicitly allowed. */
+export const allowedRoutes = writable<string[]>([...DEFAULT_FOCUS_ALLOWED_ROUTES]);
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const n = Number(value);
@@ -116,6 +140,18 @@ function isNotificationAllowed(message: string, type: string): boolean {
   );
 }
 
+let fallbackIdCounter = 0;
+
+function secureRandomHex(byteLength = 8): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(byteLength);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+  fallbackIdCounter += 1;
+  return `${Date.now().toString(36)}${fallbackIdCounter.toString(36)}`;
+}
+
 export function queueNotificationIfActive(
   message: string,
   type: QueuedNotification['type'] = 'info',
@@ -129,7 +165,7 @@ export function queueNotificationIfActive(
     showNotification(message, type, href);
     return;
   }
-  const id = `fq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const id = `fq-${Date.now()}-${secureRandomHex()}`;
   queuedNotifications.update((q) => [...q, { id, message, type, href, queuedAt: Date.now() }]);
 }
 
@@ -188,11 +224,23 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
   }
 
   activateZenMode();
+
+  // Re-entering focus mid-session (e.g. re-launch from the status bar) keeps
+  // the running session's identity — a second POST /focus/sessions would mint
+  // a duplicate server row for the same pomodoro (#1912).
+  const alreadyActive = get(isActive);
+  sessionStartPath =
+    typeof window !== 'undefined' ? window.location.pathname : sessionStartPath;
+  if (!alreadyActive) {
+    distractionCount.set(0);
+    resetDistractionState();
+    beginSessionSync(noteId ?? null, dur);
+  }
   focusSession.set({
-    startTime: Date.now(),
+    startTime: alreadyActive ? (get(focusSession).startTime ?? Date.now()) : Date.now(),
     duration: dur,
     noteId: noteId ?? null,
-    xpEarned: 0,
+    xpEarned: alreadyActive ? get(focusSession).xpEarned : 0,
   });
   queuedNotifications.set([]);
   isActive.set(true);
@@ -201,19 +249,26 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
   );
 }
 
-export function stopFocusMode(options?: { stopTimer?: boolean }) {
+export function stopFocusMode(options?: { stopTimer?: boolean; status?: FocusSessionStatus }) {
   if (!get(isActive)) return;
+  const status = options?.status ?? 'abandoned';
   const session = get(focusSession);
   const wasRunning = get(running);
   if (options?.stopTimer) {
     stopTimer();
   }
   let xpEarned = 0;
-  if (session.startTime !== null) {
+  const elapsedSeconds = session.startTime !== null
+    ? Math.max(0, Math.round((Date.now() - session.startTime) / 1000))
+    : 0;
+  if (status === 'completed' && session.startTime !== null) {
     const elapsedMin = Math.max(1, Math.round((Date.now() - session.startTime) / 60000));
     xpEarned = Math.min(elapsedMin, session.duration);
     if (wasRunning && xpEarned < 5) xpEarned = 5;
   }
+  // Enqueue the finish call BEFORE clearing the session identity so the job
+  // resolves the right path id even after the module state resets (#1912).
+  endSessionSync(status, elapsedSeconds);
   pingActivity().catch((e) => logger.error('[focusMode] pingActivity failed:', e));
   if (xpEarned > 0) {
     showXPGain(xpEarned);
@@ -222,5 +277,300 @@ export function stopFocusMode(options?: { stopTimer?: boolean }) {
   deactivateZenMode();
   deliverQueuedNotifications();
   isActive.set(false);
-  logger.info(`[focusMode] Stopped focus session. XP earned: ${xpEarned}`);
+  abandonConfirmOpen.set(false);
+  pendingAbandonTarget.set(null);
+  resetDistractionState();
+  distractionCount.set(0);
+  logger.info(`[focusMode] Stopped focus session (${status}). XP earned: ${xpEarned}`);
+}
+
+// ── Focus Mode v2 (#1912) — backend session sync ──────────────────────────────
+//
+// Lifecycle: POST /focus/sessions on start (client_session_id is the
+// idempotency key), POST …/events per distraction, POST …/finish on stop.
+// All calls run through a serialized chain so events never overtake the
+// start POST, and every job fails soft — focus mode must keep working fully
+// offline and never break the pomodoro flow it wraps.
+
+const ACTIVE_SESSION_KEY = 'joidy-focus-session-v2';
+
+interface ActiveSessionRecord {
+  clientSessionId: string;
+  startedAt: number;
+  noteId: string | null;
+  plannedMinutes: number;
+}
+
+/** Per-session sync context. `serverId` is populated by the serialized start
+ * POST inside syncChain — later jobs (events/finish) read it at run time, so
+ * they always see the id the backend assigned. The backend's
+ * /focus/sessions/{session_id}/* routes take an int; when start hasn't
+ * succeeded there is no server session to attach events to, so jobs skip. */
+interface SessionSyncContext {
+  clientId: string;
+  serverId: number | null;
+}
+
+let sessionCtx: SessionSyncContext | null = null;
+let syncChain: Promise<unknown> = Promise.resolve();
+let sessionStartPath: string | null = null;
+
+function newClientSessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `focus-${Date.now()}-${secureRandomHex(12)}`;
+}
+
+function saveActiveSessionRecord(record: ActiveSessionRecord) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(record));
+  } catch {
+    // storage failures are non-fatal
+  }
+}
+
+function loadActiveSessionRecord(): ActiveSessionRecord | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(ACTIVE_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveSessionRecord>;
+    if (typeof parsed.clientSessionId !== 'string' || !parsed.clientSessionId) return null;
+    // Stale records (older than 12h) are abandoned sessions, not resumes.
+    if (typeof parsed.startedAt === 'number' && Date.now() - parsed.startedAt > 12 * 3600_000) {
+      return null;
+    }
+    return {
+      clientSessionId: parsed.clientSessionId,
+      startedAt: typeof parsed.startedAt === 'number' ? parsed.startedAt : Date.now(),
+      noteId: typeof parsed.noteId === 'string' ? parsed.noteId : null,
+      plannedMinutes: typeof parsed.plannedMinutes === 'number' ? parsed.plannedMinutes : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearActiveSessionRecord() {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(ACTIVE_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function enqueueSync(job: () => Promise<unknown>) {
+  syncChain = syncChain.then(job).catch((e: unknown) => {
+    logger.warn('[focusMode] session sync failed (offline-safe):', e);
+  });
+}
+
+function beginSessionSync(noteId: string | null, plannedMinutes: number) {
+  // Reuse a persisted id when the previous session never finished cleanly —
+  // the backend dedupes on client_session_id, so a retry can't duplicate (#1912).
+  const prior = loadActiveSessionRecord();
+  const clientId = prior?.clientSessionId ?? newClientSessionId();
+  const ctx: SessionSyncContext = { clientId, serverId: null };
+  sessionCtx = ctx;
+  sessionClientId.set(clientId);
+  saveActiveSessionRecord({
+    clientSessionId: clientId,
+    startedAt: Date.now(),
+    noteId,
+    plannedMinutes,
+  });
+  // SessionStart.note_id is `int | None` server-side — only a numeric id
+  // survives coercion.
+  const noteIdNum = noteId != null ? Number(noteId) : NaN;
+  enqueueSync(async () => {
+    const res = await api.focus.startSession({
+      client_session_id: clientId,
+      note_id: Number.isFinite(noteIdNum) ? noteIdNum : null,
+      planned_minutes: plannedMinutes,
+    });
+    if (ctx === sessionCtx) {
+      ctx.serverId = typeof res?.id === 'number' && Number.isFinite(res.id) ? res.id : null;
+    }
+  });
+}
+
+function endSessionSync(status: FocusSessionStatus, elapsedSeconds: number) {
+  const pomodoros = get(pomodorosDone);
+  // Capture the context NOW — sessionCtx is cleared synchronously below,
+  // before the enqueued job ever runs. The job reads ctx.serverId at run
+  // time, after the serialized start POST has had its chance to populate it.
+  const ctx = sessionCtx;
+  enqueueSync(async () => {
+    const id = ctx?.serverId;
+    if (id == null) return;
+    const res = await api.focus.finishSession(id, {
+      status,
+      elapsed_seconds: elapsedSeconds,
+      pomodoros_done: pomodoros,
+    });
+    // The finish response carries the server-side clean-session XP bonus:
+    // { xp_awarded, xp_events, message } merged onto the session payload.
+    const awarded = res?.xp_awarded;
+    if (typeof awarded === 'number' && awarded > 0) {
+      focusSession.update((s) => ({ ...s, xpEarned: Math.max(s.xpEarned, awarded) }));
+    }
+  });
+  sessionCtx = null;
+  sessionClientId.set(null);
+  sessionStartPath = null;
+  clearActiveSessionRecord();
+}
+
+// ── Distraction events (#1912) ────────────────────────────────────────────────
+// Dedup rules: a single "away episode" (window blur and/or tab hide until
+// focus/visible) produces at most one `blur` and one `idle` event; `return`
+// closes the episode and is sent but never counted locally. The same event
+// type inside a 2s window (e.g. a nav click spammed twice) collapses.
+
+const DISTRACTION_TYPES: ReadonlySet<FocusEventType> = new Set(['blur', 'nav', 'idle']);
+const EVENT_DEDUP_MS = 2000;
+const IDLE_THRESHOLD_MS = 5 * 60 * 1000;
+
+let awaySince: number | null = null;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+let idleSentForEpisode = false;
+const lastEventAt: Partial<Record<FocusEventType, number>> = {};
+
+function resetDistractionState() {
+  awaySince = null;
+  idleSentForEpisode = false;
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+  for (const k of Object.keys(lastEventAt) as FocusEventType[]) {
+    delete lastEventAt[k];
+  }
+}
+
+export function recordDistraction(type: FocusEventType, metadata?: Record<string, unknown>) {
+  if (!get(isActive)) return;
+  const now = Date.now();
+  if (now - (lastEventAt[type] ?? -Infinity) < EVENT_DEDUP_MS) return;
+  lastEventAt[type] = now;
+  if (DISTRACTION_TYPES.has(type)) {
+    distractionCount.update((c) => c + 1);
+  }
+  const ctx = sessionCtx;
+  enqueueSync(async () => {
+    const id = ctx?.serverId;
+    if (id == null) return;
+    const res = await api.focus.sendEvent(id, {
+      type,
+      occurred_at: new Date().toISOString(),
+      metadata,
+    });
+    // Adopt the server's authoritative count when it reports one.
+    if (typeof res?.distraction_count === 'number') {
+      distractionCount.set(res.distraction_count);
+    }
+  });
+}
+
+/** OS-level nag for a blur episode — fires while the user is away from the
+ * window, where in-app toasts can't reach. Permission is requested by the
+ * pomodoro flow; silent no-op when unavailable/denied (#1912). */
+function sendFocusNag() {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  try {
+    new Notification(get(t)('focus.nagTitle'), {
+      body: get(t)('focus.nagBody'),
+      icon: '/favicon.png',
+      badge: '/favicon.png',
+      tag: 'focus-nag',
+    });
+  } catch {
+    // Notification API unavailable — silent fail
+  }
+}
+
+function handleAway() {
+  if (!get(isActive) || awaySince !== null) return;
+  awaySince = Date.now();
+  recordDistraction('blur');
+  sendFocusNag();
+  idleTimer = setTimeout(() => {
+    if (awaySince !== null && !idleSentForEpisode) {
+      idleSentForEpisode = true;
+      recordDistraction('idle', { away_ms: Date.now() - awaySince });
+    }
+  }, IDLE_THRESHOLD_MS);
+}
+
+function handleReturn() {
+  if (awaySince === null) return;
+  const awayMs = Date.now() - awaySince;
+  awaySince = null;
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+  recordDistraction('return', { away_ms: awayMs });
+}
+
+/**
+ * Wire window blur/focus + tab visibility to the distraction counter.
+ * Called once from the app shell's onMount; returns the cleanup.
+ */
+export function initFocusDistractionTracking(): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return () => {};
+  }
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') handleAway();
+    else handleReturn();
+  };
+  window.addEventListener('blur', handleAway);
+  window.addEventListener('focus', handleReturn);
+  document.addEventListener('visibilitychange', onVisibility);
+  return () => {
+    window.removeEventListener('blur', handleAway);
+    window.removeEventListener('focus', handleReturn);
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
+}
+
+// ── Route allowlist + explicit abandon flow (#1912) ───────────────────────────
+
+export function setFocusAllowedRoutes(routes: string[]) {
+  allowedRoutes.set([...routes]);
+}
+
+/** Guard predicate used by the layout's beforeNavigate hook. */
+export function isFocusRouteAllowedNow(pathname: string): boolean {
+  return isFocusRouteAllowed(pathname, get(allowedRoutes), sessionStartPath);
+}
+
+/** Open the abandon confirmation (Esc, exit button, or the nav guard). */
+export function requestAbandon(target?: string | null) {
+  if (!get(isActive)) return;
+  if (target !== undefined) pendingAbandonTarget.set(target);
+  abandonConfirmOpen.set(true);
+}
+
+export function cancelAbandon() {
+  abandonConfirmOpen.set(false);
+  pendingAbandonTarget.set(null);
+}
+
+/**
+ * Confirmed abandon: finishes the session as `abandoned` and returns the
+ * parked navigation target (if the guard triggered it) so the caller can
+ * resume that navigation.
+ */
+export function confirmAbandon(): string | null {
+  const target = get(pendingAbandonTarget);
+  abandonConfirmOpen.set(false);
+  pendingAbandonTarget.set(null);
+  stopFocusMode({ status: 'abandoned' });
+  return target;
 }

@@ -99,8 +99,8 @@ def test_internal_only_sources_award_no_xp(client: TestClient, db_session: Sessi
 
 
 def test_bulk_import_of_many_notes_does_not_farm(client: TestClient, db_session: Session, worker_headers):
-    """Importing a whole vault in one pass yields zero XP and zero streak."""
-    for i in range(10):
+    """Importing a 500+ note vault in one pass yields zero XP and zero streak."""
+    for i in range(500):
         resp = client.post(
             "/notes/",
             json={
@@ -160,6 +160,24 @@ def test_vault_watcher_update_awards_no_xp(client: TestClient, db_session: Sessi
     assert _xp_events(db_session, "note_edited") == []
 
 
+def test_goal_generated_backing_note_awards_no_xp(client: TestClient, db_session: Session):
+    """The boilerplate backing note auto-created with a goal is system-generated,
+    not substantive user work: creating/deleting goals cannot farm note XP."""
+    resp = client.post("/goals/", json={"title": "Boilerplate goal", "description": "", "temporality": "ONEOFF"})
+    assert resp.status_code == 201, resp.text
+    note_id = resp.json()["note_id"]
+    note = db_session.query(Note).filter(Note.id == note_id).one()
+    assert len(note.content.strip()) >= 12  # suppression is provenance, not the floor
+    assert _xp_events(db_session, "note_created", "tag_added") == []
+    stats = _stats(db_session)
+    assert stats is None or stats.total_xp == 0
+
+    assert client.delete(f"/goals/{resp.json()['id']}").status_code == 204
+    stats = _stats(db_session)
+    assert stats is None or stats.total_xp == 0
+    assert _xp_events(db_session, "note_created", "tag_added", "note_deleted") == []
+
+
 # ── Genuine user activity still earns XP ──────────────────────────────────────
 
 
@@ -169,7 +187,8 @@ def test_joidy_note_still_awards_creation_and_tag_xp(client: TestClient, db_sess
     reversal can attribute them (#1828)."""
     resp = client.post(
         "/notes/",
-        json={"title": "Genuine", "content": "real work", "tags": ["a", "b"]},
+        # Substantive content — the substance floor (#1828) floors short notes.
+        json={"title": "Genuine", "content": "real work worth rewarding", "tags": ["a", "b"]},
     )
     assert resp.status_code == 201
     note_id = resp.json()["id"]
@@ -192,10 +211,13 @@ def test_delete_reverts_recorded_creation_award(client: TestClient, db_session: 
     _seed_active_today(db_session)
     resp = client.post(
         "/notes/",
-        json={"title": "doomed", "content": "x", "tags": ["a", "b", "c"]},
+        json={"title": "doomed", "content": "substantive doomed content", "tags": ["a", "b", "c"]},
     )
     note_id = resp.json()["id"]
-    expected = xp_for("note_created", db_session, 10) + 3 * xp_for("tag_added", db_session, 3)
+    # Derive the expected award from the ledger itself: same-type repeats
+    # within the day decay (#1828), so flat `xp_for` math no longer applies.
+    expected = sum(e.xp for e in _xp_events(db_session, "note_created", "tag_added"))
+    assert expected > 0
     assert _require_stats(db_session).total_xp == expected
 
     assert client.delete(f"/notes/{note_id}").status_code == 204
@@ -240,9 +262,12 @@ def test_create_delete_churn_nets_zero(client: TestClient, db_session: Session):
     for i in range(3):
         resp = client.post(
             "/notes/",
-            json={"title": f"churn-{i}", "content": "x", "tags": ["farm"]},
+            json={"title": f"churn-{i}", "content": f"churned content {i} with substance", "tags": ["farm"]},
         )
         note_id = resp.json()["id"]
+        # Each cycle really did award something first — the reversal is what
+        # brings the total back to zero, not a substance floor.
+        assert resp.json()["gamification"]["xp_awarded"] > 0
         assert client.delete(f"/notes/{note_id}").status_code == 204
     assert _require_stats(db_session).total_xp == 0
 
@@ -255,7 +280,7 @@ def test_bulk_delete_reverts_each_recorded_award(db_session: Session):
     genuine, _ = create_note(
         db_session,
         title="genuine",
-        content="x",
+        content="genuine substantive content",
         tags=["t1", "t2"],
         source="joidy",
         source_path=None,
@@ -271,8 +296,9 @@ def test_bulk_delete_reverts_each_recorded_award(db_session: Session):
         from_vault=True,
         rebuild_derived_data=False,
     )
-    genuine_award = xp_for("note_created", db_session, 10) + 2 * xp_for("tag_added", db_session, 3)
-    assert _require_stats(db_session).total_xp == genuine_award
+    # Ledger-derived: tag_added repeats within the day decay (#1828).
+    genuine_award = _require_stats(db_session).total_xp
+    assert genuine_award > 0
     # The bulk delete's commit expires ORM objects — capture ids beforehand.
     genuine_id, imported_id = genuine.id, imported.id
 
@@ -314,7 +340,7 @@ def test_create_edit_delete_churn_nets_zero(client: TestClient, db_session: Sess
     _seed_active_today(db_session)
     resp = client.post(
         "/notes/",
-        json={"title": "edit-churn", "content": "x", "tags": ["farm"]},
+        json={"title": "edit-churn", "content": "original substantive content", "tags": ["farm"]},
     )
     note_id = resp.json()["id"]
 
@@ -325,6 +351,7 @@ def test_create_edit_delete_churn_nets_zero(client: TestClient, db_session: Sess
     assert len(edited) == 1
     assert json.loads(edited[0].metadata_json)["note_id"] == note_id
 
+    # All first-of-type awards: flat table values apply (no decay yet).
     expected = (
         xp_for("note_created", db_session, 10)
         + xp_for("tag_added", db_session, 3)
@@ -351,16 +378,20 @@ def test_repeated_edits_are_all_reverted_on_delete(db_session: Session):
     note, _ = create_note(
         db_session,
         title="multi-edit",
-        content="x",
+        content="original substantive content",
         tags=[],
         source="joidy",
         source_path=None,
         rebuild_derived_data=False,
     )
     note_id = note.id
+    # Each revision must clear the 50-char edit-delta floor (#1828) — grow
+    # monotonically so every delta is >= 50.
     for i in range(3):
-        update_note(db_session, note_id, content=f"revision {i}", rebuild_derived_data=False)
-    expected = xp_for("note_created", db_session, 10) + 3 * xp_for("note_edited", db_session, 5)
+        update_note(db_session, note_id, content=f"revision {i}: " + "p" * (60 * (i + 1)), rebuild_derived_data=False)
+    # Ledger-derived: repeated note_edited awards decay within the day.
+    expected = sum(e.xp for e in _xp_events(db_session, "note_created", "note_edited"))
+    assert expected > xp_for("note_created", db_session, 10)  # edits really paid
     assert _require_stats(db_session).total_xp == expected
 
     assert delete_note(db_session, note_id) is True
@@ -440,7 +471,7 @@ def test_bulk_delete_reverts_mixed_edit_awards(db_session: Session):
     edited_note, _ = create_note(
         db_session,
         title="edited",
-        content="x",
+        content="edited substantive content",
         tags=["t1"],
         source="joidy",
         source_path=None,
@@ -449,7 +480,7 @@ def test_bulk_delete_reverts_mixed_edit_awards(db_session: Session):
     untouched, _ = create_note(
         db_session,
         title="untouched",
-        content="x",
+        content="untouched substantive content",
         tags=[],
         source="joidy",
         source_path=None,
@@ -466,15 +497,23 @@ def test_bulk_delete_reverts_mixed_edit_awards(db_session: Session):
         rebuild_derived_data=False,
     )
     edited_id, untouched_id, imported_id = edited_note.id, untouched.id, imported.id
+    # Each revision must clear the 50-char edit-delta floor (#1828).
     for i in range(2):
-        update_note(db_session, edited_id, content=f"revision {i}", rebuild_derived_data=False)
+        update_note(db_session, edited_id, content=f"revision {i}: " + "p" * (60 * (i + 1)), rebuild_derived_data=False)
 
-    edited_award = (
-        xp_for("note_created", db_session, 10)
-        + xp_for("tag_added", db_session, 3)
-        + 2 * xp_for("note_edited", db_session, 5)
-    )
-    untouched_award = xp_for("note_created", db_session, 10)
+    # Ledger-derived per-note awards: same-type repeats decay within the day
+    # (the second note_created and the second note_edited are not full price).
+    def _note_award(nid: int) -> int:
+        return sum(
+            e.xp
+            for e in _xp_events(db_session, "note_created", "tag_added", "note_edited")
+            if json.loads(e.metadata_json).get("note_id") == nid
+        )
+
+    edited_award = _note_award(edited_id)
+    untouched_award = _note_award(untouched_id)
+    assert edited_award > xp_for("note_created", db_session, 10)  # edits paid
+    assert untouched_award > 0
     assert _require_stats(db_session).total_xp == edited_award + untouched_award
 
     assert bulk_delete_notes(db_session, [edited_id, untouched_id, imported_id]) == 3

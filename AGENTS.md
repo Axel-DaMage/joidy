@@ -148,7 +148,17 @@ Two concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounc
 - Entrances only: prefer `in:` (not `transition:`) on list items keyed by index, and skip entrances inside `VirtualList` rows (they remount on scroll).
 
 ### Gamification
-`api/services/gamification_engine.py`: XP events (note_created +10, note_edited +5, daily_activity +15, goal_completed +50), streaks (7/30/100/365d → +100 XP), plant stages (0→semilla, 300→brote, 1200→planton, 4000→joven, 10000→madura, 25000→floreciendo, 60000→arbol). Grace period: 1 missed day/week.
+`api/services/gamification_engine.py` + `api/services/xp_curve.py` (#1920 rebuilt
+the economy): level system 1–100 on a progressive curve (`MAX_LEVEL = 100`), base
+XP events (note_created 10, note_edited 5, daily_activity 15, goal_completed 50)
+subject to **within-day diminishing returns** (×0.65 decay per repeat of the same
+event type in a day; first-of-day is always full price) and a substance floor
+(light content awards 0). Ritual events (`ritual_startup_completed` 10,
+`ritual_startup_fast` 5, `ritual_primary_completed` 40, `ritual_day_closed` 10),
+`focus_clean_session` 25, streak freezes (`streak_freeze_earned/consumed` 0-XP
+ledger rows). Plant stages re-keyed onto the level curve. Grace period: 1 missed
+day/week. Tests asserting exact XP must use first-of-day events or account for
+the decay.
 
 ## Agent-First Execution Tips
 
@@ -335,6 +345,28 @@ The workflows that trigger on `pull_request` (`ci.yml`, `worker-tests.yml`, `dis
 
 Workflows that use secrets (`release.yml`, `publish.yml`) only trigger on `push: main`, `release: [published]`, or `workflow_dispatch` — never on pull requests. No workflow uses `pull_request_target` with secrets, so there is no injection vector from fork PRs.
 
-### Branch protection (follow-up)
+### Branch protection
 
-`development` should require status checks to pass before merge (all CI jobs: API Lint & Typecheck, Frontend Typecheck, Docker Build, Worker Tests) and require branches to be up to date. Linear history is not required (squash merge is fine).
+Two GitHub rulesets are active (#1252): `development-protection` on
+`refs/heads/development` and `main-protection` on `refs/heads/main`. Both
+enforce deletion protection, non-fast-forward protection, a pull-request
+requirement, and required status checks (strict up-to-date policy) with
+these exact contexts:
+
+`API Lint & Typecheck`, `API Tests (populated .env)`, `AI Service Tests`,
+`Frontend Typecheck`, `CLI Tests`, `Docker Build & Smoke Test`,
+`E2E plan`, `Security Scanning`, `SBOM & License Policy (source preview)`,
+`Version Consistency`, `Worker Unit Tests`, `REUSE Lint`,
+`Analyze (python)`, `Analyze (javascript-typescript)`
+
+Both rulesets carry a RepositoryRole **admin** bypass (actor_id=5, mode
+`always`). Linear history is not required (squash merge is fine).
+
+Platform limitation: on user-owned repos the built-in GitHub Actions app
+**cannot** be a ruleset bypass actor ("must be part of the ruleset source
+or owner organization"), so `GITHUB_TOKEN` pushes to `main` are always
+rejected. `release.yml` therefore pushes its version-bump commit, tag and
+AUR-checksum commit with the `GH_PAT` admin identity — per-command
+`http.extraheader`, never persisted to git config — and its CI-gate step
+yields on the workflow's own `chore:` automation commits, because PAT
+pushes retrigger workflows and would otherwise loop releases forever.

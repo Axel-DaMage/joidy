@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Least-privilege grant for the main window loading the Joidy frontend. Applies ONLY to loopback remote origins — a JOIDY_SERVER_URL pointing at a LAN/remote host gets a plain webview window without updater IPC.",
+  "windows": ["main"],
+  "remote": {
+    "urls": [
+      "http://localhost:*",
+      "http://127.0.0.1:*",
+      "https://localhost:*",
+      "https://127.0.0.1:*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "process:allow-restart",
+    "opener:default",
+    "mcp-bridge:default"
+  ]
+}

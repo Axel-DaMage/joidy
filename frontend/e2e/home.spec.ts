@@ -8,11 +8,12 @@ import { test, expect, authGoto, dismissConflictModal } from './helpers/auth';
 test.describe('Home — dashboard structure', () => {
   test('dashboard loads with plant widget, XP and level', async ({ page }) => {
     await authGoto(page, '/');
-    await expect(page.locator('text=/planta/i')).toBeVisible({ timeout: 5000 });
-    // XP shows like "23,223 / 25,000 xp" — use a more flexible regex
-    await expect(page.locator('header.app-header').locator('text=/[\\d,]+\\s*\\/.*xp/i')).toBeVisible({ timeout: 5000 });
-    // Level shows as "NVL" in Spanish locale (was "LVL" in English)
-    await expect(page.locator('text=/NVL\\s+\\d+/i')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('.module-label', { hasText: /planta/i })).toBeVisible({ timeout: 5000 });
+    // XP economy redesign (#1828): header shows total XP plus "+N XP para NVL M"
+    await expect(page.locator('header.app-header').locator('text=/XP para NVL\\s*\\d+/i')).toBeVisible({ timeout: 5000 });
+    // Level badge shows as "NVL" in Spanish locale — anchored + header-scoped
+    // because the XPBar badge and xpToLevel text also contain "NVL N" (#1828).
+    await expect(page.locator('header.app-header').getByText(/^NVL\s+\d+$/)).toBeVisible({ timeout: 5000 });
   });
 });
 
@@ -77,8 +78,10 @@ test.describe('Home — focus mode', () => {
     await focusBtn.click();
     // Focus mode overlay should appear
     await expect(page.locator('.focus-overlay')).toBeVisible({ timeout: 5000 });
-    // Press Escape to exit if overlay appeared
+    // Escape opens the explicit abandon confirmation — there is no silent exit.
     await page.keyboard.press('Escape');
+    await expect(page.locator('.abandon-card')).toBeVisible({ timeout: 5000 });
+    await page.locator('.abandon-card').getByRole('button', { name: /abandonar sesión/i }).click();
     await expect(page.locator('.focus-overlay')).not.toBeVisible({ timeout: 5000 });
   });
 });

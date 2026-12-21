@@ -132,6 +132,38 @@ describe('notification history (#1900)', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it('does not reuse persisted ids after reload', async () => {
+    recordNotification('old', 'info');
+    const oldId = get(notificationHistory)[0].id;
+    vi.resetModules();
+    const mod = await import('./notifications');
+    mod.recordNotification('new', 'info');
+    const history = get(mod.notificationHistory);
+    const ids = history.map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain(oldId);
+  });
+
+  it('repairs duplicate ids when hydrating from localStorage', async () => {
+    const make = (message: string, createdAt: number) => ({
+      id: 'hist-1',
+      message,
+      type: 'info',
+      createdAt,
+      read: false,
+    });
+    localStorage.setItem(
+      NOTIFICATION_HISTORY_KEY,
+      JSON.stringify([make('newer', 2), make('older', 1)])
+    );
+    vi.resetModules();
+    const mod = await import('./notifications');
+    const history = get(mod.notificationHistory);
+    expect(history).toHaveLength(2);
+    expect(new Set(history.map((e) => e.id)).size).toBe(2);
+    expect(history.map((e) => e.message)).toEqual(['newer', 'older']);
+  });
+
   it('persists history to localStorage', () => {
     showNotification('persisted', 'success');
     const raw = localStorage.getItem(NOTIFICATION_HISTORY_KEY);
