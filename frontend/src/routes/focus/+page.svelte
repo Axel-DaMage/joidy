@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import {
     Focus,
     History,
@@ -19,6 +18,7 @@
   } from '$lib/icons';
   import { api } from '$lib/api';
   import { locale } from '$lib/stores/locale';
+  import { devMode } from '$lib/stores/settings';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { rise, staggerStyle } from '$lib/utils/motion';
@@ -239,7 +239,8 @@
     ];
   });
 
-  onMount(() => {
+  $effect(() => {
+    if (!$devMode) return;
     void loadStats();
     void loadRules();
   });
@@ -250,6 +251,13 @@
 </svelte:head>
 
 <div class="focus-page">
+  {#if !$devMode}
+    <div class="focus-empty card">
+      <Focus size={28} color="var(--border)" />
+      <p>{$t('focusPage.construction')}</p>
+      <p class="caption">{$t('focusPage.constructionHint')}</p>
+    </div>
+  {:else}
   {#if loading}
     <div class="focus-loading caption">{$t('focusPage.loading')}</div>
   {:else if backendDown}
@@ -451,6 +459,7 @@
       {/if}
     </section>
   </div>
+  {/if}
 </div>
 
 <style>

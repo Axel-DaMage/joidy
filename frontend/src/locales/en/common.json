@@ -1725,6 +1725,8 @@
     "showNote": "Show note"
   },
   "focusPage": {
+    "construction": "Under Construction",
+    "constructionHint": "Enable Dev Mode in Settings to access Focus.",
     "pageTitle": "Focus — Joidy",
     "loading": "Loading focus data…",
     "backendDown": "Focus stats are unavailable right now — the API may still be starting.",

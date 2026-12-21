@@ -29,7 +29,7 @@ const NAV_ITEM_DEFS = [
   { path: '/calendar', labelKey: 'nav.calendar', icon: 'Calendar', status: 'ready' },
   { path: '/timers', labelKey: 'nav.timers', icon: 'AlarmClock', status: 'ready' },
   // Focus Mode v2 (#1912) — sessions stats + web-filter rules.
-  { path: '/focus', labelKey: 'nav.focus', icon: 'Focus', status: 'ready' },
+  { path: '/focus', labelKey: 'nav.focus', icon: 'Focus', status: 'dev' },
   // Strava integration page (#44) — appended last to keep merges clean.
   { path: '/strava', labelKey: 'nav.strava', icon: 'Activity', status: 'dev' },
   // #45 — Spotify integration (backend merged via #1448).
