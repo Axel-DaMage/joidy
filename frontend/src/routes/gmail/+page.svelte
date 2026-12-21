@@ -11,6 +11,7 @@
   } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
+  import { openExternal } from '$lib/utils/openExternal';
   import {
     isGmailAuthError,
     parseAddress,
@@ -159,7 +160,7 @@
     try {
       const before = new Map(accounts.map((a) => [a.id, a.updated_at]));
       const { url } = await api.gmail.accounts.authUrl();
-      window.open(url, '_blank', 'noopener,noreferrer');
+      await openExternal(url);
       connectPoll = setInterval(async () => {
         if (destroyed) return;
         try {
@@ -203,7 +204,7 @@
     stopConnectPolling();
     try {
       const { url } = await api.google.authUrl();
-      window.open(url, '_blank', 'noopener,noreferrer');
+      await openExternal(url);
       connectPoll = setInterval(async () => {
         if (destroyed) return;
         try {

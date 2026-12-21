@@ -6,6 +6,7 @@
   import { GoogleLogoIcon } from 'phosphor-svelte';
   import SettingsGmail from './SettingsGmail.svelte';
   import { api } from '$lib/api';
+  import { openExternal } from '$lib/utils/openExternal';
   import { showNotification } from '$lib/stores/notifications';
   import { t } from 'svelte-i18n';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
@@ -102,9 +103,9 @@
       }
 
       const data = await api.google.authUrl();
-      // No noopener/noreferrer: the callback postMessages its result back
-      // through window.opener (joidy-oauth) for the instant refresh (#1897).
-      window.open(data.url, '_blank');
+      // Browser opens keep window.opener for the instant callback (#1897);
+      // Tauri opens the default browser and relies on the poll below.
+      await openExternal(data.url, '');
       // The callback persists the tokens server-side; poll until status flips.
       googlePollInterval = setInterval(async () => {
         await checkGoogleStatus();

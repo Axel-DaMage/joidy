@@ -307,8 +307,9 @@
     color: var(--text-muted);
   }
 
-  /* Mobile-first: single column; two balanced columns on wider screens so
-     the whole dashboard stays above the fold where feasible. */
+  /* Mobile-first: single column; two balanced columns on wider screens.
+     On desktop the 2×2 grid stretches to fill the whole viewport height so
+     the dashboard uses the full screen instead of clustering at the top. */
   .today-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -317,7 +318,10 @@
   }
   @media (min-width: 900px) {
     .today-grid {
+      flex: 1;
+      min-height: 0;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: repeat(2, minmax(0, 1fr));
     }
   }
 
@@ -327,6 +331,7 @@
     flex-direction: column;
     gap: var(--s3);
     min-width: 0;
+    min-height: 0;
   }
   .panel-head {
     display: flex;
@@ -393,6 +398,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--s1);
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
   .streak-row,
   .goal-row {

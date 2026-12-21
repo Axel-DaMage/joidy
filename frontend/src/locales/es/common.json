@@ -1725,6 +1725,8 @@
     "showNote": "Mostrar nota"
   },
   "focusPage": {
+    "construction": "En Construcción",
+    "constructionHint": "Activa el Modo Desarrollo en Ajustes para acceder a Enfoque.",
     "pageTitle": "Enfoque — Joidy",
     "loading": "Cargando datos de enfoque…",
     "backendDown": "Las estadísticas de enfoque no están disponibles — la API puede estar arrancando.",

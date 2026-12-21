@@ -49,6 +49,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "@tiptap/core": "^3.35.2",
     "@tiptap/extension-code-block-lowlight": "^3.35.2",

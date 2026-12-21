@@ -24,6 +24,7 @@ tauri-build = { version = "=2.8.0", features = [] }
 tauri = { version = "=2.13.0", features = [] }
 tauri-plugin-updater = "=2.14.1"
 tauri-plugin-process = "=2.4.0"
+tauri-plugin-opener = "=2.7.3"
 # Dev-only automation bridge for MCP-driven E2E testing (#1929): exposes the
 # webview/IPC to the local MCP server over a loopback WebSocket. Registered
 # exclusively under cfg(debug_assertions) in lib.rs — release bundles never

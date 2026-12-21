@@ -355,10 +355,12 @@ jobs:
           assert conf["plugins"]["updater"]["pubkey"], "updater pubkey missing"
           assert conf["bundle"]["createUpdaterArtifacts"] is True
 
-          # Least privilege: capabilities grant core + updater (+ restart)
-          # only, and only to loopback remote origins.
+          # Least privilege: capabilities grant core + updater (+ restart) +
+          # opener (default http/https/mailto/tel URLs only) + the debug MCP
+          # bridge, and only to loopback remote origins.
           assert set(caps["permissions"]) <= {
-              "core:default", "updater:default", "process:allow-restart", "mcp-bridge:default",
+              "core:default", "updater:default", "process:allow-restart",
+              "opener:default", "mcp-bridge:default",
           }, caps["permissions"]
           for url in caps["remote"]["urls"]:
               assert "localhost" in url or "127.0.0.1" in url or "[::1]" in url, url

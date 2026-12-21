@@ -5,6 +5,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { locale } from '$lib/stores/locale';
   import { logger } from '$lib/utils/logger';
+  import { openExternal } from '$lib/utils/openExternal';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -102,7 +103,7 @@
     try {
       const before = new Map(accounts.map((a) => [a.id, a.updated_at]));
       const { url } = await api.gmail.accounts.authUrl();
-      window.open(url, '_blank');
+      await openExternal(url, '');
       connectPoll = setInterval(async () => {
         try {
           const list = await api.gmail.accounts.list();

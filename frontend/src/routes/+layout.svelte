@@ -122,6 +122,7 @@
     streakPillIcon,
   } from '$lib/services/footerStats';
   import { initGlobalErrorHandlers } from '$lib/services/globalErrors';
+  import { initExternalLinkHandler } from '$lib/services/externalLinks';
   import { initPwaPrompts } from '$lib/services/pwaPrompts';
   import { initGlobalShortcuts } from '$lib/services/globalShortcuts';
   import {
@@ -329,11 +330,15 @@
     // Global shortcuts (#1271): Cmd/Ctrl+K palette toggle +
     // `joidy:open-settings` → /settings navigation.
     const cleanupGlobalShortcuts = initGlobalShortcuts();
+    // Tauri desktop shell: external anchors open in the user's default
+    // browser via tauri-plugin-opener. No-op in plain browser tabs.
+    const cleanupExternalLinks = initExternalLinkHandler();
 
     return () => {
       cleanupPwa();
       cleanupGlobalErrors();
       cleanupGlobalShortcuts();
+      cleanupExternalLinks();
       // Stop the setup-status retry chain (scheduled timers + any retry a
       // late in-flight response would trigger, #1488).
       cleanupSetupCheck();

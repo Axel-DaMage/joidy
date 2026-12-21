@@ -13,6 +13,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { locale } from '$lib/stores/locale';
   import { logger } from '$lib/utils/logger';
+  import { openExternal } from '$lib/utils/openExternal';
   import {
     formatNumber,
     sportCategory,
@@ -192,7 +193,7 @@
     connectError = '';
     try {
       const data = await api.strava.authUrl();
-      window.open(data.url, '_blank', 'noopener,noreferrer');
+      await openExternal(data.url);
       pollInterval = setInterval(async () => {
         await loadStatus();
         if (destroyed || pollInterval === null) return;

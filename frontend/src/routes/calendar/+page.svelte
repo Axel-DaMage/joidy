@@ -709,7 +709,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    max-width: 1400px;
+    max-width: none;
     margin: 0 auto;
     padding: var(--s4) var(--s3);
     width: 100%;
@@ -721,12 +721,10 @@
 
   .planner-body {
     display: grid;
-    /* Identical flanking tracks keep the calendar column dead-center on the
-       page axis — before, the 200px rail vs ≤380px day-detail pushed the
-       calendar ~90px left of center (#1898). Both panels grow/shrink in
-       lockstep; every spare pixel beyond their 380px caps lands on the
-       calendar's 1fr middle track. */
-    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr) minmax(300px, 380px);
+    /* The left rail is capped tighter than the day-detail panel so the
+       calendar's 1fr middle track absorbs the spare width; the rail cards
+       stay readable while the grid gets the room. */
+    grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) minmax(300px, 380px);
     gap: 12px;
     flex: 1;
     min-height: 0;
