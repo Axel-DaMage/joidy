@@ -1502,7 +1502,7 @@ export const api = {
   },
 
   achievements: {
-    list: () => req<AchievementRecord[]>('GET', '/achievements', undefined, { silent: true }),
+    list: () => req<AchievementRecord[]>('GET', '/achievements/', undefined, { silent: true }),
     unlock: (achievement_key: string, unlocked_at?: string) =>
       req<AchievementUnlockResult>(
         'POST',
@@ -2234,7 +2234,7 @@ export const api = {
         vault_inbox_folder: string | null;
         ritual_day_cutoff_hour: string | null;
         configured_keys: string[];
-      }>('GET', '/config/', undefined, opts),
+      }>('GET', '/config', undefined, opts),
     update: (data: {
       gemini_api_key?: string;
       obsidian_vault_path?: string;
@@ -2263,7 +2263,7 @@ export const api = {
         message: string;
         requires_restart?: boolean;
         restart_reason?: string;
-      }>('POST', '/config/', data),
+      }>('POST', '/config', data),
     keys: () =>
       req<{
         keys: { key: string; env_key: string; public: boolean; description: string }[];
