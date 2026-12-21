@@ -1,7 +1,7 @@
 import { browser } from '$app/env';
 import { derived, writable } from 'svelte/store';
 import { api, type RitualSession, type RitualToday } from '$lib/api';
-import { SESSION_RESET_EVENT } from './session';
+import { getToken, SESSION_RESET_EVENT } from './session';
 import { logger } from '$lib/utils/logger';
 
 /**
@@ -94,6 +94,7 @@ let refreshInflight: Promise<void> | null = null;
  * GET envelope (e.g. startup_lock_enabled), otherwise callers can receive a
  * pre-write snapshot. */
 export function refreshRitual(force = false): Promise<void> {
+  if (!browser || !getToken()) return Promise.resolve();
   if (refreshInflight) {
     if (!force) return refreshInflight;
     return refreshInflight.then(() => refreshRitual(true));
