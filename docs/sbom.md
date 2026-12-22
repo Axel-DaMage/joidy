@@ -1,6 +1,6 @@
 # SBOM y Licencias de Terceros
 
-Desde #1386, cada release publica artefactos de *software bill of materials*
+Desde #1386, cada release genera artefactos de *software bill of materials*
 (SBOM) y un reporte de licencias de terceros para los cuatro servicios
 distribuidos (`api`, `ai-service`, `worker`, `frontend`).
 
@@ -13,12 +13,15 @@ Por cada imagen `d4mag3/joidy-<servicio>` publicada en Docker Hub:
 - `THIRD-PARTY-NOTICES.txt` — reporte `paquete → licencia → copyright`
   derivado de los SBOM (obligación de atribución de MIT/Apache/BSD).
 
-Los artefactos se distribuyen por dos canales:
+Los artefactos se distribuyen por estos canales:
 
-1. **GitHub Release**: adjuntos como assets descargables (job `sbom` de
-   `.github/workflows/publish.yml`).
-2. **OCI referrers**: adjuntos a cada imagen vía `oras attach`, consultables
-   con `oras discover d4mag3/joidy-api:<tag>`.
+1. **OCI referrers**: los SBOM SPDX y CycloneDX se adjuntan a cada imagen con
+   `oras attach`; consúltalos con `oras discover d4mag3/joidy-api:<tag> -o tree`.
+2. **GitHub attestations**: los SBOM y avisos de licencia quedan ligados al
+   workflow de publicación para verificar su procedencia.
+3. **GitHub Release**: solo se adjunta `THIRD-PARTY-NOTICES.txt`, el resumen
+   legible para usuarios. Los JSON SBOM se omiten de la lista de descargas para
+   mantenerla enfocada en instaladores y archivos de uso directo.
 
 ## Generación local
 
