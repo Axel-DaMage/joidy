@@ -9,6 +9,7 @@ exit is not restarted and that ``CancelledError`` propagates.
 import asyncio
 import os
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +23,15 @@ from main import (
     MAX_RESTARTS,
     _supervise,
 )
+
+
+class LoggingConfigTest(unittest.TestCase):
+    def test_settings_honors_native_desktop_log_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            from config import Settings
+
+            settings = Settings(log_dir=tmp)
+            self.assertEqual(settings.log_dir, tmp)
 
 
 def _sleep_stub(delay):

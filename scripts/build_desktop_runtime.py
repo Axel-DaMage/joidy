@@ -83,6 +83,14 @@ def stage_frontend() -> None:
     # lockfile-installed dependency tree until a measured runtime-only
     # dependency manifest can safely replace it.
     shutil.copytree(frontend / "node_modules", destination / "node_modules")
+    (destination / "start.mjs").write_text(
+        "import { createInterface } from 'node:readline';\n"
+        "await import('./build/index.js');\n"
+        "createInterface({ input: process.stdin }).once('line', (line) => {\n"
+        "  if (line.trim() === 'shutdown') process.exit(0);\n"
+        "});\n",
+        encoding="utf-8",
+    )
 
 
 def stage_pglite() -> None:

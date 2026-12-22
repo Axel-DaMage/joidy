@@ -203,7 +203,7 @@ impl DesktopRuntime {
         let frontend_origin = format!("http://127.0.0.1:{frontend_port}");
         let frontend_log = open_log(&logs_dir.join("frontend.log")).map_err(io_error)?;
         let frontend = Command::new(&node)
-            .arg("build")
+            .arg("start.mjs")
             .current_dir(&frontend_dir)
             .env("NODE_ENV", "production")
             .env("HOST", "127.0.0.1")

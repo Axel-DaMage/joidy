@@ -362,6 +362,9 @@ jobs:
               conf["build"]["frontendDist"]
           assert "runtime/" in conf["bundle"]["resources"], conf["bundle"]["resources"]
           assert "without Docker" in conf["bundle"]["longDescription"]
+          release_workflow = pathlib.Path(".github/workflows/desktop-release.yml").read_text()
+          assert "unsigned.json" in release_workflow
+          assert '"createUpdaterArtifacts": false' in release_workflow
 
           # Updater manifest must come from this repo's GitHub Releases.
           endpoints = conf["plugins"]["updater"]["endpoints"]
