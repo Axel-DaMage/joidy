@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Stage native service runtimes for the Tauri release bundle."""
+
+from __future__ import annotations
+
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DESKTOP = ROOT / "desktop"
+RUNTIME = DESKTOP / "src-tauri" / "runtime"
+PYINSTALLER_VERSION = "6.19.0"
+SERVICES = {
+    "api": {
+        "requirements": ROOT / "api" / "requirements.txt",
+        "module": "main",
+        "entrypoint": "api",
+        "collect": ("models", "routers", "repositories", "services", "routers.integrations"),
+    },
+    "ai-service": {
+        "requirements": ROOT / "ai-service" / "requirements.txt",
+        "module": "main",
+        "entrypoint": "api",
+        "collect": ("clients",),
+        "collect_all": ("numpy", "scipy", "sklearn"),
+    },
+    "worker": {
+        "requirements": ROOT / "worker" / "requirements.txt",
+        "module": "main",
+        "entrypoint": "worker",
+        "collect": ("tasks", "watchers"),
+    },
+}
+
+
+def run(command: list[str], *, cwd: Path | None = None) -> None:
+    subprocess.run(command, cwd=cwd, check=True)
+
+
+def runtime_executable_name(name: str) -> str:
+    return f"{name}.exe" if os.name == "nt" else name
+
+
+def prepare_output() -> None:
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    for generated in ("frontend", "pglite", "services"):
+        path = RUNTIME / generated
+        if path.exists():
+            shutil.rmtree(path)
+    for node_name in ("node", "node.exe"):
+        node_path = RUNTIME / node_name
+        if node_path.exists():
+            node_path.unlink()
+    (RUNTIME / "services").mkdir()
+
+
+def stage_node_runtime() -> None:
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("Node.js is required to build the desktop bundle")
+    version = subprocess.check_output([node, "--version"], text=True).strip().lstrip("v")
+    major, minor, *_ = (int(part) for part in version.split("."))
+    if (major, minor) < (22, 19):
+        raise RuntimeError(f"Node.js >=22.19 is required, found {version}")
+    shutil.copy2(node, RUNTIME / runtime_executable_name("node"))
+
+
+def stage_frontend() -> None:
+    frontend = ROOT / "frontend"
+    run(["npm", "ci", "--no-audit", "--no-fund"], cwd=frontend)
+    run(["npm", "run", "build"], cwd=frontend)
+
+    destination = RUNTIME / "frontend"
+    destination.mkdir()
+    shutil.copytree(frontend / "build", destination / "build")
+    # SvelteKit's adapter-node server imports @sveltejs/kit at runtime. The
+    # project currently declares Kit as a dev dependency, so preserve the
+    # lockfile-installed dependency tree until a measured runtime-only
+    # dependency manifest can safely replace it.
+    shutil.copytree(frontend / "node_modules", destination / "node_modules")
+
+
+def stage_pglite() -> None:
+    spike = DESKTOP / "pglite-spike"
+    run(["npm", "ci", "--no-audit", "--no-fund"], cwd=spike)
+    destination = RUNTIME / "pglite"
+    destination.mkdir()
+    shutil.copytree(spike / "node_modules", destination / "node_modules")
+    shutil.copytree(spike / "src", destination / "src")
+
+
+def entrypoint_source(entrypoint: str, module: str) -> str:
+    if entrypoint == "worker":
+        return (
+            "import asyncio\n"
+            "import sys\n"
+            "import threading\n"
+            f"from {module} import main, request_shutdown\n"
+            "if __name__ == '__main__':\n"
+            "    loop = asyncio.new_event_loop()\n"
+            "    asyncio.set_event_loop(loop)\n"
+            "    threading.Thread(target=lambda: (sys.stdin.readline(), "
+            "loop.call_soon_threadsafe(request_shutdown)), daemon=True).start()\n"
+            "    loop.run_until_complete(main())\n"
+            "    loop.close()\n"
+        )
+    return (
+        "import os\n"
+        "import sys\n"
+        "import threading\n"
+        "import uvicorn\n"
+        f"from {module} import app\n"
+        "if __name__ == '__main__':\n"
+        "    server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', "
+        "port=int(os.environ['PORT']), workers=1, proxy_headers=False))\n"
+        "    threading.Thread(target=lambda: (sys.stdin.readline(), "
+        "setattr(server, 'should_exit', True)), daemon=True).start()\n"
+        "    server.run()\n"
+    )
+
+
+def build_service(name: str, spec: dict, work_root: Path) -> None:
+    service_dir = ROOT / name
+    build_dir = work_root / name
+    venv_dir = build_dir / "venv"
+    build_dir.mkdir(parents=True)
+    run([sys.executable, "-m", "venv", str(venv_dir)])
+    python = venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    run(
+        [
+            str(python),
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "-r",
+            str(spec["requirements"]),
+            f"pyinstaller=={PYINSTALLER_VERSION}",
+        ]
+    )
+
+    entrypoint = build_dir / "desktop_entry.py"
+    entrypoint.write_text(entrypoint_source(spec["entrypoint"], spec["module"]), encoding="utf-8")
+    args = [
+        str(python),
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--onedir",
+        "--name",
+        f"joidy-{name}",
+        "--distpath",
+        str(build_dir / "dist"),
+        "--workpath",
+        str(build_dir / "work"),
+        "--specpath",
+        str(build_dir),
+        "--paths",
+        str(service_dir),
+    ]
+    for package in spec.get("collect", ()):
+        args.extend(("--collect-submodules", package))
+    for package in spec.get("collect_all", ()):
+        args.extend(("--collect-all", package))
+    if name == "api":
+        separator = ";" if os.name == "nt" else ":"
+        args.extend(("--collect-submodules", "alembic"))
+        args.extend(
+            (
+                "--add-data",
+                f"{service_dir / 'alembic.ini'}{separator}.",
+                "--add-data",
+                f"{service_dir / 'alembic'}{separator}alembic",
+            )
+        )
+    args.append(str(entrypoint))
+    run(args, cwd=service_dir)
+
+    built_dir = build_dir / "dist" / f"joidy-{name}"
+    if not built_dir.is_dir():
+        raise RuntimeError(f"PyInstaller did not produce the expected directory: {built_dir}")
+    destination = RUNTIME / "services" / name
+    shutil.copytree(built_dir, destination)
+    executable = destination / runtime_executable_name(f"joidy-{name}")
+    if not executable.is_file():
+        raise RuntimeError(f"PyInstaller did not produce the expected executable: {executable}")
+
+
+def main() -> None:
+    if sys.version_info[:2] != (3, 12):
+        raise RuntimeError(f"Python 3.12 is required to build service sidecars, found {platform.python_version()}")
+    prepare_output()
+    stage_node_runtime()
+    stage_frontend()
+    stage_pglite()
+    with tempfile.TemporaryDirectory(prefix="joidy-desktop-runtime-") as temp:
+        work_root = Path(temp)
+        for service, spec in SERVICES.items():
+            build_service(service, spec, work_root)
+    print(f"Native desktop runtimes staged in {RUNTIME}")
+
+
+if __name__ == "__main__":
+    main()

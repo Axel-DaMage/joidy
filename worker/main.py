@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import logging
 import signal
+import sys
 
 from logging_config import setup_logging
 from metrics_server import start_metrics_server
@@ -32,6 +33,12 @@ HEARTBEAT_INTERVAL = 30.0
 MAX_RESTARTS = 5
 INITIAL_BACKOFF = 1.0
 MAX_BACKOFF = 60.0
+_shutdown_requested: asyncio.Event | None = None
+
+
+def request_shutdown() -> None:
+    if _shutdown_requested is not None:
+        _shutdown_requested.set()
 
 
 async def _heartbeat(name: str) -> None:
@@ -113,6 +120,8 @@ async def _supervise(name: str, coro_factory) -> None:
 
 
 async def main():
+    global _shutdown_requested
+    _shutdown_requested = asyncio.Event()
     setup_logging()
     logger.info("[worker] Joidy Worker starting...")
 
@@ -138,9 +147,21 @@ async def main():
             if task.get_name() != "vault_watcher":
                 task.cancel()
 
+    async def wait_for_shutdown_request():
+        await _shutdown_requested.wait()
+        shutdown(signal.SIGTERM)
+
+    shutdown_waiter = asyncio.create_task(wait_for_shutdown_request())
     loop = asyncio.get_event_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, lambda s=sig: shutdown(s))
+    if sys.platform == "win32":
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(
+                sig,
+                lambda signum, _frame: loop.call_soon_threadsafe(shutdown, signal.Signals(signum)),
+            )
+    else:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, lambda s=sig: shutdown(s))
 
     try:
         # No return_exceptions=True: _supervise catches and records crashes so
@@ -148,6 +169,9 @@ async def main():
         # silently swallowed.
         await asyncio.gather(*tasks)
     finally:
+        shutdown_waiter.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await shutdown_waiter
         remaining = [t for t in tasks if not t.done()]
         if remaining:
             _, pending = await asyncio.wait(remaining, timeout=SHUTDOWN_TIMEOUT)
@@ -155,6 +179,7 @@ async def main():
                 t.cancel()
                 logger.warning("[worker] Task %s forcefully cancelled after timeout", t.get_name())
         logger.info("[worker] Stopped.")
+        _shutdown_requested = None
 
 
 if __name__ == "__main__":
