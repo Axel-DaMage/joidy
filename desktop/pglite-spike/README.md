@@ -5,20 +5,24 @@
 
 This prototype tests whether PGlite can replace the Docker PostgreSQL runtime
 for a single-user desktop install while keeping the existing PostgreSQL client
-protocol and pgvector semantics. It is not wired into the Tauri app and must
-not be used as a production database yet.
+protocol and pgvector semantics. Its authenticated loopback control server
+supports backup and orderly shutdown for the desktop supervisor.
 
 ```bash
 npm ci
 npm test
-JOIDY_PGLITE_DATA_DIR="$HOME/.local/share/joidy-pglite-spike" npm start
+JOIDY_PGLITE_DATA_DIR="$HOME/.local/share/joidy-pglite-spike" \
+JOIDY_PGLITE_CONTROL_PORT=55433 \
+JOIDY_PGLITE_CONTROL_TOKEN="$(openssl rand -hex 32)" npm start
 ```
 
-The server binds only to `127.0.0.1`. It has no TLS or production authentication;
-do not expose it on a LAN or use it for real user data. The tests cover the
-PostgreSQL wire protocol, pgvector distance operator, concurrent multi-statement
-transactions, and persistence after a clean restart. Passing them does not
-establish compatibility with Joidy's full Alembic history or request workload.
+The PostgreSQL wire-protocol and control servers bind only to `127.0.0.1`.
+The control server requires a random bearer token for `POST /backup` and
+`POST /shutdown`; `GET /health` is unauthenticated and returns no state. Never
+expose either port to a LAN. The tests cover the protocol, pgvector distance
+operator, concurrent transactions, persistence, control authentication, backup
+archive output, and orderly shutdown. Passing them does not establish
+compatibility with Joidy's full Alembic history or request workload.
 
 ## Findings
 
@@ -44,9 +48,8 @@ DATABASE_URL=postgresql+psycopg2://postgres:postgres@127.0.0.1:55432/postgres \
 PYTHONPATH=. python -c 'from database import init_db; init_db()'
 ```
 
-This only verifies migrations and DB protocol operations; the prototype is
-not wired into Tauri and does not yet validate the API/AI request workload,
-upgrade of an existing PostgreSQL 16 data set, or packaged sidecar behavior.
-Those are required gates before selecting PGlite for production. If PostgreSQL
-19 compatibility or the serialized transaction workload is unacceptable,
-package native PostgreSQL + pgvector sidecars instead.
+This only verifies migrations and DB protocol operations; it does not yet
+validate the API/AI request workload, upgrade of an existing PostgreSQL 16 data
+set, or packaged sidecar behavior. Those remain required production gates. If
+PostgreSQL 19 compatibility or the serialized transaction workload is
+unacceptable, package native PostgreSQL + pgvector sidecars instead.

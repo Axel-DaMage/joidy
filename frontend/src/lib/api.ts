@@ -1,8 +1,7 @@
 // API base URL — the browser resolves it at runtime (PUBLIC_API_URL →
 // PUBLIC_API_PORT → VITE_API_URL → hostname:8000, see utils/apiBase.ts,
-// #1487/#1582); SSR uses INTERNAL_API_URL (Docker internal network). This
-// prevents network failures when SvelteKit server-renders pages inside the
-// container where localhost:PORT isn't mapped.
+// #1487/#1582); SSR uses INTERNAL_API_URL (Docker internal network) when set,
+// otherwise it uses the runtime API URL/port for the native desktop bundle.
 import { browser } from '$app/env';
 import { PUBLIC_API_PORT, PUBLIC_API_URL } from '$app/env/public';
 import { showNotification } from './stores/notifications';
@@ -19,6 +18,13 @@ import type {
   StravaSyncResult,
 } from './strava/types';
 
+const serverApiBase =
+  (import.meta.env.VITE_INTERNAL_API_URL as string | undefined) ||
+  (process.env.PUBLIC_API_URL ||
+    (process.env.PUBLIC_API_PORT
+      ? `http://127.0.0.1:${process.env.PUBLIC_API_PORT}`
+      : 'http://api:8000'));
+
 export const BASE = browser
   ? resolveBrowserApiBase(
       PUBLIC_API_URL,
@@ -26,7 +32,7 @@ export const BASE = browser
       import.meta.env.VITE_API_URL as string | undefined,
       window.location
     )
-  : (import.meta.env.VITE_INTERNAL_API_URL as string) || 'http://api:8000';
+  : serverApiBase;
 
 /** WebSocket URL for live updates — derived from the same resolved BASE so a
  * port-fallback'd API_PORT applies to the socket too (#1487). https maps to
