@@ -53,7 +53,7 @@ def init_db():
 
 
 # Import all models so they are registered with Base.metadata.
-from models import *  # noqa: E402,F401
+from models import *  # noqa: E402
 
 # Stable advisory-lock key used to serialize Alembic migrations across
 # uvicorn workers on cold start (#816). With ``--workers N`` every worker
@@ -142,9 +142,12 @@ def _run_migrations() -> None:
                     text("SELECT pg_advisory_lock(:key)"),
                     {"key": _ALEMBIC_ADVISORY_LOCK_KEY},
                 )
+                lock_conn.commit()
+                cfg.attributes["connection"] = lock_conn
                 try:
                     command.upgrade(cfg, "head")
                 finally:
+                    lock_conn.rollback()
                     lock_conn.execute(
                         text("SELECT pg_advisory_unlock(:key)"),
                         {"key": _ALEMBIC_ADVISORY_LOCK_KEY},

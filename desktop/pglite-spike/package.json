@@ -1,0 +1,19 @@
+{
+  "name": "joidy-pglite-spike",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Compatibility spike for a local PGlite + pgvector runtime",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite-pgvector": "0.1.3",
+    "@electric-sql/pglite-socket": "0.3.4"
+  },
+  "devDependencies": {
+    "pg": "8.23.1"
+  }
+}
