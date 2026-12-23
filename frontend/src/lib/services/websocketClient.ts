@@ -14,6 +14,7 @@ import { loadStats } from '$lib/stores/gamification';
 import { queueNotificationIfActive } from '$lib/stores/focusMode';
 import { recordNotification } from '$lib/stores/notifications';
 import { createVaultSyncBurst } from '$lib/utils/vaultSyncBurst';
+import { isLocalNoteEcho } from '$lib/utils/localNoteEcho';
 import { logger } from '$lib/utils/logger';
 
 // Vault sync indicator state (#73) — consumed by the layout's header pill.
@@ -136,7 +137,9 @@ export function initWebSocketClient(): () => void {
           }
           scheduleNotesRefresh();
         } else if (msg.type === 'note_updated') {
-          if (!get(vaultSyncActive)) {
+          // Echoes of our own saves (autosave round-trips) stay silent — the
+          // editor's "Guardado" chip already confirms them locally (#1947).
+          if (!get(vaultSyncActive) && !isLocalNoteEcho(msg.note_id)) {
             queueNotificationIfActive(
               get(t)('layout.noteUpdated', { values: { title: msg.title } }),
               'info',
