@@ -187,6 +187,8 @@
       "locationPlaceholder": "Add a location",
       "description": "Description",
       "descriptionPlaceholder": "Notes, agenda, links…",
+      "viewFormatted": "View formatted",
+      "editSource": "Edit source",
       "attendees": "Attendees",
       "attendeesPlaceholder": "email@example.com, …",
       "goal": "Linked goal",
