@@ -211,11 +211,12 @@
     gap: 6px;
     background: transparent;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r-lg);
     color: var(--text-secondary);
     font-size: 12px;
     padding: 5px 10px;
     cursor: pointer;
+    white-space: nowrap;
   }
 
   .back-btn:hover {
@@ -235,11 +236,12 @@
     gap: 5px;
     background: transparent;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r-lg);
     color: var(--text-secondary);
     font-size: 12px;
     padding: 5px 10px;
     cursor: pointer;
+    white-space: nowrap;
   }
 
   .gmail-view-actions button:hover {
@@ -255,7 +257,7 @@
 
   .gmail-card {
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--surface);
     overflow: hidden;
   }
@@ -387,7 +389,7 @@
     gap: 10px;
     padding: 6px 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r-lg);
     background: var(--elevated, transparent);
   }
 
@@ -412,7 +414,7 @@
     justify-content: center;
     background: transparent;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-lg-md);
     color: var(--text-secondary);
     padding: 4px 6px;
     cursor: pointer;

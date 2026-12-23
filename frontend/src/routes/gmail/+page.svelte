@@ -615,13 +615,15 @@
 />
 
 <style>
+  /* Outer view spacing standard: the body uses padding: var(--s3). Width is
+     responsive — capped at 1200px so the reader stays readable on ultrawide. */
   .gmail-page {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    max-width: 760px;
+    gap: var(--s3);
+    max-width: min(1200px, 100%);
     margin: 0 auto;
-    padding: 16px 8px;
+    padding: var(--s3);
   }
 
   .gmail-header {
@@ -643,12 +645,13 @@
     gap: 5px;
     padding: 5px 12px;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--r-full);
     background: var(--accent);
     color: #fff;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
+    white-space: nowrap;
   }
 
   .compose-btn:hover {
@@ -661,12 +664,14 @@
     gap: 4px;
     padding: 5px 10px;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--r-full);
     background: transparent;
     color: var(--text-secondary);
     font-size: 12px;
     cursor: pointer;
     transition: all 0.15s ease;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .filter-chip:hover:not(:disabled) {
@@ -688,16 +693,23 @@
   .unread-count {
     background: var(--xp, #c8a96e);
     color: #1a1a1a;
-    border-radius: 999px;
+    border-radius: var(--r-full);
     font-size: 10px;
     font-weight: 700;
     padding: 0 6px;
   }
 
+  /* Chip rows scroll instead of wrapping (pattern: .header-tabs / .gf-group) —
+     chip labels must never split across two lines inside a chip. */
   .account-chips {
     display: flex;
-    flex-wrap: wrap;
     gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .account-chips::-webkit-scrollbar {
+    display: none;
   }
 
   .add-account {
@@ -716,7 +728,7 @@
     gap: 8px;
     padding: 8px 12px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r-lg);
     color: var(--text-muted);
     background: var(--surface);
   }
@@ -737,8 +749,13 @@
 
   .label-chips {
     display: flex;
-    flex-wrap: wrap;
     gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .label-chips::-webkit-scrollbar {
+    display: none;
   }
 
   .reconnect-banner {
@@ -747,7 +764,7 @@
     gap: 8px;
     padding: 10px 14px;
     border: 1px solid var(--xp, #c8a96e);
-    border-radius: 10px;
+    border-radius: var(--r-lg);
     background: color-mix(in srgb, var(--xp, #c8a96e) 10%, transparent);
     color: var(--text-primary);
     font-size: 12px;
