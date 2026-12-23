@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import {
     api,
     type EmailAccount,
@@ -9,6 +8,14 @@
     type GmailMessage,
     type GmailSendInput,
   } from '$lib/api';
+  import {
+    loadGmailListCache,
+    saveGmailListCache,
+    loadGmailStatusCache,
+    saveGmailStatusCache,
+    sessionDetails,
+    sessionHydration,
+  } from '$lib/utils/gmailCache';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { openExternal } from '$lib/utils/openExternal';
@@ -66,10 +73,12 @@
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   // ── Detail cache + hydration ───────────────────────────────────────────────
-  const details = new SvelteMap<string, GmailMessage>();
-  const detailInflight = new SvelteSet<string>();
-  const hydrateQueue: string[] = [];
-  let activeHydration = 0;
+  // Session-scoped (#1948): hydrated sender/subject survive page remounts, so
+  // re-entering the inbox paints rows instantly instead of showing "…" and
+  // re-fetching details through the slow Gmail proxy.
+  const details = sessionDetails;
+  const detailInflight = sessionHydration.inflight;
+  const hydrateQueue = sessionHydration.queue;
   let selected = $state<GmailMessage | null>(null);
   let detailLoading = $state(false);
 
@@ -109,10 +118,13 @@
     try {
       status = await api.gmail.status(selectedAccountId ?? undefined);
       statusLoading = false;
+      saveGmailStatusCache(selectedAccountId, status);
       // autoRefresh=false on the auth-error path: re-firing refreshList after
       // a 401 would just hit the same 401 and loop (list → status → list).
       if (status.connected && autoRefresh) void refreshList();
     } catch (e) {
+      // A transient probe failure must not flip the page to "connect": keep
+      // the last known (cached) status when we have one (#1948).
       logger.error(e);
       statusLoading = false;
     }
@@ -128,6 +140,8 @@
     details.clear();
     detailInflight.clear();
     hydrateQueue.length = 0;
+    // Paint the new account's persisted list while its status/list revalidate (#1948).
+    restoreCachedList();
     void loadStatus();
   }
 
@@ -259,6 +273,18 @@
         totalEstimate = page.result_size_estimate ?? null;
         // Drop queued hydration ids for rows that just left the view.
         hydrateQueue.length = 0;
+        // Persist the fresh first page for the next visit (#1948). Appends and
+        // searches are not cached: a partial token/page would skip messages.
+        if (!searchQuery.trim()) {
+          saveGmailListCache({
+            accountId: selectedAccountId,
+            labelFilter,
+            messages: page.messages,
+            nextPageToken: page.next_page_token,
+            totalEstimate,
+            ts: Date.now(),
+          });
+        }
       }
       scheduleHydration();
     } catch (e) {
@@ -273,6 +299,18 @@
       listLoading = false;
       loadingMore = false;
     }
+  }
+
+  /** Paint the persisted list for the current account+label, if any (#1948).
+   * Search results are never cached — they change with every keystroke. */
+  function restoreCachedList(): void {
+    if (searchQuery.trim()) return;
+    const cached = loadGmailListCache(selectedAccountId, labelFilter);
+    if (!cached) return;
+    messages = cached.messages;
+    nextPageToken = cached.nextPageToken;
+    totalEstimate = cached.totalEstimate;
+    scheduleHydration();
   }
 
   function onSearchInput(): void {
@@ -298,11 +336,11 @@
   }
 
   async function pumpHydration(): Promise<void> {
-    while (hydrateQueue.length > 0 && activeHydration < HYDRATE_CONCURRENCY) {
+    while (hydrateQueue.length > 0 && sessionHydration.active < HYDRATE_CONCURRENCY) {
       const id = hydrateQueue.shift();
       if (!id || details.has(id) || detailInflight.has(id)) continue;
       detailInflight.add(id);
-      activeHydration++;
+      sessionHydration.active++;
       api
         .gmail.get(id, selectedAccountId ?? undefined)
         .then((msg) => {
@@ -320,7 +358,7 @@
         })
         .finally(() => {
           detailInflight.delete(id);
-          activeHydration--;
+          sessionHydration.active--;
           void pumpHydration();
         });
     }
@@ -441,6 +479,15 @@
   onMount(async () => {
     // Accounts first — they decide which credential path status/list use.
     await loadAccounts();
+    // Stale-while-revalidate (#1948): paint the last known status/list right
+    // away so re-entering the inbox never shows an empty page, then let
+    // loadStatus → refreshList revalidate everything in the background.
+    const cachedStatus = loadGmailStatusCache(selectedAccountId);
+    if (cachedStatus) {
+      status = cachedStatus;
+      statusLoading = false;
+    }
+    restoreCachedList();
     void loadStatus();
   });
 
