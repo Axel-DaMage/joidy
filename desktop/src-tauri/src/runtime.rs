@@ -12,11 +12,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+use std::os::unix::process::CommandExt as _;
+
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
-const STOP_TIMEOUT: Duration = Duration::from_secs(10);
+const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 pub struct RuntimeState {
@@ -112,11 +115,12 @@ impl DesktopRuntime {
         let pglite = Command::new(&node)
             .arg(resources.join("pglite/src/server.mjs"))
             .current_dir(resources.join("pglite"))
+            .stdin(Stdio::piped())
+            .process_group(0)
             .env("JOIDY_PGLITE_DATA_DIR", database_dir.join("pglite"))
             .env("JOIDY_PGLITE_PORT", pglite_port.to_string())
             .env("JOIDY_PGLITE_CONTROL_PORT", pglite_control_port.to_string())
             .env("JOIDY_PGLITE_CONTROL_TOKEN", &pglite_control_token)
-            .stdin(Stdio::piped())
             .stdout(Stdio::from(pglite_log.try_clone().map_err(io_error)?))
             .stderr(Stdio::from(pglite_log))
             .spawn()
@@ -205,6 +209,7 @@ impl DesktopRuntime {
         let frontend = Command::new(&node)
             .arg("start.mjs")
             .current_dir(&frontend_dir)
+            .process_group(0)
             .env("NODE_ENV", "production")
             .env("HOST", "127.0.0.1")
             .env("PORT", frontend_port.to_string())
@@ -247,6 +252,8 @@ impl DesktopRuntime {
             .stdin(Stdio::piped())
             .stdout(Stdio::from(log.try_clone().map_err(io_error)?))
             .stderr(Stdio::from(log));
+        #[cfg(unix)]
+        command.process_group(0);
         for (key, value) in env {
             command.env(key, value);
         }
@@ -512,6 +519,15 @@ fn stop_child(name: &str, mut child: Child) {
         Err(error) => eprintln!("joidy-desktop: could not inspect {name} before shutdown: {error}"),
     }
 
+    #[cfg(unix)]
+    {
+        use nix::{
+            sys::signal::{killpg, Signal},
+            unistd::Pid,
+        };
+        let _ = killpg(Pid::from_raw(child.id() as i32), Signal::SIGTERM);
+    }
+
     match child.stdin.as_mut() {
         Some(stdin) => {
             if let Err(error) = stdin.write_all(b"shutdown\n").and_then(|_| stdin.flush()) {
@@ -535,6 +551,14 @@ fn stop_child(name: &str, mut child: Child) {
         }
     }
     eprintln!("joidy-desktop: forcing {name} to stop after timeout");
+    #[cfg(unix)]
+    {
+        use nix::{
+            sys::signal::{killpg, Signal},
+            unistd::Pid,
+        };
+        let _ = killpg(Pid::from_raw(child.id() as i32), Signal::SIGKILL);
+    }
     let _ = child.kill();
     let _ = child.wait();
 }

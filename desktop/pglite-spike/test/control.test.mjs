@@ -36,7 +36,7 @@ test('authenticated control API exports a restorable backup and shuts down clean
       JOIDY_PGLITE_CONTROL_PORT: String(controlPort),
       JOIDY_PGLITE_CONTROL_TOKEN: token
     },
-    stdio: ['ignore', 'pipe', 'pipe']
+    stdio: ['pipe', 'pipe', 'pipe']
   });
 
   let exited = false;

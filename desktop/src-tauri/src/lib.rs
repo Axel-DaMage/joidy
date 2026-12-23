@@ -7,6 +7,43 @@ mod runtime;
 
 use tauri::Manager;
 
+/// Block SIGTERM/SIGINT on the main thread. This MUST run before Tauri builds
+/// the window: a process-directed signal is delivered to any thread that does
+/// not block it, and the webkit/GTK threads spawned during build() would
+/// otherwise take it with the default action (instant death, exit 143) before
+/// the sigwait thread ever sees it. Threads spawned after the block inherit
+/// the mask, so the sigwait consumer below is the only possible recipient.
+#[cfg(unix)]
+fn block_shutdown_signals() -> Result<(), String> {
+    use nix::sys::signal::{pthread_sigmask, SigSet, SigmaskHow, Signal};
+
+    let mut signals = SigSet::empty();
+    signals.add(Signal::SIGTERM);
+    signals.add(Signal::SIGINT);
+    pthread_sigmask(SigmaskHow::SIG_BLOCK, Some(&signals), None)
+        .map_err(|error| format!("Cannot block desktop shutdown signals: {error}"))
+}
+
+/// Consume the (already blocked) shutdown signals on a dedicated thread:
+/// sigwait() only wakes for signals blocked on the calling thread, and this
+/// thread inherits the mask from block_shutdown_signals. The supervisor stop
+/// is idempotent (RuntimeState::stop takes the runtime out of its slot), so
+/// the RunEvent::Exit handler running stop() again is a no-op.
+#[cfg(unix)]
+fn spawn_shutdown_wait(app_handle: tauri::AppHandle) {
+    use nix::sys::signal::{SigSet, Signal};
+
+    let mut signals = SigSet::empty();
+    signals.add(Signal::SIGTERM);
+    signals.add(Signal::SIGINT);
+    std::thread::spawn(move || {
+        if signals.wait().is_ok() {
+            app_handle.state::<runtime::RuntimeState>().stop();
+            app_handle.exit(0);
+        }
+    });
+}
+
 /// Development default remains the existing Docker-backed frontend.
 #[cfg(debug_assertions)]
 const DEFAULT_SERVER_URL: &str = "http://localhost:3000";
@@ -32,6 +69,16 @@ fn configured_server_url() -> Option<tauri::Url> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First statement on purpose — see block_shutdown_signals: the mask has to
+    // be in place before any Tauri/webkit thread exists. A failure here is not
+    // fatal: the sidecars still exit on stdin EOF when this process dies.
+    #[cfg(unix)]
+    {
+        if let Err(error) = block_shutdown_signals() {
+            eprintln!("joidy-desktop: {error}");
+        }
+    }
+
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
@@ -53,6 +100,8 @@ pub fn run() {
     builder
         .setup(|app| {
             app.manage(runtime::RuntimeState::default());
+            #[cfg(unix)]
+            spawn_shutdown_wait(app.handle().clone());
             let remote_url = configured_server_url();
             let target = if let Some(url) = remote_url {
                 url
