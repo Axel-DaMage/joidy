@@ -22,7 +22,7 @@
   } from '$lib/components/calendar/types';
   import { createCalendarData } from '$lib/components/calendar/calendarData.svelte';
   import { createCalendarRanges, AGENDA_DAYS } from '$lib/components/calendar/calendarRanges.svelte';
-  import { createEventEditor } from '$lib/components/calendar/eventEditor.svelte';
+  import { createEventEditor } from '$lib/components/calendar/eventEditorController.svelte';
   import { createCalendarDnd } from '$lib/components/calendar/calendarDnd.svelte';
   import { createPlanSuggestions } from '$lib/components/calendar/planSuggestions.svelte';
   import { createRitualSchedule } from '$lib/components/calendar/ritualSchedule.svelte';
