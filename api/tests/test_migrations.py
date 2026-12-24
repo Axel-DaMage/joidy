@@ -91,6 +91,9 @@ class _FakeConnection:
     def commit(self):
         self._recorder.append(("commit", None))
 
+    def rollback(self):
+        self._recorder.append(("rollback", None))
+
 
 class _FakeEngine:
     def __init__(
@@ -104,9 +107,11 @@ class _FakeEngine:
         self._recorder = recorder
         self._version_nums = version_nums
         self._probe_error = probe_error
+        self.connection = None
 
     def connect(self):
-        return _FakeConnection(self._recorder, self._version_nums, self._probe_error)
+        self.connection = _FakeConnection(self._recorder, self._version_nums, self._probe_error)
+        return self.connection
 
 
 class RunMigrationsTest(unittest.TestCase):
@@ -121,16 +126,23 @@ class RunMigrationsTest(unittest.TestCase):
             _run_migrations()
 
         upgrade_mock.assert_called_once()
-        # Expect: lock, unlock, commit (in that order).
-        self.assertEqual(len(recorder), 3)
+        # Expect: lock, commit the lock-acquisition transaction, rollback any
+        # migration transaction, unlock, commit the unlock transaction.
+        self.assertEqual(len(recorder), 5)
         lock_sql, lock_params = recorder[0]
-        unlock_sql, unlock_params = recorder[1]
-        commit_marker = recorder[2]
+        lock_commit = recorder[1]
+        migration_rollback = recorder[2]
+        unlock_sql, unlock_params = recorder[3]
+        unlock_commit = recorder[4]
         self.assertIn("pg_advisory_lock", lock_sql)
         self.assertEqual(lock_params, {"key": _ALEMBIC_ADVISORY_LOCK_KEY})
+        self.assertEqual(lock_commit, ("commit", None))
+        self.assertEqual(migration_rollback, ("rollback", None))
         self.assertIn("pg_advisory_unlock", unlock_sql)
         self.assertEqual(unlock_params, {"key": _ALEMBIC_ADVISORY_LOCK_KEY})
-        self.assertEqual(commit_marker, ("commit", None))
+        self.assertEqual(unlock_commit, ("commit", None))
+        cfg = upgrade_mock.call_args.args[0]
+        self.assertIs(cfg.attributes.get("connection"), fake_engine.connection)
 
     def test_no_advisory_lock_on_non_postgresql(self):
         recorder: list = []
@@ -181,9 +193,10 @@ class RunMigrationsTest(unittest.TestCase):
 
         # Lock must still be released and committed even on failure —
         # otherwise a crashed migration would wedge every other worker.
-        self.assertEqual(len(recorder), 3)
-        self.assertIn("pg_advisory_unlock", recorder[1][0])
-        self.assertEqual(recorder[2], ("commit", None))
+        self.assertEqual(len(recorder), 5)
+        self.assertEqual(recorder[2], ("rollback", None))
+        self.assertIn("pg_advisory_unlock", recorder[3][0])
+        self.assertEqual(recorder[4], ("commit", None))
 
 
 class MissingRevisionDetectionTest(unittest.TestCase):
@@ -216,11 +229,20 @@ class MissingRevisionDetectionTest(unittest.TestCase):
 
     def test_missing_revision_id_extraction(self):
         cases = [
-            (CommandError("Can't locate revision identified by 'b4c5d6e7f8a9'"), "b4c5d6e7f8a9"),
-            (CommandError("Can't locate revision identified by '0001_initial'"), "0001_initial"),
+            (
+                CommandError("Can't locate revision identified by 'b4c5d6e7f8a9'"),
+                "b4c5d6e7f8a9",
+            ),
+            (
+                CommandError("Can't locate revision identified by '0001_initial'"),
+                "0001_initial",
+            ),
             # Non-CommandError type carrying the same message (other alembic
             # versions may raise differently) still extracts via message match.
-            (RuntimeError("Can't locate revision identified by 'deadbeef00'"), "deadbeef00"),
+            (
+                RuntimeError("Can't locate revision identified by 'deadbeef00'"),
+                "deadbeef00",
+            ),
             (CommandError("some other alembic failure"), None),
             (RuntimeError("unrelated"), None),
         ]

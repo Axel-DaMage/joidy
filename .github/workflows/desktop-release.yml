@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Builds the Tauri 2 desktop shell (desktop/, #1911) for Linux and Windows and
-# attaches installers + signed updater artifacts to the GitHub Release.
+# Builds the native Tauri 2 desktop runtime (desktop/, #1943) for Linux and
+# Windows and attaches installers + signed updater artifacts to the release.
 #
 # Triggers: `release: [published]` (the real flow — release.yml creates the
 # release, this workflow fills it with desktop assets) and manual
@@ -10,10 +10,11 @@
 # consumes secrets (the updater signing key), same policy as release.yml /
 # publish.yml (#1252).
 #
-# Maintainer secrets required for *signed* updater artifacts (see
-# docs/desktop.md "Code signing & updater"):
+# Maintainer secrets used by the release build (see docs/desktop.md):
 #   TAURI_SIGNING_PRIVATE_KEY          minisign private key (tauri signer generate)
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD key password (empty is allowed)
+#   WINDOWS_CERTIFICATE               base64-encoded Authenticode PFX (optional)
+#   WINDOWS_CERTIFICATE_PASSWORD      PFX password (optional)
 # Without them the workflow still succeeds and uploads unsigned installers,
 # but no `latest.json` update manifest is produced and the in-app updater
 # can never verify an update.
@@ -60,6 +61,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.19.0'
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
       # Tauri 2 Linux build prerequisites (WebKitGTK + tray/AppImage tooling).
       # See https://v2.tauri.app/start/prerequisites/#linux
       - name: Install Linux build dependencies
@@ -78,6 +89,9 @@ jobs:
         working-directory: desktop
         run: npm ci --no-audit --no-fund
 
+      - name: Build bundled native runtimes
+        run: python scripts/build_desktop_runtime.py
+
       - name: Restore Rust build cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -86,13 +100,79 @@ jobs:
       # Unsigned installers still ship without the secret — the updater is
       # the only feature lost — so warn loudly instead of failing the job.
       - name: Check updater signing key is available
+        id: desktop-config
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        shell: bash
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set — bundles will be unsigned and no 'latest.json' updater manifest will be attached to the release. See docs/desktop.md."
+            cat > desktop/src-tauri/unsigned.json <<'JSON'
+            {
+              "bundle": {"createUpdaterArtifacts": false},
+              "plugins": {"updater": {"pubkey": ""}}
+            }
+            JSON
+            echo 'tauri-args=--config src-tauri/unsigned.json' >> "$GITHUB_OUTPUT"
+          else
+            echo 'tauri-args=' >> "$GITHUB_OUTPUT"
           fi
         shell: bash
+
+      - name: Import Windows code-signing certificate
+        id: windows-signing
+        if: matrix.platform == 'windows'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE)) {
+            Write-Host "::warning::WINDOWS_CERTIFICATE is not configured; Windows installers will not have Authenticode signatures."
+            if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+              "tauri-args=--config src-tauri/unsigned.json" >> $env:GITHUB_OUTPUT
+            } else {
+              "tauri-args=" >> $env:GITHUB_OUTPUT
+            }
+            exit 0
+          }
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
+            throw "WINDOWS_CERTIFICATE_PASSWORD is required when WINDOWS_CERTIFICATE is configured."
+          }
+
+          $certDir = Join-Path $env:RUNNER_TEMP "joidy-code-signing"
+          New-Item -ItemType Directory -Force -Path $certDir | Out-Null
+          $encoded = Join-Path $certDir "certificate.txt"
+          $pfx = Join-Path $certDir "certificate.pfx"
+          Set-Content -Path $encoded -Value $env:WINDOWS_CERTIFICATE -NoNewline
+          certutil -decode $encoded $pfx | Out-Null
+          Remove-Item -LiteralPath $encoded
+          $certificate = Import-PfxCertificate `
+            -FilePath $pfx `
+            -CertStoreLocation Cert:\CurrentUser\My `
+            -Password (ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText)
+          Remove-Item -LiteralPath $pfx
+          if (-not $certificate.HasPrivateKey) {
+            throw "The imported Windows code-signing certificate has no private key."
+          }
+
+          $signingConfig = @{
+            bundle = @{
+              windows = @{
+                certificateThumbprint = $certificate.Thumbprint
+                digestAlgorithm = "sha256"
+                timestampUrl = "http://timestamp.digicert.com"
+              }
+            }
+          } | ConvertTo-Json -Depth 5 -Compress
+          $configPath = Join-Path $env:GITHUB_WORKSPACE "desktop/src-tauri/windows-signing.json"
+          Set-Content -Path $configPath -Value $signingConfig -Encoding utf8NoBOM
+          $tauriArgs = "--config src-tauri/windows-signing.json"
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            $tauriArgs = "--config src-tauri/unsigned.json $tauriArgs"
+          }
+          "tauri-args=$tauriArgs" >> $env:GITHUB_OUTPUT
 
       - name: Build bundles and upload to release
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
@@ -106,6 +186,7 @@ jobs:
           PRERELEASE: ${{ (github.event_name == 'release' && github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && inputs.prerelease) }}
         with:
           projectPath: desktop
+          args: ${{ steps.windows-signing.outputs.tauri-args || steps.desktop-config.outputs.tauri-args }}
           # Empty TAG_NAME falls back to the app version in tauri.conf.json
           # inside the action (new draft release — dispatch smoke tests only).
           tagName: ${{ env.TAG_NAME }}

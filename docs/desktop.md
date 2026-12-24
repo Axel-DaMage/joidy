@@ -9,31 +9,56 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ```yaml
 for: Usuarios de escritorio (Linux/Windows) y mantenedores
-issue: '#1911'
+issue: '#1943'
 stack: Tauri 2 (Rust) + WebView nativo del SO
 ```
 
-Shell de escritorio nativo para Joidy: una ventana dedicada sin chrome de
-navegador que carga el frontend de un **servidor Joidy ya en ejecución**.
-Es un cliente delgado — **no empaqueta el backend** —, así que el stack
-Docker (`joidy up`) debe estar corriendo, localmente o en otra máquina.
+Aplicación de escritorio nativa de Joidy. En una instalación normal empaqueta
+el frontend, la API, el servicio de IA, el worker y una base de datos PGlite;
+los inicia y detiene junto con la ventana. No requiere Docker ni una instalación
+de Python o Node.js. También puede abrir un servidor Joidy remoto mediante
+`JOIDY_SERVER_URL`.
 
 - Linux: instaladores `.AppImage` y `.deb`
 - Windows: instalador NSIS (`.exe`) y MSI (`.msi`)
-- Tamaño del instalador: ~5–15 MB (vs. ~150 MB+ de Electron); usa el WebView
-  del sistema (WebKitGTK en Linux, WebView2 en Windows)
+- Usa el WebView del sistema (WebKitGTK en Linux, WebView2 en Windows)
 - Auto-actualización firmada vía GitHub Releases (`tauri-plugin-updater`)
 
-## Requisito: el stack Docker
+## Ejecución local
 
-La app es solo la ventana. Antes de abrirla necesitas un servidor Joidy:
+Al abrir por primera vez, la app crea su directorio de datos, genera secretos
+locales e inicializa la base de datos. Los datos se mantienen entre
+actualizaciones y se guardan fuera del directorio de instalación:
 
-```bash
-joidy up        # o: docker compose up -d  →  http://localhost:3000
-```
+- Linux: `~/.local/share/com.joidy.app/joidy/`
+- Windows: `%APPDATA%\com.joidy.app\joidy\`
 
-Por defecto la ventana carga `http://localhost:3000`. Para apuntar a otra
-instalación (LAN, servidor remoto) define `JOIDY_SERVER_URL`:
+La carpeta `database/` contiene PGlite; `vault/` es la carpeta administrada
+para archivos generados, `uploads/` contiene adjuntos y `logs/` contiene los
+registros de cada servicio.
+
+### Copia y restauración de datos
+
+Para una copia íntegra compatible con cualquier servicio de la app:
+
+1. Cierra Joidy por completo para que la base de datos se cierre limpiamente.
+2. Copia la carpeta `joidy/` del directorio de datos a un almacenamiento seguro.
+3. Para restaurar, cierra la app, reemplaza esa carpeta con la copia y vuelve a
+   iniciar Joidy.
+
+La carpeta incluye secretos de autenticación; protégela como información
+privada. No copies solo `database/` si quieres conservar adjuntos y archivos
+administrados.
+
+La importación directa de una base de datos existente de PostgreSQL 16 no está
+incluida todavía. El spike de PGlite informa PostgreSQL 19 y no demuestra una
+migración de datos PG16; mantén la instalación Docker existente y su backup
+hasta que la ruta de migración se publique y valide.
+
+## Conectar a un servidor existente
+
+Para usar la app como cliente remoto en lugar de iniciar servicios locales,
+define `JOIDY_SERVER_URL`, por ejemplo:
 
 ```bash
 JOIDY_SERVER_URL="http://192.168.1.10:3000" ./joidy_*.AppImage
@@ -66,13 +91,13 @@ En AppImage el WebView también viene del sistema — no es un Chromium empaquet
 ### Windows
 
 Ejecuta `Joidy_*_x64-setup.exe` (NSIS, instalación por usuario, no requiere
-admin) o el `.msi`.
+admin) o el `.msi`. WebView2 normalmente ya viene en Windows 10/11; si no está,
+el instalador del runtime se obtiene desde Microsoft.
 
-> **SmartScreen:** los instaladores no llevan firma de código Authenticode —
-> Windows mostrará "Windows protected your PC / Windows protegió su equipo".
-> Es el comportamiento esperado para binarios sin certificado EV/OV: pulsa
-> *More info → Run anyway*. La firma del *updater* (minisign) es
-> independiente de esto y sí está activa.
+La firma Authenticode se aplica automáticamente cuando se configura el
+certificado opcional de Windows en GitHub Actions. Sin ese secreto, los
+instaladores siguen funcionando, pero SmartScreen puede mostrar una advertencia.
+La firma del updater (minisign) es independiente de Authenticode.
 
 ## Auto-actualización
 
@@ -90,12 +115,14 @@ adelante" a una pre-release (el manifiesto `latest.json` las ignora por
 diseño del endpoint). Esto es una limitación conocida de GitHub Releases,
 no del plugin.
 
-## Firma y mantenimiento (secretos)
+## Firmas de releases (secretos)
 
 | Secreto (Settings → Secrets → Actions) | Contenido |
 |---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | Clave privada minisign del updater (salida de `npx tauri signer generate`) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Password de la clave (puede estar vacía) |
+| `WINDOWS_CERTIFICATE` | Certificado Authenticode `.pfx` codificado en base64; opcional |
+| `WINDOWS_CERTIFICATE_PASSWORD` | Password del `.pfx`; requerido con el certificado |
 | `GH_PAT` | Token fine-grained con `Contents: Read and write`, usado solo para adjuntar los artefactos a GitHub Releases |
 
 - La **clave pública** vive commiteada en
@@ -103,8 +130,10 @@ no del plugin.
   regenera el par de claves, hay que actualizar ese campo — y todas las
   installs previas dejan de poder actualizar (la firma no verifica).
 - Sin `TAURI_SIGNING_PRIVATE_KEY` el workflow compila y sube instaladores
-  **sin firmar** y no genera `latest.json` (avisa con `::warning::`); los
-  instaladores funcionan pero el updater no.
+  sin firma del updater y no genera `latest.json`; avisa con `::warning::`.
+- En Windows, el workflow importa el PFX temporalmente y Tauri firma los
+  artefactos Authenticode durante el build. Sin esos secretos, el build sigue
+  siendo posible, pero Windows puede mostrar SmartScreen.
 - `desktop-release.yml` corre en `release: [published]` +
   `workflow_dispatch` (matriz `ubuntu-latest`/`windows-latest`, acciones
   fijadas por SHA). Nunca en `pull_request` — consume secretos.
@@ -120,9 +149,14 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
 
 cd desktop
 npm ci
-npx tauri dev      # hot-reload contra el frontend en :3000
-npx tauri build    # produce bundles en src-tauri/target/release/bundle/
+npm run build:runtime # Python 3.12 y Node.js >=22.19; empaqueta servicios locales
+npx tauri dev          # usa el servidor web de desarrollo existente
+JOIDY_DESKTOP_LOCAL=1 npx tauri dev # inicia el runtime local para desarrollo
+npx tauri build        # produce bundles en src-tauri/target/release/bundle/
 ```
+
+El runtime local requiere el build generado antes de `tauri build`. El workflow
+de release y el gate de distribución ejecutan este paso automáticamente.
 
 Validación local rápida (la misma que corre `dist-smoke.yml` en PRs que
 tocan `desktop/**`): `cargo fmt --check`, `cargo check --locked`,

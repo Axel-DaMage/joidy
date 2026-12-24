@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     ai_service_url: str = "http://ai-service:8002"
     vault_path: str = "/vault"
     app_env: str = "development"
+    log_dir: str = "/data/logs"
     # Dedicated service token for worker → API auth. Never AUTH_PASSWORD (#1275).
     internal_api_token: str | None = None
     # Local SQLite log of pending vault events, so events survive a worker
@@ -26,6 +27,7 @@ class Settings(BaseSettings):
     # the port is not published to the host but must stay reachable on the
     # internal compose network (Prometheus scrape, container healthchecks).
     worker_bind_addr: str = "127.0.0.1"
+    worker_port: int = 8001
     # User-local ritual day inputs for the fallback daily writer (#1814).
     user_timezone: str = "UTC"
     ritual_day_cutoff_hour: int = 4

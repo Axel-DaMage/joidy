@@ -60,11 +60,12 @@ class _MetricsHandler(BaseHTTPRequestHandler):
         pass  # Suppress default access logging
 
 
-def start_metrics_server(port: int = 8001) -> None:
+def start_metrics_server(port: int | None = None) -> None:
     """Start the metrics HTTP server in a daemon thread."""
     global _metrics_server
     if _metrics_server is not None:
         return
+    port = port or settings.worker_port
     try:
         _metrics_server = HTTPServer((settings.worker_bind_addr, port), _MetricsHandler)
         thread = threading.Thread(target=_metrics_server.serve_forever, daemon=True, name="metrics-server")

@@ -315,15 +315,26 @@ jobs:
       - name: makepkg downloads and extracts sources
         run: su builder -c "cd /tmp/aur-check && makepkg --nobuild --nodeps"
 
-  # Desktop shell validation (#1911). Only runs when the workflow fires on a
+  # Native desktop validation (#1943). Only runs when the workflow fires on a
   # desktop/**-touching change (the path filters above), so unrelated PRs
   # never pay for the WebKitGTK toolchain install.
   desktop-shell:
     name: Desktop shell (Tauri)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: desktop/pglite-spike/package-lock.json
+
+      - name: Test PGlite compatibility spike
+        working-directory: desktop/pglite-spike
+        run: npm ci && npm test
 
       # Cheap guards first: every desktop JSON must parse, and the fields the
       # release flow depends on must be present and coherent.
@@ -345,9 +356,15 @@ jobs:
           assert pkg["version"] == version, pkg["version"]
           assert lock["packages"][""]["version"] == version
 
-          # Thin-client contract: remote frontend, no bundled assets.
+          # Native desktop release bundles its local service runtimes; the
+          # remote frontend URL remains the debug/default fallback only.
           assert conf["build"]["frontendDist"].startswith("http"), \
               conf["build"]["frontendDist"]
+          assert "runtime/" in conf["bundle"]["resources"], conf["bundle"]["resources"]
+          assert "without Docker" in conf["bundle"]["longDescription"]
+          release_workflow = pathlib.Path(".github/workflows/desktop-release.yml").read_text()
+          assert "unsigned.json" in release_workflow
+          assert '"createUpdaterArtifacts": false' in release_workflow
 
           # Updater manifest must come from this repo's GitHub Releases.
           endpoints = conf["plugins"]["updater"]["endpoints"]
@@ -369,6 +386,23 @@ jobs:
 
       - name: Install Rust toolchain components
         run: rustup component add rustfmt clippy
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.19.0'
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install desktop npm dependencies
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Build bundled native runtimes
+        run: python scripts/build_desktop_runtime.py
 
       - name: cargo fmt --check
         run: cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --check

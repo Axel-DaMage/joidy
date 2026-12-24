@@ -32,10 +32,11 @@
       "nsis",
       "msi"
     ],
+    "resources": ["runtime/"],
     "createUpdaterArtifacts": true,
     "category": "Utility",
-    "shortDescription": "Joidy desktop client",
-    "longDescription": "Native desktop shell for Joidy. Connects to an already running Joidy server (local Docker stack or a remote host); it does not bundle the backend.",
+    "shortDescription": "Joidy personal productivity app",
+    "longDescription": "Native desktop app that runs Joidy locally without Docker. Can also connect to a remote Joidy server.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

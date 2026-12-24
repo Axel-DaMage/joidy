@@ -383,9 +383,33 @@ jobs:
           gh release create "$VERSION" "${ARGS[@]}" \
             release-assets/SHA256SUMS.txt \
             docker-compose.release.yml
-          # Prepend pre-release warning (gh CLI on runners doesn't support --notes-prepend)
+
+          VERSION_NUMBER="${VERSION#v}"
+          RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${VERSION}"
+          DOCS_URL="https://github.com/${GITHUB_REPOSITORY}/blob/${VERSION}"
+          DOWNLOADS=$(cat <<EOF
+          ## Descargas
+
+          ### Aplicación de escritorio
+          - **Windows:** [Instalador recomendado (.exe)](${RELEASE_URL}/Joidy_${VERSION_NUMBER}_x64-setup.exe) · [MSI](${RELEASE_URL}/Joidy_${VERSION_NUMBER}_x64_en-US.msi)
+          - **Linux:** [AppImage](${RELEASE_URL}/Joidy_${VERSION_NUMBER}_amd64.AppImage) · [Debian/Ubuntu (.deb)](${RELEASE_URL}/Joidy_${VERSION_NUMBER}_amd64.deb)
+          - [Guía de instalación de escritorio](${DOCS_URL}/docs/desktop.md)
+
+          ### Servidor autoalojado
+          - [Docker Compose para esta versión](${RELEASE_URL}/docker-compose.release.yml)
+          - [Checksums de instaladores del servidor y Docker Compose](${RELEASE_URL}/SHA256SUMS.txt)
+          - [Avisos de licencias de terceros](${RELEASE_URL}/THIRD-PARTY-NOTICES.txt)
+          - [Guía de instalación del servidor](${DOCS_URL}/INSTALL.md)
+
+          Los archivos \`latest.json\` y \`.sig\` son metadatos y firmas del actualizador de escritorio; no hace falta descargarlos manualmente.
+
+          EOF
+          )
+
+          # Keep generated changelog notes below the user-facing download links.
+          BODY=$(gh release view "$VERSION" --json body -q .body)
+          PREPEND=""
           if [ "$PRERELEASE" = "true" ]; then
             PREPEND=$(printf '## ⚠️ Pre-Release — Non-Production Ready\n\nThis is a **pre-release**. Expect breaking changes, bugs, and incomplete features. Do **not** use in production.\n\n')
-            BODY=$(gh release view "$VERSION" --json body -q .body)
-            gh release edit "$VERSION" --notes "${PREPEND}${BODY}"
           fi
+          gh release edit "$VERSION" --notes "${PREPEND}${DOWNLOADS}${BODY}"

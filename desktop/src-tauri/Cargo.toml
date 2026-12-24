@@ -6,7 +6,7 @@ name = "joidy-desktop"
 # Version is kept in sync with the repo-root VERSION file by
 # scripts/release_bump.sh — do not bump by hand.
 version = "2.4.1"
-description = "Joidy desktop shell — thin client for a running Joidy server"
+description = "Joidy desktop app with a bundled local runtime"
 license = "AGPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.77.2"
@@ -33,3 +33,6 @@ tauri-plugin-mcp-bridge = "=0.13.3"
 # Direct dependency required by tauri::generate_context!(), which expands to
 # serde_json paths inside our crate (cargo check E0433 otherwise).
 serde_json = "=1.0.157"
+uuid = { version = "=1.29.3", features = ["v4"] }
+[target.'cfg(unix)'.dependencies]
+nix = { version = "=0.32.0", features = ["process", "signal"] }

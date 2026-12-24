@@ -148,7 +148,7 @@
     display: flex;
     flex-direction: column;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
     overflow: hidden;
     background: var(--surface);
   }
@@ -267,7 +267,7 @@
     justify-content: center;
     background: transparent;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r-lg);
     color: var(--text-secondary);
     padding: 4px 6px;
     cursor: pointer;
