@@ -1520,7 +1520,7 @@
     "editGoalSettings": "Editar ajustes del objetivo",
     "close": "Cerrar",
     "titlePlaceholder": "Título del objetivo...",
-    "contentPlaceholder": "Escribe en markdown... (Ctrl+S para guardar, Ctrl+P para preview)",
+    "contentPlaceholder": "Escribe en markdown... (Ctrl+S para guardar)",
     "properties": "Propiedades",
     "savingProps": "Guardando…",
     "propertiesEmpty": "Guarda el objetivo primero para editar sus propiedades.",

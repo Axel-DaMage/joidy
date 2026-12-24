@@ -59,15 +59,14 @@ test.describe('Goal Editor — structure', () => {
     await expect(page.locator('.toolbar-btn:has-text("Ajustes")')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('.toolbar-btn[aria-label="Modo Zen"]')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('.toolbar .stat').first()).toBeVisible({ timeout: 5000 });
-    // GoalEditor has no toolbar preview toggle at ≥1200px (Playwright's
-    // default 1280px viewport): the live preview is a dedicated always-on
-    // pane there, and the .preview-toggle button is display:none by design
-    // (GoalEditor.svelte media query, #935). Assert that pane instead.
-    await expect(page.locator('#goal-pane-preview')).toBeVisible({ timeout: 5000 });
-    // The editor↔preview swap toggle only renders at 768–1199px (and is
-    // replaced by .pane-tabs below 768px).
+    // The dedicated live-preview pane was removed — the editor surface is the
+    // editing view. Assert it (and its toolbar toggle) stay gone at every
+    // breakpoint.
+    await expect(page.locator('#goal-pane-preview')).toHaveCount(0);
+    await expect(page.locator('.toolbar-btn.preview-toggle')).toHaveCount(0);
     await page.setViewportSize({ width: 1000, height: 720 });
-    await expect(page.locator('.toolbar-btn.preview-toggle')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('#goal-pane-preview')).toHaveCount(0);
+    await expect(page.locator('.toolbar-btn.preview-toggle')).toHaveCount(0);
   });
 });
 
