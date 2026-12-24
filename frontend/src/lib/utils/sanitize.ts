@@ -111,7 +111,7 @@ export function sanitizeEventHtml(html: string | null | undefined): string {
 
 /**
  * Plain-text projection of an HTML description, for flows that store or show
- * plain text (e.g. the goal-from-event seed). `<br>` and block closers
+ * plain text (e.g. the goal-from-event seed). `<br>` and block elements
  * become newlines, scripts/styles are dropped, entities are decoded. Plain
  * text passes through untouched.
  */
@@ -119,16 +119,23 @@ export function htmlToPlainText(html: string | null | undefined): string {
   if (!html) return '';
   if (!looksLikeHtml(html)) return html;
   if (typeof window === 'undefined') return html;
-  const withBreaks = html
-    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(
-      /<\/(?:p|div|li|ul|ol|h[1-6]|blockquote|pre|tr|table)>/gi,
-      '\n',
-    );
-  const doc = new DOMParser().parseFromString(withBreaks, 'text/html');
-  return (doc.body?.textContent ?? '')
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const body = doc.body;
+  if (!body) return '';
+  // Remove non-rendered elements before reading textContent — DOMParser does
+  // not execute scripts, but their source must not leak into plain text.
+  body
+    .querySelectorAll('script, style, noscript, template')
+    .forEach((el) => el.remove());
+  body
+    .querySelectorAll('br')
+    .forEach((br) => br.replaceWith(doc.createTextNode('\n')));
+  body
+    .querySelectorAll(
+      'p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, tr, table',
+    )
+    .forEach((el) => el.append(doc.createTextNode('\n')));
+  return (body.textContent ?? '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

@@ -120,4 +120,13 @@ describe('htmlToPlainText', () => {
     expect(out).toContain('Hi');
     expect(out).toContain('Bye');
   });
+
+  it('drops script end tags with whitespace variations', () => {
+    const out = htmlToPlainText(
+      '<p>Hi</p><script>evil()</script ><p>Bye</p>',
+    );
+    expect(out).not.toContain('evil(');
+    expect(out).toContain('Hi');
+    expect(out).toContain('Bye');
+  });
 });
