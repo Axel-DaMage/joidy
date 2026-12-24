@@ -115,6 +115,28 @@ def parse_goals_from_content(content: str) -> list[dict]:
     return goals
 
 
+_GOAL_FILE_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---", re.DOTALL)
+_JOIDY_MANAGED_FRONTMATTER = re.compile(r"^joidy_managed:[ \t]*true[ \t]*$", re.MULTILINE | re.IGNORECASE)
+
+
+def _is_joidy_goal_file(content: str) -> bool:
+    """True when ``content`` is a joidy-managed goal file (``joidy_managed: true``
+    frontmatter).
+
+    Those files are machine-owned artifacts: the ``# Objetivo:`` line inside
+    them is joidy's own note template (``create_goal`` seeds the linked note
+    with it and ``write_goal_file`` copies it into ``Objetivos/``), not a user
+    goal declaration. Parsing them through ``sync_goals_from_note`` spawned
+    duplicate ghost goals — the note a goal file indexes is not the note the
+    goal is linked to, so the title match never hit and every vault
+    (re)import or file move created a fresh all-defaults goal. The real goal
+    is tracked via the file's ``goal_id`` frontmatter
+    (``restore_goals_from_vault``), never via marker parsing.
+    """
+    m = _GOAL_FILE_FRONTMATTER.match(content or "")
+    return bool(m) and bool(_JOIDY_MANAGED_FRONTMATTER.search(m.group(1)))
+
+
 def sync_goals_from_note(db: Session, note_id: int, content: str):
     """
     Syncs the parsed goals into the database for a specific note.
@@ -122,6 +144,8 @@ def sync_goals_from_note(db: Session, note_id: int, content: str):
     - Deactivates or drops old ones? For safety, we just add missing ones.
     (Bidirectional implies keeping them in sync, for now we will recreate or update based on title)
     """
+    if _is_joidy_goal_file(content):
+        return
     parsed_goals = parse_goals_from_content(content)
 
     # Get existing goals linked to this note
