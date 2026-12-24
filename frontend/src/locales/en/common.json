@@ -1961,6 +1961,8 @@
     "currentStatus": "Current status",
     "globalTimer": "Global timer",
     "skipToContent": "Skip to main content",
+    "offlineNotice": "Offline — changes are saved locally",
+    "onlineNotice": "Connection restored",
     "loading": "Loading Joidy…",
     "setupCheckFailed": "Could not reach the server. Check your connection and try again.",
     "openTimers": "Open timers",

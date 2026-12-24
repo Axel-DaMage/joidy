@@ -1221,8 +1221,7 @@ textarea.input {
 
   /* Hide non-essential header elements on very small screens */
   .pwa-banner,
-  .vault-sync-indicator,
-  .connectivity-pill {
+  .vault-sync-indicator {
     display: none;
   }
 

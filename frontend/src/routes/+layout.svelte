@@ -71,7 +71,7 @@
     ritualDoStartupAvailable,
     ritualTakeoverOpen,
   } from '$lib/stores/ritual';
-  import OfflineIndicator from '$lib/components/OfflineIndicator.svelte';
+
   import AlertOverlay from '$lib/components/timers/AlertOverlay.svelte';
   import { initOfflineSync } from '$lib/stores/offlineSync';
   import ShareAchievementModal from '$lib/components/ShareAchievementModal.svelte';
@@ -268,8 +268,6 @@
   const showShareLevelCta = $derived(page.url.pathname === '/' && $hasUnsharedMilestone);
 
   let mounted = $state(false);
-  let showConnectedPill = $state(false);
-  let pillTimeout: ReturnType<typeof setTimeout> | null = null;
 
   onMount(() => {
     mounted = true;
@@ -343,7 +341,6 @@
       // late in-flight response would trigger, #1488).
       cleanupSetupCheck();
 
-      if (pillTimeout) clearTimeout(pillTimeout);
       if (cleanupTheme) cleanupTheme();
       if (cleanupPalettes) cleanupPalettes();
       if (cleanupKeyboard) cleanupKeyboard();
@@ -360,15 +357,26 @@
     };
   });
 
+  // Connectivity feedback is a one-shot toast per transition, not a standing
+  // pill: joidy is designed to run fully offline, so a persistent "you are
+  // offline" banner is noise. The toast fires only on the true→false /
+  // false→true edges (never on a cold load that is already offline), and the
+  // wasOffline latch is still cleared for any consumer of the connection
+  // store (#1305 latch semantics preserved).
+  let prevOnline = $state<boolean | null>(null);
   $effect(() => {
-    if ($isOnline && $wasOffline) {
-      showConnectedPill = true;
-      wasOffline.set(false);
-      if (pillTimeout) clearTimeout(pillTimeout);
-      pillTimeout = setTimeout(() => {
-        showConnectedPill = false;
-      }, 4000);
+    const online = $isOnline;
+    if (prevOnline === null) {
+      prevOnline = online;
+      return;
     }
+    if (prevOnline && !online) {
+      showNotification($t('layout.offlineNotice'), 'info');
+    } else if (!prevOnline && online) {
+      showNotification($t('layout.onlineNotice'), 'success');
+      wasOffline.set(false);
+    }
+    prevOnline = online;
   });
 </script>
 
@@ -590,18 +598,7 @@
         </div>
       {/if}
 
-      <!-- Connectivity Indicator — announced via a status live region (#1269) -->
-      {#if !$isOnline}
-        <div class="connectivity-pill offline" role="status" transition:fade={{ duration: 150 }}>
-          <span class="pulse-dot red"></span>
-          <span>{$t('status.offline')}</span>
-        </div>
-      {:else if showConnectedPill}
-        <div class="connectivity-pill online" role="status" transition:fade={{ duration: 150 }}>
-          <span class="pulse-dot green"></span>
-          <span>{$t('status.online')}</span>
-        </div>
-      {/if}
+
       <span
         class="mono"
         style="font-size:13px; color: var(--xp); display: flex; align-items: center; gap: 8px;"
@@ -816,7 +813,6 @@
     <SetupWizard mode="rerun" onClose={closeSetupWizard} />
   {/if}
   <ConflictResolutionModal />
-  <OfflineIndicator />
   <ShareAchievementModal />
   {/if}
 {/if}
