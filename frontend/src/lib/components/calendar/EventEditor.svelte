@@ -14,9 +14,10 @@
     CalendarTaskRecurrence,
   } from '$lib/api';
   import ModalDialog from '$lib/components/ModalDialog.svelte';
-  import { Trash2, Copy, NotebookPen, ExternalLink } from '$lib/icons';
+  import { Trash2, Copy, NotebookPen, ExternalLink, Pencil, Eye } from '$lib/icons';
         import { t } from 'svelte-i18n';
   import { safeExternalUrl } from '$lib/utils/markdownFormat';
+  import { sanitizeEventHtml, looksLikeHtml } from '$lib/utils/sanitize';
 
   export interface EventEditorSave {
     title: string;
@@ -124,11 +125,17 @@
   let goalId = $state<number | null>(null);
   let publishToGoogle = $state(false);
   let error = $state<string | null>(null);
+  // HTML descriptions (Google events) open in the formatted view; this flips
+  // to the raw textarea when the user opts into editing the source (#1950).
+  let descEditing = $state(false);
+  let descIsHtml = $state(false);
 
   // Re-seed the form whenever the editor opens or the target changes.
   $effect(() => {
     if (!open) return;
     error = null;
+    descEditing = false;
+    descIsHtml = false;
     if (mode === 'edit-task' && task) {
       title = task.title;
       date = task.date ?? '';
@@ -139,6 +146,7 @@
       reminder = task.reminder_minutes;
       color = task.color;
       description = task.description ?? '';
+      descIsHtml = looksLikeHtml(task.description);
       location = task.location ?? '';
       attendees = task.attendees ?? '';
       goalId = task.goal_id;
@@ -149,6 +157,7 @@
       startTime = googleEvent.all_day ? '' : startTime;
       endTime = '';
       description = googleEvent.description ?? '';
+      descIsHtml = looksLikeHtml(googleEvent.description);
       location = googleEvent.location ?? '';
       priority = 'MEDIUM';
       recurrence = 'NONE';
@@ -214,9 +223,12 @@
         ? $t('calendar.editor.editGoogle')
         : $t('calendar.editor.editEvent')
   );
+
+  // Remote HTML — sanitized once per change, only read by the formatted view.
+  const sanitizedDesc = $derived(descIsHtml ? sanitizeEventHtml(description) : '');
 </script>
 
-<ModalDialog {open} title={modalTitle} size="md" onClose={onClose}>
+<ModalDialog {open} title={modalTitle} size="lg" onClose={onClose}>
   <form
     class="editor-form"
     onsubmit={(e) => {
@@ -264,16 +276,44 @@
       </label>
     </div>
 
-    <label class="editor-field">
-      <span class="caption">{$t('calendar.editor.description')}</span>
-      <textarea
-        class="input editor-desc"
-        bind:value={description}
-        rows="3"
-        maxlength="5000"
-        placeholder={$t('calendar.editor.descriptionPlaceholder')}
-      ></textarea>
-    </label>
+    <div class="editor-field">
+      <div class="desc-head">
+        <span class="caption">{$t('calendar.editor.description')}</span>
+        {#if descIsHtml}
+          <button
+            type="button"
+            class="btn btn-ghost desc-toggle"
+            onclick={() => (descEditing = !descEditing)}
+            title={descEditing
+              ? $t('calendar.editor.viewFormatted')
+              : $t('calendar.editor.editSource')}
+          >
+            {#if descEditing}
+              <Eye size={12} />
+              {$t('calendar.editor.viewFormatted')}
+            {:else}
+              <Pencil size={12} />
+              {$t('calendar.editor.editSource')}
+            {/if}
+          </button>
+        {/if}
+      </div>
+      {#if descIsHtml && !descEditing}
+        <!-- Description is remote HTML — rendered only after DOMPurify
+             sanitization in sanitizeEventHtml; never render it raw. -->
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify) -->
+        <div class="input editor-desc-view">{@html sanitizedDesc}</div>
+      {:else}
+        <textarea
+          class="input editor-desc"
+          bind:value={description}
+          rows="5"
+          maxlength="5000"
+          aria-label={$t('calendar.editor.description')}
+          placeholder={$t('calendar.editor.descriptionPlaceholder')}
+        ></textarea>
+      {/if}
+    </div>
 
     {#if mode !== 'edit-google'}
       <div class="editor-row">
@@ -443,10 +483,60 @@
     padding: var(--s2) var(--s2);
   }
 
+  .desc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .desc-toggle {
+    font-size: 11px;
+    padding: 2px 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
   .editor-desc {
     resize: vertical;
-    min-height: 56px;
+    min-height: 120px;
+    max-height: 280px;
     font-size: 12px;
+  }
+
+  .editor-desc-view {
+    min-height: 120px;
+    max-height: 280px;
+    overflow-y: auto;
+    line-height: 1.6;
+    word-break: break-word;
+  }
+
+  /* {@html} content is NOT scoped by Svelte — style it via :global. */
+  .editor-desc-view :global(p) {
+    margin: 0 0 0.6em;
+  }
+
+  .editor-desc-view :global(p:last-child) {
+    margin-bottom: 0;
+  }
+
+  .editor-desc-view :global(a) {
+    color: var(--accent);
+  }
+
+  .editor-desc-view :global(ul),
+  .editor-desc-view :global(ol) {
+    margin: 0 0 0.6em;
+    padding-left: 1.4em;
+  }
+
+  .editor-desc-view :global(blockquote) {
+    margin: 0.5em 0;
+    padding-left: 12px;
+    border-left: 3px solid var(--border);
+    color: var(--text-secondary);
   }
 
   .color-row {

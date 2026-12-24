@@ -187,6 +187,8 @@
       "locationPlaceholder": "Añadir una ubicación",
       "description": "Descripción",
       "descriptionPlaceholder": "Notas, agenda, enlaces…",
+      "viewFormatted": "Ver formato",
+      "editSource": "Editar fuente",
       "attendees": "Asistentes",
       "attendeesPlaceholder": "email@ejemplo.com, …",
       "goal": "Meta vinculada",

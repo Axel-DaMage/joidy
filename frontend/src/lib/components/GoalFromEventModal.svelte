@@ -11,6 +11,7 @@
   import { showNotification } from '$lib/stores/notifications';
   import { locale } from '$lib/stores/locale';
   import { DEFAULT_GOAL_COLOR } from '$lib/utils/goalColors';
+  import { htmlToPlainText } from '$lib/utils/sanitize';
 
   export interface GoalEventSeed {
     title: string;
@@ -63,7 +64,7 @@
   // mounts this component fresh for each event, so no reset logic needed.
   $effect(() => {
     fTitle = event.title;
-    fDescription = [event.description, event.location ? `📍 ${event.location}` : null]
+    fDescription = [htmlToPlainText(event.description), event.location ? `📍 ${event.location}` : null]
       .filter(Boolean)
       .join('\n\n');
     fColor = event.color ?? DEFAULT_GOAL_COLOR;
