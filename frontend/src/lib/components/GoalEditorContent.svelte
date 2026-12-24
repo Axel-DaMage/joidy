@@ -5,6 +5,11 @@
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
   import { goalEditor } from '$lib/stores/goalEditor.svelte';
+  // Shared highlighter (markdownHighlight.ts) — the local copy this pane used
+  // to carry had two problems: a lookbehind regex that is a parse-time
+  // SyntaxError on Safari <16.4 (killed the whole highlighter there, #1311),
+  // and missing rules (code fences, blockquotes, links, wikilinks).
+  import { highlightMarkdown } from '$lib/utils/markdownHighlight';
 
   interface Props {
     /** Called after each content edit so the container can trigger autosave. */
@@ -13,8 +18,19 @@
 
   const { onInput }: Props = $props();
 
-  const lineCount = $derived(Math.max(1, goalEditor.content.split('\n').length));
-  const lineNumbers = $derived(Array.from({ length: lineCount }, (_, i) => i + 1));
+  // One pre-formatted text node replaces the old {#each} of one div per line —
+  // a long goal used to reconcile hundreds of keyed nodes per keystroke
+  // (#1311 pattern, applied here from NoteEditorContent). countLines avoids
+  // the full split() array allocation on every keystroke.
+  function countLines(s: string): number {
+    let n = 1;
+    for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) n++;
+    return n;
+  }
+  const lineCount = $derived(countLines(goalEditor.content));
+  const lineNumbersText = $derived(
+    Array.from({ length: lineCount }, (_, i) => i + 1).join('\n')
+  );
 
   let backdropEl = $state<HTMLElement | undefined>();
   let textareaEl = $state<HTMLTextAreaElement | undefined>();
@@ -29,44 +45,6 @@
   function updateContent(e: Event) {
     goalEditor.content = (e.currentTarget as HTMLTextAreaElement).value;
     onInput?.();
-  }
-
-  function highlightMarkdown(text: string): string {
-    if (!text) return '';
-    let html = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-    html = html.replace(/^(#{1,6})(\s+.+)$/gm, (match, hashes, rest) => {
-      const level = hashes.length;
-      return `<span style="color: var(--md-h${level}); font-weight: 500;">${hashes}${rest}</span>`;
-    });
-
-    html = html.replace(
-      /^(\s*)([-*+]|\d+\.)(\s+)/gm,
-      '$1<span style="color: var(--md-h1, var(--xp)); font-weight: bold;">$2</span>$3'
-    );
-
-    html = html.replace(
-      /(\*\*|__)([^\s](?:.*?[^\s])?)\1/g,
-      '<span style="font-weight: bold; color: var(--text-primary);">$1$2$1</span>'
-    );
-    html = html.replace(
-      /(?<!\*)\*([^\s*](?:.*?[^\s*])?)\*(?!\*)/g,
-      '<span style="font-style: italic; color: var(--text-secondary);">*$1*</span>'
-    );
-    html = html.replace(
-      /(`)(.*?)\1/g,
-      '<span style="background: var(--elevated); color: var(--md-h1, var(--xp)); border-radius: 3px; padding: 0 2px;">$1$2$1</span>'
-    );
-    html = html.replace(
-      /(~~)([^\s](?:.*?[^\s])?)\1/g,
-      '<span style="text-decoration: line-through; opacity: 0.6;">$1$2$1</span>'
-    );
-
-    if (html.endsWith('\n')) {
-      html += '<br/>';
-    }
-
-    return html;
   }
 
   // Editor syntax highlight: update on the next animation frame instead of the
@@ -96,9 +74,7 @@
 
 <div class="editor-container">
   <div class="line-gutter" aria-hidden="true">
-    {#each lineNumbers as line (line)}
-      <div class="line-number">{line}</div>
-    {/each}
+    <pre class="line-numbers">{lineNumbersText}</pre>
   </div>
   <div class="backdrop" bind:this={backdropEl} aria-hidden="true">
     <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
@@ -142,10 +118,13 @@
     pointer-events: none;
   }
 
-  .line-number {
-    height: 1.7em;
+  .line-numbers {
+    margin: 0;
+    font: inherit;
     line-height: 1.7;
     padding-right: 10px;
+    text-align: right;
+    user-select: none;
   }
 
   .backdrop {

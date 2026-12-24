@@ -1520,7 +1520,7 @@
     "editGoalSettings": "Edit goal settings",
     "close": "Close",
     "titlePlaceholder": "Goal title...",
-    "contentPlaceholder": "Write in markdown... (Ctrl+S to save, Ctrl+P for preview)",
+    "contentPlaceholder": "Write in markdown... (auto-saved, Ctrl+P for preview)",
     "properties": "Properties",
     "savingProps": "Saving…",
     "propertiesEmpty": "Save the goal first to edit its properties.",

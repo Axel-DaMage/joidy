@@ -23,6 +23,45 @@
   let editor: Editor | null = null;
   let editorElement: HTMLElement | null = null;
 
+  // ── Debounced markdown mirror ──────────────────────────────────────────────
+  // Turndown walks the whole document HTML→markdown; running it on every
+  // keystroke made typing stutter on long notes (the editor DOM itself updates
+  // natively and instantly via TipTap). The markdown mirror (`content` prop →
+  // autosave, tags, drafts) now trails typing by at most one debounce window.
+  // No edit is ever lost: flushMirror() forces the pending conversion before a
+  // save (Ctrl+S) and before teardown, and an external content change cancels
+  // it so a stale mirror can't clobber incoming content.
+  const MIRROR_DEBOUNCE_MS = 150;
+  let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
+  let mirrorPending = false;
+
+  function flushMirror() {
+    if (mirrorTimer !== null) {
+      clearTimeout(mirrorTimer);
+      mirrorTimer = null;
+    }
+    if (!mirrorPending || !editor) return;
+    mirrorPending = false;
+    const md = htmlToMarkdown(editor.getHTML());
+    // Mirror unchanged (e.g. typed-and-undone within the window): nothing is
+    // dispatched, so the self-flag below must not be set — otherwise a later
+    // external change would be skipped as "self-inflicted" and never applied.
+    if (md === content) return;
+    // Mark the next `content` prop change as self-inflicted so the sync
+    // effect skips the redundant HTML→markdown compare (#1311).
+    syncFromEditor = true;
+    onContentChange?.(md);
+  }
+
+  function scheduleMirror() {
+    mirrorPending = true;
+    if (mirrorTimer !== null) clearTimeout(mirrorTimer);
+    mirrorTimer = setTimeout(() => {
+      mirrorTimer = null;
+      flushMirror();
+    }, MIRROR_DEBOUNCE_MS);
+  }
+
   const turndown = new TurndownService({
     headingStyle: 'atx',
     codeBlockStyle: 'fenced',
@@ -64,13 +103,10 @@
         Placeholder.configure({ placeholder }),
       ],
       content: markdownToHtml(content),
-      onUpdate: ({ editor }) => {
-        // Mark the next `content` prop change as self-inflicted so the sync
-        // effect below skips the redundant HTML→markdown compare (#1311 —
-        // it used to run a second full conversion per keystroke).
-        syncFromEditor = true;
-        const md = htmlToMarkdown(editor.getHTML());
-        onContentChange?.(md);
+      onUpdate: () => {
+        // The markdown mirror trails typing by ≤150ms instead of converting
+        // the whole document on every keystroke (see flushMirror above).
+        scheduleMirror();
       },
       editorProps: {
         attributes: {
@@ -80,6 +116,9 @@
         handleKeyDown: (_view, event) => {
           if ((event.ctrlKey || event.metaKey) && event.key === 's') {
             event.preventDefault();
+            // Flush any pending mirror conversion so the save payload carries
+            // the text typed in the last debounce window.
+            flushMirror();
             onSave?.();
             return true;
           }
@@ -99,6 +138,14 @@
         syncFromEditor = false;
         return;
       }
+      // External change (note switch, draft recovery): drop any pending
+      // mirror conversion so a stale markdown snapshot can't clobber the
+      // incoming content when its debounce window fires.
+      mirrorPending = false;
+      if (mirrorTimer !== null) {
+        clearTimeout(mirrorTimer);
+        mirrorTimer = null;
+      }
       const currentMd = htmlToMarkdown(editor.getHTML());
       if (currentMd !== content) {
         editor.commands.setContent(markdownToHtml(content), { emitUpdate: false });
@@ -107,6 +154,9 @@
   });
 
   onDestroy(() => {
+    // Best-effort: mirror any edits made in the last debounce window so the
+    // parent's draft/autosave (which reads `content`) sees them.
+    flushMirror();
     editor?.destroy();
     editor = null;
   });
