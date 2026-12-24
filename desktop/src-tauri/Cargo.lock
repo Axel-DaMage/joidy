@@ -1877,6 +1877,7 @@ dependencies = [
 name = "joidy-desktop"
 version = "2.2.1"
 dependencies = [
+ "nix",
  "serde_json",
  "tauri",
  "tauri-build",

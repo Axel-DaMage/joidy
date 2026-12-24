@@ -6,12 +6,20 @@ hosts must use https://, and anything else must be refused — both at
 Settings() construction (fail-fast startup) and at client init.
 """
 
+import tempfile
 import unittest
 from unittest.mock import patch
 
 import pytest
 from config import Settings, _is_loopback_host, validate_base_url
 from pydantic import ValidationError
+
+
+def test_settings_honors_native_desktop_log_dir(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmp:
+        monkeypatch.setenv("LOG_DIR", tmp)
+        settings = Settings()
+        assert settings.log_dir == tmp
 
 
 @pytest.fixture

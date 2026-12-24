@@ -86,7 +86,7 @@ class CorrelationLogFilter(logging.Filter):
 
 def setup_logging() -> None:
     """Configure AI service logging for console + rotating file."""
-    log_dir = Path("/data/logs")
+    log_dir = Path(settings.log_dir)
     is_production = settings.app_env == "production"
 
     root = logging.getLogger()

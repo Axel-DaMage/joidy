@@ -111,7 +111,8 @@ async function shutdown() {
   return stopping;
 }
 
-createInterface({ input: process.stdin }).once('line', (line) => {
+const controlInput = createInterface({ input: process.stdin });
+controlInput.once('line', (line) => {
   if (line.trim() === 'shutdown') {
     void shutdown()
       .then(() => process.exit(0))
@@ -120,6 +121,14 @@ createInterface({ input: process.stdin }).once('line', (line) => {
         process.exit(1);
       });
   }
+});
+controlInput.once('close', () => {
+  void shutdown()
+    .then(() => process.exit(0))
+    .catch((error) => {
+      process.stderr.write(`PGlite shutdown failed: ${error}\n`);
+      process.exit(1);
+    });
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

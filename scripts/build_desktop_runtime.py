@@ -78,11 +78,18 @@ def stage_frontend() -> None:
     destination = RUNTIME / "frontend"
     destination.mkdir()
     shutil.copytree(frontend / "build", destination / "build")
-    # SvelteKit's adapter-node server imports @sveltejs/kit at runtime. The
-    # project currently declares Kit as a dev dependency, so preserve the
-    # lockfile-installed dependency tree until a measured runtime-only
-    # dependency manifest can safely replace it.
+    run(["npm", "prune", "--omit=dev", "--no-audit", "--no-fund"], cwd=frontend)
     shutil.copytree(frontend / "node_modules", destination / "node_modules")
+    (destination / "start.mjs").write_text(
+        "import { createInterface } from 'node:readline';\n"
+        "await import('./build/index.js');\n"
+        "const controlInput = createInterface({ input: process.stdin });\n"
+        "controlInput.once('line', (line) => {\n"
+        "  if (line.trim() === 'shutdown') process.exit(0);\n"
+        "});\n"
+        "controlInput.once('close', () => process.exit(0));\n",
+        encoding="utf-8",
+    )
 
 
 def stage_pglite() -> None:
