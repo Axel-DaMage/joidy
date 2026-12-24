@@ -1,6 +1,6 @@
 {
   "name": "joidy-desktop",
-  "version": "2.4.3",
+  "version": "2.4.4",
   "private": true,
   "description": "Joidy desktop app with a bundled local runtime",
   "scripts": {
