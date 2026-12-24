@@ -12,9 +12,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(unix)]
-use std::os::unix::process::CommandExt as _;
-
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
@@ -112,11 +109,13 @@ impl DesktopRuntime {
         };
 
         let pglite_log = open_log(&logs_dir.join("pglite.log")).map_err(io_error)?;
-        let pglite = Command::new(&node)
+        let mut pglite_command = Command::new(&node);
+        pglite_command
             .arg(resources.join("pglite/src/server.mjs"))
             .current_dir(resources.join("pglite"))
-            .stdin(Stdio::piped())
-            .process_group(0)
+            .stdin(Stdio::piped());
+        configure_process_group(&mut pglite_command);
+        let pglite = pglite_command
             .env("JOIDY_PGLITE_DATA_DIR", database_dir.join("pglite"))
             .env("JOIDY_PGLITE_PORT", pglite_port.to_string())
             .env("JOIDY_PGLITE_CONTROL_PORT", pglite_control_port.to_string())
@@ -206,10 +205,10 @@ impl DesktopRuntime {
         let frontend_dir = resources.join("frontend");
         let frontend_origin = format!("http://127.0.0.1:{frontend_port}");
         let frontend_log = open_log(&logs_dir.join("frontend.log")).map_err(io_error)?;
-        let frontend = Command::new(&node)
-            .arg("start.mjs")
-            .current_dir(&frontend_dir)
-            .process_group(0)
+        let mut frontend_command = Command::new(&node);
+        frontend_command.arg("start.mjs").current_dir(&frontend_dir);
+        configure_process_group(&mut frontend_command);
+        let frontend = frontend_command
             .env("NODE_ENV", "production")
             .env("HOST", "127.0.0.1")
             .env("PORT", frontend_port.to_string())
@@ -252,8 +251,7 @@ impl DesktopRuntime {
             .stdin(Stdio::piped())
             .stdout(Stdio::from(log.try_clone().map_err(io_error)?))
             .stderr(Stdio::from(log));
-        #[cfg(unix)]
-        command.process_group(0);
+        configure_process_group(&mut command);
         for (key, value) in env {
             command.env(key, value);
         }
@@ -303,6 +301,22 @@ fn sidecar_path(resources: &Path, name: &str) -> PathBuf {
         } else {
             format!("joidy-{name}")
         })
+}
+
+/// Place each spawned service in its own process group so a graceful stop can
+/// signal the whole tree (Node/Python child processes included).
+fn configure_process_group(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    }
 }
 
 fn free_port() -> Result<u16, String> {
