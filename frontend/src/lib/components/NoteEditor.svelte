@@ -184,10 +184,18 @@
 
   onMount(() => {
     const draft = loadDraft(draftKey);
-    if (draft && draft.content !== content) {
-      recoveredDraft = draft;
-      showRecoveryPrompt = true;
+    if (!draft || draft.content === content) return;
+    // A draft older than the server note means a vault sync or another device
+    // already moved past it — offering it back would resurrect stale content
+    // and is what made the recovery banner appear for nothing (#1947). Only
+    // genuinely newer drafts (crash before the autosave landed) earn the prompt.
+    const serverUpdated = note ? Date.parse(note.updated_at) : NaN;
+    if (draft.savedAt > 0 && !Number.isNaN(serverUpdated) && draft.savedAt < serverUpdated) {
+      clearDraft(draftKey);
+      return;
     }
+    recoveredDraft = draft;
+    showRecoveryPrompt = true;
   });
 
   function applyDraft() {
@@ -212,7 +220,12 @@
     clearTimeout(autosaveTimer);
     history.clear();
     clearTimeout(savedTimer);
-    if (draftKey) {
+    // Only re-persist what the server does not have yet: an unconditional
+    // write here resurrected drafts handleSave had just cleared (e.g. the
+    // `joidy-draft-new` slot after note creation), making the recovery
+    // banner reappear for notes that were already saved (#1947). Untitled
+    // notes keep their draft slot (#1129) as long as there is content.
+    if (draftKey && (hasUnsavedChanges || content !== (note?.content ?? ''))) {
       saveDraft();
     }
   });
