@@ -34,6 +34,7 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Validate dispatch inputs
         env:
@@ -110,26 +111,15 @@ jobs:
           NONE_POLLS=0
           API_ERRORS=0
           while :; do
-            if ! RESP="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${HEAD_SHA}&per_page=10" \
-              --jq '(.workflow_runs | sort_by([.created_at, .run_attempt]) | .[-1]) // empty | [(.status // "-"), (.conclusion // "-"), (.html_url // "-")] | @tsv')"; then
-              # Transient API blips shouldn't kill a release, but a
-              # persistent failure (e.g. missing actions:read) must.
-              API_ERRORS=$((API_ERRORS + 1))
-              if [ "$API_ERRORS" -ge 10 ]; then
-                echo "::error::CI runs API query failed 10 times in a row — check the job's 'actions: read' permission and GH_TOKEN."
-                exit 1
-              fi
-              echo "CI API query failed (attempt $API_ERRORS) — retrying in 30s..."
-              # Manual-dispatch yield (#1801 follow-up): a push to main and a
+            # Manual-dispatch yield (#1801 follow-up): a push to main and a
             # human workflow_dispatch race for the same commit — v2.1.0 and
             # v2.1.1 both required cancelling the push-triggered auto-run by
             # hand before it tagged the wrong version. The human dispatch is
             # always the intended release, so when one exists for this same
             # head_sha (running or already succeeded) the push-triggered run
-            # yields gracefully BEFORE any mutation. The check lives inside
-            # this polling loop because the dispatch typically registers
-            # seconds after the push — too late for a one-shot pre-gate
-            # check — while the gate itself waits minutes for CI.
+            # yields gracefully BEFORE any mutation or tag. Check every
+            # polling iteration because the dispatch may register after the
+            # push-triggered run starts.
             if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
               if DISPATCHES=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs?head_sha=${HEAD_SHA}&event=workflow_dispatch&per_page=5" \
                 --jq '[.workflow_runs[] | select(.status != "completed" or .conclusion == "success")] | length' 2>/dev/null); then
@@ -141,7 +131,17 @@ jobs:
               fi
             fi
 
-            sleep 30
+            if ! RESP="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${HEAD_SHA}&per_page=10" \
+              --jq '(.workflow_runs | sort_by([.created_at, .run_attempt]) | .[-1]) // empty | [(.status // "-"), (.conclusion // "-"), (.html_url // "-")] | @tsv')"; then
+              # Transient API blips shouldn't kill a release, but a
+              # persistent failure (e.g. missing actions:read) must.
+              API_ERRORS=$((API_ERRORS + 1))
+              if [ "$API_ERRORS" -ge 10 ]; then
+                echo "::error::CI runs API query failed 10 times in a row — check the job's 'actions: read' permission and GH_TOKEN."
+                exit 1
+              fi
+              echo "CI API query failed (attempt $API_ERRORS) — retrying in 30s..."
+              sleep 30
               continue
             fi
             API_ERRORS=0
@@ -270,13 +270,11 @@ jobs:
           # The main branch ruleset (#1252) rejects GITHUB_TOKEN pushes —
           # only the RepositoryRole admin bypass actor gets through, so
           # the pushes below authenticate as the repo owner via GH_PAT.
-          # actions/checkout persisted GITHUB_TOKEN as an http.extraheader
-          # in .git/config; drop it so each request carries exactly ONE
-          # Authorization header (a second, stale header would make the
-          # authenticated identity ambiguous). Every push then supplies
-          # the PAT per-command, so it never lands in .git/config, the
-          # remote URL or the credential store — same pattern as
-          # publish.yml's homebrew push.
+          # actions/checkout does not persist GITHUB_TOKEN; remove any
+          # stale header defensively so each request carries exactly ONE
+          # Authorization header. Every push supplies the PAT per-command,
+          # so it never lands in .git/config, the remote URL or the
+          # credential store — same pattern as publish.yml's homebrew push.
           git config --local --unset-all http.https://github.com/.extraheader || true
           git add -A
           if ! git diff --quiet --cached; then
@@ -295,9 +293,8 @@ jobs:
         run: |
           # Tag the commit with the version bump.
           git tag "$VERSION"
-          # Same per-command GH_PAT auth as the commit push above — the
-          # checkout-persisted GITHUB_TOKEN header was removed there, so
-          # an explicit credential is required.
+          # Same per-command GH_PAT auth as the commit push above; checkout
+          # credentials are not persisted.
           AUTH_B64=$(printf 'x-access-token:%s' "$GH_PAT" | base64 -w0)
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" push origin "$VERSION"
 
