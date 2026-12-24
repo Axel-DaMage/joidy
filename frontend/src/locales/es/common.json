@@ -1899,6 +1899,7 @@
     "timezonePlaceholder": "Chile, Europe/Madrid, UTC...",
     "dailyRecap": "Resumen del día",
     "ghUpdating": "Actualizando",
+    "ghStaleData": "Mostrando los últimos datos guardados",
     "ghAll": "Todo",
     "ghIssues": "Issues",
     "ghCreated": "Creados",

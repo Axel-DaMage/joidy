@@ -24,6 +24,12 @@
     userSettingsHydrated,
   } from '$lib/utils/userSettings';
   import { captureSnapshot, getSnapshot } from '$lib/stores/pageSnapshots';
+  import {
+    readGithubCache,
+    writeGithubCache,
+    clearGithubCache,
+    type GithubCache,
+  } from '$lib/utils/githubCache';
 
   import { logger } from '$lib/utils/logger';
 
@@ -53,46 +59,11 @@
   let activityTab = $state<'github' | 'recent-notes'>('recent-notes');
   // #1095 — sin tope artificial de 9: el backend devuelve hasta 30 (per_page)
   const GH_FETCH_LIMIT = 30;
-  const GH_CACHE_KEY = 'joidy_github_cache_v2';
-  const GH_CACHE_TTL_MS = 1000 * 60 * 10;
 
-  type GithubCache = {
-    connected: boolean;
-    filter: string;
-    type: string;
-    issues: { id: number; number: number; title: string; repo: string; url: string; state?: string }[];
-    prs: { id: number; number: number; title: string; repo: string; url: string; state?: string; merged_at?: string | null }[];
-    issueStats: { open: number; total: number };
-    prStats: { open: number; total: number };
-    repoColors: Record<string, string>;
-    ts: number;
-  };
-
-  function readGithubCache(): GithubCache | null {
-    try {
-      if (typeof localStorage === 'undefined') return null;
-      const raw = localStorage.getItem(GH_CACHE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as GithubCache;
-      if (!parsed || typeof parsed !== 'object') return null;
-      if (!isGithubCacheFresh(parsed)) {
-        localStorage.removeItem(GH_CACHE_KEY);
-        return null;
-      }
-      return parsed;
-    } catch {
-      return null;
-    }
-  }
-
-  function writeGithubCache(cache: GithubCache) {
-    try {
-      if (typeof localStorage === 'undefined') return;
-      localStorage.setItem(GH_CACHE_KEY, JSON.stringify(cache));
-    } catch {
-      // Ignore cache write failures (private mode, quota, etc.)
-    }
-  }
+  // #1949 — true when the widget is painting cached data older than the TTL
+  // (revalidating in the background, or the last fetch failed). The widget
+  // surfaces it as a small dot so "last known data" is never mistaken for live.
+  let ghDataStale = $state(false);
 
   function applyGithubCache(cache: GithubCache) {
     githubConnected = cache.connected;
@@ -105,27 +76,17 @@
     repoColors = cache.repoColors || {};
   }
 
-  function isGithubCacheFresh(cache: GithubCache) {
-    return Date.now() - cache.ts < GH_CACHE_TTL_MS;
-  }
-
-  function clearGithubCache() {
-    try {
-      if (typeof localStorage === 'undefined') return;
-      localStorage.removeItem(GH_CACHE_KEY);
-    } catch {
-      // Ignore clear failures
-    }
-  }
-
   // Generation counter: a stale response must never overwrite the state of
   // a newer filter selection (rapid clicks race otherwise), and the 15s
   // abort guarantee keeps githubLoading — and the filters — from sticking
   // if a request stalls behind a busy API (#1512 follow-up).
   let ghReqSeq = 0;
 
-  async function loadGitHubData(filter: string = 'created') {
-    if (!githubConnected) return;
+  /** Returns true when fresh data was applied to the widget state — the
+   * dashboard mount uses it to decide whether the cache timestamp may be
+   * refreshed (#1949). */
+  async function loadGitHubData(filter: string = 'created'): Promise<boolean> {
+    if (!githubConnected) return false;
     const seq = ++ghReqSeq;
     const signal = AbortSignal.timeout(15_000);
     githubLoading = true;
@@ -134,11 +95,12 @@
         api.github.issues(filter, GH_FETCH_LIMIT, 'all', { signal, silent: true }),
         api.github.pulls(filter, GH_FETCH_LIMIT, 'all', { signal, silent: true }),
       ]);
-      if (seq !== ghReqSeq) return;
+      if (seq !== ghReqSeq) return false;
       githubIssues = issuesRes.issues || [];
       issueStats = issuesRes.stats || { open: 0, total: 0 };
       githubPRs = pullsRes.pulls || [];
       prStats = pullsRes.stats || { open: 0, total: 0 };
+      ghDataStale = false;
       writeGithubCache({
         connected: githubConnected,
         filter,
@@ -150,11 +112,15 @@
         repoColors,
         ts: Date.now(),
       });
+      return true;
     } catch (e) {
-      if (seq !== ghReqSeq) return;
+      if (seq !== ghReqSeq) return false;
       logger.error('GitHub error:', e);
-      githubIssues = [];
-      githubPRs = [];
+      // #1949 — keep the last known data on screen: a transient GitHub
+      // outage or rate-limit must not blank the widget when cached data
+      // (fresh or stale) is available. The stale dot stays lit until a
+      // fetch succeeds.
+      return false;
     } finally {
       if (seq === ghReqSeq) githubLoading = false;
     }
@@ -231,6 +197,7 @@
         githubIssues = [];
         githubPRs = [];
         clearGithubCache();
+        ghDataStale = false;
         activityTab = 'recent-notes';
       }
     } catch (e) {
@@ -245,9 +212,12 @@
     if (typeof performance !== 'undefined') {
       performance.mark('dashboard-mount');
     }
+    // #1949 — stale entries are painted too (flagged), not dropped: the
+    // widget shows the last known issues/PRs while the refetch below runs.
     const cached = readGithubCache();
     if (cached) {
-      applyGithubCache(cached);
+      applyGithubCache(cached.cache);
+      ghDataStale = !cached.fresh;
     }
 
     const snap = getSnapshot('/');
@@ -291,7 +261,7 @@
     // it, the cached payload is for the wrong assignment scope and must be
     // refetched below instead of skipped.
     const ghFilterOverride =
-      (qpFilter === 'assigned' || qpFilter === 'created') && qpFilter !== cached?.filter;
+      (qpFilter === 'assigned' || qpFilter === 'created') && qpFilter !== cached?.cache.filter;
     const qpState = ghParams.get('ghState');
     if (qpState === 'open' || qpState === 'closed' || qpState === 'merged' || qpState === 'all') {
       ghState = qpState;
@@ -316,31 +286,36 @@
         const status = await getGithubStatus();
         githubConnected = status.connected;
         if (githubConnected) {
-          const [reposRes] = await Promise.all([
+          const needsFetch = !cached || !cached.fresh || ghFilterOverride;
+          const [reposRes, fetched] = await Promise.all([
             api.github.repos({ silent: true }),
-            !cached || !isGithubCacheFresh(cached) || ghFilterOverride
-              ? loadGitHubData(ghFilter)
-              : Promise.resolve(),
+            needsFetch ? loadGitHubData(ghFilter) : Promise.resolve(true),
           ]);
           repoColors = Object.fromEntries(
             (reposRes.repos || []).map((r) => [r.full_name, r.color || 'var(--accent)'])
           );
-          writeGithubCache({
-            connected: githubConnected,
-            filter: ghFilter,
-            type: ghType,
-            issues: githubIssues,
-            prs: githubPRs,
-            issueStats,
-            prStats,
-            repoColors,
-            ts: Date.now(),
-          });
+          // #1949 — only stamp the cache when data was actually fetched (or a
+          // fresh cache was deliberately kept): marking stale data as fresh
+          // after a failed fetch would skip the next revalidation.
+          if (!needsFetch || fetched) {
+            writeGithubCache({
+              connected: githubConnected,
+              filter: ghFilter,
+              type: ghType,
+              issues: githubIssues,
+              prs: githubPRs,
+              issueStats,
+              prStats,
+              repoColors,
+              ts: Date.now(),
+            });
+          }
           if (!savedActivityTab) {
             activityTab = 'github';
           }
         } else {
           clearGithubCache();
+          ghDataStale = false;
           activityTab = 'recent-notes';
         }
       } catch (e) {
@@ -433,6 +408,7 @@
       accentColor={$accentColors[1]}
       {githubConnected}
       {githubLoading}
+      {ghDataStale}
       {githubIssues}
       {githubPRs}
       {repoColors}

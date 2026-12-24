@@ -1899,6 +1899,7 @@
     "timezonePlaceholder": "Chile, Europe/Madrid, UTC...",
     "dailyRecap": "Daily recap",
     "ghUpdating": "Updating",
+    "ghStaleData": "Showing the last saved data",
     "ghAll": "All",
     "ghIssues": "Issues",
     "ghCreated": "Created",

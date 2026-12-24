@@ -13,6 +13,9 @@
     accentColor?: string;
     githubConnected?: boolean;
     githubLoading?: boolean;
+    // #1949 — true when the list is painted from cached data older than the
+    // TTL (revalidating, or the last fetch failed): shown as a muted dot.
+    ghDataStale?: boolean;
     githubIssues?: { id: number; number: number; title: string; repo: string; url: string; state?: string }[];
     githubPRs?: { id: number; number: number; title: string; repo: string; url: string; state?: string; merged_at?: string | null }[];
     repoColors?: Record<string, string>;
@@ -39,6 +42,7 @@
     accentColor = '#6366F1',
     githubConnected = false,
     githubLoading = false,
+    ghDataStale = false,
     githubIssues = [],
     githubPRs = [],
     repoColors = {},
@@ -149,6 +153,8 @@
           <span>{$t('widgets.tabGithub')}</span>
           {#if activeTab === 'github' && githubLoading}
             <span class="gh-updating" title={$t('widgets.ghUpdating')}></span>
+          {:else if activeTab === 'github' && ghDataStale}
+            <span class="gh-stale" title={$t('widgets.ghStaleData')}></span>
           {/if}
         </button>
         <button
@@ -414,6 +420,12 @@
     width: 6px; height: 6px; border-radius: 50%;
     background: var(--accent); box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.5);
     animation: ghPulse 1.4s ease-in-out infinite;
+  }
+
+  /* #1949 — static muted dot: the list is last-known cache, not live data. */
+  .gh-stale {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--text-muted);
   }
 
   /* ── Header actions — one search field, one overflow toggle ── */
