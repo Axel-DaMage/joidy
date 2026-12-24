@@ -530,9 +530,11 @@ body.zen-mode-active .app-shell {
 }
 
 .btn-primary {
-  /* Full accent trio: the gradient is the user's whole palette, not just
-     the primary (#1655). Solid --xp when only one color is picked. */
-  background: var(--accent-gradient);
+  /* Solid primary + its computed contrast text (white/black per palette
+     luminance). The old full-accent-trio gradient (#1655) read as two
+     competing colors with a mismatched border — superseded on request.
+     Border keeps the --xp hue so it fuses with the fill (no seam). */
+  background: var(--xp);
   color: var(--xp-contrast-text, var(--bg));
   border-color: var(--xp);
 }
