@@ -42,6 +42,20 @@ def run(command: list[str], *, cwd: Path | None = None) -> None:
     subprocess.run(command, cwd=cwd, check=True)
 
 
+def npm_command(*args: str) -> list[str]:
+    """Build an npm invocation that works on POSIX and Windows.
+
+    On Windows npm is a ``.cmd`` shim; CreateProcess cannot execute the bare
+    ``npm`` name (FileNotFoundError), so resolve the shim path explicitly.
+    """
+    executable = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+    if executable is None:
+        executable = shutil.which("npm")
+    if executable is None:
+        raise RuntimeError("npm is required to build the desktop bundle")
+    return [executable, *args]
+
+
 def runtime_executable_name(name: str) -> str:
     return f"{name}.exe" if os.name == "nt" else name
 
@@ -72,13 +86,13 @@ def stage_node_runtime() -> None:
 
 def stage_frontend() -> None:
     frontend = ROOT / "frontend"
-    run(["npm", "ci", "--no-audit", "--no-fund"], cwd=frontend)
-    run(["npm", "run", "build"], cwd=frontend)
+    run(npm_command("ci", "--no-audit", "--no-fund"), cwd=frontend)
+    run(npm_command("run", "build"), cwd=frontend)
 
     destination = RUNTIME / "frontend"
     destination.mkdir()
     shutil.copytree(frontend / "build", destination / "build")
-    run(["npm", "prune", "--omit=dev", "--no-audit", "--no-fund"], cwd=frontend)
+    run(npm_command("prune", "--omit=dev", "--no-audit", "--no-fund"), cwd=frontend)
     shutil.copytree(frontend / "node_modules", destination / "node_modules")
     (destination / "start.mjs").write_text(
         "import { createInterface } from 'node:readline';\n"
@@ -94,7 +108,7 @@ def stage_frontend() -> None:
 
 def stage_pglite() -> None:
     spike = DESKTOP / "pglite-spike"
-    run(["npm", "ci", "--no-audit", "--no-fund"], cwd=spike)
+    run(npm_command("ci", "--no-audit", "--no-fund"), cwd=spike)
     destination = RUNTIME / "pglite"
     destination.mkdir()
     shutil.copytree(spike / "node_modules", destination / "node_modules")
