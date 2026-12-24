@@ -4,7 +4,7 @@
 
 ```yaml
 last_updated: 2026-12-24
-version: 2.4.2
+version: 2.4.3
 ```
 
 ---
