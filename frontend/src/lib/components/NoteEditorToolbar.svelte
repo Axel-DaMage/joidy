@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Eye, EyeOff, Save, Trash2, X, ChevronLeft, ChevronRight, Bold, Italic, Strikethrough, Heading1, Heading2, Heading3, List, ListOrdered, Link, Quote, Code, Image, Paperclip, Type, Maximize } from '$lib/icons';
+  import { Eye, EyeOff, Trash2, X, ChevronLeft, ChevronRight, Bold, Italic, Strikethrough, Heading1, Heading2, Heading3, List, ListOrdered, Link, Quote, Code, Image, Paperclip, Type, Maximize } from '$lib/icons';
                                             import { api, type Note } from '$lib/api';
   import { showNotification } from '$lib/stores/gamification';
   import NoteExportMenu from './NoteExportMenu.svelte';
@@ -18,12 +18,10 @@
     saving: boolean;
     saved: boolean;
     hasUnsavedChanges: boolean;
-    title: string;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     formatMarkdown: (type: string) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     insertAtCursor: (text: string) => void;
-    handleSave: () => void;
     /** Active vim editing mode (#1666); null when vim mode is off/hidden. */
     vimMode: 'normal' | 'insert' | null;
     onPrev: () => void;
@@ -46,10 +44,8 @@
     saving,
     saved,
     hasUnsavedChanges,
-    title,
     formatMarkdown,
     insertAtCursor,
-    handleSave,
     vimMode,
     onPrev,
     onNext,
@@ -309,21 +305,16 @@
         <span>{previewMode ? 'Editor' : 'Vista previa'}</span>
       </button>
 
-      <button
-        class="toolbar-btn save-btn"
-        class:saved
-        onclick={handleSave}
-        disabled={saving || !title.trim()}
-        title="Guardar (Ctrl+S)"
-      >
-        <Save size={14} />
-        <span class="save-status"
-          >{saved ? 'Guardado' : saving ? '...' : note ? 'Guardar' : 'Crear'}</span
-        >
-      </button>
-
-      {#if hasUnsavedChanges && !saved}
-        <span class="unsaved-indicator" title="Cambios sin guardar">·</span>
+      <!-- Autosave status — saving is automatic (2s debounce, Ctrl+S forces
+           an immediate flush); the button it replaces was a redundant manual
+           affordance. States: dirty dot while typing → "Guardando…" →
+           "✓ Guardado" flash. -->
+      {#if saving}
+        <span class="save-state" class:saving title="Guardando…">Guardando…</span>
+      {:else if saved}
+        <span class="save-state saved" title="Cambios guardados">✓ Guardado</span>
+      {:else if hasUnsavedChanges}
+        <span class="unsaved-indicator" title="Cambios sin guardar — se guardan automáticamente">·</span>
       {/if}
 
       {#if note}
@@ -455,24 +446,17 @@
     cursor: default;
   }
 
-  .save-btn {
-    border-color: var(--accent);
-    color: var(--accent);
+  .save-state {
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+    white-space: nowrap;
   }
-  .save-btn:hover {
-    background: var(--accent);
-    color: var(--accent-contrast-text, var(--bg));
+  .save-state.saving {
+    color: var(--text-secondary);
   }
-  .save-btn.saved {
-    background: var(--success);
-    border-color: var(--success);
-    color: var(--text-primary);
-  }
-
-  .save-status {
-    display: inline-block;
-    min-width: 58px;
-    text-align: center;
+  .save-state.saved {
+    color: var(--success);
   }
 
   .danger-btn {

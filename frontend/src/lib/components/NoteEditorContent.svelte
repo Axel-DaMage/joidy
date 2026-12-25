@@ -309,7 +309,7 @@
     <WysiwygEditor
       bind:this={wysiwygRef}
       content={wysiwygContent}
-      placeholder="Escribe algo... (Ctrl+S para guardar)"
+      placeholder="Escribe algo... (guardado automático)"
       onContentChange={handleWysiwygChange}
       onSave={handleSave}
     />
@@ -338,7 +338,7 @@
         onclick={syncVimCaret}
         onkeyup={syncVimCaret}
         onscroll={syncScroll}
-        placeholder="Escribe en markdown... (Ctrl+S para guardar, Ctrl+P para preview)"
+        placeholder="Escribe en markdown... (guardado automático, Ctrl+P para preview)"
         aria-label={$t('noteEditor.contentLabel')}
         spellcheck="false"></textarea>
     </div>

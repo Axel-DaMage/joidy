@@ -9,7 +9,7 @@
   // Panes (GoalEditorContent / GoalPropertiesPanel) read and write the store
   // directly — no prop drilling past one level.
   import { onDestroy, onMount } from 'svelte';
-  import { Save, Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
+  import { Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
                           import 'highlight.js/styles/github-dark.css';
   import { api, type Goal, type GoalContext, type Note, type Tag as TagType } from '$lib/api';
   import { t } from 'svelte-i18n';
@@ -214,10 +214,18 @@
     saveDraft();
   });
 
-  const wordCount = $derived(
-    goalEditor.content.trim() ? goalEditor.content.trim().split(/\s+/).length : 0
-  );
+  // charCount is O(1) — instant. wordCount splits the whole document per
+  // keystroke; as a display stat it trails typing by 200ms instead of adding
+  // GC pressure to the hot path (same pattern as NoteEditor).
   const charCount = $derived(goalEditor.content.length);
+  let wordCount = $state(0);
+  $effect(() => {
+    const text = goalEditor.content;
+    const timer = setTimeout(() => {
+      wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+    }, 200);
+    return () => clearTimeout(timer);
+  });
 
   async function handleSave() {
     if (!goalEditor.title.trim()) return;
@@ -329,18 +337,16 @@
           <span>{goal?.is_completed ? 'Completado' : 'Completar'}</span>
         </button>
 
-        <button
-          class="toolbar-btn save-btn"
-          class:saved={goalEditor.saved}
-          onclick={handleSave}
-          disabled={goalEditor.saving || !goalEditor.title.trim()}
-          title={$t('goalEditor.save')}
-        >
-          <Save size={14} />
-          <span class="save-status"
-            >{goalEditor.saved ? 'Guardado' : goalEditor.saving ? '...' : 'Guardar'}</span
-          >
-        </button>
+        <!-- Autosave status — saving is automatic (2s debounce, Ctrl+S forces
+             an immediate flush); the button it replaces was a redundant manual
+             affordance. Same states as the note editor toolbar. -->
+        {#if goalEditor.saving}
+          <span class="save-state" class:saving={goalEditor.saving} title="Guardando…">Guardando…</span>
+        {:else if goalEditor.saved}
+          <span class="save-state saved" title="Cambios guardados">✓ Guardado</span>
+        {:else if goalEditor.hasUnsavedChanges}
+          <span class="unsaved-indicator" title="Cambios sin guardar — se guardan automáticamente">·</span>
+        {/if}
 
         <button
           class="toolbar-btn"
@@ -560,18 +566,17 @@
     cursor: default;
   }
 
-  .save-btn {
-    border-color: var(--accent);
-    color: var(--accent);
+  .save-state {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+    white-space: nowrap;
   }
-  .save-btn:hover {
-    background: var(--accent);
-    color: var(--accent-contrast-text, var(--bg));
+  .save-state.saving {
+    color: var(--text-secondary);
   }
-  .save-btn.saved {
-    background: var(--success);
-    border-color: var(--success);
-    color: var(--text-primary);
+  .save-state.saved {
+    color: var(--success);
   }
 
   .complete-btn {
@@ -601,10 +606,23 @@
     font-weight: 600;
   }
 
-  .save-status {
-    display: inline-block;
-    min-width: 58px;
-    text-align: center;
+  /* Unsaved-changes dot — same pulse as the note editor toolbar. */
+  .unsaved-indicator {
+    color: #fbbf24;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1;
+    animation: pulse-dot 1.5s ease-in-out infinite;
+  }
+
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.3;
+    }
   }
 
   .title-input:focus-visible {
