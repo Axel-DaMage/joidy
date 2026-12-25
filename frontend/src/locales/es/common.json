@@ -1961,6 +1961,8 @@
     "currentStatus": "Estado actual",
     "globalTimer": "Temporizador global",
     "skipToContent": "Saltar al contenido principal",
+    "offlineNotice": "Sin conexión — los cambios se guardan localmente",
+    "onlineNotice": "Conexión restablecida",
     "loading": "Cargando Joidy…",
     "setupCheckFailed": "No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
     "openTimers": "Abrir temporizadores",
