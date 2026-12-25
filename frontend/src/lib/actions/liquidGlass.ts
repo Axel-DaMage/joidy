@@ -17,20 +17,59 @@ export function liquidGlass(node: HTMLElement, options: LiquidGlassOptions) {
   let reflectionLayer: HTMLDivElement | null = null;
 
   function ensureAuroraFilter() {
-    if (!document.getElementById('aurora-svg-filter')) {
-      const svg = document.createElement('div');
-      svg.innerHTML = `
-        <svg style="display:none;" id="aurora-svg-filter">
-          <filter id="aurora-turbulence">
-            <feTurbulence type="fractalNoise" baseFrequency="0.005 0.01" numOctaves="4" seed="5">
-              <animate attributeName="baseFrequency" dur="25s" values="0.005 0.01;0.01 0.02;0.005 0.01" repeatCount="indefinite" />
-            </feTurbulence>
-            <feDisplacementMap in="SourceGraphic" scale="80" xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </svg>
-      `;
-      document.body.appendChild(svg);
-    }
+    if (document.getElementById('aurora-svg-filter')) return;
+
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.id = 'aurora-svg-filter';
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    // Keep the filter definition rendered-but-invisible (not `display:none`):
+    // some browsers pause SMIL timelines for display:none SVG subtrees, which
+    // freezes the aurora turbulence and leaves only the background pan (#1941).
+    Object.assign(svg.style, {
+      position: 'absolute',
+      width: '0',
+      height: '0',
+      overflow: 'hidden',
+      pointerEvents: 'none',
+    });
+
+    const filter = document.createElementNS(SVG_NS, 'filter');
+    filter.id = 'aurora-turbulence';
+    // Extend the filter region so the displacement doesn't clip at edges.
+    filter.setAttribute('x', '-20%');
+    filter.setAttribute('y', '-20%');
+    filter.setAttribute('width', '140%');
+    filter.setAttribute('height', '140%');
+    filter.setAttribute('color-interpolation-filters', 'sRGB');
+
+    const turbulence = document.createElementNS(SVG_NS, 'feTurbulence');
+    turbulence.setAttribute('type', 'fractalNoise');
+    turbulence.setAttribute('baseFrequency', '0.005 0.01');
+    turbulence.setAttribute('numOctaves', '4');
+    turbulence.setAttribute('seed', '5');
+    turbulence.setAttribute('result', 'noise');
+
+    const animate = document.createElementNS(SVG_NS, 'animate');
+    animate.setAttribute('attributeName', 'baseFrequency');
+    animate.setAttribute('dur', '25s');
+    animate.setAttribute('values', '0.005 0.01;0.01 0.02;0.005 0.01');
+    animate.setAttribute('repeatCount', 'indefinite');
+    turbulence.appendChild(animate);
+
+    const displacement = document.createElementNS(SVG_NS, 'feDisplacementMap');
+    displacement.setAttribute('in', 'SourceGraphic');
+    // Without in2 the displacement defaults to SourceGraphic, so the animated
+    // turbulence is never used and only the CSS pan appears to move (#1941).
+    displacement.setAttribute('in2', 'noise');
+    displacement.setAttribute('scale', '80');
+    displacement.setAttribute('xChannelSelector', 'R');
+    displacement.setAttribute('yChannelSelector', 'G');
+
+    filter.append(turbulence, displacement);
+    svg.appendChild(filter);
+    document.body.appendChild(svg);
   }
 
   function ensureKeyframes() {
