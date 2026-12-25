@@ -77,7 +77,10 @@
   let saving = $state(false);
   let saved = $state(false);
   let previewMode = $state(false);
-  let wysiwygMode = $state(false);
+  // Rendered markdown is the default editing surface (Obsidian-style): the
+  // WYSIWYG pane shows formatted content while typing; the toolbar toggle
+  // still drops to the raw textarea per session when needed.
+  let wysiwygMode = $state(true);
   let wysiwygRef = $state<WysiwygEditor | undefined>();
   let contentRef = $state<NoteEditorContent | undefined>();
   let textareaEl = $state<HTMLTextAreaElement | undefined>();
