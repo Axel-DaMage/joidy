@@ -134,7 +134,7 @@ def _is_joidy_goal_file(content: str) -> bool:
     (``restore_goals_from_vault``), never via marker parsing.
     """
     m = _GOAL_FILE_FRONTMATTER.match(content or "")
-    return bool(m) and bool(_JOIDY_MANAGED_FRONTMATTER.search(m.group(1)))
+    return m is not None and bool(_JOIDY_MANAGED_FRONTMATTER.search(m.group(1)))
 
 
 def sync_goals_from_note(db: Session, note_id: int, content: str):
