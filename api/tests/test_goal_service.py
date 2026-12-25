@@ -158,6 +158,45 @@ class TestSyncGoalsFromNote(GoalServiceTestBase):
             db.refresh(goal)
             self.assertEqual(goal.temporality, GoalTemporality.WEEKLY)
 
+    def test_goal_file_frontmatter_skips_sync(self) -> None:
+        # joidy-managed goal files carry the `# Objetivo:` template inside
+        # their own content (create_goal seeds the linked note with it and
+        # write_goal_file copies it into Objetivos/). The note a goal file
+        # indexes is not the note the goal is linked to, so syncing used to
+        # spawn a ghost goal with all-defaults on every vault (re)import or
+        # file move.
+        content = (
+            "---\ngoal_id: 42\njoidy_managed: true\ntemporality: ONEOFF\n---\n"
+            "\n# Some goal\n\n# Objetivo: Some goal\n\nEscribe aquí tus estrategias.\n"
+        )
+        with self.Session() as db:
+            note = Note(
+                title="42 Some Goal", content=content, source="obsidian", source_path="/vault/Objetivos/42_some-goal.md"
+            )
+            db.add(note)
+            db.flush()
+
+            sync_goals_from_note(db, note.id, content)
+            db.commit()
+
+            self.assertEqual(db.query(Goal).count(), 0)
+
+    def test_unmanaged_note_with_frontmatter_still_syncs(self) -> None:
+        # The guard keys on `joidy_managed: true` only — ordinary vault notes
+        # with unrelated frontmatter must keep syncing goals.
+        content = "---\ntags: [lectura]\n---\n\n# Objetivo: Leer 5 páginas @diario"
+        with self.Session() as db:
+            note = Note(title="Reading", content=content, source="obsidian")
+            db.add(note)
+            db.flush()
+
+            sync_goals_from_note(db, note.id, content)
+            db.commit()
+
+            goals = db.query(Goal).filter(Goal.note_id == note.id).all()
+            self.assertEqual(len(goals), 1)
+            self.assertEqual(goals[0].title, "Leer 5 páginas")
+
 
 class TestResolveRemoval(GoalServiceTestBase):
     def _create_pending_goal(self, db):
