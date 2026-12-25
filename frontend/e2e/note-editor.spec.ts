@@ -40,7 +40,10 @@ test.describe('Note Editor — structure', () => {
   test('all editor structure elements are visible', async ({ page }) => {
     await expect(page.locator('.title-input')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('.tag-input')).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('.toolbar-btn.save-btn')).toBeVisible({ timeout: 5000 });
+    // Saving is automatic (2s debounce) — the manual save button was removed
+    // and must stay gone; the status chip only renders while there is
+    // something to report (dirty dot / "Guardando…" / "✓ Guardado").
+    await expect(page.locator('.toolbar-btn.save-btn')).toHaveCount(0);
     // Format toolbar
     await expect(page.locator('.toolbar-btn[aria-label="Negrita"]')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('.toolbar-btn[aria-label="Cursiva"]')).toBeVisible({ timeout: 5000 });
@@ -60,8 +63,10 @@ test.describe('Note Editor — title editing', () => {
     const titleInput = page.locator('.title-input');
     await expect(titleInput).toBeVisible({ timeout: 5000 });
     await titleInput.fill('Test Title from E2E');
-    // The save button should become active or show "Guardar"
-    await expect(page.locator('.toolbar-btn.save-btn')).toBeVisible();
+    // Autosave cycle: editing flags unsaved changes immediately (amber dot),
+    // then the debounced save flashes "✓ Guardado" — no button involved.
+    await expect(page.locator('.unsaved-indicator')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('.save-state.saved')).toBeVisible({ timeout: 8000 });
   });
 });
 

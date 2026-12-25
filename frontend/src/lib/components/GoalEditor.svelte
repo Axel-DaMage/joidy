@@ -1,13 +1,15 @@
 <script lang="ts">
   // Goal Editor — container component (#935). Owns the shared `goalEditor`
-  // store and orchestrates the responsive three-pane layout:
-  //   ≥1200px    editor | live preview | properties
-  //   768–1199px editor (or preview) stacked over the properties panel
+  // store and orchestrates the responsive two-pane layout:
+  //   ≥1200px    editor | properties
+  //   768–1199px editor stacked over the properties panel
   //   <768px     single column with a tab bar to switch panes
-  // Panes (GoalEditorContent / GoalEditorPreview / GoalPropertiesPanel) read
-  // and write the store directly — no prop drilling past one level.
+  // The dedicated live-preview pane was removed — the editor surface itself
+  // is the editing view (the preview lagged typing and duplicated the pane).
+  // Panes (GoalEditorContent / GoalPropertiesPanel) read and write the store
+  // directly — no prop drilling past one level.
   import { onDestroy, onMount } from 'svelte';
-  import { Eye, EyeOff, Save, Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
+  import { Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
                           import 'highlight.js/styles/github-dark.css';
   import { api, type Goal, type GoalContext, type Note, type Tag as TagType } from '$lib/api';
   import { t } from 'svelte-i18n';
@@ -17,7 +19,6 @@
   import { goalEditor, type GoalEditorPane } from '$lib/stores/goalEditor.svelte';
   import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
   import GoalEditorContent from './GoalEditorContent.svelte';
-  import GoalEditorPreview from './GoalEditorPreview.svelte';
   import GoalPropertiesPanel from './GoalPropertiesPanel.svelte';
 
   const timers = createTimerRegistry();
@@ -91,7 +92,6 @@
     const id = goal?.id ?? null;
     if (id !== lastGoalId) {
       lastGoalId = id;
-      goalEditor.previewMode = false;
       goalEditor.mobilePane = 'editor';
       goalEditor.deleteConfirm = false;
       goalEditor.saved = false;
@@ -214,10 +214,18 @@
     saveDraft();
   });
 
-  const wordCount = $derived(
-    goalEditor.content.trim() ? goalEditor.content.trim().split(/\s+/).length : 0
-  );
+  // charCount is O(1) — instant. wordCount splits the whole document per
+  // keystroke; as a display stat it trails typing by 200ms instead of adding
+  // GC pressure to the hot path (same pattern as NoteEditor).
   const charCount = $derived(goalEditor.content.length);
+  let wordCount = $state(0);
+  $effect(() => {
+    const text = goalEditor.content;
+    const timer = setTimeout(() => {
+      wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+    }, 200);
+    return () => clearTimeout(timer);
+  });
 
   async function handleSave() {
     if (!goalEditor.title.trim()) return;
@@ -231,22 +239,11 @@
   }
 
   // ── Pane switching ─────────────────────────────────────────────────────────
-  function togglePreview() {
-    goalEditor.previewMode = !goalEditor.previewMode;
-    // Keep the mobile tab in sync so Ctrl+P is useful below 768px too.
-    goalEditor.mobilePane = goalEditor.mobilePane === 'preview' ? 'editor' : 'preview';
-  }
-
-  function showEditorPane() {
-    goalEditor.previewMode = false;
-    goalEditor.mobilePane = 'editor';
-  }
-
   function handleGoalUpdate(updated: Goal) {
     onGoalUpdate?.({ goal: updated });
   }
 
-  const PANE_ORDER: GoalEditorPane[] = ['editor', 'preview', 'properties'];
+  const PANE_ORDER: GoalEditorPane[] = ['editor', 'properties'];
 
   function onTablistKeydown(e: KeyboardEvent) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -263,10 +260,6 @@
     if ((e.ctrlKey || e.metaKey) && e.key === 's') {
       e.preventDefault();
       handleSave();
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
-      e.preventDefault();
-      togglePreview();
     }
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -335,17 +328,6 @@
         </button>
 
         <button
-          class="toolbar-btn preview-toggle"
-          class:active={goalEditor.previewMode}
-          aria-pressed={goalEditor.previewMode}
-          onclick={togglePreview}
-          title={$t('goalEditor.togglePreview')}
-        >
-          {#if goalEditor.previewMode}<EyeOff size={14} />{:else}<Eye size={14} />{/if}
-          <span>{goalEditor.previewMode ? 'Editor' : 'Vista previa'}</span>
-        </button>
-
-        <button
           class="toolbar-btn complete-btn"
           class:completed={goal?.is_completed}
           onclick={() => onComplete?.()}
@@ -355,18 +337,16 @@
           <span>{goal?.is_completed ? 'Completado' : 'Completar'}</span>
         </button>
 
-        <button
-          class="toolbar-btn save-btn"
-          class:saved={goalEditor.saved}
-          onclick={handleSave}
-          disabled={goalEditor.saving || !goalEditor.title.trim()}
-          title={$t('goalEditor.save')}
-        >
-          <Save size={14} />
-          <span class="save-status"
-            >{goalEditor.saved ? 'Guardado' : goalEditor.saving ? '...' : 'Guardar'}</span
-          >
-        </button>
+        <!-- Autosave status — saving is automatic (2s debounce, Ctrl+S forces
+             an immediate flush); the button it replaces was a redundant manual
+             affordance. Same states as the note editor toolbar. -->
+        {#if goalEditor.saving}
+          <span class="save-state" class:saving={goalEditor.saving} title="Guardando…">Guardando…</span>
+        {:else if goalEditor.saved}
+          <span class="save-state saved" title="Cambios guardados">✓ Guardado</span>
+        {:else if goalEditor.hasUnsavedChanges}
+          <span class="unsaved-indicator" title="Cambios sin guardar — se guardan automáticamente">·</span>
+        {/if}
 
         <button
           class="toolbar-btn"
@@ -435,20 +415,6 @@
     <button
       type="button"
       role="tab"
-      id="goal-tab-preview"
-      class="pane-tab"
-      class:active={goalEditor.mobilePane === 'preview'}
-      aria-selected={goalEditor.mobilePane === 'preview'}
-      aria-controls="goal-pane-preview"
-      tabindex={goalEditor.mobilePane === 'preview' ? 0 : -1}
-      onclick={() => (goalEditor.mobilePane = 'preview')}
-    >
-      <Eye size={13} />
-      <span>{$t('goalEditor.tabPreview')}</span>
-    </button>
-    <button
-      type="button"
-      role="tab"
       id="goal-tab-properties"
       class="pane-tab"
       class:active={goalEditor.mobilePane === 'properties'}
@@ -464,7 +430,7 @@
 
   <!-- Responsive pane grid: columns/rows are driven by media queries; which
        pane is visible below 768px is driven by data-pane. -->
-  <div class="panes" data-pane={goalEditor.mobilePane} class:preview-mode={goalEditor.previewMode}>
+  <div class="panes" data-pane={goalEditor.mobilePane}>
     <div
       class="pane pane-editor"
       id="goal-pane-editor"
@@ -473,15 +439,6 @@
       aria-label={$t('goalEditor.editorPaneLabel')}
     >
       <GoalEditorContent onInput={triggerAutosave} onSave={handleSave} />
-    </div>
-    <div
-      class="pane pane-preview"
-      id="goal-pane-preview"
-      role="tabpanel"
-      aria-labelledby="goal-tab-preview"
-      aria-label={$t('goalEditor.previewPaneLabel')}
-    >
-      <GoalEditorPreview onRequestEdit={showEditorPane} />
     </div>
     <div
       class="pane pane-properties"
@@ -609,18 +566,17 @@
     cursor: default;
   }
 
-  .save-btn {
-    border-color: var(--accent);
-    color: var(--accent);
+  .save-state {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+    white-space: nowrap;
   }
-  .save-btn:hover {
-    background: var(--accent);
-    color: var(--accent-contrast-text, var(--bg));
+  .save-state.saving {
+    color: var(--text-secondary);
   }
-  .save-btn.saved {
-    background: var(--success);
-    border-color: var(--success);
-    color: var(--text-primary);
+  .save-state.saved {
+    color: var(--success);
   }
 
   .complete-btn {
@@ -650,10 +606,23 @@
     font-weight: 600;
   }
 
-  .save-status {
-    display: inline-block;
-    min-width: 58px;
-    text-align: center;
+  /* Unsaved-changes dot — same pulse as the note editor toolbar. */
+  .unsaved-indicator {
+    color: #fbbf24;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1;
+    animation: pulse-dot 1.5s ease-in-out infinite;
+  }
+
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.3;
+    }
   }
 
   .title-input:focus-visible {
@@ -729,12 +698,14 @@
   }
 
   /* ── Responsive pane grid ──
-     ≥1200px (default): three columns — editor | live preview | properties */
+     ≥1200px (default): two columns — editor | properties. The dedicated
+     live-preview pane was removed (it lagged typing and duplicated the
+     editing surface). */
   .panes {
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(260px, 320px);
+    grid-template-columns: minmax(0, 1.6fr) minmax(260px, 320px);
   }
 
   .pane {
@@ -745,39 +716,30 @@
     overflow: hidden;
   }
 
-  .pane-preview {
+  /* Divider between editor and properties at the two-column breakpoint. */
+  .pane-properties {
     border-left: 1px solid var(--border-light, var(--border));
-    border-right: 1px solid var(--border-light, var(--border));
   }
 
   /* Zen mode focuses on writing: editor pane only. */
   .editor-shell.zen-mode .panes {
     grid-template-columns: 1fr;
   }
-  .editor-shell.zen-mode .pane-preview,
   .editor-shell.zen-mode .pane-properties,
   .editor-shell.zen-mode .pane-tabs {
     display: none;
   }
 
-  /* 768–1199px: editor (or preview) stacked over the properties panel */
+  /* 768–1199px: editor stacked over the properties panel */
   @media (min-width: 768px) and (max-width: 1199px) {
     .panes {
       grid-template-columns: 1fr;
       grid-template-rows: minmax(0, 1fr) auto;
     }
-    .panes:not(.preview-mode) .pane-preview {
-      display: none;
-    }
-    .panes.preview-mode .pane-editor {
-      display: none;
-    }
-    .pane-preview {
-      border: none;
-    }
     .pane-properties {
       max-height: 42%;
       border-top: 1px solid var(--border);
+      border-left: none;
     }
   }
 
@@ -790,27 +752,14 @@
       display: none;
     }
     .panes[data-pane='editor'] .pane-editor,
-    .panes[data-pane='preview'] .pane-preview,
     .panes[data-pane='properties'] .pane-properties {
       display: flex;
     }
-    .pane-preview {
-      border: none;
+    .pane-properties {
+      border-left: none;
     }
     .pane-tabs {
       display: flex;
-    }
-    /* The tabs replace the toolbar preview toggle on mobile. */
-    .preview-toggle {
-      display: none;
-    }
-  }
-
-  /* ≥1200px the live preview is a dedicated always-on pane — the toggle that
-     swaps editor↔preview only makes sense below that breakpoint. */
-  @media (min-width: 1200px) {
-    .preview-toggle {
-      display: none;
     }
   }
 </style>

@@ -153,11 +153,19 @@
     })()
   );
 
-  // Cheap computations stay on visibleEditorContent (instant feedback)
-  const wordCount = $derived(
-    visibleEditorContent.trim() ? visibleEditorContent.trim().split(/\s+/).length : 0
-  );
+  // charCount is O(1) — instant feedback. wordCount splits the whole document
+  // per keystroke (~2k string allocations for a 12KB note); it is a display
+  // stat, so it trails typing by 200ms instead of adding GC pressure to the
+  // hot path.
   const charCount = $derived(visibleEditorContent.length);
+  let wordCount = $state(0);
+  $effect(() => {
+    const text = visibleEditorContent;
+    const timer = setTimeout(() => {
+      wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+    }, 200);
+    return () => clearTimeout(timer);
+  });
 
   function onContentChange() {
     triggerAutosave();
@@ -377,10 +385,8 @@
     {saving}
     {saved}
     {hasUnsavedChanges}
-    {title}
     {formatMarkdown}
     {insertAtCursor}
-    {handleSave}
     vimMode={vimBadgeMode}
     onPrev={() => onPrev?.()}
     onNext={() => onNext?.()}
