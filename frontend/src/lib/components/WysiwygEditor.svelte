@@ -2,10 +2,12 @@
   import { onMount, onDestroy } from 'svelte';
   import { Editor } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
+  import { TableKit } from '@tiptap/extension-table';
   import Link from '@tiptap/extension-link';
   import Placeholder from '@tiptap/extension-placeholder';
   import { marked } from 'marked';
   import TurndownService from 'turndown';
+  import turndownPluginGfm from 'turndown-plugin-gfm';
   import DOMPurify from 'dompurify';
   import { authorizeUploadUrls, stripUploadAuth } from '$lib/utils/markdown';
   import { isAllowedLinkUrl } from '$lib/utils/markdownFormat';
@@ -67,6 +69,10 @@
     codeBlockStyle: 'fenced',
     bulletListMarker: '-',
   });
+  // GFM rules keep the markdown mirror faithful: without them turndown
+  // flattens tables to plain text and drops task-list checkbox states, so
+  // editing a note with tables in Visual mode would destroy them on save.
+  turndown.use(turndownPluginGfm.gfm);
 
   // Convert markdown → HTML for TipTap. Upload URLs get the session JWT as
   // ?token= so auth-gated /uploads files render inside <img> (#1279); the
@@ -89,9 +95,14 @@
     editor = new Editor({
       element: editorElement,
       extensions: [
-        StarterKit.configure({
-          codeBlock: false,
-        }),
+        // StarterKit keeps its default CodeBlock: fenced code blocks must
+        // render in Visual mode and survive the mirror round-trip (the
+        // turndown `codeBlockStyle: 'fenced'` above serializes them back).
+        StarterKit,
+        // GFM tables (Table/Row/Cell/Header) — marked renders `| … |` to
+        // <table>, TableKit parses it, and the gfm turndown rules write it
+        // back, so tables round-trip instead of being flattened on edit.
+        TableKit,
         Link.configure({
           openOnClick: false,
           HTMLAttributes: { class: 'tiptap-link' },
@@ -316,6 +327,24 @@
   :global(.wysiwyg-editor .tiptap-prose pre code) {
     background: none;
     padding: 0;
+  }
+
+  :global(.wysiwyg-editor .tiptap-prose table) {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 0.6em 0;
+    font-size: 0.95em;
+  }
+  :global(.wysiwyg-editor .tiptap-prose th),
+  :global(.wysiwyg-editor .tiptap-prose td) {
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+  :global(.wysiwyg-editor .tiptap-prose th) {
+    background: var(--elevated);
+    font-weight: 600;
   }
 
   :global(.wysiwyg-editor .tiptap-prose a.tiptap-link) {
