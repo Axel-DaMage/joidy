@@ -16,7 +16,7 @@
 import { describe, it, expect } from 'vitest';
 import { marked } from 'marked';
 import TurndownService from 'turndown';
-import turndownPluginGfm from 'turndown-plugin-gfm';
+import { gfm as turndownGfm } from 'turndown-plugin-gfm';
 
 function makeTurndown(): TurndownService {
   const turndown = new TurndownService({
@@ -24,7 +24,7 @@ function makeTurndown(): TurndownService {
     codeBlockStyle: 'fenced',
     bulletListMarker: '-',
   });
-  turndown.use(turndownPluginGfm.gfm);
+  turndown.use(turndownGfm);
   return turndown;
 }
 
