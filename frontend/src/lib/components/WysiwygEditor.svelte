@@ -7,7 +7,7 @@
   import Placeholder from '@tiptap/extension-placeholder';
   import { marked } from 'marked';
   import TurndownService from 'turndown';
-  import turndownPluginGfm from 'turndown-plugin-gfm';
+  import { gfm as turndownGfm } from 'turndown-plugin-gfm';
   import DOMPurify from 'dompurify';
   import { authorizeUploadUrls, stripUploadAuth } from '$lib/utils/markdown';
   import { isAllowedLinkUrl } from '$lib/utils/markdownFormat';
@@ -72,7 +72,7 @@
   // GFM rules keep the markdown mirror faithful: without them turndown
   // flattens tables to plain text and drops task-list checkbox states, so
   // editing a note with tables in Visual mode would destroy them on save.
-  turndown.use(turndownPluginGfm.gfm);
+  turndown.use(turndownGfm);
 
   // Convert markdown → HTML for TipTap. Upload URLs get the session JWT as
   // ?token= so auth-gated /uploads files render inside <img> (#1279); the
