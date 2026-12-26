@@ -41,6 +41,8 @@ def test_commands_json(invoke):
         "completion <shell>",
     ):
         assert expected in paths
+    assert any("update" in path for path in paths)
+    assert any("pull" in path for path in paths)
     assert data["exit_codes"]["4"]
 
 

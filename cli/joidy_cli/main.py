@@ -95,7 +95,7 @@ def _stack_cmd(name: str):
     return _cmd
 
 
-for _name in ("up", "down", "restart", "sleep", "wake", "logs"):
+for _name in ("up", "update", "down", "restart", "sleep", "wake", "pull", "logs"):
     app.command(_name, context_settings=_PASSTHROUGH)(_stack_cmd(_name))
     system_app.command(_name, context_settings=_PASSTHROUGH)(_stack_cmd(_name))
 

@@ -13,11 +13,13 @@
 #     export JOIDY_DIR="$HOME/Documents/Repos/Joidy"
 #
 # Usage:
-#   joidy up       Start all services (detached)
+#   joidy up       Start all services (detached; checks for updated images)
 #   joidy down     Stop all services
 #   joidy sleep    Stop heavy services (ai-service, worker)
 #   joidy wake     Restart heavy services from hibernation
-#   joidy restart  Restart all services
+#   joidy restart  Recreate all containers (applies updated images)
+#   joidy update   Pull latest images and recreate all containers
+#   joidy pull     Pull latest images without recreating containers
 #   joidy status   Show service status
 #   joidy logs     Tail logs (all services)
 #   joidy logs api Tail logs for a specific service
@@ -100,7 +102,7 @@ cd -- "$PROJECT_DIR"
 CONTAINER_ENGINE="docker"
 DOCKER_CMD=(docker compose)
 case "${1:-help}" in
-  up|down|sleep|wake|restart|status|pull|logs|idle|backup|restore)
+  up|down|sleep|wake|restart|update|status|pull|logs|idle|backup|restore)
     if command -v docker-compose &>/dev/null; then
       DOCKER_CMD=(docker-compose)
     elif command -v docker &>/dev/null; then
@@ -128,7 +130,7 @@ esac
 # bootstrap entirely (install.sh supports installing Docker after the CLI).
 BOOTSTRAP_MODE=none
 case "${1:-help}" in
-  up|down|sleep|wake|restart|pull|backup|restore)
+  up|down|sleep|wake|restart|update|pull|backup|restore)
     BOOTSTRAP_MODE=full ;;
   idle)
     # `joidy idle status` only reads watcher state — the other subcommands
@@ -623,15 +625,151 @@ resolve_ports() {
   return 0
 }
 
-cmd_pull() {
-  print_status "Pulling latest Joidy images..."
-  profile_args
-  dc "${PROFILE_ARGS[@]}" pull || print_warn "Could not pull latest images, using local/cached images."
-  print_ok "Pull complete."
+# ─── Automatic image update detection (#1967) ─────────────────────
+# `joidy up` / `joidy restart` compare each locally present image's
+# RepoDigest against the registry's current digest before starting. Only
+# when a newer image exists does joidy ask before pulling (interactive TTY);
+# non-interactive or offline runs warn and keep local images, avoiding a
+# surprise multi-GB download on every start. Startup never breaks.
+# Set JOIDY_SKIP_UPDATE_CHECK=1 to skip the check entirely.
+normalize_image_repo() {
+  local ref="$1"
+  ref="${ref#docker.io/}"
+  ref="${ref#index.docker.io/}"
+  ref="${ref#registry-1.docker.io/}"
+  ref="${ref#library/}"
+  printf '%s\n' "$ref"
 }
 
-cmd_up() {
-  print_status "Starting Joidy services..."
+image_repo() {
+  local ref="$1"
+  ref="${ref%%@*}"
+  case "${ref##*/}" in
+    *:*) ref="${ref%:*}" ;;
+  esac
+  printf '%s\n' "$ref"
+}
+
+local_image_digest() {
+  local image="$1" repo line digest lrepo
+  repo="$(normalize_image_repo "$(image_repo "$image")")"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    digest="${line##*@}"
+    [ "$digest" != "$line" ] || continue
+    lrepo="$(normalize_image_repo "${line%@*}")"
+    if [ "$lrepo" = "$repo" ]; then
+      printf '%s\n' "$digest"
+      return 0
+    fi
+  done < <(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" 2>/dev/null || true)
+  return 0
+}
+
+remote_image_digest() {
+  local image="$1" timeout_s out=""
+  timeout_s="${JOIDY_UPDATE_CHECK_TIMEOUT:-10}"
+  case "$timeout_s" in ''|*[!0-9]*) timeout_s=10 ;; esac
+  if command -v timeout >/dev/null 2>&1; then
+    out=$(timeout "$timeout_s" docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image" 2>/dev/null) || return 1
+  elif command -v gtimeout >/dev/null 2>&1; then
+    out=$(gtimeout "$timeout_s" docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image" 2>/dev/null) || return 1
+  else
+    out=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image" 2>/dev/null) || return 1
+  fi
+  out="${out%%$'\n'*}"
+  case "$out" in
+    sha256:*) printf '%s\n' "$out" ;;
+    *) return 1 ;;
+  esac
+}
+
+maybe_update_images() {
+  [ "${JOIDY_SKIP_UPDATE_CHECK:-0}" = "1" ] && return 0
+  [ "$CONTAINER_ENGINE" = "docker" ] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+
+  local images_raw images image local_digest
+  profile_args
+  power_compose_args
+  images_raw=$(dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" config --images 2>/dev/null || true)
+  [ -n "$images_raw" ] || return 0
+  # Deduplicate; skip digest-pinned images (compose already pins the exact
+  # digest, so they can never drift to a "newer" tag).
+  images=$(printf '%s\n' "$images_raw" | awk 'NF && $0 !~ /@sha256:/ && !seen[$0]++')
+  [ -n "$images" ] || return 0
+
+  local candidate_images=() candidate_locals=()
+  while IFS= read -r image; do
+    [ -n "$image" ] || continue
+    local_digest=$(local_image_digest "$image")
+    [ -n "$local_digest" ] || continue
+    candidate_images+=("$image")
+    candidate_locals+=("$local_digest")
+  done <<< "$images"
+  [ "${#candidate_images[@]}" -gt 0 ] || return 0
+
+  if ! docker buildx version >/dev/null 2>&1; then
+    print_warn "Image update check skipped: docker buildx is not available — using local images."
+    return 0
+  fi
+
+  local outdated_images=()
+  local remote_digest idx=0
+  while [ "$idx" -lt "${#candidate_images[@]}" ]; do
+    image="${candidate_images[$idx]}"
+    local_digest="${candidate_locals[$idx]}"
+    idx=$((idx + 1))
+    if ! remote_digest=$(remote_image_digest "$image"); then
+      print_warn "Could not check $image for updates (offline or registry unavailable) — using local image."
+      continue
+    fi
+    if [ "$remote_digest" != "$local_digest" ]; then
+      outdated_images+=("$image")
+      print_warn "Updated image available: $image"
+      echo "    local:  $local_digest"
+      echo "    remote: $remote_digest"
+    fi
+  done
+  [ "${#outdated_images[@]}" -gt 0 ] || return 0
+
+  local should_pull=1
+  if [ -t 0 ]; then
+    local reply=""
+    printf "Pull updated images now? [Y/n] "
+    read -r reply || reply="n"
+    case "$reply" in
+      n|N|no|NO|No|nO) should_pull=0 ;;
+    esac
+  else
+    # Non-interactive (pipes, cron, CI): never start an unexpected download —
+    # keep local images and tell the caller how to apply the update (#1967).
+    echo "Non-interactive stdin — using local images."
+    should_pull=0
+  fi
+  if [ "$should_pull" -ne 1 ]; then
+    print_warn "Skipped image pull — continuing with local images. Run 'joidy update' to apply."
+    return 0
+  fi
+
+  idx=0
+  while [ "$idx" -lt "${#outdated_images[@]}" ]; do
+    image="${outdated_images[$idx]}"
+    idx=$((idx + 1))
+    print_status "Pulling updated image: $image"
+    if docker pull "$image"; then
+      print_ok "Updated $image"
+    else
+      print_warn "Could not pull $image — keeping the local image."
+    fi
+  done
+  return 0
+}
+
+# Shared `compose up -d` path for up/restart/update: resolves free host ports,
+# active profiles and the optional power overlay. Extra args are forwarded to
+# `compose up` (e.g. --force-recreate).
+compose_up_stack() {
   resolve_ports
   profile_args
   power_compose_args
@@ -641,10 +779,45 @@ cmd_up() {
     print_warn "POWER_MANAGEMENT_ENABLED=true but docker-compose.power.yml not found in $PROJECT_DIR"
     print_warn "The socket will NOT be mounted and Settings → Servicios will show Docker as unavailable."
   fi
-  dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d
+  dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d "$@"
+}
+
+cmd_pull() {
+  print_status "Pulling latest Joidy images..."
+  profile_args
+  if dc "${PROFILE_ARGS[@]}" pull; then
+    print_ok "Pull complete."
+    return 0
+  fi
+  print_warn "Could not pull latest images, using local/cached images."
+  return 1
+}
+
+cmd_up() {
+  print_status "Starting Joidy services..."
+  maybe_update_images
+  compose_up_stack
   print_status "Waiting for services to stabilize..."
   sleep 5
   cmd_status
+  print_access_url
+}
+
+cmd_update() {
+  print_status "Updating Joidy..."
+  local pull_ok=1
+  if ! cmd_pull; then
+    pull_ok=0
+  fi
+  compose_up_stack --force-recreate
+  print_status "Waiting for services to stabilize..."
+  sleep 5
+  cmd_status
+  if [ "$pull_ok" -eq 1 ]; then
+    print_ok "Update complete — containers recreated with the latest images."
+  else
+    print_warn "Update complete — containers recreated with local/cached images (registry unreachable)."
+  fi
   print_access_url
 }
 
@@ -704,9 +877,9 @@ cmd_wake() {
 }
 
 cmd_restart() {
-  print_status "Restarting all Joidy services..."
-  profile_args
-  dc "${PROFILE_ARGS[@]}" restart
+  print_status "Restarting all Joidy services (recreating containers)..."
+  maybe_update_images
+  compose_up_stack --force-recreate
   print_ok "All services restarted."
   print_access_url
 }
@@ -1226,13 +1399,14 @@ cmd_help() {
 joidy — Manage the Joidy Docker stack
 
 Usage:
-  joidy up         Start all services (detached)
+  joidy up         Start all services (detached; checks for updated images)
+  joidy update     Pull latest images and recreate all containers
   joidy down       Stop all services
   joidy sleep      Stop heavy services (ai-service, worker) — hibernation
   joidy wake       Restart heavy services from hibernation
-  joidy restart    Restart all services
+  joidy restart    Recreate all containers (applies updated images)
   joidy status     Show service status
-  joidy pull       Pull latest images
+  joidy pull       Pull latest images (without recreating containers)
   joidy logs       Tail logs (all services)
   joidy logs api   Tail logs for a specific service
   joidy idle enable [--idle-hibernate-db]
@@ -1245,6 +1419,15 @@ Usage:
   joidy restore <file> [--force]  Restore a dump into the database
                    (refuses to overwrite a live DB without --force)
   joidy help       Show this help message
+
+Image updates: `joidy up` and `joidy restart` compare each image's local
+digest with the registry's current digest. If a newer image exists you are
+prompted before pulling in an interactive TTY; non-interactive or offline runs
+warn and continue with local images (startup never breaks). `joidy restart`
+recreates containers instead of restarting them in place, so a pulled image is
+always applied. `joidy update` pulls and recreates every container in one step
+(used after upgrading the AUR package). Set JOIDY_SKIP_UPDATE_CHECK=1 to skip
+the automatic digest check.
 
 Idle watchdog: `joidy idle enable` detaches a watcher that polls established
 HTTP connections on the published ports (frontend/api/ai-service/worker),
@@ -1292,6 +1475,7 @@ HELP
 # Main
 case "${1:-help}" in
   up)       cmd_up ;;
+  update)   cmd_update ;;
   down)     cmd_down ;;
   sleep)    cmd_sleep ;;
   wake)     cmd_wake ;;

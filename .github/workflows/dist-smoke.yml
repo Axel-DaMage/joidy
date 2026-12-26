@@ -68,6 +68,9 @@ jobs:
       - name: Shellcheck (errors only)
         run: shellcheck -S error scripts/*.sh
 
+      - name: joidy CLI update/restart tests (#1967)
+        run: bash scripts/test_joidy_cli.sh
+
   install-sh:
     name: install.sh smoke (${{ matrix.distro }})
     runs-on: ubuntu-latest

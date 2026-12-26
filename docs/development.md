@@ -137,7 +137,8 @@ joidy status         # Ver estado de los contenedores
 joidy logs           # Ver logs en tiempo real
 joidy logs api       # Logs de un servicio específico
 joidy down           # Detener servicios
-joidy pull           # Descargar últimas imágenes
+joidy update         # Descargar últimas imágenes y recrear contenedores
+joidy pull           # Solo descargar últimas imágenes (sin recrear)
 
 # O directamente con docker compose:
 docker compose up -d

@@ -83,6 +83,18 @@ yay -S joidy
 git clone https://github.com/Axel-DaMage/joidy.git && cd joidy && cp .env.example .env && docker compose up -d
 ```
 
+### Actualizar
+
+```bash
+joidy update    # Descarga las últimas imágenes y recrea los contenedores
+```
+
+Tras actualizar el paquete AUR (`yay -Syu joidy`), aplica la nueva release con
+`joidy update`. `joidy up` y `joidy restart` también comparan el digest local
+con el remoto: en una terminal interactiva preguntan antes de descargar las
+imágenes nuevas; sin TTY o sin red avisan y continúan con las imágenes locales.
+Usa `JOIDY_SKIP_UPDATE_CHECK=1 joidy up` para omitir la comprobación.
+
 ### Desktop app (Linux / Windows)
 
 Native desktop shell (Tauri 2, ~10 MB) that wraps the running Joidy stack in
