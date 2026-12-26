@@ -130,13 +130,13 @@ COMMAND_TREE: list[dict[str, Any]] = [
         "options": [],
     },
     {
-        "path": "system up|down|restart|sleep|wake|status|logs",
+        "path": "system up|update|down|restart|sleep|wake|status|logs|pull",
         "summary": "manage the Docker stack (delegated to scripts/joidy.sh)",
         "mutating": True,
         "options": ["<args forwarded>"],
     },
     {
-        "path": "up|down|restart|sleep|wake|status|logs",
+        "path": "up|update|down|restart|sleep|wake|status|logs|pull",
         "summary": "stack shortcuts (same delegate as `system`)",
         "mutating": True,
         "options": ["<args forwarded>"],
@@ -185,13 +185,13 @@ def commands(
 # Static completion surface — kept in sync with the groups registered in
 # ``main.py``. Typer's vendored click has no completion machinery, so these
 # are plain scripts generated from the command tree.
-_TOP_LEVEL = "auth notes goals streaks system commands completion up down restart sleep wake status logs"
+_TOP_LEVEL = "auth notes goals streaks system commands completion up update down restart sleep wake status logs pull"
 _SUBCOMMANDS = {
     "auth": "login logout status",
     "notes": "ls new get edit rm",
     "goals": "ls new get done fail rm",
     "streaks": "ls new checkin uncheckin freeze history rm",
-    "system": "up down restart sleep wake status logs",
+    "system": "up update down restart sleep wake status logs pull",
 }
 _GLOBAL_OPTS = "--json --jq --yes -y --api-url --token --help -h"
 

@@ -105,11 +105,14 @@ joidy completion bash > ~/.local/share/bash-completion/completions/joidy
 
 ## Stack management
 
-`joidy up|down|restart|sleep|wake|status|logs` (also under `joidy system`)
-forwards to `scripts/joidy.sh`, resolved via `$JOIDY_STACK_CLI`, `$JOIDY_DIR`,
-`~/.config/joidy/path`, `/etc/joidy/path`, `/usr/share/joidy`, or a shell
-`joidy` on `PATH`. `joidy status --json` (or piped) emits
-`docker compose ps` as a JSON array.
+`joidy up|update|down|restart|sleep|wake|status|logs|pull` (also under
+`joidy system`) forwards to `scripts/joidy.sh`, resolved via
+`$JOIDY_STACK_CLI`, `$JOIDY_DIR`, `~/.config/joidy/path`, `/etc/joidy/path`,
+`/usr/share/joidy`, or a shell `joidy` on `PATH`. `joidy update` pulls the
+latest images and recreates the containers; `joidy up`/`joidy restart` detect
+updated images automatically (prompting on an interactive TTY and falling back
+to local images with a warning when non-interactive or offline).
+`joidy status --json` (or piped) emits `docker compose ps` as a JSON array.
 
 ## Development
 

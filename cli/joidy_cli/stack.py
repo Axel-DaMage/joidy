@@ -26,7 +26,20 @@ from pathlib import Path
 
 from . import output
 
-STACK_COMMANDS = ("up", "down", "restart", "sleep", "wake", "status", "logs", "backup", "restore", "idle", "pull")
+STACK_COMMANDS = (
+    "up",
+    "update",
+    "down",
+    "restart",
+    "sleep",
+    "wake",
+    "status",
+    "logs",
+    "backup",
+    "restore",
+    "idle",
+    "pull",
+)
 
 
 def _project_dir_candidates() -> list[Path]:

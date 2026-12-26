@@ -6,13 +6,14 @@
 #     [Environment]::SetEnvironmentVariable("Path", $env:Path + ";$PWD\scripts", "User")
 #
 # Usage:
-#   .\joidy.ps1 up       Start all services (detached)
+#   .\joidy.ps1 up       Start all services (detached; checks for updated images)
 #   .\joidy.ps1 down     Stop all services
 #   .\joidy.ps1 sleep    Stop heavy services (ai-service, worker)
 #   .\joidy.ps1 wake     Restart heavy services from hibernation
-#   .\joidy.ps1 restart  Restart all services
+#   .\joidy.ps1 restart  Recreate all containers (applies updated images)
+#   .\joidy.ps1 update   Pull latest images and recreate all containers
 #   .\joidy.ps1 status   Show service status
-#   .\joidy.ps1 pull     Pull latest images
+#   .\joidy.ps1 pull     Pull latest images (without recreating containers)
 #   .\joidy.ps1 logs     Tail logs (all services)
 #   .\joidy.ps1 logs api Tail logs for a specific service
 #   .\joidy.ps1 idle enable [--idle-hibernate-db]
@@ -202,7 +203,7 @@ $script:containerComposeCmd = "docker compose"
 # `joidy help` and usage errors must work on a bare machine: install.ps1
 # lets users install Docker Desktop *after* the CLI is on PATH, and help is
 # the first thing they reach for.
-$stackCommands = @('up','down','sleep','wake','restart','status','pull','logs','idle','backup','restore')
+$stackCommands = @('up','down','sleep','wake','restart','update','status','pull','logs','idle','backup','restore')
 if ($stackCommands -contains $Command) {
   if (Test-Command "docker") {
     if (Test-Command "docker-compose") {
@@ -315,9 +316,123 @@ function Get-ProfileArgs {
   return ,$profileArgs
 }
 
+function Get-ImageRepo($Ref) {
+  $r = ($Ref -split '@', 2)[0]
+  $last = ($r -split '/')[-1]
+  if ($last -match ':') {
+    $r = $r.Substring(0, $r.LastIndexOf(':'))
+  }
+  return $r
+}
+
+function Get-NormalizedImageRepo($Repo) {
+  $r = $Repo
+  foreach ($prefix in @('docker.io/', 'index.docker.io/', 'registry-1.docker.io/', 'library/')) {
+    if ($r.StartsWith($prefix)) { $r = $r.Substring($prefix.Length) }
+  }
+  return $r
+}
+
+function Get-LocalImageDigest($Image) {
+  $repo = Get-NormalizedImageRepo (Get-ImageRepo $Image)
+  $lines = & docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' $Image 2>$null
+  if ($LASTEXITCODE -ne 0) { return "" }
+  foreach ($line in @($lines)) {
+    $entry = "$line".Trim()
+    if (-not $entry -or $entry -notmatch '@') { continue }
+    $parts = $entry -split '@', 2
+    if ((Get-NormalizedImageRepo $parts[0]) -eq $repo) {
+      return $parts[1]
+    }
+  }
+  return ""
+}
+
+function Get-RemoteImageDigest($Image) {
+  $out = & docker buildx imagetools inspect --format '{{.Manifest.Digest}}' $Image 2>$null
+  if ($LASTEXITCODE -ne 0) { return "" }
+  $first = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -First 1)
+  if ($first.Count -eq 0) { return "" }
+  $digest = $first[0]
+  if ($digest -match '^sha256:[0-9a-f]+$') { return $digest }
+  return ""
+}
+
+# Automatic image update check (#1967): mirrors scripts/joidy.sh.
+# Compares local RepoDigests with the registry manifest digest; prompts in an
+# interactive console and falls back to local images with a warning when
+# non-interactive or offline. JOIDY_SKIP_UPDATE_CHECK=1 disables it.
+function Update-JoidyImages {
+  if ($env:JOIDY_SKIP_UPDATE_CHECK -eq "1") { return }
+  if ($script:containerComposeCmd -notlike "docker*") { return }
+  if (-not (Test-Command "docker")) { return }
+  $profile = Get-ProfileArgs
+  $raw = @()
+  if ($profile.Count -gt 0) {
+    $raw = @(Invoke-ComposeCommand @EnvFileArg @profile config --images 2>$null)
+  } else {
+    $raw = @(Invoke-ComposeCommand @EnvFileArg config --images 2>$null)
+  }
+  $images = @($raw | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notmatch '@sha256:' } | Select-Object -Unique)
+  if ($images.Count -eq 0) { return }
+
+  $candidates = @()
+  foreach ($img in $images) {
+    $local = Get-LocalImageDigest $img
+    if ($local) { $candidates += [pscustomobject]@{ Image = $img; Local = $local } }
+  }
+  if ($candidates.Count -eq 0) { return }
+
+  $null = & docker buildx version 2>$null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warn "Image update check skipped: docker buildx is not available - using local images."
+    return
+  }
+
+  $outdated = @()
+  foreach ($c in $candidates) {
+    $remote = Get-RemoteImageDigest $c.Image
+    if (-not $remote) {
+      Write-Warn "Could not check $($c.Image) for updates (offline or registry unavailable) - using local image."
+      continue
+    }
+    if ($remote -ne $c.Local) {
+      $outdated += [pscustomobject]@{ Image = $c.Image; Local = $c.Local; Remote = $remote }
+      Write-Warn "Updated image available: $($c.Image)"
+      Write-Host "    local:  $($c.Local)"
+      Write-Host "    remote: $($remote)"
+    }
+  }
+  if ($outdated.Count -eq 0) { return }
+
+  $shouldPull = $true
+  if (-not [Console]::IsInputRedirected) {
+    $reply = Read-Host "Pull updated images now? [Y/n]"
+    if ($reply -match '^(n|no)$') { $shouldPull = $false }
+  } else {
+    # Non-interactive stdin: keep local images, never start a surprise pull.
+    Write-Host "Non-interactive stdin - using local images."
+    $shouldPull = $false
+  }
+  if (-not $shouldPull) {
+    Write-Warn "Skipped image pull - continuing with local images. Run 'joidy update' to apply."
+    return
+  }
+  foreach ($o in $outdated) {
+    Write-Status "Pulling updated image: $($o.Image)"
+    & docker pull $o.Image
+    if ($LASTEXITCODE -eq 0) {
+      Write-Ok "Updated $($o.Image)"
+    } else {
+      Write-Warn "Could not pull $($o.Image) - keeping the local image."
+    }
+  }
+}
+
 function Invoke-Up {
   if (-not (Test-ContainerEngineReady)) { exit 1 }
   Write-Status "Starting Joidy services..."
+  Update-JoidyImages
   $profile = Get-ProfileArgs
   if ($profile.Count -gt 0) {
     Invoke-ComposeCommand @EnvFileArg @profile up -d
@@ -630,14 +745,37 @@ function Invoke-Idle {
 
 function Invoke-Restart {
   if (-not (Test-ContainerEngineReady)) { exit 1 }
-  Write-Status "Restarting all Joidy services..."
+  Write-Status "Restarting all Joidy services (recreating containers)..."
+  Update-JoidyImages
   $profile = Get-ProfileArgs
   if ($profile.Count -gt 0) {
-    Invoke-ComposeCommand @EnvFileArg @profile restart
+    Invoke-ComposeCommand @EnvFileArg @profile up -d --force-recreate
   } else {
-    Invoke-ComposeCommand @EnvFileArg restart
+    Invoke-ComposeCommand @EnvFileArg up -d --force-recreate
   }
   Write-Ok "All services restarted."
+  Write-AccessUrl
+}
+
+function Invoke-Update {
+  if (-not (Test-ContainerEngineReady)) { exit 1 }
+  Write-Status "Updating Joidy..."
+  Invoke-Pull
+  $pullOk = $script:PullOk
+  $profile = Get-ProfileArgs
+  if ($profile.Count -gt 0) {
+    Invoke-ComposeCommand @EnvFileArg @profile up -d --force-recreate
+  } else {
+    Invoke-ComposeCommand @EnvFileArg up -d --force-recreate
+  }
+  Write-Status "Waiting for services to stabilize..."
+  Start-Sleep -Seconds 5
+  Invoke-Status
+  if ($pullOk) {
+    Write-Ok "Update complete - containers recreated with the latest images."
+  } else {
+    Write-Warn "Update complete - containers recreated with local/cached images (registry unreachable)."
+  }
   Write-AccessUrl
 }
 
@@ -657,7 +795,13 @@ function Invoke-Pull {
   } else {
     Invoke-ComposeCommand @EnvFileArg pull
   }
-  Write-Ok "Pull complete."
+  if ($LASTEXITCODE -eq 0) {
+    Write-Ok "Pull complete."
+    $script:PullOk = $true
+  } else {
+    Write-Warn "Could not pull latest images, using local/cached images."
+    $script:PullOk = $false
+  }
 }
 
 function Invoke-Logs {
@@ -750,13 +894,14 @@ function Show-Help {
   Write-Host "joidy - Manage the Joidy Docker stack"
   Write-Host ""
   Write-Host "Usage:"
-  Write-Host "  joidy up         Start all services (detached)"
+  Write-Host "  joidy up         Start all services (detached; checks for updated images)"
+  Write-Host "  joidy update     Pull latest images and recreate all containers"
   Write-Host "  joidy down       Stop all services"
   Write-Host "  joidy sleep      Stop heavy services (ai-service, worker) - hibernation"
   Write-Host "  joidy wake       Restart heavy services from hibernation"
-  Write-Host "  joidy restart    Restart all services"
+  Write-Host "  joidy restart    Recreate all containers (applies updated images)"
   Write-Host "  joidy status     Show service status"
-  Write-Host "  joidy pull       Pull latest images"
+  Write-Host "  joidy pull       Pull latest images (without recreating containers)"
   Write-Host "  joidy logs       Tail logs (all services)"
   Write-Host "  joidy logs api   Tail logs for a specific service"
   Write-Host "  joidy idle enable [--idle-hibernate-db]"
@@ -769,6 +914,13 @@ function Show-Help {
   Write-Host "  joidy restore <file> [-Force]  Restore a dump into the database"
   Write-Host "                   (refuses to overwrite a live DB without -Force)"
   Write-Host "  joidy help       Show this help message"
+  Write-Host ""
+  Write-Host "Image updates: 'joidy up' and 'joidy restart' compare each image's local"
+  Write-Host "digest with the registry digest. Newer images prompt before pulling in"
+  Write-Host "an interactive terminal; non-interactive or offline runs warn and use"
+  Write-Host "local images. 'joidy restart' recreates containers so pulled images apply."
+  Write-Host "'joidy update' pulls and recreates every container in one step. Set"
+  Write-Host "JOIDY_SKIP_UPDATE_CHECK=1 to skip the automatic digest check."
   Write-Host ""
   Write-Host "Idle watchdog: 'joidy idle enable' starts a background watcher that polls"
   Write-Host "established HTTP connections on the published ports, active PostgreSQL"
@@ -791,12 +943,13 @@ function Show-Help {
 
 switch ($Command) {
   "up"            { Invoke-Up }
+  "update"        { Invoke-Update }
   "down"          { Invoke-Down }
   "sleep"         { Invoke-Sleep }
   "wake"          { Invoke-Wake }
   "restart"       { Invoke-Restart }
   "status"        { Invoke-Status }
-  "pull"          { Invoke-Pull }
+  "pull"          { Invoke-Pull; if (-not $script:PullOk) { exit 1 } }
   "logs"          { Invoke-Logs }
   "idle"          { Invoke-Idle }
   "backup"        { Invoke-Backup }
