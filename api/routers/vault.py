@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime
+from urllib.parse import urlparse
 
 import httpx
 from config import settings
@@ -107,6 +108,16 @@ def _get_state(db: Session, vault_id: str) -> VaultGitSyncState | None:
     return db.query(VaultGitSyncState).filter(VaultGitSyncState.vault_id == vault_id).first()
 
 
+def _repo_host_allowed(url: str) -> bool:
+    """True when ``url``'s host is inside ``GIT_SYNC_ALLOWED_HOSTS`` (exact
+    or subdomain match). Public-HTTPS alone is not sufficient: the worker
+    attaches GITHUB_TOKEN to remote calls, so a link to an arbitrary public
+    host would exfiltrate the PAT (#768 review)."""
+    host = (urlparse(url).hostname or "").lower()
+    allowed = [h.strip().lower() for h in settings.git_sync_allowed_hosts.split(",") if h.strip()]
+    return any(host == h or host.endswith(f".{h}") for h in allowed)
+
+
 def _resolve_git_token(link: VaultGitLink) -> str | None:
     """Resolve the credential referenced by ``link.auth_ref``.
 
@@ -170,6 +181,8 @@ async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(ge
         repo_url = validate_public_https_url(payload.repo_url.strip())
     except URLValidationError as exc:
         raise HTTPException(status_code=422, detail=f"Invalid repo_url: {exc}") from exc
+    if not _repo_host_allowed(repo_url):
+        raise HTTPException(status_code=422, detail="Invalid repo_url: host is not in GIT_SYNC_ALLOWED_HOSTS")
     link = _get_link(db, payload.vault_id)
     if link is None:
         link = VaultGitLink(vault_id=payload.vault_id, repo_url=repo_url)

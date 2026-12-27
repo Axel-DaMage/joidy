@@ -23,15 +23,19 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from config import settings
+
 logger = logging.getLogger(__name__)
 
 # Timeout for network-bound commands (clone/fetch/pull/push) vs local ones.
 LOCAL_TIMEOUT = 30.0
 REMOTE_TIMEOUT = 300.0
 
-# Committed as the auto-sync author when the repo does not configure one.
-GIT_AUTHOR_NAME = "Joidy"
-GIT_AUTHOR_EMAIL = "joidy-vault-sync@localhost"
+# Fallback identity for auto-sync commits when GIT_SYNC_AUTHOR_NAME /
+# GIT_SYNC_AUTHOR_EMAIL are unset or blank — commit, merge and rebase paths
+# all need a non-empty ident (a container has no ~/.gitconfig by default).
+DEFAULT_AUTHOR_NAME = "joidy-bot"
+DEFAULT_AUTHOR_EMAIL = "bot@joidy.local"
 
 # Written to .gitignore on init/adopt when the vault has none, so Obsidian
 # internals and OS cruft are not committed (#768: "respect .gitignore").
@@ -84,6 +88,59 @@ def ssh_to_https(url: str) -> str:
     if m:
         return f"https://{m.group(1)}/{m.group(2)}"
     return url.strip()
+
+
+_SCP_STYLE_RE = re.compile(r"^[^/\s]+@([^:/]+):")
+
+
+def remote_url_host(url: str) -> str | None:
+    """Return the (lowercased) host a git remote URL would connect to, or
+    ``None`` for local transports — plain paths and ``file://`` URLs perform
+    no network I/O, so they can never carry a credential off-host.
+    """
+    url = url.strip()
+    scp = _SCP_STYLE_RE.match(url)  # user@host:path (scp-style SSH)
+    if scp:
+        return scp.group(1).lower()
+    parts = urlsplit(url)
+    if parts.scheme in ("", "file"):
+        return None
+    return (parts.hostname or "").lower() or None
+
+
+def allowed_hosts() -> tuple[str, ...]:
+    """Hosts git sync may open network connections to.
+
+    ``GIT_SYNC_ALLOWED_HOSTS`` (comma-separated, default ``github.com``);
+    a bare entry also matches its own subdomains. Pinning this matters:
+    the worker injects GITHUB_TOKEN into the remote connection, so an
+    allowlisted-host check before every remote op is what stands between
+    a misconfigured/malicious repo_url and PAT exfiltration (#768 review).
+    """
+    raw = settings.git_sync_allowed_hosts
+    hosts = tuple(h.strip().lower() for h in raw.split(",") if h.strip())
+    return hosts or ("github.com",)
+
+
+def assert_remote_allowed(url: str, allowed: tuple[str, ...] | None = None) -> None:
+    """Raise :class:`GitError` when ``url``'s transport is networked and its
+    host is outside the allowlist (exact or subdomain match — so
+    ``github.com.evil.example`` and ``evilgithub.com`` are rejected).
+    """
+    host = remote_url_host(url)
+    if host is None:
+        return  # local transport — nothing leaves the machine
+    hosts = allowed if allowed is not None else allowed_hosts()
+    if not any(host == h or host.endswith(f".{h}") for h in hosts):
+        raise GitError(f"remote host {host!r} is not in GIT_SYNC_ALLOWED_HOSTS")
+
+
+def _identity_args() -> list[str]:
+    """``-c user.name=… -c user.email=…`` flags for any command that can
+    create commits (commit, merge pull, rebase pull)."""
+    name = settings.git_sync_author_name.strip() or DEFAULT_AUTHOR_NAME
+    email = settings.git_sync_author_email.strip() or DEFAULT_AUTHOR_EMAIL
+    return ["-c", f"user.name={name}", "-c", f"user.email={email}"]
 
 
 class GitService:
@@ -224,10 +281,12 @@ class GitService:
         self.vault_path.mkdir(parents=True, exist_ok=True)
         if any(self.vault_path.iterdir()):
             raise GitError("vault path is not empty; use adopt_existing() instead")
+        url = ssh_to_https(repo_url)
+        assert_remote_allowed(url)  # before ANY network op (#768 review)
         args = ["clone"]
         if branch:
             args += ["--branch", branch]
-        args += [_authed_url(ssh_to_https(repo_url), self._token), str(self.vault_path)]
+        args += [_authed_url(url, self._token), str(self.vault_path)]
         rc, out, err = await self._run(*args, cwd=self.vault_path.parent, timeout=REMOTE_TIMEOUT)
         if rc != 0:
             raise GitError(redact(err.strip() or out.strip() or "git clone failed"))
@@ -242,6 +301,7 @@ class GitService:
         every local file, which then shows up as uncommitted changes the
         regular commit path can reconcile. Returns the resolved branch name.
         """
+        assert_remote_allowed(repo_url)  # before ANY network op (#768 review)
         await self.init()
         await self.add_remote(repo_url)
         # Fetch via the configured remote (not a bare URL) so
@@ -273,7 +333,11 @@ class GitService:
         """Pull from origin. Raises :class:`GitError` with ``conflict=True``
         when the merge/rebase stops on conflicts — the tree is left in its
         conflicted state for the user to resolve in Obsidian."""
-        args = ["pull", "--rebase" if strategy == "rebase" else "--no-rebase", "origin"]
+        await self._assert_origin_allowed()
+        # Identity flags are required here: a merge pull creates a merge
+        # commit and a rebase rewrites commits — both die on 'empty ident
+        # name' inside the container, which has no ~/.gitconfig (#768).
+        args = _identity_args() + ["pull", "--rebase" if strategy == "rebase" else "--no-rebase", "origin"]
         if branch:
             args.append(branch)
         rc, out, err = await self._run_remote_with_auth(args)
@@ -292,6 +356,25 @@ class GitService:
             extra = ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
         return await self._run(*extra, *args, timeout=REMOTE_TIMEOUT)
 
+    async def _assert_origin_allowed(self, *, push: bool = False) -> None:
+        """Re-validate every configured ``origin`` URL before a remote call.
+
+        Link-time validation is not enough: a pre-existing clone's
+        ``.git/config`` may point anywhere, and the stored URL could also
+        have been edited since linking. Checking the resolved remote URL
+        keeps the credential bound to allowlisted hosts (#768 review).
+        """
+        args = ["remote", "get-url", "--all"]
+        if push:
+            args.append("--push")  # pushurl may differ from the fetch URL
+        args.append("origin")
+        rc, out, _ = await self._run(*args)
+        if rc != 0:
+            return  # no origin configured — git reports the real failure
+        for line in out.splitlines():
+            if line.strip():
+                assert_remote_allowed(line)
+
     async def commit(self, message: str, files: list[str] | None = None) -> str | None:
         """Stage ``files`` (default: everything per .gitignore) and commit.
 
@@ -301,20 +384,13 @@ class GitService:
         rc, out, _ = await self._run("status", "--porcelain")
         if rc == 0 and not out.strip():
             return None
-        await self._checked(
-            "-c",
-            f"user.name={GIT_AUTHOR_NAME}",
-            "-c",
-            f"user.email={GIT_AUTHOR_EMAIL}",
-            "commit",
-            "-m",
-            message,
-        )
+        await self._checked(*_identity_args(), "commit", "-m", message)
         sha = await self._checked("rev-parse", "HEAD")
         return sha.strip()
 
     async def push(self, branch: str | None = None) -> str:
         """Push ``branch`` (or HEAD's upstream) to origin, setting upstream."""
+        await self._assert_origin_allowed(push=True)
         args = ["push", "-u", "origin"]
         target = branch or await self.current_branch()
         if target:

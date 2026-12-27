@@ -55,6 +55,15 @@ class Settings(BaseSettings):
     git_sync_merge_strategy: str = "merge"
     # How often to re-check the API for a vault git link while unlinked.
     git_sync_link_poll_interval: int = 60
+    # Comma-separated allowlist of remote hosts git sync may contact; a bare
+    # entry also matches its subdomains. Pinned to github.com by default so a
+    # repo_url can never steer GITHUB_TOKEN (or vault contents on push) to an
+    # attacker host — enforced before every clone/pull/push (#768).
+    git_sync_allowed_hosts: str = "github.com"
+    # Deterministic identity stamped on sync commits, merge pulls and rebases
+    # so they never depend on a host/container gitconfig existing (#768).
+    git_sync_author_name: str = "joidy-bot"
+    git_sync_author_email: str = "bot@joidy.local"
 
 
 settings = Settings()

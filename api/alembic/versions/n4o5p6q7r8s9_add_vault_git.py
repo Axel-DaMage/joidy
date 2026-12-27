@@ -19,7 +19,10 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "n4o5p6q7r8s9"
-down_revision: str | None = "l3m4n5o6p7q8"
+# Parent is o7p8q9r0s1t2 (PR #2009), not l3m4n5o6p7q8: both branched off the
+# same head and only one may parent it. Assumes #2009 merges first — if this
+# PR lands first, flip this back to l3m4n5o6p7q8 (and fix #2009's parent).
+down_revision: str | None = "o7p8q9r0s1t2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

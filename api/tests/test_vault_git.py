@@ -33,6 +33,28 @@ def test_link_rejects_invalid_url(client: TestClient):
     assert resp.status_code == 422
 
 
+def test_link_rejects_non_allowlisted_host(client: TestClient):
+    """#768 review: public HTTPS alone is not enough — the worker attaches
+    GITHUB_TOKEN to remote calls, so linking any public host would leak the
+    PAT. Only GIT_SYNC_ALLOWED_HOSTS (default github.com) hosts may link."""
+    for url in (
+        "https://gitlab.com/owner/vault.git",
+        "https://git.example.com/owner/vault.git",
+        "https://github.com.evil.example/owner/vault.git",  # suffix spoof
+        "https://user@evil.example.com/owner/vault.git",
+    ):
+        resp = client.post("/vault/git/link", json={"repo_url": url})
+        assert resp.status_code == 422, url
+
+
+def test_link_allowlist_configurable(client: TestClient, db_session, monkeypatch):
+    """A self-hosted git host links when added to GIT_SYNC_ALLOWED_HOSTS."""
+    monkeypatch.setattr(vault_router.settings, "git_sync_allowed_hosts", "github.com,gitlab.com")
+    with patch.object(vault_router, "_worker_git", new=AsyncMock(return_value={"ok": True})):
+        resp = client.post("/vault/git/link", json={"repo_url": "https://gitlab.com/o/r.git"})
+    assert resp.status_code == 201
+
+
 def test_relink_replaces_row(client: TestClient, db_session):
     with patch.object(vault_router, "_worker_git", new=AsyncMock(return_value={"ok": True})):
         client.post("/vault/git/link", json={"repo_url": REPO_URL})
