@@ -99,4 +99,66 @@ describe('GmailMessageView', () => {
     expect(getByText('factura.pdf')).toBeTruthy();
     expect(getByText('2.0 KB')).toBeTruthy();
   });
+
+  it('hides the back button when showBack=false (desktop reading pane)', () => {
+    const { container } = render(GmailMessageView, {
+      message: makeMessage(),
+      canModify: true,
+      canSend: true,
+      showBack: false,
+      onBack: () => {},
+      onArchive: () => {},
+      onTrash: () => {},
+      onUntrash: () => {},
+      onToggleRead: () => {},
+      onReply: () => {},
+    });
+    expect(container.querySelector('.back-btn')).toBeNull();
+    cleanup();
+
+    const withBack = renderView(makeMessage());
+    expect(withBack.container.querySelector('.back-btn')).not.toBeNull();
+  });
+
+  it('renders an interactive star only when canStar and onToggleStar are set (#2090)', () => {
+    const withStar = render(GmailMessageView, {
+      message: makeMessage({ label_ids: ['INBOX', 'STARRED'] }),
+      canModify: true,
+      canSend: true,
+      canStar: true,
+      showBack: true,
+      onBack: () => {},
+      onArchive: () => {},
+      onTrash: () => {},
+      onUntrash: () => {},
+      onToggleRead: () => {},
+      onToggleStar: () => {},
+      onReply: () => {},
+    });
+    expect(withStar.container.querySelector('.star-toggle')).not.toBeNull();
+    cleanup();
+
+    const withoutStar = renderView(makeMessage({ label_ids: ['INBOX', 'STARRED'] }));
+    expect(withoutStar.container.querySelector('.star-toggle')).toBeNull();
+  });
+
+  it('offers a forward action only when onForward is provided', () => {
+    const { container } = render(GmailMessageView, {
+      message: makeMessage(),
+      canModify: true,
+      canSend: true,
+      onBack: () => {},
+      onArchive: () => {},
+      onTrash: () => {},
+      onUntrash: () => {},
+      onToggleRead: () => {},
+      onReply: () => {},
+      onForward: () => {},
+    });
+    expect(container.querySelector('.fwd-btn')).not.toBeNull();
+    cleanup();
+
+    const without = renderView(makeMessage());
+    expect(without.container.querySelector('.fwd-btn')).toBeNull();
+  });
 });

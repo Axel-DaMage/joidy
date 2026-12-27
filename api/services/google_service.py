@@ -293,6 +293,12 @@ async def list_gmail_messages_raw(token: str, params: dict[str, Any]) -> dict[st
     return await _request(token, f"{GOOGLE_GMAIL_API}/users/me/messages", params)
 
 
+async def list_gmail_labels(token: str) -> list[dict[str, Any]]:
+    """users.labels.list — mailbox labels (system + user) with counts."""
+    data = await _request(token, f"{GOOGLE_GMAIL_API}/users/me/labels")
+    return data.get("labels", [])
+
+
 async def get_gmail_message_raw(token: str, message_id: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     """users.messages.get — full message resource (format=full by default)."""
     return await _request(

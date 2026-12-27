@@ -222,8 +222,35 @@
       "unread": "Unread",
       "starred": "Starred",
       "spam": "Spam",
-      "trash": "Trash"
+      "trash": "Trash",
+      "drafts": "Drafts",
+      "allMail": "All mail"
     },
+    "rail": {
+      "mailboxes": "Mailboxes",
+      "labels": "Labels"
+    },
+    "openRail": "Open mailboxes",
+    "closeRail": "Close mailboxes",
+    "resizeRail": "Resize mailbox panel",
+    "refresh": "Refresh",
+    "bulk": {
+      "select": "Select",
+      "selectAll": "Select all",
+      "selected": "{count} selected",
+      "clear": "Clear selection"
+    },
+    "reader": {
+      "title": "Reading pane",
+      "empty": "Select a message to read"
+    },
+    "star": "Star",
+    "unstar": "Remove star",
+    "forward": "Forward",
+    "forwardedHeader": "Forwarded message",
+    "newMessage": "New message",
+    "minimize": "Minimize",
+    "expand": "Expand",
     "noSubject": "(no subject)",
     "noBody": "(no content)",
     "back": "Back to list",
