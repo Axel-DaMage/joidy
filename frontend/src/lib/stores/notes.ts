@@ -28,6 +28,10 @@ export const loadingMore = writable(false);
 let notesLoaded = false;
 let lastTag: string | undefined = undefined;
 let pendingLoad = false;
+// Latest load request dropped while another load was in flight — re-run
+// when it finishes so a different tag (or a forced refresh) is never
+// silently swallowed (#2152).
+let queuedLoad: { tag?: string; force: boolean } | null = null;
 let cacheLoadDone = false;
 
 // When an offline `create` is synced, its temp (negative) id is remapped to
@@ -79,7 +83,13 @@ function loadNotesCache(): Note[] | null {
 }
 
 export async function loadNotes(tag?: string, force = false): Promise<void> {
-  if (pendingLoad) return;
+  if (pendingLoad) {
+    // A same-tag non-forced call is covered by the in-flight load; anything
+    // else (different tag, force) must not be dropped — the list would show
+    // tagA data while the UI believes it filtered to tagB (#2152).
+    if (force || tag !== lastTag) queuedLoad = { tag, force };
+    return;
+  }
   if (!force && notesLoaded && get(notes).length > 0 && lastTag === tag) return;
   
   if (!force && !cacheLoadDone) {
@@ -127,6 +137,11 @@ export async function loadNotes(tag?: string, force = false): Promise<void> {
   } finally {
     notesLoading.set(false);
     pendingLoad = false;
+    if (queuedLoad) {
+      const next = queuedLoad;
+      queuedLoad = null;
+      await loadNotes(next.tag, next.force);
+    }
   }
 }
 
@@ -401,6 +416,7 @@ if (browser) {
     notesLoaded = false;
     cacheLoadDone = false;
     lastTag = undefined;
+    queuedLoad = null;
   });
 }
 

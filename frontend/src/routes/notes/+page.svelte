@@ -22,6 +22,7 @@
   import { loadUserSettings } from '$lib/utils/userSettings';
   import { loadPref } from '$lib/utils/persistedState';
   import { getSnapshot } from '$lib/stores/pageSnapshots';
+  import { localDayKey } from '$lib/utils/date';
   import {
     search,
     viewMode,
@@ -159,7 +160,7 @@
     const disposition = res.headers.get('Content-Disposition') ?? '';
     const filename =
       /filename="?([^";]+)"?/.exec(disposition)?.[1] ??
-      `joidy-notes-${new Date().toISOString().slice(0, 10)}.zip`;
+      `joidy-notes-${localDayKey(new Date())}.zip`;
     const objectUrl = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = objectUrl;

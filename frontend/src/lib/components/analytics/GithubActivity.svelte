@@ -7,7 +7,7 @@
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';
-  import { parseLocalDate } from '$lib/utils/date';
+  import { parseLocalDate, localDayKey } from '$lib/utils/date';
   import { getLocale } from '$lib/stores/locale';
   import { t } from 'svelte-i18n';
 
@@ -58,7 +58,7 @@
     return GHOST.map(([pushes, pull_requests, issues, comments], i) => {
       const d = new SvelteDate(monday);
       d.setDate(monday.getDate() - (GHOST.length - 1 - i) * 7);
-      return { week_start: d.toISOString().slice(0, 10), pushes, pull_requests, issues, comments };
+      return { week_start: localDayKey(d), pushes, pull_requests, issues, comments };
     });
   });
   const weeks = $derived(showGhost ? ghostWeeks : real);

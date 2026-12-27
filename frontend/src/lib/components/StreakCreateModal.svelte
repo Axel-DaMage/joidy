@@ -17,6 +17,7 @@
   import { suggestEmoji, suggestIcon, suggestIconKey } from '$lib/utils/iconSuggest';
   import { liquidGlass } from '$lib/actions/liquidGlass';
   import { focusTrap } from '$lib/actions/focusTrap';
+  import { localDayKey } from '$lib/utils/date';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -44,7 +45,7 @@
   let color = $state('#c8a96e');
   let theme = $state('solid');
   let category = $state('general');
-  let startDate = $state(new Date().toISOString().split('T')[0]);
+  let startDate = $state(localDayKey(new Date()));
   let targetDate = $state('');
   let offset = $state(0);
   let frequency = $state('daily');
@@ -96,7 +97,7 @@
 
   $effect(() => {
     if (startDate && !editStreak) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDayKey(new Date());
       offset = calculateDaysBetween(startDate, today);
     }
   });
@@ -126,7 +127,7 @@
       color = editStreak.color || '#c8a96e';
       theme = editStreak.theme || 'solid';
       category = editStreak.category || 'general';
-      startDate = editStreak.start_date || new Date().toISOString().split('T')[0];
+      startDate = editStreak.start_date || localDayKey(new Date());
       targetDate = editStreak.target_date || '';
       offset = editStreak.offset;
       frequency = editStreak.frequency || 'daily';
@@ -144,7 +145,7 @@
     name = ''; emoji = '🔥'; icon = ''; useIcon = false;
     emojiManual = false; iconManual = false;
     description = ''; color = '#c8a96e'; theme = 'solid';
-    category = 'general'; startDate = new Date().toISOString().split('T')[0];
+    category = 'general'; startDate = localDayKey(new Date());
     targetDate = ''; offset = 0; frequency = 'daily';
     frequencyDays = 1; snowballMode = false; freezeCount = 0;
   }

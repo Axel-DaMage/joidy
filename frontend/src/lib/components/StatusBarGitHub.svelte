@@ -9,6 +9,7 @@
   import { locale } from '$lib/stores/locale';
   import { CircleDot, GitPullRequest, GitMerge, History } from '$lib/icons';
   import { showNotification } from '$lib/stores/notifications';
+  import { localDayKey } from '$lib/utils/date';
 
   type Issue = {
     id: number;
@@ -173,7 +174,7 @@
   $effect(() => {
     if (digestToastDone || digestCount === 0 || loading) return;
     digestToastDone = true;
-    const day = new Date().toISOString().slice(0, 10);
+    const day = localDayKey(new Date());
     const KEY = 'joidy-gh-digest';
     if (localStorage.getItem(KEY) === day) return;
     localStorage.setItem(KEY, day);
