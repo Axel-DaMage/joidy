@@ -836,8 +836,12 @@
      title) stays fixed and only .choose-list scrolls internally. The step
      root is a flex item with min-height:0, so it shrinks to fit. */
   .ritual-step.fill-step {
+    width: 100%;
     height: 100%;
     min-height: 0;
+    margin: 0;
+    align-items: stretch;
+    text-align: left;
   }
 
   /* Programmatic focus target only — never draw a ring on the container. */
