@@ -140,7 +140,7 @@
     try {
       const result = await api.github.pollDeviceCode(githubPollToken);
       if (result.status === 'authorized') {
-        await api.config.update({ github_token: result.access_token, github_username: '' });
+        // Backend persists GITHUB_TOKEN server-side during the OAuth exchange (#2144 / #2189).
         await checkGithubStatus();
         clearGithubAuth();
         showNotification($t('settings.github.connected'), 'success');
@@ -193,7 +193,7 @@
   <div class="row-label">
     <GithubLogoIcon size={13} />
     <span>GitHub</span>
-    <span class="intg-status" class:on={githubConnected} class:off={!githubConnected}>
+    <span class={['intg-status', { on: githubConnected, off: !githubConnected }]}>
       <span class="dot"></span>{githubConnected ? $t('settings.status.connected') : $t('settings.status.disconnected')}
     </span>
   </div>

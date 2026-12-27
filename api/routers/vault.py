@@ -1,5 +1,6 @@
 """Endpoints for triggering generated vault file writes and vault git sync (#768)."""
 
+import asyncio
 import json
 import logging
 from datetime import datetime
@@ -262,6 +263,11 @@ def _resolve_git_token(link: VaultGitLink) -> str | None:
     return None
 
 
+def _db_state_payload(db: Session, vault_id: str) -> dict:
+    """``_state_payload`` fed by the two sync lookups — runs off the event loop."""
+    return _state_payload(_get_link(db, vault_id), _get_state(db, vault_id))
+
+
 def _state_payload(link: VaultGitLink | None, st: VaultGitSyncState | None) -> dict:
     """Shape the ``{ok, detail, lastSync}`` response required by #768."""
     return {
@@ -314,6 +320,18 @@ async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(ge
         raise HTTPException(status_code=422, detail=f"Invalid repo_url: {exc}") from exc
     if not _repo_host_allowed(repo_url):
         raise HTTPException(status_code=422, detail="Invalid repo_url: host is not in GIT_SYNC_ALLOWED_HOSTS")
+    last_sync = await asyncio.to_thread(_link_vault_row, db, payload, repo_url)
+    await _notify_worker_reload()
+    return {
+        "ok": True,
+        "detail": "linked",
+        "lastSync": last_sync,
+    }
+
+
+def _link_vault_row(db: Session, payload: "VaultGitLinkRequest", repo_url: str) -> Any:
+    """Upsert the vault→repo link row and return the ``lastSync`` payload —
+    runs off the event loop."""
     link = _get_link(db, payload.vault_id)
     if link is None:
         link = VaultGitLink(vault_id=payload.vault_id, repo_url=repo_url)
@@ -333,17 +351,19 @@ async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(ge
     link.branch = payload.branch or None
     link.auth_ref = "env:GITHUB_TOKEN"
     db.commit()
-    await _notify_worker_reload()
-    return {
-        "ok": True,
-        "detail": "linked",
-        "lastSync": _state_payload(link, _get_state(db, payload.vault_id))["lastSync"],
-    }
+    return _db_state_payload(db, payload.vault_id)["lastSync"]
 
 
 @router.delete("/git/link")
 async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
     """Remove the vault's git link; the worker stops syncing on next check."""
+    await asyncio.to_thread(_unlink_vault_row, db, vault_id)
+    await _notify_worker_reload()
+    return {"ok": True, "detail": "unlinked", "lastSync": None}
+
+
+def _unlink_vault_row(db: Session, vault_id: str) -> None:
+    """Delete the vault→repo link + its sync state — runs off the event loop."""
     link = _get_link(db, vault_id)
     if link is None:
         raise HTTPException(status_code=404, detail="no vault git link")
@@ -352,14 +372,12 @@ async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depe
     if state is not None:
         db.delete(state)
     db.commit()
-    await _notify_worker_reload()
-    return {"ok": True, "detail": "unlinked", "lastSync": None}
 
 
 @router.get("/git/status")
 async def vault_git_status(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
     """Stored git-sync state (branch, ahead/behind, dirty, conflict)."""
-    payload = _state_payload(_get_link(db, vault_id), _get_state(db, vault_id))
+    payload = await asyncio.to_thread(_db_state_payload, db, vault_id)
     try:
         live = await _worker_git("/git/status", timeout=5.0)
     except Exception:

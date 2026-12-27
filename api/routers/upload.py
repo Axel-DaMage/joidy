@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import uuid
@@ -138,7 +139,7 @@ def _magic_signatures() -> dict[str, list[tuple[bytes, int]]]:
 
 
 async def _save_upload(file: UploadFile, max_bytes: int, allowed: set[str]) -> dict:
-    upload_path = _ensure_upload_dir()
+    upload_path = await asyncio.to_thread(_ensure_upload_dir)
 
     content_type = file.content_type or "application/octet-stream"
     if content_type not in allowed:

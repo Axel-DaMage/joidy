@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { onMount, onDestroy } from 'svelte';
   import { browser } from '$app/env';
   import { ArrowLeft, CircleCheckBig, Save, TriangleAlert } from '$lib/icons';
@@ -235,7 +236,7 @@
   }
 </script>
 
-<div class="settings-view" in:enter use:focusTrap={{ onEscape: close }}>
+<div class="settings-view" in:enter {@attach fromAction(focusTrap, () => ({ onEscape: close }))}>
   <!-- Section rail -->
   <nav class="settings-nav" aria-label={$t('settings.title')}>
     <button class="settings-back" onclick={close}>
@@ -245,8 +246,7 @@
     <div class="settings-nav-title mono">{$t('settings.title')}</div>
     {#each visibleSections as s (s.id)}
       <button
-        class="settings-nav-item"
-        class:active={section === s.id}
+        class={['settings-nav-item', { active: section === s.id }]}
         aria-current={section === s.id ? 'true' : undefined}
         onclick={() => (section = s.id)}
       >
@@ -374,8 +374,7 @@
         <span class="config-message-footer error">{configMessage}</span>
       {/if}
       <button
-        class="save-config-btn"
-        class:saved={configSaved}
+        class={['save-config-btn', { saved: configSaved }]}
         onclick={saveConfig}
         disabled={configSaving}
       >
@@ -557,7 +556,7 @@
     background: var(--accent, var(--xp));
     border: none;
     border-radius: var(--r);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-family: var(--font-mono);
     cursor: pointer;
@@ -573,6 +572,7 @@
   }
   .save-config-btn.saved {
     background: var(--success, #22c55e);
+    color: var(--surface);
   }
 
   /* Narrow viewports: the rail collapses to a horizontal strip on top. */

@@ -1,0 +1,74 @@
+# Devin snapshot-setup blueprint for joidy.
+# Upload with: devin cloud drs blueprint-create --repo Axel-DaMage/joidy --from-file .devin/environment.yaml
+# Org secrets expected in Devin Cloud secrets manager:
+#   GEMINI_API_KEY  (required for ai-service; get from https://aistudio.google.com/)
+# SECRET_KEY and OBSIDIAN_VAULT_PATH are generated locally below (no real secret needed for dev snapshots).
+
+initialize:
+  # One-time VM setup: project env file + frontend deps + python dev tools.
+  # Docker images are pulled on first `make dev-d` inside a session (kept in
+  # maintenance so a warm snapshot doesn't stall on pulls).
+  - run: |
+      make setup
+      mkdir -p "$HOME/joidy-vault"
+      # Fill required .env keys for a headless dev environment.
+      grep -q '^SECRET_KEY=' .env || echo "SECRET_KEY=$(openssl rand -hex 32)" >> .env
+      grep -q '^OBSIDIAN_VAULT_PATH=' .env || echo "OBSIDIAN_VAULT_PATH=$HOME/joidy-vault" >> .env
+      grep -q '^GEMINI_API_KEY=' .env || echo "GEMINI_API_KEY=${GEMINI_API_KEY}" >> .env
+  - run: |
+      cd frontend && npm ci
+      # Fail loud (#2130): a broken dev-toolchain install must fail the
+      # snapshot build, not silently produce a half-provisioned environment.
+      python3 -m pip install --upgrade pip
+      python3 -m pip install -r requirements-dev.txt
+      python3 -m pip install -e './cli[test]'
+
+maintenance:
+  # Fast incremental refresh on every session start.
+  - run: |
+      git fetch origin development --quiet && git merge --ff-only origin/development || true
+      cd frontend && npm ci --prefer-offline --no-audit || true
+  # Playwright browsers keyed on the frontend lockfile hash (#2130): a
+  # playwright bump in package-lock.json re-installs; an unchanged lockfile
+  # skips the multi-hundred-MB download entirely.
+  - run: |
+      cd frontend
+      LOCK_HASH=$(sha256sum package-lock.json | cut -d' ' -f1)
+      MARKER=node_modules/.playwright-lockfile-sha
+      if [ "$(cat "$MARKER" 2>/dev/null || true)" != "$LOCK_HASH" ]; then
+        npx playwright install --with-deps chromium && echo "$LOCK_HASH" > "$MARKER"
+      fi
+  # Board snapshot: if a GH token with `project` scope is provisioned as an org
+  # secret (GH_PROJECT_TOKEN), dump Joidy-dev board (#5) into the workspace so
+  # every session starts with live priorities. Harmless no-op without the var.
+  - run: |
+      if [ -n "${GH_PROJECT_TOKEN:-}" ]; then
+        echo "$GH_PROJECT_TOKEN" | gh auth login --with-token 2>/dev/null || true
+        mkdir -p .devin/context
+        ~/.local/bin/devin-board-context Axel-DaMage 5 .devin/context/board.md 2>/dev/null \
+          || gh project item-list 5 --owner Axel-DaMage --limit 200 --format json \
+             --jq '.items | group_by(.status) | .[] | "## " + (.[0].status // "No status") + "\n" + (map("- " + .title) | join("\n"))' \
+             > .devin/context/board.md 2>/dev/null || true
+      fi
+
+knowledge:
+  - name: startup
+    contents: |
+      Full stack with hot reload: `make dev-d` then `make logs`.
+      Verify: `make db-health`, frontend on :3000, api on :8000.
+      ai-service (8002) and worker (8001) are internal-only by design.
+      Ports bind to BIND_ADDR (default 127.0.0.1).
+  - name: test
+    contents: |
+      Host (no Docker needed): `cd frontend && npm run check && npm run test:run`,
+      `python -m compileall -q api ai-service worker`.
+      Docker: `make test` or single test via
+      `docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api pytest tests/test_x.py`.
+  - name: lint
+    contents: |
+      `make lint` (CI parity: compileall + ruff + ruff format --check + mypy +
+      bandit + svelte-check). STRICT=1 make lint fails on missing tools.
+  - name: database
+    contents: |
+      `make migrate` (alembic upgrade head), `make db-backup`, `make db-restore
+      FILE=<dump>`. DATABASE_URL=postgresql://joidy:joidy@postgres:5432/joidy

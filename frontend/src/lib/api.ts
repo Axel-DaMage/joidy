@@ -59,6 +59,25 @@ if (browser) {
 // multiple components asking for the same resource at once fire one fetch (#350).
 const inflight = new Map<string, Promise<unknown>>();
 
+/**
+ * Dedup key for a GET request: path + caller-supplied headers (sorted so the
+ * key is order-stable). Callers with different header overrides — e.g. a
+ * per-account token — must not share a promise. Returns null when the caller
+ * passes an AbortSignal: an aborted consumer must not kill a request other
+ * callers still await (#2151).
+ */
+function getDedupKey(path: string, opts?: RequestOptions): string | null {
+  if (opts?.signal) return null;
+  const headers = opts?.headers;
+  const headerKey = headers
+    ? Object.keys(headers)
+        .sort()
+        .map((k) => `${k}:${headers[k]}`)
+        .join('|')
+    : '';
+  return `GET ${path} ${headerKey}`;
+}
+
 export interface RequestOptions {
   silent?: boolean;
   signal?: AbortSignal;
@@ -117,9 +136,9 @@ async function req<T>(
 
   // Dedup identical concurrent GETs (safe — GET is idempotent). Non-GET
   // requests are never deduped to avoid swallowing mutations.
-  if (method === 'GET') {
-    const key = `GET ${path}`;
-    const existing = inflight.get(key);
+  const dedupKey = method === 'GET' ? getDedupKey(path, opts) : null;
+  if (dedupKey) {
+    const existing = inflight.get(dedupKey);
     if (existing) return existing as Promise<T>;
   }
 
@@ -203,8 +222,13 @@ async function req<T>(
         throw err;
       }
 
-      if (res.status === 204) return undefined as T;
-      return res.json();
+      // Guard the success-path parse: a 2xx may legitimately have an empty
+      // body (204/205) or a non-JSON body (a proxy's HTML error page) —
+      // res.json() on those throws a bare SyntaxError that skips the
+      // friendly error mapping (#2151). Empty resolves to undefined; a
+      // 204 that still carries a body gets parsed rather than dropped.
+      const text = await res.text();
+      return (text ? JSON.parse(text) : undefined) as T;
     } catch (error) {
       // AbortError is expected when a component unmounts mid-request — don't
       // show a network error notification for it (#350).
@@ -222,10 +246,9 @@ async function req<T>(
     }
   };
 
-  if (method === 'GET') {
-    const key = `GET ${path}`;
-    const p = exec().finally(() => inflight.delete(key));
-    inflight.set(key, p);
+  if (dedupKey) {
+    const p = exec().finally(() => inflight.delete(dedupKey));
+    inflight.set(dedupKey, p);
     return p;
   }
 
@@ -1873,16 +1896,27 @@ export const api = {
       handlers: ChatStreamHandlers,
       signal?: AbortSignal
     ): Promise<ChatJsonResult> => {
-      const token = getToken();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const doFetch = () => {
+        const token = getToken();
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        return fetch(`${BASE}/ai/chat/stream`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ messages, session_id: sessionId }),
+          signal,
+        });
+      };
 
-      const res = await fetch(`${BASE}/ai/chat/stream`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ messages, session_id: sessionId }),
-        signal,
-      });
+      let res = await doFetch();
+
+      // Mirror req()'s 401 flow: an access token that expired mid-request gets
+      // one silent refresh + retry before the session is declared dead —
+      // previously a still-valid refresh token force-logged the user out
+      // mid-conversation (#2149).
+      if (res.status === 401 && (await refreshAccessToken())) {
+        res = await doFetch();
+      }
 
       if (res.status === 401) {
         if (!isHandlingLogout) {
@@ -2066,7 +2100,7 @@ export const api = {
       }>('GET', '/integrations/github/oauth/device/start'),
     pollDeviceCode: (pollToken: string) =>
       req<
-        | { status: 'authorized'; access_token: string; token_type: string; scope: string }
+        | { status: 'authorized'; token_type: string; scope: string }
         | { status: 'pending' | 'slowdown' | 'expired' | 'denied'; message: string }
       >('POST', '/integrations/github/oauth/device/polling', { poll_token: pollToken }),
     startWebFlow: () =>
@@ -2075,7 +2109,7 @@ export const api = {
         '/integrations/github/oauth/web/start'
       ),
     oauthCallback: (code: string, state?: string) =>
-      req<{ status: string; access_token: string; token_type: string; scope: string }>(
+      req<{ status: string; token_type: string; scope: string }>(
         'GET',
         `/integrations/github/oauth/callback?code=${encodeURIComponent(code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`
       ),
