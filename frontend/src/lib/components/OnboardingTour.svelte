@@ -50,12 +50,10 @@
   function focusOnMount(node: HTMLElement) {
     const previous = document.activeElement;
     node.focus();
-    return {
-      destroy() {
-        if (previous instanceof HTMLElement && previous.isConnected) {
-          previous.focus();
-        }
-      },
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus();
+      }
     };
   }
 
@@ -91,13 +89,12 @@
   <div class="onboarding-tour" transition:fade={{ duration: 200 }}>
     <!-- Spotlight overlay is injected into <body> by spotlight.ts -->
     <div
-      class="tour-card"
-      class:centered={!step.target}
+      class={['tour-card', { centered: !step.target }]}
       transition:fly={{ y: 20, duration: 300 }}
       role="dialog"
       aria-labelledby="onboarding-title"
       tabindex="-1"
-      use:focusOnMount
+      {@attach focusOnMount}
     >
       <div class="progress-bar" aria-hidden="true">
         <div class="progress-fill" style="width: {progress}%"></div>
@@ -160,7 +157,7 @@
 
       <div class="dots" aria-hidden="true">
         {#each ONBOARDING_STEPS as _, i (i)}
-          <span class="dot" class:active={i === $onboarding.currentStep}></span>
+          <span class={['dot', { active: i === $onboarding.currentStep }]}></span>
         {/each}
       </div>
     </div>

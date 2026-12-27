@@ -77,9 +77,9 @@
         aria-label={$t('executionPage.optShowQueue')}
         onclick={() => (showQueue = !showQueue)}
       >
-        <span class:active={showQueue}>{$t('executionPage.optOn')}</span>
+        <span class={{ active: showQueue }}>{$t('executionPage.optOn')}</span>
         <span class="sep">/</span>
-        <span class:active={!showQueue}>{$t('executionPage.optOff')}</span>
+        <span class={{ active: !showQueue }}>{$t('executionPage.optOff')}</span>
       </button>
     </div>
     <div class="row">
@@ -91,9 +91,9 @@
         aria-label={$t('executionPage.optShowCalendar')}
         onclick={() => (showCalendar = !showCalendar)}
       >
-        <span class:active={showCalendar}>{$t('executionPage.optOn')}</span>
+        <span class={{ active: showCalendar }}>{$t('executionPage.optOn')}</span>
         <span class="sep">/</span>
-        <span class:active={!showCalendar}>{$t('executionPage.optOff')}</span>
+        <span class={{ active: !showCalendar }}>{$t('executionPage.optOff')}</span>
       </button>
     </div>
     <div class="row">
@@ -105,9 +105,9 @@
         aria-label={$t('executionPage.optShowNotes')}
         onclick={() => (showNotes = !showNotes)}
       >
-        <span class:active={showNotes}>{$t('executionPage.optOn')}</span>
+        <span class={{ active: showNotes }}>{$t('executionPage.optOn')}</span>
         <span class="sep">/</span>
-        <span class:active={!showNotes}>{$t('executionPage.optOff')}</span>
+        <span class={{ active: !showNotes }}>{$t('executionPage.optOff')}</span>
       </button>
     </div>
   </section>

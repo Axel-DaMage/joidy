@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { api, type Goal, type Tag as TagType, type Note } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { suggestEmoji, suggestIcon, suggestIconKey } from '$lib/utils/iconSuggest';
@@ -146,7 +147,7 @@
     aria-modal="true"
     aria-labelledby="goal-settings-heading"
     tabindex="-1"
-    use:focusTrap={{ initialFocus: '#edit-goal-title', onEscape: onClose }}
+    {@attach fromAction(focusTrap, () => ({ initialFocus: '#edit-goal-title', onEscape: onClose }))}
     onclick={(e) => e.stopPropagation()}
   >
     <div class="goal-settings-header">
@@ -186,15 +187,15 @@
                   <button type="button" class="icon-suggest-btn" onclick={useFailSuggestion}>{$t('goalsPage.useSuggestion')}</button>
                 {/if}
                 <div class="icon-toggle-row">
-                  <button class="icon-type-btn" class:selected={!editUseFailIcon} onclick={() => editUseFailIcon = false}>{$t('goalDetail.emoji')}</button>
-                  <button class="icon-type-btn" class:selected={editUseFailIcon} onclick={() => editUseFailIcon = true}>{$t('goalDetail.icon')}</button>
+                  <button class={['icon-type-btn', { selected: !editUseFailIcon }]} onclick={() => editUseFailIcon = false}>{$t('goalDetail.emoji')}</button>
+                  <button class={['icon-type-btn', { selected: editUseFailIcon }]} onclick={() => editUseFailIcon = true}>{$t('goalDetail.icon')}</button>
                 </div>
               </div>
             </div>
             {#if !editUseFailIcon}
               <div class="emoji-grid ng-large-grid">
                 {#each EMOJIS as e (e)}
-                  <button class="emoji-btn" class:selected={editFailEmoji === e} onclick={() => { editFailEmoji = e; editFailEmojiManual = true; }}>{e}</button>
+                  <button class={['emoji-btn', { selected: editFailEmoji === e }]} onclick={() => { editFailEmoji = e; editFailEmojiManual = true; }}>{e}</button>
                 {/each}
               </div>
             {:else}
@@ -208,7 +209,7 @@
             <span class="label">{$t('goalDetail.identityColor')}</span>
             <div class="color-presets ng-expanded-presets">
               {#each COLOR_PRESETS as c (c.hex)}
-                <button class="color-dot" class:selected={editColor === c.hex} aria-pressed={editColor === c.hex} style="background: {c.hex}; color: {c.hex};" onclick={() => editColor = c.hex} title={$t(c.nameKey)} aria-label={$t(c.nameKey)}></button>
+                <button class={['color-dot', { selected: editColor === c.hex }]} aria-pressed={editColor === c.hex} style="background: {c.hex}; color: {c.hex};" onclick={() => editColor = c.hex} title={$t(c.nameKey)} aria-label={$t(c.nameKey)}></button>
               {/each}
               <div class="color-custom" style="background: {editColor};">
                 <input type="color" bind:value={editColor} class="color-picker" aria-label={$t('goalsPage.goalColor')} />
@@ -272,7 +273,7 @@
               <select id="edit-goal-tag" class="input w-full" bind:value={editTagId}>
                 <option value={null}>{$t('goalDetail.manualUpdate')}</option>
                 {#each notes as n (n.id)}
-                  {@const tagId = tags.find(t => t.name === n.title)?.id}
+                  {const tagId = $derived(tags.find(t => t.name === n.title)?.id)}
                   {#if tagId}
                     <option value={tagId}>{n.title} ({$t('goalsPage.autoTracking')})</option>
                   {/if}

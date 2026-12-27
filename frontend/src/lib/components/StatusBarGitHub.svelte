@@ -226,8 +226,7 @@
   <div class="sb-gh" onkeydown={handleKeydown}>
     <!-- Assigned Issues -->
     <button
-      class="sb-gh-pill"
-      class:active={showIssues}
+      class={['sb-gh-pill', { active: showIssues }]}
       bind:this={issuesBtn}
       onclick={toggleIssues}
       title={$t('widgets.ghAssigned') + ' — ' + $t('widgets.ghIssues')}
@@ -286,8 +285,7 @@
 
     <!-- Assigned PRs -->
     <button
-      class="sb-gh-pill"
-      class:active={showPRs}
+      class={['sb-gh-pill', { active: showPRs }]}
       bind:this={prsBtn}
       onclick={togglePRs}
       title={$t('widgets.ghAssigned') + ' — PRs'}
@@ -349,9 +347,7 @@
 
     <!-- 24h digest: PRs merged/closed + issues closed since yesterday. -->
     <button
-      class="sb-gh-pill"
-      class:active={showDigest}
-      class:has-changes={digestCount > 0}
+      class={['sb-gh-pill', { active: showDigest, 'has-changes': digestCount > 0 }]}
       bind:this={digestBtn}
       onclick={() => (showDigest = !showDigest)}
       title={$t('widgets.ghDigestTitle')}

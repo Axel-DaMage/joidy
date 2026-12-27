@@ -193,7 +193,7 @@
   <div class="row-label">
     <GithubLogoIcon size={13} />
     <span>GitHub</span>
-    <span class="intg-status" class:on={githubConnected} class:off={!githubConnected}>
+    <span class={['intg-status', { on: githubConnected, off: !githubConnected }]}>
       <span class="dot"></span>{githubConnected ? $t('settings.status.connected') : $t('settings.status.disconnected')}
     </span>
   </div>
