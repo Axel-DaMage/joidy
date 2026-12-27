@@ -34,7 +34,14 @@
   // paint above page content.
   function maybePortal(node: HTMLElement, enabled: boolean) {
     if (!enabled) return {};
+    // Child actions (focusTrap) may have already focused an element inside the
+    // dialog; moving `node` via appendChild blurs it in browsers, so restore it.
+    const focused =
+      document.activeElement instanceof HTMLElement && node.contains(document.activeElement)
+        ? document.activeElement
+        : null;
     document.body.appendChild(node);
+    focused?.focus();
     return {
       destroy() {
         node.remove();
