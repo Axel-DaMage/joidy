@@ -213,6 +213,11 @@ class TestGitConditionEngine(unittest.TestCase):
         assert eng.mark_failed("commit", now=1071.0) is True
         assert "commit" not in eng.evaluate(now=1072.0)
 
+    def test_conflict_open_pauses_periodic_pulls(self):
+        eng = self._make_engine(autoPull={"enabled": True, "intervalMin": 5})
+        assert "pull" in eng.evaluate(now=1000.0 + 301.0, conflict_open=False)
+        assert "pull" not in eng.evaluate(now=1000.0 + 301.0, conflict_open=True)
+
     def test_simultaneous_triggers_dedupe_and_inflight_guard(self):
         eng = self._make_engine(autoCommit={"onSave": True, "onChanges": 1, "intervalMin": 1})
         eng.record_file_change("/vault/a.md", now=1001.0)

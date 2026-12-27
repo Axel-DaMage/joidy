@@ -421,6 +421,7 @@ async def _run_engine_tick(
             engine.mark_succeeded("pull")
         elif _state.get("conflict_state") == "conflict":
             engine.in_flight.discard("pull")
+            engine.last_pull_at = ts
         elif engine.mark_failed("pull"):
             await _report_state(client, git)
 

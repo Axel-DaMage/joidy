@@ -338,8 +338,8 @@ class GitConditionEngine:
 
         return False
 
-    def _pull_due(self, now: float) -> bool:
-        if "pull" in self.in_flight:
+    def _pull_due(self, now: float, *, conflict_open: bool = False) -> bool:
+        if conflict_open or "pull" in self.in_flight:
             return False
         slot = self._retries["pull"]
         if slot.retry_at is not None:
@@ -392,7 +392,7 @@ class GitConditionEngine:
         ops: list[str] = []
         if self._commit_due(ts, conflict_open=conflict_open):
             ops.append("commit")
-        if self._pull_due(ts):
+        if self._pull_due(ts, conflict_open=conflict_open):
             ops.append("pull")
         if self._push_due(ts, conflict_open=conflict_open, commits_ahead=commits_ahead):
             ops.append("push")
