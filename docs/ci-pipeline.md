@@ -41,6 +41,7 @@ Two separate problems were conflated as "every run gets cancelled":
 | `frontend-e2e` | Playwright, sharded matrix | ~5-10 min wall |
 | `security` | bandit, pip-audit ×3, npm audit, trivy | ~1 min |
 | `sbom` | source SBOM + license policy preview | <1 min |
+| `docs-check` | broken doc links/paths, `.env.example` coverage, locale key parity, schema-doc warnings | <15 s |
 
 `frontend-e2e` is the critical path; everything else is under ~2.5 min.
 
@@ -130,6 +131,29 @@ tags/env/health-checks can't drift between jobs.
 This replaces relying on "CI happened to be green at merge time": with
 queueing (not cancellation) for push runs, a completed green run on the
 released commit is now actually attainable.
+
+## Docs-drift prevention
+
+The `docs-check` job runs `scripts/check_docs.py` (pure Python stdlib, no Docker)
+and is also included in `make lint` (`scripts/lint.sh`) or standalone via
+`make docs-check`. It performs four mechanical checks:
+
+1. **Doc-code references & relative links** — scans `docs/**/*.md` and
+   `AGENTS.md` (outside fenced code blocks) to verify relative Markdown links
+   and repo/component/route path references exist on disk.
+2. **Env-var coverage** — diffs `.env.example` variable names against
+   `docs/configuration.md`. Intentionally-undocumented internals belong in
+   `scripts/docs_env_allowlist.txt`.
+3. **Locale-key parity** — asserts exact key parity between
+   `frontend/src/locales/en/common.json` and `frontend/src/locales/es/common.json`.
+4. **Schema-doc coverage (warn-only)** — compares `__tablename__` definitions
+   in `api/models/` against `docs/database.md` and prints informational warnings
+   without failing the job.
+
+Pre-existing debt for checks 1 and 2 is pinned in `scripts/docs_baseline.txt`
+using the same ratchet pattern as `scripts/check_quality_baselines.py`: CI fails
+if new drift is introduced **or** if baselined debt is fixed without tightening
+the baseline via `python3 scripts/check_docs.py --update`.
 
 ## Fork-safety
 

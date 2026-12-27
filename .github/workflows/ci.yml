@@ -1031,3 +1031,27 @@ jobs:
 
       - name: Assert all version strings match VERSION
         run: bash scripts/release_bump.sh --check "$(cat VERSION)"
+
+  # Docs-drift prevention (#2000): mechanically checks docs/**/*.md + AGENTS.md
+  # for broken relative links and non-existent code paths, diffs .env.example
+  # against docs/configuration.md (ratcheted via scripts/docs_baseline.txt),
+  # enforces en/es locale key parity, and warns on undocumented DB tables.
+  # Pure Python stdlib — no Docker or pip install needed.
+  docs-check:
+    name: Docs Drift Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Run docs-check unit tests
+        run: python -m unittest discover -s scripts/tests -v
+
+      - name: Check documentation drift
+        run: python scripts/check_docs.py
