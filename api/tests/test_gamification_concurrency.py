@@ -119,7 +119,7 @@ def test_streak_freeze_cannot_be_double_spent(db_session, _db_engine):
 
     def spend() -> bool:
         with make_session() as session:
-            return consume_streak_freeze(session)["ok"]
+            return bool(consume_streak_freeze(session)["ok"])
 
     errors, oks = _run_parallel(spend, workers=2)
     assert errors == []
