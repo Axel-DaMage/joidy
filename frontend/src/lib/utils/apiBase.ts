@@ -143,3 +143,32 @@ export function augmentCspWithApiUrl(csp: string, url: string | undefined): stri
     'img-src': [parsed.origin],
   });
 }
+
+/**
+ * Augment a serialized CSP with a WebSocket URL origin such as PUBLIC_YJS_URL
+ * (`wss://collab.example.com`, `ws://...`, or `https://...`, #771).
+ */
+export function augmentCspWithWsUrl(csp: string, url: string | undefined): string {
+  if (!url) return csp;
+  const trimmed = url.trim();
+  if (!trimmed) return csp;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return csp;
+  }
+  if (
+    parsed.protocol !== 'ws:' &&
+    parsed.protocol !== 'wss:' &&
+    parsed.protocol !== 'http:' &&
+    parsed.protocol !== 'https:'
+  ) {
+    return csp;
+  }
+  if (!parsed.host || parsed.username || parsed.password) return csp;
+  const wsScheme = parsed.protocol === 'wss:' || parsed.protocol === 'https:' ? 'wss' : 'ws';
+  return mergeCspSources(csp, {
+    'connect-src': [`${wsScheme}://${parsed.host}`],
+  });
+}

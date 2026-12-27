@@ -1,5 +1,9 @@
 import type { Handle } from '@sveltejs/kit/hooks';
-import { augmentCspWithApiPort, augmentCspWithApiUrl } from '$lib/utils/apiBase';
+import {
+  augmentCspWithApiPort,
+  augmentCspWithApiUrl,
+  augmentCspWithWsUrl,
+} from '$lib/utils/apiBase';
 
 /**
  * HTTP security headers for the frontend (issue #1283, audit F-11).
@@ -34,7 +38,7 @@ export const handle: Handle = async ({ event, resolve }) => {
         process.env.PUBLIC_API_PORT
       );
       augmented = augmentCspWithApiPort(
-        augmentCspWithApiUrl(augmented, process.env.PUBLIC_YJS_URL),
+        augmentCspWithWsUrl(augmented, process.env.PUBLIC_YJS_URL),
         process.env.PUBLIC_YJS_PORT
       );
       response.headers.set('Content-Security-Policy', augmented);
