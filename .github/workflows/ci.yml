@@ -18,34 +18,129 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  api-lint:
-    name: API Lint & Typecheck
+  # Path gate (#2010): computes which areas a pull_request diff touches so
+  # every downstream job only pays for the verification the change can
+  # actually affect — a workflow-level `paths:` filter can't express this
+  # because the jobs span disjoint directories. Push events keep full
+  # coverage: the paths-filter step only runs on pull_request and the
+  # fallback step emits every output as `true`, so the same job-level `if`
+  # lines work on both events. Downstream `if` lines also run their job
+  # when this gate fails — fail-open into full coverage, never silent
+  # skips. Skipped jobs report "Skipped", which satisfies required status
+  # checks.
+  changes:
+    name: Detect changed paths
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # Run the test suite against real PostgreSQL + pgvector instead of SQLite.
-    # SQLite previously masked PostgreSQL-specific bugs (#398/#399/#400) because
-    # the test DB accepted SQLite-only SQL syntax and lacked pgvector (#409).
-    services:
-      postgres:
-        # Same pgvector release the compose stack is pinned to (#1555).
-        image: pgvector/pgvector:0.8.7-pg16
-        env:
-          POSTGRES_USER: joidy
-          POSTGRES_PASSWORD: joidy
-          POSTGRES_DB: joidy_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      APP_ENV: test
-      DATABASE_URL: postgresql+psycopg2://joidy:joidy@localhost:5432/joidy_test
-      LOG_DIR: logs
-      SECRET_KEY: ci-secret-not-for-production
+      pull-requests: read
+    outputs:
+      python: ${{ steps.filter.outputs.python || steps.all.outputs.python }}
+      api: ${{ steps.filter.outputs.api || steps.all.outputs.api }}
+      ai_service: ${{ steps.filter.outputs.ai_service || steps.all.outputs.ai_service }}
+      frontend: ${{ steps.filter.outputs.frontend || steps.all.outputs.frontend }}
+      e2e: ${{ steps.filter.outputs.e2e || steps.all.outputs.e2e }}
+      cli: ${{ steps.filter.outputs.cli || steps.all.outputs.cli }}
+      security: ${{ steps.filter.outputs.security || steps.all.outputs.security }}
+      sbom: ${{ steps.filter.outputs.sbom || steps.all.outputs.sbom }}
+      env_docs: ${{ steps.filter.outputs.env_docs || steps.all.outputs.env_docs }}
+    steps:
+      - name: Full coverage on non-PR events
+        if: github.event_name != 'pull_request'
+        id: all
+        run: |
+          for f in python api ai_service frontend e2e cli security sbom env_docs; do
+            echo "$f=true" >> "$GITHUB_OUTPUT"
+          done
+
+      # No checkout needed: on pull_request, paths-filter lists the diff
+      # via the REST API using the auto-provisioned token. If the diff is
+      # unavailable the action reports every filter as changed — the gate
+      # fails open into full coverage.
+      - name: Detect changed paths
+        if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            python:
+              - 'api/**'
+              - 'ai-service/**'
+              - 'worker/**'
+              - 'cli/**'
+              - 'pyproject.toml'
+              - 'requirements-dev.txt'
+              - '.pre-commit-config.yaml'
+              - 'scripts/**'
+              - '.github/workflows/ci.yml'
+            api:
+              - 'api/**'
+              - 'pyproject.toml'
+              - 'requirements-dev.txt'
+              - '.env.example'
+              - '.github/workflows/ci.yml'
+            ai_service:
+              - 'ai-service/**'
+              - 'requirements-dev.txt'
+              - '.github/workflows/ci.yml'
+            frontend:
+              - 'frontend/**'
+              - '.github/workflows/ci.yml'
+            e2e:
+              - 'frontend/**'
+              - 'docker-compose*.yml'
+              - '.env.example'
+              - '.github/actions/**'
+              - '.github/workflows/ci.yml'
+            cli:
+              - 'cli/**'
+              - '.github/workflows/ci.yml'
+            security:
+              - 'api/**'
+              - 'ai-service/**'
+              - 'worker/**'
+              - '**/Dockerfile'
+              - '**/requirements*.txt'
+              - '**/pyproject.toml'
+              - '**/package.json'
+              - '**/package-lock.json'
+              - '**/Cargo.toml'
+              - '**/Cargo.lock'
+              - '.trivyignore'
+              - '.github/workflows/ci.yml'
+            sbom:
+              - '**/requirements*.txt'
+              - '**/pyproject.toml'
+              - '**/package.json'
+              - '**/package-lock.json'
+              - '**/Cargo.toml'
+              - '**/Cargo.lock'
+              - 'REUSE.toml'
+              - 'LICENSES/**'
+              - 'scripts/generate_sbom.sh'
+              - 'scripts/check_licenses.py'
+              - 'scripts/generate_notices.py'
+              - '.github/workflows/ci.yml'
+            env_docs:
+              - '.env.example'
+              - 'docs/configuration.md'
+              - 'scripts/check_env_docs_sync.sh'
+              - '.github/workflows/ci.yml'
+
+  # Split into three parallel legs (#2010): lint, typecheck and the
+  # postgres-backed suite used to run serially in one job. The `python`
+  # filter covers every tree the lint/typecheck steps touch (they span
+  # api + ai-service + worker + cli); `api` gates the suite itself.
+  # NOTE: `name:` must stay "API Lint & Typecheck" verbatim — it is a
+  # required status check context in the branch-protection rulesets;
+  # the typecheck moved to api-mypy but the check name is the contract.
+  api-lint:
+    name: API Lint & Typecheck
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.env_docs == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -98,6 +193,41 @@ jobs:
       - name: env docs sync
         run: bash scripts/check_env_docs_sync.sh
 
+      # Ratchet (#1264): scripts/mypy_baseline.txt pins the exact mypy
+      # ignore_errors module list (grow = fail, stale = fail) and
+      # scripts/ruff_budgets.txt pins site budgets for the globally-ignored
+      # ruff rules (B904, UP042). Regenerate after burning debt down:
+      #   python scripts/check_quality_baselines.py --update
+      - name: Quality baseline ratchet
+        run: python scripts/check_quality_baselines.py
+
+  api-mypy:
+    name: API Mypy Typecheck
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Cache pip
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
       # Real typecheck gate (#994). One invocation per service so
       # cwd-relative module names (models, services, ...) stay unambiguous;
       # pre-existing debt is baselined in pyproject.toml
@@ -108,13 +238,56 @@ jobs:
           (cd ai-service && MYPYPATH=. mypy --explicit-package-bases --config-file ../pyproject.toml .)
           (cd worker && MYPYPATH=. mypy --explicit-package-bases --config-file ../pyproject.toml .)
 
-      # Ratchet (#1264): scripts/mypy_baseline.txt pins the exact mypy
-      # ignore_errors module list (grow = fail, stale = fail) and
-      # scripts/ruff_budgets.txt pins site budgets for the globally-ignored
-      # ruff rules (B904, UP042). Regenerate after burning debt down:
-      #   python scripts/check_quality_baselines.py --update
-      - name: Quality baseline ratchet
-        run: python scripts/check_quality_baselines.py
+  api-tests:
+    name: API Tests
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.api == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Run the test suite against real PostgreSQL + pgvector instead of SQLite.
+    # SQLite previously masked PostgreSQL-specific bugs (#398/#399/#400) because
+    # the test DB accepted SQLite-only SQL syntax and lacked pgvector (#409).
+    services:
+      postgres:
+        # Same pgvector release the compose stack is pinned to (#1555).
+        image: pgvector/pgvector:0.8.7-pg16
+        env:
+          POSTGRES_USER: joidy
+          POSTGRES_PASSWORD: joidy
+          POSTGRES_DB: joidy_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgresql+psycopg2://joidy:joidy@localhost:5432/joidy_test
+      LOG_DIR: logs
+      SECRET_KEY: ci-secret-not-for-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Cache pip
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        working-directory: api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
 
       # Migration gate (#994): apply the full chain onto an empty schema and
       # verify at least one downgrade+upgrade round-trip. pgvector must be
@@ -163,6 +336,8 @@ jobs:
   # steps are needed here.
   api-tests-populated-env:
     name: API Tests (populated .env)
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.api == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -230,6 +405,8 @@ jobs:
   # ai-service check.
   ai-service-test:
     name: AI Service Tests
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.ai_service == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -278,6 +455,8 @@ jobs:
 
   frontend-check:
     name: Frontend Typecheck
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -319,6 +498,8 @@ jobs:
 
   cli-tests:
     name: CLI Tests
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.cli == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -347,6 +528,21 @@ jobs:
 
   docker-build:
     name: Docker Build & Smoke Test
+    needs: [changes, e2e-plan]
+    # Dedup (#2010): when frontend-e2e runs, every shard already performs
+    # this identical build+boot via the same composite actions, so a second
+    # leg here would repeat it. On PRs this job covers the gap the path
+    # gate opens instead: an app-affecting diff (e2e-plan says run=true)
+    # that does not touch e2e-scoped paths (e.g. api/-only changes) skips
+    # frontend-e2e but still gets its build+boot+health signal here.
+    # Docs-only diffs (run=false) skip it entirely; pushes always run it.
+    if: >-
+      always() && (
+        github.event_name == 'push' ||
+        needs.changes.result != 'success' ||
+        needs.e2e-plan.result != 'success' ||
+        (needs.e2e-plan.outputs.run == 'true' && needs.changes.outputs.e2e == 'false')
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -525,8 +721,11 @@ jobs:
 
   frontend-e2e:
     name: Frontend E2E (Playwright)
-    needs: e2e-plan
-    if: needs.e2e-plan.outputs.run == 'true'
+    needs: [changes, e2e-plan]
+    # run (e2e-plan) decides docs-only/spec scoping; changes.e2e adds the
+    # path gate (#2010): backend-only diffs skip the suite — the stack
+    # build+boot they do affect is still covered by docker-build.
+    if: always() && needs.e2e-plan.outputs.run == 'true' && (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true')
     runs-on: ubuntu-latest
     # Bounded per shard: image build + stack boot + the shard's share of
     # the suite must finish well under this or the leg is killed and
@@ -562,7 +761,18 @@ jobs:
       # container, so these must be populated before `compose up`. The
       # pre-warmed .vite/deps cache then skips the dev server's cold
       # optimize pass (the dominant chunk of the old ~30s frontend wait).
+      # Lockfile-keyed cache (#2010): a hit restores node_modules including
+      # node_modules/.vite, so both `npm ci` and the cold optimize pass
+      # are skipped on every shard.
+      - name: Cache frontend node_modules (+ vite bundle)
+        id: frontend-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: frontend/node_modules
+          key: ${{ runner.os }}-frontend-deps-${{ hashFiles('frontend/package-lock.json') }}
+
       - name: Install frontend dependencies
+        if: steps.frontend-deps.outputs.cache-hit != 'true'
         working-directory: frontend
         run: npm ci
 
@@ -581,18 +791,32 @@ jobs:
           extra-compose-file: docker-compose.e2e-ci.yml
 
       # Browsers are version-pinned by package-lock — caching the browser
-      # binaries skips the download on every shard; install --with-deps
-      # still runs to guarantee system libraries (cheap when up to date).
+      # binaries skips the download on every shard.
       - name: Cache Playwright browsers
+        id: playwright
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
           restore-keys: ${{ runner.os }}-playwright-
 
+      # The apt pass is the expensive half of `install --with-deps` — on a
+      # browser-cache hit it is skipped (#2010): the deb set only changes
+      # with the playwright version, which the lockfile-keyed cache pins,
+      # and ubuntu-latest already ships the libs chromium needs. On a miss
+      # install-deps runs the apt pass once, then the binary download
+      # repopulates the cache. A missing lib fails loudly at launch with
+      # playwright's own "Host system is missing dependencies" error.
+      - name: Install Playwright system deps (cache miss only)
+        if: steps.playwright.outputs.cache-hit != 'true'
+        working-directory: frontend
+        run: npx playwright install-deps chromium
+
+      # Idempotent: a no-op when the restored binaries match the pinned
+      # version, so it doubles as a cache-integrity check on hits.
       - name: Install Playwright (chromium only)
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Wait for frontend
         run: |
@@ -652,6 +876,8 @@ jobs:
 
   security:
     name: Security Scanning
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.security == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -738,6 +964,8 @@ jobs:
   # publish workflow.
   sbom:
     name: SBOM & License Policy (source preview)
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.sbom == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read

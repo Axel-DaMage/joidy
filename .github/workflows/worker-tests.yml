@@ -20,8 +20,42 @@ permissions:
   contents: read
 
 jobs:
+  # Path gate (#2010): the suite only exercises worker/ + the shared
+  # dev-tool pins, so unrelated PR diffs skip the job. Deliberately a
+  # job-level `if` and not a workflow-level `paths:` filter — a skipped
+  # workflow would leave the required "Worker Unit Tests" check pending
+  # forever and block merges, while a skipped job reports Success. Same
+  # fail-open semantics as the ci.yml gate: push events emit all-true and
+  # a failed gate runs the suite anyway.
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      worker: ${{ steps.filter.outputs.worker || steps.all.outputs.worker }}
+    steps:
+      - name: Full coverage on non-PR events
+        if: github.event_name != 'pull_request'
+        id: all
+        run: echo "worker=true" >> "$GITHUB_OUTPUT"
+
+      - name: Detect changed paths
+        if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            worker:
+              - 'worker/**'
+              - 'requirements-dev.txt'
+              - '.github/workflows/worker-tests.yml'
+
   worker:
     name: Worker Unit Tests
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.worker == 'true')
     runs-on: ubuntu-latest
     env:
       APP_ENV: test
@@ -33,6 +67,13 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+
+      - name: Cache pip
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-worker-${{ hashFiles('worker/requirements.txt', 'worker/requirements-dev.txt') }}
+          restore-keys: ${{ runner.os }}-pip-worker-
 
       - name: Install worker dependencies
         working-directory: worker
