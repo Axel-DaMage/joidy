@@ -421,7 +421,10 @@ async def _run_engine_tick(
         except GitError as exc:
             st = None
             logger.debug("[git-sync] status() failed: %s", exc.detail)
-        if st and st["ahead"] > 0 and not st["conflict"]:
+        has_commits_to_push = bool(
+            st is not None and not st["conflict"] and (st["ahead"] > 0 or engine.pending_commits_count > 0)
+        )
+        if has_commits_to_push:
             pull_ok = True
             if engine.should_pull_before_push():
                 pull_ok = await _do_pull(client, git, eff, report_on_error=False)
