@@ -467,10 +467,11 @@ jobs:
         working-directory: frontend
         run: npm run check
 
-      # ESLint gate (#1257): eslint.config.js used to be dead config — nothing
-      # ran it. Pre-existing findings are baselined to warnings in the config
-      # (same ratchet pattern as the pyproject.toml mypy overrides), so this
-      # step fails only on NEW error-severity violations. Prettier was
+      # ESLint gate (#1257, #2042): pre-existing findings are baselined to
+      # warnings in eslint.config.js and pinned by frontend/eslint-baseline.txt
+      # (`npm run lint` runs `eslint . --max-warnings=<baseline>`). Increases
+      # fail CI; reductions pass and can be locked in via
+      # `cd frontend && npm run lint:update-baseline`. Prettier was
       # deliberately removed instead of gated: the tree was never
       # prettier-clean and nothing executed it — dead config.
       - name: Lint (eslint)
