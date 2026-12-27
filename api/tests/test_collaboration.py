@@ -37,6 +37,7 @@ def _make_note(db_session, title: str = "Collab Note", content: str = "# Hello\n
         source="joidy",
         source_path=None,
     )
+    assert isinstance(note, Note)
     return note
 
 
