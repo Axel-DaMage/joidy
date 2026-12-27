@@ -135,7 +135,7 @@ async def test_create_repo_personal(token_mode):
 async def test_create_repo_does_not_strand_on_missing_read_org_scope(token_mode):
     """A 201 Created response from a legacy repo-only token must not raise 428."""
     mock_client, cm = _mock_http_client(
-        _resp(_created_repo("notes-vault", "alice"), scopes="repo")
+        _resp(_created_repo("notes-vault", "alice"), headers={"x-oauth-scopes": "repo"})
     )
     with patch("services.github_service.http_client", return_value=cm):
         repo = await gh_svc.create_repo("notes-vault", private=True)
