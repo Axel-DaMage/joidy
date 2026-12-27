@@ -22,6 +22,7 @@
   } from '$lib/utils/goalsHistory';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
+  import { getLocale } from '$lib/stores/locale';
 
   interface Props {
     goals: Goal[];
@@ -188,22 +189,13 @@
     if (!iso) return '';
     const [y, m, d] = iso.split('-').map(Number);
     const date = new Date(y, m - 1, d);
-    const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-    const MONTHS = [
-      'enero',
-      'febrero',
-      'marzo',
-      'abril',
-      'mayo',
-      'junio',
-      'julio',
-      'agosto',
-      'septiembre',
-      'octubre',
-      'noviembre',
-      'diciembre',
-    ];
-    return `${DAYS[date.getDay()]}, ${d} de ${MONTHS[m - 1]} de ${y}`;
+    const label = date.toLocaleDateString(getLocale(), {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    return label.charAt(0).toUpperCase() + label.slice(1);
   }
 </script>
 

@@ -3,21 +3,22 @@
  * Extracted to eliminate duplication and hardcoded hex values in routes (#256).
  */
 export interface GoalColorPreset {
-  name: string;
+  /** i18n key of the color name. */
+  nameKey: string;
   hex: string;
 }
 
 export const GOAL_COLOR_PRESETS: GoalColorPreset[] = [
-  { name: 'Rojo',      hex: '#ef4444' },
-  { name: 'Coral',     hex: '#f97316' },
-  { name: 'Ámbar',     hex: '#f59e0b' },
-  { name: 'Lima',      hex: '#84cc16' },
-  { name: 'Esmeralda', hex: '#10b981' },
-  { name: 'Cian',      hex: '#06b6d4' },
-  { name: 'Azul',      hex: '#3b82f6' },
-  { name: 'Violeta',   hex: '#8b5cf6' },
-  { name: 'Rosa',      hex: '#ec4899' },
-  { name: 'Slate',     hex: '#64748b' },
+  { nameKey: 'colorNames.red',      hex: '#ef4444' },
+  { nameKey: 'colorNames.coral',     hex: '#f97316' },
+  { nameKey: 'colorNames.amber',     hex: '#f59e0b' },
+  { nameKey: 'colorNames.lime',      hex: '#84cc16' },
+  { nameKey: 'colorNames.emerald', hex: '#10b981' },
+  { nameKey: 'colorNames.cyan',      hex: '#06b6d4' },
+  { nameKey: 'colorNames.blue',      hex: '#3b82f6' },
+  { nameKey: 'colorNames.violet',   hex: '#8b5cf6' },
+  { nameKey: 'colorNames.pink',      hex: '#ec4899' },
+  { nameKey: 'colorNames.slate',     hex: '#64748b' },
 ];
 
 export const GOALS_SPECIFIC_COLOR_PRESETS = GOAL_COLOR_PRESETS.slice(0, 8);

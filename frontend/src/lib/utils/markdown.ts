@@ -5,6 +5,8 @@
  * highlight.js), pre-processes Obsidian wikilinks, and sanitizes the output
  * with DOMPurify.
  */
+import { get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { Marked, Renderer } from 'marked';
 import DOMPurify from 'dompurify';
 // highlight.js/lib/core + an allowlist: the default `highlight.js` entry
@@ -260,7 +262,7 @@ export function renderMarkdown(
   options: { hideTagsLine?: boolean; hasTags?: boolean } = {}
 ): string {
   if (!md.trim()) {
-    return '<p style="color:var(--text-muted);font-style:italic;">Escribe algo para ver el preview...</p>';
+    return `<p style="color:var(--text-muted);font-style:italic;">${get(t)('noteEditor.previewEmpty')}</p>`;
   }
 
   let preprocessed = md;
