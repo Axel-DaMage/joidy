@@ -679,12 +679,13 @@ jobs:
           # version of this logic fell back to smoke on every PR). Empty or
           # failed diff = "unknown" → the safe defaults below run the full
           # suite. Diffs capped at 300 files by the API also count as
-          # unknown rather than trusting a truncated list. Pushes always run
-          # the full suite, so they need no diff.
+          # unknown rather than trusting a truncated list. Renames also count
+          # their old path. Pushes always run the full suite, so they need no
+          # diff.
           CHANGED=""
           if [ "$EVENT_NAME" = "pull_request" ]; then
             CHANGED="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${PR_BASE_SHA}...${PR_HEAD_SHA}" \
-              --jq 'if ((.files | length) >= 300) then "" else (.files | map(.filename) | join("\n")) end' \
+              --jq 'if ((.files | length) >= 300) then "" else ([.files[] | .filename, (.previous_filename // empty)] | join("\n")) end' \
               2>/dev/null || true)"
             echo "Changed files:"
             echo "${CHANGED:-<unknown>}"
