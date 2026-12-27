@@ -23,6 +23,7 @@ const valid = [
 	css(`${BORDER} border-radius: 3px;`),
 	css(`${BORDER} border-radius: 0.2em;`),
 	css('border: none; border-radius: 8px;'),
+	css('border: 0; border-radius: 8px;'),
 	css('border-radius: 8px;'),
 	'<div style="border: 1px solid red; border-radius: var(--r);"></div>',
 	'<div></div>'
@@ -33,6 +34,7 @@ const invalid = [
 	css(`border-radius: 0.5rem; ${BORDER}`),
 	css(`${BORDER} border-radius: var(--r) 12px 0 0;`),
 	css(`${BORDER} border-top-left-radius: 4px;`),
+	css('border: 0.5px solid red; border-radius: 8px;'),
 	css('border-left: 3px solid red; border-radius: 6px;'),
 	`<div class="a"></div>\n<style>\n@media (max-width: 1px) { .a { ${BORDER} border-radius: 8px; } }\n</style>`,
 	'<div style="color: {c}; border: 1px solid red; border-radius: 4px;"></div>'

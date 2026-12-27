@@ -38,7 +38,7 @@ function isHardcodedRadius(value) {
  */
 function findViolations(declarations) {
 	const bordered = declarations.some(
-		({ prop, value }) => BORDER_PROP.test(prop) && !/^(?:none|0(?:px)?)\b/.test(value.trim())
+		({ prop, value }) => BORDER_PROP.test(prop) && !/^(?:none|0(?:px)?)(?![\w.])/.test(value.trim())
 	);
 	if (!bordered) return [];
 	return declarations.filter(({ prop, value }) => RADIUS_PROP.test(prop) && isHardcodedRadius(value));
