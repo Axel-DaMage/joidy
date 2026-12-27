@@ -48,6 +48,79 @@ fn spawn_shutdown_wait(app_handle: tauri::AppHandle) {
 #[cfg(debug_assertions)]
 const DEFAULT_SERVER_URL: &str = "http://localhost:3000";
 
+/// Custom protocol serving the boot splash (see `splash.html`). Registered on
+/// the builder below; wry maps it to a virtual host on Windows, so the same
+/// URL works on every platform. The page needs no IPC — progress and errors
+/// are pushed in with `eval` — so the custom origin requires no capabilities.
+const SPLASH_PROTOCOL: &str = "joidy-splash";
+const SPLASH_HTML: &str = include_str!("../splash.html");
+
+fn splash_url() -> tauri::Url {
+    tauri::Url::parse(&format!("{SPLASH_PROTOCOL}://localhost/index.html"))
+        .expect("the splash URL is a compile-time constant")
+}
+
+/// Push a fatal startup message into the splash page. JSON-encoding keeps
+/// quotes/newlines in the message from breaking out of the script literal.
+fn show_splash_error(window: &Option<tauri::WebviewWindow>, message: &str) {
+    let Some(window) = window else { return };
+    let message =
+        serde_json::to_string(message).unwrap_or_else(|_| "\"startup failed\"".to_string());
+    let _ = window.eval(format!("window.__joidyError&&__joidyError({message})"));
+}
+
+/// Boot the local runtime behind the splash screen.
+///
+/// Every service boot can take seconds (up to the 120s readiness timeout
+/// each), and the old synchronous start froze the window on a blank/error
+/// page for the whole duration. The runtime now starts on a background
+/// thread: progress steps are pushed into the splash with `eval`, the window
+/// navigates to the local frontend only once every service is healthy, and a
+/// failure keeps the app alive on the splash error screen instead of
+/// tearing the window down before the user can read what happened.
+fn start_local_runtime(app: &tauri::App) -> tauri::Result<()> {
+    let window = app.get_webview_window("main");
+    if let Some(window) = &window {
+        // Best-effort: if the splash cannot be shown, the window simply stays
+        // on its initial page until the runtime-ready navigation lands.
+        let _ = window.navigate(splash_url());
+    }
+
+    let app_handle = app.handle().clone();
+    std::thread::spawn(move || {
+        let on_progress = |ready: usize, total: usize, stage: &str| {
+            let Some(window) = &window else { return };
+            let stage = serde_json::to_string(stage).unwrap_or_else(|_| "\"\"".to_string());
+            let _ = window.eval(format!(
+                "window.__joidyStage&&__joidyStage({ready},{total},{stage})"
+            ));
+        };
+        match runtime::DesktopRuntime::start(&app_handle, on_progress) {
+            Ok((services, url)) => {
+                if app_handle.get_webview_window("main").is_none() {
+                    // The window was closed while the services were booting —
+                    // dropping the runtime stops them instead of orphaning.
+                    drop(services);
+                    return;
+                }
+                if app_handle
+                    .state::<runtime::RuntimeState>()
+                    .set(services)
+                    .is_err()
+                {
+                    show_splash_error(&window, "Could not register the desktop runtime state.");
+                    return;
+                }
+                if let Some(window) = &window {
+                    let _ = window.navigate(url);
+                }
+            }
+            Err(error) => show_splash_error(&window, &error),
+        }
+    });
+    Ok(())
+}
+
 fn configured_server_url() -> Option<tauri::Url> {
     let raw = std::env::var("JOIDY_SERVER_URL").ok()?;
     let raw = raw.trim();
@@ -83,7 +156,16 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build());
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .register_uri_scheme_protocol(SPLASH_PROTOCOL, |_ctx, _request| {
+            tauri::http::Response::builder()
+                .header(
+                    tauri::http::header::CONTENT_TYPE,
+                    "text/html; charset=utf-8",
+                )
+                .body(SPLASH_HTML.as_bytes().to_vec())
+                .expect("the static splash response is valid")
+        });
 
     // MCP automation bridge (#1929): debug builds only, loopback only. The
     // control WebSocket is unauthenticated by design, so it must never ship
@@ -117,14 +199,11 @@ pub fn run() {
                     return Ok(());
                 }
 
-                let (services, url) = match runtime::DesktopRuntime::start(app.handle()) {
-                    Ok(result) => result,
-                    Err(error) => return Err(std::io::Error::other(error).into()),
-                };
-                app.state::<runtime::RuntimeState>()
-                    .set(services)
-                    .map_err(std::io::Error::other)?;
-                url
+                // Local runtime: splash screen + background boot — see
+                // start_local_runtime. Setup returns immediately; the window
+                // navigates to the frontend once every service is healthy.
+                start_local_runtime(app)?;
+                return Ok(());
             };
 
             if let Some(window) = app.get_webview_window("main") {

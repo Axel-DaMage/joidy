@@ -37,6 +37,13 @@ La carpeta `database/` contiene PGlite; `vault/` es la carpeta administrada
 para archivos generados, `uploads/` contiene adjuntos y `logs/` contiene los
 registros de cada servicio.
 
+Durante el arranque, la app muestra una pantalla de carga con una barra de
+progreso (base de datos, servicio de IA, API, worker e interfaz) mientras los
+servicios se inician en segundo plano; cuando todos están saludables, la
+ventana navega a la app. En Windows los servicios se ejecutan ocultos — no se
+abre ninguna ventana de consola. Si un servicio no logra arrancar, la
+pantalla de carga muestra el motivo y los detalles quedan en `logs/`.
+
 ### Copia y restauración de datos
 
 Para una copia íntegra compatible con cualquier servicio de la app:

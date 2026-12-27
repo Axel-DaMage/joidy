@@ -1,0 +1,172 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 D4MAG3_WIZ4RD and contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  Loading screen shown while the bundled desktop services boot. Served by the
+  `joidy-splash` custom protocol registered in lib.rs — fully self-contained
+  (no external assets, no IPC): the Rust side pushes progress and failures in
+  with `window.eval` calling __joidyStage / __joidyError below. Keep both hook
+  names in sync with lib.rs.
+-->
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Joidy</title>
+    <style>
+      :root {
+        --bg: #000000;
+        --border: #1a1a1a;
+        --text-primary: #ffffff;
+        --text-muted: #888888;
+        --xp: #c8a96e;
+        --error: #ef4444;
+        --r: 4px;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        height: 100%;
+        background: var(--bg);
+      }
+      body {
+        color: var(--text-primary);
+        font-family: "Geist", "Helvetica Neue", system-ui, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: default;
+      }
+      .splash {
+        width: min(420px, 80vw);
+        text-align: center;
+      }
+      .wordmark {
+        font-size: 28px;
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        color: var(--xp);
+      }
+      .spinner {
+        margin: 28px auto 0;
+        width: 22px;
+        height: 22px;
+        border: 2px solid var(--border);
+        border-top-color: var(--xp);
+        border-radius: 50%;
+        animation: joidy-spin 0.9s linear infinite;
+      }
+      @keyframes joidy-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .status {
+        margin-top: 16px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--text-muted);
+        min-height: 20px;
+        overflow-wrap: anywhere;
+      }
+      .bar-track {
+        margin-top: 12px;
+        height: 4px;
+        border-radius: var(--r);
+        background: var(--border);
+        overflow: hidden;
+      }
+      .bar-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: var(--r);
+        background: var(--xp);
+        transition: width 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .error-title {
+        margin-top: 28px;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--error);
+      }
+      .error-detail {
+        margin-top: 12px;
+        text-align: left;
+        font-size: 12px;
+        color: var(--text-muted);
+        background: var(--border);
+        border-radius: var(--r);
+        padding: 10px 12px;
+        max-height: 160px;
+        overflow: auto;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .error-hint {
+        margin-top: 16px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner {
+          animation: none;
+        }
+        .bar-fill {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="splash" role="status" aria-live="polite">
+      <div class="wordmark">Joidy</div>
+      <div id="stage-view">
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="status" id="status">Iniciando Joidy…</p>
+        <div class="bar-track" aria-hidden="true">
+          <div class="bar-fill" id="bar"></div>
+        </div>
+      </div>
+      <div id="error-view" hidden>
+        <p class="error-title">No se pudo iniciar Joidy</p>
+        <p class="error-detail" id="error-message"></p>
+        <p class="status error-hint">
+          Revisa los logs en la carpeta de datos de Joidy y reinicia la
+          aplicación.
+        </p>
+      </div>
+    </main>
+    <script>
+      (function () {
+        // Stage keys emitted by DesktopRuntime::start (runtime.rs). Anything
+        // unknown falls through to the raw key instead of breaking.
+        var LABELS = {
+          database: "base de datos local",
+          "ai-service": "servicio de IA",
+          api: "API",
+          worker: "worker",
+          frontend: "interfaz",
+        };
+        window.__joidyStage = function (ready, total, stage) {
+          var label = LABELS[stage] || stage;
+          var pct = total > 0 ? Math.round((ready / total) * 100) : 0;
+          document.getElementById("status").textContent =
+            "Iniciando " + label + "… (" + ready + "/" + total + ")";
+          document.getElementById("bar").style.width = pct + "%";
+        };
+        window.__joidyError = function (message) {
+          // textContent (never innerHTML): the message is server-generated
+          // but must stay inert no matter what it contains.
+          document.getElementById("stage-view").hidden = true;
+          document.getElementById("error-view").hidden = false;
+          document.getElementById("error-message").textContent =
+            message || "Error desconocido";
+        };
+      })();
+    </script>
+  </body>
+</html>
