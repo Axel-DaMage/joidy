@@ -149,6 +149,27 @@ class TestCheckPostgresImageSync(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("not digest-pinned", result.stderr)
 
+    def test_fails_when_ci_uses_quoted_postgres_key_with_unpinned_image(self) -> None:
+        compose = (
+            "services:\n"
+            "  postgres:\n"
+            f"    image: ${{POSTGRES_IMAGE:-{CANONICAL}}}\n"
+        )
+        ci = (
+            "jobs:\n"
+            "  api-tests:\n"
+            "    services:\n"
+            "      postgres:\n"
+            f"        image: {CANONICAL}\n"
+            "  api-tests-quoted:\n"
+            "    services:\n"
+            '      "postgres":\n'
+            "        image: pgvector/pgvector:0.8.7-pg16\n"
+        )
+        result = self._run_with_fixtures(compose, ci)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not digest-pinned", result.stderr)
+
     def test_fails_when_no_ci_postgres_service_found(self) -> None:
         compose = (
             "services:\n"

@@ -72,7 +72,7 @@ if [ -z "$COMPOSE_REFS" ]; then
 fi
 
 CI_REFS="$(awk '
-/^[[:space:]]*postgres:[[:space:]]*(#.*)?$/ {
+/^[[:space:]]*["'\'']?postgres["'\'']?:[[:space:]]*(#.*)?$/ {
     match($0, /^[[:space:]]*/)
     pg_indent = RLENGTH
     in_pg = 1
