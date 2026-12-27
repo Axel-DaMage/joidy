@@ -6,10 +6,10 @@
   import { t } from 'svelte-i18n';
   import { logger } from '$lib/utils/logger';
 
-  let password = '';
-  let username = $session?.username || 'user';
-  let loading = false;
-  let loginError = '';
+  let password = $state('');
+  let username = $state($session?.username || 'user');
+  let loading = $state(false);
+  let loginError = $state('');
 
   async function handleLogin() {
     loading = true;

@@ -59,11 +59,11 @@
       {#each days as day (day.iso)}
         {#if day.entries.length > 0}
           <button class="gup-day" onclick={() => onSelectDay(day.iso)}>
-            <span class="gup-day-label" class:today={day.iso === todayIso}>{dayLabel(day.iso)}</span>
+            <span class={['gup-day-label', { today: day.iso === todayIso }]}>{dayLabel(day.iso)}</span>
             {#each day.entries as entry (entry.goal.id)}
               <span class="gup-entry">
                 <i style="background: {entryColor(entry)}"></i>
-                <span class="gup-entry-title" class:done={entry.status === 'COMPLETED'}
+                <span class={['gup-entry-title', { done: entry.status === 'COMPLETED' }]}
                   >{entry.goal.title}</span
                 >
               </span>

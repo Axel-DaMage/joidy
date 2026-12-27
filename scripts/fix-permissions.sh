@@ -40,6 +40,7 @@ find "$PROJECT_ROOT" -name ".coverage" -delete 2>/dev/null || true
 find "$PROJECT_ROOT" -type d -name ".pytest_cache" -prune -exec rm -rf {} + 2>/dev/null || true
 
 # Remove and recreate .svelte-kit / build (owned by the caller — no sudo needed).
+BAD_DIRS=""
 for dir in frontend/.svelte-kit frontend/build; do
     if [ -d "$PROJECT_ROOT/$dir" ]; then
         echo "Removing $dir..."
@@ -48,11 +49,26 @@ for dir in frontend/.svelte-kit frontend/build; do
         elif [ "$RUNNING_AS_ROOT" = 1 ]; then
             rm -rf "$PROJECT_ROOT/$dir"
         else
-            # Legacy root-owned dir from a pre-#886 checkout: a non-root caller
-            # cannot delete it. Report and let the one-time sudo path handle it.
-            echo "  ⚠ $dir is not writable by $CURRENT_USER (legacy root-owned)."
+            # Foreign-owned dir (pre-#886 checkout or a container run without
+            # the dev overlay): a non-root caller cannot delete it. Report and
+            # let the one-time sudo path handle it.
+            echo "  ⚠ $dir is not writable by $CURRENT_USER (foreign-owned)."
             ROOT_OWNED=1
+            BAD_DIRS="$BAD_DIRS $dir"
         fi
+    fi
+done
+
+# npm ci / vite run against frontend/node_modules (anonymous volume in dev,
+# but a real host dir for host-side runs and under docker-compose.e2e-ci.yml),
+# and the api/worker bind-mount ./data — both crash EACCES when foreign-owned
+# (#2123). These are never removed here, only checked for writability; the
+# chown pass below repairs whatever the caller owns.
+for dir in frontend/node_modules data; do
+    if [ -d "$PROJECT_ROOT/$dir" ] && [ ! -w "$PROJECT_ROOT/$dir" ]; then
+        echo "  ⚠ $dir is not writable by $CURRENT_USER (foreign-owned)."
+        ROOT_OWNED=1
+        BAD_DIRS="$BAD_DIRS $dir"
     fi
 done
 
@@ -62,19 +78,31 @@ mkdir -p "$PROJECT_ROOT/frontend/.svelte-kit" 2>/dev/null || true
 # only chown what we own (best-effort) — which is everything in a post-#886 dev
 # checkout. chown silently skips files the caller doesn't own.
 echo "Setting ownership to $CURRENT_USER:$CURRENT_GROUP..."
-for dir in api worker ai-service frontend; do
+for dir in api worker ai-service frontend data; do
     [ -d "$PROJECT_ROOT/$dir" ] && chown -R "$CURRENT_USER:$CURRENT_GROUP" "$PROJECT_ROOT/$dir" 2>/dev/null || true
 done
 
 chmod -R 755 "$PROJECT_ROOT/frontend/.svelte-kit" 2>/dev/null || true
 chmod -R 755 "$PROJECT_ROOT/frontend/build" 2>/dev/null || true
 
+# Re-check after the chown pass: entries the caller did not own are still not
+# writable and need the one-time sudo path.
+for dir in frontend/.svelte-kit frontend/build frontend/node_modules data; do
+    if [ -d "$PROJECT_ROOT/$dir" ] && [ ! -w "$PROJECT_ROOT/$dir" ]; then
+        case " $BAD_DIRS " in
+            *" $dir "*) ;;
+            *) ROOT_OWNED=1; BAD_DIRS="$BAD_DIRS $dir" ;;
+        esac
+    fi
+done
+
 if [ "${ROOT_OWNED:-0}" = 1 ]; then
     echo ""
-    echo "⚠ Found legacy root-owned files (from a pre-#886 checkout)."
+    echo "⚠ Found foreign-owned files (pre-#886 checkout, or a container ran without the dev overlay)."
     echo "  One-time cleanup (run once, then never again):"
-    echo "    sudo chown -R \"$CURRENT_UID:$CURRENT_GID\" frontend/.svelte-kit frontend/build"
-    echo "  Future 'make dev' runs will not create root-owned files (#886)."
+    echo "    sudo chown -R \"$CURRENT_UID:$CURRENT_GID\"$BAD_DIRS"
+    echo "  Future 'make dev' runs will not create foreign-owned files (#886), and"
+    echo "  make dev pre-flight (scripts/check_dev_permissions.sh) fails fast with this hint."
 else
     echo "✓ Permissions and artifacts cleaned for user: $CURRENT_USER"
 fi
