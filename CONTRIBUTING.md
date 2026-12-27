@@ -102,17 +102,21 @@ By making a contribution to this project, I certify that:
 ### 1. Fork & Clone
 
 ```bash
-git clone https://github.com/tu-usuario/Joidy.git
-cd Joidy
+git clone https://github.com/tu-usuario/joidy.git
+cd joidy
 ```
 
 ### 2. Configura tu entorno
 
 ```bash
-cp .env.example .env
-# Edita .env con tus claves (GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, etc.)
-make dev
+make setup   # crea .env desde .env.example, genera los secretos obligatorios
+             # (POSTGRES_PASSWORD, INTERNAL_SECRET, INTERNAL_API_TOKEN)
+             # y los directorios de datos
+# Edita .env con tus claves (GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, SECRET_KEY, etc.)
+make dev     # levanta frontend, api, ai-service y worker con hot reload
 ```
+
+**Importante:** no uses `cp .env.example .env` + `make dev` directamente — `POSTGRES_PASSWORD` e `INTERNAL_SECRET` vienen vacíos en `.env.example` y `docker-compose.yml` los marca como obligatorios, así que compose aborta en el primer arranque. `make setup` (o `make start`, que hace setup + arranque guiado) los genera. Si aun así `make dev` falla con `<variable> is required`, genera el valor a mano y guárdalo en `.env` (`openssl rand -hex 24` para `POSTGRES_PASSWORD`, `openssl rand -hex 32` para `INTERNAL_SECRET`). `make doctor` verifica que todo quedó configurado.
 
 ### 3. Crea una rama
 
@@ -161,6 +165,9 @@ joidy/
 │   └── package.json
 ├── worker/            # Python asyncio
 ├── ai-service/        # FastAPI + Gemini
+├── cli/               # CLI `joidy` (paquete Python; job `cli-tests` en CI)
+├── docs/              # Documentación técnica (architecture.md, database.md, ...)
+├── scripts/           # Tooling (lint.sh, joidy.sh, backups, release)
 ├── .github/           # Templates y CI
 ├── Makefile           # Comandos (Linux/Mac)
 ├── start.ps1          # Script (Windows)
@@ -232,7 +239,7 @@ El repositorio cumple la especificación [REUSE](https://reuse.software/) (#1384
 | Indentación | 4 espacios |
 | Strings | Comillas dobles |
 | Coma trailing | Obligatoria en tuplas/listas multi-línea |
-| Linter | `make lint-api` |
+| Linter | `make lint` (ruff + mypy + bandit, paridad con CI) |
 
 ### Frontend
 
@@ -241,7 +248,8 @@ El repositorio cumple la especificación [REUSE](https://reuse.software/) (#1384
 | Máx. línea | 100 caracteres |
 | Indentación | 2 espacios |
 | CSS | Variables CSS personalizadas, no inline styles |
-| Typecheck | `npm run check` |
+| Typecheck | `npm run check` (svelte-check) |
+| Linter | `npm run lint` (eslint) |
 
 El proyecto usa `.editorconfig` para mantener consistencia. La mayoria de editores lo soportan nativamente o mediante plugin.
 
@@ -286,13 +294,14 @@ Con Docker (la imagen dev incluye el tooling de test vía `INSTALL_DEV=true`):
 make test-api
 # Un solo test
 docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api \
-  sh -c "PYTHONPATH=/app python -m unittest tests.test_embedding_retry"
+  pytest tests/test_embedding_retry.py
 ```
 
 ### Frontend
 
 ```bash
 cd frontend && npm run check   # svelte-check (tipos)
+cd frontend && npm run test:run  # vitest (tests unitarios)
 ```
 
 ### Todos los tests
