@@ -181,10 +181,12 @@ def open_confined_vault_file(
         raise PermissionError("Vault path is not configured")
 
     vault_real = os.path.realpath(effective)
-    if os.path.commonpath((vault_real, resolved_path)) != vault_real:
+    normalized = os.path.normpath(resolved_path)
+    vault_prefix = vault_real.rstrip(os.sep) + os.sep
+    if os.path.commonpath((vault_real, normalized)) != vault_real or not normalized.startswith(vault_prefix):
         raise PermissionError("Path escapes vault root")
 
-    rel = os.path.relpath(resolved_path, vault_real)
+    rel = os.path.relpath(normalized, vault_real)
     parts = [p for p in rel.split(os.sep) if p not in ("", ".")]
     if not parts or any(p == ".." or p.startswith(".") for p in parts):
         raise PermissionError("Invalid confined vault path")
