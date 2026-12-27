@@ -94,6 +94,12 @@ Ejecuta `Joidy_*_x64-setup.exe` (NSIS, instalación por usuario, no requiere
 admin) o el `.msi`. WebView2 normalmente ya viene en Windows 10/11; si no está,
 el instalador del runtime se obtiene desde Microsoft.
 
+El instalador NSIS muestra el título «Joidy Wizard» mediante una plantilla
+vendorizada (`desktop/src-tauri/nsis/main_template.nsi`, vía
+`bundle.windows.nsis.template`): Tauri no tiene opción de config para el
+título del instalador. El archivo documenta su procedencia (tauri-bundler) y
+cómo re-sincronizarlo al actualizar la CLI de Tauri.
+
 La firma Authenticode se aplica automáticamente cuando se configura el
 certificado opcional de Windows en GitHub Actions. Sin ese secreto, los
 instaladores siguen funcionando, pero SmartScreen puede mostrar una advertencia.

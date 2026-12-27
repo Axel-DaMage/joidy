@@ -43,3 +43,13 @@ SPDX-FileCopyrightText = [
     "2025 D4MAG3_WIZ4RD and contributors",
 ]
 SPDX-License-Identifier = "CC-BY-4.0 AND AGPL-3.0-or-later"
+
+# Vendored Tauri NSIS installer template — provenance, the two intentional
+# deltas and the re-sync procedure live in the file's own header. It keeps
+# its upstream license; the project-owned delta (installer caption) is
+# documented there and covered by this annotation.
+[[annotations]]
+path = "desktop/src-tauri/nsis/main_template.nsi"
+precedence = "override"
+SPDX-FileCopyrightText = "2019-2024 Tauri Programme within The Commons Conservancy"
+SPDX-License-Identifier = "Apache-2.0 OR MIT"
