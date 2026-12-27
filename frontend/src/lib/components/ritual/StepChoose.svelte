@@ -332,11 +332,16 @@
 </div>
 
 <style>
+  /* Fill the full ritual-stage height (#2086 owner review round 4): the
+     .fill-step wrapper bounds this step to the body height, so growing the
+     column to match lets .choose-list absorb the leftover space and pins
+     the light-task composer at the bottom instead of leaving a dead gap. */
   .step-choose {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--s2);
+    flex: 1;
     min-height: 0;
     text-align: center;
     width: 100%;
@@ -669,11 +674,14 @@
   }
 
   /* Slim footer composer (#2086 owner review): one horizontal band —
-     label + input + add button, with queued tasks trailing as chips. */
+     label + input + add button, with queued tasks trailing as chips.
+     flex-shrink:0 keeps it pinned intact at the bottom edge while the
+     goal list above owns the only flexible/scrollable region. */
   .light-block {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
+    flex-shrink: 0;
     gap: var(--s2);
     padding: var(--s2) var(--s3);
     border: 1px solid var(--border);
