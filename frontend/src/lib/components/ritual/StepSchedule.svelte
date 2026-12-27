@@ -12,7 +12,7 @@
   import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
   import type { RitualContext } from './pipeline';
   import { ArrowUp, ArrowDown, GripVertical, Star } from '$lib/icons';
-        import { popIn, staggerDelay } from '$lib/utils/motion';
+  import { popIn, staggerDelay } from '$lib/utils/motion';
 
   const {
     ctx = $bindable<RitualContext>(),
@@ -83,56 +83,64 @@
 </script>
 
 <div class="step-schedule">
-  <h2 class="step-title">{$t('ritual.steps.schedule.title')}</h2>
-  {#if !ctx.calendarAvailable}
-    <p class="step-hint">{$t('ritual.steps.schedule.hintOrder')}</p>
-  {/if}
-
   {#if ctx.calendarAvailable}
+    <h2 class="step-title">{$t('ritual.steps.schedule.title')}</h2>
     <div class="schedule-calendar">
       <CalendarPage />
     </div>
   {:else}
-    <ol class="order-list" aria-label={$t('ritual.steps.schedule.orderList')}>
-      {#each orderedGoals as goal, i (goal.id)}
-        <li
-          class={['order-item', { dragging: dragId === goal.id }]}
-          draggable="true"
-          ondragstart={(e) => onDragStart(e, goal.id)}
-          ondragover={onDragOver}
-          ondrop={(e) => onDrop(e, goal.id)}
-          ondragend={() => (dragId = null)}
-          in:popIn={{ delay: staggerDelay(i) }}
-        >
-          <span class="order-grip" aria-hidden="true"><GripVertical size={14} /></span>
-          <span class="order-num mono">{i + 1}</span>
-          {#if ctx.primaryGoalId === goal.id}
-            <Star size={12} color="var(--xp)" fill="var(--xp)" />
-          {/if}
-          <span class="order-title">{goal.title}</span>
-          <span class="order-actions">
-            <button
-              type="button"
-              class="btn btn-ghost order-btn"
-              disabled={i === 0}
-              aria-label={$t('ritual.steps.schedule.moveUp')}
-              onclick={() => move(goal.id, -1)}
-            >
-              <ArrowUp size={13} />
-            </button>
-            <button
-              type="button"
-              class="btn btn-ghost order-btn"
-              disabled={i === orderedGoals.length - 1}
-              aria-label={$t('ritual.steps.schedule.moveDown')}
-              onclick={() => move(goal.id, 1)}
-            >
-              <ArrowDown size={13} />
-            </button>
-          </span>
-        </li>
-      {/each}
-    </ol>
+    <!-- Degraded ordering mode (#2086): flat on the stage like the other
+         steps — numbered rows with a real drag affordance, not a fallback. -->
+    <div class="step-card order-card">
+      <header class="step-card-head">
+        <span class="label">{$t('ritual.steps.schedule.label')}</span>
+      </header>
+      <h2 class="step-title">{$t('ritual.steps.schedule.title')}</h2>
+      <p class="step-hint">{$t('ritual.steps.schedule.hintOrder')}</p>
+
+      <ol class="order-list" aria-label={$t('ritual.steps.schedule.orderList')}>
+        {#each orderedGoals as goal, i (goal.id)}
+          <li
+            class={['order-item', { dragging: dragId === goal.id }]}
+            draggable="true"
+            ondragstart={(e) => onDragStart(e, goal.id)}
+            ondragover={onDragOver}
+            ondrop={(e) => onDrop(e, goal.id)}
+            ondragend={() => (dragId = null)}
+            in:popIn={{ delay: staggerDelay(i) }}
+          >
+            <span class="order-num mono">{String(i + 1).padStart(2, '0')}</span>
+            <span class="order-grip" aria-hidden="true"><GripVertical size={14} /></span>
+            {#if ctx.primaryGoalId === goal.id}
+              <Star size={12} color="var(--xp)" fill="var(--xp)" />
+            {/if}
+            <span class="order-title">{goal.title}</span>
+            <span class="order-actions">
+              <button
+                type="button"
+                class="btn btn-ghost order-btn"
+                disabled={i === 0}
+                title={$t('ritual.steps.schedule.moveUp')}
+                aria-label={$t('ritual.steps.schedule.moveUp')}
+                onclick={() => move(goal.id, -1)}
+              >
+                <ArrowUp size={14} />
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost order-btn"
+                disabled={i === orderedGoals.length - 1}
+                title={$t('ritual.steps.schedule.moveDown')}
+                aria-label={$t('ritual.steps.schedule.moveDown')}
+                onclick={() => move(goal.id, 1)}
+              >
+                <ArrowDown size={14} />
+              </button>
+            </span>
+          </li>
+        {/each}
+      </ol>
+    </div>
   {/if}
 </div>
 
@@ -170,54 +178,87 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
   }
 
-  /* The embedded locked view owns its own padding — shrink its outer chrome
-     so it reads as part of the step, not a nested page. */
+  /* No outer box or page padding: the takeover itself is the container. */
   .schedule-calendar :global(.calendar-page) {
-    padding: var(--s2) var(--s3);
+    padding: 0;
+  }
+
+  /* ── Degraded ordering mode (#2086) — flat on the stage (round 2 owner
+     review dropped the inner .card box). */
+  .step-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+    align-items: center;
+    width: min(560px, 100%);
+    padding: var(--s2) 0;
+    text-align: center;
+    max-height: 100%;
+  }
+
+  .step-card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
   }
 
   .order-list {
     list-style: none;
-    margin: 0;
+    margin: var(--s2) 0 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--s2);
+    gap: var(--s1_5);
     overflow-y: auto;
-    width: min(560px, 100%);
+    width: 100%;
     text-align: left;
+    min-height: 0;
   }
 
   .order-item {
     display: flex;
     align-items: center;
-    gap: var(--s2);
-    padding: var(--s2) var(--s3);
+    gap: var(--s2_5);
+    padding: var(--s1_5) var(--s3);
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
+    transition: border-color var(--t-fast);
+    cursor: grab;
+  }
+
+  .order-item:hover {
+    border-color: var(--accent-border);
   }
 
   .order-item.dragging {
     opacity: 0.4;
+    cursor: grabbing;
   }
 
   .order-grip {
     color: var(--text-muted);
-    cursor: grab;
     display: inline-flex;
+    flex-shrink: 0;
   }
 
+  /* Position chip — a real centered box: flex centering keeps the mono
+     digits optically dead-center horizontally and vertically. */
   .order-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    line-height: 1;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--bg);
     font-size: 12px;
-    color: var(--text-muted);
-    width: 1.4em;
-    text-align: right;
+    font-weight: 700;
+    color: var(--xp);
     flex-shrink: 0;
   }
 
@@ -232,11 +273,17 @@
 
   .order-actions {
     display: flex;
-    gap: 2px;
+    gap: var(--s0_5);
     flex-shrink: 0;
   }
 
+  /* ≥40px touch targets (#2055). */
   .order-btn {
-    padding: 4px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 </style>

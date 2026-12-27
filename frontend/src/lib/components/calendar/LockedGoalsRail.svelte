@@ -43,10 +43,10 @@
     onTemplateChange: (goalId: number, rawValue: string) => void;
   } = $props();
 
-  // A goal counts as placed once a block exists on ANY day — the ritual user
-  // can navigate and schedule blocks on days other than today.
+  // A goal counts as placed once a block exists today or later — the ritual
+  // user can schedule ahead, but past blocks don't plan anything.
   function lockedTaskForGoal(goalId: number): CalendarTask | null {
-    return tasks.find((t) => t.goal_id === goalId && t.date !== null) ?? null;
+    return tasks.find((t) => t.goal_id === goalId && t.date !== null && t.date >= todayKey) ?? null;
   }
 </script>
 

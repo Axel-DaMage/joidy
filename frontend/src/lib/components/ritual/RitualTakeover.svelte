@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { fromAction } from 'svelte/attachments';
   /**
    * Daily Startup takeover (#1809): while `GET /ritual/today` reports
    * `startup_status: pending|in_progress` this is the ONLY thing rendered —
@@ -12,7 +11,9 @@
    * `POST /ritual/startup/step`, so a reload or a second device resumes at
    * the same step.
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
+
   import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
   import {
@@ -22,7 +23,7 @@
     type RitualInboxItem,
     type RitualShortlist,
   } from '$lib/api';
-  import { rise, enter } from '$lib/utils/motion';
+  import { rise, backdropIn, dialogIn } from '$lib/utils/motion';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { logger } from '$lib/utils/logger';
   import { locale } from '$lib/stores/locale';
@@ -37,10 +38,10 @@
     refreshRitual,
     ritualSession,
   } from '$lib/stores/ritual';
+  import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
   import { loadUserSettings } from '$lib/utils/userSettings';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import StepCloseYesterday from './StepCloseYesterday.svelte';
-  import StepCheckin from './StepCheckin.svelte';
   import StepEmpty from './StepEmpty.svelte';
   import StepChoose from './StepChoose.svelte';
   import StepSchedule from './StepSchedule.svelte';
@@ -48,17 +49,19 @@
   import {
     applicableSteps,
     chosenGoalIds,
+    effectiveSecondaryLimit,
     resumeStepIndex,
     type RitualContext,
     type RitualStepDef,
     type RitualStepId,
   } from './pipeline';
-  import { Sunrise, Rocket, ChevronRight, ChevronLeft } from '$lib/icons';
+  import { Sunrise, Rocket, ChevronRight, ChevronLeft, Check } from '$lib/icons';
 
   // ── Wizard context (the pipeline's decision surface) ─────────────────────
   let ctx = $state<RitualContext>({
     session: get(ritualSession),
     moodLogged: false,
+    energy: null,
     inboxAvailable: false,
     inboxRemaining: 0,
     primaryGoalId: null,
@@ -76,8 +79,12 @@
   let shortlist = $state<RitualShortlist | null>(null);
   let shortlistFailed = $state(false);
   let templateNotes = $state<{ id: number; title: string }[]>([]);
+
   let carryOver = $state(true);
-  let energy = $state<number | null>(null);
+  // Routine-template picks captured inside the locked calendar (schedule
+  // step) — the store is cleared when that step unmounts, so the takeover
+  // keeps the last known map to show the chosen template at Launch.
+  let templatePicks = $state<Record<number, number>>({});
   let lightTasks = $state<string[]>([]);
   let lightTaskIds = $state<number[]>([]);
   // First-pomodoro length picked on the Launch step (default = the user's
@@ -96,9 +103,22 @@
   let totalSeconds = $state(0);
   let timer: ReturnType<typeof setInterval> | null = null;
 
+  // Focus hand-off (#2086): every step change moves focus onto the freshly
+  // mounted step container (tabindex=-1, never in the tab cycle) so keyboard
+  // and screen-reader users land inside the new step. Tab from there reaches
+  // the step's own controls in DOM order.
+  let stepEl = $state<HTMLElement | null>(null);
+
   const currentStep = $derived(steps[stepIdx]);
   const canContinue = $derived(currentStep ? currentStep.canContinue(ctx) : false);
   const isLastStep = $derived(currentStep?.id === 'launch');
+
+  // Move focus into each freshly rendered step (#2086 keyboard flow).
+  $effect(() => {
+    if (!currentStep) return;
+    void currentStep.id; // dependency: rerun on every step change
+    void tick().then(() => stepEl?.focus({ preventScroll: true }));
+  });
 
   const chosenGoals = $derived(
     chosenGoalIds(ctx)
@@ -106,6 +126,15 @@
       .filter((g): g is Goal => g !== undefined)
   );
   const primaryGoal = $derived(goals.find((g) => g.id === ctx.primaryGoalId) ?? null);
+
+  // Launch recap detail (#2086 review): the routine template picked while
+  // scheduling, resolved from the copy the takeover keeps.
+  const primaryTemplateTitle = $derived.by(() => {
+    if (ctx.primaryGoalId === null) return null;
+    const noteId = templatePicks[ctx.primaryGoalId];
+    if (!noteId) return null;
+    return templateNotes.find((n) => n.id === noteId)?.title ?? null;
+  });
 
   const dayLabel = $derived.by(() => {
     const day = ctx.session?.ritual_day;
@@ -145,7 +174,10 @@
     }
     if (shortlistRes.status === 'fulfilled') {
       shortlist = shortlistRes.value;
-      ctx.secondaryLimit = Math.max(0, shortlistRes.value.limit);
+      ctx.secondaryLimit = effectiveSecondaryLimit(
+        shortlistRes.value.limit,
+        shortlistRes.value.limit_source
+      );
     } else {
       shortlistFailed = true;
     }
@@ -157,7 +189,16 @@
       }
     }
     if (calRes.status === 'fulfilled') {
-      ctx.calendarAvailable = calRes.value.connected;
+      // `connected` answers "can the grant produce a token right now"
+      // (#1888): an expired/revoked grant reports false even though the user
+      // has a synced calendar. The locked schedule view works off cached
+      // events and Joidy tasks, so the real calendar stays available
+      // whenever the integration has anything on record — the ordering
+      // fallback is only for users with no calendar usage at all.
+      ctx.calendarAvailable =
+        calRes.value.connected ||
+        calRes.value.calendars > 0 ||
+        calRes.value.cached_events > 0;
     }
     if (notesRes.status === 'fulfilled') {
       // Optional per-block routine templates (#1812): notes under the
@@ -174,7 +215,7 @@
     stepIdx = resumeStepIndex(ctx);
     // Restore the check-in energy persisted earlier (reload / second device).
     const savedEnergy = ctx.session?.session.plan?.checkin?.energy;
-    if (typeof savedEnergy === 'number') energy = savedEnergy;
+    if (typeof savedEnergy === 'number') ctx.energy = savedEnergy;
     loading = false;
 
     // Entering the takeover marks the session in_progress and persists the
@@ -185,8 +226,9 @@
   // ── Step persistence ─────────────────────────────────────────────────────
   // `POST /ritual/startup/step` stores the step id resume pointer; the plan
   // itself is validated and stored by `POST /ritual/startup/complete` (#1808).
-  // `data` rides along as the step's payload — the check-in step's energy
-  // scale is the only producer today (#1809).
+  // `data` rides along as the step's payload — the check-in energy pick is
+  // the only producer today (#1809); the backend merges it into
+  // `plan.checkin` whatever step id the write arrives with.
   async function persistStep(stepId: RitualStepId, data?: Record<string, unknown>): Promise<void> {
     try {
       const session = await api.ritual.startupStep(stepId, data);
@@ -259,10 +301,15 @@
       }
       if (currentStep.id === 'choose') await materializeLightTasks();
 
-      // Leaving the check-in step ships its data payload so the energy
-      // pick survives reloads/devices and reaches the daily note (#1809).
+      // Leaving Choose ships the check-in payload — the mood pick already
+      // reached `/mood` through MoodPicker; the energy pick rides the step
+      // `data`, which the backend merges into `plan.checkin` whatever step
+      // id it arrives with (#1809), so reloads and second devices resume
+      // the values and the daily note renders them (#1814).
       const stepData =
-        currentStep.id === 'checkin' && energy !== null ? { energy } : undefined;
+        currentStep.id === 'choose' && ctx.energy !== null
+          ? { energy: ctx.energy }
+          : undefined;
 
       const next = stepIdx + 1;
       if (next < steps.length) {
@@ -402,12 +449,18 @@
 
   onMount(() => {
     // MoodPicker reads `todayMood`; keep ctx.moodLogged in sync so the
-    // Check-in step's Continue unlocks (a pre-existing entry counts too).
+    // check-in strip inside Choose gates Continue (a pre-existing entry
+    // counts too).
     const unsub = todayMood.subscribe((m) => {
       ctx.moodLogged = m !== null;
     });
     const unsubSession = ritualSession.subscribe((s) => {
       ctx.session = s;
+    });
+    // Capture the locked calendar's template picks before the Schedule step
+    // clears the store on unmount — Launch renders them in the recap.
+    const unsubLock = ritualCalendarLock.subscribe((s) => {
+      if (s) templatePicks = s.templateNoteIds;
     });
 
     void loadContext();
@@ -419,6 +472,7 @@
     return () => {
       unsub();
       unsubSession();
+      unsubLock();
       if (timer) clearInterval(timer);
     };
   });
@@ -432,12 +486,14 @@
   tabindex="-1"
   {@attach fromAction(focusTrap, () => ({ initialFocus: '[data-ritual-autofocus]', restoreFocus: false }))}
   onkeydown={onOverlayKeydown}
+  in:backdropIn
 >
-  <div class="ritual-sheet" in:rise={{ duration: 300, y: 10 }}>
+  <div class="ritual-sheet" in:dialogIn>
     <header class="ritual-head">
       <div class="ritual-brand">
-        <Sunrise size={16} color="var(--xp)" />
+        <Sunrise size={15} strokeWidth={1.8} color="var(--xp)" />
         <span class="mono ritual-logo">JOIDY</span>
+        <span class="label ritual-eyebrow">{$t('ritual.title')}</span>
         <span class="ritual-day">{dayLabel}</span>
       </div>
       <div class="ritual-meta">
@@ -468,7 +524,12 @@
             aria-current={i === stepIdx ? 'step' : undefined}
           >
             <span class="ritual-seg-bar"></span>
-            <span class="ritual-seg-label">{$t(`ritual.steps.${step.id}.label`)}</span>
+            <span class="ritual-seg-label">
+              {#if i < stepIdx}
+                <Check size={10} strokeWidth={2.5} />
+              {/if}
+              {$t(`ritual.steps.${step.id}.label`)}
+            </span>
           </li>
         {/each}
       </ol>
@@ -479,17 +540,19 @@
 
       <section class="ritual-body" aria-live="polite">
         {#key currentStep.id}
+          <!-- tabindex=-1 is a programmatic focus target for the step-change
+               hand-off only — it never enters the tab cycle. -->
           <div
-            class={['ritual-step', { 'calendar-step': currentStep.id === 'schedule' && ctx.calendarAvailable }]}
-            in:enter={{ duration: 220, x: 14 }}
+            class={['ritual-step', { 'calendar-step': currentStep.id === 'schedule' && ctx.calendarAvailable, 'fill-step': currentStep.id === 'choose' || currentStep.id === 'launch' }]}
+            tabindex="-1"
+            bind:this={stepEl}
+            in:rise={{ duration: 280 }}
           >
             {#if currentStep.id === 'close_yesterday'}
               <StepCloseYesterday
                 pendingCount={yesterdayPendingCount}
                 bind:carryOver
               />
-            {:else if currentStep.id === 'checkin'}
-              <StepCheckin bind:energy />
             {:else if currentStep.id === 'empty'}
               <StepEmpty
                 items={inboxItems.filter((i) => !triagedKeys.has(itemKey(i)))}
@@ -507,7 +570,8 @@
               />
             {:else if currentStep.id === 'launch'}
               <StepLaunch {primaryGoal} secondaryCount={ctx.secondaryGoalIds.length}
-                blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} bind:focusMins />
+                blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} bind:focusMins
+                {primaryTemplateTitle} />
             {/if}
           </div>
         {/key}
@@ -620,6 +684,11 @@
     letter-spacing: 0.08em;
   }
 
+  .ritual-eyebrow {
+    padding-left: var(--s2);
+    border-left: 1px solid var(--border);
+  }
+
   .ritual-day {
     font-size: 12px;
     color: var(--text-muted);
@@ -690,9 +759,9 @@
 
   .ritual-seg-bar {
     height: 3px;
-    border-radius: 2px;
+    border-radius: var(--r-full);
     background: var(--border);
-    transition: background var(--t-normal);
+    transition: background var(--t-slow) var(--ease-out);
   }
 
   .ritual-seg.done .ritual-seg-bar {
@@ -700,17 +769,25 @@
   }
 
   .ritual-seg.active .ritual-seg-bar {
-    background: color-mix(in srgb, var(--xp) 55%, var(--border));
+    background: var(--accent-border);
   }
 
   .ritual-seg-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-size: 10px;
+    font-family: var(--font-mono);
     color: var(--text-muted);
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.08em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .ritual-seg.done .ritual-seg-label {
+    color: var(--xp);
   }
 
   .ritual-seg.active .ritual-seg-label {
@@ -723,23 +800,23 @@
     flex-shrink: 0;
   }
 
+  /* Flat single-surface stage (#2093 + #2086 round 2): the body is plain
+     app background and the steps render directly on it — no inner boxed
+     surface; the takeover itself is the container. */
   .ritual-body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
     display: flex;
     flex-direction: column;
-    padding: var(--s3);
+    padding: var(--s4) var(--s3);
   }
 
   /* Keep short steps optically centered without clipping tall ones: auto
      margins absorb spare space, but collapse to zero once the content needs
      the full height and the body starts scrolling. */
   .ritual-step {
-    width: min(960px, 100%);
+    width: 100%;
     margin: auto;
     flex: none;
     display: flex;
@@ -749,8 +826,26 @@
     overflow: visible;
   }
 
-  /* The embedded real calendar needs the whole body surface to remain
-     operable; the compact ordering fallback still uses the centered measure. */
+  /* Steps whose inner list scrolls itself (Elegir enfoque, #2086 owner
+     review): bound the step to the body height so chrome (check-in strip,
+     title) stays fixed and only .choose-list scrolls internally. The step
+     root is a flex item with min-height:0, so it shrinks to fit. */
+  .ritual-step.fill-step {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    align-items: stretch;
+    text-align: left;
+  }
+
+  /* Programmatic focus target only — never draw a ring on the container. */
+  .ritual-step:focus {
+    outline: none;
+  }
+
+  /* The embedded real calendar fills the stage; its own panels are the only
+     surfaces. */
   .ritual-step.calendar-step {
     width: 100%;
     height: 100%;
@@ -766,6 +861,13 @@
     align-items: center;
     gap: var(--s3);
     flex-shrink: 0;
+    padding-top: var(--s2);
+    border-top: 1px solid var(--border-light);
+  }
+
+  /* ≥40px touch targets on the wizard chrome (#2055). */
+  .ritual-foot .btn {
+    min-height: 40px;
   }
 
   .ritual-skip {

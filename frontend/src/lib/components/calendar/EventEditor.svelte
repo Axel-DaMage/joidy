@@ -52,6 +52,7 @@
     initialTitle = null,
     goals = [],
     connected = false,
+    googleDisconnected = false,
     saving = false,
     onClose,
     onSaveTask,
@@ -72,6 +73,8 @@
     initialTitle?: string | null;
     goals?: Goal[];
     connected?: boolean;
+    /** A Google account is on record but its grant no longer works. */
+    googleDisconnected?: boolean;
     saving?: boolean;
     onClose: () => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
@@ -385,6 +388,9 @@
     {/if}
 
     {#if error}<span class="editor-error caption">{error}</span>{/if}
+    {#if mode === 'create' && googleDisconnected}
+      <span class="editor-error caption" role="status">{$t('calendar.editor.googleDisconnected')}</span>
+    {/if}
 
     <div class="editor-footer">
       {#if mode === 'edit-task' && task}
