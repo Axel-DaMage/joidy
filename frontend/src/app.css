@@ -900,12 +900,14 @@ textarea.input {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
+/* Omit `forwards` so no transform lingers after the fade — a lingering
+   transform traps `position: fixed` modal backdrops inside the tab (#2056). */
 .fade-in {
-  animation: fadeIn var(--t-slow) ease-out forwards;
+  animation: fadeIn var(--t-slow) ease-out;
 }
 
 /* ── Motion system (#1657) ──────────────────────────────────────────────────────

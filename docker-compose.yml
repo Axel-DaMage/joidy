@@ -132,9 +132,11 @@ services:
       # sits on root-owned container fs and file logging is disabled.
       - ${JOIDY_DATA_DIR:-./data}/logs:/data/logs
       - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
-      # Read-only: the worker only reads the vault (watch + import); vault
+      # Read-write since #768: vault git sync (GIT_SYNC_ENABLED) pulls and
+      # checks out remote changes into the vault. When git sync is off the
+      # worker still performs no vault writes itself — generated-file
       # writes go through the API's joidy_vault_writer (#1300).
-      - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:ro
+      - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:rw
     environment:
       # No DATABASE_URL: the worker never touches Postgres — it talks to the
       # API over HTTP (#1542). depends_on postgres stays so events are not

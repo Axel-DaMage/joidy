@@ -1,0 +1,355 @@
+"""Unit + integration tests for GitService (#768).
+
+Uses the real ``git`` CLI against temp dirs — no GitHub access needed: the
+remote is a local bare repository. Covers clone/init/adopt/commit/push/pull,
+conflict detection, credential redaction, and .gitignore honoring.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+# Make worker sources importable from repo root during CI.
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from config import settings
+from services.git_service import (
+    DEFAULT_GITIGNORE,
+    GitError,
+    GitService,
+    _authed_url,
+    assert_remote_allowed,
+    redact,
+    remote_url_host,
+    ssh_to_https,
+)
+
+GIT = shutil.which("git") or "git"
+
+
+def _git(*args: str, cwd: Path) -> str:
+    out = subprocess.run(  # noqa: S603 — test helper running fixed git argv
+        [GIT, *args], cwd=str(cwd), capture_output=True, text=True, check=True
+    )
+    return str(out.stdout.strip())
+
+
+def _commit_file(repo: Path, name: str, content: str, message: str = "c") -> str:
+    (repo / name).write_text(content)
+    _git("add", "-A", cwd=repo)
+    _git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", message, cwd=repo)
+    return _git("rev-parse", "HEAD", cwd=repo)
+
+
+@unittest.skipUnless(GIT, "git binary not available")
+class TestHelpers(unittest.TestCase):
+    def test_authed_url_injects_token(self):
+        url = _authed_url("https://github.com/o/r.git", "tok123")
+        assert url == "https://x-access-token:tok123@github.com/o/r.git"
+
+    def test_authed_url_no_token_passthrough(self):
+        assert _authed_url("https://github.com/o/r.git", None) == "https://github.com/o/r.git"
+
+    def test_authed_url_ssh_untouched(self):
+        assert _authed_url("git@github.com:o/r.git", "tok") == "git@github.com:o/r.git"
+
+    def test_ssh_to_https(self):
+        assert ssh_to_https("git@github.com:owner/repo.git") == "https://github.com/owner/repo.git"
+        assert ssh_to_https("https://github.com/o/r") == "https://github.com/o/r"
+
+    def test_redact_strips_credentials(self):
+        assert "secret" not in redact("fatal: https://x-access-token:secret@github.com/o/r failed")
+        assert "***@" in redact("https://user:pw@host/x")
+
+
+@unittest.skipUnless(GIT, "git binary not available")
+class TestRemoteHostAllowlist(unittest.TestCase):
+    """#768 security: the worker must never open a network connection — and
+    therefore never send GITHUB_TOKEN — to a host outside
+    ``GIT_SYNC_ALLOWED_HOSTS`` (default ``github.com``)."""
+
+    def test_remote_url_host_parsing(self):
+        assert remote_url_host("https://github.com/o/r.git") == "github.com"
+        assert remote_url_host("https://x-access-token:t@EVIL.com/o/r.git") == "evil.com"
+        assert remote_url_host("git@gitlab.com:o/r.git") == "gitlab.com"
+        assert remote_url_host("ssh://git@git.example.com/o/r.git") == "git.example.com"
+        # Local transports have no host — no network, no credential exposure.
+        assert remote_url_host("/tmp/repo.git") is None
+        assert remote_url_host("file:///tmp/repo.git") is None
+        assert remote_url_host("relative/path/repo.git") is None
+
+    def test_assert_remote_allowed_default_allowlist(self):
+        # github.com and its subdomains pass.
+        assert_remote_allowed("https://github.com/o/r.git")
+        assert_remote_allowed("git@github.com:o/r.git")
+        assert_remote_allowed("https://api.github.com/o/r")
+        # Local paths pass (no network I/O).
+        assert_remote_allowed("/tmp/repo.git")
+        for bad in (
+            "https://evil.example.com/o/r.git",
+            "https://github.com.evil.example/o/r.git",  # suffix spoof
+            "https://evilgithub.com/o/r.git",
+            "https://user@evil.example.com/o/r.git",  # userinfo spoof
+            "git@evil.example.com:o/r.git",
+            "ssh://git@evil.example.com/o/r.git",
+        ):
+            with self.assertRaises(GitError, msg=bad):
+                assert_remote_allowed(bad)
+
+    def test_assert_remote_allowed_custom_allowlist(self):
+        assert_remote_allowed("https://git.example.com/o/r.git", ("git.example.com",))
+        assert_remote_allowed("https://sub.git.example.com/o/r.git", ("git.example.com",))
+        with self.assertRaises(GitError):
+            assert_remote_allowed("https://github.com/o/r.git", ("git.example.com",))
+
+    def test_allowed_hosts_from_settings(self):
+        with patch.object(settings, "git_sync_allowed_hosts", "git.example.com"):
+            assert_remote_allowed("https://git.example.com/o/r.git")
+            with self.assertRaises(GitError):
+                assert_remote_allowed("https://github.com/o/r.git")
+
+
+@unittest.skipUnless(GIT, "git binary not available")
+class TestRemoteHostEnforcement(unittest.IsolatedAsyncioTestCase):
+    """Allowlist is enforced before every network op — not only at link time
+    (#768 review): a repo whose ``origin`` was pointed at an attacker host
+    must fail before clone/fetch/pull/push touches the network."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="joidy-git-sec-"))
+        self.vault = self.tmp / "vault"
+        self.vault.mkdir()
+        self.git = GitService(self.vault)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    async def test_clone_rejects_non_allowlisted_host(self):
+        with self.assertRaises(GitError) as ctx:
+            await self.git.clone("https://evil.example.com/o/r.git")
+        assert "GIT_SYNC_ALLOWED_HOSTS" in ctx.exception.detail
+        assert await self.git.is_repo() is False
+
+    async def test_adopt_rejects_non_allowlisted_host(self):
+        (self.vault / "note.md").write_text("local")
+        with self.assertRaises(GitError) as ctx:
+            await self.git.adopt_existing("https://evil.example.com/o/r.git", "main")
+        assert "GIT_SYNC_ALLOWED_HOSTS" in ctx.exception.detail
+
+    async def test_pull_rejects_tampered_origin(self):
+        """Pre-existing repo whose origin was repointed to an attacker host:
+        pull validates the resolved remote URL, not just the stored link."""
+        await self.git.init()
+        await self.git.add_remote("https://evil.example.com/o/r.git")
+        with self.assertRaises(GitError) as ctx:
+            await self.git.pull(branch="main")
+        assert "GIT_SYNC_ALLOWED_HOSTS" in ctx.exception.detail
+
+    async def test_push_rejects_tampered_origin(self):
+        await self.git.init()
+        await self.git.add_remote("https://evil.example.com/o/r.git")
+        with self.assertRaises(GitError) as ctx:
+            await self.git.push(branch="main")
+        assert "GIT_SYNC_ALLOWED_HOSTS" in ctx.exception.detail
+
+    async def test_clone_rejects_github_com_suffix_spoof(self):
+        with self.assertRaises(GitError):
+            await self.git.clone("https://github.com.evil.example/o/r.git")
+
+
+@unittest.skipUnless(GIT, "git binary not available")
+class TestGitService(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="joidy-git-test-"))
+        self.vault = self.tmp / "vault"
+        self.vault.mkdir()
+        self.git = GitService(self.vault)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    async def test_is_repo_false_on_plain_dir(self):
+        assert await self.git.is_repo() is False
+
+    async def test_init_and_is_repo(self):
+        await self.git.init()
+        assert await self.git.is_repo() is True
+
+    async def test_add_remote_and_repoint(self):
+        await self.git.init()
+        await self.git.add_remote("https://github.com/o/r.git")
+        await self.git.add_remote("https://github.com/o/other.git")
+        url = _git("remote", "get-url", "origin", cwd=self.vault)
+        assert url == "https://github.com/o/other.git"
+
+    async def test_commit_returns_none_when_clean(self):
+        await self.git.init()
+        assert await self.git.commit("msg") is None
+
+    async def test_commit_creates_commit_and_respects_gitignore(self):
+        await self.git.init()
+        await self.git.ensure_gitignore()
+        (self.vault / "note.md").write_text("hello")
+        (self.vault / ".obsidian").mkdir()
+        (self.vault / ".obsidian" / "workspace.json").write_text("{}")
+        sha = await self.git.commit("first")
+        assert sha
+        tracked = _git("ls-files", cwd=self.vault)
+        assert "note.md" in tracked
+        assert ".gitignore" in tracked
+        assert ".obsidian/workspace.json" not in tracked
+        st = await self.git.status()
+        assert st["dirty"] is False and st["is_repo"] is True
+        # Sync commits carry the deterministic bot identity (#768 review):
+        # they must never depend on a host gitconfig existing.
+        assert _git("log", "-1", "--format=%an <%ae>", cwd=self.vault) == "joidy-bot <bot@joidy.local>"
+
+    async def test_commit_uses_configured_identity(self):
+        await self.git.init()
+        (self.vault / "n.md").write_text("x")
+        with (
+            patch.object(settings, "git_sync_author_name", "custom-bot"),
+            patch.object(settings, "git_sync_author_email", "custom@example.com"),
+        ):
+            await self.git.commit("m")
+        assert _git("log", "-1", "--format=%an <%ae>", cwd=self.vault) == "custom-bot <custom@example.com>"
+
+    async def test_ensure_gitignore_keeps_existing(self):
+        await self.git.init()
+        (self.vault / ".gitignore").write_text("custom\n")
+        assert await self.git.ensure_gitignore() is False
+        assert (self.vault / ".gitignore").read_text() == "custom\n"
+
+    async def test_ensure_gitignore_writes_defaults(self):
+        await self.git.init()
+        assert await self.git.ensure_gitignore() is True
+        assert (self.vault / ".gitignore").read_text() == DEFAULT_GITIGNORE
+
+
+@unittest.skipUnless(GIT, "git binary not available")
+class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
+    """Integration test: clone → modify → commit → push → pull (#768 AC)."""
+
+    def setUp(self):
+        self.tmp: Path = Path(tempfile.mkdtemp(prefix="joidy-git-cycle-"))
+        self.remote = self.tmp / "remote.git"
+        self.remote.mkdir()
+        _git("init", "--bare", cwd=self.remote)
+        self.vault = self.tmp / "vault"
+        self.vault.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _seed_remote(self) -> Path:
+        """Create an initial commit on the bare remote via a scratch clone."""
+        scratch = self.tmp / "scratch"
+        _git("clone", str(self.remote), str(scratch), cwd=self.tmp)
+        _commit_file(scratch, "seed.md", "seed")
+        _git("push", "origin", "HEAD:main", cwd=scratch)
+        _git("symbolic-ref", "HEAD", "refs/heads/main", cwd=self.remote)
+        return Path(scratch)
+
+    def _remote_commit(self, name: str, content: str) -> None:
+        """Land a new commit on the remote from a fresh clone (avoids
+        non-fast-forward pushes from the stale seed clone)."""
+        other = self.tmp / "other"
+        if other.exists():
+            shutil.rmtree(other)
+        _git("clone", "-b", "main", str(self.remote), str(other), cwd=self.tmp)
+        _commit_file(other, name, content)
+        _git("push", "origin", "HEAD:main", cwd=other)
+
+    async def test_clone_commit_push_pull_cycle(self):
+        self._seed_remote()
+        git = GitService(self.vault)
+        # clone
+        await git.clone(str(self.remote), "main")
+        assert await git.is_repo() is True
+        st = await git.status()
+        assert st["branch"] == "main"
+        # origin URL persisted WITHOUT embedded credentials.
+        assert _git("remote", "get-url", "origin", cwd=self.vault) == str(self.remote)
+        # modify + commit
+        (self.vault / "note.md").write_text("v1")
+        sha = await git.commit("add note")
+        assert sha
+        st = await git.status()
+        assert st["ahead"] == 1
+        # push
+        await git.push()
+        st = await git.status()
+        assert st["ahead"] == 0
+        assert _git("rev-parse", "main", cwd=self.remote) == sha
+        # remote change → pull
+        self._remote_commit("remote.md", "from remote")
+        await git.pull(branch="main")
+        st = await git.status()
+        assert st["behind"] == 0
+        assert (self.vault / "remote.md").read_text() == "from remote"
+
+    async def test_clone_rejects_nonempty_dir(self):
+        self._seed_remote()
+        (self.vault / "keep.md").write_text("local")
+        git = GitService(self.vault)
+        with self.assertRaises(GitError):
+            await git.clone(str(self.remote), "main")
+
+    async def test_adopt_existing_preserves_local_files(self):
+        self._seed_remote()
+        (self.vault / "local.md").write_text("mine")
+        git = GitService(self.vault)
+        branch = await git.adopt_existing(str(self.remote), "main")
+        assert branch == "main"
+        assert await git.is_repo() is True
+        assert (self.vault / "local.md").read_text() == "mine"  # not clobbered
+        st = await git.status()
+        assert st["dirty"] is True  # local file shows as untracked change
+        # The remote seed commit is in history.
+        assert "seed.md" in _git("ls-tree", "--name-only", "HEAD", cwd=self.vault)
+
+    async def test_pull_conflict_detected(self):
+        self._seed_remote()
+        git = GitService(self.vault)
+        await git.clone(str(self.remote), "main")
+        # Divergent local commit on seed.md
+        _commit_file(self.vault, "seed.md", "local version")
+        self._remote_commit("seed.md", "remote version")
+        with self.assertRaises(GitError) as ctx:
+            await git.pull(branch="main")
+        assert ctx.exception.conflict is True
+        assert await git.has_conflicts() is True
+        # Resolve: abort the merge to restore a clean tree.
+        _git("merge", "--abort", cwd=self.vault)
+        assert await git.has_conflicts() is False
+
+    async def test_pull_rebase_strategy(self):
+        self._seed_remote()
+        git = GitService(self.vault)
+        await git.clone(str(self.remote), "main")
+        _commit_file(self.vault, "local-only.md", "local")
+        self._remote_commit("remote-only.md", "remote")
+        await git.pull(branch="main", strategy="rebase")
+        assert (self.vault / "remote-only.md").exists()
+        assert await git.has_conflicts() is False
+        # Rebase rewrites the local commit — its committer must be the bot
+        # identity, not a missing host gitconfig (empty-ident CI failure).
+        assert _git("log", "-1", "--format=%cn <%ce>", cwd=self.vault) == "joidy-bot <bot@joidy.local>"
+
+    async def test_pull_merge_creates_commit_with_bot_identity(self):
+        """Merge-strategy pull creates a merge commit — it must carry the
+        configured bot identity instead of dying on 'empty ident name'."""
+        self._seed_remote()
+        git = GitService(self.vault)
+        await git.clone(str(self.remote), "main")
+        _commit_file(self.vault, "local-only.md", "local")
+        self._remote_commit("remote-only.md", "remote")
+        await git.pull(branch="main", strategy="merge")
+        assert (self.vault / "remote-only.md").exists()
+        assert await git.has_conflicts() is False
+        assert _git("log", "-1", "--format=%an <%ae>", cwd=self.vault) == "joidy-bot <bot@joidy.local>"
