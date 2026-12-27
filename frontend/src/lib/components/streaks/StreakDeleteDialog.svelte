@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { scale } from 'svelte/transition';
   import { X } from '$lib/icons';
   import { focusTrap } from '$lib/actions/focusTrap';
@@ -23,17 +24,12 @@
 {#if open}
   <div class="modal-backdrop" role="presentation">
     <div
-      class="delete-modal"
+      class={['delete-modal', { 'theme-sketch': theme === 'sketch', 'theme-glow': theme === 'glow', 'theme-gradient': theme === 'gradient', 'theme-neon': theme === 'neon', 'theme-lcd': theme === 'lcd' }]}
       role="dialog"
       aria-modal="true"
       aria-labelledby="streak-delete-title"
       tabindex="-1"
-      use:focusTrap={{ onEscape }}
-      class:theme-sketch={theme === 'sketch'}
-      class:theme-glow={theme === 'glow'}
-      class:theme-gradient={theme === 'gradient'}
-      class:theme-neon={theme === 'neon'}
-      class:theme-lcd={theme === 'lcd'}
+      {@attach fromAction(focusTrap, () => ({ onEscape }))}
       transition:scale={{ duration: 200 }}
     >
       <div class="delete-modal-content">

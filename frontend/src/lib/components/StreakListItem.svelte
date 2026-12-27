@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { Ban, Check, Lock, Settings, X } from '$lib/icons';
         import StreakIcon from './StreakIcon.svelte';
   import { liquidGlass } from '$lib/actions/liquidGlass';
@@ -59,23 +60,27 @@
 </script>
 
 <div
-  class="streak-item"
+  class={[
+    'streak-item',
+    {
+      'theme-gradient': streak.theme === 'gradient',
+      'theme-glow': streak.theme === 'glow',
+      'theme-minimal': streak.theme === 'minimal',
+      'theme-lcd': streak.theme === 'lcd',
+      'theme-neon': streak.theme === 'neon',
+      'theme-glass': streak.theme === 'glass',
+      'theme-sketch': streak.theme === 'sketch',
+      'theme-solid': !streak.theme || streak.theme === 'solid',
+      selected,
+      checked: streak.today_checked,
+      archived: streak.is_archived,
+      system: streak.is_system,
+      completed: isStreakCompleted(streak),
+    },
+  ]}
   data-system={streak.is_system ? 'true' : undefined}
-  class:theme-gradient={streak.theme === 'gradient'}
-  class:theme-glow={streak.theme === 'glow'}
-  class:theme-minimal={streak.theme === 'minimal'}
-  class:theme-lcd={streak.theme === 'lcd'}
-  class:theme-neon={streak.theme === 'neon'}
-  class:theme-glass={streak.theme === 'glass'}
-  class:theme-sketch={streak.theme === 'sketch'}
-  class:theme-solid={!streak.theme || streak.theme === 'solid'}
-  class:selected
-  class:checked={streak.today_checked}
-  class:archived={streak.is_archived}
-  class:system={streak.is_system}
-  class:completed={isStreakCompleted(streak)}
   style="--theme-ac: {streak.color || 'var(--xp)'};"
-  use:liquidGlass={{ enabled: streak.theme === 'glass' }}
+  {@attach fromAction(liquidGlass, () => ({ enabled: streak.theme === 'glass' }))}
 >
   <button
     class="streak-item-main"

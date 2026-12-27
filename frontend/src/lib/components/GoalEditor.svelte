@@ -270,7 +270,7 @@
 
 <svelte:window onkeydown={onKeydown} onbeforeunload={handleBeforeUnload} />
 
-<div class="editor-shell" class:zen-mode={goalEditor.zenMode}>
+<div class={['editor-shell', { 'zen-mode': goalEditor.zenMode }]}>
   <NoteRecoveryBanner
     bind:show={showRecoveryPrompt}
     onApply={applyDraft}
@@ -289,8 +289,7 @@
           >
             {#each CONTEXT_OPTIONS as ctx (ctx)}
               <button
-                class="context-chip"
-                class:active={goalContext === ctx}
+                class={['context-chip', { active: goalContext === ctx }]}
                 role="radio"
                 aria-checked={goalContext === ctx}
                 disabled={goalEditor.contextSaving}
@@ -312,8 +311,7 @@
         <span class="stat">{$t('editorStatus.characters', { values: { count: charCount } })}</span>
 
         <button
-          class="toolbar-btn icon-only"
-          class:active={goalEditor.zenMode}
+          class={['toolbar-btn icon-only', { active: goalEditor.zenMode }]}
           aria-pressed={goalEditor.zenMode}
           onclick={() => (goalEditor.zenMode = !goalEditor.zenMode)}
           title={$t('goalEditor.zenMode')}
@@ -323,8 +321,7 @@
         </button>
 
         <button
-          class="toolbar-btn complete-btn"
-          class:completed={goal?.is_completed}
+          class={['toolbar-btn complete-btn', { completed: goal?.is_completed }]}
           onclick={() => onComplete?.()}
           title={goal?.is_completed ? $t('goalEditor.markPending') : $t('goalsPage.completeGoal')}
         >
@@ -336,7 +333,7 @@
              an immediate flush); the button it replaces was a redundant manual
              affordance. Same states as the note editor toolbar. -->
         {#if goalEditor.saving}
-          <span class="save-state" class:saving={goalEditor.saving} title={$t('editorStatus.saving')}>{$t('editorStatus.saving')}</span>
+          <span class={['save-state', { saving: goalEditor.saving }]} title={$t('editorStatus.saving')}>{$t('editorStatus.saving')}</span>
         {:else if goalEditor.saved}
           <span class="save-state saved" title={$t('editorStatus.savedHint')}>{$t('editorStatus.saved')}</span>
         {:else if goalEditor.hasUnsavedChanges}
@@ -398,8 +395,7 @@
       type="button"
       role="tab"
       id="goal-tab-editor"
-      class="pane-tab"
-      class:active={goalEditor.mobilePane === 'editor'}
+      class={['pane-tab', { active: goalEditor.mobilePane === 'editor' }]}
       aria-selected={goalEditor.mobilePane === 'editor'}
       aria-controls="goal-pane-editor"
       tabindex={goalEditor.mobilePane === 'editor' ? 0 : -1}
@@ -412,8 +408,7 @@
       type="button"
       role="tab"
       id="goal-tab-properties"
-      class="pane-tab"
-      class:active={goalEditor.mobilePane === 'properties'}
+      class={['pane-tab', { active: goalEditor.mobilePane === 'properties' }]}
       aria-selected={goalEditor.mobilePane === 'properties'}
       aria-controls="goal-pane-properties"
       tabindex={goalEditor.mobilePane === 'properties' ? 0 : -1}
