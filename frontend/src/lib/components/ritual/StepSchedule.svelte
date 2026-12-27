@@ -89,9 +89,9 @@
       <CalendarPage />
     </div>
   {:else}
-    <!-- Degraded ordering mode (#2086): the same .card dialect as the other
+    <!-- Degraded ordering mode (#2086): flat on the stage like the other
          steps — numbered rows with a real drag affordance, not a fallback. -->
-    <div class="step-card card order-card">
+    <div class="step-card order-card">
       <header class="step-card-head">
         <span class="label">{$t('ritual.steps.schedule.label')}</span>
       </header>
@@ -190,15 +190,16 @@
     padding: var(--s2) var(--s3);
   }
 
-  /* ── Degraded ordering mode (#2086) — card dialect only; the calendar
-     branch above keeps its original classes untouched. */
+  /* ── Degraded ordering mode (#2086) — flat on the stage (round 2 owner
+     review dropped the inner .card box); the calendar branch above keeps
+     its own boxed panel untouched. */
   .step-card {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
     align-items: center;
     width: min(560px, 100%);
-    padding: var(--s6);
+    padding: var(--s2) 0;
     text-align: center;
     max-height: 100%;
   }
@@ -290,11 +291,5 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-  }
-
-  @media (max-width: 720px) {
-    .step-card {
-      padding: var(--s5) var(--s4);
-    }
   }
 </style>

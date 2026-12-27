@@ -45,7 +45,7 @@
   const goalColor = $derived(primaryGoal?.color || 'var(--xp)');
 </script>
 
-<div class="step-card card" style="--goal-color: {goalColor}">
+<div class="step-card" style="--goal-color: {goalColor}">
   <header class="step-card-head">
     <span class="label">{$t('ritual.steps.launch.label')}</span>
   </header>
@@ -144,13 +144,15 @@
 </div>
 
 <style>
+  /* Flat on the takeover stage — no inner boxed surface (#2086 round 2);
+     the goal-colored .launch-recap below is the content surface. */
   .step-card {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
     align-items: center;
     width: min(560px, 100%);
-    padding: var(--s6);
+    padding: var(--s2) 0;
     text-align: center;
   }
 
@@ -385,11 +387,5 @@
     display: inline-flex;
     align-items: center;
     gap: var(--s1);
-  }
-
-  @media (max-width: 720px) {
-    .step-card {
-      padding: var(--s5) var(--s4);
-    }
   }
 </style>

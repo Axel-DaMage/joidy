@@ -6,10 +6,11 @@
    * active goals by priority with a sensible base limit.
    *
    * #2086 owner review: the retired Check-in step merged here as a compact
-   * mood + energy strip at the top (energy lives on `ctx.energy` and ships
-   * in the step `data` payload when leaving — see RitualTakeover.advance);
-   * the step itself is densified to fit one page at ≥1280×800: single-column
-   * candidate rows with inline meta and a slim light-task composer.
+   * mood + energy strip anchored right of the title block (energy lives on
+   * `ctx.energy` and ships in the step `data` payload when leaving — see
+   * RitualTakeover.advance); the candidate list keeps the two-column card
+   * grid, dense enough to fit one page at ≥1280×800 with the slim light-task
+   * composer pinned at the bottom.
    */
   import { t } from 'svelte-i18n';
   import { api, type Goal, type RitualShortlist } from '$lib/api';
@@ -157,41 +158,50 @@
 </script>
 
 <div class="step-choose">
-  <!-- Check-in strip (#2086 owner review): the retired standalone step's
-       mood + energy picks as one minimal-height banner at the top. -->
-  <div class="checkin-strip">
-    <div class="strip-group">
-      <span class="label strip-label">{$t('ritual.steps.checkin.mood')}</span>
-      <MoodPicker large />
+  <!-- Header row: title block on the left, the check-in strip as a compact
+       secondary control anchored to the far right (#2086 owner review). -->
+  <div class="choose-head">
+    <div class="head-text">
+      <h2 class="step-title">{$t('ritual.steps.choose.title')}</h2>
+      <p class="step-hint">
+        {$t('ritual.steps.choose.hint', { values: { limit: ctx.secondaryLimit } })}
+        <span class="limit-source caption">
+          {$t(`ritual.choose.limitSource.${shortlist?.limit_source ?? 'base'}`)}
+        </span>
+      </p>
     </div>
-    <div class="strip-divider" aria-hidden="true"></div>
-    <div class="strip-group">
-      <span class="label strip-label">{$t('ritual.steps.checkin.energy')}</span>
-      <div class="strip-energy" role="group" aria-label={$t('ritual.steps.checkin.energy')}>
-        {#each ENERGY_LEVELS as level (level)}
-          <button
-            type="button"
-            class="energy-btn mono"
-            class:selected={ctx.energy === level}
-            aria-pressed={ctx.energy === level}
-            onclick={() => (ctx.energy = level)}
-          >
-            {level}
-          </button>
-        {/each}
+
+    <div class="checkin-strip">
+      <div class="strip-group">
+        <span class="label strip-label">{$t('ritual.steps.checkin.mood')}</span>
+        <MoodPicker large />
+      </div>
+      <div class="strip-group">
+        <span class="label strip-label">{$t('ritual.steps.checkin.energy')}</span>
+        <div class="strip-energy" role="group" aria-label={$t('ritual.steps.checkin.energy')}>
+          {#each ENERGY_LEVELS as level (level)}
+            <button
+              type="button"
+              class="energy-btn mono"
+              class:selected={ctx.energy === level}
+              aria-pressed={ctx.energy === level}
+              onclick={() => (ctx.energy = level)}
+            >
+              {level}
+            </button>
+          {/each}
+        </div>
       </div>
     </div>
   </div>
 
-  <h2 class="step-title">{$t('ritual.steps.choose.title')}</h2>
-  <p class="step-hint">
-    {$t('ritual.steps.choose.hint', { values: { limit: ctx.secondaryLimit } })}
-    <span class="limit-source caption">
-      {$t(`ritual.choose.limitSource.${shortlist?.limit_source ?? 'base'}`)}
-    </span>
-  </p>
-
-  <div class="choose-list" role="listbox" aria-label={$t('ritual.steps.choose.title')} aria-multiselectable="true">
+  <div
+    class="choose-list"
+    class:needs-primary={ctx.primaryGoalId === null}
+    role="listbox"
+    aria-label={$t('ritual.steps.choose.title')}
+    aria-multiselectable="true"
+  >
     {#each candidates as cand, i (cand.goal.id)}
       {@const isPrimary = ctx.primaryGoalId === cand.goal.id}
       {@const isSecondary = ctx.secondaryGoalIds.includes(cand.goal.id)}
@@ -201,7 +211,7 @@
         class="choose-item"
         class:primary={isPrimary}
         class:secondary={isSecondary}
-        style="--goal-color: {goalColor(cand.goal)}"
+        style="--goal-color: {goalColor(cand.goal)}; --pulse-delay: {i * 140}ms"
         in:popIn={{ delay: staggerDelay(i) }}
       >
         <button
@@ -215,17 +225,21 @@
         >
           <Star size={14} fill={isPrimary ? 'currentColor' : 'none'} />
         </button>
-        <span class="choose-title">
-          <span class="goal-dot" aria-hidden="true"></span>
-          <span class="choose-name">{cand.goal.title}</span>
-        </span>
-        {#if isPrimary}<span class="choose-role role-primary">{$t('ritual.choose.primary')}</span>{/if}
-        {#if isSecondary}<span class="choose-role role-secondary">{$t('ritual.choose.secondary')}</span>{/if}
-        {#if cand.reasons.length > 0}
-          <span class="choose-reasons caption">
-            {cand.reasons.map(reasonLabel).join(' · ')}
+        <span class="choose-main">
+          <span class="choose-title">
+            <span class="goal-dot" aria-hidden="true"></span>
+            <span class="choose-name">{cand.goal.title}</span>
           </span>
-        {/if}
+          <span class="choose-sub caption">
+            {#if isPrimary}<span class="choose-role role-primary">{$t('ritual.choose.primary')}</span>{/if}
+            {#if isSecondary}<span class="choose-role role-secondary">{$t('ritual.choose.secondary')}</span>{/if}
+            {#if cand.reasons.length > 0}
+              <span class="choose-reasons">
+                {cand.reasons.map(reasonLabel).join(' · ')}
+              </span>
+            {/if}
+          </span>
+        </span>
         <button
           type="button"
           class="btn btn-ghost choose-secondary-btn"
@@ -328,31 +342,47 @@
     width: 100%;
   }
 
-  /* ── Check-in strip (#2086 owner review): mood + energy as one compact
-     banner — a single row at normal widths, two tight rows when narrow. */
-  .checkin-strip {
+  /* Header row (#2086 owner review round 2): title block left, the check-in
+     strip as a small secondary control anchored to the far right — not a
+     full-width banner. */
+  .choose-head {
     display: flex;
-    align-items: center;
-    justify-content: center;
+    align-items: flex-start;
+    justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--s2) var(--s4);
     width: 100%;
-    padding: var(--s2) var(--s3);
-    border: 1px solid var(--border);
+    text-align: left;
+  }
+
+  .head-text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    min-width: 0;
+  }
+
+  /* Compact check-in strip: two tight rows (mood, then energy), hairline
+     frame only — quiet enough to read as a secondary control. */
+  .checkin-strip {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    padding: var(--s1_5) var(--s2);
+    border: 1px solid var(--border-light);
     border-radius: var(--r);
-    background: var(--surface);
+    flex-shrink: 0;
   }
 
   .strip-group {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--s2);
   }
 
-  .strip-divider {
-    width: 1px;
-    height: 32px;
-    background: var(--border-light);
+  .strip-label {
+    flex-shrink: 0;
   }
 
   .strip-energy {
@@ -360,16 +390,15 @@
     gap: var(--s1_5);
   }
 
-  /* Same dialect as the retired Check-in step's scale — ≥40px targets,
-     selection on --xp-tint + --accent-border (#2055). */
+  /* ≥40px targets (#2055), selection on --xp-tint + --accent-border. */
   .energy-btn {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--bg);
     color: var(--text-secondary);
-    font-size: 15px;
+    font-size: 13px;
     cursor: pointer;
     transition:
       border-color var(--t-fast),
@@ -406,12 +435,13 @@
     font-style: italic;
   }
 
-  /* Dense single-column rows (#2086 owner review): priority star, goal dot,
-     title, role + reasons inline, trailing secondary toggle — each row is
-     one ~44px line so the whole step fits without scrolling at ≥1280×800. */
+  /* Two-column card grid (restored pre-densify layout): priority star,
+     title line, role/reasons sub-line, trailing secondary toggle. The list
+     still owns the internal scroll so the step chrome stays fixed. */
   .choose-list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+    align-content: start;
     gap: var(--s1_5);
     width: 100%;
     flex: 1;
@@ -492,18 +522,67 @@
     color: var(--xp);
   }
 
-  .choose-title {
+  /* Required-pick affordance (#2086 owner review): while no primary is
+     selected the star radios breathe a soft --xp ring with a slight lift —
+     a calm staggered pulse (--pulse-delay per row) that stops the moment a
+     primary is chosen. The global prefers-reduced-motion block in app.css
+     collapses the animation; the explicit gate below matches the
+     .ritual-spinner precedent. */
+  .choose-list.needs-primary .choose-primary-btn {
+    animation: star-nudge 2.4s var(--ease-out) infinite;
+    animation-delay: var(--pulse-delay, 0ms);
+  }
+
+  @keyframes star-nudge {
+    0%,
+    100% {
+      transform: scale(1);
+      color: var(--text-muted);
+      box-shadow: 0 0 0 0 transparent;
+    }
+    50% {
+      transform: scale(1.06);
+      color: var(--xp);
+      box-shadow: 0 0 0 5px color-mix(in srgb, var(--xp) 20%, transparent);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .choose-list.needs-primary .choose-primary-btn {
+      animation: none;
+    }
+  }
+
+  .choose-main {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .choose-title {
     font-size: 13px;
     display: flex;
     align-items: center;
     gap: var(--s2);
+    min-width: 0;
   }
 
   .choose-name {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Role tags + suggestion reasons live on a quiet sub-line under the
+     title — no inline pill competing with long titles for the row. */
+  .choose-sub {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 14px;
+    overflow: hidden;
     white-space: nowrap;
   }
 
@@ -524,9 +603,7 @@
   }
 
   .choose-reasons {
-    flex-shrink: 2;
     min-width: 0;
-    max-width: 32ch;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -551,7 +628,8 @@
     border-radius: var(--r);
     background: var(--surface);
     width: min(520px, 100%);
-    align-self: center;
+    grid-column: 1 / -1;
+    justify-self: center;
     text-align: left;
   }
 

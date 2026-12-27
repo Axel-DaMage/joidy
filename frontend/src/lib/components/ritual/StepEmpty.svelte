@@ -4,9 +4,11 @@
    * an inbox capture for a later triage round), then the unified triage list.
    * Untouched items stay for tomorrow — the step never hard-blocks.
    *
-   * #2086 redesign: the dump input is a small composer surface (textarea +
-   * action row, like the notes editor chrome) and each inbox item is a clean
-   * row whose four triage actions are compact icon+label buttons.
+   * #2086 redesign: flat on the takeover stage (round 2 owner review dropped
+   * the inner .card box); the dump input is a small composer surface
+   * (textarea + action row, like the notes editor chrome) and each inbox
+   * item is a clean row whose four triage actions are compact icon+label
+   * buttons.
    */
   import { t } from 'svelte-i18n';
   import type { RitualInboxItem } from '$lib/api';
@@ -44,7 +46,7 @@
   }
 </script>
 
-<div class="step-card card">
+<div class="step-card">
   <header class="step-card-head">
     <span class="label">{$t('ritual.steps.empty.label')}</span>
   </header>
@@ -169,12 +171,13 @@
 </div>
 
 <style>
+  /* Flat on the takeover stage — no inner boxed surface (#2086 round 2). */
   .step-card {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
     width: min(680px, 100%);
-    padding: var(--s5) var(--s6);
+    padding: var(--s2) 0;
     text-align: center;
     max-height: 100%;
   }
@@ -338,9 +341,6 @@
   /* Narrow rows: the label text collapses to icon-only so the four actions
      stay on one line — the titles remain in aria via the button content. */
   @media (max-width: 720px) {
-    .step-card {
-      padding: var(--s4) var(--s3);
-    }
     .triage-btn-label {
       display: none;
     }

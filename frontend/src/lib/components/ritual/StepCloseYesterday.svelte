@@ -4,9 +4,9 @@
    * session is still open. The user decides what happens to its pending
    * items; "carry over" is the default so Enter advances.
    *
-   * #2086 redesign: one .card surface in the app dialect — mono uppercase
-   * eyebrow, calm title, radio-cards as full-width rows with a real radio
-   * affordance on the trailing edge.
+   * #2086 redesign: flat on the takeover stage (round 2 owner review dropped
+   * the inner .card box) — mono uppercase eyebrow, calm title, radio-cards
+   * as full-width rows with a real radio affordance on the trailing edge.
    */
   import { t } from 'svelte-i18n';
   import { rise, staggerDelay } from '$lib/utils/motion';
@@ -23,7 +23,7 @@
   /* eslint-enable prefer-const */
 </script>
 
-<div class="step-card card">
+<div class="step-card">
   <header class="step-card-head">
     <span class="label">{$t('ritual.steps.close_yesterday.label')}</span>
   </header>
@@ -59,13 +59,14 @@
 </div>
 
 <style>
+  /* Flat on the takeover stage — no inner boxed surface (#2086 round 2). */
   .step-card {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--s3);
     width: min(560px, 100%);
-    padding: var(--s6) var(--s6);
+    padding: var(--s2) 0;
     text-align: center;
   }
 
@@ -192,11 +193,5 @@
 
   .close-option.selected .close-option-dot::after {
     background: var(--xp);
-  }
-
-  @media (max-width: 720px) {
-    .step-card {
-      padding: var(--s5) var(--s4);
-    }
   }
 </style>

@@ -805,8 +805,9 @@
     flex-shrink: 0;
   }
 
-  /* Flat single-surface stage (#2093): the body is plain app background —
-     each step renders its own boxed .card surface. */
+  /* Flat single-surface stage (#2093 + #2086 round 2): the body is plain
+     app background and the steps render directly on it — no inner boxed
+     surface; the takeover itself is the container. */
   .ritual-body {
     flex: 1;
     min-height: 0;
@@ -844,9 +845,9 @@
     outline: none;
   }
 
-  /* The embedded real calendar keeps the boxed panel the old .ritual-body
-     provided, so calendar mode renders exactly as before; the compact
-     ordering fallback uses the centered .card dialect instead. */
+  /* The embedded real calendar keeps its own boxed panel — it IS the
+     calendar view, so that surface stays (#2086 round 2); the compact
+     ordering fallback renders flat like the other steps. */
   .ritual-step.calendar-step {
     width: 100%;
     height: 100%;
