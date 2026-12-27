@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from models.vault_git import VaultGitLink, VaultGitSyncState
 from pydantic import BaseModel, Field
 from services.auth_service import verify_internal_token
+from services.http_client import internal_headers
 from services.joidy_vault_writer import restore_goals_from_vault, write_daily, write_objectives, write_skills
 from services.timezone_utils import get_logical_today
 from services.url_security import URLValidationError, validate_public_https_url
@@ -151,9 +152,7 @@ def _state_payload(link: VaultGitLink | None, st: VaultGitSyncState | None) -> d
 
 async def _worker_git(path: str, payload: dict | None = None, timeout: float = _WORKER_GIT_TIMEOUT) -> dict:
     """Best-effort call into the worker's internal git control surface."""
-    headers = {}
-    if settings.internal_secret:
-        headers["X-Internal-Secret"] = settings.internal_secret
+    headers = internal_headers()
     async with httpx.AsyncClient(timeout=timeout) as client:
         if payload is None:
             r = await client.get(f"{settings.worker_url}{path}", headers=headers)

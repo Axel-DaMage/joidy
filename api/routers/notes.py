@@ -16,7 +16,7 @@ from services.embedding_service import (
     reset_dead_letter_entry,
     trigger_embedding,
 )
-from services.http_client import http_client
+from services.http_client import http_client, internal_headers
 from services.note_service import (
     accept_ai_tag as accept_ai_tag_service,
 )
@@ -336,9 +336,6 @@ async def semantic_search(
     # 1. Embed the query via ai-service
     try:
         async with http_client(timeout=30.0) as client:
-            headers = {}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             resp = await client.post(
                 f"{settings.ai_service_url}/embed",
                 # include_vector: /embed only returns the vector on request
@@ -347,7 +344,7 @@ async def semantic_search(
                 # note_id is a real FK to notes.id, so storing under the
                 # synthetic note_id=0 used to raise IntegrityError -> 500.
                 json={"note_id": 0, "content": req.query, "include_vector": True, "persist": False},
-                headers=headers,
+                headers=internal_headers(),
             )
             resp.raise_for_status()
             embedding = resp.json().get("embedding")
