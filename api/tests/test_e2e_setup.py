@@ -2,7 +2,9 @@
 
 Covers the first-boot hardening:
 - loopback/gateway-only access — remote and forwarded (spoofable) clients get 403
-- "either key present" = setup completed (partial-config can't be taken over)
+- a real AUTH_PASSWORD = setup completed (partial-config can't be taken over);
+  a pre-written SECRET_KEY alone (install.sh / joidy up / desktop runtime) does
+  NOT block first-boot setup
 - .env.example placeholder values don't count as configured
 - password policy: min 12 chars, common-password denylist, single-char repeats
 - SECRET_KEY is always minted fresh on success (rotates any placeholder)
@@ -102,16 +104,25 @@ def test_setup_accepts_default_gateway_client(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# #1292 — "either key present" setup-completed guard
+# #1292 — "password exists" setup-completed guard
 # ---------------------------------------------------------------------------
 
 
-def test_setup_rejects_when_only_secret_key(persisted_env):
+def test_setup_runs_when_only_secret_key(persisted_env):
+    """The installer-generated state: install.sh, `joidy up` and the desktop
+    runtime all pre-write a real SECRET_KEY before the wizard runs. That key
+    guards no password (auth is disabled without AUTH_PASSWORD), so it must
+    NOT block first-boot setup — the old any-key guard 403'd every first
+    attempt and stranded users on a dead-end error (#1292 follow-up)."""
     persisted_env.write_text("SECRET_KEY=a-real-secret-key-value\n")
     with _client() as c:
         resp = c.post("/config/setup", json={"auth_password": GOOD_PASSPHRASE})
-    assert resp.status_code == 403
-    assert "already completed" in resp.json()["detail"]
+    assert resp.status_code == 200
+    env = read_env()
+    assert env["AUTH_PASSWORD"].startswith("$2b$")
+    # The pre-existing key is rotated on success (no tokens were ever signed
+    # under it — auth was disabled — so rotation is safe).
+    assert env["SECRET_KEY"] != "a-real-secret-key-value"
 
 
 def test_setup_rejects_when_only_auth_password(persisted_env):
@@ -119,16 +130,29 @@ def test_setup_rejects_when_only_auth_password(persisted_env):
     with _client() as c:
         resp = c.post("/config/setup", json={"auth_password": GOOD_PASSPHRASE})
     assert resp.status_code == 403
+    assert "already completed" in resp.json()["detail"]
+    # The login-first message must not strand users in .env surgery.
+    assert "log in" in resp.json()["detail"].lower()
 
 
-def test_setup_rejects_when_secret_key_in_process_env(persisted_env, monkeypatch):
-    """SECRET_KEY provided via the process environment (not the .env file)
-    must also count as configured — pydantic settings precedence means a file
-    value couldn't even override it."""
-    monkeypatch.setattr(config_router.settings, "secret_key", "env-var-secret")
+def test_setup_rejects_when_auth_password_in_process_env(persisted_env, monkeypatch):
+    """AUTH_PASSWORD provided via the process environment (not the .env file)
+    must also count as configured — the password-takeover guard covers both
+    sources, exactly like pydantic settings precedence requires."""
+    monkeypatch.setattr(config_router.settings, "auth_password", "$2b$04$envvarhash")
     with _client() as c:
         resp = c.post("/config/setup", json={"auth_password": GOOD_PASSPHRASE})
     assert resp.status_code == 403
+
+
+def test_setup_runs_when_secret_key_in_process_env(persisted_env, monkeypatch):
+    """A process-env SECRET_KEY without any password is not a completed setup
+    either — first boot must stay possible (mirror of the file case)."""
+    monkeypatch.setattr(config_router.settings, "secret_key", "env-var-secret")
+    with _client() as c:
+        resp = c.post("/config/setup", json={"auth_password": GOOD_PASSPHRASE})
+    assert resp.status_code == 200
+    assert read_env()["AUTH_PASSWORD"].startswith("$2b$")
 
 
 def test_setup_runs_when_secret_key_is_placeholder(persisted_env):

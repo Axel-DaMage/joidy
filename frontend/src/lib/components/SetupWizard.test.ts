@@ -13,6 +13,7 @@ const { apiMock } = vi.hoisted(() => ({
       get: vi.fn(),
       update: vi.fn(),
       setup: vi.fn(),
+      setupStatus: vi.fn(),
     },
     goals: {
       reviewStatus: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock('$lib/stores/ritual', () => ({
 
 import SetupWizard from './SetupWizard.svelte';
 import { session } from '$lib/stores/session';
+import { showNotification } from '$lib/stores/notifications';
 import { saveVaultFolders } from '$lib/utils/onboardingPrefs';
 
 const SESSION_RESET_EVENT = 'joidy:session-reset';
@@ -173,5 +175,48 @@ describe('SetupWizard — backend folder hydration (#1819)', () => {
     await waitFor(() => {
       expect(inputValue(container, 'ob-daily')).toBe('Diario');
     });
+  });
+});
+
+describe('SetupWizard — first-run recovery when setup already completed', () => {
+  it('hands over to the login screen when the setup POST failed but the password exists', async () => {
+    // Lost-response / race scenario (#1292 follow-up): the server persisted
+    // the setup but the client saw a failure (403, connection drop, a second
+    // tab finished the wizard first). The wizard must re-probe setup-status
+    // and hand over to the login screen instead of dead-ending on the
+    // password step with a generic error.
+    mockBackend();
+    apiMock.config.setup.mockRejectedValue(
+      new Error('API POST /config/setup → 403: Setup already completed')
+    );
+    apiMock.config.setupStatus.mockResolvedValue({ needs_setup: false });
+
+    const { container } = render(SetupWizard, { mode: 'setup' });
+
+    // welcome → password
+    await fireEvent.click(container.querySelector('button.btn-primary') as HTMLButtonElement);
+    // password step: fill both fields (≥12 chars satisfies every policy live)
+    await fireEvent.input(container.querySelector('#pwd') as HTMLInputElement, {
+      target: { value: 'strong-passphrase-92' },
+    });
+    await fireEvent.input(container.querySelector('#pwd2') as HTMLInputElement, {
+      target: { value: 'strong-passphrase-92' },
+    });
+    // password → vault
+    const pwdForm = (container.querySelector('#pwd') as HTMLInputElement).form;
+    await fireEvent.submit(pwdForm as HTMLFormElement);
+    // vault step → handleSetup
+    await waitFor(() => {
+      expect(container.querySelector('#vault')).not.toBeNull();
+    });
+    await fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+
+    await waitFor(() => {
+      expect(apiMock.config.setup).toHaveBeenCalled();
+      expect(apiMock.config.setupStatus).toHaveBeenCalled();
+    });
+    const noteTypes = vi.mocked(showNotification).mock.calls.map((call) => call[1]);
+    expect(noteTypes).toContain('info');
+    expect(noteTypes).not.toContain('error');
   });
 });

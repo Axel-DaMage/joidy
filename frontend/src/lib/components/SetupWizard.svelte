@@ -31,6 +31,7 @@ import { refreshRitual } from '$lib/stores/ritual';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { enter } from '$lib/utils/motion';
   import { logger } from '$lib/utils/logger';
+  import { checkSetupStatus } from '$lib/services/setupCheck';
   import { CircleCheckBig, FolderRoot, Moon, Sparkles, Sun, X } from '$lib/icons';
   import { t } from 'svelte-i18n';
 
@@ -294,6 +295,24 @@ import { refreshRitual } from '$lib/stores/ritual';
       maybeDetectFolders();
     } catch (e) {
       const message = e instanceof Error ? e.message : '';
+      // The POST can fail *after* the server already persisted the setup
+      // (lost response, API restart, a second tab finishing the wizard
+      // first). A plain error would strand the user on the password step
+      // forever — re-probe setup-status: when the password already exists
+      // the wizard is a dead end and the user belongs on the login screen.
+      try {
+        const status = await api.config.setupStatus();
+        if (!status.needs_setup) {
+          showNotification($t('setupWizard.alreadyComplete'), 'info');
+          // Flips needsSetup → the layout unmounts the wizard and renders
+          // the Login screen (the setup check owns that transition).
+          checkSetupStatus();
+          return;
+        }
+      } catch {
+        // The probe itself failed (API unreachable) — fall through to the
+        // generic error; the user can retry once the server is back.
+      }
       showNotification(message || $t('setupWizard.setupError'), 'error');
     } finally {
       loading = false;
