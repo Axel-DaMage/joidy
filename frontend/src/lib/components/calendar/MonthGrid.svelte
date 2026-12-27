@@ -87,16 +87,11 @@
 
 <div class="day-grid">
   {#each cells as cell, i (cell.key)}
-    {@const items = itemsByDay.get(cell.key) ?? []}
-    {@const metrics = metricsByDay.get(cell.key)}
+    {const items = $derived(itemsByDay.get(cell.key) ?? [])}
+    {const metrics = $derived(metricsByDay.get(cell.key))}
     <button
-      class="day-cell"
+      class={['day-cell', { out: !cell.inMonth, today: cell.key === todayKey, selected: selectedDay === cell.key, 'drop-target': dropTargetKey === cell.key, heat: heatmap }]}
       in:popIn={{ delay: staggerDelay(i, { step: 8, max: 340 }), duration: 300 }}
-      class:out={!cell.inMonth}
-      class:today={cell.key === todayKey}
-      class:selected={selectedDay === cell.key}
-      class:drop-target={dropTargetKey === cell.key}
-      class:heat={heatmap}
       style={heatmap ? heatStyle(metrics) : ''}
       draggable={items.some((i) => i.kind === 'task')}
       ondragover={(e) => onCellDragOver(e, cell.key)}
@@ -131,9 +126,7 @@
             >
           {:else}
             <span
-              class="chip {priorityClass(item)}"
-              class:done={item.task.done}
-              class:dragging={draggedTaskId === item.task.id}
+              class={['chip', priorityClass(item), { done: item.task.done, dragging: draggedTaskId === item.task.id }]}
               style={chipStyle(item)}
               role="button"
               tabindex="-1"

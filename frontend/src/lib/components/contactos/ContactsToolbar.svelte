@@ -40,16 +40,14 @@
   {#if groups.length > 0}
     <div class="group-chips">
       <button
-        class="filter-chip"
-        class:active={!activeGroup}
+        class={['filter-chip', { active: !activeGroup }]}
         onclick={() => onSelectGroup(null)}
       >
         {$t('contacts.allGroups')}
       </button>
       {#each groups as group (group.resource_name)}
         <button
-          class="filter-chip"
-          class:active={activeGroup === group.resource_name}
+          class={['filter-chip', { active: activeGroup === group.resource_name }]}
           onclick={() => onSelectGroup(group.resource_name)}
           title={group.member_count != null
             ? $t('contacts.groupCount', { values: { count: group.member_count } })

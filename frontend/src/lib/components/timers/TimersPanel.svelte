@@ -275,8 +275,7 @@
       <div class="opt swatches" role="group" aria-label={$t('timers.timer.color')}>
         <button
           type="button"
-          class="swatch default"
-          class:on={color === null}
+          class={['swatch default', { on: color === null }]}
           title={$t('timers.timer.colorDefault')}
           aria-label={$t('timers.timer.colorDefault')}
           aria-pressed={color === null}
@@ -284,8 +283,7 @@
         {#each COLOR_SWATCHES as c (c)}
           <button
             type="button"
-            class="swatch"
-            class:on={color === c}
+            class={['swatch', { on: color === c }]}
             style:background={c}
             title={c}
             aria-label={c}
@@ -397,10 +395,9 @@
         </div>
       {/if}
       {#each $timers as tm (tm.id)}
-        {@const remaining = $timersRemaining.get(tm.id) ?? tm.remainingMs}
+        {const remaining = $derived($timersRemaining.get(tm.id) ?? tm.remainingMs)}
         <div
-          class="timer-card"
-          class:done={tm.status === 'done'}
+          class={['timer-card', { done: tm.status === 'done' }]}
           style:border-color={tm.status === 'done' && tm.color ? tm.color : null}
         >
           <button
@@ -416,8 +413,7 @@
                 cx="40"
                 cy="40"
                 r={R}
-                class="ring-fg"
-                class:finished={tm.status === 'done' && !tm.color}
+                class={['ring-fg', { finished: tm.status === 'done' && !tm.color }]}
                 style:stroke={tm.color || null}
                 stroke-dasharray={CIRC}
                 stroke-dashoffset={CIRC * (1 - progress(tm, remaining))}

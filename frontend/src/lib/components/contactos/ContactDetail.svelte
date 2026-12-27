@@ -44,8 +44,8 @@
   {#if loading}
     <div class="loading-state caption">{$t('contacts.loading')}</div>
   {:else if contact}
-    {@const selName = contactDisplayName(contact)}
-    {@const selOrg = primaryOf(contact.organizations)}
+    {const selName = $derived(contactDisplayName(contact))}
+    {const selOrg = $derived(primaryOf(contact.organizations))}
     <div class="detail-card">
       <div class="detail-head">
         <ContactAvatar {contact} size="lg" lazy={false} />
@@ -165,7 +165,7 @@
             <div class="detail-label">{$t('contacts.groups')}</div>
             <div class="detail-tags">
               {#each contact.memberships as m (m)}
-                {@const g = groups.find((gr) => gr.resource_name === m)}
+                {const g = $derived(groups.find((gr) => gr.resource_name === m))}
                 <span class="group-badge">{g ? contactGroupLabel(g) : m.replace('contactGroups/', '')}</span>
               {/each}
             </div>

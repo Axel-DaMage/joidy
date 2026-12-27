@@ -55,6 +55,7 @@ function makeCtx(overrides: Partial<RitualContext> = {}): RitualContext {
   return {
     session: null,
     moodLogged: true,
+    energy: null,
     inboxAvailable: false,
     inboxRemaining: 0,
     primaryGoalId: null,

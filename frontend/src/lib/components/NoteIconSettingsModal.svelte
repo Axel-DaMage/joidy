@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { t } from 'svelte-i18n';
   import { focusTrap } from '$lib/actions/focusTrap';
   import LazyIconPicker from './LazyIconPicker.svelte';
@@ -53,7 +54,7 @@
       aria-modal="true"
       aria-labelledby="note-icon-settings-title"
       tabindex="-1"
-      use:focusTrap={{ onEscape: () => (open = false) }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: () => (open = false) }))}
     >
       <h3 id="note-icon-settings-title" class="folder-modal-title">{$t('noteEditor.customizeIcon')}</h3>
 
