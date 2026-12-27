@@ -342,14 +342,15 @@ def list_tasks(
     end: str | None = None,
     date: str | None = None,
     unscheduled: bool = False,
-    limit: int = Query(200, ge=1, le=1000),
+    limit: int | None = Query(None, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
     query = db.query(CalendarTask)
+    has_date_filter = bool(date or start or end)
     if unscheduled:
         query = query.filter(CalendarTask.date.is_(None))
-    elif date or start or end:
+    elif has_date_filter:
         # Unscheduled tasks (date IS NULL) never belong to a date/range filter.
         query = query.filter(CalendarTask.date.isnot(None))
     if date:
@@ -358,13 +359,16 @@ def list_tasks(
         query = query.filter(CalendarTask.date >= _parse_date(start))
     if end:
         query = query.filter(CalendarTask.date <= _parse_date(end))
+    # Unfiltered scans default to 200 rows; date-bounded range views (calendar/planning)
+    # default to 1000 so busy months are not truncated at 200 (#2019).
+    effective_limit = limit if limit is not None else (1000 if has_date_filter else 200)
     total = query.count()
     query = (
         query.order_by(CalendarTask.date.asc(), CalendarTask.start_time.asc().nullslast(), CalendarTask.id.asc())
         .offset(offset)
-        .limit(limit)
+        .limit(effective_limit)
     )
-    add_pagination_headers(response, total=total, limit=limit, offset=offset)
+    add_pagination_headers(response, total=total, limit=effective_limit, offset=offset)
     # joinedload: _task_out reads task.goal.title for goal_title — avoids an
     # N+1 on range listings (#goal-planning-calendar).
     return [_task_out(t) for t in query.options(joinedload(CalendarTask.goal)).all()]

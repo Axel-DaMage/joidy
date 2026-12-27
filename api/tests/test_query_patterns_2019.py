@@ -248,6 +248,12 @@ def test_item4_calendar_tasks_pagination(client: TestClient, db_session: Session
     assert len(res_page3.json()) == 1
     assert res_page3.headers["X-Has-More"] == "false"
 
+    # Date-bounded range queries default to 1000 so busy calendar months aren't truncated at 200.
+    res_range = client.get("/calendar/tasks", params={"start": "2099-08-01", "end": "2099-08-31"})
+    assert res_range.status_code == 200
+    assert len(res_range.json()) == 5
+    assert res_range.headers["X-Page-Size"] == "1000"
+
     # Validation bounds.
     assert client.get("/calendar/tasks", params={"limit": 0}).status_code == 422
     assert client.get("/calendar/tasks", params={"limit": 1001}).status_code == 422
