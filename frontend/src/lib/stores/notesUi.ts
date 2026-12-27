@@ -45,7 +45,8 @@
  *    Derived stores (filtered, tree, flatNodes, editorNote, hasPrev,
  *    hasNext) recompute from their sources.
  */
-import { writable, derived, type Readable } from 'svelte/store';
+import { writable, derived, get, type Readable } from 'svelte/store';
+import { t } from 'svelte-i18n';
 // NOTE: `$app/env` is the canonical module in this codebase's Kit version
 // (see src/env.ts, `$app/env/public`) — `$app/environment` does not exist.
 import { browser } from '$app/env';
@@ -105,7 +106,12 @@ export const editorNote = derived(
   ([$editingNew, $isMomentary, $momentaryDraft, $selectedNote]) =>
     $editingNew
       ? $isMomentary
-        ? ({ ...$momentaryDraft, id: -1, source: 'momentary' } as Note)
+        ? ({
+            ...$momentaryDraft,
+            title: $momentaryDraft.title || get(t)('notesPage.momentaryTitle'),
+            id: -1,
+            source: 'momentary',
+          } as Note)
         : null
       : $selectedNote
 );

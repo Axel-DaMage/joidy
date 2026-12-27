@@ -165,9 +165,6 @@ export function openMomentary() {
   ui.selectedNote.set(null);
   ui.showEditor.set(true);
   ui.editingNew.set(true);
-  ui.momentaryDraft.update((draft) =>
-    draft.title ? draft : { ...draft, title: get(t)('notesPage.momentaryTitle') }
-  );
   ui.isMomentary.set(true);
   ui.dailySourcePath.set(null);
   ui.newNoteFolderPath.set(null);
