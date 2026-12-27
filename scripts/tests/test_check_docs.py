@@ -143,10 +143,12 @@ class TestCheckDocs(unittest.TestCase):
     def test_ratchet_grow_shrink_and_update(self) -> None:
         _write(self.root / "docs" / "doc.md", "Broken: `api/missing.py`\n")
 
-        # Unbaselined drift fails
+        # Unbaselined drift fails, and --update refuses to admit new drift into an existing baseline
         self.assertEqual(check_docs.run_checks(self.root), 1)
+        self.assertEqual(check_docs.run_checks(self.root, update=True), 1)
 
-        # --update pins it in baseline, then check passes
+        # Initializing a fresh baseline pins pre-existing debt, then check passes
+        (self.root / "scripts" / "docs_baseline.txt").unlink()
         self.assertEqual(check_docs.run_checks(self.root, update=True), 0)
         self.assertEqual(check_docs.run_checks(self.root), 0)
 

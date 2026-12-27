@@ -316,14 +316,21 @@ def run_checks(
     )
     live_entries = set(doc_findings) | set(env_missing)
 
-    if update:
-        write_baseline(sorted(live_entries), baseline_file=baseline_path)
-        print(f"Wrote {baseline_path.relative_to(repo_root)}: {len(live_entries)} baselined item(s)")
-        return 0
-
+    baseline_exists = baseline_path.exists()
     baseline_entries = set(_read_lines(baseline_path))
     grown = sorted(live_entries - baseline_entries)
     shrunk = sorted(baseline_entries - live_entries)
+
+    if update:
+        if baseline_exists and grown:
+            for entry in grown:
+                print(f"FAIL  refusing to admit NEW drift into baseline ({entry})")
+            print("\n--update only tightens the ratchet; fix new drift instead of baselining it")
+            return 1
+        updated = sorted(baseline_entries & live_entries) if baseline_exists else sorted(live_entries)
+        write_baseline(updated, baseline_file=baseline_path)
+        print(f"Wrote {baseline_path.relative_to(repo_root)}: {len(updated)} baselined item(s)")
+        return 0
 
     failures: list[str] = []
     for entry in grown:
