@@ -17,11 +17,14 @@
   let repoPickerOpen = $state(false);
   let showAdvancedGitSync = $state(false);
 
+  const TRUTHY_BOOLS = ['1', 'true', 'yes', 'on', 't', 'y'];
   const gitSyncEnabled = $derived(
-    (systemConfig.git_sync_enabled ?? '')
-      .trim()
-      .replace(/^['"]|['"]$/g, '')
-      .toLowerCase() === 'true'
+    TRUTHY_BOOLS.includes(
+      (systemConfig.git_sync_enabled ?? '')
+        .trim()
+        .replace(/^['"]|['"]$/g, '')
+        .toLowerCase()
+    )
   );
 
   function toggleGitSync() {

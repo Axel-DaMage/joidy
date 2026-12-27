@@ -224,6 +224,39 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
     # deliberate clear (#1304).
     update_data = {k: v for k, v in update_data.items() if k in CLEARABLE_KEYS or (v or "").strip()}
 
+    # Validate git_sync_* settings before any side-effecting updates (such as
+    # vault_inbox_folder rename) so invalid values fail the whole request cleanly.
+    truthy_bools = {"1", "true", "yes", "on", "t", "y"}
+    falsy_bools = {"0", "false", "no", "off", "f", "n"}
+    for interval_key in ("git_sync_commit_interval", "git_sync_push_interval"):
+        if interval_key in update_data:
+            stripped = update_data[interval_key].strip()
+            if not (stripped.isascii() and stripped.isdigit()) or int(stripped) < 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid value for '{interval_key}': must be a positive integer",
+                )
+            update_data[interval_key] = str(int(stripped))
+    if "git_sync_enabled" in update_data:
+        normalized = update_data["git_sync_enabled"].strip().strip("'\"").lower()
+        if normalized in truthy_bools:
+            update_data["git_sync_enabled"] = "true"
+        elif normalized in falsy_bools:
+            update_data["git_sync_enabled"] = "false"
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid value for 'git_sync_enabled': must be a boolean ('true' or 'false')",
+            )
+    if "git_sync_merge_strategy" in update_data:
+        normalized = update_data["git_sync_merge_strategy"].strip().strip("'\"").lower()
+        if normalized not in ("merge", "rebase"):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid value for 'git_sync_merge_strategy': must be 'merge' or 'rebase'",
+            )
+        update_data["git_sync_merge_strategy"] = normalized
+
     # Managed vault inbox folder (#1811): DB-backed (system_config), not .env.
     # Apply — incl. the disk rename/adopt/create matrix — BEFORE touching
     # .env so a rejected name fails the whole request cleanly.
@@ -260,30 +293,6 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
                             status_code=400,
                             detail=f"Invalid value for '{short_key}': folder must be a safe vault-relative path",
                         )
-                if short_key in ("git_sync_commit_interval", "git_sync_push_interval"):
-                    stripped = value.strip()
-                    if not (stripped.isascii() and stripped.isdigit()) or int(stripped) < 1:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Invalid value for '{short_key}': must be a positive integer",
-                        )
-                    value = str(int(stripped))
-                elif short_key == "git_sync_enabled":
-                    normalized = value.strip().lower()
-                    if normalized not in ("true", "false"):
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Invalid value for '{short_key}': must be 'true' or 'false'",
-                        )
-                    value = normalized
-                elif short_key == "git_sync_merge_strategy":
-                    normalized = value.strip().lower()
-                    if normalized not in ("merge", "rebase"):
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Invalid value for '{short_key}': must be 'merge' or 'rebase'",
-                        )
-                    value = normalized
                 try:
                     env_vars[env_key] = validate_env_value(env_key, value)
                 except ValueError as exc:
