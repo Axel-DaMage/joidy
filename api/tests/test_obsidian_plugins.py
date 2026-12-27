@@ -202,3 +202,14 @@ def test_put_plugin_config_validation_and_404(client: TestClient, db_session):
     # Invalid plugin ID -> 400
     r_invalid_id = client.put("/integrations/obsidian/plugins/..bad/config", json={"a": 1})
     assert r_invalid_id.status_code == 400
+
+    # Compact payload that expands past _MAX_CONFIG_BYTES when pretty-printed -> 400
+    compact_over_limit = {f"k{i}": 1 for i in range(90_000)}
+    raw_compact = json.dumps(compact_over_limit, separators=(",", ":")).encode("utf-8")
+    assert len(raw_compact) < plugins_router._MAX_CONFIG_BYTES
+    r_expanded = client.put(
+        "/integrations/obsidian/plugins/obsidian-git/config",
+        content=raw_compact,
+        headers={"Content-Type": "application/json"},
+    )
+    assert r_expanded.status_code == 400

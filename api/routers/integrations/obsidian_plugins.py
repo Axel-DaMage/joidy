@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -151,25 +153,43 @@ def _find_plugin_dir(plugins_root: Path, plugin_id: str) -> Path | None:
     return name_fallback
 
 
-def _write_vault_data_json(plugin_id: str, config: dict[str, Any]) -> bool:
-    """Write ``data.json`` to the vault's plugin directory when it exists.
+def _write_vault_data_json(plugin_id: str, serialized: str) -> bool:
+    """Atomically write ``data.json`` to the vault's plugin directory when it exists.
 
     Confined strictly inside ``{obsidian_vault_path}/.obsidian/plugins/`` so
     a crafted plugin ID or symlink can never write outside the plugins folder.
+    Uses a temporary file + ``os.replace`` so a mid-write failure (e.g. ENOSPC)
+    never truncates the existing ``data.json``.
     """
     plugins_root = Path(settings.obsidian_vault_path) / ".obsidian" / "plugins"
     plugin_dir = _find_plugin_dir(plugins_root, plugin_id)
     if plugin_dir is None:
         return False
     data_path = plugin_dir / "data.json"
+    tmp_path: Path | None = None
     try:
         # Also verify data_path itself is not a symlink escaping plugin_dir.
         if data_path.is_symlink():
             data_path.resolve().relative_to(plugin_dir)
-        serialized = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
-        data_path.write_text(serialized, encoding="utf-8")
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=plugin_dir,
+            prefix=".data.json.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(serialized)
+            tmp_file.flush()
+        os.replace(tmp_path, data_path)
         return True
     except (OSError, ValueError) as exc:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         logger.warning("[obsidian-plugins] Could not write data.json to vault: %s", type(exc).__name__)
         return False
 
@@ -278,6 +298,10 @@ async def update_plugin_config(
     if not isinstance(parsed, dict):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Config payload must be a JSON object")
 
+    serialized = json.dumps(parsed, indent=2, ensure_ascii=False) + "\n"
+    if len(serialized.encode("utf-8")) > _MAX_CONFIG_BYTES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Serialized config exceeds size limit")
+
     row = db.query(ObsidianPluginConfig).filter(ObsidianPluginConfig.plugin_id == plugin_id).first()
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plugin not found")
@@ -286,7 +310,7 @@ async def update_plugin_config(
     db.commit()
     db.refresh(row)
 
-    written = _write_vault_data_json(plugin_id, parsed)
+    written = _write_vault_data_json(plugin_id, serialized)
     return ObsidianPluginConfigWriteOut(
         plugin_id=row.plugin_id,
         config=row.config_json if isinstance(row.config_json, dict) else {},
