@@ -824,7 +824,7 @@
     {#if $chunkUpdateAvailable}
       <UpdateToast
         role="alert"
-        message={$t('pwa.updateAvailable')}
+        message={$t('pwa.staleChunk')}
         actionLabel={$t('common.reload')}
         onAction={() => window.location.reload()}
         dismissLabel={$t('common.close')}
