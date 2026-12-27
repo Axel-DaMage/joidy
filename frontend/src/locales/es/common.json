@@ -2578,5 +2578,38 @@
       "minutesShort": "{count} min",
       "launchBtn": "Entrar en modo foco"
     }
+  },
+  "createRepo": {
+    "button": "Crear nuevo repo",
+    "title": "Crear repositorio de GitHub para el vault",
+    "nameLabel": "Nombre del repositorio",
+    "namePlaceholder": "mi-obsidian-vault",
+    "nameError": "Usa minúsculas, números y guiones (debe empezar y terminar con letra o número, mínimo 2 caracteres).",
+    "descriptionLabel": "Descripción (opcional)",
+    "descriptionPlaceholder": "Vault personal de Obsidian sincronizado con Joidy",
+    "visibilityLabel": "Visibilidad",
+    "private": "Privado",
+    "public": "Público",
+    "orgLabel": "Propietario / Organización",
+    "personalAccount": "Cuenta personal",
+    "branchLabel": "Nombre de rama",
+    "commitMessageLabel": "Mensaje del commit inicial",
+    "autoPushLabel": "Hacer push automático a GitHub",
+    "submitPush": "Crear y subir",
+    "submitCommit": "Crear y commitear",
+    "cancel": "Cancelar",
+    "done": "Listo",
+    "retry": "Reintentar",
+    "openOnGithub": "Abrir en GitHub",
+    "successTitle": "Repositorio inicializado",
+    "successPushed": "Tu vault fue commiteado y subido a GitHub.",
+    "successCommitted": "Repositorio creado y commit inicial guardado localmente (push omitido).",
+    "partialTitle": "Repositorio creado, pero falló la sincronización local",
+    "partialHint": "El repositorio en GitHub se conservó (no se eliminó). Corrige el problema e intenta sincronizar de nuevo.",
+    "stepCreate": "Creando repositorio en GitHub",
+    "stepInit": "Inicializando Git en el vault",
+    "stepCommit": "Creando commit inicial",
+    "stepPush": "Subiendo a GitHub",
+    "errorGeneric": "No se pudo inicializar el repositorio."
   }
 }

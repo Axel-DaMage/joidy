@@ -353,3 +353,91 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
         assert (self.vault / "remote-only.md").exists()
         assert await git.has_conflicts() is False
         assert _git("log", "-1", "--format=%an <%ae>", cwd=self.vault) == "joidy-bot <bot@joidy.local>"
+
+    async def test_init_vault_repo_fresh_vault_and_push(self):
+        """#770: init_vault_repo initializes git, creates .gitignore, commits, and pushes."""
+        (self.vault / "welcome.md").write_text("# Hello vault\n")
+        git = GitService(self.vault)
+        res = await git.init_vault_repo(
+            str(self.remote),
+            branch="main",
+            commit_message="Initial commit from Joidy",
+            auto_push=True,
+        )
+        assert res["ok"] is True
+        assert res["branch"] == "main"
+        assert res["commitSha"]
+        assert res["pushed"] is True
+        assert res["remote"] == "origin"
+        assert res["gitignoreCreated"] is True
+        assert res["failedStep"] is None
+
+        gi = (self.vault / ".gitignore").read_text(encoding="utf-8")
+        for expected in (
+            ".obsidian/workspace.json",
+            ".obsidian/workspace-mobile.json",
+            ".obsidian/cache",
+            ".trash/",
+            "_joidy/",
+        ):
+            assert expected in gi, f"missing {expected} in .gitignore"
+
+        assert _git("log", "-1", "--format=%s", cwd=self.vault) == "Initial commit from Joidy"
+        assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == res["commitSha"]
+
+    async def test_init_vault_repo_preserves_existing_gitignore(self):
+        """#770: an existing .gitignore must never be overwritten."""
+        (self.vault / ".gitignore").write_text("custom-ignore/\n", encoding="utf-8")
+        (self.vault / "note.md").write_text("content\n")
+        git = GitService(self.vault)
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert res["gitignoreCreated"] is False
+        assert (self.vault / ".gitignore").read_text(encoding="utf-8") == "custom-ignore/\n"
+
+    async def test_init_vault_repo_auto_push_false(self):
+        """#770: auto_push=False creates local commit and skips only the push."""
+        (self.vault / "draft.md").write_text("draft\n")
+        git = GitService(self.vault)
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=False)
+        assert res["ok"] is True
+        assert res["commitSha"]
+        assert res["pushed"] is False
+        assert _git("branch", "-a", cwd=self.remote) == ""
+
+    async def test_init_vault_repo_reuses_existing_repo_and_uses_joidy_origin(self):
+        """#770: non-destructive on existing repo with origin taken and dirty tree."""
+        other_remote = self.tmp_path / "other.git"
+        other_remote.mkdir()
+        _git("init", "--bare", cwd=other_remote)
+
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote(str(other_remote))
+        _commit_file(self.vault, "existing.md", "keep me")
+        (self.vault / "uncommitted.md").write_text("unsaved note\n")
+
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert res["remote"] == "joidy-origin"
+        assert res["pushed"] is True
+        # Original origin must be untouched.
+        assert _git("remote", "get-url", "origin", cwd=self.vault) == str(other_remote)
+        assert _git("remote", "get-url", "joidy-origin", cwd=self.vault) == str(self.remote)
+        # Existing and uncommitted files were preserved and committed.
+        tree_files = _git("ls-tree", "--name-only", "HEAD", cwd=self.vault)
+        assert "existing.md" in tree_files
+        assert "uncommitted.md" in tree_files
+        assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == res["commitSha"]
+
+    async def test_init_vault_repo_push_failure_reports_step_and_commit_sha(self):
+        """#770: push failure reports failedStep='push' while preserving commitSha."""
+        (self.vault / "note.md").write_text("hello\n")
+        missing_remote = str(self.tmp_path / "does-not-exist.git")
+        git = GitService(self.vault)
+        res = await git.init_vault_repo(missing_remote, branch="main", auto_push=True)
+        assert res["ok"] is False
+        assert res["failedStep"] == "push"
+        assert res["commitSha"]
+        assert res["pushed"] is False
+        assert res["detail"].startswith("push:")

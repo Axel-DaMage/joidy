@@ -112,6 +112,40 @@ class CreateCommentRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=65536)
 
 
+_INIT_REPO_NAME_RE = r"^[a-z0-9]([a-z0-9-])*[a-z0-9]$"
+_BRANCH_NAME_RE = r"^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+
+
+class InitVaultRepoRequest(BaseModel):
+    name: str = Field(
+        ...,
+        min_length=2,
+        max_length=100,
+        pattern=_INIT_REPO_NAME_RE,
+        description="Repository name (lowercase alphanumeric and hyphens, no spaces)",
+    )
+    description: str | None = Field(default=None, max_length=350)
+    private: bool = Field(default=True, description="Create a private repository (default: true)")
+    org: str | None = Field(default=None, max_length=100, description="Optional GitHub organization login")
+    branch: str = Field(
+        default="main",
+        min_length=1,
+        max_length=200,
+        pattern=_BRANCH_NAME_RE,
+        description="Initial branch name (default: main)",
+    )
+    commit_message: str = Field(
+        default="Initial commit from Joidy",
+        min_length=1,
+        max_length=500,
+        description="Initial commit message",
+    )
+    auto_push: bool = Field(
+        default=True,
+        description="Push initial commit to GitHub; false creates repo and local commit without pushing",
+    )
+
+
 def _headers(optional: bool = False) -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
@@ -530,6 +564,97 @@ async def list_org_repo_branches(
             }
             for b in branches
         ]
+    }
+
+
+@router.post("/vault/init-repo")
+async def init_vault_repo_endpoint(
+    payload: InitVaultRepoRequest,
+    db: Session = Depends(get_db),
+):
+    """Create a GitHub repo, initialize git in the vault, commit, and push (#770).
+
+    When ``auto_push`` is false, creates the GitHub repo and local commit
+    without pushing. When GitHub repo creation succeeds but local git init or
+    push fails, leaves the created repo in place and returns ``partial: true``
+    with the failed step in ``detail`` (no destructive auto-delete).
+    """
+    if ".." in payload.branch or payload.branch.endswith(("/", ".lock")):
+        raise HTTPException(status_code=422, detail="Invalid branch name")
+
+    org = _repo_part(payload.org.strip()) if payload.org and payload.org.strip() else None
+
+    created = await gh_svc.create_repo(
+        name=payload.name,
+        description=payload.description,
+        private=payload.private,
+        org=org,
+    )
+    clear_github_cache()
+
+    repo_url = created.get("html_url") or ""
+    clone_url = created.get("clone_url") or (f"{repo_url}.git" if repo_url else "")
+    full_name = created.get("full_name") or (f"{org}/{payload.name}" if org else payload.name)
+
+    try:
+        gh_svc.sync_repos_to_db(db, [created], org_login=org, complete=False)
+    except Exception:
+        logger.warning("github_repos sync failed after create_repo for %s", full_name, exc_info=True)
+
+    init_result = await gh_svc.init_vault_repo(
+        clone_url,
+        payload.branch,
+        commit_message=payload.commit_message,
+        auto_push=payload.auto_push,
+        token=settings.github_token or None,
+    )
+
+    if not init_result.get("ok"):
+        return {
+            "ok": False,
+            "partial": True,
+            "repoUrl": repo_url,
+            "cloneUrl": clone_url,
+            "fullName": full_name,
+            "branch": init_result.get("branch") or payload.branch,
+            "commitSha": init_result.get("commitSha"),
+            "pushed": False,
+            "remote": init_result.get("remote") or "origin",
+            "gitignoreCreated": bool(init_result.get("gitignoreCreated", False)),
+            "failedStep": init_result.get("failedStep") or "init",
+            "detail": init_result.get("detail") or "Vault git initialization failed",
+        }
+
+    try:
+        from models.vault_git import VaultGitLink
+        from routers.vault import DEFAULT_VAULT_ID, _notify_worker_reload
+
+        link = db.query(VaultGitLink).filter(VaultGitLink.vault_id == DEFAULT_VAULT_ID).first()
+        if link is None:
+            link = VaultGitLink(vault_id=DEFAULT_VAULT_ID, repo_url=clone_url)
+            db.add(link)
+        else:
+            link.repo_url = clone_url
+        link.branch = init_result.get("branch") or payload.branch
+        link.auth_ref = "env:GITHUB_TOKEN"
+        db.commit()
+        await _notify_worker_reload()
+    except Exception:
+        logger.warning("vault_git_link update failed after init-repo for %s", full_name, exc_info=True)
+
+    return {
+        "ok": True,
+        "partial": False,
+        "repoUrl": repo_url,
+        "cloneUrl": clone_url,
+        "fullName": full_name,
+        "branch": init_result.get("branch") or payload.branch,
+        "commitSha": init_result.get("commitSha"),
+        "pushed": bool(init_result.get("pushed", False)),
+        "remote": init_result.get("remote") or "origin",
+        "gitignoreCreated": bool(init_result.get("gitignoreCreated", False)),
+        "failedStep": None,
+        "detail": init_result.get("detail") or "",
     }
 
 

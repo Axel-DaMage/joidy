@@ -2578,5 +2578,38 @@
       "minutesShort": "{count} min",
       "launchBtn": "Enter focus mode"
     }
+  },
+  "createRepo": {
+    "button": "Create new repo",
+    "title": "Create GitHub repository for vault",
+    "nameLabel": "Repository name",
+    "namePlaceholder": "my-obsidian-vault",
+    "nameError": "Use lowercase letters, numbers, and hyphens (must start and end with a letter or number, at least 2 characters).",
+    "descriptionLabel": "Description (optional)",
+    "descriptionPlaceholder": "Personal Obsidian vault synced with Joidy",
+    "visibilityLabel": "Visibility",
+    "private": "Private",
+    "public": "Public",
+    "orgLabel": "Owner / Organization",
+    "personalAccount": "Personal account",
+    "branchLabel": "Branch name",
+    "commitMessageLabel": "Initial commit message",
+    "autoPushLabel": "Push initial commit to GitHub automatically",
+    "submitPush": "Create and push",
+    "submitCommit": "Create and commit",
+    "cancel": "Cancel",
+    "done": "Done",
+    "retry": "Try again",
+    "openOnGithub": "Open on GitHub",
+    "successTitle": "Repository initialized",
+    "successPushed": "Your vault has been committed and pushed to GitHub.",
+    "successCommitted": "Repository created and initial commit saved locally (push skipped).",
+    "partialTitle": "Repository created, but local sync failed",
+    "partialHint": "The GitHub repository was kept in place (not deleted). Resolve the issue below and sync again.",
+    "stepCreate": "Creating repository on GitHub",
+    "stepInit": "Initializing Git in vault",
+    "stepCommit": "Creating initial commit",
+    "stepPush": "Pushing to GitHub",
+    "errorGeneric": "Could not initialize repository."
   }
 }

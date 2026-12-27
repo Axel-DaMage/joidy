@@ -38,12 +38,15 @@ DEFAULT_AUTHOR_NAME = "joidy-bot"
 DEFAULT_AUTHOR_EMAIL = "bot@joidy.local"
 
 # Written to .gitignore on init/adopt when the vault has none, so Obsidian
-# internals and OS cruft are not committed (#768: "respect .gitignore").
+# internals and OS cruft are not committed (#768, #770).
 DEFAULT_GITIGNORE = """\
 # joidy vault sync defaults
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
 .obsidian/workspace*
 .obsidian/cache
 .trash/
+_joidy/
 .DS_Store
 """
 
@@ -388,10 +391,10 @@ class GitService:
         sha = await self._checked("rev-parse", "HEAD")
         return sha.strip()
 
-    async def push(self, branch: str | None = None) -> str:
-        """Push ``branch`` (or HEAD's upstream) to origin, setting upstream."""
-        await self._assert_origin_allowed(push=True)
-        args = ["push", "-u", "origin"]
+    async def push(self, branch: str | None = None, *, remote: str = "origin") -> str:
+        """Push ``branch`` (or HEAD's upstream) to ``remote``, setting upstream."""
+        await self._assert_remote_allowed(remote, push=True)
+        args = ["push", "-u", remote]
         target = branch or await self.current_branch()
         if target:
             args += [f"HEAD:{target}"]
@@ -401,3 +404,115 @@ class GitService:
         if rc != 0:
             raise GitError(redact(err.strip() or out.strip() or "git push failed"))
         return redact((out + err).strip())
+
+    async def _assert_remote_allowed(self, remote: str, *, push: bool = False) -> None:
+        """Re-validate every configured URL on ``remote`` before a remote call."""
+        args = ["remote", "get-url", "--all"]
+        if push:
+            args.append("--push")
+        args.append(remote)
+        rc, out, _ = await self._run(*args)
+        if rc != 0:
+            return
+        for line in out.splitlines():
+            if line.strip():
+                assert_remote_allowed(line)
+
+    async def init_vault_repo(
+        self,
+        repo_url: str,
+        branch: str = "main",
+        *,
+        commit_message: str = "Initial commit from Joidy",
+        auto_push: bool = True,
+    ) -> dict:
+        """Non-destructively initialize the vault as a git repo and push (#770).
+
+        Reuses an existing git repo and preserves uncommitted changes. Uses
+        ``origin`` when absent (or already pointing to ``repo_url``) and falls
+        back to ``joidy-origin`` when ``origin`` is taken by another URL. Never
+        force-pushes and never overwrites an existing ``.gitignore``.
+
+        Returns a structured dict with ``ok``, ``branch``, ``commitSha``,
+        ``pushed``, ``remote``, ``gitignoreCreated``, ``failedStep``, and
+        ``detail`` so partial failures (e.g. commit succeeded, push failed)
+        report the exact step that failed.
+        """
+        step = "init"
+        remote_name = "origin"
+        gitignore_created = False
+        commit_sha: str | None = None
+        try:
+            self.vault_path.mkdir(parents=True, exist_ok=True)
+            already_repo = await self.is_repo()
+            if not already_repo:
+                await self._checked("init")
+                await self._checked("symbolic-ref", "HEAD", f"refs/heads/{branch}")
+            else:
+                # Existing repo with no commits yet: point unborn HEAD at branch.
+                rc_head, _, _ = await self._run("rev-parse", "--verify", "HEAD")
+                if rc_head != 0:
+                    await self._checked("symbolic-ref", "HEAD", f"refs/heads/{branch}")
+
+            step = "remote"
+            assert_remote_allowed(repo_url)
+            rc, existing_url, _ = await self._run("remote", "get-url", "origin")
+            if rc != 0:
+                await self._checked("remote", "add", "origin", repo_url)
+                remote_name = "origin"
+            elif existing_url.strip() == repo_url.strip():
+                remote_name = "origin"
+            else:
+                remote_name = "joidy-origin"
+                rc2, _, _ = await self._run("remote", "add", remote_name, repo_url)
+                if rc2 != 0:
+                    await self._checked("remote", "set-url", remote_name, repo_url)
+
+            step = "gitignore"
+            gitignore_created = await self.ensure_gitignore()
+
+            step = "commit"
+            commit_sha = await self.commit(commit_message)
+            if commit_sha is None:
+                rc_head, out_head, _ = await self._run("rev-parse", "HEAD")
+                if rc_head == 0 and out_head.strip():
+                    commit_sha = out_head.strip()
+
+            pushed = False
+            if auto_push:
+                step = "push"
+                await self.push(branch=branch, remote=remote_name)
+                pushed = True
+
+            return {
+                "ok": True,
+                "branch": branch,
+                "commitSha": commit_sha,
+                "pushed": pushed,
+                "remote": remote_name,
+                "gitignoreCreated": gitignore_created,
+                "failedStep": None,
+                "detail": "pushed" if pushed else "committed",
+            }
+        except GitError as exc:
+            return {
+                "ok": False,
+                "branch": branch,
+                "commitSha": commit_sha,
+                "pushed": False,
+                "remote": remote_name,
+                "gitignoreCreated": gitignore_created,
+                "failedStep": step,
+                "detail": f"{step}: {exc.detail}",
+            }
+        except OSError as exc:
+            return {
+                "ok": False,
+                "branch": branch,
+                "commitSha": commit_sha,
+                "pushed": False,
+                "remote": remote_name,
+                "gitignoreCreated": gitignore_created,
+                "failedStep": step,
+                "detail": f"{step}: {type(exc).__name__}",
+            }

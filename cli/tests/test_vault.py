@@ -76,3 +76,68 @@ def test_vault_op_error_propagates(invoke, api):
     api.respond["fn"] = lambda req: httpx.Response(503, json={"detail": "worker unreachable"})
     result = invoke("vault", "pull")
     assert result.exit_code != 0
+
+
+def test_vault_init_repo(invoke, api):
+    resp_payload = {
+        "ok": True,
+        "partial": False,
+        "repoUrl": "https://github.com/alice/my-vault",
+        "branch": "main",
+        "commitSha": "deadbeef",
+        "pushed": True,
+    }
+    api.respond["fn"] = lambda req: httpx.Response(200, json=resp_payload)
+    result = invoke("vault", "init-repo", "--name", "my-vault", "--description", "My notes")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "POST"
+    assert req.url.path == "/integrations/github/vault/init-repo"
+    body = last_body(api)
+    assert body == {
+        "name": "my-vault",
+        "description": "My notes",
+        "private": True,
+        "branch": "main",
+        "commit_message": "Initial commit from Joidy",
+        "auto_push": True,
+    }
+    assert output_json(result)["repoUrl"] == "https://github.com/alice/my-vault"
+
+
+def test_vault_init_repo_org_and_no_auto_push(invoke, api):
+    resp_payload = {
+        "ok": True,
+        "partial": False,
+        "repoUrl": "https://github.com/acme/team-vault",
+        "branch": "notes",
+        "commitSha": "1234567",
+        "pushed": False,
+    }
+    api.respond["fn"] = lambda req: httpx.Response(200, json=resp_payload)
+    result = invoke(
+        "vault",
+        "init-repo",
+        "--name",
+        "team-vault",
+        "--org",
+        "acme",
+        "--public",
+        "--branch",
+        "notes",
+        "--commit-message",
+        "Bootstrap",
+        "--no-auto-push",
+    )
+    assert result.exit_code == 0, combined(result)
+    body = last_body(api)
+    assert body["org"] == "acme"
+    assert body["private"] is False
+    assert body["branch"] == "notes"
+    assert body["commit_message"] == "Bootstrap"
+    assert body["auto_push"] is False
+
+
+def test_vault_init_repo_requires_name_non_tty(invoke):
+    result = invoke("vault", "init-repo", stdin="")
+    assert result.exit_code == 2

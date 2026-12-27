@@ -471,3 +471,38 @@ async def manual_push() -> dict:
 
 async def manual_commit(message: str | None = None) -> dict:
     return await _manual_op("commit", message)
+
+
+async def manual_init_repo(
+    repo_url: str,
+    branch: str = "main",
+    *,
+    commit_message: str = "Initial commit from Joidy",
+    auto_push: bool = True,
+    token: str | None = None,
+) -> dict:
+    """One-click vault repo initialization triggered by the API (#770).
+
+    Serialized behind ``_op_lock`` so it never interleaves with background
+    git sync. Works even if ``GIT_SYNC_ENABLED`` is off because this is an
+    explicit user-initiated action.
+    """
+    global _git
+    git = GitService(settings.vault_path, token=token)
+    async with _op_lock:
+        result = await git.init_vault_repo(
+            repo_url,
+            branch=branch,
+            commit_message=commit_message,
+            auto_push=auto_push,
+        )
+        if result.get("ok"):
+            _git = git
+            _state["branch"] = result.get("branch") or branch
+            _state["detail"] = result.get("detail") or ""
+            now = _now_iso()
+            if result.get("commitSha"):
+                _state["last_commit_at"] = now
+            if result.get("pushed"):
+                _state["last_push_at"] = now
+    return result

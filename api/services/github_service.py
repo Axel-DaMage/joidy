@@ -226,6 +226,135 @@ async def get_org_repo_branches(
     )
 
 
+# ── One-click vault repo initialization (#770) ──────────────────────────
+_WORKER_INIT_TIMEOUT = 130.0
+
+
+async def create_repo(
+    name: str,
+    description: str | None = None,
+    private: bool = True,
+    org: str | None = None,
+) -> dict:
+    """Create a GitHub repository for the authenticated user or an org (#770).
+
+    Calls ``POST /user/repos`` when ``org`` is omitted or
+    ``POST /orgs/{org}/repos`` when ``org`` is provided. Maps GitHub 422
+    ``already exists`` responses to HTTP 409 so callers can distinguish
+    duplicate repository names from other validation errors.
+    """
+    payload: dict[str, Any] = {
+        "name": name,
+        "private": private,
+        "auto_init": False,
+    }
+    if description is not None and description.strip():
+        payload["description"] = description.strip()
+
+    url = f"/orgs/{org}/repos" if org else "/user/repos"
+    async with http_client(timeout=30.0) as client:
+        r = await client.post(f"{GITHUB_API}{url}", headers=_api_headers(), json=payload)
+        if r.status_code == 422:
+            msg = "Repository creation failed"
+            try:
+                body = r.json()
+                errors = body.get("errors") or []
+                for err in errors:
+                    err_msg = str(err.get("message") or "")
+                    if "already exists" in err_msg.lower():
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Repository '{name}' already exists",
+                        )
+                if body.get("message"):
+                    msg = str(body["message"])
+            except HTTPException:
+                raise
+            except Exception:
+                pass
+            raise HTTPException(status_code=422, detail=msg)
+        check_response(r)
+        return dict(r.json())
+
+
+async def init_vault_repo(
+    repo_url: str,
+    branch: str = "main",
+    *,
+    commit_message: str = "Initial commit from Joidy",
+    auto_push: bool = True,
+    token: str | None = None,
+) -> dict:
+    """Initialize git in the vault, commit, and optionally push via worker (#770).
+
+    Delegates git execution to the worker's ``POST /git/init-repo`` (which runs
+    ``GitService.init_vault_repo`` where ``git`` and ``/vault`` live). Returns
+    a structured dict with ``ok``, ``branch``, ``commitSha``, ``pushed``,
+    ``remote``, ``gitignoreCreated``, ``failedStep``, and ``detail`` so partial
+    failures can be surfaced without deleting the remote repository.
+    """
+    headers: dict[str, str] = {}
+    if settings.internal_secret:
+        headers["X-Internal-Secret"] = settings.internal_secret
+    payload = {
+        "repo_url": repo_url,
+        "branch": branch,
+        "commit_message": commit_message,
+        "auto_push": auto_push,
+        "token": token if token is not None else (settings.github_token or None),
+    }
+    try:
+        async with httpx.AsyncClient(timeout=_WORKER_INIT_TIMEOUT) as client:
+            r = await client.post(
+                f"{settings.worker_url}/git/init-repo",
+                json=payload,
+                headers=headers,
+            )
+            r.raise_for_status()
+            data = r.json()
+            if not isinstance(data, dict):
+                return {
+                    "ok": False,
+                    "branch": branch,
+                    "commitSha": None,
+                    "pushed": False,
+                    "remote": "origin",
+                    "gitignoreCreated": False,
+                    "failedStep": "init",
+                    "detail": "init: unexpected worker response",
+                }
+            return dict(data)
+    except httpx.HTTPStatusError as exc:
+        detail = f"worker returned HTTP {exc.response.status_code}"
+        try:
+            err_body = exc.response.json()
+            if isinstance(err_body, dict) and err_body.get("detail"):
+                detail = str(err_body["detail"])
+        except Exception:
+            pass
+        return {
+            "ok": False,
+            "branch": branch,
+            "commitSha": None,
+            "pushed": False,
+            "remote": "origin",
+            "gitignoreCreated": False,
+            "failedStep": "init",
+            "detail": detail,
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "branch": branch,
+            "commitSha": None,
+            "pushed": False,
+            "remote": "origin",
+            "gitignoreCreated": False,
+            "failedStep": "init",
+            "detail": f"init: worker unreachable ({type(exc).__name__})",
+        }
+
+
 # ── DB sync (#766) ───────────────────────────────────────────────────────
 
 

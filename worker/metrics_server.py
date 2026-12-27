@@ -117,7 +117,7 @@ class _MetricsHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
-        if self.path not in ("/git/pull", "/git/push", "/git/commit", "/git/reload"):
+        if self.path not in ("/git/pull", "/git/push", "/git/commit", "/git/reload", "/git/init-repo"):
             self.send_response(404)
             self.end_headers()
             return
@@ -130,13 +130,33 @@ class _MetricsHandler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "detail": "reload requested"})
             return
         length = int(self.headers.get("Content-Length") or 0)
-        message = None
+        body: dict = {}
         if length:
             try:
-                message = json.loads(self.rfile.read(length)).get("message")
+                parsed = json.loads(self.rfile.read(length))
+                if not isinstance(parsed, dict):
+                    self._json(400, {"ok": False, "detail": "JSON body must be an object"})
+                    return
+                body = parsed
             except Exception:
                 self._json(400, {"ok": False, "detail": "invalid JSON body"})
                 return
+        if self.path == "/git/init-repo":
+            repo_url = body.get("repo_url")
+            if not isinstance(repo_url, str) or not repo_url.strip():
+                self._json(400, {"ok": False, "detail": "repo_url is required"})
+                return
+            self._dispatch_git(
+                git_sync_watcher.manual_init_repo(
+                    repo_url=repo_url.strip(),
+                    branch=str(body.get("branch") or "main"),
+                    commit_message=str(body.get("commit_message") or "Initial commit from Joidy"),
+                    auto_push=bool(body.get("auto_push", True)),
+                    token=body.get("token") if isinstance(body.get("token"), str) else None,
+                )
+            )
+            return
+        message = body.get("message")
         if self.path == "/git/pull":
             self._dispatch_git(git_sync_watcher.manual_pull())
         elif self.path == "/git/push":

@@ -119,3 +119,65 @@ def commit(
     """Trigger a manual vault commit via the worker."""
     flags = Flags.make(ctx, json=json, jq=jq, yes=yes, api_url=api_url, token=token)
     _trigger(ctx, "/vault/git/commit", flags, {"message": message})
+
+
+def _require_repo_name(name: str | None) -> str:
+    if name is not None:
+        return name
+    if sys.stdin.isatty():
+        return typer.prompt("Repository name")
+    output.die("--name is required when stdin is not a TTY", output.EXIT_USAGE)
+    raise AssertionError("unreachable")
+
+
+@vault_app.command("init-repo")
+def init_repo(
+    ctx: typer.Context,
+    name: Annotated[
+        str | None,
+        typer.Option("--name", help="New GitHub repository name (lowercase letters, digits, hyphens)."),
+    ] = None,
+    description: Annotated[
+        str | None,
+        typer.Option("--description", "-d", help="Optional repository description."),
+    ] = None,
+    private: Annotated[
+        bool,
+        typer.Option("--private/--public", help="Repository visibility (default: --private)."),
+    ] = True,
+    org: Annotated[
+        str | None,
+        typer.Option("--org", help="GitHub organization login (defaults to personal account)."),
+    ] = None,
+    branch: Annotated[
+        str,
+        typer.Option("--branch", help="Initial branch name (default: main)."),
+    ] = "main",
+    commit_message: Annotated[
+        str,
+        typer.Option("--commit-message", "-m", help="Initial commit message."),
+    ] = "Initial commit from Joidy",
+    auto_push: Annotated[
+        bool,
+        typer.Option("--auto-push/--no-auto-push", help="Push initial commit to GitHub (default: --auto-push)."),
+    ] = True,
+    json: JSONOpt = False,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Create a GitHub repo, initialize git in the vault, commit, and push (#770)."""
+    flags = Flags.make(ctx, json=json, jq=jq, yes=yes, api_url=api_url, token=token)
+    body: dict = {
+        "name": _require_repo_name(name),
+        "private": private,
+        "branch": branch,
+        "commit_message": commit_message,
+        "auto_push": auto_push,
+    }
+    if description is not None:
+        body["description"] = description
+    if org is not None:
+        body["org"] = org
+    flags.emit(client_mod.call(flags.client(), "POST", "/integrations/github/vault/init-repo", body=body))
