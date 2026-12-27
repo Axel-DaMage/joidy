@@ -193,16 +193,16 @@
     white-space: nowrap;
   }
   .prio-goal {
-    color: var(--xp);
+    color: var(--xp-text);
   }
   .prio-urgent {
-    color: #d9534f;
+    color: var(--error);
   }
   .prio-high {
-    color: #e08c3a;
+    color: var(--warning);
   }
   .prio-medium {
-    color: var(--accent);
+    color: var(--xp-text);
   }
   .prio-low {
     color: var(--text-muted);

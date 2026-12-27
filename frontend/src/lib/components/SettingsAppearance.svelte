@@ -14,10 +14,10 @@
   import { t } from 'svelte-i18n';
   import { mapToSupportedLocale, type SupportedLocale } from '$lib/i18n';
 
-  const ICON_PACKS: { value: IconPack; label: string }[] = [
-    { value: 'lucide', label: 'Lucide (Por Defecto)' },
+  const ICON_PACKS: { value: IconPack; label: string }[] = $derived([
+    { value: 'lucide', label: $t('settings.iconPackDefault') },
     { value: 'phosphor', label: 'Phosphor' },
-  ];
+  ]);
 
   // Language selector options (#370). The store holds the full BCP-47 tag
   // (e.g. "es-CL"); we map it to a supported base locale for the dropdown.
@@ -125,14 +125,14 @@
   >
     <div class="row-label">
       <Shapes size={13} />
-      <span id="sa-iconpack-label">Set de Iconos (Alternativa Emojis)</span>
+      <span id="sa-iconpack-label">{$t('settings.iconPack')}</span>
     </div>
     <select class="setting-input mono" aria-labelledby="sa-iconpack-label" bind:value={$activeIconPack}>
       {#each ICON_PACKS as pack (pack.value)}
         <option value={pack.value}>{pack.label}</option>
       {/each}
     </select>
-    <p class="hint" style="margin-top: 2px;">Los iconos cambian en toda la aplicación.</p>
+    <p class="hint" style="margin-top: 2px;">{$t('settings.iconPackHint')}</p>
   </div>
 </div>
 

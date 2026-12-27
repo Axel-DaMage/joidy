@@ -309,7 +309,7 @@
     <WysiwygEditor
       bind:this={wysiwygRef}
       content={wysiwygContent}
-      placeholder="Escribe algo... (guardado automático)"
+      placeholder={$t('noteEditor.visualPlaceholder')}
       onContentChange={handleWysiwygChange}
       onSave={handleSave}
     />
@@ -338,7 +338,7 @@
         onclick={syncVimCaret}
         onkeyup={syncVimCaret}
         onscroll={syncScroll}
-        placeholder="Escribe en markdown... (guardado automático, Ctrl+P para preview)"
+        placeholder={$t('noteEditor.markdownPlaceholder')}
         aria-label={$t('noteEditor.contentLabel')}
         spellcheck="false"></textarea>
     </div>
@@ -465,7 +465,7 @@
 
   .vim-caret-layer :global(.vim-block) {
     background: var(--xp, var(--accent));
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     border-radius: 1px;
   }
 

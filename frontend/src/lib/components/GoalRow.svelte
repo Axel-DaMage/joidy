@@ -538,7 +538,7 @@
   .grow-fail.failed {
     background: var(--error, #ef4444);
     border-color: var(--error, #ef4444);
-    color: #fff;
+    color: var(--surface);
   }
   .grow-archive:hover {
     color: var(--warning, #f59e0b);
@@ -549,8 +549,8 @@
     color: var(--warning, #f59e0b);
   }
   .grow-delete:hover {
-    color: #ef4444;
-    border-color: #ef4444;
+    color: var(--error);
+    border-color: var(--error);
   }
   .grow-pin.pinned {
     color: var(--accent);

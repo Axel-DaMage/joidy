@@ -10,7 +10,7 @@
   <ModalDialog
     open={true}
     title={$deleteMode === 'bulk'
-      ? `¿Eliminar ${$selectedNoteIds.size} nota${$selectedNoteIds.size !== 1 ? 's' : ''}?`
+      ? $t('notesPage.deleteBulkTitle', { values: { count: $selectedNoteIds.size } })
       : $t('notesPage.delete')}
     size="sm"
     onClose={() => ($deleteModalOpen = false)}
@@ -43,7 +43,7 @@
   .delete-modal-actions .btn-danger {
     background: var(--error);
     border-color: var(--error);
-    color: #fff;
+    color: var(--surface);
   }
   .delete-modal-actions .btn-danger:hover {
     opacity: 0.85;

@@ -34,7 +34,7 @@
         logger.warn('Auth status check failed, using fallback session data');
       }
 
-      showNotification('Inicio de sesión exitoso', 'success');
+      showNotification($t('login.success'), 'success');
       // intentional: the reload tears down the whole document anyway (#1003)
       setTimeout(() => {
         window.location.reload();
@@ -180,7 +180,7 @@
   
   .btn-primary {
     background: var(--xp);
-    color: #000;
+    color: var(--xp-contrast-text, var(--bg));
     border: none;
     padding: 12px;
     border-radius: var(--r);

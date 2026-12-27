@@ -584,7 +584,7 @@
 
   .link-btn {
     background: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
     border: none;
     padding: 5px 12px;
     border-radius: var(--r);

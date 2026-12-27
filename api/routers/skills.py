@@ -1,3 +1,5 @@
+from typing import Any
+
 from database import get_db
 from fastapi import APIRouter, Depends
 from models.note import Tag
@@ -10,7 +12,7 @@ router = APIRouter(prefix="/skills", tags=["skills"])
 
 
 @ttl_cache(ignore_params={"db"})
-def _cached_list_skills(db: Session):
+def _cached_list_skills(db: Session) -> Any:
     skills = db.query(Skill).filter(Skill.level != "locked").order_by(Skill.note_count.desc()).all()
     tag_rows = db.query(Tag.id, Tag.name).all()
     tags = dict(tag_rows)
@@ -31,12 +33,12 @@ register_cache_clearer(_cached_list_skills.cache_clear, groups={"skills", "notes
 
 
 @router.get("/")
-def list_skills(db: Session = Depends(get_db)):
+def list_skills(db: Session = Depends(get_db)) -> Any:
     return _cached_list_skills(db)
 
 
 @ttl_cache(ignore_params={"db"})
-def _cached_skill_tree(db: Session):
+def _cached_skill_tree(db: Session) -> Any:
     return get_skill_tree(db)
 
 
@@ -44,12 +46,12 @@ register_cache_clearer(_cached_skill_tree.cache_clear, groups={"skills", "notes"
 
 
 @router.get("/tree")
-def skill_tree(db: Session = Depends(get_db)):
+def skill_tree(db: Session = Depends(get_db)) -> Any:
     return _cached_skill_tree(db)
 
 
 @router.post("/sync")
-def sync(db: Session = Depends(get_db)):
+def sync(db: Session = Depends(get_db)) -> Any:
     updated = sync_skills(db)
     invalidate_cache_groups("skills")
     return {"synced": len(updated), "updates": updated}

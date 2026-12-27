@@ -12,6 +12,7 @@ Fernet is non-deterministic, so ciphertext never matches a literal filter.
 import base64
 import hashlib
 import logging
+from typing import Any
 
 from config import settings
 from cryptography.fernet import Fernet, InvalidToken
@@ -82,12 +83,12 @@ class EncryptedText(TypeDecorator):
     impl = Text
     cache_ok = True
 
-    def process_bind_param(self, value, dialect):  # noqa: ANN001, ANN202
+    def process_bind_param(self, value: Any, dialect: Any) -> str | None:
         if value is None:
             return None
         return encrypt_str(str(value))
 
-    def process_result_value(self, value, dialect):  # noqa: ANN001, ANN202
+    def process_result_value(self, value: Any, dialect: Any) -> str | None:
         if value is None:
             return None
         return decrypt_str_or_plaintext(value)

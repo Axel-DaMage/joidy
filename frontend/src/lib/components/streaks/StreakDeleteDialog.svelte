@@ -153,7 +153,7 @@
     background: var(--error);
     border: none;
     border-radius: var(--r-lg-md);
-    color: white;
+    color: var(--surface);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;

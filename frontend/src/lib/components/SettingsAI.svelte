@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
+  import { splitInlineCode } from '$lib/utils/inlineCode';
   import { devMode } from '$lib/stores/settings';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
@@ -28,14 +30,14 @@
         bind:value={systemConfig.gemini_api_key}
       />
     </div>
-    <p class="hint">Habilita auto-tagging y búsqueda semántica.</p>
+    <p class="hint">{$t('settings.ai.geminiHint')}</p>
 
     <div
       class="row"
       style="flex-direction: column; align-items: stretch; gap: 8px; margin-top: 12px; border-top: 1px solid var(--border-light); padding-top: 10px;"
     >
       <div class="row-label">
-        <span id="sai-openai-label">API OpenAI-compatible</span>
+        <span id="sai-openai-label">{$t('settings.ai.openaiKey')}</span>
         {#if isConfigured('openai_api_key')}<span class="configured-badge">✓</span>{/if}
       </div>
       <input
@@ -59,7 +61,7 @@
         bind:value={systemConfig.openai_base_url}
       />
       <div class="row-label">
-        <span id="sai-llm-label">Modelo LLM</span>
+        <span id="sai-llm-label">{$t('settings.ai.llmModel')}</span>
       </div>
       <input
         type="text"
@@ -70,7 +72,7 @@
         bind:value={systemConfig.llm_model}
       />
       <div class="row-label">
-        <span id="sai-embed-label">Modelo Embeddings</span>
+        <span id="sai-embed-label">{$t('settings.ai.embeddingsModel')}</span>
       </div>
       <input
         type="text"
@@ -81,9 +83,7 @@
         bind:value={systemConfig.embedding_model}
       />
       <p class="hint" style="margin-bottom: 0;">
-        Endpoint OpenAI-compatible (StandardCompute, LiteLLM...). Los embeddings solo se
-        sirven vía Ollama u otro proveedor con <span class="mono">/embeddings</span>. Reinicia
-        ai-service después de guardar.
+        {#each splitInlineCode($t('settings.ai.openaiHint')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
       </p>
     </div>
   </div>

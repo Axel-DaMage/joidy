@@ -243,13 +243,13 @@
     color: var(--text-muted);
   }
   .prio-medium {
-    color: var(--accent);
+    color: var(--xp-text);
   }
   .prio-high {
-    color: #e08c3a;
+    color: var(--warning);
   }
   .prio-urgent {
-    color: #d9534f;
+    color: var(--error);
   }
 
   .chip-ghost {
