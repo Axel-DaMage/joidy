@@ -470,9 +470,10 @@ class GitService:
                     if cur_branch != branch:
                         rc_ref, _, _ = await self._run("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
                         if rc_ref == 0:
+                            current = cur_branch or "detached HEAD"
                             raise GitError(
-                                f"branch '{branch}' already exists while vault is on '{cur_branch or 'detached HEAD'}'; "
-                                f"switch branches manually or specify that branch"
+                                f"branch '{branch}' already exists while vault is on '{current}'; "
+                                "switch branches manually or specify that branch"
                             )
                         await self._checked("checkout", "-b", branch)
 

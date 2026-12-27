@@ -574,7 +574,7 @@ async def list_org_repo_branches(
 async def init_vault_repo_endpoint(
     payload: InitVaultRepoRequest,
     db: Session = Depends(get_db),
-):
+) -> dict[str, Any]:
     """Create a GitHub repo, initialize git in the vault, commit, and push (#770).
 
     When ``auto_push`` is false, creates the GitHub repo and local commit
