@@ -41,12 +41,14 @@
       class:live={status === 'live'}
       class:connecting={status === 'connecting'}
       class:offline={status === 'offline'}
+      data-testid="collab-status"
+      data-status={status}
       title={statusTitle}
       aria-label={statusTitle}
     ></span>
 
     {#if collaborators.length > 0}
-      <div class="avatar-stack" aria-label="Online collaborators">
+      <div class="avatar-stack" data-testid="collab-avatars" aria-label="Online collaborators">
         {#each visibleCollaborators as user (user.clientId ?? user.id)}
           <span
             class="avatar"

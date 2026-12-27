@@ -282,7 +282,7 @@
   .primary-btn {
     padding: 7px 12px;
     background: var(--xp);
-    color: #ffffff;
+    color: var(--xp-contrast-text, var(--bg));
     border: 1px solid transparent;
     border-radius: var(--r);
     font-size: 13px;
