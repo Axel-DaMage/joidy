@@ -35,7 +35,9 @@ def get_assignments(
 def set_assignments(
     ctx: typer.Context,
     date: Annotated[str, typer.Option("--date", "-d", help="Date YYYY-MM-DD.")],
-    goal_id: Annotated[list[int] | None, typer.Option("--goal-id", "-g", help="Goal ID to assign (repeatable).")] = None,
+    goal_id: Annotated[
+        list[int] | None, typer.Option("--goal-id", "-g", help="Goal ID to assign (repeatable).")
+    ] = None,
     mirror_calendar: Annotated[
         bool,
         typer.Option("--mirror-calendar/--no-mirror-calendar", help="Mirror assignments into calendar tasks."),

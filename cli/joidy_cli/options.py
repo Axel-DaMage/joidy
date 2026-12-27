@@ -75,7 +75,9 @@ class Flags:
         eff_output = output_format if output_format is not None else global_opts.get("output_format")
         eff_jq = jq if jq is not None else global_opts.get("jq")
         eff_no_color = no_color or global_opts.get("no_color", False)
-        json_errors = eff_json or (eff_output is not None and eff_output.strip().lower() == "json") or eff_jq is not None
+        json_errors = (
+            eff_json or (eff_output is not None and eff_output.strip().lower() == "json") or eff_jq is not None
+        )
         output.configure(json_errors=json_errors, no_color=eff_no_color)
         return cls(
             json=eff_json,

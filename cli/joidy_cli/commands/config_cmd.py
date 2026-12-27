@@ -39,7 +39,9 @@ def list_config(
 def get_config(
     ctx: typer.Context,
     key: Annotated[str, typer.Argument(help="Configuration key name.")],
-    user_setting: Annotated[bool, typer.Option("--user", help="Read from /user-settings/{key} instead of /config.")] = False,
+    user_setting: Annotated[
+        bool, typer.Option("--user", help="Read from /user-settings/{key} instead of /config.")
+    ] = False,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -70,7 +72,9 @@ def set_config(
     ctx: typer.Context,
     key: Annotated[str, typer.Argument(help="Configuration key name.")],
     value: Annotated[str, typer.Argument(help="New value (parsed as JSON when --user is set).")],
-    user_setting: Annotated[bool, typer.Option("--user", help="Write to /user-settings/{key} instead of /config.")] = False,
+    user_setting: Annotated[
+        bool, typer.Option("--user", help="Write to /user-settings/{key} instead of /config.")
+    ] = False,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,

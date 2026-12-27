@@ -130,7 +130,9 @@ def close(
     ctx: typer.Context,
     day: Annotated[str | None, typer.Option("--day", help="Optional past day YYYY-MM-DD (default: today).")] = None,
     retro: Annotated[str | None, typer.Option("--retro", help="Short end-of-day retrospective note.")] = None,
-    carry_over: Annotated[list[int] | None, typer.Option("--carry-over", help="Goal ID to carry over (repeatable).")] = None,
+    carry_over: Annotated[
+        list[int] | None, typer.Option("--carry-over", help="Goal ID to carry over (repeatable).")
+    ] = None,
     drop: Annotated[list[int] | None, typer.Option("--drop", help="Goal ID to drop (repeatable).")] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,

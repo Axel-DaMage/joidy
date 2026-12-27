@@ -38,7 +38,9 @@ def start(
     ctx: typer.Context,
     minutes: Annotated[int, typer.Option("--minutes", "-m", min=1, max=1440, help="Planned duration in minutes.")] = 25,
     note_id: Annotated[int | None, typer.Option("--note-id", help="Optional linked note ID.")] = None,
-    client_session_id: Annotated[str | None, typer.Option("--client-id", help="Idempotency key (auto-generated if omitted).")] = None,
+    client_session_id: Annotated[
+        str | None, typer.Option("--client-id", help="Idempotency key (auto-generated if omitted).")
+    ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -77,7 +79,9 @@ def event(
     flags = Flags.make(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
-    flags.emit(client_mod.call(flags.client(), "POST", f"/focus/sessions/{session_id}/events", body={"type": event_type}))
+    flags.emit(
+        client_mod.call(flags.client(), "POST", f"/focus/sessions/{session_id}/events", body={"type": event_type})
+    )
 
 
 @focus_app.command("finish")
@@ -85,7 +89,9 @@ def finish(
     ctx: typer.Context,
     session_id: Annotated[int, typer.Argument(help="Focus session ID.")],
     elapsed_seconds: Annotated[int, typer.Option("--elapsed", "-e", min=0, help="Elapsed seconds.")],
-    status: Annotated[str, typer.Option("--status", "-s", help="Final status (e.g. completed, aborted).")] = "completed",
+    status: Annotated[
+        str, typer.Option("--status", "-s", help="Final status (e.g. completed, aborted).")
+    ] = "completed",
     pomodoros_done: Annotated[int | None, typer.Option("--pomodoros", min=0)] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,

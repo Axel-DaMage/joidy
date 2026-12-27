@@ -94,7 +94,9 @@ def ping(
 def pomodoro(
     ctx: typer.Context,
     minutes: Annotated[int, typer.Option("--minutes", "-m", min=1, max=600, help="Completed session duration.")] = 25,
-    pomodoro_id: Annotated[str | None, typer.Option("--id", help="Idempotency key (auto-generated if omitted).")] = None,
+    pomodoro_id: Annotated[
+        str | None, typer.Option("--id", help="Idempotency key (auto-generated if omitted).")
+    ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -163,7 +165,9 @@ def unlock(
     flags = Flags.make(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
-    flags.emit(client_mod.call(flags.client(), "POST", "/achievements/unlock", body={"achievement_key": achievement_key}))
+    flags.emit(
+        client_mod.call(flags.client(), "POST", "/achievements/unlock", body={"achievement_key": achievement_key})
+    )
 
 
 gamification_app.command("stats", hidden=True)(status)

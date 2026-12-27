@@ -36,7 +36,19 @@ ENVIRONMENT = {
     "NO_COLOR": "when non-empty, disables ANSI colors in human output",
 }
 
-_GLOBAL_OPT_NAMES = {"--json", "--output", "-o", "--jq", "--yes", "-y", "--no-color", "--api-url", "--token", "--help", "-h"}
+_GLOBAL_OPT_NAMES = {
+    "--json",
+    "--output",
+    "-o",
+    "--jq",
+    "--yes",
+    "-y",
+    "--no-color",
+    "--api-url",
+    "--token",
+    "--help",
+    "-h",
+}
 
 _READ_ONLY_VERBS = {
     "ls",
@@ -231,9 +243,7 @@ def _completion_tree() -> tuple[list[str], dict[str, list[str]]]:
         sub_cmds = getattr(sub, "commands", None)
         if isinstance(sub_cmds, dict):
             children = [
-                child
-                for child, c in sorted(sub_cmds.items())
-                if c is not None and not getattr(c, "hidden", False)
+                child for child, c in sorted(sub_cmds.items()) if c is not None and not getattr(c, "hidden", False)
             ]
             if children:
                 subs[name] = children

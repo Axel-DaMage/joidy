@@ -83,7 +83,9 @@ def queue(
 def new(
     ctx: typer.Context,
     title: Annotated[str | None, typer.Option("--title", "-t", help="Task title.")] = None,
-    date: Annotated[str | None, typer.Option("--date", help="Scheduled date YYYY-MM-DD (omit for unscheduled).")] = None,
+    date: Annotated[
+        str | None, typer.Option("--date", help="Scheduled date YYYY-MM-DD (omit for unscheduled).")
+    ] = None,
     start_time: Annotated[str | None, typer.Option("--start-time", help="Start time HH:MM.")] = None,
     end_time: Annotated[str | None, typer.Option("--end-time", help="End time HH:MM.")] = None,
     priority: Annotated[str, typer.Option("--priority", help="LOW, MEDIUM, HIGH, or URGENT.")] = "MEDIUM",

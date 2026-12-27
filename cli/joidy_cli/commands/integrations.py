@@ -11,7 +11,10 @@ from .. import output
 from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
 
 integrations_app = typer.Typer(
-    help="List, inspect, connect, and disconnect external integrations (GitHub, Telegram, Google, Gmail, Strava, Spotify).",
+    help=(
+        "List, inspect, connect, and disconnect external integrations "
+        "(GitHub, Telegram, Google, Gmail, Strava, Spotify)."
+    ),
     no_args_is_help=True,
 )
 
@@ -84,7 +87,9 @@ def status(
     ctx: typer.Context,
     provider: Annotated[
         str | None,
-        typer.Argument(help="Optional provider name (google, calendar, gmail, contacts, github, telegram, strava, spotify)."),
+        typer.Argument(
+            help="Optional provider name (google, calendar, gmail, contacts, github, telegram, strava, spotify)."
+        ),
     ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,

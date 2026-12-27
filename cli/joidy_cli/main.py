@@ -153,7 +153,20 @@ def _stack_cmd(name: str):
     return _cmd
 
 
-for _name in ("up", "update", "down", "restart", "sleep", "wake", "pull", "logs", "backup", "restore", "idle", "doctor"):
+for _name in (
+    "up",
+    "update",
+    "down",
+    "restart",
+    "sleep",
+    "wake",
+    "pull",
+    "logs",
+    "backup",
+    "restore",
+    "idle",
+    "doctor",
+):
     app.command(_name, context_settings=_PASSTHROUGH)(_stack_cmd(_name))
     system_app.command(_name, context_settings=_PASSTHROUGH)(_stack_cmd(_name))
 
