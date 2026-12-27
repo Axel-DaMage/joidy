@@ -46,6 +46,20 @@ class GitHubEventType(str, PyEnum):
     PUSH = "push"
 
 
+class GitHubOrg(Base):
+    """A GitHub organization the connected user belongs to (#766)."""
+
+    __tablename__ = "github_orgs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    external_id: Mapped[int] = mapped_column(Integer, unique=True, nullable=False, index=True)
+    login: Mapped[str] = mapped_column(String(200), unique=True, nullable=False, index=True)
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class GitHubRepo(Base):
     __tablename__ = "github_repos"
 
@@ -64,9 +78,19 @@ class GitHubRepo(Base):
     # webhook-forgery secret; reads return plaintext.
     webhook_secret: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
 
+    # Organization ownership (#766): NULL for personal-account repos.
+    org_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("github_orgs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # Soft-delete flag: repos absent from a complete org listing are flagged
+    # removed instead of hard-deleted, so linked items/events keep history.
+    removed: Mapped[bool] = mapped_column(Boolean, default=False)
+
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    org: Mapped["GitHubOrg | None"] = relationship("GitHubOrg")
 
 
 class GitHubItem(Base):
