@@ -2,7 +2,6 @@
   import type { SvelteSet } from 'svelte/reactivity';
   import { X, Shuffle, CheckCheck, Share2, Ban, Calendar } from '$lib/icons';
   import StreakStatsPanel from '$lib/components/StreakStatsPanel.svelte';
-  import StreakIcon from '$lib/components/StreakIcon.svelte';
   import type { PersonalStreak, StreakStats } from '$lib/api';
   import { locale as localeStore } from '$lib/stores/locale';
   import { openShare } from '$lib/stores/shareAchievement';
@@ -112,22 +111,6 @@
         <!-- Header: streak identity + chrome (icon buttons, no absolute
              positioning — the .panel-head dialect). -->
         <header class="detail-head" in:rise={{ duration: 260 }}>
-          <div class="detail-identity">
-            <span class="detail-icon" aria-hidden="true">
-              {#if selected.icon && selected.icon.length > 0}
-                <StreakIcon
-                  name={selected.icon}
-                  size={16}
-                  color={isStreakCompleted(selected)
-                    ? 'var(--target)'
-                    : selected.color || 'var(--xp)'}
-                />
-              {:else}
-                <span class="detail-emoji">{selected.emoji || '🔥'}</span>
-              {/if}
-            </span>
-            <h2 class="detail-title" title={selected.name}>{selected.name}</h2>
-          </div>
           <div class="detail-actions">
             {#if !isStreakCompleted(selected) && isStreakMilestone(selected)}
               <button
@@ -297,9 +280,6 @@
          caption (no floating pulsing chevron). -->
     <div class="no-selection">
       <div class="welcome">
-        <header class="welcome-head" in:rise={{ duration: 260 }}>
-          <span class="label">{$t('streakList.title')}</span>
-        </header>
         {#if stats}
           <div
             class="welcome-actions"
@@ -375,46 +355,16 @@
     min-width: 0;
   }
 
-  .detail-identity {
-    display: flex;
-    align-items: center;
-    gap: var(--s2_5);
-    min-width: 0;
-  }
 
-  .detail-icon {
-    width: 32px;
-    height: 32px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    border: 1px solid color-mix(in srgb, var(--theme-ac, var(--xp)) 35%, transparent);
-    border-radius: var(--r);
-    background: color-mix(in srgb, var(--theme-ac, var(--xp)) 12%, transparent);
-  }
 
-  .detail-emoji {
-    font-size: 16px;
-    line-height: 1;
-  }
 
-  .detail-title {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--text-primary);
-    letter-spacing: -0.01em;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
 
   .detail-actions {
     display: flex;
     align-items: center;
     gap: var(--s1_5);
     flex-shrink: 0;
+    margin-left: auto;
   }
 
   /* ── Metrics strip ── */
@@ -617,16 +567,12 @@
     gap: var(--s4);
   }
 
-  .welcome-head {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-  }
 
   .welcome-actions {
     display: flex;
     gap: var(--s2);
     flex-wrap: wrap;
+    justify-content: center;
   }
 
   .welcome-stats {

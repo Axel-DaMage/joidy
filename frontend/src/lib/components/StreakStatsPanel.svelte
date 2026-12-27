@@ -148,6 +148,7 @@
   .tracker-row {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: var(--s1_5);
     font-size: 10px;
     color: var(--text-muted);
