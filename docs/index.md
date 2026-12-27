@@ -58,7 +58,7 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 19 | [ADRs](adr/README.md) | Índice de Architecture Decision Records (0001–0006) |
+| 19 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
 
 ---
 
