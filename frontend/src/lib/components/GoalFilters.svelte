@@ -63,8 +63,7 @@
       </button>
     {/each}
     {#if filter === 'INBOX'}
-      <!-- Persisted legacy value: keep it visible and clearable even though
-           the dedicated chip was removed. -->
+      <!-- Persisted 'INBOX' filter value: keep it visible and clearable as a fallback chip. -->
       <button
         type="button"
         class="gf-chip active"
