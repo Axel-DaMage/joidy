@@ -705,22 +705,30 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
         plan_text += "\n\nStartup en curso."
 
     # Progress is derived from current goal state and pomodoro XP events whose
-    # UTC timestamps map onto this cutoff-aware ritual day.
+    # UTC timestamps map onto this cutoff-aware ritual day. The day filter
+    # runs in SQL as an indexed ``created_at`` range — the cutoff-aware
+    # bounds of ``today`` in naive UTC — instead of loading every
+    # ``pomodoro_completed`` row ever written and filtering in Python (#2016).
+    from services.gamification_engine import _logical_day_bounds_utc
+
     planned_goals = list(goals.values())
     done_goals = [g for g in planned_goals if g.is_completed]
     pomodoro_count = 0
     focus_minutes = 0
-    events = db.query(XPEvent).filter(XPEvent.event_type == "pomodoro_completed").all()
-    for event in events:
-        created = event.created_at
-        if created is None:
-            continue
-        aware = created.replace(tzinfo=UTC) if created.tzinfo is None else created
-        if get_logical_today(aware) != today:
-            continue
+    start_utc, end_utc = _logical_day_bounds_utc(today)
+    pomodoro_rows = (
+        db.query(XPEvent.metadata_json)
+        .filter(
+            XPEvent.event_type == "pomodoro_completed",
+            XPEvent.created_at >= start_utc,
+            XPEvent.created_at < end_utc,
+        )
+        .all()
+    )
+    for (metadata_json,) in pomodoro_rows:
         pomodoro_count += 1
         try:
-            metadata = json.loads(event.metadata_json or "{}")
+            metadata = json.loads(metadata_json or "{}")
             focus_minutes += int(metadata.get("duration_minutes") or 0)
         except (ValueError, TypeError):
             pass
