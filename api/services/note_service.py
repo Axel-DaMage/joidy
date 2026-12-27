@@ -400,6 +400,10 @@ def update_note(
             gami = no_award_result(db)
 
     if content is not None:
+        # Invalidate any persisted CRDT snapshot so the next collaborative
+        # session initializes from this newer Markdown if no live Yjs room is
+        # open (#771). Live rooms receive notify_yjs_external_update below.
+        note.crdt_state = None
         sync_note_links(db, note.id, content)
         sync_goals_from_note(db, note.id, content)
     if tags is not None:
