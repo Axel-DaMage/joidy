@@ -1,0 +1,24 @@
+name: Detect docs-only changes
+description: >-
+  Decide whether the current push/pull_request touches only docs/metadata
+  files. Single source of truth for the skip list (#2031), shared by ci.yml
+  and codeql.yml. Requires a prior checkout, plus `contents: read` and
+  `actions: read`. Fails open: anything unknown reports `false`.
+outputs:
+  docs_only:
+    description: "'true' only when every changed file is docs/metadata"
+    value: ${{ steps.detect.outputs.docs_only }}
+  base:
+    description: Commit the diff was computed against (empty when unknown)
+    value: ${{ steps.detect.outputs.base }}
+runs:
+  using: composite
+  steps:
+    - name: Detect docs-only changes
+      id: detect
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: bash "$GITHUB_ACTION_PATH/detect.sh"
