@@ -7,7 +7,7 @@ the container engine API (Docker or Podman) via the mounted socket.
 
 import logging
 import os
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -50,7 +50,7 @@ _docker_client = None
 _project_name: str | None = None
 
 
-async def get_docker():
+async def get_docker() -> Any:
     """Lazily create and cache the aiodocker client."""
     global _docker_client
     if _docker_client is None:
@@ -83,15 +83,16 @@ class PowerActionResponse(BaseModel):
     affected: list[str] = []
 
 
-def _container_dict(container) -> dict:
+def _container_dict(container: Any) -> dict[str, Any]:
     """Get the raw dict from a DockerContainer or pass through if already a dict."""
     if isinstance(container, dict):
         return container
     # aiodocker's DockerContainer stores the raw API response in _container
-    return getattr(container, "_container", container)
+    raw = getattr(container, "_container", container)
+    return raw if isinstance(raw, dict) else {}
 
 
-def _get_compose_project(container) -> str | None:
+def _get_compose_project(container: Any) -> str | None:
     """Extract the compose project name from container labels.
 
     Supports both Docker Compose (``com.docker.compose.project``) and
@@ -103,11 +104,11 @@ def _get_compose_project(container) -> str | None:
         for prefix in _COMPOSE_LABEL_PREFIXES:
             val = labels.get(f"{prefix}.project")
             if val:
-                return val
+                return str(val)
     return None
 
 
-async def _detect_project_name(docker) -> str | None:
+async def _detect_project_name(docker: Any) -> str | None:
     """Detect the compose project name from the current (API) container.
 
     We find the API container by looking for the service name "api"
@@ -133,7 +134,7 @@ async def _detect_project_name(docker) -> str | None:
     return None
 
 
-def _get_compose_service(container) -> str | None:
+def _get_compose_service(container: Any) -> str | None:
     """Extract the compose service name from container labels.
 
     Supports both Docker Compose and podman-compose label schemes.
@@ -144,7 +145,7 @@ def _get_compose_service(container) -> str | None:
         for prefix in _COMPOSE_LABEL_PREFIXES:
             val = labels.get(f"{prefix}.service")
             if val:
-                return val
+                return str(val)
     # Docker/Podman API returns labels as a list of "key=value" strings in some versions
     if isinstance(labels, list):
         for label in labels:
@@ -156,16 +157,16 @@ def _get_compose_service(container) -> str | None:
     return None
 
 
-def _get_container_name(container) -> str:
+def _get_container_name(container: Any) -> str:
     """Get the container name without the leading slash."""
     data = _container_dict(container)
     names = data.get("Names") or []
     if names:
-        return names[0].lstrip("/")
-    return data.get("Id", "unknown")[:12]
+        return str(names[0]).lstrip("/")
+    return str(data.get("Id", "unknown"))[:12]
 
 
-def _parse_health(container) -> bool | None:
+def _parse_health(container: Any) -> bool | None:
     """Parse health status from the Docker API list response.
 
     Returns True (healthy), False (unhealthy), or None (no healthcheck).
@@ -191,7 +192,7 @@ def _parse_health(container) -> bool | None:
 
 
 @router.get("/status", response_model=PowerStatusResponse)
-async def get_power_status(_=Depends(get_current_user)):
+async def get_power_status(_: Any = Depends(get_current_user)) -> Any:
     """Get the status of all Joidy services."""
     docker = await get_docker()
     if docker is None:
@@ -237,7 +238,7 @@ async def get_power_status(_=Depends(get_current_user)):
     for svc_name, c in joidy_containers:
         data = _container_dict(c)
         state = data.get("State", "unknown")
-        status = "running" if state == "running" else "stopped"
+        status: Literal["running", "stopped", "unknown"] = "running" if state == "running" else "stopped"
         healthy = _parse_health(c) if status == "running" else None
 
         services.append(ServiceStatus(name=svc_name, status=status, healthy=healthy))
@@ -252,7 +253,7 @@ async def get_power_status(_=Depends(get_current_user)):
     )
 
 
-async def _get_project_containers(docker, service_filter: set[str] | None = None):
+async def _get_project_containers(docker: Any, service_filter: set[str] | None = None) -> list[tuple[str, Any]]:
     """List containers belonging to the current compose project.
 
     Returns a list of (service_name, container) tuples.
@@ -275,7 +276,7 @@ async def _get_project_containers(docker, service_filter: set[str] | None = None
 
 
 @router.post("/sleep", response_model=PowerActionResponse)
-async def hibernate_services(_=Depends(get_current_user)):
+async def hibernate_services(_: Any = Depends(get_current_user)) -> Any:
     """Stop heavy services (ai-service, worker) to save resources.
     api, frontend, and postgres remain running."""
     docker = await get_docker()
@@ -303,7 +304,7 @@ async def hibernate_services(_=Depends(get_current_user)):
 
 
 @router.post("/wake", response_model=PowerActionResponse)
-async def wake_services(_=Depends(get_current_user)):
+async def wake_services(_: Any = Depends(get_current_user)) -> Any:
     """Restart heavy services (ai-service, worker) from hibernation."""
     docker = await get_docker()
     if docker is None:
@@ -330,7 +331,7 @@ async def wake_services(_=Depends(get_current_user)):
 
 
 @router.post("/shutdown", response_model=PowerActionResponse)
-async def shutdown_services(_=Depends(get_current_user)):
+async def shutdown_services(_: Any = Depends(get_current_user)) -> Any:
     """Stop all services except postgres and the api itself.
     The user must use the CLI ('joidy up') to restart everything."""
     docker = await get_docker()
@@ -365,7 +366,7 @@ async def shutdown_services(_=Depends(get_current_user)):
 
 
 @disabled_router.get("/status", response_model=PowerStatusResponse)
-def get_power_status_disabled():
+def get_power_status_disabled() -> Any:
     """Status stub served when power management is disabled (#1278).
 
     The engine socket is not mounted in this mode, so there is nothing to

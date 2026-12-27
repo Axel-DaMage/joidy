@@ -136,9 +136,9 @@ class StreakCheckInRepository(BaseRepository[StreakCheckIn]):
 # ─── Config ──────────────────────────────────────────────────────────────────
 
 
-class ConfigRepository(BaseRepository[SystemConfig]):
+class ConfigRepository:
     def __init__(self, db: Session) -> None:
-        super().__init__(db, SystemConfig)
+        self._db = db
 
     def get_all_as_dict(self) -> dict[str, str]:
         rows = self._db.query(SystemConfig).all()

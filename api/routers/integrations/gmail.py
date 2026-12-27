@@ -18,6 +18,7 @@ param, where credentials would leak into logs (same hardening as
 """
 
 import logging
+from typing import Any
 
 import httpx
 from database import get_db
@@ -338,7 +339,7 @@ async def gmail_status(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Connection state, per-capability scope flags and watch registration.
 
     With ``account_id`` the flags describe that account's own OAuth grant
@@ -378,7 +379,7 @@ async def gmail_status(
 async def list_gmail_accounts(
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Connected gmail mailboxes — each carries its own credentials, sync
     cursor and watch state. Credentials are never serialized."""
     accounts = eas.list_accounts(db, user or 1, provider=PROVIDER_GMAIL)
@@ -388,7 +389,7 @@ async def list_gmail_accounts(
 
 
 @router.get("/accounts/auth", response_model=GmailAuthUrl, dependencies=[Depends(get_current_user)])
-def gmail_account_auth_url():
+def gmail_account_auth_url() -> Any:
     """OAuth consent URL for connecting an ADDITIONAL gmail mailbox.
 
     Same Google consent screen and same registered ``google_redirect_uri``
@@ -411,7 +412,7 @@ async def gmail_account_callback(
     error: str = "",
     state: str = "",
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Browser-redirect OAuth callback for an additional gmail mailbox —
     mounted on ``callback_router`` (no JWT): the redirect carries no
     Authorization header, protection is the signed ``state`` (#1280).
@@ -473,7 +474,7 @@ def patch_gmail_account(
     body: EmailAccountPatchIn,
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Rename or activate/deactivate a connected mailbox."""
     account = eas.get_account(db, user or 1, account_id)
     if account is None or account.provider != PROVIDER_GMAIL:
@@ -488,7 +489,7 @@ async def disconnect_gmail_account(
     account_id: int,
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> None:
     """Disconnect one mailbox: drops the account row and its credentials.
 
     Synced messages keep their ``account`` label (account_id → NULL). An
@@ -521,7 +522,7 @@ async def list_gmail_messages(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """List message summaries. ``q`` accepts Gmail search operators; ``since``
     is the polling-friendly incremental filter (maps to ``after:<epoch>``).
     ``account_id`` scopes the call to one connected mailbox's credentials."""
@@ -552,7 +553,7 @@ async def send_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Compose and send an email (RFC822 built server-side; optional
     base64 attachments up to the configured caps). ``account_id`` sends
     from that mailbox's own grant (#1659)."""
@@ -575,7 +576,7 @@ async def get_gmail_message(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Full message detail: headers, text/html bodies, attachment metadata."""
     account = await _resolve_account(db, user or 1, account_id)
     access_token = await _read_token(google_token, db, account)
@@ -597,7 +598,7 @@ async def get_gmail_attachment(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Download one attachment as standard base64 (JSON). Pair ``attachment_id``
     with the message's ``attachments[]`` metadata for filename/mime type."""
     account = await _resolve_account(db, user or 1, account_id)
@@ -621,7 +622,7 @@ async def _modify_labels(
     remove: list[str],
     account_id: int | None = None,
     user_id: int | None = None,
-):
+) -> Any:
     """Shared label-mutation path for archive/trash/untrash/read/unread."""
     account = await _resolve_account(db, user_id or 1, account_id)
     access_token = await _scoped_token(db, "modify", account)
@@ -641,7 +642,7 @@ async def archive_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Archive: remove the INBOX label."""
     return await _modify_labels(db, message_id, add=[], remove=[gms.LABEL_INBOX], account_id=account_id, user_id=user)
 
@@ -652,7 +653,7 @@ async def trash_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Move to trash: add TRASH, drop INBOX."""
     return await _modify_labels(
         db, message_id, add=[gms.LABEL_TRASH], remove=[gms.LABEL_INBOX], account_id=account_id, user_id=user
@@ -665,7 +666,7 @@ async def untrash_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Restore from trash: remove TRASH, re-add INBOX."""
     return await _modify_labels(
         db, message_id, add=[gms.LABEL_INBOX], remove=[gms.LABEL_TRASH], account_id=account_id, user_id=user
@@ -678,7 +679,7 @@ async def mark_gmail_message_read(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Mark as read: remove the UNREAD label."""
     return await _modify_labels(db, message_id, add=[], remove=[gms.LABEL_UNREAD], account_id=account_id, user_id=user)
 
@@ -689,7 +690,7 @@ async def mark_gmail_message_unread(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Mark as unread: add the UNREAD label."""
     return await _modify_labels(db, message_id, add=[gms.LABEL_UNREAD], remove=[], account_id=account_id, user_id=user)
 
@@ -705,7 +706,7 @@ async def register_gmail_watch(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Register Gmail push notifications on the configured Pub/Sub topic —
     per account when ``account_id`` is given (#1659): the registration and
     its historyId cursor land on that row's ``watch_state``/``sync_cursor``.
@@ -732,7 +733,7 @@ async def gmail_watch_status(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Whether push is configured plus the last watch registration (if any)."""
     account = await _resolve_account(db, user or 1, account_id)
     return {"configured": gms.watch_configured(), "state": gms.get_watch_state(db, account)}
@@ -743,7 +744,7 @@ async def stop_gmail_watch(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Stop push notifications (users.stop) and clear the stored state."""
     account = await _resolve_account(db, user or 1, account_id)
     access_token = await _scoped_token(db, "read", account)
@@ -765,7 +766,7 @@ async def gmail_history(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Incremental mailbox changes since ``start_history_id`` — the polling
     counterpart of users.watch for detecting new mail."""
     account = await _resolve_account(db, user or 1, account_id)

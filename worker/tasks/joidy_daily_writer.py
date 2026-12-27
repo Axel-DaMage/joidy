@@ -32,7 +32,7 @@ async def _get_auth_token(client: httpx.AsyncClient) -> str | None:
     return token
 
 
-async def write_generated_files():
+async def write_generated_files() -> None:
     """Call the API to trigger writing of all generated files."""
     cid = set_correlation_id(f"writer-{uuid.uuid4().hex[:12]}")
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -72,7 +72,7 @@ def _seconds_until_next_cutoff() -> float:
     return (cutoff - now).total_seconds()
 
 
-async def schedule_daily_writes():
+async def schedule_daily_writes() -> None:
     """Run writes at startup and then at each user-local ritual-day cutoff."""
     # Run immediately on startup as a fallback for event-driven writes missed
     # while the stack was down.

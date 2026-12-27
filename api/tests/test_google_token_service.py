@@ -20,7 +20,7 @@ from sqlalchemy.orm import sessionmaker
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from config import settings
@@ -133,7 +133,9 @@ class StoreTokensTest(GoogleTokenTestBase):
                 refresh_token="first-refresh",
                 expires_in=3600,
             )
-            old_encrypted = get_stored_token(db).refresh_token_encrypted
+            stored = get_stored_token(db)
+            assert stored is not None
+            old_encrypted = stored.refresh_token_encrypted
             # Second store without refresh_token should not overwrite.
             store_tokens(
                 db,
@@ -142,6 +144,7 @@ class StoreTokensTest(GoogleTokenTestBase):
                 expires_in=3600,
             )
             row = get_stored_token(db)
+            assert row is not None
             self.assertEqual(row.access_token, "second-access")
             self.assertEqual(row.refresh_token_encrypted, old_encrypted)
 
@@ -158,6 +161,7 @@ class StoreTokensTest(GoogleTokenTestBase):
             expected_min = before + timedelta(seconds=3600)
             expected_max = after + timedelta(seconds=3600)
             expires_at = row.expires_at
+            assert expires_at is not None
             if expires_at.tzinfo is None:
                 expires_at = expires_at.replace(tzinfo=UTC)
             self.assertGreaterEqual(expires_at, expected_min - timedelta(seconds=2))
@@ -279,6 +283,7 @@ class GetValidAccessTokenTest(GoogleTokenTestBase):
 
             # DB should be updated with the new access token.
             row = get_stored_token(db)
+            assert row is not None
             self.assertEqual(row.access_token, "new-access-token")
 
     def test_returns_none_on_http_error(self) -> None:
@@ -326,6 +331,7 @@ class GetValidAccessTokenTest(GoogleTokenTestBase):
             )
             # Corrupt the encrypted refresh token.
             row = get_stored_token(db)
+            assert row is not None
             row.refresh_token_encrypted = "corrupted-encrypted-data"
             db.commit()
 

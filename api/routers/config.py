@@ -2,6 +2,7 @@ import ipaddress
 import logging
 import os
 import secrets
+from typing import Any
 
 from config import settings
 from database import get_db
@@ -169,7 +170,7 @@ class ConfigUpdate(BaseModel):
 
 
 @router.get("", response_model=ConfigResponse, dependencies=[Depends(get_current_user)])
-def get_config(db: Session = Depends(get_db)):
+def get_config(db: Session = Depends(get_db)) -> Any:
     env_vars = read_env()
     configured = []
     response_data = {}
@@ -200,7 +201,7 @@ def get_config(db: Session = Depends(get_db)):
 
 
 @router.post("", dependencies=[Depends(get_current_user)])
-def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
+def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     env_vars = read_env()
 
     update_data = update.model_dump(exclude_none=True)
@@ -310,7 +311,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
 
 
 @router.get("/keys", dependencies=[Depends(get_current_user)])
-def get_available_keys():
+def get_available_keys() -> Any:
     return {
         "keys": [
             {
@@ -354,7 +355,7 @@ class GamificationConfig(BaseModel):
 
 
 @router.get("/gamification", response_model=GamificationConfig, dependencies=[Depends(get_current_user)])
-def get_gamification_config():
+def get_gamification_config() -> Any:
     from services.gamification_engine import (
         PLANT_STAGES,
         STREAK_MILESTONES,
@@ -365,7 +366,7 @@ def get_gamification_config():
     return GamificationConfig(
         xp_table=xp_table,
         plant_stages=[{"stage": i, "name": name, "xp_required": xp} for i, (xp, name) in enumerate(PLANT_STAGES)],
-        streak_milestones=STREAK_MILESTONES,
+        streak_milestones=sorted(STREAK_MILESTONES),
     )
 
 
@@ -496,7 +497,7 @@ def _password_configured(env_vars: dict) -> bool:
 
 
 @router.get("/setup-status")
-def setup_status():
+def setup_status() -> Any:
     env_vars = read_env()
     # needs_setup stays False only once BOTH keys are genuinely configured;
     # placeholder values from .env.example don't count as configured.
@@ -506,7 +507,7 @@ def setup_status():
 
 
 @router.post("/setup")
-def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get_db)):
+def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get_db)) -> Any:
     # First-boot endpoint — restricted to the machine hosting the service
     # (#1292). Remote clients racing a fresh deployment to claim the instance
     # get a 403, as do requests carrying forwarding headers (the reported

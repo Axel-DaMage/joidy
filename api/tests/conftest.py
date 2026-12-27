@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 # #409), so this stub is a no-op there.
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 # Hermeticity against a populated .env (#991): services.env_file re-reads the

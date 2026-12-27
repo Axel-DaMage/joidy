@@ -5,6 +5,7 @@ WebSocket endpoints for real-time updates.
 import asyncio
 import json
 import logging
+from typing import Any
 
 from config import settings
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -23,13 +24,13 @@ WS_AUTH_SUBPROTOCOL = "bearer"
 _main_loop: asyncio.AbstractEventLoop | None = None
 
 
-def set_main_loop(loop: asyncio.AbstractEventLoop):
+def set_main_loop(loop: asyncio.AbstractEventLoop) -> None:
     """Record the app's running event loop for cross-thread broadcasts."""
     global _main_loop
     _main_loop = loop
 
 
-def _schedule_broadcast(coro):
+def _schedule_broadcast(coro: Any) -> None:
     """Schedule a broadcast coroutine from sync or async contexts.
 
     Async endpoints get a normal create_task. Sync `def` endpoints run in the
@@ -58,19 +59,19 @@ class ConnectionManager:
     # everyone else (#1525).
     _SEND_TIMEOUT = 10.0
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.active_connections: set[WebSocket] = set()
 
-    async def connect(self, websocket: WebSocket, subprotocol: str | None = None):
+    async def connect(self, websocket: WebSocket, subprotocol: str | None = None) -> None:
         await websocket.accept(subprotocol=subprotocol)
         self.active_connections.add(websocket)
         logger.info(f"WebSocket connected. Active: {len(self.active_connections)}")
 
-    def disconnect(self, websocket: WebSocket):
+    def disconnect(self, websocket: WebSocket) -> None:
         self.active_connections.discard(websocket)
         logger.info(f"WebSocket disconnected. Active: {len(self.active_connections)}")
 
-    async def broadcast(self, message: dict):
+    async def broadcast(self, message: dict) -> None:
         """Broadcast a message to all connected clients.
 
         The payload is serialized to JSON once and the same text frame is
@@ -125,7 +126,7 @@ def _ws_token_from_subprotocols(websocket: WebSocket) -> str | None:
 
 
 @router.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket):
+async def websocket_endpoint(websocket: WebSocket) -> None:
     """Main WebSocket endpoint for real-time updates.
 
     Validates the JWT via the ``Sec-WebSocket-Protocol`` handshake header —
@@ -169,7 +170,7 @@ async def websocket_endpoint(websocket: WebSocket):
         manager.disconnect(websocket)
 
 
-async def notify_note_created(note_id: int, title: str):
+async def notify_note_created(note_id: int, title: str) -> None:
     """Broadcast note creation to all clients."""
     await manager.broadcast(
         {
@@ -180,7 +181,7 @@ async def notify_note_created(note_id: int, title: str):
     )
 
 
-async def notify_note_updated(note_id: int, title: str):
+async def notify_note_updated(note_id: int, title: str) -> None:
     """Broadcast note update to all clients."""
     await manager.broadcast(
         {
@@ -191,7 +192,7 @@ async def notify_note_updated(note_id: int, title: str):
     )
 
 
-async def notify_xp_gained(xp: int, total_xp: int, level: int | None = None):
+async def notify_xp_gained(xp: int, total_xp: int, level: int | None = None) -> None:
     """Broadcast XP gain to all clients."""
     await manager.broadcast(
         {
@@ -203,7 +204,7 @@ async def notify_xp_gained(xp: int, total_xp: int, level: int | None = None):
     )
 
 
-async def notify_streak_updated(streak: int):
+async def notify_streak_updated(streak: int) -> None:
     """Broadcast streak update to all clients."""
     await manager.broadcast(
         {
@@ -213,7 +214,7 @@ async def notify_streak_updated(streak: int):
     )
 
 
-async def notify_vault_synced(note_id: int, title: str, source_path: str | None = None):
+async def notify_vault_synced(note_id: int, title: str, source_path: str | None = None) -> None:
     """Broadcast a vault-synced note to all clients (#73).
 
     Sent when a note is created or updated from the Obsidian vault so the
@@ -229,12 +230,12 @@ async def notify_vault_synced(note_id: int, title: str, source_path: str | None 
     )
 
 
-async def notify_vault_sync_started():
+async def notify_vault_sync_started() -> None:
     """Broadcast that a vault sync cycle has started (#73)."""
     await manager.broadcast({"type": "vault_sync_started"})
 
 
-async def notify_vault_sync_complete(total_synced: int = 0):
+async def notify_vault_sync_complete(total_synced: int = 0) -> None:
     """Broadcast that a vault sync cycle has completed (#73)."""
     await manager.broadcast(
         {
@@ -244,42 +245,42 @@ async def notify_vault_sync_complete(total_synced: int = 0):
     )
 
 
-def broadcast_note_created(note_id: int, title: str):
+def broadcast_note_created(note_id: int, title: str) -> None:
     """Synchronous trigger to broadcast note creation."""
     _schedule_broadcast(notify_note_created(note_id, title))
 
 
-def broadcast_note_updated(note_id: int, title: str):
+def broadcast_note_updated(note_id: int, title: str) -> None:
     """Synchronous trigger to broadcast note update."""
     _schedule_broadcast(notify_note_updated(note_id, title))
 
 
-def broadcast_xp_gained(xp: int, total_xp: int, level: int | None = None):
+def broadcast_xp_gained(xp: int, total_xp: int, level: int | None = None) -> None:
     """Synchronous trigger to broadcast XP gain."""
     _schedule_broadcast(notify_xp_gained(xp, total_xp, level))
 
 
-def broadcast_streak_updated(streak: int):
+def broadcast_streak_updated(streak: int) -> None:
     """Synchronous trigger to broadcast streak update."""
     _schedule_broadcast(notify_streak_updated(streak))
 
 
-def broadcast_vault_synced(note_id: int, title: str, source_path: str | None = None):
+def broadcast_vault_synced(note_id: int, title: str, source_path: str | None = None) -> None:
     """Synchronous trigger to broadcast a vault-synced note (#73)."""
     _schedule_broadcast(notify_vault_synced(note_id, title, source_path))
 
 
-def broadcast_vault_sync_started():
+def broadcast_vault_sync_started() -> None:
     """Synchronous trigger to broadcast vault sync start (#73)."""
     _schedule_broadcast(notify_vault_sync_started())
 
 
-def broadcast_vault_sync_complete(total_synced: int = 0):
+def broadcast_vault_sync_complete(total_synced: int = 0) -> None:
     """Synchronous trigger to broadcast vault sync completion (#73)."""
     _schedule_broadcast(notify_vault_sync_complete(total_synced))
 
 
-async def notify_vault_git_status(payload: dict):
+async def notify_vault_git_status(payload: dict) -> None:
     """Broadcast a vault git-sync state change to all clients (#768).
 
     Sent whenever the worker reports a sync transition (commit, push, pull,
@@ -288,6 +289,6 @@ async def notify_vault_git_status(payload: dict):
     await manager.broadcast({"type": "vault.git.status", **payload})
 
 
-def broadcast_vault_git_status(payload: dict):
+def broadcast_vault_git_status(payload: dict) -> None:
     """Synchronous trigger for the vault.git.status broadcast (#768)."""
     _schedule_broadcast(notify_vault_git_status(payload))

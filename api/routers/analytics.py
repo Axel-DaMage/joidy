@@ -7,6 +7,8 @@ records a lightweight usage event from the frontend (only while the app is in
 the foreground). ``GET /analytics/usage`` returns the aggregated usage summary.
 """
 
+from typing import Any
+
 import httpx
 from config import settings
 from database import get_db
@@ -62,7 +64,7 @@ async def get_dashboard(
     days: int = Query(30, ge=1, le=366),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Unified analytics dashboard: system + activity + mood + AI usage + usage summary."""
     system = get_system_stats(db)
     activity = get_activity_stats(db, days)
@@ -94,7 +96,7 @@ def overview(
     days: int = Query(180, ge=1, le=366),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Holistic analytics overview for the last ``days`` days (#1499)."""
     return get_overview(db, user_id, days)
 
@@ -103,7 +105,7 @@ def overview(
 async def github_activity(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Weekly GitHub activity (last 12 ISO weeks) for the analytics page.
 
     Read from the GitHub Events API when an account is connected (token or
@@ -125,7 +127,7 @@ def track(
     data: TrackRequest,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Record a usage event from the frontend (foreground-only)."""
     event = track_event(db, user_id, data.event_type, data.event_data)
     return {"status": "ok", "id": event.id}
@@ -136,6 +138,6 @@ def usage(
     days: int = Query(30, ge=1, le=366),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Aggregated internal usage summary for the last ``days`` days."""
     return get_usage_summary(db, user_id, days)
