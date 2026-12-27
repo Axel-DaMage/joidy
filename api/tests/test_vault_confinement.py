@@ -871,3 +871,24 @@ def test_write_to_vault_overwrites_non_utf8_existing_file(db_session, vault):
 
     assert write_to_vault(note) is True
     assert target.read_text(encoding="utf-8") == "clean utf-8"
+
+
+def test_open_confined_traverses_execute_only_directory(vault):
+    """Searchable (0o111) parent directories remain traversable via O_PATH."""
+    sub = vault / "searchable"
+    sub.mkdir()
+    target = sub / "note.md"
+    target.write_text("hello", encoding="utf-8")
+    resolved = resolve_confined_source_path(str(target))
+    assert resolved is not None
+
+    sub.chmod(0o111)
+    try:
+        with open_confined_vault_file(resolved, "r") as f:
+            assert f.read() == "hello"
+        with open_confined_vault_file(resolved, "w") as f:
+            f.write("updated")
+        with open_confined_vault_file(resolved, "r") as f:
+            assert f.read() == "updated"
+    finally:
+        sub.chmod(0o755)

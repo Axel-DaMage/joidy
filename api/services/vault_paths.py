@@ -191,9 +191,15 @@ def open_confined_vault_file(
 
     o_nofollow = getattr(os, "O_NOFOLLOW", 0)
     o_directory = getattr(os, "O_DIRECTORY", 0)
-    dir_flags = os.O_RDONLY | o_directory | o_nofollow
+    # Prefer O_PATH on Linux so execute-only (searchable, non-listable) parent
+    # directories can still be traversed as dir_fd while O_DIRECTORY|O_NOFOLLOW
+    # continues to reject symlinked segments.
+    o_path = getattr(os, "O_PATH", 0)
+    dir_base = o_path if o_path else os.O_RDONLY
+    root_flags = dir_base | o_directory
+    dir_flags = dir_base | o_directory | o_nofollow
 
-    cur_fd = os.open(vault_real, os.O_RDONLY | o_directory)
+    cur_fd = os.open(vault_real, root_flags)
     try:
         for segment in parts[:-1]:
             if create_parents:
