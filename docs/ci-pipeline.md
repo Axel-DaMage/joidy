@@ -105,8 +105,8 @@ there; `ci.yml` and `codeql.yml` both read it.
 | On a docs-only change | Jobs |
 |-----------------------|------|
 | Always run | `docs-check`, `version-consistency`, `e2e-plan`, REUSE Lint |
-| Run only if their own input changed | `api-lint` (`docs/configuration.md`, `.pre-commit-config.yaml`), `security` (`.trivyignore`), `sbom` (`REUSE.toml`, `LICENSES/`), `api-lint`/`api-mypy`/`security`/`cli-tests` for a README inside their directories |
-| Skipped | API and ai-service tests, `frontend-check`, `docker-build`, `frontend-e2e`, CodeQL analysis |
+| Run only if their own input changed | `API Tests (populated .env)` (`docs/api.md`), `api-lint` (`docs/configuration.md`, `.pre-commit-config.yaml`), `security` (`.trivyignore`), `sbom` (`REUSE.toml`, `LICENSES/`), `api-lint`/`api-mypy`/`security`/`cli-tests` for a README inside their directories |
+| Skipped | Other API tests, ai-service tests, `frontend-check`, `docker-build`, `frontend-e2e`, CodeQL analysis |
 
 - **CI changes are never docs-only.** Any file under `.github/workflows/` or
   `.github/actions/` counts as touching every `ci.yml` area, and CodeQL
