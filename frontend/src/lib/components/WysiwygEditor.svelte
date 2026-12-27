@@ -143,8 +143,9 @@
   });
 
   // Sync external content changes (e.g. note switch). Compare against the
-  // cached last mirrored markdown first so external switches don't pay a full
-  // Turndown HTML→markdown conversion just to check equality (#1311, #2024).
+  // cached last mirrored markdown first and only run the full Turndown
+  // HTML→markdown conversion when they differ or a local mirror is pending
+  // (#1311, #2024).
   let syncFromEditor = false;
   $effect(() => {
     if (editor && content !== undefined) {
@@ -161,10 +162,7 @@
         clearTimeout(mirrorTimer);
         mirrorTimer = null;
       }
-      if (!hadPendingMirror && lastMirroredMd !== null) {
-        if (content === lastMirroredMd) return;
-        editor.commands.setContent(markdownToHtml(content), { emitUpdate: false });
-        lastMirroredMd = content;
+      if (!hadPendingMirror && lastMirroredMd !== null && content === lastMirroredMd) {
         return;
       }
       const currentMd = htmlToMarkdown(editor.getHTML());

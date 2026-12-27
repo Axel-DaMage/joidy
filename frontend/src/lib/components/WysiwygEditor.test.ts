@@ -17,7 +17,7 @@ describe('WysiwygEditor cached markdown mirror (#2024)', () => {
     turndownSpy.mockRestore();
   });
 
-  it('skips Turndown on mount and external content switches when no mirror is pending', async () => {
+  it('skips Turndown on mount and unchanged external rerenders', async () => {
     const { container, rerender } = render(WysiwygEditor, {
       content: '# Note A\n\nFirst body',
     });
@@ -26,14 +26,40 @@ describe('WysiwygEditor cached markdown mirror (#2024)', () => {
     expect(container.textContent).toContain('Note A');
     expect(turndownSpy).not.toHaveBeenCalled();
 
-    // External switch to a different note should update the editor without
-    // paying a full HTML->markdown conversion of the outgoing note.
+    // Rerendering with the same content hits the cached mirror without
+    // running Turndown.
+    await rerender({ content: '# Note A\n\nFirst body' });
+    await tick();
+
+    expect(turndownSpy).not.toHaveBeenCalled();
+  });
+
+  it('converts and syncs on external content switches without resetting DOM when equivalent', async () => {
+    const { container, rerender } = render(WysiwygEditor, {
+      content: '\n\nHello world',
+    });
+    await tick();
+    expect(turndownSpy).not.toHaveBeenCalled();
+
+    const paragraphBefore = container.querySelector('.tiptap-prose p');
+    expect(paragraphBefore?.textContent).toBe('Hello world');
+
+    // Adding frontmatter (e.g. note icon) strips leading blank lines while
+    // leaving the rendered body identical — Turndown confirms equality and
+    // skips setContent so cursor/selection and DOM nodes are preserved.
+    await rerender({ content: 'Hello world' });
+    await tick();
+
+    expect(turndownSpy).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.tiptap-prose p')).toBe(paragraphBefore);
+
+    // Genuine note switch replaces the document.
     await rerender({ content: '# Note B\n\nSecond body' });
     await tick();
 
+    expect(turndownSpy).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain('Note B');
-    expect(container.textContent).not.toContain('Note A');
-    expect(turndownSpy).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('Hello world');
   });
 
   it('falls back to Turndown if an external change arrives while a local mirror is pending', async () => {
