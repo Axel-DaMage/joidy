@@ -303,6 +303,27 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
+      # Guard against prettier silently returning via merge resolution (#1996).
+      # Re-introducing prettier requires a full-tree format plan first (see AGENTS.md).
+      - name: Verify prettier is not re-introduced
+        working-directory: frontend
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
+            const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+            const badDeps = Object.keys(deps).filter((d) => d === "prettier" || d.startsWith("prettier-"));
+            const badScripts = Object.entries(pkg.scripts || {})
+              .filter(([k, v]) => k === "format" || k === "format:check" || /\bprettier\b/.test(v))
+              .map(([k]) => k);
+            if (badDeps.length || badScripts.length) {
+              console.error("Prettier was removed (#1257/#1996); do not re-add without a full-tree format plan.");
+              if (badDeps.length) console.error("Disallowed deps:", badDeps.join(", "));
+              if (badScripts.length) console.error("Disallowed scripts:", badScripts.join(", "));
+              process.exit(1);
+            }
+          '
+
       - name: Production build
         working-directory: frontend
         run: npm run build
