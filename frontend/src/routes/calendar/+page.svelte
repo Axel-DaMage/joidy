@@ -553,7 +553,7 @@
     <div class="planner-body">
       <!-- Left rail: calendar filters + unscheduled tray (normal mode), or
            the ritual's chosen-goal placement list (locked mode, #1812). -->
-      <aside class="planner-rail" class:locked-rail={locked}>
+      <aside class={['planner-rail', { 'locked-rail': locked }]}>
         {#if locked}
           <LockedGoalsRail
             goals={lockedGoals}

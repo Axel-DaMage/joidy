@@ -42,8 +42,7 @@
 <div class="mood-picker" role="group" aria-label={$t('mood.title')}>
   {#each MOOD_SCALE as m, i (m.score)}
     <button
-      class="mood-btn"
-      class:selected={$todayMood?.score === m.score}
+      class={['mood-btn', { selected: $todayMood?.score === m.score }]}
       disabled={saving}
       in:popIn={{ delay: staggerDelay(i, { step: 30 }) }}
       aria-label={$t('mood.scoreLabel', { values: { score: m.score } })}

@@ -18,10 +18,10 @@
 <span class="flip-clock">
   {#each layout.groups as group, gi (gi)}
     {#if gi > 0}
-      <span class="flip-sep" class:seg-ghost={ghostHours && gi === 1}>:</span>
+      <span class={['flip-sep', { 'seg-ghost': ghostHours && gi === 1 }]}>:</span>
     {/if}
     {#each group.split('') as digit, di (`${gi}:${di}`)}
-      <span class="flip-cell" class:seg-ghost={ghostHours && gi === 0}>
+      <span class={['flip-cell', { 'seg-ghost': ghostHours && gi === 0 }]}>
         {#key digit}
           <span class="flip-card">{digit}</span>
         {/key}

@@ -361,7 +361,7 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && deleteModalOpen.set(false)} />
 
-<div class="notes-page" class:dragging style="--panel-w: {$panelWidth}px">
+<div class={['notes-page', { dragging }]} style="--panel-w: {$panelWidth}px">
   <!-- ── List / Tree panel ─────────────────────────────────────────────────── -->
   <aside class="notes-list">
     <NotesToolbar />

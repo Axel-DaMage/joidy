@@ -72,8 +72,7 @@
         {#each FOCUS_PRESETS as mins, i (mins)}
           <button
             type="button"
-            class="dur-btn mono"
-            class:selected={focusMins === mins}
+            class={['dur-btn mono', { selected: focusMins === mins }]}
             aria-pressed={focusMins === mins}
             in:popIn={{ delay: i * 30 }}
             onclick={() => (focusMins = mins)}

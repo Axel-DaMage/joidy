@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   /**
    * Daily Startup takeover (#1809): while `GET /ritual/today` reports
    * `startup_status: pending|in_progress` this is the ONLY thing rendered —
@@ -429,7 +430,7 @@
   aria-modal="true"
   aria-label={$t('ritual.title')}
   tabindex="-1"
-  use:focusTrap={{ initialFocus: '[data-ritual-autofocus]', restoreFocus: false }}
+  {@attach fromAction(focusTrap, () => ({ initialFocus: '[data-ritual-autofocus]', restoreFocus: false }))}
   onkeydown={onOverlayKeydown}
 >
   <div class="ritual-sheet" in:rise={{ duration: 300, y: 10 }}>
@@ -463,9 +464,7 @@
       <ol class="ritual-progress" aria-label={$t('ritual.progress')}>
         {#each steps as step, i (step.id)}
           <li
-            class="ritual-seg"
-            class:done={i < stepIdx}
-            class:active={i === stepIdx}
+            class={['ritual-seg', { done: i < stepIdx, active: i === stepIdx }]}
             aria-current={i === stepIdx ? 'step' : undefined}
           >
             <span class="ritual-seg-bar"></span>
@@ -481,8 +480,7 @@
       <section class="ritual-body" aria-live="polite">
         {#key currentStep.id}
           <div
-            class="ritual-step"
-            class:calendar-step={currentStep.id === 'schedule' && ctx.calendarAvailable}
+            class={['ritual-step', { 'calendar-step': currentStep.id === 'schedule' && ctx.calendarAvailable }]}
             in:enter={{ duration: 220, x: 14 }}
           >
             {#if currentStep.id === 'close_yesterday'}

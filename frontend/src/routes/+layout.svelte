@@ -467,7 +467,7 @@
           onkeydown={onHeaderTabKeydown}
         >
           {#each $appHeaderTabs.tabs as tab (tab.id)}
-            {@const Icon = tab.icon}
+            {const Icon = $derived(tab.icon)}
             {#if tab.href}
               <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- tab.href is a dynamic route string; resolve() only accepts route literals -->
               <a class="header-tab" href={tab.href}>
@@ -476,9 +476,8 @@
             {:else}
               <button
                 type="button"
-                class="header-tab"
+                class={['header-tab', { active: $appHeaderTabs.activeId === tab.id }]}
                 role="tab"
-                class:active={$appHeaderTabs.activeId === tab.id}
                 aria-selected={$appHeaderTabs.activeId === tab.id}
                 tabindex={$appHeaderTabs.activeId === tab.id ? 0 : -1}
                 onclick={() => $appHeaderTabs?.onSelect(tab.id)}
@@ -556,8 +555,7 @@
                 {#each control.options as opt (opt.id)}
                   <button
                     type="button"
-                    class="header-segmented-btn"
-                    class:active={control.activeId === opt.id}
+                    class={['header-segmented-btn', { active: control.activeId === opt.id }]}
                     aria-pressed={control.activeId === opt.id}
                     title={opt.title}
                     onclick={() => control.onSelect(opt.id)}>{opt.label}</button
@@ -565,11 +563,10 @@
                 {/each}
               </div>
             {:else}
-              {@const ActionIcon = control.icon}
+              {const ActionIcon = $derived(control.icon)}
               <button
                 type="button"
-                class="header-action"
-                class:spinning={control.spinning}
+                class={['header-action', { spinning: control.spinning }]}
                 title={control.title}
                 aria-label={control.title}
                 disabled={control.disabled}
@@ -586,9 +583,7 @@
       <!-- Vault sync indicator (#73) -->
       {#if $vaultSyncActive || $vaultSyncPulse}
         <div
-          class="vault-sync-indicator"
-          class:syncing={$vaultSyncActive}
-          class:pulse={$vaultSyncPulse}
+          class={['vault-sync-indicator', { syncing: $vaultSyncActive, pulse: $vaultSyncPulse }]}
           transition:fade={{ duration: 150 }}
           title={$t('sync.syncedFromVault', { values: { title: '' } }).trim() ||
             $t('sync.syncingVault')}
@@ -654,14 +649,11 @@
           <div class="nav-separator" aria-hidden="true"></div>
         {/if}
         {#if status === 'ready' || $devMode}
-          {@const active =
-            page.url.pathname === href || (page.url.pathname.startsWith(href) && href !== '/')}
+          {const active =
+            $derived(page.url.pathname === href || (page.url.pathname.startsWith(href) && href !== '/'))}
           <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- navItems[] hrefs are already wrapped in resolve() above -->
           <a {href}
-            class="nav-item"
-            class:active
-            class:nav-dev={status === 'dev'}
-            class:nav-placeholder={status === 'placeholder'}
+            class={['nav-item', { active, 'nav-dev': status === 'dev', 'nav-placeholder': status === 'placeholder' }]}
             title={label}
             aria-current={active ? 'page' : undefined}
           >
@@ -724,17 +716,14 @@
         >
         <a
           href={resolve('/goals/ejecucion')}
-          class="status-pill status-tasks status-nav"
-          class:has-pending={$pendingTasks > 0}
-          class:is-completed={$pendingTasks === 0}
+          class={['status-pill status-tasks status-nav', { 'has-pending': $pendingTasks > 0, 'is-completed': $pendingTasks === 0 }]}
           title={$t('layout.openTasks')}
           aria-label="{$pendingTasks} {$t('common.tasks')} — {$t('layout.openTasks')}"
           >{$pendingTasks} {$t('common.tasks')}</a
         >
         <a
           href="{resolve('/streaks')}{$topStreak ? `?streak=${$topStreak.id}` : ''}"
-          class="status-pill status-streak status-nav tier-{$streakTier}"
-          class:has-pending={$pendingStreaks > 0}
+          class={[['status-pill status-streak status-nav tier-', $streakTier].join(''), { 'has-pending': $pendingStreaks > 0 }]}
           title={$t('layout.openStreaks')}
           aria-label="{$t('status.streakDays', {
             values: { days: $displayStreak },
@@ -771,9 +760,7 @@
       <!-- Mini global Pomodoro — links to the timers view (#1662) -->
       <a
         href={resolve('/timers')}
-        class="mini-pomo"
-        class:is-running={$running}
-        class:is-break={$phase !== 'work'}
+        class={['mini-pomo', { 'is-running': $running, 'is-break': $phase !== 'work' }]}
         title={$t('layout.globalTimer')}
         aria-label="{$t('layout.globalTimer')} — {$t('layout.openTimers')}"
       >
@@ -782,7 +769,7 @@
             $secondsLeft % 60
           ).padStart(2, '0')}</span
         >
-        <span class="p-dot" class:beat={$running}></span>
+        <span class={['p-dot', { beat: $running }]}></span>
       </a>
 
       <!-- Live timers/stopwatch/alarm widget (#1661) -->

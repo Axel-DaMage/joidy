@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { t } from 'svelte-i18n';
   import { globalLevel } from '$lib/stores/gamification';
   import { onMount } from 'svelte';
@@ -61,10 +62,9 @@
 </script>
 
 <div
-  class="orbit-wrap"
-  class:at-max={atMax}
+  class={['orbit-wrap', { 'at-max': atMax }]}
   style="width:{size}px; height:{size}px;"
-  use:inView={(v) => setOrbitPaused(!v)}
+  {@attach fromAction(inView, () => (v) => setOrbitPaused(!v))}
 >
   <!-- Decorative SVG; .orbit-tag below provides the text alternative (#1309) -->
   <svg

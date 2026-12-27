@@ -158,14 +158,12 @@
 
   <div class="choose-list" role="listbox" aria-label={$t('ritual.steps.choose.title')} aria-multiselectable="true">
     {#each candidates as cand, i (cand.goal.id)}
-      {@const isPrimary = ctx.primaryGoalId === cand.goal.id}
-      {@const isSecondary = ctx.secondaryGoalIds.includes(cand.goal.id)}
-      {@const secondaryFull =
-        !isSecondary && ctx.secondaryGoalIds.length >= ctx.secondaryLimit}
+      {const isPrimary = $derived(ctx.primaryGoalId === cand.goal.id)}
+      {const isSecondary = $derived(ctx.secondaryGoalIds.includes(cand.goal.id))}
+      {const secondaryFull =
+        $derived(!isSecondary && ctx.secondaryGoalIds.length >= ctx.secondaryLimit)}
       <div
-        class="choose-item"
-        class:primary={isPrimary}
-        class:secondary={isSecondary}
+        class={['choose-item', { primary: isPrimary, secondary: isSecondary }]}
         style="--goal-color: {goalColor(cand.goal)}"
         in:popIn={{ delay: staggerDelay(i) }}
       >

@@ -149,14 +149,12 @@
 
       <div class="level-filters">
         <button
-          class="level-filter-btn"
-          class:active={levelFilter === null}
+          class={['level-filter-btn', { active: levelFilter === null }]}
           onclick={() => levelFilter = null}
         >{$t('skills.all')}</button>
         {#each LEVEL_ORDER as level (level)}
           <button
-            class="level-filter-btn"
-            class:active={levelFilter === level}
+            class={['level-filter-btn', { active: levelFilter === level }]}
             data-level={level}
             onclick={() => levelFilter = levelFilter === level ? null : level}
           >{levelLabel(level)}</button>

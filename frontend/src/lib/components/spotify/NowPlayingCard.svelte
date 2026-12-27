@@ -198,8 +198,7 @@
     <div class="np-controls">
       <div class="np-indicators">
         <span
-          class="np-indicator"
-          class:active={playback.shuffle_state}
+          class={['np-indicator', { active: playback.shuffle_state }]}
           title={$t('spotify.shuffle')}
           aria-label={$t('spotify.shuffle')}
         ><Shuffle size={14} /></span>
@@ -209,8 +208,7 @@
           >
         {:else}
           <span
-            class="np-indicator"
-            class:active={playback.repeat_state === 'context'}
+            class={['np-indicator', { active: playback.repeat_state === 'context' }]}
             title={playback.repeat_state === 'context' ? $t('spotify.repeatContext') : $t('spotify.repeatOff')}
             aria-label={playback.repeat_state === 'context' ? $t('spotify.repeatContext') : $t('spotify.repeatOff')}
             ><Repeat size={14} /></span
@@ -257,7 +255,7 @@
     </div>
 
     {#if notice}
-      <div class="np-notice" class:premium={notice === 'premium'} role="status">
+      <div class={['np-notice', { premium: notice === 'premium' }]} role="status">
         {#if notice === 'premium'}
           <Crown size={13} />
           <span>{$t('spotify.premiumRequired')}</span>

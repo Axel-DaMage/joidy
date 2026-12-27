@@ -31,8 +31,7 @@
       {#each ENERGY_LEVELS as level, i (level)}
         <button
           type="button"
-          class="energy-btn mono"
-          class:selected={energy === level}
+          class={['energy-btn mono', { selected: energy === level }]}
           aria-pressed={energy === level}
           in:popIn={{ delay: staggerDelay(i, { step: 30 }) }}
           onclick={() => (energy = level)}
