@@ -94,11 +94,15 @@
   }
 
   // Non-modal popover (NotificationCenter precedent, #1307/#2056): Escape
-  // closes and returns focus to the filter toggle button.
+  // closes and returns focus to the toggle only if focus is still in the popover.
   function handleKeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape' || !filtersOpen) return;
     e.preventDefault();
-    closeFilters(true);
+    const active = document.activeElement;
+    const focusInPopover =
+      active instanceof Node &&
+      ((filterMenuEl?.contains(active) ?? false) || active === filterToggleEl);
+    closeFilters(focusInPopover);
   }
 
   const hasActiveFilters = $derived(ghType !== 'all' || ghFilter !== 'created' || ghState !== 'all');

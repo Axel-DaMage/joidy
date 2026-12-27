@@ -233,6 +233,19 @@ describe('GithubWidget — visual refactor (#1670)', () => {
     await tick();
     expect(container.querySelector('#gh-filter-menu')).toBeNull();
     expect(document.activeElement).toBe(toggle);
+
+    // If focus already left the popover (e.g. Shift+Tab into search), Escape
+    // closes the popover without stealing focus back to the toggle.
+    fireEvent.click(toggle);
+    await tick();
+    const search = container.querySelector('.gh-search') as HTMLInputElement;
+    search.focus();
+    expect(document.activeElement).toBe(search);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await tick();
+    expect(container.querySelector('#gh-filter-menu')).toBeNull();
+    expect(document.activeElement).toBe(search);
   });
 
   it('marca el toggle con un punto cuando hay filtros activos', () => {
