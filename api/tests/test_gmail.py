@@ -1166,3 +1166,45 @@ def test_list_messages_account_scoped_uses_own_token(client, db_session, monkeyp
         resp = client.get(f"/integrations/gmail/messages?account_id={account.id}")
     assert resp.status_code == 200
     assert mock_get.call_args_list[0].kwargs["headers"]["Authorization"] == "Bearer ACCOUNT_TOKEN"
+
+
+# ---------------------------------------------------------------------------
+# Payload validation & OpenAPI contract tests (#2047)
+# ---------------------------------------------------------------------------
+
+
+def test_gmail_malformed_payloads_return_422(client):
+    """#2047: malformed bodies on Gmail write endpoints return 422, never 500."""
+    for bad in ("not-an-object", [1, 2], {"display_name": "x" * 256}, {"is_active": "not-a-bool"}):
+        resp = client.patch("/integrations/gmail/accounts/1", json=bad)
+        assert resp.status_code == 422, f"expected 422 for {bad!r}, got {resp.status_code}"
+        assert resp.json().get("detail")
+
+    for bad in (
+        "not-an-object",
+        {"to": "a@b.com", "attachments": "not-a-list"},
+        {"to": "a@b.com", "attachments": [{"filename": "", "data_base64": "aGk="}]},
+        {"to": "a@b.com", "attachments": [{"filename": "a.txt", "data_base64": ""}]},
+    ):
+        resp = client.post("/integrations/gmail/messages/send", json=bad)
+        assert resp.status_code == 422, f"expected 422 for {bad!r}, got {resp.status_code}"
+        assert resp.json().get("detail")
+
+
+def test_gmail_openapi_contracts_use_typed_models(client):
+    """#2047: Gmail watch, capabilities, and account contracts are typed models in OpenAPI."""
+    schema = client.app.openapi()
+    components = schema["components"]["schemas"]
+
+    watch_status_state = components["GmailWatchStatusOut"]["properties"]["state"]
+    assert {"$ref": "#/components/schemas/GmailWatchStateOut"} in watch_status_state.get("anyOf", [])
+
+    account_props = components["EmailAccountOut"]["properties"]
+    assert {"$ref": "#/components/schemas/GmailCapabilitiesOut"} in account_props["capabilities"].get("anyOf", [])
+    assert {"$ref": "#/components/schemas/GmailWatchStatusOut"} in account_props["watch"].get("anyOf", [])
+
+    status_accounts = components["GmailStatusOut"]["properties"]["accounts"]
+    assert status_accounts["items"]["$ref"] == "#/components/schemas/EmailAccountOut"
+
+    stop_resp = schema["paths"]["/integrations/gmail/watch"]["delete"]["responses"]["200"]
+    assert stop_resp["content"]["application/json"]["schema"]["$ref"] == "#/components/schemas/GmailWatchStopOut"

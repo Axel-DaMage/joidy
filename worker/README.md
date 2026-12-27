@@ -1,21 +1,26 @@
 # Worker Service
 
-Python asyncio background worker for Joidy. Handles Obsidian vault syncing and
-scheduled daily writes. Serves `/metrics` and `/health` on **port 8001** —
+Python asyncio background worker for Joidy. Runs three supervised tasks:
+Obsidian vault syncing, daily generated-file triggers, and periodic Google
+Calendar sync. The worker uses an HTTP-only model against the `api` service
+(no direct database access; `/vault` is mounted read-only `:ro` and all writes
+go through the API). Serves `/metrics` and `/health` on **port 8001** —
 internal compose network only, no host port is published (#1277).
 
 ## Tech Stack
 
 - **Python 3.12**, asyncio
-- `watchdog` for filesystem events
-- HTTP calls to the `api` service (no inbound HTTP)
+- `watchfiles` (`watchfiles.awatch`) for filesystem events
+- `httpx` for outbound HTTP calls to the `api` service (HTTP-only client — no direct DB access, vault mounted read-only)
+- `pydantic-settings` for environment-driven configuration
+- `prometheus-client` + stdlib `http.server` serving `/metrics` and `/health` on internal **port 8001**
 
 ## Prerequisites
 
 - Docker + Docker Compose (recommended)
 - Or Python 3.12 with `requirements-dev.txt` for local dev (`requirements.txt` is runtime-only; the dev file adds pytest/ruff/mypy for tests and lint)
-- `OBSIDIAN_VAULT_PATH` pointing to a host vault (mounted at `/vault`)
-- The `api` service must be reachable at `http://api:8000`
+- `OBSIDIAN_VAULT_PATH` pointing to a host vault (mounted read-only at `/vault`)
+- The `api` service must be reachable at `API_URL` (default `http://api:8000`)
 
 ## Development
 
@@ -35,13 +40,19 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up worker
 ## Environment Variables
 
 Key variables consumed by this service (see root [`.env.example`](../.env.example)
-for the full list — do not duplicate here):
+and [`docs/worker.md`](../docs/worker.md) for the full list — do not duplicate here):
 
-- `OBSIDIAN_VAULT_PATH` — host path to the Obsidian vault (supports `~`, expanded by `joidy up`)
-  (mounted read-only at `/vault` inside the container)
-- `WORKER_BIND_ADDR` — bind address for the `/metrics` + `/health` HTTP server
-  (default `127.0.0.1`; docker-compose sets `0.0.0.0` so compose-network peers
-  like Prometheus can reach it — the port is not published to the host)
+- `API_URL` — base URL of the `api` service (default `http://api:8000`)
+- `INTERNAL_API_TOKEN` — dedicated service token for worker → API auth
+  (`Authorization: Bearer`; required when `APP_ENV=production`)
+- `OBSIDIAN_VAULT_PATH` — host path to the Obsidian vault (supports `~`, expanded by `joidy up`;
+  mounted read-only at `/vault` inside the container, read by the worker via `VAULT_PATH`)
+- `CALENDAR_SYNC_INTERVAL` — seconds between Google Calendar sync triggers (default `900`)
+- `USER_TIMEZONE` / `RITUAL_DAY_CUTOFF_HOUR` — user-local timezone (default `UTC`) and
+  rollover hour (default `4`) for scheduling daily generated-file triggers
+- `WORKER_BIND_ADDR` / `WORKER_PORT` — bind address and port for the `/metrics` + `/health`
+  HTTP server (default `127.0.0.1:8001`; docker-compose sets `0.0.0.0` so compose-network
+  peers like Prometheus can reach it — the port is not published to the host)
 
 ## Testing
 
@@ -51,33 +62,52 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm worker p
 
 ## Tasks
 
-The worker runs two concurrent asyncio tasks from `main.py`:
+The worker runs three supervised concurrent asyncio tasks from `main.py`
+(with restart-on-crash exponential backoff up to 5 consecutive restarts and
+two-phase graceful shutdown):
 
-- **`watch_vault()`** — watches `/vault/*.md` for changes (2s debounce) and
-  pushes new/updated notes to the API via `POST /notes`.
-- **`schedule_daily_writes()`** — at midnight, writes daily summary files into
-  the configured managed folders in the vault.
+- **`vault_watcher` (`watch_vault()`)** — watches `/vault` recursively for `.md`
+  changes using `watchfiles.awatch` (2s debounce, batched with bounded
+  concurrency, content-fingerprint rename detection, and a SQLite
+  `PersistentEventLog` for crash recovery) and syncs creates, updates, deletes,
+  and renames to the API over HTTP (`/notes/`).
+- **`daily_writer` (`schedule_daily_writes()`)** — runs once on startup and
+  then at each user-local ritual-day cutoff (`RITUAL_DAY_CUTOFF_HOUR` in
+  `USER_TIMEZONE`), triggering the API (`POST /vault/write-daily`,
+  `/vault/write-objectives`, `/vault/write-skills`) so the API writes the
+  generated vault files. The worker never writes to `/vault`.
+- **`calendar_sync` (`calendar_sync_loop()`)** — triggers
+  `POST /integrations/google/calendar/sync` every `CALENDAR_SYNC_INTERVAL`
+  seconds (default `900`, with bounded retry on transient errors) to keep the
+  local Google Calendar event cache fresh (#1134).
 
-The `:8001` HTTP server (`metrics_server.py`) exposes only `/metrics` and
-`/health` for the Docker healthcheck and Prometheus scraping. It is reachable
-on the internal compose network — Docker Compose does not publish it to the
-host (#1277).
+The `:8001` HTTP server (`metrics_server.py`) exposes `/metrics` (Prometheus)
+and `/health` (`200 ok` / `503 degraded` reflecting task liveness from
+`task_status.py`) for the Docker healthcheck and Prometheus scraping. It is
+reachable only on the internal compose network — Docker Compose does not
+publish it to the host (#1277).
 
 ## Project Structure
 
 ```
 worker/
-├── main.py                 Entrypoint: starts both asyncio tasks
+├── main.py                 Entrypoint: supervisor, signals, asyncio.gather (3 tasks)
 ├── config.py               Pydantic Settings (env-driven)
+├── auth.py                 Shared single-flight service token helper (INTERNAL_API_TOKEN)
+├── metrics_server.py       Internal :8001 HTTP server (/metrics, /health)
+├── task_status.py          Thread-safe task liveness registry for /health
+├── logging_config.py       JSON/dev logging, correlation IDs, file rotation
 ├── tasks/                  Scheduled / long-running tasks
-│   └── joidy_daily_writer.py   Midnight daily-summary writer
+│   ├── joidy_daily_writer.py   Startup + ritual-day cutoff vault-write trigger
+│   └── calendar_sync.py        Periodic Google Calendar sync trigger (#1134)
 ├── watchers/               Filesystem watchers
-│   └── vault_watcher.py        Obsidian vault change watcher (watchdog)
+│   └── vault_watcher.py        Obsidian vault watcher (watchfiles.awatch + PersistentEventLog)
 └── tests/                  Test suite
 ```
 
 ## See Also
 
+- [Worker Documentation](../docs/worker.md) — detailed architecture, supervision, and env vars
 - [Architecture](../docs/architecture.md) — system overview and data flow
 - [AGENTS.md](../AGENTS.md) — agent instructions, commands, known issues
 - [docs/](../docs/) — architecture decision records and guides
