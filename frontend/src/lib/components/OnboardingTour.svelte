@@ -293,7 +293,7 @@
   }
 
   .btn-primary:hover {
-    background: color-mix(in srgb, var(--xp) 85%, black);
+    border-color: var(--text-primary);
   }
 
   .btn-secondary {
