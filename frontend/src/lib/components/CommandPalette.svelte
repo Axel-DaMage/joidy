@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { onMount, onDestroy } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
@@ -180,16 +181,27 @@
   // the selection — real mouse movement over the list re-enables hover.
   let suppressMouseHover = $state(false);
 
-  function fuzzyMatch(text: string, pattern: string): boolean {
-    if (!pattern) return true;
-    const t = text.toLowerCase();
-    const p = pattern.toLowerCase();
+  interface IndexedNote {
+    id: number;
+    title: string;
+    firstTag: string | undefined;
+    titleLc: string;
+    tagsLc: string[];
+  }
+
+  function fuzzyMatchLower(t: string, p: string): boolean {
+    if (!p) return true;
     if (t.includes(p)) return true;
     let pi = 0;
     for (let ti = 0; ti < t.length && pi < p.length; ti++) {
       if (t[ti] === p[pi]) pi++;
     }
     return pi === p.length;
+  }
+
+  function fuzzyMatch(text: string, pattern: string): boolean {
+    if (!pattern) return true;
+    return fuzzyMatchLower(text.toLowerCase(), pattern.toLowerCase());
   }
 
   function fuzzyScore(text: string, pattern: string): number {
@@ -209,7 +221,21 @@
 
   // `$notes` (auto-subscription) is a tracked read — `get(notes)` is invisible
   // to the runes dependency graph and would serve stale tags/results while the
-  // palette stays open (#1271).
+  // palette stays open (#1271). Precompute lowercased title/tag fields once per
+  // `$notes` change and exclude `content` so keystrokes never scan note bodies
+  // (#2021).
+  const indexedNotes = $derived.by<IndexedNote[]>(() => {
+    const ns = $notes;
+    if (!ns || ns.length === 0) return [];
+    return ns.map((n) => ({
+      id: n.id,
+      title: n.title,
+      firstTag: n.tags.length ? n.tags[0] : undefined,
+      titleLc: (n.title ?? '').toLowerCase(),
+      tagsLc: n.tags.map((tag) => tag.toLowerCase()),
+    }));
+  });
+
   const allTags = $derived.by(() => {
     const ns = $notes;
     const set = new SvelteSet<string>();
@@ -218,7 +244,9 @@
         if (tag) set.add(tag);
       }
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    return Array.from(set)
+      .sort((a, b) => a.localeCompare(b))
+      .map((tag) => ({ tag, tagLc: tag.toLowerCase() }));
   });
 
   const filteredItems = $derived.by<Command[]>(() => {
@@ -227,9 +255,9 @@
     if (q.startsWith('#')) {
       const tagQuery = q.slice(1).toLowerCase();
       return allTags
-        .filter((tag) => !tagQuery || fuzzyMatch(tag, tagQuery))
+        .filter(({ tagLc }) => !tagQuery || fuzzyMatchLower(tagLc, tagQuery))
         .slice(0, 20)
-        .map((tag) => ({
+        .map(({ tag }) => ({
           type: $t('commandPalette.groups.tags'),
           title: `#${tag}`,
           icon: 'Hash',
@@ -267,18 +295,37 @@
       .sort((a, b) => fuzzyScore(b.title, q) - fuzzyScore(a.title, q));
     items.push(...matchingCommands);
 
-    const ns = $notes;
-    if (ns && ns.length > 0) {
-      const matchingNotes = ns
-        .filter((n) => fuzzyMatch(n.title, q) || fuzzyMatch(n.content, q))
-        .slice(0, 10)
-        .map((n) => ({
-          type: $t('commandPalette.groups.notes'),
-          title: n.title || $t('commandPalette.untitled'),
-          icon: 'FileText',
-          hint: n.tags.length ? `#${n.tags[0]}` : undefined,
-          action: () => goto(resolve(`/notes?id=${n.id}`)),
-        }));
+    if (indexedNotes.length > 0) {
+      const qLc = q.toLowerCase();
+      let matchedNotes: IndexedNote[];
+      if (!qLc) {
+        matchedNotes = indexedNotes.slice(0, 10);
+      } else {
+        const titleMatches: IndexedNote[] = [];
+        const tagMatches: IndexedNote[] = [];
+        for (const n of indexedNotes) {
+          if (fuzzyMatchLower(n.titleLc, qLc)) {
+            titleMatches.push(n);
+            if (titleMatches.length >= 10) break;
+          } else if (tagMatches.length < 10 && n.tagsLc.some((tag) => fuzzyMatchLower(tag, qLc))) {
+            tagMatches.push(n);
+          }
+        }
+        matchedNotes =
+          titleMatches.length >= 10
+            ? titleMatches
+            : titleMatches.concat(tagMatches.slice(0, 10 - titleMatches.length));
+      }
+
+      const noteType = $t('commandPalette.groups.notes');
+      const untitled = $t('commandPalette.untitled');
+      const matchingNotes = matchedNotes.map((n) => ({
+        type: noteType,
+        title: n.title || untitled,
+        icon: 'FileText',
+        hint: n.firstTag ? `#${n.firstTag}` : undefined,
+        action: () => goto(resolve(`/notes?id=${n.id}`)),
+      }));
       items.push(...matchingNotes);
     }
 
@@ -375,7 +422,7 @@
     <div
       class="cp-modal"
       transition:enter={{ y: -20, duration: 150 }}
-      use:focusTrap
+      {@attach fromAction(focusTrap)}
     >
       <div class="cp-header">
         <Search size={16} />
@@ -419,8 +466,7 @@
               <div class="cp-group-title mono" role="presentation">{item.type}</div>
             {/if}
             <button
-              class="cp-item"
-              class:is-selected={index === selectedIndex}
+              class={['cp-item', { 'is-selected': index === selectedIndex }]}
               role="option"
               id="cp-option-{index}"
               aria-selected={index === selectedIndex}

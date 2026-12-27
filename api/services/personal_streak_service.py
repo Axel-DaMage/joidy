@@ -77,7 +77,7 @@ def backfill_streak_history(db: Session, streak: PersonalStreak) -> None:
                     should_add = True
 
             if should_add:
-                new_dates.append(current)  # type: ignore[arg-type]
+                new_dates.append(current)
 
         current += timedelta(days=1)
 
@@ -97,7 +97,7 @@ def backfill_streak_history(db: Session, streak: PersonalStreak) -> None:
         )
         # Instrumented Column attribute: declared Column[int] but stores a
         # plain int at runtime.
-        streak.total_checkins = (streak.total_checkins or 0) + len(new_dates)  # type: ignore[assignment]
+        streak.total_checkins = (streak.total_checkins or 0) + len(new_dates)
         db.commit()
         db.refresh(streak)
 
@@ -301,9 +301,9 @@ def record_system_checkin(
     )
     if existing:
         if note:
-            existing.note = note  # type: ignore[assignment]
+            existing.note = note
         if mood is not None:
-            existing.mood = mood  # type: ignore[assignment]
+            existing.mood = mood
         db.commit()
     else:
         db.add(
@@ -315,7 +315,7 @@ def record_system_checkin(
             )
         )
         # Instrumented Column attribute: stores a plain int at runtime.
-        streak.total_checkins = (streak.total_checkins or 0) + 1  # type: ignore[assignment]
+        streak.total_checkins = (streak.total_checkins or 0) + 1
         db.commit()
 
     db.refresh(streak)
@@ -325,7 +325,7 @@ def record_system_checkin(
     # extends a historical run no longer ending today/yesterday.
     _current, longest = compute_system_streak([c.check_date for c in streak.checkins])
     if longest > (streak.best_streak or 0):
-        streak.best_streak = longest  # type: ignore[assignment]
+        streak.best_streak = longest
         db.commit()
         db.refresh(streak)
 

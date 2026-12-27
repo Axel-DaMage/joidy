@@ -68,9 +68,7 @@
 </script>
 
 <span
-  class="clock-frame s-{size}"
-  class:mode-timer={mode === 'timer'}
-  class:style-circular={($clockStyle ?? DEFAULT_CLOCK_STYLE) === 'circular'}
+  class={[['clock-frame s-', size].join(''), { 'mode-timer': mode === 'timer', 'style-circular': ($clockStyle ?? DEFAULT_CLOCK_STYLE) === 'circular' }]}
 >
   {#if ready}
     <Active {mode} {size} {hours} {minutes} {seconds} {ampm} {h} {m} {s} {progress} />

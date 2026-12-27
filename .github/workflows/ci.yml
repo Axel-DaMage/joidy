@@ -31,6 +31,7 @@ jobs:
   changes:
     name: Detect changed paths
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -44,12 +45,13 @@ jobs:
       security: ${{ steps.filter.outputs.security || steps.all.outputs.security }}
       sbom: ${{ steps.filter.outputs.sbom || steps.all.outputs.sbom }}
       env_docs: ${{ steps.filter.outputs.env_docs || steps.all.outputs.env_docs }}
+      postgres_image: ${{ steps.filter.outputs.postgres_image || steps.all.outputs.postgres_image }}
     steps:
       - name: Full coverage on non-PR events
         if: github.event_name != 'pull_request'
         id: all
         run: |
-          for f in python api ai_service frontend e2e cli security sbom env_docs; do
+          for f in python api ai_service frontend e2e cli security sbom env_docs postgres_image; do
             echo "$f=true" >> "$GITHUB_OUTPUT"
           done
 
@@ -126,6 +128,10 @@ jobs:
               - 'docs/configuration.md'
               - 'scripts/check_env_docs_sync.sh'
               - '.github/workflows/ci.yml'
+            postgres_image:
+              - 'docker-compose.yml'
+              - 'scripts/check_postgres_image_sync.sh'
+              - '.github/workflows/ci.yml'
 
   # Split into three parallel legs (#2010): lint, typecheck and the
   # postgres-backed suite used to run serially in one job. The `python`
@@ -137,8 +143,9 @@ jobs:
   api-lint:
     name: API Lint & Typecheck
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.env_docs == 'true')
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.env_docs == 'true' || needs.changes.outputs.postgres_image == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -193,6 +200,13 @@ jobs:
       - name: env docs sync
         run: bash scripts/check_env_docs_sync.sh
 
+      # Both CI postgres service containers and docker-compose.yml's postgres +
+      # backup services must pin the exact same pgvector tag@sha256 digest so CI
+      # tests the exact bytes shipped in production (#2034). Shared with
+      # `make lint` (scripts/lint.sh).
+      - name: Postgres image digest sync
+        run: bash scripts/check_postgres_image_sync.sh
+
       # Ratchet (#1264): scripts/mypy_baseline.txt pins the exact mypy
       # ignore_errors module list (grow = fail, stale = fail) and
       # scripts/ruff_budgets.txt pins site budgets for the globally-ignored
@@ -206,6 +220,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -243,6 +258,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.api == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     # Run the test suite against real PostgreSQL + pgvector instead of SQLite.
@@ -250,8 +266,9 @@ jobs:
     # the test DB accepted SQLite-only SQL syntax and lacked pgvector (#409).
     services:
       postgres:
-        # Same pgvector release the compose stack is pinned to (#1555).
-        image: pgvector/pgvector:0.8.7-pg16
+        # Canonical pin lives in docker-compose.yml (POSTGRES_IMAGE default,
+        # #1555); kept in lockstep by scripts/check_postgres_image_sync.sh (#2034).
+        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: joidy
           POSTGRES_PASSWORD: joidy
@@ -339,11 +356,14 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.api == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     services:
       postgres:
-        image: pgvector/pgvector:0.8.7-pg16
+        # Canonical pin lives in docker-compose.yml (POSTGRES_IMAGE default,
+        # #1555); kept in lockstep by scripts/check_postgres_image_sync.sh (#2034).
+        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: joidy
           POSTGRES_PASSWORD: joidy
@@ -408,6 +428,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.ai_service == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
@@ -458,6 +479,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -523,6 +545,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.cli == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -566,6 +589,7 @@ jobs:
         (needs.e2e-plan.outputs.run == 'true' && needs.changes.outputs.e2e == 'false')
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -600,6 +624,7 @@ jobs:
   e2e-plan:
     name: E2E plan
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -901,6 +926,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.security == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -989,6 +1015,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.sbom == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
@@ -1057,6 +1084,7 @@ jobs:
   version-consistency:
     name: Version Consistency
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -1073,6 +1101,7 @@ jobs:
   docs-check:
     name: Docs Drift Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

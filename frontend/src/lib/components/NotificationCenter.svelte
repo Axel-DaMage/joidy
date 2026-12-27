@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { t } from 'svelte-i18n';
   import { Bell, BellRing, CheckCheck, Trash2, X } from '$lib/icons';
+  import ConfirmDialog from './ConfirmDialog.svelte';
   import DynamicIcon from './DynamicIcon.svelte';
   import {
     notificationHistory,
@@ -25,6 +26,7 @@
   };
 
   let open = $state(false);
+  let confirmClearOpen = $state(false);
   let bellBtn = $state<HTMLButtonElement | null>(null);
 
   const unreadLabel = $derived(
@@ -43,9 +45,9 @@
   }
 
   // Non-modal popover (StatusBarGitHub precedent, #1307): Escape closes and
-  // returns focus to the bell toggle.
+  // returns focus to the bell toggle. Defer to ConfirmDialog when it is open.
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !open) return;
+    if (e.key !== 'Escape' || !open || confirmClearOpen) return;
     e.preventDefault();
     open = false;
     bellBtn?.focus();
@@ -83,8 +85,7 @@
 <div class="nc">
   <button
     type="button"
-    class="btn btn-ghost btn-icon nc-bell"
-    class:has-unread={$unreadNotificationCount > 0}
+    class={['btn btn-ghost btn-icon nc-bell', { 'has-unread': $unreadNotificationCount > 0 }]}
     bind:this={bellBtn}
     onclick={toggle}
     title={bellAriaLabel}
@@ -137,7 +138,7 @@
             title={$t('notifications.clearHistory')}
             aria-label={$t('notifications.clearHistory')}
             disabled={$notificationHistory.length === 0}
-            onclick={clearNotificationHistory}
+            onclick={() => (confirmClearOpen = true)}
           >
             <Trash2 size={13} />
           </button>
@@ -158,12 +159,11 @@
       {:else}
         <ul class="nc-list">
           {#each $notificationHistory as entry (entry.id)}
-            {@const cfg = TYPE_CONFIG[entry.type] ?? TYPE_CONFIG.info}
+            {const cfg = $derived(TYPE_CONFIG[entry.type] ?? TYPE_CONFIG.info)}
             <li>
               <button
                 type="button"
-                class="nc-item"
-                class:unread={!entry.read}
+                class={['nc-item', { unread: !entry.read }]}
                 onclick={() => openEntry(entry)}
               >
                 <DynamicIcon name={cfg.icon} size={14} color={cfg.color} />
@@ -182,6 +182,19 @@
     </div>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={confirmClearOpen}
+  title={$t('notifications.clearHistoryConfirmTitle')}
+  message={$t('notifications.clearHistoryConfirmMessage', {
+    values: { count: $notificationHistory.length },
+  })}
+  confirmLabel={$t('notifications.clearHistory')}
+  danger
+  portal
+  onConfirm={clearNotificationHistory}
+  onClose={() => (confirmClearOpen = false)}
+/>
 
 <style>
   .nc {

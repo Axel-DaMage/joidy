@@ -179,6 +179,9 @@ def process_webhook_event(
         )
         action = "created"
 
+    if note is None:
+        raise RuntimeError(f"Note disappeared during webhook upsert for {path}")
+
     sync = _update_sync_state(db, note.id, remote_mtime, allow_conflict_flag=allow_conflict_flag)
     db.commit()
 

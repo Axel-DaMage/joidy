@@ -91,15 +91,13 @@
   }
 </script>
 
-<div class="time-grid" class:compact>
+<div class={['time-grid', { compact }]}>
   {#if showHeader}
     <div class="tg-header" style="grid-template-columns: 40px repeat({columns.length}, 1fr);">
     <span class="tg-gutter"></span>
     {#each columns as col (col.key)}
       <button
-        class="tg-col-head"
-        class:today={col.key === todayKey}
-        class:selected={selectedDay === col.key}
+        class={['tg-col-head', { today: col.key === todayKey, selected: selectedDay === col.key }]}
         onclick={() => onSelectDay(col.key)}
       >
         <span class="tg-col-label">{col.label}</span>
@@ -115,13 +113,11 @@
   <div class="tg-allday" style="grid-template-columns: 40px repeat({columns.length}, 1fr);">
     <span class="tg-gutter caption">{$t('calendar.allDay')}</span>
     {#each columns as col (col.key)}
-      {@const parts = split(itemsByDay.get(col.key) ?? [])}
+      {const parts = $derived(split(itemsByDay.get(col.key) ?? []))}
       <div class="tg-allday-cell">
         {#each parts.allDay as item (item.id)}
           <button
-            class="tg-pill"
-            class:google={item.kind === 'google'}
-            class:done={item.kind === 'task' && item.task.done}
+            class={['tg-pill', { google: item.kind === 'google', done: item.kind === 'task' && item.task.done }]}
             title={item.label}
             onclick={(e) => {
               e.stopPropagation();
@@ -150,11 +146,9 @@
         {/each}
       </div>
       {#each columns as col (col.key)}
-        {@const parts = split(itemsByDay.get(col.key) ?? [])}
+        {const parts = $derived(split(itemsByDay.get(col.key) ?? []))}
         <div
-          class="tg-col"
-          class:today={col.key === todayKey}
-          class:drop-target={dropTargetKey === col.key}
+          class={['tg-col', { today: col.key === todayKey, 'drop-target': dropTargetKey === col.key }]}
           role="region"
           aria-label={col.key}
           ondragover={(e) => onCellDragOver(e, col.key)}
@@ -166,10 +160,15 @@
           {/each}
           {#each parts.timed as item (item.id)}
             <button
-              class="tg-block {priorityClass(item)}"
-              class:google={item.kind === 'google'}
-              class:done={item.kind === 'task' && item.task.done}
-              class:dragging={item.kind === 'task' && draggedTaskId === item.task.id}
+              class={[
+                'tg-block',
+                priorityClass(item),
+                {
+                  google: item.kind === 'google',
+                  done: item.kind === 'task' && item.task.done,
+                  dragging: item.kind === 'task' && draggedTaskId === item.task.id,
+                },
+              ]}
               style={blockStyle(item)}
               draggable={item.kind === 'task'}
               ondragstart={(e) => {
@@ -188,13 +187,13 @@
             </button>
           {/each}
           {#each planByDay.get(col.key) ?? [] as sugg (sugg.task_id)}
-            {@const start = (parseInt(sugg.start_time.slice(0, 2), 10) * 60 +
+            {const start = $derived((parseInt(sugg.start_time.slice(0, 2), 10) * 60 +
               parseInt(sugg.start_time.slice(3, 5), 10)) |
-              0}
-            {@const end = sugg.end_time
+              0)}
+            {const end = $derived(sugg.end_time
               ? parseInt(sugg.end_time.slice(0, 2), 10) * 60 +
                 parseInt(sugg.end_time.slice(3, 5), 10)
-              : start + 30}
+              : start + 30)}
             <button
               class="tg-block tg-ghost"
               style="top: {(start / DAY_MINUTES) * 100}%; height: {Math.max(
@@ -256,7 +255,7 @@
 
   .tg-col-head.selected {
     background: var(--xp);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .tg-col-label {
@@ -401,10 +400,10 @@
   }
 
   .tg-block.prio-urgent {
-    border-left-color: #d9534f;
+    border-left-color: var(--error);
   }
   .tg-block.prio-high {
-    border-left-color: #e08c3a;
+    border-left-color: var(--warning);
   }
 
   .tg-block-label {

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
+  import { t } from 'svelte-i18n';
   import { focusTrap } from '$lib/actions/focusTrap';
   import LazyIconPicker from './LazyIconPicker.svelte';
 
@@ -52,13 +54,13 @@
       aria-modal="true"
       aria-labelledby="note-icon-settings-title"
       tabindex="-1"
-      use:focusTrap={{ onEscape: () => (open = false) }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: () => (open = false) }))}
     >
-      <h3 id="note-icon-settings-title" class="folder-modal-title">Personalizar icono</h3>
+      <h3 id="note-icon-settings-title" class="folder-modal-title">{$t('noteEditor.customizeIcon')}</h3>
 
       <!-- Color bar -->
       <div class="folder-color-row">
-        <span class="folder-label mono" id="nism-color-label">Color</span>
+        <span class="folder-label mono" id="nism-color-label">{$t('notesPage.color')}</span>
         <input
           type="color"
           class="folder-color-input"
@@ -71,7 +73,7 @@
           class="folder-hex-input mono"
           maxlength="7"
           bind:value={customColor}
-          aria-label="Color hex"
+          aria-label={$t('noteEditor.iconColorHex')}
           onchange={(e) => updateFrontmatter('iconColor', e.currentTarget.value)}
         />
       </div>
@@ -88,8 +90,8 @@
       </div>
 
       <div class="folder-modal-btns">
-        <button onclick={resetIcon}>Restablecer</button>
-        <button onclick={() => (open = false)}>Cerrar</button>
+        <button onclick={resetIcon}>{$t('noteEditor.resetIcon')}</button>
+        <button onclick={() => (open = false)}>{$t('common.close')}</button>
       </div>
     </div>
   </div>

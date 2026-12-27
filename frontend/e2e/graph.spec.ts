@@ -14,7 +14,7 @@ test.describe('Graph — page structure', () => {
     // Shows note count, tag count, link count
     await expect(page.locator('text=/\\d+\\s+notas/i')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('text=/\\d+\\s+tags/i')).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('text=/\\d+\\s+links/i')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('text=/\\d+\\s+enlaces?/i')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('canvas')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('.settings-toggle-btn')).toBeVisible();
   });

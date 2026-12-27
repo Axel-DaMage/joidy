@@ -10,7 +10,7 @@
   <div class="stats-panel">
     <div class="stats-header">
       <ChartNoAxesColumn size={12} />
-      <span>{$t('streakStats.title')}</span>
+      <span>{$t('streakStats.summary')}</span>
     </div>
 
     <div class="stats-grid">
@@ -32,7 +32,7 @@
       <div class="longest-info">
         <span class="longest-label">{$t('streakStats.longestStreak')}</span>
         <span class="longest-name mono">{stats.longest_name}</span>
-        <span class="longest-days">{stats.longest_ever} {$t('streakStats.days')}</span>
+        <span class="longest-days">{$t('streakStats.days', { values: { count: stats.longest_ever } })}</span>
       </div>
     {/if}
 

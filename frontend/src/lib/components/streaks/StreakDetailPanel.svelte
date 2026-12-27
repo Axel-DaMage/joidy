@@ -104,8 +104,7 @@
          the list-panel's .streak-slot animation language (#1657). -->
     {#key selected.id}
       <div
-        class="detail-content"
-        class:completed={isStreakCompleted(selected)}
+        class={['detail-content', { completed: isStreakCompleted(selected) }]}
         style="--theme-ac: {selected.color || 'var(--xp)'};"
       >
 
@@ -326,7 +325,7 @@
   }
 
   .detail-content {
-    padding: 0 var(--s4_5) var(--s2);
+    padding: var(--s4) var(--s4_5) var(--s2);
     display: flex;
     flex-direction: column;
     gap: var(--s3);

@@ -1,4 +1,5 @@
 import { writable, get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { browser } from '$app/env';
 import { api } from '$lib/api';
 import { showNotification } from './notifications';
@@ -200,7 +201,7 @@ export async function sendMessage(text: string, opts?: { reuseLast?: boolean }):
       // JSON fallback (AI disabled / unavailable / degraded).
       if (result.session_id != null) sessionId.set(result.session_id);
       const answer =
-        result.response ?? 'Lo siento, ocurrió un error al contactar al asistente.';
+        result.response ?? get(t)('chat.contactError');
       messages.update((m) => [
         ...m,
         {
@@ -220,7 +221,7 @@ export async function sendMessage(text: string, opts?: { reuseLast?: boolean }):
     // Remove the half-streamed assistant bubble so the retry starts clean.
     if (assistantStarted) dropTrailingAssistant();
     chatError.set(content);
-    showNotification('No se pudo obtener respuesta del asistente.', 'error');
+    showNotification(get(t)('chat.responseError'), 'error');
   } finally {
     isLoading.set(false);
     isStreaming.set(false);
