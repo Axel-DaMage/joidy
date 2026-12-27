@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { onDestroy, onMount } from 'svelte';
   import { fade, scale } from 'svelte/transition';
   import { goto } from '$app/navigation';
@@ -249,7 +250,7 @@
     aria-modal="true"
     aria-label={$t('focus.modeLabel')}
     tabindex="-1"
-    use:focusTrap
+    {@attach fromAction(focusTrap)}
     bind:this={overlayEl}
     in:fade={reducedMotion ? { duration: 0 } : { duration: 220 }}
     out:fade={reducedMotion ? { duration: 0 } : { duration: 180 }}
@@ -310,7 +311,7 @@
       {#if $focusSession?.noteId && notePaneOpen && !completed}
         <div class="focus-editor-wrap">
           {#if $NoteEditorComp && focusNote}
-            {@const Editor = $NoteEditorComp}
+            {const Editor = $derived($NoteEditorComp)}
             {#key focusNote.id}
               <Editor
                 note={focusNote}
@@ -342,7 +343,7 @@
                 <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
                 <div class="pomo-dots">
                   {#each [0, 1, 2, 3] as i (i)}
-                    <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
+                    <span class={['pdot', { lit: i < $pomodorosDone % 4 }]}></span>
                   {/each}
                 </div>
               </div>
@@ -375,14 +376,14 @@
                 <span class="phase-label mono">{PHASE_LABEL[$phase] ?? ''}</span>
                 <div class="pomo-dots">
                   {#each [0, 1, 2, 3] as i (i)}
-                    <span class="pdot" class:lit={i < $pomodorosDone % 4}></span>
+                    <span class={['pdot', { lit: i < $pomodorosDone % 4 }]}></span>
                   {/each}
                 </div>
               </div>
             {/if}
           </div>
 
-          <button class="ctrl-main" class:active={$running} onclick={toggleTimer}>
+          <button class={['ctrl-main', { active: $running }]} onclick={toggleTimer}>
             {$running ? $t('timers.timer.pause') : $t('timers.timer.resume')}
           </button>
 
@@ -429,7 +430,7 @@
           aria-modal="true"
           aria-labelledby="abandon-title"
           aria-describedby="abandon-desc"
-          use:focusTrap={{ initialFocus: '.abandon-actions .btn', restoreFocus: false }}
+          {@attach fromAction(focusTrap, () => ({ initialFocus: '.abandon-actions .btn', restoreFocus: false }))}
           in:scale={reducedMotion ? { duration: 0 } : { duration: 200, start: 0.95, opacity: 0 }}
         >
           <div class="abandon-icon"><TriangleAlert size={22} /></div>
