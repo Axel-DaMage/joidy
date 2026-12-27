@@ -39,6 +39,7 @@ class Note(Base):
         # Notes are frequently listed/ordered by these timestamps (#403).
         Index("ix_notes_created_at", "created_at"),
         Index("ix_notes_updated_at", "updated_at"),
+        Index("ix_notes_source", "source"),
     )
 
 

@@ -145,7 +145,6 @@ def _cached_tag_graph(db: Session):
 
     notes = db.query(Note).options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag)).all()
     note_links = db.query(NoteLink).all()
-    note_tag_relations = db.query(NoteTag).all()
 
     for note in notes:
         nodes.append(
@@ -210,16 +209,17 @@ def _cached_tag_graph(db: Session):
             }
         )
 
-    # Note-to-tag relations (tagged)
-    for nt in note_tag_relations:
-        edges.append(
-            {
-                "source": nt.note_id,
-                "target": -nt.tag_id,
-                "type": "tagged",
-                "weight": 1,
-            }
-        )
+    # Note-to-tag relations (tagged) — reuse Note.tags hydrated via selectinload (#2019).
+    for note in notes:
+        for nt in note.tags:
+            edges.append(
+                {
+                    "source": note.id,
+                    "target": -nt.tag_id,
+                    "type": "tagged",
+                    "weight": 1,
+                }
+            )
 
     # Tag cooccurrences
     cooccurrence_edges = db.query(TagCooccurrence).all()

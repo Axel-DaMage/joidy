@@ -1445,7 +1445,7 @@ export const api = {
   },
 
   notes: {
-    list: (tag?: string, limit = 1000, skip = 0) =>
+    list: (tag?: string, limit = 100, skip = 0) =>
       req<Note[]>(
         'GET',
         `/notes/?limit=${limit}&skip=${skip}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`
@@ -2246,12 +2246,21 @@ export const api = {
   },
 
   calendarTasks: {
-    list: (params?: { start?: string; end?: string; date?: string; unscheduled?: boolean }) => {
+    list: (params?: {
+      start?: string;
+      end?: string;
+      date?: string;
+      unscheduled?: boolean;
+      limit?: number;
+      offset?: number;
+    }) => {
       const qs = new URLSearchParams();
       if (params?.start) qs.set('start', params.start);
       if (params?.end) qs.set('end', params.end);
       if (params?.date) qs.set('date', params.date);
       if (params?.unscheduled) qs.set('unscheduled', 'true');
+      if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+      if (params?.offset !== undefined) qs.set('offset', String(params.offset));
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       return req<CalendarTask[]>('GET', `/calendar/tasks${suffix}`);
     },

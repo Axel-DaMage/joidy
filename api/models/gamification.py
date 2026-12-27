@@ -27,6 +27,7 @@ class XPEvent(Base):
             postgresql_where=text("dedup_key IS NOT NULL"),
             sqlite_where=text("dedup_key IS NOT NULL"),
         ),
+        Index("ix_xp_events_event_type_created_at", "event_type", "created_at"),
     )
 
 

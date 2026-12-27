@@ -32,7 +32,8 @@ from models.focus import (
     FocusRuleSet,
     FocusSession,
 )
-from services.timezone_utils import get_logical_today, get_user_tz
+from services.timezone_utils import get_logical_today, get_ritual_cutoff_hour, get_user_tz
+from sqlalchemy import case, extract, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -379,12 +380,34 @@ def list_sessions(db: Session, user_id: int, limit: int, offset: int) -> tuple[l
     return items, total
 
 
-def _session_logical_day(session: FocusSession) -> date | None:
-    """Logical (cutoff-aware) day a session belongs to, for streaks/heatmap."""
-    anchor = session.ended_at or session.started_at
-    if anchor is None:
+def _parse_sql_date(raw: Any) -> date | None:
+    if raw is None:
         return None
-    return get_logical_today(_as_utc(anchor))
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+    return date.fromisoformat(str(raw))
+
+
+def _focus_time_exprs(db: Session) -> tuple[Any, Any, Any]:
+    """SQL expressions for ``(anchor, logical_day, local_hour)`` matching user tz + cutoff."""
+    anchor = func.coalesce(FocusSession.ended_at, FocusSession.started_at)
+    cutoff_hour = get_ritual_cutoff_hour()
+    dialect = db.bind.dialect.name if db.bind is not None else ""
+    if dialect == "postgresql":
+        tz_name = str(get_user_tz())
+        local_ts = func.timezone(tz_name, func.timezone("UTC", anchor))
+        day_expr = func.date(local_ts - timedelta(hours=cutoff_hour))
+        hour_expr = extract("hour", local_ts)
+        return anchor, day_expr, hour_expr
+    offset_td = get_user_tz().utcoffset(datetime.now(UTC)) or timedelta(0)
+    tz_offset_secs = int(offset_td.total_seconds())
+    logical_offset_secs = tz_offset_secs - cutoff_hour * 3600
+    day_expr = func.date(anchor, f"{logical_offset_secs:+d} seconds")
+    local_ts = func.datetime(anchor, f"{tz_offset_secs:+d} seconds")
+    hour_expr = extract("hour", local_ts)
+    return anchor, day_expr, hour_expr
 
 
 def _focus_streak(days: set[date], today: date) -> tuple[int, int]:
@@ -410,52 +433,120 @@ def _focus_streak(days: set[date], today: date) -> tuple[int, int]:
 
 def get_stats(db: Session, user_id: int) -> dict[str, Any]:
     """Aggregated focus stats: totals, streaks, per-day heatmap, best hours."""
-    sessions = db.query(FocusSession).filter(FocusSession.user_id == user_id).all()
+    elapsed = func.coalesce(FocusSession.elapsed_seconds, 0)
+    distractions = func.coalesce(FocusSession.distraction_count, 0)
 
-    finished = [s for s in sessions if s.status != FOCUS_ACTIVE]
-    completed = [s for s in finished if s.status == FOCUS_COMPLETED]
-    total_seconds = sum(s.elapsed_seconds or 0 for s in finished)
-    total_distractions = sum(s.distraction_count or 0 for s in sessions)
-    clean = sum(1 for s in completed if not s.distraction_count)
+    (
+        total_sessions,
+        active_sessions,
+        completed_sessions,
+        abandoned_sessions,
+        clean_sessions,
+        total_seconds,
+        total_distractions,
+    ) = (
+        db.query(
+            func.count(FocusSession.id),
+            func.coalesce(func.sum(case((FocusSession.status == FOCUS_ACTIVE, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((FocusSession.status == FOCUS_COMPLETED, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((FocusSession.status == FOCUS_ABANDONED, 1), else_=0)), 0),
+            func.coalesce(
+                func.sum(
+                    case(
+                        ((FocusSession.status == FOCUS_COMPLETED) & (distractions == 0), 1),
+                        else_=0,
+                    )
+                ),
+                0,
+            ),
+            func.coalesce(
+                func.sum(case((FocusSession.status != FOCUS_ACTIVE, elapsed), else_=0)),
+                0,
+            ),
+            func.coalesce(func.sum(distractions), 0),
+        )
+        .filter(FocusSession.user_id == user_id)
+        .one()
+    )
 
-    by_day: dict[str, dict[str, Any]] = {}
-    by_hour: dict[int, dict[str, Any]] = {}
+    anchor, day_expr, hour_expr = _focus_time_exprs(db)
+    finished_filter = (
+        FocusSession.user_id == user_id,
+        FocusSession.status != FOCUS_ACTIVE,
+        anchor.isnot(None),
+    )
+
+    day_rows = (
+        db.query(
+            day_expr.label("day"),
+            func.count(FocusSession.id),
+            func.coalesce(func.sum(elapsed), 0),
+            func.coalesce(func.sum(distractions), 0),
+            func.max(case((FocusSession.status == FOCUS_COMPLETED, 1), else_=0)),
+        )
+        .filter(*finished_filter)
+        .group_by(day_expr)
+        .order_by(day_expr)
+        .all()
+    )
+
+    by_day: list[dict[str, Any]] = []
     focus_days: set[date] = set()
-    for s in finished:
-        day = _session_logical_day(s)
+    for raw_day, count, secs, dist, has_completed in day_rows:
+        day = _parse_sql_date(raw_day)
         if day is None:
             continue
-        if s.status == FOCUS_COMPLETED:
+        if has_completed:
             focus_days.add(day)
-        bucket = by_day.setdefault(
-            day.isoformat(),
-            {"day": day.isoformat(), "sessions": 0, "minutes": 0, "distractions": 0},
+        by_day.append(
+            {
+                "day": day.isoformat(),
+                "sessions": int(count),
+                "minutes": round(int(secs) / 60),
+                "distractions": int(dist),
+            }
         )
-        bucket["sessions"] += 1
-        bucket["minutes"] += round((s.elapsed_seconds or 0) / 60)
-        bucket["distractions"] += s.distraction_count or 0
 
-        hour = _as_utc(s.ended_at or s.started_at).astimezone(get_user_tz()).hour
-        hb = by_hour.setdefault(hour, {"hour": hour, "sessions": 0, "minutes": 0})
-        hb["sessions"] += 1
-        hb["minutes"] += round((s.elapsed_seconds or 0) / 60)
+    hour_rows = (
+        db.query(
+            hour_expr.label("hour"),
+            func.count(FocusSession.id),
+            func.coalesce(func.sum(elapsed), 0),
+        )
+        .filter(*finished_filter)
+        .group_by(hour_expr)
+        .order_by(hour_expr)
+        .all()
+    )
+
+    by_hour = [
+        {
+            "hour": int(hour),
+            "sessions": int(count),
+            "minutes": round(int(secs) / 60),
+        }
+        for hour, count, secs in hour_rows
+        if hour is not None
+    ]
 
     current_streak, longest_streak = _focus_streak(focus_days, get_logical_today())
-    decided = len(completed) + sum(1 for s in finished if s.status == FOCUS_ABANDONED)
+    completed_count = int(completed_sessions)
+    abandoned_count = int(abandoned_sessions)
+    decided = completed_count + abandoned_count
 
     return {
-        "total_sessions": len(sessions),
-        "active_sessions": len(sessions) - len(finished),
-        "completed_sessions": len(completed),
-        "abandoned_sessions": sum(1 for s in finished if s.status == FOCUS_ABANDONED),
-        "clean_sessions": clean,
-        "total_minutes": round(total_seconds / 60, 1),
-        "total_distractions": total_distractions,
-        "completion_rate": round(len(completed) / decided, 3) if decided else 0.0,
+        "total_sessions": int(total_sessions),
+        "active_sessions": int(active_sessions),
+        "completed_sessions": completed_count,
+        "abandoned_sessions": abandoned_count,
+        "clean_sessions": int(clean_sessions),
+        "total_minutes": round(int(total_seconds) / 60, 1),
+        "total_distractions": int(total_distractions),
+        "completion_rate": round(completed_count / decided, 3) if decided else 0.0,
         "current_streak": current_streak,
         "longest_streak": longest_streak,
-        "by_day": [by_day[k] for k in sorted(by_day)],
-        "by_hour": [by_hour[h] for h in sorted(by_hour)],
+        "by_day": by_day,
+        "by_hour": by_hour,
     }
 
 

@@ -14,7 +14,7 @@ from datetime import date as date_type
 from typing import cast
 
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from models.calendar_task import (
     CalendarTask,
     CalendarTaskPriority,
@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from services import task_google_sync
 from services.auth_service import get_current_user
 from services.gamification_engine import process_event
+from services.pagination import add_pagination_headers
 from services.timezone_utils import get_local_today
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session, joinedload
@@ -336,10 +337,13 @@ def _get_or_404(db: Session, task_id: int) -> CalendarTask:
 
 @router.get("/tasks", response_model=list[CalendarTaskOut])
 def list_tasks(
+    response: Response,
     start: str | None = None,
     end: str | None = None,
     date: str | None = None,
     unscheduled: bool = False,
+    limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
     query = db.query(CalendarTask)
@@ -354,7 +358,13 @@ def list_tasks(
         query = query.filter(CalendarTask.date >= _parse_date(start))
     if end:
         query = query.filter(CalendarTask.date <= _parse_date(end))
-    query = query.order_by(CalendarTask.date.asc(), CalendarTask.start_time.asc().nullslast(), CalendarTask.id.asc())
+    total = query.count()
+    query = (
+        query.order_by(CalendarTask.date.asc(), CalendarTask.start_time.asc().nullslast(), CalendarTask.id.asc())
+        .offset(offset)
+        .limit(limit)
+    )
+    add_pagination_headers(response, total=total, limit=limit, offset=offset)
     # joinedload: _task_out reads task.goal.title for goal_title — avoids an
     # N+1 on range listings (#goal-planning-calendar).
     return [_task_out(t) for t in query.options(joinedload(CalendarTask.goal)).all()]

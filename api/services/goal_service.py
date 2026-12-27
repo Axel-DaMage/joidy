@@ -14,6 +14,7 @@ from models.goal import (
 from models.note import Note, NoteTag
 from repositories import ConfigRepository, GoalRepository
 from services.timezone_utils import get_local_now, get_local_today
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 
@@ -386,21 +387,27 @@ def get_goal_streak(db: Session) -> dict:
     completed daily goal, counting backwards from today.
     Also returns the best (longest) streak ever.
     """
-    completed_daily = (
-        db.query(Goal)
+    rows = (
+        db.query(func.date(Goal.completed_at))
         .filter(
             Goal.temporality == GoalTemporality.DAILY,
             Goal.state == GoalState.COMPLETED,
             Goal.completed_at.isnot(None),
         )
+        .distinct()
         .all()
     )
 
-    # Build set of dates with completions
-    completion_dates: set = set()
-    for g in completed_daily:
-        if g.completed_at is not None:
-            completion_dates.add(g.completed_at.date())
+    completion_dates: set[date] = set()
+    for (raw_day,) in rows:
+        if raw_day is None:
+            continue
+        if isinstance(raw_day, datetime):
+            completion_dates.add(raw_day.date())
+        elif isinstance(raw_day, date):
+            completion_dates.add(raw_day)
+        else:
+            completion_dates.add(date.fromisoformat(str(raw_day)))
 
     if not completion_dates:
         return {"current_streak": 0, "best_streak": 0}
