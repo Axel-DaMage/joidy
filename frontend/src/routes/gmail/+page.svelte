@@ -683,6 +683,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: 12px;
+    flex-shrink: 0;
   }
 
   .gmail-actions {
@@ -758,6 +759,7 @@
     gap: 6px;
     overflow-x: auto;
     scrollbar-width: none;
+    flex-shrink: 0;
   }
 
   .account-chips::-webkit-scrollbar {
@@ -772,6 +774,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    flex-shrink: 0;
   }
 
   .search-wrap {
@@ -820,6 +823,7 @@
     background: color-mix(in srgb, var(--xp, #c8a96e) 10%, transparent);
     color: var(--text-primary);
     font-size: 12px;
+    flex-shrink: 0;
   }
 
   .reconnect-banner span {
@@ -845,10 +849,12 @@
   .load-more {
     display: flex;
     justify-content: center;
+    flex-shrink: 0;
   }
 
   .more-hint {
     text-align: center;
     color: var(--text-muted);
+    flex-shrink: 0;
   }
 </style>

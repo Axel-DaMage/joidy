@@ -192,6 +192,7 @@
     border-radius: var(--r);
     overflow: hidden;
     background: var(--surface);
+    flex-shrink: 0;
   }
 
   .gmail-list.virtual {
