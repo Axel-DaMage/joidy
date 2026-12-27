@@ -71,7 +71,7 @@
   {:else}
     <div class="routes-grid">
       {#each routes as route (route.id)}
-        {@const d = routePath(route)}
+        {const d = $derived(routePath(route))}
         <div class="route-card">
           <div class="route-map">
             {#if d}

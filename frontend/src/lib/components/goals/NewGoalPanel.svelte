@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   // "Nuevo Objetivo" slide-down panel extracted from the /goals page (#1271
   // slice). The component stays mounted — `open` only toggles the backdrop —
   // so the in-progress draft survives close/reopen exactly as before.
@@ -342,7 +343,7 @@
       aria-modal="true"
       aria-labelledby="new-goal-heading"
       tabindex="-1"
-      use:focusTrap={{ initialFocus: '#new-goal-title', onEscape: () => (open = false) }}
+      {@attach fromAction(focusTrap, () => ({ initialFocus: '#new-goal-title', onEscape: () => (open = false) }))}
     >
       <div class="new-goal-header">
         <div class="new-goal-title-row">
@@ -385,8 +386,7 @@
               <div class="ng-freq-grid">
                 {#each TEMPORALITIES as temp (temp)}
                   <button
-                    class="ng-freq-btn"
-                    class:active={newTemporality === temp}
+                    class={['ng-freq-btn', { active: newTemporality === temp }]}
                     aria-pressed={newTemporality === temp}
                     onclick={() => (newTemporality = temp)}
                   >
@@ -420,8 +420,7 @@
               <div class="ng-priority-row">
                 {#each GOAL_PRIORITY_OPTIONS as p (p)}
                   <button
-                    class="ng-priority-btn"
-                    class:active={newPriority === p}
+                    class={['ng-priority-btn', { active: newPriority === p }]}
                     aria-pressed={newPriority === p}
                     onclick={() => (newPriority = p)}
                     title={p === 'NONE' ? $t('goalsPage.priorityNone') : $t('goalsPage.priorityLevel', { values: { level: p } })}
@@ -449,13 +448,11 @@
                   {/if}
                   <div class="icon-toggle-row">
                     <button
-                      class="icon-type-btn"
-                      class:selected={!useFailIcon}
+                      class={['icon-type-btn', { selected: !useFailIcon }]}
                       onclick={() => (useFailIcon = false)}>{$t('goalsPage.emoji')}</button
                     >
                     <button
-                      class="icon-type-btn"
-                      class:selected={useFailIcon}
+                      class={['icon-type-btn', { selected: useFailIcon }]}
                       onclick={() => (useFailIcon = true)}>{$t('goalsPage.icon')}</button
                     >
                   </div>
@@ -466,8 +463,7 @@
                   <div class="emoji-grid">
                     {#each EMOJIS as e (e)}
                       <button
-                        class="emoji-btn"
-                        class:selected={newFailEmoji === e}
+                        class={['emoji-btn', { selected: newFailEmoji === e }]}
                         onclick={() => {
                           newFailEmoji = e;
                           newFailEmojiManual = true;
@@ -495,13 +491,12 @@
               <div class="ng-color-grid">
                 {#each COLOR_PRESETS as c (c.hex)}
                   <button
-                    class="ng-color-btn"
-                    class:selected={newGoalColor === c.hex}
+                    class={['ng-color-btn', { selected: newGoalColor === c.hex }]}
                     aria-pressed={newGoalColor === c.hex}
                     style="background: {c.hex};"
                     onclick={() => (newGoalColor = c.hex)}
-                    title={c.name}
-                    aria-label={c.name}
+                    title={$t(c.nameKey)}
+                    aria-label={$t(c.nameKey)}
                   ></button>
                 {/each}
               </div>
@@ -549,8 +544,7 @@
               <span class="label">{$t('goalsPage.failPolicy')}</span>
               <div class="ng-fail-options">
                 <button
-                  class="ng-fail-btn"
-                  class:active={newFailConfig === 'STATIC'}
+                  class={['ng-fail-btn', { active: newFailConfig === 'STATIC' }]}
                   aria-pressed={newFailConfig === 'STATIC'}
                   onclick={() => (newFailConfig = 'STATIC')}
                 >
@@ -558,8 +552,7 @@
                   <span>{$t('goalsPage.staticDesc')}</span>
                 </button>
                 <button
-                  class="ng-fail-btn"
-                  class:active={newFailConfig === 'ROLLOVER'}
+                  class={['ng-fail-btn', { active: newFailConfig === 'ROLLOVER' }]}
                   aria-pressed={newFailConfig === 'ROLLOVER'}
                   onclick={() => (newFailConfig = 'ROLLOVER')}
                 >
@@ -567,8 +560,7 @@
                   <span>{$t('goalsPage.rolloverDesc')}</span>
                 </button>
                 <button
-                  class="ng-fail-btn"
-                  class:active={newFailConfig === 'SNOWBALL'}
+                  class={['ng-fail-btn', { active: newFailConfig === 'SNOWBALL' }]}
                   aria-pressed={newFailConfig === 'SNOWBALL'}
                   onclick={() => (newFailConfig = 'SNOWBALL')}
                 >
@@ -593,7 +585,7 @@
               <select id="new-goal-tag" class="input w-full" bind:value={newTagId}>
                 <option value={null}>{$t('goalsPage.manualUpdate')}</option>
                 {#each notes as n (n.id)}
-                  {@const tagId = tags.find((t) => t.name === n.title)?.id}
+                  {const tagId = $derived(tags.find((t) => t.name === n.title)?.id)}
                   {#if tagId}
                     <option value={tagId}>{n.title} ({$t('goalsPage.autoTracking')})</option>
                   {/if}

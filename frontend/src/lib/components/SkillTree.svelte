@@ -208,13 +208,13 @@
     <div class="skill-tooltip" style="left: {tooltip.x + 15}px; top: {tooltip.y - 15}px;">
       <div class="tooltip-header">
         <span class="level-tag" style="background: {COLORS[tooltip.node.level as keyof typeof COLORS]}">
-          {tooltip.node.level.toUpperCase()}
+          {$t(`skills.levels.${tooltip.node.level}`).toUpperCase()}
         </span>
         <h4>{displayTagName(tooltip.node.name)}</h4>
       </div>
       <div class="tooltip-body">
-        <div class="stat"><Zap size={10}/> {tooltip.node.note_count} Notas</div>
-        <div class="stat"><Sparkles size={10}/> {tooltip.node.xp} XP acumulada</div>
+        <div class="stat"><Zap size={10}/> {$t('skills.noteCount', { values: { count: tooltip.node.note_count } })}</div>
+        <div class="stat"><Sparkles size={10}/> {$t('skillTree.accumulatedXp', { values: { xp: tooltip.node.xp } })}</div>
         {#if tooltip.node.level === 'locked'}
           <p class="req">{$t('skillTree.requiresMore', { values: { count: 3 - tooltip.node.note_count } })}</p>
         {/if}
@@ -228,7 +228,7 @@
     width: 100%;
     height: 100%;
     position: relative;
-    background: radial-gradient(circle at center, #1a1a1a 0%, #0a0a0a 100%);
+    background: var(--surface);
     border-radius: var(--r);
     overflow: hidden;
     border: 1px solid var(--border);
@@ -240,7 +240,7 @@
     position: fixed;
     z-index: var(--z-modal);
     width: 180px;
-    background: rgba(15, 15, 15, 0.95);
+    background: var(--elevated);
     backdrop-filter: blur(10px);
     border: 1px solid var(--border);
     border-radius: var(--r);

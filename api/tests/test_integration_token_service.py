@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from config import settings
@@ -265,6 +265,59 @@ class GetValidAccessTokenTest(IntegrationTokenTestBase):
             refresher = AsyncMock()
             self.assertIsNone(self._run(its.get_valid_access_token(db, its.PROVIDER_STRAVA, refresher)))
             refresher.assert_not_awaited()
+
+
+class RefreshRaceTest(IntegrationTokenTestBase):
+    """#2143: concurrent refreshes must serialize.
+
+    Strava rotates refresh tokens on EVERY refresh — two concurrent requests
+    refreshing the same expired token race: the loser gets an invalid-token
+    error (false "reconnect required") or commits a superseded
+    refresh_token last, permanently breaking refresh.
+    """
+
+    def test_concurrent_refresh_serializes_and_refreshes_once(self) -> None:
+        with self.Session() as db:
+            its.store_tokens(db, its.PROVIDER_STRAVA, access_token="old", refresh_token="r", expires_in=-100)
+            calls = 0
+
+            async def slow_refresher(token: str) -> dict:
+                nonlocal calls
+                calls += 1
+                await asyncio.sleep(0.05)  # hold the race window open
+                return {"access_token": "fresh", "refresh_token": "rotated", "expires_in": 3600}
+
+            async def run_both():
+                return await asyncio.gather(
+                    its.get_valid_access_token(db, its.PROVIDER_STRAVA, slow_refresher),
+                    its.get_valid_access_token(db, its.PROVIDER_STRAVA, slow_refresher),
+                )
+
+            results = self._run(run_both())
+            # The loser waited on the per-provider lock, re-read the row and
+            # reused the winner's fresh token — no second refresh call.
+            self.assertEqual(results, ["fresh", "fresh"])
+            self.assertEqual(calls, 1)
+
+    def test_failed_refresh_rereads_row_for_sibling_rotation(self) -> None:
+        """A refresh invalidated by a sibling worker's winning rotation must
+        re-read the row and reuse the sibling's token — not 401."""
+        with self.Session() as db:
+            its.store_tokens(db, its.PROVIDER_STRAVA, access_token="old", refresh_token="r", expires_in=-100)
+
+            async def superseded_refresher(token: str) -> dict:
+                # Simulate a sibling worker rotating + committing while our
+                # refresh was in flight; Strava then rejects our superseded
+                # refresh token.
+                row = its.get_stored_token(db, its.PROVIDER_STRAVA)
+                assert row is not None
+                row.access_token = "sibling-fresh"
+                row.expires_at = datetime.now(UTC) + timedelta(hours=1)
+                db.commit()
+                raise RuntimeError("invalid_grant: refresh token superseded")
+
+            result = self._run(its.get_valid_access_token(db, its.PROVIDER_STRAVA, superseded_refresher))
+            self.assertEqual(result, "sibling-fresh")
 
 
 if __name__ == "__main__":

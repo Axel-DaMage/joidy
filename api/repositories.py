@@ -67,8 +67,18 @@ class UserStatsRepository(BaseRepository[UserStats]):
     def __init__(self, db: Session) -> None:
         super().__init__(db, UserStats)
 
-    def get_or_create(self) -> UserStats:
-        stats = self._db.query(UserStats).first()
+    def get_or_create(self, for_update: bool = False) -> UserStats:
+        """Return the singleton stats row, creating it on first use.
+
+        ``for_update=True`` reads with ``SELECT ... FOR UPDATE`` so a
+        read-modify-write cycle on the shared row serializes against
+        concurrent writers (#2138). SQLite renders no locking clause —
+        the flag is a no-op there.
+        """
+        query = self._db.query(UserStats)
+        if for_update:
+            query = query.with_for_update()
+        stats = query.first()
         if stats is None:
             stats = UserStats()
             self._db.add(stats)
@@ -136,9 +146,9 @@ class StreakCheckInRepository(BaseRepository[StreakCheckIn]):
 # ─── Config ──────────────────────────────────────────────────────────────────
 
 
-class ConfigRepository(BaseRepository[SystemConfig]):
+class ConfigRepository:
     def __init__(self, db: Session) -> None:
-        super().__init__(db, SystemConfig)
+        self._db = db
 
     def get_all_as_dict(self) -> dict[str, str]:
         rows = self._db.query(SystemConfig).all()

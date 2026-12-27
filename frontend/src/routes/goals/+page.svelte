@@ -34,12 +34,12 @@
   } from '$lib/utils/goalsHistory';
   import {
     ISO_DAY,
-    TEMPORALITY_LABELS,
     VALID_TABS,
     deduplicateGoals,
     getGoalColor,
     restoreGoalsUserSettings,
     restoreGoalsViewPrefs,
+    temporalityLabels,
     type GoalsPoolFilter,
     type GoalsTab,
   } from '$lib/utils/goalsDerived';
@@ -69,7 +69,7 @@
         }
       },
       tabs: [
-        { id: 'editor', label: 'Editor', icon: Pencil },
+        { id: 'editor', label: $t('goalEditor.tabEditor'), icon: Pencil },
         // Auto-hide (#2089): the Inbox tab only exists while there are
         // captures to triage — an empty inbox gets no header entry.
         ...(inboxTabVisible(goals)
@@ -82,8 +82,8 @@
               },
             ]
           : []),
-        { id: 'planning', label: 'Planificación', icon: Clock },
-        { id: 'history', label: 'Historial', icon: Calendar },
+        { id: 'planning', label: $t('goalsPage.tabPlanning'), icon: Clock },
+        { id: 'history', label: $t('goalsPage.tabHistory'), icon: Calendar },
       ],
     });
   });
@@ -136,9 +136,9 @@
   // (#1271). Feed/stats logic lives in $lib/utils/goalsHistory.ts.
   let selectedHistoryDate = $state<string | null>(localDayKey(new Date()));
   let historyStateFilter = $state<HistoryStateFilter>('ALL');
-  let historyGoalFilter = $state<number | null>(null);
   let historyRangeDays = $state<number>(HISTORY_DEFAULT_RANGE);
 
+  let isLoading = $state(true);
   let loadError = $state('');
 
   onMount(() => {
@@ -181,7 +181,10 @@
 
     const cachedGoals = getCachedData<Goal[]>('goals');
     const cachedTags = getCachedData<TagType[]>('tags');
-    if (cachedGoals) goals = deduplicateGoals(cachedGoals);
+    if (cachedGoals) {
+      goals = deduplicateGoals(cachedGoals);
+      isLoading = false;
+    }
     if (cachedTags) tags = cachedTags;
 
     // Restore persisted UI state (pins, editor filter and search) from localStorage
@@ -197,9 +200,6 @@
       goalContextFilter = saved.editorContextFilter;
       if (saved.historyState) {
         historyStateFilter = saved.historyState;
-      }
-      if (saved.historyGoalId !== null) {
-        historyGoalFilter = saved.historyGoalId;
       }
       if (saved.historyRangeDays !== null) {
         historyRangeDays = saved.historyRangeDays;
@@ -225,11 +225,12 @@
       setCachedData('tags', tags);
     } catch (e) {
       if (goals.length === 0) {
-        loadError = 'No se pudo cargar los objetivos.';
+        loadError = $t('goalsPage.loadError');
         logger.error('[goals] onMount failed:', e);
       }
     } finally {
       goalsLoaded = true;
+      isLoading = false;
     }
 
     // Weekly review banner (#1817) — independent fetch so an outage can
@@ -370,7 +371,6 @@
     patchUserSettings({
       goalsUi: {
         historyState: historyStateFilter,
-        historyGoalId: historyGoalFilter,
         historyRangeDays,
       },
     });
@@ -487,16 +487,16 @@
 
 
   <div
-    class="goals-body framed"
-    class:full-width={currentTab === 'history' ||
+    class={['goals-body framed', { 'full-width': currentTab === 'history' ||
       currentTab === 'planning' ||
       currentTab === 'inbox' ||
-      currentTab === 'editor'}
+      currentTab === 'editor' }]}
   >
     {#if currentTab === 'inbox'}
       <div class="tab-content fade-in">
         <GoalInbox
           bind:goals
+          loading={isLoading}
           onOpen={openGoalEditor}
           {getGoalColor}
           onCapture={toggleNewGoalForm}
@@ -529,10 +529,9 @@
           {todayIso}
           bind:selectedHistoryDate
           bind:historyStateFilter
-          bind:historyGoalFilter
           bind:historyRangeDays
           {getGoalColor}
-          {TEMPORALITY_LABELS}
+          TEMPORALITY_LABELS={temporalityLabels($t)}
           onOpen={openGoalEditor}
         />
       </div>
@@ -543,6 +542,7 @@
           bind:goals
           {tags}
           {notes}
+          loading={isLoading}
           bind:query={goalSearchQuery}
           bind:filter={goalFilterState}
           bind:contextFilter={goalContextFilter}
@@ -656,7 +656,8 @@
      while its two columns live in components/goals/HistoryTab.svelte (#1271). */
   .history-layout {
     display: grid;
-    grid-template-columns: minmax(240px, 260px) 1fr;
+    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     gap: var(--s3);
     align-items: stretch;
     flex: 1;
@@ -666,7 +667,7 @@
 
   @media (max-width: 1100px) {
     .history-layout {
-      grid-template-columns: minmax(220px, 240px) 1fr;
+      grid-template-columns: 260px minmax(0, 1fr);
     }
   }
 

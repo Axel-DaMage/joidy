@@ -71,8 +71,8 @@ def _event_payload(task: CalendarTask) -> dict[str, Any]:
 async def _access_token(db: Session) -> str | None:
     try:
         return await get_valid_access_token(db)
-    except Exception as exc:  # token refresh failures must not break CRUD
-        logger.warning("[google] Task publish: token unavailable: %s", exc)
+    except Exception:  # token refresh failures must not break CRUD
+        logger.warning("[google] Best-effort task publish: token unavailable", exc_info=True)
         return None
 
 
@@ -103,16 +103,16 @@ async def _sync_async(db: Session, task: CalendarTask) -> None:
         if new_id:
             task.google_event_id = new_id
             db.commit()
-    except Exception as exc:
-        logger.warning("[google] Task publish failed for task %s: %s", task.id, exc)
+    except Exception:
+        logger.warning("[google] Best-effort task publish failed for task %s", task.id, exc_info=True)
 
 
 def sync_task(db: Session, task: CalendarTask) -> None:
     """Best-effort mirror of ``task`` into Google Calendar (sync wrapper)."""
     try:
         asyncio.run(_sync_async(db, task))
-    except Exception as exc:
-        logger.warning("[google] Task publish crashed for task %s: %s", task.id, exc)
+    except Exception:
+        logger.exception("[google] Task publish crashed for task %s", task.id)
 
 
 async def _unpublish_async(db: Session, task: CalendarTask) -> None:
@@ -127,5 +127,5 @@ def unpublish_task(db: Session, task: CalendarTask) -> None:
         return
     try:
         asyncio.run(_unpublish_async(db, task))
-    except Exception as exc:
-        logger.warning("[google] Task unpublish failed for task %s: %s", task.id, exc)
+    except Exception:
+        logger.warning("[google] Best-effort task unpublish failed for task %s", task.id, exc_info=True)

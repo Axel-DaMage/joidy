@@ -33,27 +33,34 @@ export type GoalsPoolFilter = (typeof VALID_POOL_FILTERS)[number];
 
 export const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-export const TEMPORALITY_LABELS: Record<string, string> = {
-  ONEOFF: 'Indefinido',
-  DAILY: 'Diario',
-  WEEKLY: 'Semanal',
-  MONTHLY: 'Mensual',
-  ANNUAL: 'Anual',
-};
+type Translate = (_id: string) => string;
 
-export const STATE_LABELS: Record<string, string> = {
-  INBOX: 'Inbox',
-  ACTIVE: 'Activo',
-  PAUSED: 'Pausado',
-  COMPLETED: 'Completado',
-  FAILED: 'Fallido',
-  CANCELLED: 'Cancelado',
-};
+/** Goal list/history wording: ONEOFF reads as open-ended, unlike the pickers. */
+export function temporalityLabels(t: Translate): Record<string, string> {
+  return {
+    ONEOFF: t('goalsPage.temporalityOpenEnded'),
+    DAILY: t('goalsPage.temporality.DAILY'),
+    WEEKLY: t('goalsPage.temporality.WEEKLY'),
+    MONTHLY: t('goalsPage.temporality.MONTHLY'),
+    ANNUAL: t('goalsPage.temporality.ANNUAL'),
+  };
+}
 
-export function formatFailConfig(config: string): string {
-  if (config === 'STATIC') return 'Estático';
-  if (config === 'ROLLOVER') return 'Traspaso';
-  if (config === 'SNOWBALL') return 'Acumulativo';
+export function stateLabels(t: Translate): Record<string, string> {
+  return {
+    INBOX: t('goalsPage.states.INBOX'),
+    ACTIVE: t('goalsPage.states.ACTIVE'),
+    PAUSED: t('goalsPage.states.PAUSED'),
+    COMPLETED: t('goalsPage.states.COMPLETED'),
+    FAILED: t('goalsPage.states.FAILED'),
+    CANCELLED: t('goalsPage.states.CANCELLED'),
+  };
+}
+
+export function formatFailConfig(config: string, t: Translate): string {
+  if (config === 'STATIC') return t('goalsPage.static');
+  if (config === 'ROLLOVER') return t('goalsPage.rollover');
+  if (config === 'SNOWBALL') return t('goalsPage.snowball');
   return config;
 }
 
@@ -238,7 +245,6 @@ export interface GoalsUserSettingsPrefs {
   editorSearch: string | undefined;
   editorContextFilter: GoalContext | null;
   historyState: HistoryStateFilter | null;
-  historyGoalId: number | null;
   historyRangeDays: number | null;
 }
 
@@ -293,7 +299,6 @@ export function restoreGoalsUserSettings(): GoalsUserSettingsPrefs {
     savedHistState && (HISTORY_STATE_FILTERS as readonly string[]).includes(savedHistState)
       ? (savedHistState as HistoryStateFilter)
       : null;
-  const historyGoalId = typeof saved?.historyGoalId === 'number' ? saved.historyGoalId : null;
   const historyRangeDays =
     typeof saved?.historyRangeDays === 'number' &&
     (HISTORY_RANGE_OPTIONS as readonly number[]).includes(saved.historyRangeDays)
@@ -306,7 +311,6 @@ export function restoreGoalsUserSettings(): GoalsUserSettingsPrefs {
     editorSearch,
     editorContextFilter,
     historyState,
-    historyGoalId,
     historyRangeDays,
   };
 }

@@ -84,10 +84,7 @@
         <span class="status-pill muted">{$t('ai.checking')}</span>
       {:else if usage}
         <span
-          class="status-pill"
-          class:enabled={aiStatus === 'ok'}
-          class:degraded={aiStatus === 'degraded'}
-          class:disabled={aiStatus === 'unavailable' || aiStatus === 'disabled'}
+          class={['status-pill', { enabled: aiStatus === 'ok', degraded: aiStatus === 'degraded', disabled: aiStatus === 'unavailable' || aiStatus === 'disabled' }]}
           title={usage.ai_status_detail ?? undefined}
         >
           {aiStatus === 'ok'
@@ -131,9 +128,7 @@
           <p class="stat">
             <span class="stat-label">{$t('ai.apiKeyConfigured')}</span>
             <span
-              class="stat-value"
-              class:enabled={usage.ai_enabled}
-              class:disabled={!usage.ai_enabled}
+              class={['stat-value', { enabled: usage.ai_enabled, disabled: !usage.ai_enabled }]}
             >
               {usage.ai_enabled ? $t('ai.yes') : $t('ai.no')}
             </span>

@@ -2,6 +2,8 @@
 Authentication endpoints.
 """
 
+from typing import Any
+
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -45,7 +47,7 @@ class LogoutRequest(BaseModel):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(body: LoginRequest, db: Session = Depends(get_db)):
+def login(body: LoginRequest, db: Session = Depends(get_db)) -> Any:
     """Simple login endpoint.
 
     For a personal app, we use a simple single-user auth.
@@ -80,7 +82,7 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/refresh", response_model=TokenResponse)
-def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
+def refresh(body: RefreshRequest, db: Session = Depends(get_db)) -> Any:
     """Exchange a valid refresh token for a new token pair (#1285, #1457).
 
     The refresh token is validated for signature, expiry, issuer, audience
@@ -120,7 +122,7 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/logout")
-def logout(body: LogoutRequest, db: Session = Depends(get_db)):
+def logout(body: LogoutRequest, db: Session = Depends(get_db)) -> Any:
     """Invalidate the active refresh-token family (#1457).
 
     Accepts the session's current refresh token and revokes its whole family,
@@ -138,7 +140,7 @@ def logout(body: LogoutRequest, db: Session = Depends(get_db)):
 
 
 @router.get("/status")
-def auth_status():
+def auth_status() -> Any:
     """Check if authentication is configured.
 
     Only exposes whether auth is enabled — never whether a password is set,

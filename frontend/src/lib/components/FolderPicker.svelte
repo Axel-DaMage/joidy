@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import type { FlatNode } from '$lib/utils/fileTree';
   import { FolderRoot } from '$lib/icons';
   import DynamicIcon from './DynamicIcon.svelte';
@@ -38,7 +39,7 @@
     aria-modal="true"
     aria-labelledby="folder-picker-title"
     tabindex="-1"
-    use:focusTrap={{ onEscape: emitClose }}
+    {@attach fromAction(focusTrap, () => ({ onEscape: emitClose }))}
   >
     <h3 id="folder-picker-title" class="folder-modal-title">{$t('folderPicker.title')}</h3>
 
@@ -46,17 +47,15 @@
 
     <div class="folder-list">
       <button
-        class="folder-opt"
-        class:selected={selectedPath === ''}
+        class={['folder-opt', { selected: selectedPath === '' }]}
         onclick={() => selectedPath = ''}
       >
         <FolderRoot size={12} />
-        (Raíz)
+        {$t('folderPicker.root')}
       </button>
       {#each folders as f (f.path)}
         <button
-          class="folder-opt"
-          class:selected={selectedPath === f.path}
+          class={['folder-opt', { selected: selectedPath === f.path }]}
           onclick={() => selectedPath = f.path}
         >
           <span class="folder-opt-indent" style="width: {f.depth * 14}px"></span>

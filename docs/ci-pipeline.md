@@ -50,12 +50,11 @@ Two separate problems were conflated as "every run gets cancelled":
 - **`e2e-plan`** computes the diff for the event and emits `run`,
   `specs`, `shards` (JSON matrix array).
 - **Push to `main`/`development`**: always the **full suite** — post-merge
-  verification stays complete — split across `SHARD_COUNT` (default 12)
+  verification stays complete — split across `SHARD_COUNT` (default 1)
   parallel legs via `npx playwright test --shard=n/M`. Each shard boots
   its **own** docker stack + Postgres, so tests remain serial per shard
   (`workers: 1`, matching the config's CI posture) and fully isolated.
-- **Pull requests**: smoke + route-scoped specs on **1-4 legs** (one leg
-  per spec file, capped at 4 — #1701)
+- **Pull requests**: smoke + route-scoped specs on **one leg**
   (`src/routes/<dir>/` → `e2e/<dir>.spec.ts`, same mapping as #1255),
   unless shared frontend code changed (`src/lib`, root layout, `e2e/`,
   playwright config, package files) **or** the workflows/actions
@@ -80,10 +79,14 @@ Two separate problems were conflated as "every run gets cancelled":
 
 ### Tuning
 
-Measured on run `45883923669` (2026-11-20): ~15-16 min of tests total —
-~2 min of tests per leg plus ~4 min fixed setup (image build + stack
-boot dominates each leg). Legs measure ~4 min healthy and stretch to ~9
-min under runner load. If a shard leg starts approaching the step bound,
+Since #2011 the suite is a thin browser-only layer: 18 tests (under a
+minute serially, measured locally) covering what jsdom cannot — real
+`DataTransfer` drag & drop, canvas, layout overflow, app shell wiring and a
+few write paths. Modal state, filters, search and page structure belong in
+vitest (`src/routes/**/page.test.ts`, helpers in `src/lib/testing/`). The
+~4 min of fixed setup per leg (image build + stack boot) outweighs the
+tests themselves, hence a single shard — it was 12 before the migration.
+If a shard leg starts approaching the step bound,
 raise `SHARD_COUNT` in `e2e-plan` — do **not** raise Playwright
 `workers`: tests share the shard's API + DB and are only guaranteed
 serially safe.

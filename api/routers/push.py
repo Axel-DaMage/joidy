@@ -1,3 +1,5 @@
+from typing import Any
+
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,7 +24,7 @@ class PushMessageIn(BaseModel):
 
 
 @router.get("/vapid-public-key")
-def get_vapid_public_key(user_id: int = Depends(get_current_user)):
+def get_vapid_public_key(user_id: int = Depends(get_current_user)) -> Any:
     # Return null instead of 503 when VAPID is not configured —
     # lets the frontend gracefully disable push notifications (#549)
     return {"publicKey": settings.vapid_public_key or None}
@@ -33,7 +35,7 @@ def subscribe(
     payload: SubscriptionIn,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     p256dh = payload.keys.get("p256dh")
     auth = payload.keys.get("auth")
 
@@ -68,7 +70,7 @@ def subscribe(
 def unsubscribe(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     db.query(PushSubscription).filter(PushSubscription.user_id == user_id).delete()
     db.commit()
     return {"status": "ok"}
@@ -79,6 +81,6 @@ def send_test_push(
     payload: PushMessageIn,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     send_push_to_user(db, user_id, payload.title, payload.body)
     return {"status": "ok"}

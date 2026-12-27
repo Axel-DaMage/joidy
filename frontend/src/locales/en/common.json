@@ -178,6 +178,7 @@
       "tooltip": "Focus {focus} · {xp} XP · {notes} notes"
     },
     "editor": {
+      "googleDisconnected": "Google Calendar is disconnected: this block will only be saved in Joidy. Reconnect it in Settings.",
       "newEvent": "New event",
       "editEvent": "Edit event",
       "editGoogle": "Google event",
@@ -278,8 +279,6 @@
       "capMissing": "no permission",
       "missingCaps": "Missing Gmail permissions — reconnect Google to enable all features.",
       "watchTitle": "Push notifications",
-      "watchConfigured": "Push configured",
-      "watchNotConfigured": "Push not configured (missing GOOGLE_GMAIL_PUBSUB_TOPIC)",
       "watchActive": "Active · expires {date}",
       "watchNone": "No active registration",
       "watchRegister": "Register",
@@ -305,7 +304,9 @@
       "pending": "Pending mailbox",
       "active": "Active",
       "inactive": "Inactive"
-    }
+    },
+    "refresh": "Refresh",
+    "recipientPlaceholder": "recipient@example.com"
   },
   "google": {
     "settings": {
@@ -384,9 +385,6 @@
     "noteCreating": "Creating…",
     "noteCreated": "Note linked to the goal",
     "noteCreateError": "Could not create the note",
-    "noteSaveError": "Could not save the note",
-    "noteDeleted": "Note deleted",
-    "noteDeleteError": "Could not delete the note",
     "notesCollapse": "Collapse note",
     "notesExpand": "Expand note",
     "openInNotes": "Open in Notes",
@@ -413,7 +411,6 @@
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
-    "search": "Search",
     "close": "Close",
     "back": "Back",
     "settings": "Settings",
@@ -432,8 +429,6 @@
     "loadFailed": "Could not load this module."
   },
   "status": {
-    "offline": "Offline",
-    "online": "Online",
     "pendingStreaks": "Pending streaks",
     "requiresDevMode": "Requires Dev Mode",
     "streakDays": "Streak: {days} days"
@@ -442,9 +437,10 @@
     "installPrompt": "Install Joidy for quick access",
     "closeInstallNotice": "Close install notice",
     "installed": "Joidy installed! You can now access it from your desktop.",
-    "updateAvailable": "A new version of Joidy is available",
+    "updateAvailable": "New version available",
     "update": "Update",
-    "closeUpdateNotice": "Close update notice"
+    "closeUpdateNotice": "Close update notice",
+    "staleChunk": "This tab is outdated"
   },
   "onboarding": {
     "skipTour": "Skip welcome tour",
@@ -524,7 +520,15 @@
     },
     "vault": {
       "inboxFolder": "Vault inbox folder",
-      "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from Obsidian land. Created automatically; changing the name renames (or adopts) the folder without deleting anything."
+      "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from Obsidian land. Created automatically; changing the name renames (or adopts) the folder without deleting anything.",
+      "directory": "Vault Directory",
+      "directoryPlaceholder": "~/Documents/notes/my-vault",
+      "dailyFolder": "Daily notes folder",
+      "objectivesFolder": "Goals folder",
+      "skillsFolder": "Skills folder",
+      "dailyPlaceholder": "Example/Daily",
+      "writeHint": "Joidy writes its generated files to the folders configured above. User notes are never overwritten.",
+      "directoryHint": "Path to your vault from your `home`. E.g. `~/Documents/notes/my-vault`. After saving, `joidy up` expands `~` automatically."
     },
     "appearance": "Appearance",
     "theme": "Theme",
@@ -563,7 +567,8 @@
     },
     "status": {
       "connected": "Connected",
-      "disconnected": "Not connected"
+      "disconnected": "Not connected",
+      "disconnect": "Disconnect"
     },
     "accentContrastWarn": "Low contrast in {theme} mode",
     "palettes": {
@@ -617,6 +622,113 @@
       "title": "Setup wizard",
       "rerun": "Re-open",
       "hint": "Walk through the setup decisions again (vault folders, ritual, pomodoro, theme)."
+    },
+    "ai": {
+      "geminiHint": "Enables auto-tagging and semantic search.",
+      "openaiKey": "OpenAI-compatible API",
+      "llmModel": "LLM model",
+      "embeddingsModel": "Embeddings model",
+      "openaiHint": "OpenAI-compatible endpoint (StandardCompute, LiteLLM...). Embeddings are only served via Ollama or another provider with `/embeddings`. Restart ai-service after saving."
+    },
+    "accent": {
+      "preview": "Color gradient preview",
+      "remove": "Remove",
+      "add": "add color",
+      "max": "Maximum {count} colors",
+      "color": "Color {index}",
+      "colorHex": "Color {index} (hex)"
+    },
+    "view": {
+      "metadata": "Metadata (YAML)",
+      "hiddenFolders": "Hidden Folders",
+      "trash": "Show Trash",
+      "tagsLine": "Tags Line",
+      "hidden": "hidden",
+      "hiddenFem": "hidden",
+      "visible": "visible"
+    },
+    "app": {
+      "hint": "Install Joidy on your device for quick, offline access.",
+      "install": "Install Joidy"
+    },
+    "iconPackDefault": "Lucide (Default)",
+    "iconPack": "Icon Set (Emoji Alternative)",
+    "iconPackHint": "Icons change across the whole app.",
+    "developer": {
+      "repository": "Repository",
+      "devMode": "Developer Mode",
+      "devModeHint": "Turn on to show advanced content and experimental integrations.",
+      "tour": "Welcome tour",
+      "restartTour": "Restart",
+      "tourHint": "Relaunches the onboarding tour (spotlight + cards) from step 1.",
+      "off": "off",
+      "on": "on"
+    },
+    "github": {
+      "usernameRequired": "Enter a GitHub username",
+      "connectError": "Could not connect the GitHub user",
+      "authStartError": "Could not start GitHub authentication",
+      "codeExpired": "The verification code expired. Try again.",
+      "connected": "GitHub connected successfully",
+      "accessDenied": "Access denied. No permissions were granted.",
+      "authVerifyError": "Could not verify the GitHub authorization",
+      "disconnected": "GitHub disconnected",
+      "code": "Code:",
+      "connecting": "Connecting…",
+      "connectOauth": "Connect OAuth",
+      "usernamePlaceholder": "Your GitHub username (e.g. torvalds)",
+      "usernameLabel": "GitHub username",
+      "verifying": "Verifying…",
+      "connectUser": "Connect user",
+      "hideAdvanced": "Hide advanced settings",
+      "showAdvanced": "Advanced settings (Tokens / OAuth App)",
+      "connectedAs": "GitHub connected as @{username}",
+      "userNotFound": "User @{username} was not found on GitHub",
+      "usernameHint": "Connect with just your username to see public repositories, issues and pulls without tokens or OAuth.",
+      "advancedCredentials": "Advanced GitHub credentials:",
+      "openPatPage": "Open the page to generate a Personal Access Token (PAT) on GitHub",
+      "openOauthApps": "Open GitHub Developer Settings to manage OAuth Apps"
+    },
+    "google": {
+      "connected": "Google connected successfully",
+      "timeout": "Timed out (5 min). Try again.",
+      "authStartError": "Could not start Google authentication",
+      "disconnectError": "Could not disconnect Google",
+      "disconnected": "Google disconnected",
+      "gmailOk": "Gmail OK: valid token, read successfully",
+      "configured": "+ configured",
+      "waiting": "Open the Google window and grant access… (waiting up to 5 min)",
+      "testing": "Testing...",
+      "testGmail": "Test Gmail",
+      "connect": "Connect with Google",
+      "pasteCredentials": "Paste your Google Client ID and Secret, then save",
+      "configure": "Configure",
+      "advancedCredentials": "Advanced Google credentials (saved automatically when you Connect, or with Ctrl+S):",
+      "openConsole": "Open Google Cloud Console — OAuth credentials",
+      "configuredShort": "configured",
+      "gmailFailed": "Gmail failed: {error}",
+      "redirectHint": "Register this exact URI in your Google Cloud OAuth client (Authorized redirect URIs). Scopes: Calendar, Tasks, Gmail and Contacts (read-only)."
+    },
+    "services": {
+      "statusError": "Could not get the status of the services",
+      "hibernateError": "Could not hibernate the services",
+      "wakeError": "Could not wake the services",
+      "shutdownError": "Could not shut down the services",
+      "loading": "Loading service status…",
+      "unhealthy": "⚠ unhealthy",
+      "running": "● running",
+      "stopped": "○ stopped",
+      "waking": "Waking…",
+      "wake": "Wake",
+      "hibernating": "Hibernating…",
+      "hibernateTitle": "Stops AI Service and Worker to save resources",
+      "shutdownTitle": "Stops every service except the API and the database",
+      "hibernate": "Hibernate",
+      "shutdown": "Shut down",
+      "shuttingDown": "Shutting down…",
+      "confirmShutdown": "Confirm shutdown",
+      "dockerUnavailable": "Docker is not available. Use the CLI (`joidy down`) to stop services.",
+      "hint": "Hibernate: stops AI Service and Worker (the API and the database stay available). Shut down: stops everything except the API and the database — use `joidy up` to restart."
     }
   },
   "quickCapture": {
@@ -676,14 +788,9 @@
   "mood": {
     "title": "MOOD",
     "scoreLabel": "Mood {score} of 5",
-    "notePlaceholder": "Note (optional)",
     "history": "Last 7 days",
-    "noHistory": "No entries yet",
-    "avg": "average",
-    "streak": "streak",
     "saved": "Mood saved",
     "error": "Failed to save mood",
-    "hint": "How do you feel today?",
     "loggedToday": "Logged for today — tap to change"
   },
   "sync": {
@@ -691,9 +798,8 @@
     "syncedManyFromVault": "Synced {count} notes from vault",
     "syncingVault": "Syncing vault...",
     "syncedVault": "Vault synced",
-    "lastSync": "Last sync",
-    "neverSynced": "Never synced",
-    "totalSynced": "{count} notes synced"
+    "totalSynced": "{count} notes synced",
+    "offlineQueueError": "Could not save the change for offline sync — it may be lost"
   },
   "goalsPage": {
     "dayGoals": "Today's Goals",
@@ -890,6 +996,7 @@
     "editorEmptyTitle": "No goals yet",
     "editorEmptyHint": "Create your first goal to start tracking.",
     "editorNoMatches": "No goals match the current filters.",
+    "loading": "Loading goals…",
     "editorRail": {
       "title": "Goal summary",
       "active": "Active goals",
@@ -907,15 +1014,12 @@
       "nothingAhead": "Nothing assigned this week"
     },
     "history": {
-      "filters": "Filters",
       "clear": "Clear",
       "stateLabel": "State",
       "stateAll": "All",
       "stateCompleted": "Completed",
       "stateFailed": "Failed",
       "stateCancelled": "Cancelled",
-      "goalLabel": "Goal",
-      "allGoals": "All goals",
       "rangeLabel": "Period",
       "range7d": "7d",
       "range30d": "30d",
@@ -933,12 +1037,40 @@
       "streakDays": "{count}d",
       "cancelled": "Cancelled",
       "empty": "No events in this period.",
-      "emptyHint": "Adjust the filters or complete goals to populate the history."
+      "emptyHint": "Adjust the filters or complete goals to populate the history.",
+      "calendar": "Calendar",
+      "trend": "Pace",
+      "trendDay": "By day",
+      "trendWeek": "By week",
+      "trendMonth": "By month",
+      "search": "Search history…",
+      "clearSearch": "Clear search",
+      "daysOpen": "{count, plural, =0 {resolved the same day} one {open for # day} other {open for # days}}",
+      "bucket": "{date}: {completed} completed, {failed} failed, {cancelled} cancelled"
     },
-    "openNote": "Open note"
+    "openNote": "Open note",
+    "temporalityOpenEnded": "Open-ended",
+    "states": {
+      "INBOX": "Inbox",
+      "ACTIVE": "Active",
+      "PAUSED": "Paused",
+      "COMPLETED": "Completed",
+      "FAILED": "Failed",
+      "CANCELLED": "Cancelled"
+    },
+    "periodDay": "Day",
+    "periodYear": "Year",
+    "orphans": {
+      "title": "⚠ Orphan Goals",
+      "manual": "Manual",
+      "description": "The following goals were removed from the content of their linked notes. What do you want to do with each one?"
+    },
+    "tabPlanning": "Planning",
+    "tabHistory": "History",
+    "loadError": "Could not load the goals.",
+    "discardConfirmMessage": "Discard \"{title}\" from Inbox? This action cannot be undone."
   },
   "analyticsPage": {
-    "loading": "Loading analytics…",
     "loadError": "Could not load analytics.",
     "empty": "Not enough data yet — keep using Joidy to unlock analytics.",
     "statTotalXp": "Total XP",
@@ -946,7 +1078,6 @@
     "statActiveDays": "Active days",
     "statAvgXp": "Avg daily XP",
     "statBestDay": "Best day",
-    "statBestStreak": "Best streak",
     "rangeLabel": "Window",
     "slides": {
       "consistency": "Consistency",
@@ -975,7 +1106,6 @@
       "empty": "No XP recorded in this period."
     },
     "seasonality": {
-      "peak": "Peak: {day} {hour}",
       "empty": "No activity recorded yet."
     },
     "mood": {
@@ -989,7 +1119,6 @@
     },
     "sources": {
       "empty": "No XP events yet.",
-      "total": "{xp} XP total",
       "other": "Other"
     },
     "xpTypes": {
@@ -1009,15 +1138,7 @@
     "goals": {
       "funnelTitle": "Conversion funnel",
       "temporalityTitle": "Effectiveness by period",
-      "conversion": "{pct}%",
-      "avgProgress": "avg {pct}%",
       "empty": "No goals yet.",
-      "stages": {
-        "created": "Created",
-        "activated": "Activated",
-        "completed": "Completed",
-        "abandoned": "Abandoned"
-      },
       "temporalities": {
         "DAILY": "Daily",
         "WEEKLY": "Weekly",
@@ -1026,18 +1147,6 @@
         "ONEOFF": "One-off"
       },
       "statesTitle": "By state",
-      "states": {
-        "ACTIVE": "Active",
-        "INBOX": "Inbox",
-        "COMPLETED": "Completed",
-        "FAILED": "Failed",
-        "PAUSED": "Paused",
-        "CANCELLED": "Cancelled"
-      },
-      "habitsTitle": "Habits",
-      "checkinRate": "{pct}% check-ins (30d)",
-      "activeStreaks": "{count} active",
-      "totalCheckins": "{count} check-ins",
       "totalGoals": "goals",
       "rateNote": "Percentage = completed ÷ decided (completed + failed)."
     },
@@ -1053,12 +1162,6 @@
       "viaWebhook": "via webhooks",
       "loading": "Loading GitHub activity…",
       "truncated": "Without a token GitHub returns at most 300 recent events: older weeks may be undercounted. Add a token for the full history.",
-      "errorTitle_rate_limited": "GitHub rate-limited the requests",
-      "errorBody_rate_limited": "Without a token GitHub allows only 60 requests per hour. Add a token in Settings for stable data (and private repos).",
-      "errorTitle_bad_credentials": "GitHub rejected the credentials",
-      "errorBody_bad_credentials": "The configured token is invalid or expired. Check it in Settings.",
-      "errorTitle_unavailable": "Could not reach GitHub",
-      "errorBody_unavailable": "There was a problem contacting the GitHub API. Try again in a few minutes.",
       "reposTitle": "Top repos",
       "langsTitle": "Languages",
       "pulseTitle": "Activity",
@@ -1248,7 +1351,6 @@
     },
     "pageTitle": "Analytics — Joidy",
     "description": "Consistency, productivity, habits, mood and goals at a glance.",
-    "title": "Analytics",
     "tablistLabel": "Analytics sections",
     "refresh": "Refresh data"
   },
@@ -1284,7 +1386,6 @@
     "editorLoading": "Loading editor...",
     "searchNotePlaceholder": "Search note in your vault...",
     "configureDailyNote": "Configure daily note path",
-    "loadMore": "Load more",
     "addTagsTitle": "Add tags",
     "removeTagsTitle": "Remove tags",
     "tagsPlaceholder": "tag1, tag2, ...",
@@ -1295,7 +1396,28 @@
     "treeLabel": "Notes tree",
     "exportError": "Could not export notes.",
     "noResults": "No results.",
-    "emptyNotes": "No notes."
+    "emptyNotes": "No notes.",
+    "deleteBulkTitle": "{count, plural, one {Delete # note?} other {Delete # notes?}}",
+    "quickActions": "Quick Actions",
+    "createNewNote": "Create new note",
+    "dailyNote": "Daily Note",
+    "momentaryNote": "Momentary Note",
+    "recent": "Recent",
+    "calculator": "Calculator",
+    "createFolderError": "Could not create the folder",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "folderView": "Folder view",
+    "listView": "List view",
+    "deselectAll": "Deselect all",
+    "selectAll": "Select all",
+    "addTags": "Tag",
+    "removeTags": "Untag",
+    "selectedCount": "{count} selected",
+    "noteCount": "{count, plural, one {# note} other {# notes}}",
+    "resultCount": "{count, plural, one {# result} other {# results}}",
+    "saveError": "Could not save the note. Please try again.",
+    "momentaryTitle": "Ephemeral Draft"
   },
   "treeContextMenu": {
     "newNoteHere": "New note here",
@@ -1315,7 +1437,6 @@
     "appearance": "Appearance",
     "advanced": "Advanced",
     "goalTitle": "Goal title",
-    "description": "Description",
     "frequency": "Frequency",
     "failIconEmoji": "Fail Icon / Emoji",
     "emoji": "Emoji",
@@ -1339,25 +1460,13 @@
     "snowball": "Snowball",
     "snowballDesc": "Debt accumulates exponentially",
     "linkToProject": "Link to project (note)",
-    "noLinkedNote": "No linked note",
-    "unlinkNote": "Remove linked note",
     "searchNote": "Search or create a note...",
     "tagSync": "Tag sync",
     "manualUpdate": "Manual update",
     "preview": "Preview",
-    "cancel": "Cancel"
-  },
-  "knowledgeGraph": {
-    "searchPlaceholder": "Search nodes...",
-    "clearSearch": "Clear search",
-    "toggleLabels": "Toggle labels",
-    "particles": "Particles",
-    "fit": "Fit",
-    "resetView": "Reset view",
-    "hideOrphans": "Hide orphans",
-    "all": "All",
-    "notes": "Notes",
-    "tags": "Tags"
+    "cancel": "Cancel",
+    "loadError": "Could not load the goal",
+    "saveChanges": "Save changes"
   },
   "knowledgeGraphForce": {
     "loading": "Loading knowledge graph...",
@@ -1390,10 +1499,14 @@
     "zoomOut": "Zoom out",
     "fitToScreen": "Fit to screen",
     "center": "Center",
-    "clearSelection": "Clear selection"
+    "clearSelection": "Clear selection",
+    "queryPlaceholder": "tag:idea or keyword...",
+    "addGroup": "+ Add group",
+    "resetForces": "Reset default forces",
+    "colorGroupsHint": "Color nodes by query (e.g. `tag:idea`, `title:note`)",
+    "queryLabel": "Color group {index} query"
   },
   "streakCreateModal": {
-    "createTitle": "Create streak",
     "close": "Close",
     "name": "Name",
     "namePlaceholder": "e.g. Meditation, Reading, Exercise...",
@@ -1420,11 +1533,39 @@
     "create": "Create Streak",
     "everyNDays": "Every N days",
     "streakColor": "Streak color",
-    "streakColorHex": "Streak color (hex)"
+    "streakColorHex": "Streak color (hex)",
+    "themes": {
+      "solid": "Solid",
+      "gradient": "Gradient",
+      "glow": "Glow",
+      "minimal": "Minimal",
+      "lcd": "Retro",
+      "neon": "Neon",
+      "glass": "Glass",
+      "sketch": "Sketch"
+    },
+    "editHeading": "EDIT STREAK",
+    "newHeading": "NEW STREAK",
+    "startDate": "Start date",
+    "targetDate": "Target date",
+    "optionalShort": "(opt.)",
+    "daysSinceStart": "Days since start",
+    "offsetLocked": "This value cannot be changed once the streak is created",
+    "offsetAuto": "Calculated automatically from the start date",
+    "freezes": "Freezes (shields)",
+    "snowball": "Persistent / Snowball mode (never fails)",
+    "snowballHint": "If you miss a day, the streak never resets or breaks; it is kept so you can keep building on it.",
+    "previewName": "Streak name",
+    "unarchiveStreak": "Unarchive streak",
+    "archiveStreak": "Archive streak",
+    "unarchive": "Unarchive",
+    "archive": "Archive"
   },
   "tagChip": {
     "aiSuggestion": "AI suggestion",
-    "removeTag": "Remove tag {name}"
+    "removeTag": "Remove tag {name}",
+    "aiBadge": "ai",
+    "unnamed": "Unnamed"
   },
   "goalCard": {
     "openGoal": "Open goal: {title}",
@@ -1436,17 +1577,23 @@
     "fail": "Mark as failed",
     "unfail": "Reactivate goal",
     "delete": "Delete goal",
-    "deleteConfirm": "Click again to delete",
     "archive": "Archive goal",
     "unarchive": "Unarchive goal"
   },
   "deadLetter": {
     "loading": "Loading...",
-    "noFailures": "No failed embeddings."
+    "noFailures": "No failed embeddings.",
+    "loadError": "Could not load the failed embeddings.",
+    "purging": "Purging...",
+    "purgeAll": "Purge all",
+    "title": "Failed embeddings",
+    "noteFallback": "Note #{id}",
+    "attempts": "{count, plural, one {# attempt} other {# attempts}}"
   },
   "skillTree": {
     "requiresMore": "Requires {count} more notes to unlock",
-    "summary": "Skill tree: {total} skills, {unlocked} unlocked"
+    "summary": "Skill tree: {total} skills, {unlocked} unlocked",
+    "accumulatedXp": "{xp} XP earned"
   },
   "plant": {
     "stageLabel": "Stage: {stage} (Level {level})"
@@ -1457,10 +1604,7 @@
     "plantEvolved": "Your plant evolved to {stage}!",
     "streakDays": "{days}-day streak!",
     "xpToLevel": "+{xp} XP to LVL {level}",
-    "xpToNextLevel": "{xp} XP to level {level}",
-    "levelProgressText": "Level {level}, {progress}% to next level",
     "maxLevel": "MAX LEVEL",
-    "plantStage": "Plant: {stage}",
     "freezeAction": "Use a streak freeze",
     "freezeTitle": "Streak freeze — protects your streak if you miss a day",
     "freezeEmpty": "No streak freezes stocked yet",
@@ -1472,8 +1616,7 @@
     "select": "Select note {title}"
   },
   "modalDialog": {
-    "close": "Close",
-    "dialog": "Dialog"
+    "close": "Close"
   },
   "iconPicker": {
     "title": "Icons",
@@ -1519,13 +1662,30 @@
     "linkUrlPrompt": "Link URL",
     "linkUrlTitle": "Insert link",
     "linkUrlInsert": "Insert",
-    "vimModeBadge": "Vim mode — current editing mode"
+    "vimModeBadge": "Vim mode — current editing mode",
+    "uploadError": "Could not upload the file",
+    "rawMode": "Raw",
+    "visualMode": "Visual",
+    "editorMode": "Editor",
+    "deleteNote": "Delete note",
+    "imageUploaded": "Image uploaded",
+    "fileUploaded": "File uploaded",
+    "visualPlaceholder": "Write something... (autosaved)",
+    "markdownPlaceholder": "Write in markdown... (autosaved, Ctrl+P to preview)",
+    "backlinks": "BACKLINKS",
+    "relatedNotes": "RELATED NOTES (SEMANTIC)",
+    "customizeIcon": "Customize icon",
+    "iconColorHex": "Color (hex)",
+    "resetIcon": "Reset",
+    "titlePlaceholder": "Note title...",
+    "tagPlaceholder": "+ tag...",
+    "dismissSuggestion": "Dismiss suggestion",
+    "recoverPrompt": "Recover unsaved draft?",
+    "previewEmpty": "Write something to see the preview..."
   },
   "goalEditor": {
-    "previewPlaceholder": "Write something to see the preview...",
     "zenMode": "Zen Mode (Esc to exit)",
     "zenModeShort": "Zen Mode",
-    "togglePreview": "Toggle preview (Ctrl+P)",
     "save": "Save (Ctrl+S)",
     "settings": "Settings",
     "editGoalSettings": "Edit goal settings",
@@ -1543,12 +1703,12 @@
     "linkedNotes": "Linked notes",
     "autoTracking": "Auto-tracking",
     "tabEditor": "Editor",
-    "tabPreview": "Preview",
     "tabProperties": "Properties",
     "paneSwitcher": "Editor panes",
     "editorPaneLabel": "Markdown editor",
-    "previewPaneLabel": "Markdown preview",
-    "propertiesPaneLabel": "Goal properties"
+    "propertiesPaneLabel": "Goal properties",
+    "markPending": "Mark as pending",
+    "deleteConfirmMessage": "Delete goal \"{title}\"? This action cannot be undone."
   },
   "goalFilters": {
     "searchPlaceholder": "Search goals...",
@@ -1605,6 +1765,8 @@
   "chat": {
     "assistantName": "Joidy Assistant",
     "clearConversation": "Clear conversation",
+    "clearConfirmTitle": "Clear conversation?",
+    "clearConfirmMessage": "All messages in this conversation will be permanently deleted. This action cannot be undone.",
     "welcomeTitle": "Chat with your assistant",
     "thinking": "Thinking…",
     "inputPlaceholder": "Type a message… (Enter to send, Shift+Enter for newline)",
@@ -1613,7 +1775,17 @@
     "errorSend": "The message could not be sent.",
     "sourcesLabel": "Based on your notes",
     "conversation": "Conversation with the assistant",
-    "you": "You"
+    "you": "You",
+    "suggestions": {
+      "learn": "What should I learn this week?",
+      "goal": "Help me define a new goal",
+      "organize": "How can I organize my notes better?",
+      "progress": "Give me a summary of my progress"
+    },
+    "emptyHint": "Ask about your notes, goals and progress. Joidy uses your personal context to answer.",
+    "contactError": "Sorry, something went wrong while contacting the assistant.",
+    "responseError": "Could not get a response from the assistant.",
+    "responseReady": "Assistant response ready"
   },
   "conflict": {
     "title": "Sync Conflict",
@@ -1628,7 +1800,14 @@
     "mergeManualDesc": "Edit the combined content",
     "mergedContent": "Merged content",
     "mergePlaceholder": "Paste or edit the combined content here...",
-    "skip": "Skip"
+    "skip": "Skip",
+    "resolving": "Resolving...",
+    "resolve": "Resolve",
+    "morePending": "{count, plural, one {# more pending conflict} other {# more pending conflicts}}",
+    "description": "Simultaneous changes to \"{title}\" were detected from Joidy and Obsidian. Choose how to resolve the conflict.",
+    "resolved": "Conflict resolved",
+    "resolveError": "Could not resolve the conflict",
+    "pending": "{count, plural, one {# pending sync conflict} other {# pending sync conflicts}}"
   },
   "setupWizard": {
     "welcomeTitle": "Welcome to Joidy!",
@@ -1651,8 +1830,6 @@
     "setupSuccess": "Setup complete!",
     "setupError": "Error configuring the system",
     "alreadyComplete": "Setup is already complete — taking you to the login screen.",
-    "errorMismatch": "Passwords do not match",
-    "errorTooShort": "Password must be at least 4 characters",
     "passwordHint": "Minimum {min} characters — a passphrase is stronger than a complex word.",
     "passwordTooShort": "Password must be at least {min} characters long",
     "passwordMismatch": "Passwords do not match",
@@ -1702,15 +1879,8 @@
     "searchPlaceholder": "Search folder...",
     "noResults": "No results",
     "cancel": "Cancel",
-    "moveHere": "Move here"
-  },
-  "offline": {
-    "syncing": "Syncing...",
-    "offline": "Offline — {pending} {change}",
-    "pendingChange": "pending change",
-    "pendingChanges": "pending changes",
-    "forceSync": "Force sync",
-    "online": "Online"
+    "moveHere": "Move here",
+    "root": "(Root)"
   },
   "login": {
     "subtitle": "Gamified Knowledge",
@@ -1719,7 +1889,8 @@
     "passwordPlaceholder": "Your master password",
     "entering": "Logging in...",
     "enter": "Log in",
-    "error": "Could not log in. Check your credentials and try again."
+    "error": "Could not log in. Check your credentials and try again.",
+    "success": "Logged in successfully"
   },
   "focus": {
     "modeLabel": "Focus mode",
@@ -1736,7 +1907,9 @@
     "abandonConfirm": "Abandon session",
     "nagTitle": "You left focus mode",
     "nagBody": "Your session is still active — distractions are being recorded.",
-    "showNote": "Show note"
+    "showNote": "Show note",
+    "sessionComplete": "Session complete!",
+    "queuedCount": "{count, plural, one {# notification queued} other {# notifications queued}}"
   },
   "focusPage": {
     "construction": "Under Construction",
@@ -1847,13 +2020,20 @@
   },
   "topicClusters": {
     "analyzing": "Analyzing...",
-    "noTopics": "No topics detected with enough notes. Keep writing for patterns to emerge."
+    "noTopics": "No topics detected with enough notes. Keep writing for patterns to emerge.",
+    "loadError": "Could not load topics",
+    "title": "Detected topics",
+    "openFirst": "Open first note"
   },
   "streakStats": {
     "active": "Active",
     "archived": "Archived",
     "record": "Record",
-    "longestStreak": "Longest streak:"
+    "longestStreak": "Longest streak:",
+    "summary": "OVERALL SUMMARY",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "daysTracked": "{count, plural, one {# day tracked} other {# days tracked}}",
+    "totalCheckins": "{count, plural, one {# total check-in} other {# total check-ins}}"
   },
   "streakList": {
     "title": "Streaks",
@@ -1895,7 +2075,13 @@
     "title": "Share achievement",
     "downloadPng": "Download PNG",
     "copyClipboard": "Copy to clipboard",
-    "close": "Close"
+    "close": "Close",
+    "privacy": "Only the achievement is shared, not your personal data.",
+    "imageError": "Could not generate the image.",
+    "copyUnsupported": "Your browser does not support copying images.",
+    "copied": "Image copied to clipboard.",
+    "copyError": "Could not copy to clipboard.",
+    "downloaded": "Image downloaded."
   },
   "widgets": {
     "reset": "Reset",
@@ -1926,7 +2112,6 @@
     "ghGroupScope": "Scope",
     "ghGroupState": "State",
     "ghNoResults": "No results with these filters",
-    "ghConnect": "Connect GitHub",
     "ghNoPending": "✓ No pending",
     "tabGithub": "GitHub",
     "tabRecentNotes": "Recent notes",
@@ -1938,7 +2123,31 @@
     "ghNoChanges": "No changes in the last 24 h",
     "ghMerged": "merged",
     "ghClosed": "closed",
-    "ghDigestMsg": "GitHub: {merged} PRs merged · {closedPrs} PRs closed · {closedIssues} issues closed since yesterday"
+    "ghDigestMsg": "GitHub: {merged} PRs merged · {closedPrs} PRs closed · {closedIssues} issues closed since yesterday",
+    "registry": {
+      "visualModule": "Visual module",
+      "statsXp": "Stats and XP",
+      "clock": "Clock",
+      "weather": "Weather",
+      "pomodoro": "Pomodoro",
+      "quickCapture": "Quick capture",
+      "mood": "Mood",
+      "notes": "Notes",
+      "github": "GitHub",
+      "spotify": "Spotify"
+    },
+    "weatherUnavailable": "Not available",
+    "myLocation": "My location",
+    "countries": {
+      "spain": "🇪🇸 Spain",
+      "mexico": "🇲🇽 Mexico",
+      "peru": "🇵🇪 Peru",
+      "brazil": "🇧🇷 Brazil",
+      "chile": "🇨🇱 Chile",
+      "argentina": "🇦🇷 Argentina",
+      "colombia": "🇨🇴 Colombia"
+    },
+    "invalidTimezone": "Invalid timezone"
   },
   "graph": {
     "searchPlaceholder": "Search graph...",
@@ -1948,8 +2157,16 @@
     "noResults": "No results for the current filter.",
     "pageTitle": "Knowledge Graph — Joidy",
     "title": "Knowledge graph",
-    "construction": "Under Construction",
-    "constructionHint": "Enable Dev Mode in Settings to access the Knowledge Graph."
+    "clearSelection": "Clear selection",
+    "timeline": "Timeline",
+    "legendHierarchy": "hierarchy",
+    "legendCooccurrence": "co-occurrence",
+    "legendLinked": "linked",
+    "legendNote": "note",
+    "legendTag": "tag",
+    "legendHint": "double-click to open · drag to pin · Tab for node list",
+    "tagCount": "{count, plural, one {# tag} other {# tags}}",
+    "linkCount": "{count, plural, one {# link} other {# links}}"
   },
   "skills": {
     "searchPlaceholder": "Search skill...",
@@ -1961,9 +2178,17 @@
     "treeTitle": "Skill tree",
     "unlockedCount": "{count} skills unlocked",
     "topSkill": "top skill",
-    "construction": "Under Construction",
-    "constructionHint": "Enable Dev Mode in Settings to access the Skill Tree.",
-    "loadError": "Could not load skills."
+    "loadError": "Could not load skills.",
+    "levels": {
+      "locked": "Locked",
+      "apprentice": "Apprentice",
+      "journeyman": "Journeyman",
+      "expert": "Expert",
+      "master": "Master"
+    },
+    "loadingTree": "Loading tree...",
+    "emptyTree": "Add 3+ notes with a tag to unlock a skill.",
+    "empty": "No skills yet."
   },
   "layout": {
     "testNotification": "Click for test notification",
@@ -1996,6 +2221,8 @@
     "empty": "No notifications yet",
     "markAllRead": "Mark all as read",
     "clearHistory": "Clear history",
+    "clearHistoryConfirmTitle": "Clear notification history?",
+    "clearHistoryConfirmMessage": "All notifications in your history ({count}) will be permanently deleted. This action cannot be undone.",
     "justNow": "now",
     "minutesAgo": "{count}m ago",
     "hoursAgo": "{count}h ago",
@@ -2036,7 +2263,6 @@
     "failDayConfirm": "Mark today as failed for {name}? The pending check-in will be resolved and reminders for that day will stop.",
     "failDayConfirmBtn": "Mark failed",
     "finished": "FINISHED",
-    "days": "DAYS",
     "shareMilestone": "Share streak milestone",
     "share": "Share",
     "shareStreak": "Share streak {name}",
@@ -2062,7 +2288,6 @@
     "frequencyDaily": "Daily",
     "frequencyWeekly": "Weekly",
     "frequencyMonthly": "Monthly",
-    "frequencyEveryN": "Every {n}d",
     "everyNDays": "every {n}d",
     "unitDays": "DAYS",
     "unitWeeks": "WEEKS",
@@ -2087,47 +2312,34 @@
     "levelReached": "Level reached",
     "focusMode": "Focus Mode",
     "startFocusMode": "Start focus mode",
-    "recentNotes": "Recent notes",
-    "seeAll": "see all →",
-    "noNotesYet": "No notes yet."
+    "moduleStage": "{stage} · lvl {level}",
+    "galaxyStages": {
+      "darkNebula": "dark nebula",
+      "protostar": "protostar",
+      "youngStar": "young star",
+      "solarSystem": "solar system",
+      "starCluster": "star cluster",
+      "spiralGalaxy": "spiral galaxy",
+      "knownUniverse": "known universe"
+    },
+    "mountainStages": {
+      "baseCamp": "base camp",
+      "deathZone": "death zone",
+      "nearSummit": "near summit",
+      "summit": "summit!",
+      "m300": "300m",
+      "m600": "600m",
+      "m1200": "1200m"
+    },
+    "orbitStage": "lvl {level} · {count, plural, one {# planet} other {# planets}}",
+    "cityStage": "city level {level}"
   },
   "analytics": {
-    "title": "ANALYTICS",
-    "loading": "Loading analytics...",
-    "error": "Failed to load analytics",
-    "noData": "Not enough data",
-    "lastDays": "Last {n}d",
-    "systemOverview": "System overview",
-    "activityTitle": "Activity",
-    "moodTitle": "Mood trends",
-    "aiTitle": "AI usage",
-    "featureUsage": "Most used features",
-    "sessionStats": "Session stats",
-    "notes": "Notes",
-    "tags": "Tags",
-    "goals": "Goals",
-    "skills": "Skills",
-    "totalXp": "Total XP",
-    "streak": "Streak",
-    "notesCreated": "Notes created",
-    "moodAvg": "Avg mood",
-    "moodStreak": "Mood streak",
-    "moodEntries": "Entries",
-    "aiCost": "Estimated cost",
-    "aiMonthly": "Accumulated monthly cost",
-    "aiUnavailable": "AI unavailable",
-    "sessions": "Sessions",
-    "activeDays": "Active days",
-    "avgSessionMin": "Avg session (min)",
-    "totalEvents": "Total events",
-    "topPages": "Top pages"
+    "tags": "Tags"
   },
   "timers": {
-    "title": "Clock",
     "pageTitle": "Clock — Joidy",
     "tabs": {
-      "alarms": "Alarms",
-      "timers": "Timers",
       "stopwatch": "Stopwatch"
     },
     "sections": {
@@ -2217,7 +2429,12 @@
       "repeatHint": "Restart automatically each time it fires",
       "restart": "Restart",
       "running": "Running",
-      "paused": "Paused"
+      "paused": "Paused",
+      "deleteConfirmTitle": "Delete timer?",
+      "deleteConfirmMessageNamed": "Delete timer \"{label}\" ({remaining} remaining)? Its remaining time and progress will be lost.",
+      "deleteConfirmMessageUnnamed": "Delete this timer ({remaining} remaining)? Its remaining time and progress will be lost.",
+      "deleteConfirmMessageDoneNamed": "Delete finished timer \"{label}\"?",
+      "deleteConfirmMessageDoneUnnamed": "Delete this finished timer?"
     },
     "stopwatch": {
       "start": "Start",
@@ -2251,9 +2468,6 @@
   "a11y": {
     "graphSummary": "Knowledge graph: {notes} notes, {tags} tags, {links} connections",
     "graphNodesList": "Graph node list",
-    "xpProgress": "Experience progress",
-    "dayActive": "active day",
-    "dayInactive": "no activity",
     "pomodoroTime": "{phase}: {time} left"
   },
   "strava": {
@@ -2626,6 +2840,7 @@
         "label": "Check-in",
         "title": "How are you arriving today?",
         "hint": "A quick state check to tune today's suggestions.",
+        "mood": "Mood",
         "energy": "Energy"
       },
       "empty": {
@@ -2656,14 +2871,13 @@
     "choose": {
       "primary": "Primary goal",
       "makePrimary": "Make primary",
-      "secondary": "Secondary goals",
+      "secondary": "Secondary",
       "addSecondary": "Add secondary",
       "removeSecondary": "Remove",
       "lightTasks": "Light tasks",
       "addLight": "Add light task",
       "lightPlaceholder": "Light task name…",
       "noGoals": "You have no active goals.",
-      "noGoalsFallback": "Create a goal first, then come back to the ritual.",
       "createFirstHint": "Create your first goal here without leaving the ritual.",
       "createPlaceholder": "Your primary goal name…",
       "createAction": "Create and choose",
@@ -2671,7 +2885,9 @@
       "reasons": {
         "other": "Suggested"
       },
+      "limitReached": "You already picked the maximum of secondary goals",
       "limitSource": {
+        "noFreeTime": "No free time left today",
         "manual": "Manual limit",
         "base": "Base limit",
         "adaptive": "Adaptive limit",
@@ -2689,6 +2905,7 @@
       "lockedNote": "Ritual mode: you can only schedule the chosen goals."
     },
     "empty": {
+      "dumpLabel": "Brain dump",
       "dumpBtn": "Dump everything",
       "dumpPlaceholder": "Write fast, triage later…",
       "toGoal": "To goal",
@@ -2710,7 +2927,113 @@
       "focusNote": "Focus note",
       "duration": "First pomodoro length",
       "minutesShort": "{count} min",
-      "launchBtn": "Enter focus mode"
+      "launchBtn": "Enter focus mode",
+      "note": "Note"
     }
+  },
+  "editorStatus": {
+    "words": "{count, plural, one {# word} other {# words}}",
+    "characters": "{count, plural, one {# character} other {# characters}}",
+    "saving": "Saving…",
+    "savedHint": "Changes saved",
+    "saved": "✓ Saved",
+    "unsavedHint": "Unsaved changes — they are saved automatically"
+  },
+  "noteExport": {
+    "title": "Export note",
+    "export": "Export",
+    "downloadMarkdown": "Download Markdown",
+    "downloadHtml": "Download HTML",
+    "copyMarkdown": "Copy Markdown",
+    "copied": "Note copied to clipboard!"
+  },
+  "relativeTime": {
+    "today": "today",
+    "yesterday": "yesterday",
+    "daysLong": "{count} days ago",
+    "now": "now",
+    "minutes": "{count}m ago",
+    "hours": "{count}h ago",
+    "days": "{count}d ago",
+    "moments": "moments ago"
+  },
+  "pomodoro": {
+    "phase": {
+      "work": "WORK",
+      "break": "BREAK",
+      "longBreak": "LONG BREAK"
+    },
+    "workMin": "min work",
+    "breakMin": "min break",
+    "workDone": "Pomodoro complete! Time for a break.",
+    "workDoneTitle": "Pomodoro complete! 🍅",
+    "workDoneBody": "Time for a break.",
+    "breakDone": "Break over! Back to work.",
+    "breakDoneTitle": "Break over! ⚡",
+    "breakDoneBody": "Back to work."
+  },
+  "achievements": {
+    "first_note": {
+      "title": "First Note",
+      "description": "Create your first note"
+    },
+    "ten_notes": {
+      "title": "Collector",
+      "description": "Create 10 notes"
+    },
+    "fifty_notes": {
+      "title": "Librarian",
+      "description": "Create 50 notes"
+    },
+    "first_goal": {
+      "title": "On Target",
+      "description": "Create your first goal"
+    },
+    "goal_completed": {
+      "title": "Achiever",
+      "description": "Complete a goal"
+    },
+    "week_streak": {
+      "title": "Consistent",
+      "description": "7-day streak"
+    },
+    "month_streak": {
+      "title": "Dedicated",
+      "description": "30-day streak"
+    },
+    "first_tag": {
+      "title": "Organizer",
+      "description": "Create your first tag"
+    },
+    "ten_skills": {
+      "title": "Learner",
+      "description": "Unlock 10 skills"
+    },
+    "plant_sprout": {
+      "title": "Germination",
+      "description": "Your plant reaches the sprout stage"
+    },
+    "plant_tree": {
+      "title": "Tree",
+      "description": "Your plant reaches the tree stage"
+    }
+  },
+  "colorNames": {
+    "red": "Red",
+    "coral": "Coral",
+    "amber": "Amber",
+    "lime": "Lime",
+    "emerald": "Emerald",
+    "cyan": "Cyan",
+    "blue": "Blue",
+    "violet": "Violet",
+    "pink": "Pink",
+    "slate": "Slate"
+  },
+  "apiErrors": {
+    "sessionExpired": "Your session has expired. Please log in again.",
+    "unknown": "Unknown error",
+    "unavailable": "The service is temporarily unavailable.",
+    "network": "Network error. Could not connect to the server."
   }
 }

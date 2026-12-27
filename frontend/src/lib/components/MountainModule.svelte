@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
+  import { t } from 'svelte-i18n';
   import { globalProgress, globalLevel } from '$lib/stores/gamification';
   import { accentColors } from '$lib/stores/settings';
   import { inView } from '$lib/actions/inView';
@@ -20,25 +22,25 @@
   );
 
   // Climber moves from base (12, 102) to summit (50, 18) along the left face OVER THE ENTIRE 1-100 levels!
-  const t  = $derived(Math.min(1, progress / 100));
-  const cx = $derived(12 + 38 * t);
-  const cy = $derived(102 - 84 * t);
+  const climb = $derived(Math.min(1, progress / 100));
+  const cx = $derived(12 + 38 * climb);
+  const cy = $derived(102 - 84 * climb);
 
   // Snow cap appears above 60% global progress (Level 60+)
   const showSnow = $derived(progress >= 60);
   // Flag planted once the summit is reached (progress 100 = level cap)
-  const showFlag = $derived(t >= 1);
+  const showFlag = $derived(climb >= 1);
   // Max level: aurora + drifting clouds over the summit (#1822)
   const atMax = $derived(stageIdx === 6);
 
   // Decorative animations pause while the widget is off-screen (#1822).
   let onScreen = $state(true);
 
-  const ALTITUDE = [
-    'base camp', '300m', '600m', 'zona de muerte', '1200m', 'cumbre cercana', '¡cima!'
+  const ALTITUDE_KEYS = [
+    'baseCamp', 'm300', 'm600', 'deathZone', 'm1200', 'nearSummit', 'summit'
   ];
 
-  const altLabel = $derived(ALTITUDE[stageIdx] ?? ALTITUDE[6]);
+  const altLabel = $derived($t(`home.mountainStages.${ALTITUDE_KEYS[stageIdx] ?? ALTITUDE_KEYS[6]}`));
 
   const colors = $derived($accentColors);
   const c1 = $derived(colors[0] || 'var(--plant)');
@@ -51,10 +53,9 @@
 </script>
 
 <div
-  class="mountain-wrap"
-  class:paused={!onScreen}
+  class={['mountain-wrap', { paused: !onScreen }]}
   style="width:{size}px; height:{size}px;"
-  use:inView={(v) => (onScreen = v)}
+  {@attach fromAction(inView, () => (v) => (onScreen = v))}
 >
   <!-- Decorative SVG; .alt-tag below provides the text alternative (#1309) -->
   <svg
@@ -103,9 +104,9 @@
 
     <!-- Progress tick marks along left face -->
     {#each [0.2, 0.4, 0.6, 0.8] as tick (tick)}
-      {@const tx = 12 + 38 * tick}
-      {@const ty = 102 - 84 * tick}
-      {#if t >= tick}
+      {const tx = $derived(12 + 38 * tick)}
+      {const ty = $derived(102 - 84 * tick)}
+      {#if climb >= tick}
         <line
           x1={tx - 3} y1={ty}
           x2={tx}     y2={ty}
@@ -142,7 +143,7 @@
     {/if}
   </svg>
 
-  <div class="alt-tag mono">{altLabel} · niv {$globalLevel}</div>
+  <div class="alt-tag mono">{$t('home.moduleStage', { values: { stage: altLabel, level: $globalLevel } })}</div>
 </div>
 
 <style>

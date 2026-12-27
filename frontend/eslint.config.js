@@ -73,7 +73,10 @@ export default tseslint.config(
 			}
 		},
 		rules: {
-			// Keep style issues as warnings rather than errors
+			// Pre-existing debt is downgraded to `'warn'` and ratcheted by
+			// `eslint-baseline.txt` (`npm run lint` runs `--max-warnings=<baseline>`,
+			// #2042): increases fail CI; reductions pass and can be locked in with
+			// `npm run lint:update-baseline`.
 			// `_`-prefixed/pure `_` names are the conventional throwaway marker
 			// (e.g. `{#each items as _, i}` or `.map((_, i) => ...)`)
 			'no-unused-vars': [
@@ -148,6 +151,32 @@ export default tseslint.config(
 		files: ['**/*.svelte'],
 		plugins: { joidy: { rules: { 'no-hardcoded-border-radius': noHardcodedBorderRadius } } },
 		rules: { 'joidy/no-hardcoded-border-radius': 'error' }
+	},
+
+	// UTC day-key guard (#1306, #2150): `toISOString()` is UTC, so
+	// `.slice(0, 10)` / `.split('T')[0]` drift a day off the local date near
+	// midnight — day bucketing must go through localDayKey(). Test fixtures
+	// are exempt: they build fake UTC payloads on purpose.
+	{
+		files: ['src/**/*.{ts,js,svelte}'],
+		ignores: ['**/*.test.*', '**/*.spec.*'],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector:
+						"CallExpression[callee.object.callee.property.name='toISOString'][callee.property.name='slice'][arguments.0.value=0][arguments.1.value=10]",
+					message:
+						'toISOString().slice(0, 10) yields the UTC day — use localDayKey() from $lib/utils/date (#1306, #2150).'
+				},
+				{
+					selector:
+						"CallExpression[callee.object.callee.property.name='toISOString'][callee.property.name='split'][arguments.0.value='T']",
+					message:
+						"toISOString().split('T')[0] yields the UTC day — use localDayKey() from $lib/utils/date (#1306, #2150)."
+				}
+			]
+		}
 	},
 
 	// Svelte-specific relaxations

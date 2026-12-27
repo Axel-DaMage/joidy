@@ -49,15 +49,28 @@ if (isMissingOrNodeStub('sessionStorage')) {
 }
 
 // jsdom does not implement the Web Animations API. Svelte 5 transitions call
-// `element.animate(keyframes, { fill: 'forwards' })` on mount (internal
-// transitions.js), which crashes any component test that renders a transition.
-// Stub it with a no-op Animation — tests never assert on animation frames.
+// `element.animate(keyframes, { fill: 'forwards' })` and wait for `onfinish`
+// before running the animation or detaching an outro'd node (internal
+// transitions.js). Stub it with an Animation that finishes on the next
+// microtask, so `transition:` elements really leave the DOM when closed.
 if (typeof Element !== 'undefined' && !Element.prototype.animate) {
 	Element.prototype.animate = function () {
+		let onfinish: (() => void) | null = null;
 		return {
-			onfinish: null,
+			get onfinish() {
+				return onfinish;
+			},
+			set onfinish(handler) {
+				onfinish = handler;
+				queueMicrotask(() => {
+					if (onfinish === handler) handler?.();
+				});
+			},
 			oncancel: null,
-			cancel() {},
+			currentTime: 0,
+			cancel() {
+				onfinish = null;
+			},
 			finish() {},
 			pause() {},
 			play() {},
@@ -68,6 +81,14 @@ if (typeof Element !== 'undefined' && !Element.prototype.animate) {
 		} as unknown as Animation;
 	};
 }
+
+// jsdom has no layout, so it ships no ResizeObserver either; an inert one lets
+// components that measure themselves mount.
+globalThis.ResizeObserver ??= class {
+	observe() {}
+	unobserve() {}
+	disconnect() {}
+};
 
 // Kit 3's generated dev env module reads `globalThis.__sveltekit_dev.env` — a
 // global the dev server installs but vitest never does. Seed it so modules

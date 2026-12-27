@@ -10,7 +10,8 @@ query params).
 Auth model mirrors the Google router: ``/callback`` and ``/webhook`` must
 be reachable without a user JWT (browser redirect / Strava servers), so
 they are public and protect themselves — the callback via the signed OAuth
-``state``, the webhook via the configured verify token. Every other route
+``state``, the webhook via the configured verify token (GET handshake) and
+the ``?token=`` callback secret (POST events, #2143). Every other route
 declares ``get_current_user`` itself; the router is included bare in
 ``main.py``.
 """
@@ -99,7 +100,7 @@ def _map_strava_error(exc: httpx.HTTPStatusError) -> HTTPException:
 
 
 @router.get("/auth", response_model=StravaAuthUrl, dependencies=[Depends(get_current_user)])
-def get_strava_auth_url():
+def get_strava_auth_url() -> Any:
     """Return the Strava OAuth consent URL with a signed CSRF ``state`` (#1328)."""
     try:
         state = oauth_state.generate_state("strava")
@@ -115,7 +116,7 @@ async def strava_oauth_callback(
     error: str = "",
     state: str = "",
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Handle the OAuth callback from Strava.
 
     Public route (bare browser redirect — no JWT). Tokens are exchanged and
@@ -161,7 +162,7 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
 async def strava_status(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Connection status: configured flag, stored tokens, athlete summary."""
     connected = its.is_connected(db, PROVIDER)
     athlete_summary: dict[str, Any] | None = None
@@ -186,7 +187,7 @@ async def strava_status(
 async def strava_disconnect(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Disconnect Strava — deauthorizes at Strava (best-effort) and deletes tokens."""
     row = its.get_stored_token(db, PROVIDER)
     if row and row.access_token:
@@ -213,7 +214,7 @@ async def get_strava_activities(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List recent Strava activities.
 
     Uses the stored token (auto-refreshed); ``X-Strava-Token`` remains as an
@@ -236,7 +237,7 @@ async def get_strava_activity(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Get a single activity's full detail (map, laps/splits, elevation, …)."""
     token = await _strava_token(db, strava_token)
     try:
@@ -252,7 +253,7 @@ async def get_strava_activity_streams(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Get time-series streams (time, latlng, altitude, heartrate, …) for the
     activity detail view — map route + elevation chart."""
     token = await _strava_token(db, strava_token)
@@ -267,7 +268,7 @@ async def get_strava_athlete(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Get the authenticated Strava athlete profile."""
     token = await _strava_token(db, strava_token)
     try:
@@ -281,7 +282,7 @@ async def get_strava_stats(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Get athlete stats: recent totals, year-to-date and all-time."""
     token = await _strava_token(db, strava_token)
     try:
@@ -298,7 +299,7 @@ async def get_strava_routes(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List the athlete's saved routes."""
     token = await _strava_token(db, strava_token)
     try:
@@ -316,7 +317,7 @@ async def get_strava_routes(
 async def strava_sync(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Pull recent activities and award XP idempotently.
 
     +5 XP per activity (``strava:activity:<id>`` dedup key) plus a weekly
@@ -340,8 +341,20 @@ def _webhook_enabled() -> bool:
     return bool(settings.strava_webhook_verify_token)
 
 
+def _webhook_token_ok(request: Request) -> bool:
+    """Verify the ``?token=`` callback secret on POST deliveries (#2143).
+
+    Strava push events carry no signature — the shared secret rides in the
+    registered callback URL (``…/webhook?token=<STRAVA_WEBHOOK_VERIFY_TOKEN>``)
+    and Strava echoes it back on every event. Compared in constant time.
+    """
+    expected = (settings.strava_webhook_verify_token or "").encode()
+    supplied = request.query_params.get("token", "").encode()
+    return bool(expected) and hmac.compare_digest(supplied, expected)
+
+
 @router.get("/webhook")
-def strava_webhook_verify(request: Request):
+def strava_webhook_verify(request: Request) -> Any:
     """Strava subscription handshake: echo ``hub.challenge`` only when
     ``hub.verify_token`` matches the configured secret (constant-time)."""
     if not _webhook_enabled():
@@ -359,16 +372,20 @@ def strava_webhook_verify(request: Request):
 
 
 @router.post("/webhook")
-async def strava_webhook_event(request: Request, db: Session = Depends(get_db)):
+async def strava_webhook_event(request: Request, db: Session = Depends(get_db)) -> Any:
     """Receive Strava activity events and award XP idempotently.
 
-    Strava push events carry no signature — protection is the subscription
-    itself (created with the verify token) plus the ``owner_id`` check
-    against the connected athlete. Always answers 200 for ignorable events
-    so Strava does not retry deliveries we already handled.
+    Strava push events carry no signature — protection is the ``?token=``
+    shared secret embedded in the registered callback URL (#2143: forged
+    events are rejected before any upstream fetch) plus the ``owner_id``
+    check against the connected athlete as defense in depth. Always answers
+    200 for ignorable events so Strava does not retry deliveries we already
+    handled.
     """
     if not _webhook_enabled():
         raise HTTPException(status_code=404, detail="Not found")
+    if not _webhook_token_ok(request):
+        raise HTTPException(status_code=403, detail="Invalid webhook token")
 
     try:
         event = await request.json()
@@ -389,7 +406,9 @@ async def strava_webhook_event(request: Request, db: Session = Depends(get_db)):
         return {"status": "ignored", "reason": "invalid_object_id"}
 
     stored = its.get_stored_token(db, PROVIDER)
-    if not ss.webhook_owner_matches(stored.account_id if stored else None, event.get("owner_id")):
+    if stored is None or not stored.refresh_token_encrypted:
+        return {"status": "ignored", "reason": "not_connected"}
+    if not ss.webhook_owner_matches(stored.account_id, event.get("owner_id")):
         return {"status": "ignored", "reason": "owner_mismatch"}
 
     token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens)
