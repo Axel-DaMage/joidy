@@ -1,0 +1,37 @@
+# Weekly flake-rate metric (#2116).
+#
+# automerge.log recorded 109 "checks red — skipped" events in one hour on
+# 2026-12-27, with the same PRs red across many sweeps — a mix of real
+# regressions and likely flaky legs that nothing could tell apart. The e2e
+# shard legs now self-classify (bounded retry + flake annotation, see
+# ci.yml); this scheduled report answers the follow-up question — WHICH
+# job/shard fails most — by tallying non-green job legs across recent
+# workflow runs into the run's step summary. Once the worst offender is
+# visible in a few weeks of reports, it gets de-flaked or quarantined.
+name: Flake Report
+
+on:
+  schedule:
+    # Mondays 06:23 UTC — ahead of the week's first pushes.
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  # Listing runs/jobs only needs actions:read — no secrets anywhere.
+  contents: read
+  actions: read
+
+jobs:
+  report:
+    name: Weekly flake metrics
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Summarize failed CI legs (last 7 days)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DAYS: '7'
+        run: bash scripts/flake_report.sh >> "$GITHUB_STEP_SUMMARY"
