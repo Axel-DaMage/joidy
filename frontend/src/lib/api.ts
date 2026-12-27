@@ -168,7 +168,14 @@ async function req<T>(
         let userMsg = raw || res.statusText || 'Error desconocido';
         try {
           const parsed = JSON.parse(raw);
-          userMsg = parsed.detail || parsed.message || parsed.error || raw;
+          // detail may be a structured object (e.g. the GitHub re-auth signal:
+          // {reauth_required, required_scope, message}, #766) — prefer its
+          // human-readable message over dumping JSON at the user.
+          const detail = parsed.detail;
+          userMsg =
+            typeof detail === 'string'
+              ? detail
+              : (detail?.message ?? parsed.message ?? parsed.error ?? raw);
         } catch {
           /* not JSON, use raw text */
         }
@@ -186,8 +193,11 @@ async function req<T>(
         // the message string (#45).
         const err = new Error(
           `API ${method} ${path} → ${res.status}: ${raw}`
-        ) as Error & { status?: number };
+        ) as Error & { status?: number; reauthRequired?: boolean };
         err.status = res.status;
+        // GitHub answers 428 when the stored token predates the read:org
+        // scope — callers route the user through OAuth re-auth (#766).
+        if (res.status === 428) err.reauthRequired = true;
         throw err;
       }
 
@@ -1982,6 +1992,64 @@ export const api = {
       req<{ repos: { id: number; name: string; full_name: string; color: string }[] }>(
         'GET',
         '/integrations/github/repos',
+        undefined,
+        opts
+      ),
+    // GitHub Organizations (#766): org endpoints answer 428 with
+    // {detail: {reauth_required: true}} when the stored token predates the
+    // read:org scope — callers should route through the OAuth flow again.
+    orgs: (opts?: RequestOptions) =>
+      req<{
+        orgs: {
+          login: string;
+          id: number;
+          avatar_url: string | null;
+          avatarUrl: string | null;
+          name: string | null;
+          description: string | null;
+          url: string | null;
+        }[];
+      }>('GET', '/integrations/github/orgs', undefined, opts),
+    orgDetails: (org: string, opts?: RequestOptions) =>
+      req<{
+        org: {
+          login: string;
+          id: number;
+          name: string | null;
+          description: string | null;
+          avatar_url: string | null;
+          avatarUrl: string | null;
+          html_url: string | null;
+          blog: string | null;
+          location: string | null;
+          public_repos?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+      }>('GET', `/integrations/github/orgs/${encodeURIComponent(org)}`, undefined, opts),
+    orgRepos: (org: string, page: number = 1, perPage: number = 30, opts?: RequestOptions) =>
+      req<{
+        repos: {
+          id: number;
+          name: string;
+          full_name: string;
+          description: string | null;
+          private: boolean;
+          url: string;
+          default_branch: string;
+          updated_at: string;
+          color: string;
+        }[];
+      }>(
+        'GET',
+        `/integrations/github/orgs/${encodeURIComponent(org)}/repos?page=${page}&per_page=${perPage}`,
+        undefined,
+        opts
+      ),
+    orgRepoBranches: (org: string, repo: string, opts?: RequestOptions) =>
+      req<{ branches: { name: string; protected: boolean; commit_sha: string | null }[] }>(
+        'GET',
+        `/integrations/github/orgs/${encodeURIComponent(org)}/repos/${encodeURIComponent(repo)}/branches`,
         undefined,
         opts
       ),
