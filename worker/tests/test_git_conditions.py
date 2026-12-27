@@ -208,9 +208,10 @@ class TestGitConditionEngine(unittest.TestCase):
         assert "commit" not in eng.evaluate(now=1069.0)
         assert "commit" in eng.evaluate(now=1070.0)
 
-        # Retry runs and fails again -> surfaces now!
+        # Retry runs and fails again -> surfaces now and waits for a new trigger!
         assert eng.mark_started("commit") is True
         assert eng.mark_failed("commit", now=1071.0) is True
+        assert "commit" not in eng.evaluate(now=1072.0)
 
     def test_simultaneous_triggers_dedupe_and_inflight_guard(self):
         eng = self._make_engine(autoCommit={"onSave": True, "onChanges": 1, "intervalMin": 1})

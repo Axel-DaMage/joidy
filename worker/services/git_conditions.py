@@ -282,8 +282,19 @@ class GitConditionEngine:
         if not slot.in_retry:
             slot.retry_at = ts + self.retry_delay_sec
             return False
-        # Retry already ran and failed — reset slot and surface failure.
+        # Retry already ran and failed — reset slot, consume the overdue
+        # trigger cycle so the engine waits for a new trigger/interval instead
+        # of tight-looping, and surface the failure.
         self._retries[op] = _RetrySlot()
+        if op == "commit":
+            self.last_commit_at = ts
+            self.changed_files.clear()
+            self.last_change_at = None
+        elif op == "push":
+            self.last_push_at = ts
+            self.pending_commits_count = 0
+        elif op == "pull":
+            self.last_pull_at = ts
         return True
 
     def _commit_due(self, now: float, *, conflict_open: bool) -> bool:
