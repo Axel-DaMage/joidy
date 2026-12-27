@@ -10,7 +10,8 @@ query params).
 Auth model mirrors the Google router: ``/callback`` and ``/webhook`` must
 be reachable without a user JWT (browser redirect / Strava servers), so
 they are public and protect themselves — the callback via the signed OAuth
-``state``, the webhook via the configured verify token. Every other route
+``state``, the webhook via the configured verify token (GET handshake) and
+the ``?token=`` callback secret (POST events, #2143). Every other route
 declares ``get_current_user`` itself; the router is included bare in
 ``main.py``.
 """
@@ -340,6 +341,18 @@ def _webhook_enabled() -> bool:
     return bool(settings.strava_webhook_verify_token)
 
 
+def _webhook_token_ok(request: Request) -> bool:
+    """Verify the ``?token=`` callback secret on POST deliveries (#2143).
+
+    Strava push events carry no signature — the shared secret rides in the
+    registered callback URL (``…/webhook?token=<STRAVA_WEBHOOK_VERIFY_TOKEN>``)
+    and Strava echoes it back on every event. Compared in constant time.
+    """
+    expected = (settings.strava_webhook_verify_token or "").encode()
+    supplied = request.query_params.get("token", "").encode()
+    return bool(expected) and hmac.compare_digest(supplied, expected)
+
+
 @router.get("/webhook")
 def strava_webhook_verify(request: Request) -> Any:
     """Strava subscription handshake: echo ``hub.challenge`` only when
@@ -362,13 +375,17 @@ def strava_webhook_verify(request: Request) -> Any:
 async def strava_webhook_event(request: Request, db: Session = Depends(get_db)) -> Any:
     """Receive Strava activity events and award XP idempotently.
 
-    Strava push events carry no signature — protection is the subscription
-    itself (created with the verify token) plus the ``owner_id`` check
-    against the connected athlete. Always answers 200 for ignorable events
-    so Strava does not retry deliveries we already handled.
+    Strava push events carry no signature — protection is the ``?token=``
+    shared secret embedded in the registered callback URL (#2143: forged
+    events are rejected before any upstream fetch) plus the ``owner_id``
+    check against the connected athlete as defense in depth. Always answers
+    200 for ignorable events so Strava does not retry deliveries we already
+    handled.
     """
     if not _webhook_enabled():
         raise HTTPException(status_code=404, detail="Not found")
+    if not _webhook_token_ok(request):
+        raise HTTPException(status_code=403, detail="Invalid webhook token")
 
     try:
         event = await request.json()
@@ -389,7 +406,9 @@ async def strava_webhook_event(request: Request, db: Session = Depends(get_db)) 
         return {"status": "ignored", "reason": "invalid_object_id"}
 
     stored = its.get_stored_token(db, PROVIDER)
-    if not ss.webhook_owner_matches(stored.account_id if stored else None, event.get("owner_id")):
+    if stored is None or not stored.refresh_token_encrypted:
+        return {"status": "ignored", "reason": "not_connected"}
+    if not ss.webhook_owner_matches(stored.account_id, event.get("owner_id")):
         return {"status": "ignored", "reason": "owner_mismatch"}
 
     token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens)
