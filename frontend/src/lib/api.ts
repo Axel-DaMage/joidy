@@ -1445,7 +1445,7 @@ export const api = {
   },
 
   notes: {
-    list: (tag?: string, limit = 100, skip = 0) =>
+    list: (tag?: string, limit = 1000, skip = 0) =>
       req<Note[]>(
         'GET',
         `/notes/?limit=${limit}&skip=${skip}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`
