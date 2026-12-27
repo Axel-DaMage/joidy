@@ -260,6 +260,30 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
                             status_code=400,
                             detail=f"Invalid value for '{short_key}': folder must be a safe vault-relative path",
                         )
+                if short_key in ("git_sync_commit_interval", "git_sync_push_interval"):
+                    stripped = value.strip()
+                    if not (stripped.isascii() and stripped.isdigit()) or int(stripped) < 1:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Invalid value for '{short_key}': must be a positive integer",
+                        )
+                    value = str(int(stripped))
+                elif short_key == "git_sync_enabled":
+                    normalized = value.strip().lower()
+                    if normalized not in ("true", "false"):
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Invalid value for '{short_key}': must be 'true' or 'false'",
+                        )
+                    value = normalized
+                elif short_key == "git_sync_merge_strategy":
+                    normalized = value.strip().lower()
+                    if normalized not in ("merge", "rebase"):
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Invalid value for '{short_key}': must be 'merge' or 'rebase'",
+                        )
+                    value = normalized
                 try:
                     env_vars[env_key] = validate_env_value(env_key, value)
                 except ValueError as exc:
