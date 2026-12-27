@@ -475,3 +475,17 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
         assert res["failedStep"] == "commit"
         assert "conflict" in res["detail"].lower()
         assert res["pushed"] is False
+
+    async def test_init_vault_repo_switches_existing_repo_to_requested_branch(self):
+        """#770: existing repo on another branch switches non-destructively to requested branch."""
+        git = GitService(self.vault)
+        await git.init()
+        _git("symbolic-ref", "HEAD", "refs/heads/master", cwd=self.vault)
+        _commit_file(self.vault, "legacy.md", "from master\n")
+
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert res["branch"] == "main"
+        assert res["pushed"] is True
+        assert await git.current_branch() == "main"
+        assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == res["commitSha"]

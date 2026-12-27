@@ -454,10 +454,17 @@ class GitService:
                 await self._checked("init")
                 await self._checked("symbolic-ref", "HEAD", f"refs/heads/{branch}")
             else:
-                # Existing repo with no commits yet: point unborn HEAD at branch.
+                # Existing repo: point unborn HEAD at branch, or switch
+                # non-destructively when HEAD is on a different branch.
                 rc_head, _, _ = await self._run("rev-parse", "--verify", "HEAD")
                 if rc_head != 0:
                     await self._checked("symbolic-ref", "HEAD", f"refs/heads/{branch}")
+                elif await self.current_branch() != branch:
+                    rc_ref, _, _ = await self._run("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+                    if rc_ref == 0:
+                        await self._checked("checkout", branch)
+                    else:
+                        await self._checked("checkout", "-b", branch)
 
             step = "remote"
             assert_remote_allowed(repo_url)
