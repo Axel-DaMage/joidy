@@ -2647,7 +2647,7 @@
     "choose": {
       "primary": "Meta principal",
       "makePrimary": "Hacer principal",
-      "secondary": "Metas secundarias",
+      "secondary": "Secundaria",
       "addSecondary": "Añadir secundaria",
       "removeSecondary": "Quitar",
       "lightTasks": "Tareas ligeras",
@@ -2662,7 +2662,9 @@
       "reasons": {
         "other": "Sugerida"
       },
+      "limitReached": "Ya elegiste el máximo de secundarias",
       "limitSource": {
+        "noFreeTime": "Sin tiempo libre hoy",
         "manual": "Límite manual",
         "base": "Límite base",
         "adaptive": "Límite adaptativo",

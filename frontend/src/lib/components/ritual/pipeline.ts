@@ -146,6 +146,12 @@ export function applicableSteps(ctx: RitualContext): RitualStepDef[] {
  * string, or `null` → start at the first applicable step).
  * A persisted step that no longer applies resumes at the last applicable one.
  */
+/** A day with no free time left caps the suggestion at 0, which would leave
+ * every "add secondary" button dead: the cap is advice, so keep two slots. */
+export function effectiveSecondaryLimit(limit: number, source?: string): number {
+  return limit <= 0 && source === 'capacity' ? 2 : Math.max(0, limit);
+}
+
 export function resumeStepIndex(ctx: RitualContext): number {
   const steps = applicableSteps(ctx);
   if (steps.length === 0) return 0;

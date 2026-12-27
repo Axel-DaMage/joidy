@@ -48,6 +48,7 @@
   import {
     applicableSteps,
     chosenGoalIds,
+    effectiveSecondaryLimit,
     resumeStepIndex,
     type RitualContext,
     type RitualStepDef,
@@ -172,7 +173,10 @@
     }
     if (shortlistRes.status === 'fulfilled') {
       shortlist = shortlistRes.value;
-      ctx.secondaryLimit = Math.max(0, shortlistRes.value.limit);
+      ctx.secondaryLimit = effectiveSecondaryLimit(
+        shortlistRes.value.limit,
+        shortlistRes.value.limit_source
+      );
     } else {
       shortlistFailed = true;
     }

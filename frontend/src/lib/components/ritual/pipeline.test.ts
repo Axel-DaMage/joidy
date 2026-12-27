@@ -3,6 +3,7 @@ import type { RitualToday } from '$lib/api';
 import {
   applicableSteps,
   chosenGoalIds,
+  effectiveSecondaryLimit,
   resumeStepIndex,
   RITUAL_STEPS,
   type RitualContext,
@@ -239,6 +240,17 @@ describe('resumeStepIndex', () => {
     // checkin/choose/launch always apply — so this path is only reachable in
     // degenerate states; the function must still be total.
     expect(resumeStepIndex(ctx)).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('effectiveSecondaryLimit', () => {
+  it('keeps two slots when capacity caps the day at zero', () => {
+    expect(effectiveSecondaryLimit(0, 'capacity')).toBe(2);
+  });
+
+  it('respects a manual zero and positive limits', () => {
+    expect(effectiveSecondaryLimit(0, 'manual')).toBe(0);
+    expect(effectiveSecondaryLimit(1, 'capacity')).toBe(1);
   });
 });
 

@@ -2647,7 +2647,7 @@
     "choose": {
       "primary": "Primary goal",
       "makePrimary": "Make primary",
-      "secondary": "Secondary goals",
+      "secondary": "Secondary",
       "addSecondary": "Add secondary",
       "removeSecondary": "Remove",
       "lightTasks": "Light tasks",
@@ -2662,7 +2662,9 @@
       "reasons": {
         "other": "Suggested"
       },
+      "limitReached": "You already picked the maximum of secondary goals",
       "limitSource": {
+        "noFreeTime": "No free time left today",
         "manual": "Manual limit",
         "base": "Base limit",
         "adaptive": "Adaptive limit",

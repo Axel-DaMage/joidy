@@ -166,7 +166,7 @@
       <p class="step-hint">
         {$t('ritual.steps.choose.hint', { values: { limit: ctx.secondaryLimit } })}
         <span class="limit-source caption">
-          {$t(`ritual.choose.limitSource.${shortlist?.limit_source ?? 'base'}`)}
+          {$t(`ritual.choose.limitSource.${shortlist?.limit === 0 && shortlist.limit_source === 'capacity' ? 'noFreeTime' : (shortlist?.limit_source ?? 'base')}`)}
         </span>
       </p>
     </div>
@@ -245,6 +245,7 @@
           class="btn btn-ghost choose-secondary-btn"
           disabled={!isSecondary && (isPrimary || secondaryFull)}
           aria-pressed={isSecondary}
+          title={!isSecondary && secondaryFull ? $t('ritual.choose.limitReached') : undefined}
           onclick={() => toggleSecondary(cand.goal.id)}
         >
           {#if isSecondary}
@@ -616,6 +617,11 @@
     gap: 4px;
     flex-shrink: 0;
     white-space: nowrap;
+  }
+
+  .choose-secondary-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 
   .choose-empty-panel {
