@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     # neither is configured the webhook endpoint fails closed (#1318).
     github_webhook_secret: str = ""
 
+    # Vault Git Sync (#768): comma-separated allowlist of git remote hosts; a
+    # bare entry also matches its subdomains. Enforced at link time here and
+    # again by the worker before every remote op — the worker hands
+    # GITHUB_TOKEN to the remote, so the host must be pinned (PAT leak).
+    git_sync_allowed_hosts: str = "github.com"
+
     # AI & Embeddings
     embedding_retry_max_attempts: int = 8
     embedding_retry_base_seconds: int = 60

@@ -12,10 +12,11 @@ import signal
 import sys
 
 from logging_config import setup_logging
-from metrics_server import start_metrics_server
+from metrics_server import set_main_loop, start_metrics_server
 from task_status import mark_crashed, mark_stopped, record_activity, record_start
 from tasks.calendar_sync import calendar_sync_loop
 from tasks.joidy_daily_writer import schedule_daily_writes
+from watchers.git_sync_watcher import watch_git_sync
 from watchers.vault_watcher import shutdown_event, watch_vault
 
 logger = logging.getLogger(__name__)
@@ -126,13 +127,18 @@ async def main():
     logger.info("[worker] Joidy Worker starting...")
 
     # Start the Prometheus metrics server so the worker is scrapable (#406).
-    # It also serves /health, which reflects task liveness from task_status.
+    # It also serves /health, which reflects task liveness from task_status,
+    # and the vault git-sync control endpoints (#768) — those dispatch work
+    # back onto this event loop, so it must be registered before serving.
+    set_main_loop(asyncio.get_running_loop())
     start_metrics_server()
 
     tasks = [
         asyncio.create_task(_supervise("vault_watcher", watch_vault), name="vault_watcher"),
         asyncio.create_task(_supervise("daily_writer", schedule_daily_writes), name="daily_writer"),
         asyncio.create_task(_supervise("calendar_sync", calendar_sync_loop), name="calendar_sync"),
+        # Vault Git Sync (#768): exits cleanly when GIT_SYNC_ENABLED=false.
+        asyncio.create_task(_supervise("git_sync", watch_git_sync), name="git_sync"),
     ]
 
     def shutdown(sig):
