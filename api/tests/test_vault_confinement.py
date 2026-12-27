@@ -861,3 +861,13 @@ def test_keep_remote_refuses_symlink_toctou_between_resolve_and_open(db_session,
     assert result["message"] == "Cannot read remote vault file"
     db_session.refresh(note)
     assert note.content == "local content"
+
+
+def test_write_to_vault_overwrites_non_utf8_existing_file(db_session, vault):
+    """Existing vault files with invalid UTF-8 bytes must not block write_to_vault's no-op check."""
+    target = vault / "legacy.md"
+    target.write_bytes(b"\xff\xfeinvalid utf-8")
+    note = _note_with_path(db_session, str(target), content="clean utf-8")
+
+    assert write_to_vault(note) is True
+    assert target.read_text(encoding="utf-8") == "clean utf-8"

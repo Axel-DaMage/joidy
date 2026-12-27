@@ -163,7 +163,7 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
         try:
             with open_confined_vault_file(full_path, "r") as f:
                 current: str | None = f.read()
-        except FileNotFoundError:
+        except (FileNotFoundError, UnicodeDecodeError):
             current = None
         if current is not None and current == note.content:
             return True
