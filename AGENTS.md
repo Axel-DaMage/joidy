@@ -31,13 +31,14 @@ make db-restore FILE=<dump> [FORCE=1]  # pg_restore a dump (= `joidy restore`)
 make backup-verify   # Round-trip: dump → restore to throwaway joidy_test_restore → health check
 make check           # Pre-PR gate: lint + test + version-check + icon-check
 make test            # test-api + test-ai + test-worker + test-cli + test-frontend[-check]
-make test-api        # PYTHONPATH=/app python -m unittest discover -s tests
-make test-ai         # ai-service pytest suite (tests/)
+make test-api        # api pytest in Docker: pytest -n auto --durations=20 --cov (xdist-parallel, per-worker DB, #996)
+make test-ai         # ai-service pytest suite (tests/, -n auto)
 make test-worker     # worker coverage run -m unittest discover -s tests (floor 60, = worker-tests.yml)
 make test-cli        # cli/tests pytest in isolated .venv-cli (= cli-tests CI job)
-make test-frontend   # frontend vitest suite in Docker (npm run test:run)
+make test-frontend   # frontend vitest unit tests in Docker (npm run test:run)
+make test-frontend-e2e  # frontend Playwright E2E in Docker (requires `make dev` running)
 make lint            # CI-parity lint on host (no Docker): compileall + ruff + ruff format --check
-                     # + mypy per service + bandit + frontend svelte-check — scripts/lint.sh
+                     # + mypy per service + bandit + frontend svelte-check + docs-check — scripts/lint.sh
 make lint-api        # Docker fallback: compileall syntax check only
 make api-docs        # Regenerate the endpoint index in docs/api.md from OpenAPI (CI fails when stale, #1999)
 make sbom            # SPDX + CycloneDX SBOMs + THIRD-PARTY-NOTICES into ./sbom/ (scripts/generate_sbom.sh)
@@ -105,8 +106,8 @@ main.py → routers/*.py → services/*.py → models/*.py
 - **routers/**: 31 HTTP routers (`notes.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 6 more under `routers/integrations/`, Pydantic validation only
 - **services/**: 49 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
-- **alembic/versions/**: 40 migration files (`make migrate`)
-- **tests/**: 118 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **alembic/versions/**: 42 migration files (`make migrate`)
+- **tests/**: 122 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`
