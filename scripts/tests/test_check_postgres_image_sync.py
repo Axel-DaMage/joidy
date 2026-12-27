@@ -111,6 +111,44 @@ class TestCheckPostgresImageSync(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("not digest-pinned", result.stderr)
 
+    def test_fails_when_compose_backup_uses_literal_unpinned_image(self) -> None:
+        compose = (
+            "services:\n"
+            "  postgres:\n"
+            f"    image: ${{POSTGRES_IMAGE:-{CANONICAL}}}\n"
+            "  backup:\n"
+            "    image: pgvector/pgvector:0.8.7-pg16\n"
+        )
+        ci = (
+            "jobs:\n"
+            "  api-tests:\n"
+            "    services:\n"
+            "      postgres:\n"
+            f"        image: {CANONICAL}\n"
+        )
+        result = self._run_with_fixtures(compose, ci)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not digest-pinned", result.stderr)
+
+    def test_handles_quoted_compose_image_value(self) -> None:
+        compose = (
+            "services:\n"
+            "  postgres:\n"
+            f'    image: "${{POSTGRES_IMAGE:-{CANONICAL}}}"\n'
+            "  backup:\n"
+            '    image: "${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg16}"\n'
+        )
+        ci = (
+            "jobs:\n"
+            "  api-tests:\n"
+            "    services:\n"
+            "      postgres:\n"
+            f"        image: {CANONICAL}\n"
+        )
+        result = self._run_with_fixtures(compose, ci)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not digest-pinned", result.stderr)
+
     def test_fails_when_no_ci_postgres_service_found(self) -> None:
         compose = (
             "services:\n"

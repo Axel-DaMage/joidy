@@ -37,13 +37,32 @@ fi
 DIGEST_RE='^.+@sha256:[0-9a-f]{64}$'
 
 COMPOSE_REFS="$(awk '
-/^[[:space:]]*image:[[:space:]]*\$\{POSTGRES_IMAGE:-/ {
-    line = $0
-    sub(/^.*\$\{POSTGRES_IMAGE:-/, "", line)
-    sub(/\}.*$/, "", line)
-    gsub(/^["'\'']|["'\'']$/, "", line)
-    sub(/[[:space:]]+$/, "", line)
-    print NR ":" line
+/^[[:space:]]*["'\'']?(postgres|backup)["'\'']?:[[:space:]]*(#.*)?$/ {
+    match($0, /^[[:space:]]*/)
+    svc_indent = RLENGTH
+    in_svc = 1
+    next
+}
+in_svc {
+    if ($0 ~ /^[[:space:]]*($|#)/) next
+    match($0, /^[[:space:]]*/)
+    if (RLENGTH <= svc_indent) {
+        in_svc = 0
+        next
+    }
+    if ($0 ~ /^[[:space:]]*image:[[:space:]]*/) {
+        line = $0
+        sub(/^[[:space:]]*image:[[:space:]]*/, "", line)
+        sub(/[[:space:]]+#.*$/, "", line)
+        sub(/[[:space:]]+$/, "", line)
+        gsub(/^["'\'']|["'\'']$/, "", line)
+        if (line ~ /^\$\{POSTGRES_IMAGE:-.*\}$/) {
+            sub(/^\$\{POSTGRES_IMAGE:-/, "", line)
+            sub(/\}$/, "", line)
+        }
+        print NR ":" line
+        in_svc = 0
+    }
 }
 ' "$COMPOSE_FILE")"
 
