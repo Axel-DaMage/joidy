@@ -29,12 +29,12 @@
   let input = $state('');
   let scrollContainer: HTMLDivElement | null = $state(null);
 
-  const defaultSuggestions = [
-    '¿Qué debería aprender esta semana?',
-    'Ayúdame a definir una nueva meta',
-    '¿Cómo organizo mejor mis notas?',
-    'Dame un resumen de mi progreso',
-  ];
+  const defaultSuggestions = $derived([
+    $t('chat.suggestions.learn'),
+    $t('chat.suggestions.goal'),
+    $t('chat.suggestions.organize'),
+    $t('chat.suggestions.progress'),
+  ]);
 
   const isEmpty = $derived($messages.length === 0);
   const activeSuggestions = $derived(isEmpty ? defaultSuggestions : $suggestions);
@@ -114,7 +114,7 @@
         <div class="empty-icon"><Sparkles size={28} /></div>
         <h3>{$t('chat.welcomeTitle')}</h3>
         <p class="empty-hint">
-          Pregunta sobre tus notas, metas y progreso. Joidy usa tu contexto personal para responder.
+          {$t('chat.emptyHint')}
         </p>
         <div class="suggestions">
           {#each defaultSuggestions as s (s)}

@@ -1,6 +1,7 @@
 // Shared actions/logic for the notes page, extracted from
 // routes/notes/+page.svelte (#210).
 import { get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { page } from '$app/state';
@@ -164,6 +165,9 @@ export function openMomentary() {
   ui.selectedNote.set(null);
   ui.showEditor.set(true);
   ui.editingNew.set(true);
+  ui.momentaryDraft.update((draft) =>
+    draft.title ? draft : { ...draft, title: get(t)('notesPage.momentaryTitle') }
+  );
   ui.isMomentary.set(true);
   ui.dailySourcePath.set(null);
   ui.newNoteFolderPath.set(null);
@@ -234,7 +238,7 @@ export async function handleSave(payload: {
     } else {
       // createNote swallows the API error and returns null — surface it so
       // the user knows the save failed (editor stays open for retry, #1305).
-      showNotification('No se pudo guardar la nota. Inténtalo de nuevo.', 'error');
+      showNotification(get(t)('notesPage.saveError'), 'error');
     }
   } else {
     const sel = get(ui.selectedNote);

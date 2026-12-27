@@ -69,7 +69,7 @@ export const showEditor = writable(false);
 export const editingNew = writable(false);
 export const isMomentary = writable(false);
 export const momentaryDraft = writable<{ title: string; content: string; tags: string[] }>({
-  title: 'Borrador Efímero',
+  title: '',
   content: '',
   tags: [],
 });
@@ -234,7 +234,7 @@ export function resetNotesUiState() {
   showEditor.set(false);
   editingNew.set(false);
   isMomentary.set(false);
-  momentaryDraft.set({ title: 'Borrador Efímero', content: '', tags: [] });
+  momentaryDraft.set({ title: '', content: '', tags: [] });
   dailySourcePath.set(null);
   dailyInitialTitle.set('');
   dailyNotesConfigured.set(false);

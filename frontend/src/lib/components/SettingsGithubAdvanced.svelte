@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { ExternalLink } from '$lib/icons';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
@@ -15,7 +16,7 @@
 <div
   style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px; border-left: 2px solid var(--border); padding-left: 12px; margin-left: 4px;"
 >
-  <p class="hint" style="margin-top: 0; font-weight: 500;">Credenciales avanzadas de GitHub:</p>
+  <p class="hint" style="margin-top: 0; font-weight: 500;">{$t('settings.github.advancedCredentials')}</p>
 
   <div style="display: flex; flex-direction: column; gap: 4px;">
     <div class="row-label" style="font-size: 11px;">
@@ -24,7 +25,7 @@
         target="_blank"
         rel="noopener noreferrer"
         class="external-setting-link"
-        title="Abrir página para generar un Personal Access Token (PAT) en GitHub"
+        title={$t('settings.github.openPatPage')}
       >
         <span>Personal Access Token (PAT)</span>
         <ExternalLink size={10} />
@@ -49,7 +50,7 @@
         target="_blank"
         rel="noopener noreferrer"
         class="external-setting-link"
-        title="Abrir GitHub Developer Settings para gestionar OAuth Apps"
+        title={$t('settings.github.openOauthApps')}
       >
         <span>GitHub OAuth Client ID</span>
         <ExternalLink size={10} />
@@ -74,7 +75,7 @@
         target="_blank"
         rel="noopener noreferrer"
         class="external-setting-link"
-        title="Abrir GitHub Developer Settings para gestionar OAuth Apps"
+        title={$t('settings.github.openOauthApps')}
       >
         <span>GitHub OAuth Client Secret</span>
         <ExternalLink size={10} />

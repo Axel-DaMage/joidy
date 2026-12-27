@@ -311,8 +311,8 @@
       </div>
 
       <div class="toolbar-right">
-        <span class="stat">{wordCount} palabras</span>
-        <span class="stat">{charCount} caracteres</span>
+        <span class="stat">{$t('editorStatus.words', { values: { count: wordCount } })}</span>
+        <span class="stat">{$t('editorStatus.characters', { values: { count: charCount } })}</span>
 
         <button
           class="toolbar-btn icon-only"
@@ -329,21 +329,21 @@
           class="toolbar-btn complete-btn"
           class:completed={goal?.is_completed}
           onclick={() => onComplete?.()}
-          title={goal?.is_completed ? 'Marcar como pendiente' : 'Completar objetivo'}
+          title={goal?.is_completed ? $t('goalEditor.markPending') : $t('goalsPage.completeGoal')}
         >
           <CheckCircle2 size={14} />
-          <span>{goal?.is_completed ? 'Completado' : 'Completar'}</span>
+          <span>{goal?.is_completed ? $t('goalsPage.completed') : $t('goalsPage.complete')}</span>
         </button>
 
         <!-- Autosave status — saving is automatic (2s debounce, Ctrl+S forces
              an immediate flush); the button it replaces was a redundant manual
              affordance. Same states as the note editor toolbar. -->
         {#if goalEditor.saving}
-          <span class="save-state" class:saving={goalEditor.saving} title="Guardando…">Guardando…</span>
+          <span class="save-state" class:saving={goalEditor.saving} title={$t('editorStatus.saving')}>{$t('editorStatus.saving')}</span>
         {:else if goalEditor.saved}
-          <span class="save-state saved" title="Cambios guardados">✓ Guardado</span>
+          <span class="save-state saved" title={$t('editorStatus.savedHint')}>{$t('editorStatus.saved')}</span>
         {:else if goalEditor.hasUnsavedChanges}
-          <span class="unsaved-indicator" title="Cambios sin guardar — se guardan automáticamente">·</span>
+          <span class="unsaved-indicator" title={$t('editorStatus.unsavedHint')}>·</span>
         {/if}
 
         <button
@@ -359,10 +359,10 @@
           class="toolbar-btn delete-btn"
           class:confirming={goalEditor.deleteConfirm}
           onclick={handleDeleteClick}
-          title={goalEditor.deleteConfirm ? 'Haz clic de nuevo para eliminar' : 'Eliminar objetivo'}
+          title={goalEditor.deleteConfirm ? $t('goalEditor.deleteConfirmHint') : $t('goalsPage.deleteGoal')}
         >
           <Trash2 size={14} />
-          <span>{goalEditor.deleteConfirm ? '¿Eliminar?' : 'Eliminar'}</span>
+          <span>{goalEditor.deleteConfirm ? $t('goalEditor.deleteConfirm') : $t('common.delete')}</span>
         </button>
 
         <button
