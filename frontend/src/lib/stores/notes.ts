@@ -28,6 +28,10 @@ export const loadingMore = writable(false);
 let notesLoaded = false;
 let lastTag: string | undefined = undefined;
 let pendingLoad = false;
+// Latest load request dropped while another load was in flight — re-run
+// when it finishes so a different tag (or a forced refresh) is never
+// silently swallowed (#2152).
+let queuedLoad: { tag?: string; force: boolean } | null = null;
 let cacheLoadDone = false;
 
 // When an offline `create` is synced, its temp (negative) id is remapped to
@@ -79,7 +83,13 @@ function loadNotesCache(): Note[] | null {
 }
 
 export async function loadNotes(tag?: string, force = false): Promise<void> {
-  if (pendingLoad) return;
+  if (pendingLoad) {
+    // A same-tag non-forced call is covered by the in-flight load; anything
+    // else (different tag, force) must not be dropped — the list would show
+    // tagA data while the UI believes it filtered to tagB (#2152).
+    if (force || tag !== lastTag) queuedLoad = { tag, force };
+    return;
+  }
   if (!force && notesLoaded && get(notes).length > 0 && lastTag === tag) return;
   
   if (!force && !cacheLoadDone) {
@@ -127,6 +137,11 @@ export async function loadNotes(tag?: string, force = false): Promise<void> {
   } finally {
     notesLoading.set(false);
     pendingLoad = false;
+    if (queuedLoad) {
+      const next = queuedLoad;
+      queuedLoad = null;
+      await loadNotes(next.tag, next.force);
+    }
   }
 }
 
@@ -159,13 +174,21 @@ export async function loadMore(): Promise<void> {
   }
 }
 
+// Temp ids for offline-created notes must be unique even within the same
+// millisecond — `-Date.now()` alone collides on rapid creates, and the
+// outbox remap could then retarget the wrong queued changes (#2147).
+let lastTempId = 0;
+function nextTempId(): number {
+  lastTempId = Math.max(Date.now(), lastTempId + 1);
+  return -lastTempId;
+}
+
 export async function createNote(title: string, content: string, tags: string[], sourcePath?: string | null, xpAnchor?: { x: number; y: number }): Promise<Note | null> {
   // When offline, queue the change instead of failing.
   if (browser && !get(offlineIsOnline)) {
     try {
-      const tempId = -Date.now();
       const tempNote: Note = {
-        id: tempId,
+        id: nextTempId(),
         title,
         content,
         source: 'manual',
@@ -174,8 +197,11 @@ export async function createNote(title: string, content: string, tags: string[],
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
-      notes.update((ns) => [tempNote, ...ns]);
+      // Queue first, then apply the optimistic update: if queueChange
+      // throws (IndexedDB quota) the note exists in no durable layer and
+      // must NOT appear in the visible store as if it had saved (#2147).
       await queueChange('create', tempNote);
+      notes.update((ns) => [tempNote, ...ns]);
       return tempNote;
     } catch (e) {
       logger.error('[notes] Failed to queue create while offline:', e);
@@ -222,8 +248,10 @@ export async function updateNote(id: number, data: Partial<{ title: string; cont
         source_path: data.source_path !== undefined ? data.source_path : existing.source_path,
         updated_at: new Date().toISOString(),
       };
-      notes.update((ns) => ns.map((n) => (n.id === id ? updated : n)));
+      // Queue before mutating the visible store so a failed queueChange
+      // leaves no phantom edit (#2147).
       await queueChange('update', updated);
+      notes.update((ns) => ns.map((n) => (n.id === id ? updated : n)));
     } catch (e) {
       logger.error('[notes] Failed to queue update while offline:', e);
     }
@@ -250,9 +278,11 @@ export async function deleteNote(id: number): Promise<void> {
         logger.error('[notes] Cannot delete unknown note while offline:', id);
         return;
       }
+      // Queue before mutating the visible store so a failed queueChange
+      // leaves no phantom delete (#2147).
+      await queueChange('delete', existing);
       notes.update((ns) => ns.filter((n) => n.id !== id));
       currentNote.update((n) => (n?.id === id ? null : n));
-      await queueChange('delete', existing);
     } catch (e) {
       logger.error('[notes] Failed to queue delete while offline:', e);
     }
@@ -289,6 +319,15 @@ export function clearNoteSelection() {
 export async function deleteSelectedNotes(): Promise<void> {
   const ids = Array.from(get(selectedNoteIds));
   if (ids.length === 0) return;
+  // Offline the bulk endpoints would throw and lose the change — queue one
+  // outbox delete per note instead so they replay on reconnect (#2147).
+  if (browser && !get(offlineIsOnline)) {
+    for (const id of ids) {
+      await deleteNote(id);
+    }
+    clearNoteSelection();
+    return;
+  }
   try {
     await api.notes.bulkDelete(ids);
     notes.update(ns => ns.filter(n => !ids.includes(n.id)));
@@ -302,6 +341,15 @@ export async function deleteSelectedNotes(): Promise<void> {
 export async function tagSelectedNotes(tags: string[]): Promise<void> {
   const ids = Array.from(get(selectedNoteIds));
   if (ids.length === 0 || tags.length === 0) return;
+  // Offline: queue a per-note update carrying the merged tag set (#2147).
+  if (browser && !get(offlineIsOnline)) {
+    for (const id of ids) {
+      const existing = get(notes).find(n => n.id === id);
+      if (!existing) continue;
+      await updateNote(id, { tags: [...new Set([...existing.tags, ...tags])] });
+    }
+    return;
+  }
   try {
     await api.notes.bulkTag(ids, tags);
     notes.update(ns => ns.map(n => ids.includes(n.id) ? { ...n, tags: [...new Set([...n.tags, ...tags])] } : n));
@@ -313,9 +361,18 @@ export async function tagSelectedNotes(tags: string[]): Promise<void> {
 export async function untagSelectedNotes(tags: string[]): Promise<void> {
   const ids = Array.from(get(selectedNoteIds));
   if (ids.length === 0 || tags.length === 0) return;
+  const tagSet = new Set(tags.map(t => t.toLowerCase().trim()));
+  // Offline: queue a per-note update carrying the filtered tag set (#2147).
+  if (browser && !get(offlineIsOnline)) {
+    for (const id of ids) {
+      const existing = get(notes).find(n => n.id === id);
+      if (!existing) continue;
+      await updateNote(id, { tags: existing.tags.filter(t => !tagSet.has(t.toLowerCase().trim())) });
+    }
+    return;
+  }
   try {
     await api.notes.bulkUntag(ids, tags);
-    const tagSet = new Set(tags.map(t => t.toLowerCase().trim()));
     notes.update(ns => ns.map(n => ids.includes(n.id) ? { ...n, tags: n.tags.filter(t => !tagSet.has(t.toLowerCase().trim())) } : n));
   } catch (e) {
     logger.error('[notes] Failed to bulk untag:', e);
@@ -359,6 +416,7 @@ if (browser) {
     notesLoaded = false;
     cacheLoadDone = false;
     lastTag = undefined;
+    queuedLoad = null;
   });
 }
 

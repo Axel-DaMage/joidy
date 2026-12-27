@@ -76,8 +76,7 @@
       </div>
       <div class="header-actions">
         <button
-          class="header-action-btn"
-          class:active={showArchived}
+          class={['header-action-btn', { active: showArchived }]}
           onclick={onToggleArchive}
           title={showArchived ? $t('streakList.showActive') : $t('streakList.showArchived')}
           aria-label={showArchived

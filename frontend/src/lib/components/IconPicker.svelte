@@ -38,8 +38,7 @@
 		{#each $visibleIcons as icon (icon)}
 			<button
 				type="button"
-				class="icon-btn"
-				class:active={selected === icon}
+				class={['icon-btn', { active: selected === icon }]}
 				role="option"
 				aria-selected={selected === icon}
 				onclick={() => select(icon)}

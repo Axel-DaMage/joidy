@@ -24,9 +24,9 @@
       <span>{$t('settings.developer.devMode')}</span>
     </div>
     <button class="toggle" onclick={() => devMode.toggle()}>
-      <span class:active={!$devMode}>{$t('settings.developer.off')}</span>
+      <span class={{ active: !$devMode }}>{$t('settings.developer.off')}</span>
       <span class="sep">/</span>
-      <span class:active={$devMode}>{$t('settings.developer.on')}</span>
+      <span class={{ active: $devMode }}>{$t('settings.developer.on')}</span>
     </button>
   </div>
   <p class="hint">{$t('settings.developer.devModeHint')}</p>
