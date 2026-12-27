@@ -56,6 +56,7 @@
     agendaDaysFor,
     type PlanningCalendarView,
   } from '$lib/stores/planningCalendar';
+  import './prio.css';
 
   interface Props {
     view?: PlanningCalendarView;
@@ -543,11 +544,11 @@
     font-style: italic;
   }
   .prio-high {
-    color: #e08c3a;
+    color: var(--prio-high);
     font-weight: 600;
   }
   .prio-urgent {
-    color: #d9534f;
+    color: var(--prio-urgent);
     font-weight: 700;
     text-decoration: underline;
   }

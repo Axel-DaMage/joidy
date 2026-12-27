@@ -3,9 +3,11 @@
    * Compact per-day intelligence badges (#1658): focus minutes, notes, XP,
    * goals completed, mood and streak — progressive disclosure: the cell shows
    * icons only, full values live in the day panel and in tooltips.
+   * Icons come from `$lib/icons` (pack-reactive), never emoji (#2091).
    */
+  import type { Component } from 'svelte';
   import type { CalendarDayMetrics } from '$lib/api';
-  import { moodGlyph } from './types';
+  import { Timer, NotebookPen, Zap, Target, Flame, Frown, Annoyed, Meh, Smile, Laugh } from '$lib/icons';
   import { t } from 'svelte-i18n';
 
   const {
@@ -15,6 +17,15 @@
     metrics: CalendarDayMetrics | undefined;
     compact?: boolean;
   } = $props();
+
+  /** Mood score (1–5) → face icon; same mapping the old emoji glyphs used. */
+  const MOOD_ICONS: Record<number, Component> = {
+    1: Frown,
+    2: Annoyed,
+    3: Meh,
+    4: Smile,
+    5: Laugh,
+  };
 
   const hasAny = $derived(
     !!metrics &&
@@ -50,31 +61,34 @@
   >
     {#if metrics.focus_minutes > 0}
       <span class="badge badge-focus" aria-label={$t('calendar.metrics.focus')}>
-        ⏱{focusLabel(metrics.focus_minutes)}
+        <Timer size={9} />{focusLabel(metrics.focus_minutes)}
       </span>
     {/if}
     {#if metrics.notes > 0}
       <span class="badge badge-notes" aria-label={$t('calendar.metrics.notes')}>
-        📝{metrics.notes}
+        <NotebookPen size={9} />{metrics.notes}
       </span>
     {/if}
     {#if metrics.xp > 0}
       <span class="badge badge-xp" aria-label={$t('calendar.metrics.xp')}>
-        ✦{metrics.xp}
+        <Zap size={9} />{metrics.xp}
       </span>
     {/if}
     {#if metrics.goals_completed > 0}
       <span class="badge badge-goals" aria-label={$t('calendar.metrics.goals')}>
-        🎯{metrics.goals_completed}
+        <Target size={9} />{metrics.goals_completed}
       </span>
     {/if}
     {#if metrics.mood_score !== null}
+      {@const MoodIcon = MOOD_ICONS[Math.max(1, Math.min(5, metrics.mood_score))]}
       <span class="badge badge-mood" aria-label={$t('calendar.metrics.mood')}>
-        {moodGlyph(metrics.mood_score)}
+        <MoodIcon size={9} />
       </span>
     {/if}
     {#if metrics.streak_day}
-      <span class="badge badge-streak" aria-label={$t('calendar.metrics.streak')}>🔥</span>
+      <span class="badge badge-streak" aria-label={$t('calendar.metrics.streak')}
+        ><Flame size={9} /></span
+      >
     {/if}
   </span>
 {/if}
@@ -93,6 +107,9 @@
   }
 
   .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
     font-size: 8px;
     line-height: 1.3;
     padding: 0 3px;
@@ -111,5 +128,10 @@
   .badge-focus {
     color: var(--accent);
     background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+
+  .badge-streak {
+    color: var(--warning);
+    background: color-mix(in srgb, var(--warning) 14%, transparent);
   }
 </style>

@@ -1,0 +1,8 @@
+/* Shared task-priority accents (#2091): the HIGH/URGENT hexes used to be
+   copy-pasted across MonthGrid/AgendaList/TimeGrid/DayDetailPanel/PlannerRail/
+   PlanningCalendar. They now live here once; each component keeps its own
+   non-color cue (weight, underline, border edge — WCAG 1.4.1, #1309). */
+:root {
+  --prio-high: #e08c3a;
+  --prio-urgent: #d9534f;
+}

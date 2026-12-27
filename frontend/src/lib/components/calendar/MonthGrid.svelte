@@ -7,6 +7,7 @@
   import type { CalendarDayMetrics, CalendarTask, PlanSuggestion } from '$lib/api';
   import type { DayItem, GridCell } from './types';
   import { densityScore, moodGlyph } from './types';
+  import './prio.css';
   import DayBadges from './DayBadges.svelte';
   import { Lock, Repeat, Sparkles } from '$lib/icons';
       import { t } from 'svelte-i18n';
@@ -342,11 +343,11 @@
     font-style: italic;
   }
   .prio-high {
-    color: #e08c3a;
+    color: var(--prio-high);
     font-weight: 600;
   }
   .prio-urgent {
-    color: #d9534f;
+    color: var(--prio-urgent);
     font-weight: 700;
     text-decoration: underline;
   }

@@ -645,6 +645,7 @@
             {todayKey}
             {selectedDay}
             metricsByDay={metricsMap}
+            {itemsByDay}
             onSelectDay={(key) => {
               selectedDay = key;
               jumpToMonth(parseLocalDate(key).getMonth(), key);

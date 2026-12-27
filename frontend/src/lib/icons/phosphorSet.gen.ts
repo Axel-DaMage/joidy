@@ -108,7 +108,6 @@ import P_Heading2 from 'phosphor-svelte/lib/TextHTwo';
 import P_Heading3 from 'phosphor-svelte/lib/TextHThree';
 import P_Heart from 'phosphor-svelte/lib/Heart';
 import P_HeartPulse from 'phosphor-svelte/lib/Heartbeat';
-import P_Hexagon from 'phosphor-svelte/lib/Hexagon';
 import P_History from 'phosphor-svelte/lib/ClockCounterClockwise';
 import P_Hourglass from 'phosphor-svelte/lib/Hourglass';
 import P_House from 'phosphor-svelte/lib/House';
@@ -130,7 +129,6 @@ import P_ListMusic from 'phosphor-svelte/lib/Playlist';
 import P_ListOrdered from 'phosphor-svelte/lib/ListNumbers';
 import P_ListPlus from 'phosphor-svelte/lib/ListPlus';
 import P_ListTodo from 'phosphor-svelte/lib/ListChecks';
-import P_Loader from 'phosphor-svelte/lib/CircleNotch';
 import P_LoaderCircle from 'phosphor-svelte/lib/CircleNotch';
 import P_Lock from 'phosphor-svelte/lib/Lock';
 import P_LogOut from 'phosphor-svelte/lib/SignOut';
@@ -162,7 +160,6 @@ import P_Pencil from 'phosphor-svelte/lib/Pencil';
 import P_Percent from 'phosphor-svelte/lib/Percent';
 import P_Phone from 'phosphor-svelte/lib/Phone';
 import P_Pin from 'phosphor-svelte/lib/PushPin';
-import P_PinOff from 'phosphor-svelte/lib/PushPinSlash';
 import P_Plane from 'phosphor-svelte/lib/Airplane';
 import P_Play from 'phosphor-svelte/lib/Play';
 import P_Plug from 'phosphor-svelte/lib/Plug';
@@ -333,7 +330,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Heading3: P_Heading3,
   Heart: P_Heart,
   HeartPulse: P_HeartPulse,
-  Hexagon: P_Hexagon,
   History: P_History,
   Hourglass: P_Hourglass,
   House: P_House,
@@ -355,7 +351,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   ListOrdered: P_ListOrdered,
   ListPlus: P_ListPlus,
   ListTodo: P_ListTodo,
-  Loader: P_Loader,
   LoaderCircle: P_LoaderCircle,
   Lock: P_Lock,
   LogOut: P_LogOut,
@@ -387,7 +382,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Percent: P_Percent,
   Phone: P_Phone,
   Pin: P_Pin,
-  PinOff: P_PinOff,
   Plane: P_Plane,
   Play: P_Play,
   Plug: P_Plug,

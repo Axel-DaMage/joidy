@@ -85,6 +85,8 @@
     "prevWeek": "Semana anterior",
     "nextWeek": "Semana siguiente",
     "agendaDays": "días",
+    "thisWeek": "Esta semana",
+    "yearEvents": "{count} eventos",
     "noEventsRange": "Sin eventos o tareas en este rango",
     "unscheduled": "Sin planificar",
     "unscheduledEmpty": "Sin tareas sin planificar — arrastra una tarea aquí para aparcarla",

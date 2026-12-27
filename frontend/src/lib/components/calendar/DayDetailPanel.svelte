@@ -35,6 +35,7 @@
     REMINDER_OPTIONS,
     TASK_PRIORITIES,
   } from './types';
+  import './prio.css';
 
   export interface QuickAddPayload {
     title: string;
@@ -518,10 +519,10 @@
     color: var(--accent);
   }
   .prio-high {
-    color: #e08c3a;
+    color: var(--prio-high);
   }
   .prio-urgent {
-    color: #d9534f;
+    color: var(--prio-urgent);
   }
 
   .quick-add {

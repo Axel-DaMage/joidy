@@ -7,6 +7,7 @@
    */
   import type { CalendarDayMetrics, CalendarTask, PlanSuggestion } from '$lib/api';
   import type { DayItem } from './types';
+  import './prio.css';
   import DayBadges from './DayBadges.svelte';
   import { Lock, Repeat, Sparkles } from '$lib/icons';
       import { t } from 'svelte-i18n';
@@ -401,10 +402,10 @@
   }
 
   .tg-block.prio-urgent {
-    border-left-color: #d9534f;
+    border-left-color: var(--prio-urgent);
   }
   .tg-block.prio-high {
-    border-left-color: #e08c3a;
+    border-left-color: var(--prio-high);
   }
 
   .tg-block-label {

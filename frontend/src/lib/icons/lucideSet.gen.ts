@@ -2,6 +2,7 @@
 
 import Activity from 'lucide-svelte/icons/activity';
 import AlarmClock from 'lucide-svelte/icons/alarm-clock';
+import Annoyed from 'lucide-svelte/icons/annoyed';
 import Apple from 'lucide-svelte/icons/apple';
 import Archive from 'lucide-svelte/icons/archive';
 import ArchiveRestore from 'lucide-svelte/icons/archive-restore';
@@ -91,6 +92,7 @@ import FolderRoot from 'lucide-svelte/icons/folder-root';
 import FolderTree from 'lucide-svelte/icons/folder-tree';
 import FolderX from 'lucide-svelte/icons/folder-x';
 import Footprints from 'lucide-svelte/icons/footprints';
+import Frown from 'lucide-svelte/icons/frown';
 import Gauge from 'lucide-svelte/icons/gauge';
 import GitBranch from 'lucide-svelte/icons/git-branch';
 import GitCommitHorizontal from 'lucide-svelte/icons/git-commit-horizontal';
@@ -108,7 +110,6 @@ import Heading2 from 'lucide-svelte/icons/heading-2';
 import Heading3 from 'lucide-svelte/icons/heading-3';
 import Heart from 'lucide-svelte/icons/heart';
 import HeartPulse from 'lucide-svelte/icons/heart-pulse';
-import Hexagon from 'lucide-svelte/icons/hexagon';
 import History from 'lucide-svelte/icons/history';
 import Hourglass from 'lucide-svelte/icons/hourglass';
 import House from 'lucide-svelte/icons/house';
@@ -117,6 +118,7 @@ import Inbox from 'lucide-svelte/icons/inbox';
 import Info from 'lucide-svelte/icons/info';
 import Italic from 'lucide-svelte/icons/italic';
 import Languages from 'lucide-svelte/icons/languages';
+import Laugh from 'lucide-svelte/icons/laugh';
 import Layers from 'lucide-svelte/icons/layers';
 import LayoutDashboard from 'lucide-svelte/icons/layout-dashboard';
 import LayoutGrid from 'lucide-svelte/icons/layout-grid';
@@ -130,7 +132,6 @@ import ListMusic from 'lucide-svelte/icons/list-music';
 import ListOrdered from 'lucide-svelte/icons/list-ordered';
 import ListPlus from 'lucide-svelte/icons/list-plus';
 import ListTodo from 'lucide-svelte/icons/list-todo';
-import Loader from 'lucide-svelte/icons/loader';
 import LoaderCircle from 'lucide-svelte/icons/loader-circle';
 import Lock from 'lucide-svelte/icons/lock';
 import LogOut from 'lucide-svelte/icons/log-out';
@@ -140,6 +141,7 @@ import Map from 'lucide-svelte/icons/map';
 import MapPin from 'lucide-svelte/icons/map-pin';
 import Maximize from 'lucide-svelte/icons/maximize';
 import Medal from 'lucide-svelte/icons/medal';
+import Meh from 'lucide-svelte/icons/meh';
 import Minus from 'lucide-svelte/icons/minus';
 import Monitor from 'lucide-svelte/icons/monitor';
 import Moon from 'lucide-svelte/icons/moon';
@@ -162,7 +164,6 @@ import Pencil from 'lucide-svelte/icons/pencil';
 import Percent from 'lucide-svelte/icons/percent';
 import Phone from 'lucide-svelte/icons/phone';
 import Pin from 'lucide-svelte/icons/pin';
-import PinOff from 'lucide-svelte/icons/pin-off';
 import Plane from 'lucide-svelte/icons/plane';
 import Play from 'lucide-svelte/icons/play';
 import Plug from 'lucide-svelte/icons/plug';
@@ -229,6 +230,7 @@ import Zap from 'lucide-svelte/icons/zap';
 export const LUCIDE_SET: Record<string, any> = {
   Activity,
   AlarmClock,
+  Annoyed,
   Apple,
   Archive,
   ArchiveRestore,
@@ -318,6 +320,7 @@ export const LUCIDE_SET: Record<string, any> = {
   FolderTree,
   FolderX,
   Footprints,
+  Frown,
   Gauge,
   GitBranch,
   GitCommitHorizontal,
@@ -335,7 +338,6 @@ export const LUCIDE_SET: Record<string, any> = {
   Heading3,
   Heart,
   HeartPulse,
-  Hexagon,
   History,
   Hourglass,
   House,
@@ -344,6 +346,7 @@ export const LUCIDE_SET: Record<string, any> = {
   Info,
   Italic,
   Languages,
+  Laugh,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -357,7 +360,6 @@ export const LUCIDE_SET: Record<string, any> = {
   ListOrdered,
   ListPlus,
   ListTodo,
-  Loader,
   LoaderCircle,
   Lock,
   LogOut,
@@ -367,6 +369,7 @@ export const LUCIDE_SET: Record<string, any> = {
   MapPin,
   Maximize,
   Medal,
+  Meh,
   Minus,
   Monitor,
   Moon,
@@ -389,7 +392,6 @@ export const LUCIDE_SET: Record<string, any> = {
   Percent,
   Phone,
   Pin,
-  PinOff,
   Plane,
   Play,
   Plug,
