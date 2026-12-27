@@ -259,13 +259,15 @@ def _nag_recently_attempted(session: FocusSession) -> bool:
     return last_attempt is not None and (_utcnow() - last_attempt).total_seconds() < NAG_MIN_INTERVAL_SECONDS
 
 
-def _mark_nag_attempt(db: Session, session: FocusSession) -> None:
+def _mark_nag_attempt(db: Session, session: FocusSession) -> int:
     events = list(session.distraction_events or [])
+    distraction_count = session.distraction_count
     if not events or not isinstance(events[-1], dict):
-        return
+        return distraction_count
     events[-1] = {**events[-1], "nagged_at": _utcnow().isoformat()}
     session.distraction_events = events
     db.commit()
+    return distraction_count
 
 
 async def send_distraction_nag(db: Session, user_id: int, session: FocusSession) -> bool:
@@ -279,12 +281,12 @@ async def send_distraction_nag(db: Session, user_id: int, session: FocusSession)
     """
     if _nag_recently_attempted(session):
         return False
-    await asyncio.to_thread(_mark_nag_attempt, db, session)
+    distraction_count = await asyncio.to_thread(_mark_nag_attempt, db, session)
 
     sent = False
     body = (
-        f"You left focus mode ({session.distraction_count} distraction"
-        f"{'s' if session.distraction_count != 1 else ''} this session). "
+        f"You left focus mode ({distraction_count} distraction"
+        f"{'s' if distraction_count != 1 else ''} this session). "
         "Get back to it — your streak is at risk."
     )
 

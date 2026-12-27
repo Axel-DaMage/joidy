@@ -138,12 +138,14 @@ async def record_event(
         )
     except FocusError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    recorded_session_id = session.id
+    distraction_count = session.distraction_count
     nag_sent = False
     if is_distraction:
         nag_sent = await focus_service.send_distraction_nag(db, user_id, session)
     return {
-        "session_id": session.id,
-        "distraction_count": session.distraction_count,
+        "session_id": recorded_session_id,
+        "distraction_count": distraction_count,
         "nag_sent": nag_sent,
     }
 

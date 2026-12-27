@@ -969,6 +969,18 @@ def _webhook_secret_for(db: Session, repo_full_name: str) -> str | None:
     return settings.github_webhook_secret or None
 
 
+def _process_webhook_event_id(
+    db: Session,
+    repo_full_name: str,
+    gh_event_type: GitHubEventType,
+    action: str,
+    sender: str,
+    payload: dict[str, Any],
+) -> int | None:
+    event = gh_svc.process_webhook_event(db, repo_full_name, gh_event_type, action, sender, payload)
+    return event.id if event else None
+
+
 @webhook_router.post("/webhook")
 async def receive_webhook(
     request: Request,
@@ -1016,11 +1028,11 @@ async def receive_webhook(
         # creation): acknowledge without recording a bogus event.
         return {"status": "ignored", "event_type": event_type}
 
-    event = await asyncio.to_thread(
-        gh_svc.process_webhook_event, db, repo_full_name, gh_event_type, action, sender, payload
+    event_id = await asyncio.to_thread(
+        _process_webhook_event_id, db, repo_full_name, gh_event_type, action, sender, payload
     )
 
-    return {"status": "received", "event_id": event.id if event else None}
+    return {"status": "received", "event_id": event_id}
 
 
 def _load_repo_for_sync_db(db: Session, repo_id: int) -> tuple[GitHubRepo, str, str]:
