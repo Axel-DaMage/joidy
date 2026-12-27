@@ -1639,6 +1639,7 @@
     "doneDesc": "Tu entorno ha sido asegurado y configurado con éxito. Redirigiendo al sistema...",
     "setupSuccess": "¡Configuración completada!",
     "setupError": "Error al configurar el sistema",
+    "alreadyComplete": "La configuración ya está completa — te llevamos a la pantalla de inicio de sesión.",
     "errorMismatch": "Las contraseñas no coinciden",
     "errorTooShort": "La contraseña debe tener al menos 4 caracteres",
     "passwordHint": "Mínimo {min} caracteres — una frase de paso es más fuerte que una palabra compleja.",

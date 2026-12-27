@@ -1639,6 +1639,7 @@
     "doneDesc": "Your environment has been secured and configured successfully. Redirecting to the system...",
     "setupSuccess": "Setup complete!",
     "setupError": "Error configuring the system",
+    "alreadyComplete": "Setup is already complete — taking you to the login screen.",
     "errorMismatch": "Passwords do not match",
     "errorTooShort": "Password must be at least 4 characters",
     "passwordHint": "Minimum {min} characters — a passphrase is stronger than a complex word.",

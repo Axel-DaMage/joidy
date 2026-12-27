@@ -464,21 +464,28 @@ def _validate_setup_password(password: str) -> None:
         )
 
 
-def _setup_is_complete(env_vars: dict) -> bool:
-    """True when ANY part of the auth config already exists (#1292).
+def _password_configured(env_vars: dict) -> bool:
+    """True when a real master password already exists (#1292, reworked).
 
-    Checking both keys used to be required to refuse re-setup, which let a
-    partial-config state (e.g. only SECRET_KEY present) allow re-setup to
-    overwrite AUTH_PASSWORD — a password takeover. Persisted file values and
-    process env (settings) are both consulted; placeholders don't count.
+    Only ``AUTH_PASSWORD`` (persisted file or process env) marks setup as
+    done. ``SECRET_KEY`` alone must NOT block first-boot setup: install.sh,
+    ``joidy up`` and the desktop runtime all pre-write a real SECRET_KEY
+    before the wizard ever runs, so the old "any key present" guard 403'd
+    every first attempt and its error told non-technical users to edit or
+    delete ``.env`` — a dead end they could not escape (the user stayed
+    stuck with no way in and no way out).
+
+    The password-takeover protection of #1292 is preserved: once a real
+    ``AUTH_PASSWORD`` exists, re-setup is still refused regardless of
+    anything else. A lone SECRET_KEY guards no password — with no
+    ``AUTH_PASSWORD`` the auth layer is disabled and no tokens can have been
+    signed under that key, so rotating it during setup is safe.
     """
     return any(
         _configured(value)
         for value in (
             env_vars.get("AUTH_PASSWORD"),
-            env_vars.get("SECRET_KEY"),
             settings.auth_password,
-            settings.secret_key,
         )
     )
 
@@ -507,15 +514,16 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
 
     env_vars = read_env()
 
-    # Reject when setup is even partially done — prevents re-setup and
-    # password-takeover attacks (#1292).
-    if _setup_is_complete(env_vars):
+    # Reject when a master password already exists — prevents re-setup and
+    # password-takeover attacks (#1292). The message leads with the login
+    # screen: the old ".env surgery" wording stranded non-technical users.
+    if _password_configured(env_vars):
         raise HTTPException(
             status_code=403,
             detail=(
-                "Setup already completed. Use the settings page to change "
-                "configuration, or remove AUTH_PASSWORD/SECRET_KEY from .env "
-                "to re-run setup."
+                "Setup already completed. Log in with the password you chose "
+                "during setup. (Advanced: re-running setup requires manually "
+                "removing AUTH_PASSWORD from .env.)"
             ),
         )
 
