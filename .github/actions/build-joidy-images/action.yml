@@ -65,6 +65,20 @@ runs:
         cache-from: type=gha,scope=worker
         cache-to: type=gha,mode=max,scope=worker
 
+    - name: Build yjs image (BuildKit GHA cache)
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: ./yjs
+        load: true
+        tags: |
+          d4mag3/joidy-yjs:latest
+          joidy-yjs:dev
+        cache-from: type=gha,scope=yjs
+        cache-to: type=gha,mode=max,scope=yjs
+        build-args: |
+          UID=${{ steps.runner-ids.outputs.uid }}
+          GID=${{ steps.runner-ids.outputs.gid }}
+
     - name: Build frontend image (BuildKit GHA cache)
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:

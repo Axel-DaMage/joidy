@@ -76,7 +76,7 @@ runs:
         if [ -n "${{ inputs.extra-compose-file }}" ]; then
           EXTRA_F="-f ${{ inputs.extra-compose-file }}"
         fi
-        docker compose -f docker-compose.yml -f docker-compose.dev.yml $EXTRA_F up -d --no-build postgres api ai-service worker frontend
+        docker compose -f docker-compose.yml -f docker-compose.dev.yml $EXTRA_F up -d --no-build postgres api ai-service worker yjs frontend
 
     - name: Verify API health
       shell: bash

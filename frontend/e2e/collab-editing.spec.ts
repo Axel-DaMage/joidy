@@ -65,13 +65,14 @@ test.describe('Real-time collaborative editing (#771)', () => {
     }
     await expect(editorA).toBeVisible({ timeout: 5000 });
 
+    const shareLabel = `Session B ${Date.now()}`;
     await page.getByTestId('share-note-btn').click();
     const dialog = page.getByRole('dialog', { name: 'Share note' });
-    await dialog.getByLabel('Collaborator label').fill('Session B');
+    await dialog.getByLabel('Collaborator label').fill(shareLabel);
     await dialog.getByLabel('Collaborator role').selectOption('editor');
     await dialog.getByRole('button', { name: 'Create link' }).click();
 
-    const shareItem = dialog.locator('.share-item', { hasText: 'Session B' });
+    const shareItem = dialog.locator('.share-item', { hasText: shareLabel }).first();
     await expect(shareItem).toBeVisible({ timeout: 5000 });
     const shareUrl = (await shareItem.locator('.share-url').textContent())?.trim() ?? '';
     expect(shareUrl).toContain('/shared/');
@@ -114,7 +115,7 @@ test.describe('Real-time collaborative editing (#771)', () => {
       // Clean up created share link
       await page.getByTestId('share-note-btn').click();
       const cleanupDialog = page.getByRole('dialog', { name: 'Share note' });
-      const cleanupItem = cleanupDialog.locator('.share-item', { hasText: 'Session B' });
+      const cleanupItem = cleanupDialog.locator('.share-item', { hasText: shareLabel }).first();
       if (await cleanupItem.isVisible()) {
         await cleanupItem.getByRole('button', { name: 'Revoke share link' }).click();
       }

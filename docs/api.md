@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-272 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
+281 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -131,6 +131,25 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/calendar/tasks/{task_id}/done` | JWT | Toggle Done | — | — | `CalendarTaskOut` |
 | POST | `/calendar/tasks/{task_id}/duplicate` | JWT | Clone a task into a fresh JOIDY row (#1658). | — | `CalendarTaskDuplicateIn \| None` | `CalendarTaskOut` (201) |
 | GET | `/calendar/day-metrics` | JWT | Aggregate per-day Joidy metrics over `[start, end]` (#1658). | `start`, `end` | — | `list[DayMetrics]` |
+
+### collaboration
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/notes/shared/{share_token}` | No | Resolve a share token to its note and collaborator role. | — | — | — |
+| GET | `/notes/{note_id}/collaborators` | JWT | List users currently editing `note_id` in the Yjs room. | — | — | — |
+| GET | `/notes/{note_id}/shares` | JWT | List share links and permissions for `note_id`. | — | — | — |
+| POST | `/notes/{note_id}/shares` | JWT | Create a collaborator share link for `note_id`. | — | `ShareCreateIn` | (201) |
+| PATCH | `/notes/{note_id}/shares/{share_id}` | JWT | Update a share link's role, label, or expiration. | — | `ShareUpdateIn` | — |
+| DELETE | `/notes/{note_id}/shares/{share_id}` | JWT | Revoke a collaborator share link. | — | — | — |
+
+### collaboration-internal
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| POST | `/internal/collab/notes/{note_id}/authorize` | No | Authorize a Yjs WebSocket client and return its role and user profile. | — | `CollabAuthorizeIn` | — |
+| GET | `/internal/collab/notes/{note_id}/crdt` | No | Return persisted Yjs CRDT state and Markdown content for `note_id`. | — | — | — |
+| PUT | `/internal/collab/notes/{note_id}/crdt` | No | Persist updated Yjs CRDT state and derived Markdown to `notes`. | — | `CrdtPersistIn` | — |
 
 ### config
 
@@ -407,10 +426,10 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/personal-streaks/` | JWT | Create Streak | — | `StreakCreate` | (201) |
 | PUT | `/personal-streaks/{streak_id}` | JWT | Update Streak | — | `StreakUpdate` | — |
 | DELETE | `/personal-streaks/{streak_id}` | JWT | Delete Streak | — | — | (204) |
-| POST | `/personal-streaks/{streak_id}/checkin` | JWT | Checkin | — | `CheckInData` | — |
+| POST | `/personal-streaks/{streak_id}/checkin` | JWT | Checkin | — | `CheckInData \| None` | — |
 | DELETE | `/personal-streaks/{streak_id}/checkin` | JWT | Undo Checkin | — | — | — |
 | POST | `/personal-streaks/{streak_id}/freeze` | JWT | Use a freeze to protect the streak for today. | — | — | — |
-| POST | `/personal-streaks/{streak_id}/fail-day` | JWT | Mark a day as intentionally missed ("rejected") for a streak (#1901). | — | `FailDayData` | — |
+| POST | `/personal-streaks/{streak_id}/fail-day` | JWT | Mark a day as intentionally missed ("rejected") for a streak (#1901). | — | `FailDayData \| None` | — |
 | GET | `/personal-streaks/{streak_id}/history` | JWT | Get detailed check-in history for a streak. | `days` | — | — |
 
 ### planning
