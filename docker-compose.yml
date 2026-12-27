@@ -252,6 +252,7 @@ services:
   # Keeps Node/Yjs isolated from the Python API stack; authenticates clients
   # and persists binary CRDT state + derived Markdown via internal API routes.
   yjs:
+    build: ./yjs
     image: ${DOCKER_REGISTRY:-d4mag3}/joidy-yjs:${IMAGE_TAG:-latest}
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${YJS_PORT:-8003}:8003"
