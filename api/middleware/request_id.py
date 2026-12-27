@@ -5,7 +5,7 @@ Request ID middleware for distributed tracing.
 import re
 
 from middleware.correlation_id import set_correlation_id
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -17,7 +17,7 @@ _REQUEST_ID_RE = re.compile(r"[A-Za-z0-9-]{1,64}")
 class RequestIdMiddleware(BaseHTTPMiddleware):
     """Adds a unique request ID to each request for tracing."""
 
-    async def dispatch(self, request: Request, call_next) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         # Use incoming X-Request-ID when it is well-formed, else generate one
         incoming = request.headers.get("X-Request-ID") or ""
         if not _REQUEST_ID_RE.fullmatch(incoming):

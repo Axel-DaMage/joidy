@@ -1,6 +1,8 @@
 import ipaddress
+import logging
 import os
 import secrets
+from typing import Any
 
 from config import settings
 from database import get_db
@@ -23,6 +25,8 @@ from services.joidy_vault_writer import (
     validate_managed_folder,
 )
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/config", tags=["config"])
 
@@ -182,7 +186,7 @@ class ConfigUpdate(BaseModel):
 
 
 @router.get("", response_model=ConfigResponse, dependencies=[Depends(get_current_user)])
-def get_config(db: Session = Depends(get_db)):
+def get_config(db: Session = Depends(get_db)) -> Any:
     env_vars = read_env()
     configured = []
     response_data = {}
@@ -213,7 +217,7 @@ def get_config(db: Session = Depends(get_db)):
 
 
 @router.post("", dependencies=[Depends(get_current_user)])
-def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
+def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     env_vars = read_env()
 
     update_data = update.model_dump(exclude_none=True)
@@ -296,7 +300,8 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
                 try:
                     env_vars[env_key] = validate_env_value(env_key, value)
                 except ValueError as exc:
-                    raise HTTPException(status_code=400, detail=f"Invalid value for '{short_key}': {exc}") from exc
+                    logger.warning("Invalid config value rejected for '%s'", short_key)
+                    raise HTTPException(status_code=400, detail=f"Invalid value for '{short_key}'") from exc
                 # Keep the in-memory update below in sync with the persisted
                 # (possibly normalized) value.
                 update_data[short_key] = env_vars[env_key]
@@ -306,7 +311,8 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
     except ValueError as exc:
         # A key already on disk can fail the universal safety check (#1312) —
         # fail closed rather than round-trip a poisoned value.
-        raise HTTPException(status_code=400, detail=f"Refusing to persist .env: {exc}") from exc
+        logger.exception("Refusing to persist .env due to invalid value")
+        raise HTTPException(status_code=400, detail="Refusing to persist configuration: invalid value") from exc
 
     # Update in-memory settings so services see the new values immediately
     for short_key, value in update_data.items():
@@ -367,7 +373,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
 
 
 @router.get("/keys", dependencies=[Depends(get_current_user)])
-def get_available_keys():
+def get_available_keys() -> Any:
     return {
         "keys": [
             {
@@ -415,7 +421,7 @@ class GamificationConfig(BaseModel):
 
 
 @router.get("/gamification", response_model=GamificationConfig, dependencies=[Depends(get_current_user)])
-def get_gamification_config():
+def get_gamification_config() -> Any:
     from services.gamification_engine import (
         PLANT_STAGES,
         STREAK_MILESTONES,
@@ -426,7 +432,7 @@ def get_gamification_config():
     return GamificationConfig(
         xp_table=xp_table,
         plant_stages=[{"stage": i, "name": name, "xp_required": xp} for i, (xp, name) in enumerate(PLANT_STAGES)],
-        streak_milestones=STREAK_MILESTONES,
+        streak_milestones=sorted(STREAK_MILESTONES),
     )
 
 
@@ -557,7 +563,7 @@ def _password_configured(env_vars: dict) -> bool:
 
 
 @router.get("/setup-status")
-def setup_status():
+def setup_status() -> Any:
     env_vars = read_env()
     # needs_setup stays False only once BOTH keys are genuinely configured;
     # placeholder values from .env.example don't count as configured.
@@ -567,7 +573,7 @@ def setup_status():
 
 
 @router.post("/setup")
-def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get_db)):
+def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get_db)) -> Any:
     # First-boot endpoint — restricted to the machine hosting the service
     # (#1292). Remote clients racing a fresh deployment to claim the instance
     # get a 403, as do requests carrying forwarding headers (the reported
@@ -603,7 +609,8 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
         try:
             vault_path = validate_env_value("OBSIDIAN_VAULT_PATH", req.obsidian_vault_path)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid obsidian_vault_path: {exc}") from exc
+            logger.warning("Invalid obsidian_vault_path rejected during setup")
+            raise HTTPException(status_code=400, detail="Invalid obsidian_vault_path") from exc
 
     env_vars["AUTH_PASSWORD"] = hash_password(req.auth_password)
     if vault_path:
@@ -621,7 +628,8 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     try:
         write_env(env_vars)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=f"Refusing to persist .env: {exc}") from exc
+        logger.exception("Refusing to persist .env during setup due to invalid value")
+        raise HTTPException(status_code=400, detail="Refusing to persist configuration: invalid value") from exc
 
     # Reload settings in memory (best-effort — the authoritative source is
     # now the .env file, which every worker reads via get_persisted()).

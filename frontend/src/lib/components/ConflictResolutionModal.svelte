@@ -60,8 +60,7 @@
         <TriangleAlert size={24} color="var(--warning)" />
       </div>
       <p class="conflict-desc">
-        Se detectaron cambios simultáneos en <strong>{selectedConflict.title}</strong>
-        desde Joidy y Obsidian. Elige cómo resolver el conflicto.
+        {$t('conflict.description', { values: { title: selectedConflict.title } })}
       </p>
     </div>
 
@@ -137,7 +136,7 @@
 
     {#if $syncStore.conflicts.length > 1}
       <p class="more-conflicts">
-        {$syncStore.conflicts.length - 1} conflicto(s) más pendiente(s)
+        {$t('conflict.morePending', { values: { count: $syncStore.conflicts.length - 1 } })}
       </p>
     {/if}
 
@@ -148,7 +147,7 @@
         onclick={handleResolve}
         disabled={!resolution || resolving || (resolution === 'merge' && !mergedContent.trim())}
       >
-        {resolving ? 'Resolviendo...' : 'Resolver'}
+        {resolving ? $t('conflict.resolving') : $t('conflict.resolve')}
       </button>
     {/snippet}
   </ModalDialog>

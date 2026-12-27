@@ -11,6 +11,8 @@ owned by the parallel daily-session work (#1808). Both routers share the
 folded into ``ritual.py`` at integration if preferred.
 """
 
+from typing import Any
+
 from database import get_db
 from fastapi import APIRouter, Depends, Query
 from services import shortlist_service
@@ -25,7 +27,7 @@ def get_shortlist(
     context: str = Query("auto", pattern="^(auto|morning|night)$"),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Ranked shortlist for the current ritual day.
 
     ``context`` mirrors the execution queue's override (#1198): ``auto``

@@ -25,17 +25,21 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt requirements-dev.txt ./
+COPY requirements.txt ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --prefix=/install -r requirements.txt
 
 # Dev/test tooling is opt-in: production builds (the default) ship runtime
 # deps only, while docker-compose.dev.yml passes INSTALL_DEV=true so dev
 # containers can run pytest/ruff/mypy in-container (#999).
+# Copied after runtime install so dev-tool bumps don't bust the runtime
+# pip install layer cache (#2037).
 ARG INSTALL_DEV=false
+COPY requirements-dev.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
     if [ "$INSTALL_DEV" = "true" ]; then \
+        PYTHONPATH=/install/lib/python3.12/site-packages \
         pip install --prefix=/install -r requirements-dev.txt; \
-    else \
-        pip install --prefix=/install -r requirements.txt; \
     fi
 
 # ── runtime: slim final image ────────────────────────────────────────────────

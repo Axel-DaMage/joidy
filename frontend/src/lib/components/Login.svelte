@@ -34,7 +34,7 @@
         logger.warn('Auth status check failed, using fallback session data');
       }
 
-      showNotification('Inicio de sesión exitoso', 'success');
+      showNotification($t('login.success'), 'success');
       // intentional: the reload tears down the whole document anyway (#1003)
       setTimeout(() => {
         window.location.reload();

@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -85,7 +86,7 @@ def _list_vault_folders(vault: str) -> list[str]:
 
 
 @router.get("/")
-def list_folders(user: dict = Depends(get_current_user)):
+def list_folders(user: dict = Depends(get_current_user)) -> Any:
     vault = get_effective_vault_path()
     if not vault:
         raise HTTPException(status_code=400, detail="OBSIDIAN_VAULT_PATH not set")
@@ -101,7 +102,7 @@ def list_folders(user: dict = Depends(get_current_user)):
 def create_folder(
     folder: FolderCreate,
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     vault = get_effective_vault_path()
     if not vault:
         raise HTTPException(status_code=400, detail="OBSIDIAN_VAULT_PATH not set")
@@ -122,7 +123,7 @@ def create_folder(
 def delete_folder(
     path: str,
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     vault = get_effective_vault_path()
     if not vault:
         raise HTTPException(status_code=400, detail="OBSIDIAN_VAULT_PATH not set")

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import type { Snippet } from 'svelte';
   import type { WidgetId } from '$lib/stores/layout';
   import { WIDGET_REGISTRY } from '$lib/stores/layout';
@@ -13,7 +14,7 @@
 
   const { id, index = 0, children }: Props = $props();
 
-  const label = $derived(WIDGET_REGISTRY[id]?.label ?? id);
+  const label = $derived(WIDGET_REGISTRY[id] ? $t(WIDGET_REGISTRY[id].labelKey) : id);
 </script>
 
 <div

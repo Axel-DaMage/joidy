@@ -9,7 +9,7 @@ import unittest
 
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from database import Base
@@ -168,8 +168,7 @@ class TaskXPEventTest(CalendarTaskXPTestBase):
         from routers.calendar_tasks import _award_task_xp
 
         _award_task_xp(self.db, task)
-        # ORM stubs type Time columns as datetime|None; runtime holds time.
-        task.start_time = dt.time(10, 0)  # type: ignore[assignment]
+        task.start_time = dt.time(10, 0)
         self.db.commit()
         _award_task_xp(self.db, task)
         self.db.commit()

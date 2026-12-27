@@ -16,6 +16,7 @@ import shutil
 import tempfile
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 from config import settings
 from models.gamification import StreakRecord, UserStats
@@ -40,7 +41,7 @@ _SECTION_BEGIN = re.compile(r"^<!-- joidy:begin id=([a-z0-9_-]+) -->$")
 _SECTION_END = "<!-- joidy:end -->"
 
 
-def _serialize_value(value):
+def _serialize_value(value: Any) -> Any:
     """Serialize a metadata value for frontmatter.
 
     SQLAlchemy enums render as ``GoalTemporality.DAILY`` via f-strings; write
@@ -55,7 +56,7 @@ def _serialize_value(value):
     return value
 
 
-def _normalize_enum_value(value):
+def _normalize_enum_value(value: Any) -> Any:
     """Accept legacy frontmatter values like ``GoalTemporality.DAILY``
     (written before enum serialization was fixed) and return ``DAILY``."""
     if isinstance(value, str) and "." in value:
@@ -63,7 +64,7 @@ def _normalize_enum_value(value):
     return value
 
 
-def _frontmatter_scalar(value) -> str:
+def _frontmatter_scalar(value: Any) -> str:
     """Render ``value`` as a safe single-line frontmatter scalar.
 
     Values are written as raw ``key: value`` lines and parsed back with a
@@ -74,7 +75,7 @@ def _frontmatter_scalar(value) -> str:
     return str(_serialize_value(value)).replace("\r", " ").replace("\n", " ")
 
 
-def _frontmatter_key(key) -> str | None:
+def _frontmatter_key(key: Any) -> str | None:
     """Return ``key`` if it is a safe frontmatter key, else ``None``.
 
     Keys come from code-owned dicts, but a malformed one (``:`` or a line
@@ -87,7 +88,7 @@ def _frontmatter_key(key) -> str | None:
     return k
 
 
-def _parse_frontmatter_int(value) -> int | None:
+def _parse_frontmatter_int(value: Any) -> int | None:
     """Best-effort ``int`` for frontmatter scalars ("12", 12, "None")."""
     if value is None or value == "None":
         return None
@@ -932,19 +933,19 @@ def _get_top_tags_week(db: Session) -> list:
     return results
 
 
-def _format_note_list(notes) -> str:
+def _format_note_list(notes: list[Any]) -> str:
     if not notes:
         return "- (ninguna nota creada hoy)"
     return "\n".join(f"- {n.title}" for n in notes)
 
 
-def _format_tag_list(tags) -> str:
+def _format_tag_list(tags: list[tuple[str, Any]]) -> str:
     if not tags:
         return "- (sin actividad esta semana)"
     return "\n".join(f"- {name}" for name, _ in tags)
 
 
-def _format_goals(goals, db, checked: bool) -> str:
+def _format_goals(goals: list[Goal], db: Session, checked: bool) -> str:
     if not goals:
         return "- (ninguno)"
     check = "x" if checked else " "
@@ -964,7 +965,9 @@ def _goal_progress(goal: Goal, db: Session) -> str:
     return ""
 
 
-def _write_skill_children(parent_id: int, skills, tags, lines, indent: int) -> None:
+def _write_skill_children(
+    parent_id: int, skills: list[Skill], tags: dict[int, Tag], lines: list[str], indent: int
+) -> None:
     children = [s for s in skills if tags.get(s.tag_id) and tags[s.tag_id].parent_id == parent_id]
     prefix = "  " * indent + "↳ "
     for skill in children:

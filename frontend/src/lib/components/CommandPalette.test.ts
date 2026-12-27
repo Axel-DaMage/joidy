@@ -143,3 +143,103 @@ describe('CommandPalette — deterministic deep-link intents (#1271)', () => {
     window.removeEventListener('joidy:export-notes', dispatchSpy);
   });
 });
+
+describe('CommandPalette — title/tag note matching without body scans (#2021)', () => {
+  beforeEach(() => {
+    cleanup();
+    notes.set([]);
+    isOpen.set(false);
+    gotoMock.mockClear();
+  });
+
+  it('never reads note.content on open or keystrokes and ignores body-only matches', async () => {
+    let contentReads = 0;
+    const note = makeNote({ id: 1, title: 'Quarterly roadmap', tags: ['planning'] });
+    Object.defineProperty(note, 'content', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        contentReads++;
+        return 'secret-body-only-token';
+      },
+    });
+    notes.set([note]);
+
+    render(CommandPalette);
+    await openPalette();
+
+    const input = screen.getByRole('combobox');
+    await fireEvent.input(input, { target: { value: 'secret-body' } });
+    await tick();
+
+    expect(contentReads).toBe(0);
+    expect(screen.queryByText('Quarterly roadmap')).toBeNull();
+  });
+
+  it('matches notes by title (fuzzy/case-insensitive) and by tag, preferring title matches', async () => {
+    notes.set([
+      makeNote({ id: 1, title: 'Alpha log', tags: ['architecture'] }),
+      makeNote({ id: 2, title: 'System Architecture', tags: ['docs'] }),
+      makeNote({ id: 3, title: 'Unrelated entry', tags: ['misc'] }),
+    ]);
+
+    render(CommandPalette);
+    await openPalette();
+
+    const input = screen.getByRole('combobox');
+    await fireEvent.input(input, { target: { value: 'arch' } });
+    await tick();
+
+    const options = screen.getAllByRole('option').map((el) => el.textContent ?? '');
+    const titleIdx = options.findIndex((text) => text.includes('System Architecture'));
+    const tagIdx = options.findIndex((text) => text.includes('Alpha log'));
+
+    expect(titleIdx).toBeGreaterThanOrEqual(0);
+    expect(tagIdx).toBeGreaterThan(titleIdx);
+    expect(screen.queryByText('Unrelated entry')).toBeNull();
+
+    // Fuzzy subsequence on title still works.
+    await fireEvent.input(input, { target: { value: 'syar' } });
+    await tick();
+    expect(await screen.findByText('System Architecture')).toBeTruthy();
+  });
+
+  it('stays fast across keystrokes on a large 600-note corpus without scanning bodies', async () => {
+    let contentReads = 0;
+    const largeBody = 'Lorem ipsum dolor sit amet. '.repeat(600); // ~16.8 KB per note
+    const corpus: Note[] = Array.from({ length: 600 }, (_, i) => {
+      const n = makeNote({
+        id: i + 1,
+        title: i === 550 ? 'Needle Architecture Spec' : `Daily Journal Entry ${i + 1}`,
+        tags: i === 550 ? ['needle', 'perf'] : [`tag-${i % 25}`],
+      });
+      Object.defineProperty(n, 'content', {
+        configurable: true,
+        enumerable: true,
+        get() {
+          contentReads++;
+          return largeBody;
+        },
+      });
+      return n;
+    });
+    notes.set(corpus);
+
+    render(CommandPalette);
+    await openPalette();
+
+    const input = screen.getByRole('combobox');
+    const keystrokes = ['n', 'ne', 'nee', 'need', 'needl', 'needle'];
+    const start = performance.now();
+    for (const value of keystrokes) {
+      await fireEvent.input(input, { target: { value } });
+      await tick();
+    }
+    const elapsedMs = performance.now() - start;
+
+    expect(contentReads).toBe(0);
+    expect(await screen.findByText('Needle Architecture Spec')).toBeTruthy();
+    // Generous ceiling for CI/jsdom while still catching O(corpus) regressions.
+    expect(elapsedMs).toBeLessThan(1000);
+  });
+});

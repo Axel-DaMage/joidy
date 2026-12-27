@@ -121,7 +121,7 @@
   >
     <label class="field">
       <span class="field-label">{$t('gmail.to')}</span>
-      <input class="field-input" type="text" bind:value={to} placeholder="destinatario@example.com" autocomplete="off" />
+      <input class="field-input" type="text" bind:value={to} placeholder={$t('gmail.recipientPlaceholder')} autocomplete="off" />
     </label>
     <div class="field-row">
       <label class="field">

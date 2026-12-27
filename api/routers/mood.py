@@ -1,3 +1,5 @@
+from typing import Any
+
 from database import get_db
 from fastapi import APIRouter, Depends, Query
 from models.mood_entry import MoodEntry
@@ -45,7 +47,7 @@ def create_mood(
     data: MoodCreate,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Create or update today's mood entry."""
     entry = create_or_update_mood(db, user_id, data.score, data.note)
     return _serialize_mood(entry)
@@ -55,7 +57,7 @@ def create_mood(
 def get_today(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Get today's mood entry, or null if not yet recorded."""
     entry = get_today_mood(db, user_id)
     if not entry:
@@ -68,7 +70,7 @@ def get_history(
     days: int = Query(30, ge=1, le=366),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Get mood history for the last N days (oldest → newest)."""
     entries = get_mood_history(db, user_id, days)
     return [_serialize_mood(e) for e in entries]
@@ -78,6 +80,6 @@ def get_history(
 def get_stats(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Get mood statistics: average, streak, total entries, notes correlation."""
     return get_mood_stats(db, user_id)
