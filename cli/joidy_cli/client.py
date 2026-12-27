@@ -53,10 +53,14 @@ class ApiClient:
         *,
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> Any:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        req_kwargs: dict[str, Any] = {"params": params, "json": body, "headers": headers}
+        if timeout is not None:
+            req_kwargs["timeout"] = timeout
         try:
-            response = self._http.request(method, path, params=params, json=body, headers=headers)
+            response = self._http.request(method, path, **req_kwargs)
         except httpx.TimeoutException:
             raise ApiError(f"request to {self.base_url} timed out", EXIT_SERVER) from None
         except httpx.HTTPError as exc:

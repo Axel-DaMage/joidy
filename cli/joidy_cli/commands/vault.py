@@ -180,4 +180,12 @@ def init_repo(
         body["description"] = description
     if org is not None:
         body["org"] = org
-    flags.emit(client_mod.call(flags.client(), "POST", "/integrations/github/vault/init-repo", body=body))
+    flags.emit(
+        client_mod.call(
+            flags.client(),
+            "POST",
+            "/integrations/github/vault/init-repo",
+            body=body,
+            timeout=150.0,
+        )
+    )
