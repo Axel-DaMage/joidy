@@ -73,7 +73,10 @@ export default tseslint.config(
 			}
 		},
 		rules: {
-			// Keep style issues as warnings rather than errors
+			// Pre-existing debt is downgraded to `'warn'` and ratcheted by
+			// `eslint-baseline.txt` (`npm run lint` runs `--max-warnings=<baseline>`,
+			// #2042): increases fail CI; reductions pass and can be locked in with
+			// `npm run lint:update-baseline`.
 			// `_`-prefixed/pure `_` names are the conventional throwaway marker
 			// (e.g. `{#each items as _, i}` or `.map((_, i) => ...)`)
 			'no-unused-vars': [
