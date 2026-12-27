@@ -619,7 +619,7 @@
           </span>
         </span>
         <span
-          style="font-size:11px; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;"
+          style="font-size:11px; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: var(--r);"
           >{$t('common.level')} {$globalLevel}</span
         >
         {#if showShareLevelCta}

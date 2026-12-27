@@ -132,7 +132,7 @@
     gap: 4px;
     padding: 6px 8px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r);
     background: transparent;
     cursor: pointer;
     text-align: left;

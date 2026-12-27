@@ -59,7 +59,7 @@
     display: flex;
     flex-direction: column;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
     overflow: hidden;
     background: var(--surface);
     max-height: 70vh;

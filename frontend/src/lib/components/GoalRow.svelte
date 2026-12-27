@@ -326,7 +326,7 @@
     flex-shrink: 0;
     width: 34px;
     height: 34px;
-    border-radius: 8px;
+    border-radius: var(--r);
     background: color-mix(in srgb, var(--goal-color) 18%, transparent);
     border: 1px solid color-mix(in srgb, var(--goal-color) 30%, transparent);
     box-shadow: inset 0 0 12px color-mix(in srgb, var(--goal-color) 8%, transparent);
@@ -412,7 +412,7 @@
     font-family: var(--font-mono);
     color: var(--text-muted);
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--surface-hover);
     border: 1px solid transparent;
     max-width: 140px;
@@ -490,7 +490,7 @@
   .grow-act {
     width: 26px;
     height: 26px;
-    border-radius: 6px;
+    border-radius: var(--r);
     border: 1px solid var(--border);
     background: var(--elevated, var(--surface));
     color: var(--text-secondary);

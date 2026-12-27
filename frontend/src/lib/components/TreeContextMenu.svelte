@@ -136,7 +136,7 @@
     min-width: 160px;
     background: var(--surface, #fff);
     border: 1px solid var(--border, #ddd);
-    border-radius: 6px;
+    border-radius: var(--r);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
     padding: 4px 0;
     display: flex;
