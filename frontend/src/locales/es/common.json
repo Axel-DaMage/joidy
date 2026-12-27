@@ -178,6 +178,7 @@
       "tooltip": "Enfoque {focus} · {xp} XP · {notes} notas"
     },
     "editor": {
+      "googleDisconnected": "Google Calendar está desconectado: este bloque se guardará solo en Joidy. Vuelve a conectarlo en Ajustes.",
       "newEvent": "Nuevo evento",
       "editEvent": "Editar evento",
       "editGoogle": "Evento de Google",
@@ -2820,6 +2821,7 @@
         "label": "Check-in",
         "title": "¿Cómo llegas hoy?",
         "hint": "Un registro rápido de tu estado para ajustar las sugerencias del día.",
+        "mood": "Ánimo",
         "energy": "Energía"
       },
       "empty": {
@@ -2850,7 +2852,7 @@
     "choose": {
       "primary": "Meta principal",
       "makePrimary": "Hacer principal",
-      "secondary": "Metas secundarias",
+      "secondary": "Secundaria",
       "addSecondary": "Añadir secundaria",
       "removeSecondary": "Quitar",
       "lightTasks": "Tareas ligeras",
@@ -2864,7 +2866,9 @@
       "reasons": {
         "other": "Sugerida"
       },
+      "limitReached": "Ya elegiste el máximo de secundarias",
       "limitSource": {
+        "noFreeTime": "Sin tiempo libre hoy",
         "manual": "Límite manual",
         "base": "Límite base",
         "adaptive": "Límite adaptativo",
@@ -2882,6 +2886,7 @@
       "lockedNote": "Modo ritual: solo puedes agendar las metas elegidas."
     },
     "empty": {
+      "dumpLabel": "Vaciado rápido",
       "dumpBtn": "Descargar todo",
       "dumpPlaceholder": "Escribe rápido, clasifica después…",
       "toGoal": "A meta",
@@ -2903,7 +2908,8 @@
       "focusNote": "Nota de enfoque",
       "duration": "Tiempo del primer pomodoro",
       "minutesShort": "{count} min",
-      "launchBtn": "Entrar en modo foco"
+      "launchBtn": "Entrar en modo foco",
+      "note": "Nota"
     }
   },
   "editorStatus": {

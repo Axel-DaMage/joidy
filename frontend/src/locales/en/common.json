@@ -178,6 +178,7 @@
       "tooltip": "Focus {focus} · {xp} XP · {notes} notes"
     },
     "editor": {
+      "googleDisconnected": "Google Calendar is disconnected: this block will only be saved in Joidy. Reconnect it in Settings.",
       "newEvent": "New event",
       "editEvent": "Edit event",
       "editGoogle": "Google event",
@@ -2820,6 +2821,7 @@
         "label": "Check-in",
         "title": "How are you arriving today?",
         "hint": "A quick state check to tune today's suggestions.",
+        "mood": "Mood",
         "energy": "Energy"
       },
       "empty": {
@@ -2850,7 +2852,7 @@
     "choose": {
       "primary": "Primary goal",
       "makePrimary": "Make primary",
-      "secondary": "Secondary goals",
+      "secondary": "Secondary",
       "addSecondary": "Add secondary",
       "removeSecondary": "Remove",
       "lightTasks": "Light tasks",
@@ -2864,7 +2866,9 @@
       "reasons": {
         "other": "Suggested"
       },
+      "limitReached": "You already picked the maximum of secondary goals",
       "limitSource": {
+        "noFreeTime": "No free time left today",
         "manual": "Manual limit",
         "base": "Base limit",
         "adaptive": "Adaptive limit",
@@ -2882,6 +2886,7 @@
       "lockedNote": "Ritual mode: you can only schedule the chosen goals."
     },
     "empty": {
+      "dumpLabel": "Brain dump",
       "dumpBtn": "Dump everything",
       "dumpPlaceholder": "Write fast, triage later…",
       "toGoal": "To goal",
@@ -2903,7 +2908,8 @@
       "focusNote": "Focus note",
       "duration": "First pomodoro length",
       "minutesShort": "{count} min",
-      "launchBtn": "Enter focus mode"
+      "launchBtn": "Enter focus mode",
+      "note": "Note"
     }
   },
   "editorStatus": {
