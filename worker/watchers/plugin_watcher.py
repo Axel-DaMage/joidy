@@ -225,8 +225,10 @@ async def watch_plugins() -> None:
                     if vault_watcher.shutdown_event.is_set():
                         return
                     if any(is_relevant_change(plugins_dir, change, path, known_mtimes) for change, path in changes):
-                        await scan_and_sync(vault_path, client)
+                        # Snapshot mtimes *before* uploading so edits arriving while
+                        # the HTTP request is in flight still register as newer.
                         known_mtimes = _snapshot_data_mtimes(plugins_dir)
+                        await scan_and_sync(vault_path, client)
             except FileNotFoundError:
                 # .obsidian/plugins/ itself was removed while watching.
                 logger.info("[plugin-watcher] .obsidian/plugins directory removed; pruning DB")
