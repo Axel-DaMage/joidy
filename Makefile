@@ -78,8 +78,8 @@ setup: ## First-time setup: copy .env, create data directories
 	@INTERNAL_SECRET=$(call env_key,INTERNAL_SECRET); \
 	if [ -z "$$INTERNAL_SECRET" ]; then \
 		NEW_IS=$$(openssl rand -hex 32 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "dev_internal_$$(date +%s)"); \
-		if grep -qE '^\#?INTERNAL_SECRET=' .env; then \
-			$(SED_INPLACE) "s|^\#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
+		if grep -qE '^#?INTERNAL_SECRET=' .env; then \
+			$(SED_INPLACE) -E "s|^#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
 		else \
 			printf '\nINTERNAL_SECRET=%s\n' "$$NEW_IS" >> .env; \
 		fi; \
@@ -446,8 +446,8 @@ start: ## 🚀 Quick start: setup + start all services
 	@INTERNAL_SECRET=$(call env_key,INTERNAL_SECRET); \
 	if [ -z "$$INTERNAL_SECRET" ]; then \
 		NEW_IS=$$(openssl rand -hex 32 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "dev_internal_$$(date +%s)"); \
-		if grep -qE '^\#?INTERNAL_SECRET=' .env; then \
-			$(SED_INPLACE) "s|^\#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
+		if grep -qE '^#?INTERNAL_SECRET=' .env; then \
+			$(SED_INPLACE) -E "s|^#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
 		else \
 			printf '\nINTERNAL_SECRET=%s\n' "$$NEW_IS" >> .env; \
 		fi; \
