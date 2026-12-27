@@ -211,6 +211,26 @@ update llegue firmado. Cada interacción queda registrada en la tabla
 
 ---
 
+### 2.5b Vault Git Sync (worker)
+
+Sincronización git del vault de Obsidian (ver `worker/watchers/git_sync_watcher.py`):
+
+| Variable | Default | Tipo | Descripción |
+|----------|---------|------|-------------|
+| GIT_SYNC_ENABLED | false | bool | Activa el watcher de sync git |
+| GIT_SYNC_AUTO_PUSH | false | bool | Push inmediato tras cada commit |
+| GIT_SYNC_PULL_ON_STARTUP | true | bool | Pull inicial al arrancar el worker |
+| GIT_SYNC_COMMIT_INTERVAL | 30 | int (segundos) | Espaciado mínimo entre commits |
+| GIT_SYNC_PUSH_INTERVAL | 300 | int (segundos) | Timer de push periódico |
+| GIT_SYNC_PULL_INTERVAL | 0 | int (segundos) | Timer de pull periódico (0 = desactivado) |
+| GIT_SYNC_BRANCH | (rama por defecto) | string | Rama de sync |
+| GIT_SYNC_MERGE_STRATEGY | merge | string | Estrategia al integrar cambios remotos |
+| GIT_SYNC_ALLOWED_HOSTS | github.com | string | Hosts git permitidos (lista separada por comas) |
+| GIT_SYNC_AUTHOR_NAME | joidy-bot | string | Autor de los commits automáticos |
+| GIT_SYNC_AUTHOR_EMAIL | bot@joidy.local | string | Email de los commits automáticos |
+
+---
+
 ### 2.6 Aplicación
 
 | Variable | Default | Tipo | Descripción |

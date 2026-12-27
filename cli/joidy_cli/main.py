@@ -23,6 +23,7 @@ from .commands.meta import commands as _commands_cmd
 from .commands.meta import completion as _completion_cmd
 from .commands.notes import notes_app
 from .commands.streaks import streaks_app
+from .commands.vault import vault_app
 
 _PASSTHROUGH = {"allow_extra_args": True, "ignore_unknown_options": True}
 
@@ -45,6 +46,7 @@ app.add_typer(notes_app, name="notes")
 app.add_typer(goals_app, name="goals")
 app.add_typer(streaks_app, name="streaks")
 app.add_typer(integrations_app, name="integrations")
+app.add_typer(vault_app, name="vault")
 
 system_app = typer.Typer(help="Manage the Docker stack (delegated to scripts/joidy.sh).", no_args_is_help=True)
 app.add_typer(system_app, name="system")
