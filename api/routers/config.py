@@ -369,124 +369,14 @@ class SetupRequest(BaseModel):
     obsidian_vault_path: str | None = None
 
 
-# Password policy for first-boot setup (#1284). The master password is the
-# single credential protecting the whole dataset, so a weak one defeats the
-# entire auth model. Dependency-free denylist: the most common passwords and
-# their trivially extended (≥12 char) variants.
-_SETUP_MIN_PASSWORD_LENGTH = 12
-
-_COMMON_SETUP_PASSWORDS = frozenset(
-    {
-        # Classic top-passwords lists (most are < 12 chars and already blocked
-        # by the length rule, but the denylist must also catch them after a
-        # suffix/prefix is appended).
-        "password",
-        "123456",
-        "123456789",
-        "12345678",
-        "1234567890",
-        "12345",
-        "1234567",
-        "1234",
-        "qwerty",
-        "abc123",
-        "111111",
-        "football",
-        "monkey",
-        "letmein",
-        "dragon",
-        "baseball",
-        "iloveyou",
-        "trustno1",
-        "sunshine",
-        "master",
-        "welcome",
-        "shadow",
-        "ashley",
-        "michael",
-        "ninja",
-        "mustang",
-        "password1",
-        "123123",
-        "admin",
-        "admin123",
-        "superman",
-        "batman",
-        "login",
-        "princess",
-        "qwerty123",
-        "qwertyuiop",
-        "starwars",
-        "whatever",
-        "freedom",
-        "hello",
-        "charlie",
-        "donald",
-        "123qwe",
-        "123321",
-        "654321",
-        "555555",
-        "7777777",
-        "888888",
-        "jordan",
-        "zxcvbnm",
-        "asdfgh",
-        "hunter",
-        "buster",
-        "soccer",
-        "harley",
-        "ranger",
-        "jessica",
-        "pepper",
-        "daniel",
-        "banana",
-        "hockey",
-        "killer",
-        "george",
-        "computer",
-        "michelle",
-        "passw0rd",
-        "p@ssw0rd",
-        "changeme",
-        "secret",
-        "letmein123",
-        # Common ≥12-character variants that would pass the length rule alone.
-        "password123",
-        "password1234",
-        "password12345",
-        "qwerty123456",
-        "qwerty1234567",
-        "administrator",
-        "administrator1",
-        "1q2w3e4r5t",
-        "1q2w3e4r5t6y",
-        "123456789012",
-        "1234567890123",
-        "12345678901234",
-        "1234567891011",
-        "iloveyou123",
-        "iloveyou1234",
-        "welcome123",
-        "welcome1234",
-        "changeme123",
-        "changeme1234",
-        "letmein1234",
-        "abc123456789",
-        "abcd12345678",
-        "supersecret",
-        "supersecret1",
-        "secret1234",
-        "joidyjoidy12",
-        "admin123456",
-        "admin1234567",
-        "root12345678",
-        "test12345678",
-        "user12345678",
-        "guest1234567",
-        "default12345",
-        "trustno11234",
-    }
-)
+# Password policy for first-boot setup. The #1284 hardening (12-char minimum +
+# common-password denylist + single-char-repeat rejection) was deliberately
+# relaxed by product decision: Joidy is a local-first, single-user app and the
+# owner explicitly wants simple passwords ("root" and friends) to be a valid
+# choice. The setup wizard's strength meter stays as guidance; the only hard
+# rule left is the minimum length, which just guards against empty or
+# accidental submissions.
+_SETUP_MIN_PASSWORD_LENGTH = 4
 
 # Headers that make the reported client address untrusted for the setup
 # lockdown (#1292). Uvicorn runs with ``--proxy-headers
@@ -562,16 +452,15 @@ def _is_local_setup_client(request: Request) -> bool:
 
 
 def _validate_setup_password(password: str) -> None:
-    """Enforce the first-boot password policy (#1284)."""
+    """Enforce the first-boot password policy (minimum length only).
+
+    Simple/common passwords are accepted by product decision — see the
+    ``_SETUP_MIN_PASSWORD_LENGTH`` comment for the rationale.
+    """
     if not password or len(password) < _SETUP_MIN_PASSWORD_LENGTH:
         raise HTTPException(
             status_code=400,
             detail=f"Password must be at least {_SETUP_MIN_PASSWORD_LENGTH} characters long",
-        )
-    if password.lower() in _COMMON_SETUP_PASSWORDS or len(set(password)) == 1:
-        raise HTTPException(
-            status_code=400,
-            detail="Password is too common or predictable — choose a stronger passphrase",
         )
 
 
