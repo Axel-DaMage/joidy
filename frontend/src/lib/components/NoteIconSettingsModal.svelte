@@ -113,7 +113,7 @@
   .folder-modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r);
     padding: 20px;
     display: flex;
     flex-direction: column;
@@ -145,7 +145,7 @@
     flex: 1;
     height: 28px;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     cursor: pointer;
     padding: 0;
     background: none;
@@ -161,7 +161,7 @@
     width: 75px;
     padding: 6px 8px;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--bg);
     color: var(--text-primary);
     font-size: 11px;
@@ -182,7 +182,7 @@
   }
   .folder-modal-btns button {
     padding: 8px 16px;
-    border-radius: 4px;
+    border-radius: var(--r);
     font-size: 12px;
     cursor: pointer;
     border: 1px solid var(--border);

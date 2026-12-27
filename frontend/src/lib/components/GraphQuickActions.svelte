@@ -111,7 +111,7 @@
     gap: 6px;
     z-index: var(--z-modal);
     padding: 8px;
-    border-radius: 10px;
+    border-radius: var(--r);
     border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
     backdrop-filter: blur(12px);

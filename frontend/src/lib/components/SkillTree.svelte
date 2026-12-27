@@ -233,7 +233,7 @@
     height: 100%;
     position: relative;
     background: radial-gradient(circle at center, #1a1a1a 0%, #0a0a0a 100%);
-    border-radius: var(--r-xl);
+    border-radius: var(--r);
     overflow: hidden;
     border: 1px solid var(--border);
   }

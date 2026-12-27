@@ -502,7 +502,7 @@
     gap: 3px;
     padding: 3px;
     background: var(--surface-hover);
-    border-radius: 8px;
+    border-radius: var(--r);
     border: 1px solid var(--border);
   }
 
@@ -512,7 +512,7 @@
     gap: 4px;
     padding: 3px 9px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--r);
     background: transparent;
     color: var(--text-muted);
     font-size: 11px;

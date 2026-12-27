@@ -672,7 +672,7 @@
     flex-direction: column;
     max-height: calc(100vh - 24px);
     width: min(1280px, calc(100vw - 24px));
-    border-radius: 12px;
+    border-radius: var(--r);
     overflow: hidden;
   }
   .slide-down {
@@ -707,7 +707,7 @@
     height: 32px;
     background: var(--surface-active);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -734,7 +734,7 @@
     align-items: center;
     justify-content: center;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
@@ -886,7 +886,7 @@
     padding: 12px;
     background: var(--surface-hover);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     text-align: left;
     cursor: pointer;
     transition: all 0.2s;
@@ -999,7 +999,7 @@
     flex: none;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     padding: 8px 12px;
     font-size: 13px;
     color: var(--text-primary);
@@ -1030,7 +1030,6 @@
   @media (max-width: 640px) {
     .new-goal-panel {
       max-height: calc(100vh - 16px);
-      border-radius: var(--r-lg);
     }
     .new-goal-header,
     .new-goal-body,
@@ -1074,7 +1073,7 @@
     font-family: var(--font-mono);
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
     transition: all 0.15s;
@@ -1089,7 +1088,7 @@
     font-family: var(--font-mono);
     background: transparent;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
     transition: all 0.15s;
@@ -1116,7 +1115,7 @@
     font-size: 16px;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: var(--r);
     cursor: pointer;
     transition: all 0.2s;
   }

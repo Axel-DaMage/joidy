@@ -155,7 +155,7 @@
     padding: 4px 10px;
     font-size: 0.8rem;
     border: 1px solid var(--border, #1a1a1a);
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--surface, transparent);
     color: var(--text-primary, inherit);
     cursor: pointer;

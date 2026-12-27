@@ -52,7 +52,7 @@
     gap: 14px;
     padding: 16px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     background: var(--surface);
   }
 
@@ -99,7 +99,7 @@
     gap: 2px;
     padding: 8px 4px;
     background: var(--elevated);
-    border-radius: 6px;
+    border-radius: var(--r);
     border: 1px solid var(--border-light);
   }
 
@@ -124,7 +124,7 @@
     font-size: 11px;
     padding: 8px 10px;
     background: var(--elevated);
-    border-radius: 4px;
+    border-radius: var(--r);
     border: 1px solid var(--border-light);
   }
 

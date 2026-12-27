@@ -259,7 +259,7 @@
     align-self: flex-start;
     background: transparent;
     border: 1px dashed var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     color: var(--text-secondary);
     font-size: 12px;
     padding: 6px 12px;
@@ -285,7 +285,7 @@
     align-items: center;
     gap: 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     padding: 5px 8px;
     font-size: 12px;
   }

@@ -305,7 +305,7 @@
   .folder-modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r);
     padding: 20px;
     display: flex;
     flex-direction: column;
@@ -337,7 +337,7 @@
     flex: 1;
     height: 28px;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     cursor: pointer;
     padding: 0;
     background: none;
@@ -353,7 +353,7 @@
     width: 75px;
     padding: 6px 8px;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--bg);
     color: var(--text-primary);
     font-size: 11px;
@@ -382,7 +382,7 @@
     padding: 6px 10px;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r);
   }
   .folder-modal :global(.folder-search-input:focus-visible) {
     outline: 2px solid var(--xp);
@@ -422,7 +422,7 @@
     align-items: center;
     justify-content: center;
     border: 1px solid var(--border-light);
-    border-radius: 6px;
+    border-radius: var(--r);
     background: var(--bg);
     color: var(--text-muted);
     cursor: pointer;
@@ -440,7 +440,7 @@
   .folder-modal-btns button {
     flex: 1;
     padding: 8px;
-    border-radius: 5px;
+    border-radius: var(--r);
     font-size: 12px;
     cursor: pointer;
     border: 1px solid var(--border);
