@@ -17,6 +17,7 @@ param, where credentials would leak into logs (same hardening as
 ``X-Spotify-Token``/``X-Strava-Token``, #1372).
 """
 
+import asyncio
 import logging
 
 import httpx
@@ -215,7 +216,7 @@ async def _resolve_account(db: Session, user_id: int, account_id: int | None) ->
     users.getProfile on first use (best-effort inside this call)."""
     if account_id is None:
         return None
-    account = eas.get_account(db, user_id, account_id)
+    account = await asyncio.to_thread(eas.get_account, db, user_id, account_id)
     if account is None or account.provider != PROVIDER_GMAIL or not account.is_active:
         raise HTTPException(status_code=404, detail="Cuenta de correo no encontrada")
     await eas.resolve_pending_profile(db, account)
@@ -355,17 +356,20 @@ async def gmail_status(
             "gmail_read": caps["read"],
             "gmail_modify": caps["modify"],
             "gmail_send": caps["send"],
-            "watch": {"configured": gms.watch_configured(), "state": gms.get_watch_state(db, account)},
-            "accounts": _gmail_accounts_payload(db, uid),
+            "watch": {
+                "configured": gms.watch_configured(),
+                "state": await asyncio.to_thread(gms.get_watch_state, db, account),
+            },
+            "accounts": await asyncio.to_thread(_gmail_accounts_payload, db, uid),
         }
-    caps = gms.gmail_capabilities(db)
+    caps = await asyncio.to_thread(gms.gmail_capabilities, db)
     return {
         "connected": await gts.has_valid_connection(db),
         "gmail_read": caps["read"],
         "gmail_modify": caps["modify"],
         "gmail_send": caps["send"],
-        "watch": {"configured": gms.watch_configured(), "state": gms.get_watch_state(db)},
-        "accounts": _gmail_accounts_payload(db, uid),
+        "watch": {"configured": gms.watch_configured(), "state": await asyncio.to_thread(gms.get_watch_state, db)},
+        "accounts": await asyncio.to_thread(_gmail_accounts_payload, db, uid),
     }
 
 
@@ -381,7 +385,7 @@ async def list_gmail_accounts(
 ):
     """Connected gmail mailboxes — each carries its own credentials, sync
     cursor and watch state. Credentials are never serialized."""
-    accounts = eas.list_accounts(db, user or 1, provider=PROVIDER_GMAIL)
+    accounts = await asyncio.to_thread(eas.list_accounts, db, user or 1, provider=PROVIDER_GMAIL)
     for account in accounts:
         await eas.resolve_pending_profile(db, account)
     return [eas.serialize_account(a) for a in accounts]
@@ -493,7 +497,7 @@ async def disconnect_gmail_account(
 
     Synced messages keep their ``account`` label (account_id → NULL). An
     active users.watch registration is stopped best-effort first."""
-    account = eas.get_account(db, user or 1, account_id)
+    account = await asyncio.to_thread(eas.get_account, db, user or 1, account_id)
     if account is None or account.provider != PROVIDER_GMAIL:
         raise HTTPException(status_code=404, detail="Cuenta de correo no encontrada")
     if account.watch_state:
@@ -503,7 +507,7 @@ async def disconnect_gmail_account(
                 await gms.request_stop_watch(token)
         except Exception as exc:  # noqa: BLE001 — disconnect must not fail on a dead watch
             logger.warning("[gmail] users.stop failed while disconnecting account %s: %s", account_id, exc)
-    eas.delete_account(db, account)
+    await asyncio.to_thread(eas.delete_account, db, account)
 
 
 @router.get("/messages", response_model=GmailMessageListOut)
@@ -730,7 +734,10 @@ async def gmail_watch_status(
 ):
     """Whether push is configured plus the last watch registration (if any)."""
     account = await _resolve_account(db, user or 1, account_id)
-    return {"configured": gms.watch_configured(), "state": gms.get_watch_state(db, account)}
+    return {
+        "configured": gms.watch_configured(),
+        "state": await asyncio.to_thread(gms.get_watch_state, db, account),
+    }
 
 
 @router.delete("/watch", response_model=GmailWatchStopOut)

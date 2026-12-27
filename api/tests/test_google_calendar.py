@@ -26,6 +26,7 @@ from models.google_calendar_sync import GoogleCalendarSyncState
 from services import google_calendar_service as gcs
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 
 def _mk_http_status_error(status_code: int) -> httpx_module.HTTPStatusError:
@@ -36,7 +37,11 @@ def _mk_http_status_error(status_code: int) -> httpx_module.HTTPStatusError:
 
 class CalendarTestBase(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite:///:memory:")
+        self.engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
         Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine)
 

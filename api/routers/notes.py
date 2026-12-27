@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from datetime import UTC, datetime
@@ -356,7 +357,13 @@ async def semantic_search(
     except Exception:
         raise HTTPException(status_code=503, detail="AI service unavailable for semantic search")
 
-    # 2. Query pgvector for similar notes
+    # 2. Query pgvector for similar notes — sync DB work runs off the event
+    # loop (``asyncio.to_thread``) so a slow vector scan cannot stall it.
+    return await asyncio.to_thread(_semantic_search_db, db, embedding, req.threshold, req.limit)
+
+
+def _semantic_search_db(db: Session, embedding: list, threshold: float, limit: int) -> dict:
+    """pgvector similarity scan + note hydration — runs off the event loop."""
     rows = db.execute(
         text("""
             SELECT ne.note_id, ne.embedding <=> :embedding AS distance
@@ -365,7 +372,7 @@ async def semantic_search(
             ORDER BY ne.embedding <=> :embedding ASC
             LIMIT :limit
         """),
-        {"embedding": str(embedding), "threshold": req.threshold, "limit": req.limit},
+        {"embedding": str(embedding), "threshold": threshold, "limit": limit},
     ).fetchall()
 
     note_ids = [row[0] for row in rows]

@@ -357,6 +357,11 @@ async def add_repo_to_db(
     except Exception:
         raise HTTPException(status_code=404, detail="Repo not found") from None
 
+    return await asyncio.to_thread(_add_repo_row, db, full_name, name, gh_repo)
+
+
+def _add_repo_row(db: Session, full_name: str, name: str, gh_repo: dict) -> dict:
+    """Dedup-check + insert a tracked repo — runs off the event loop."""
     existing = db.execute(select(GitHubRepo).where(GitHubRepo.full_name == full_name)).scalar_one_or_none()
     if existing:
         raise HTTPException(status_code=400, detail="Repo already tracked")
@@ -422,6 +427,12 @@ def remove_repo_from_db(repo_id: int, db: Session = Depends(get_db)):
 # github_service instead of a silent downgrade.
 
 
+def _upsert_org_commit(db: Session, data: dict) -> None:
+    """Best-effort org upsert + commit — runs off the event loop."""
+    gh_svc.upsert_org(db, data)
+    db.commit()
+
+
 def _org_shape(o: dict) -> dict:
     """Map a ``/user/orgs`` or ``/orgs/{org}`` payload to the org shape."""
     avatar = o.get("avatar_url")
@@ -443,7 +454,7 @@ async def list_orgs(db: Session = Depends(get_db)):
     """List the organizations the authenticated GitHub user belongs to."""
     orgs = await gh_svc.get_orgs()
     try:
-        gh_svc.sync_orgs_to_db(db, orgs)
+        await asyncio.to_thread(gh_svc.sync_orgs_to_db, db, orgs)
     except Exception:
         logger.warning("github_orgs sync failed", exc_info=True)
     return {"orgs": [_org_shape(o) for o in orgs]}
@@ -455,8 +466,7 @@ async def get_org_details(org: str, db: Session = Depends(get_db)):
     org = _repo_part(org)
     data = await gh_svc.get_org(org)
     try:
-        gh_svc.upsert_org(db, data)
-        db.commit()
+        await asyncio.to_thread(_upsert_org_commit, db, data)
     except Exception:
         logger.warning("github_orgs upsert failed", exc_info=True)
     org_shape = _org_shape(data)
@@ -490,7 +500,9 @@ async def list_org_repos(
     try:
         # Stale-flagging is only safe once the org's entire repo set has been
         # seen: a short first page means no later pages exist.
-        gh_svc.sync_repos_to_db(db, repos, org_login=org, complete=(page == 1 and len(repos) < per_page))
+        await asyncio.to_thread(
+            gh_svc.sync_repos_to_db, db, repos, org_login=org, complete=(page == 1 and len(repos) < per_page)
+        )
     except Exception:
         logger.warning("github_repos sync failed for org %s", org, exc_info=True)
     return {
@@ -985,7 +997,7 @@ async def receive_webhook(
     if isinstance(payload.get("sender"), dict):
         sender = payload["sender"].get("login", "")
 
-    secret = _webhook_secret_for(db, repo_full_name)
+    secret = await asyncio.to_thread(_webhook_secret_for, db, repo_full_name)
     if not secret or not x_hub_signature_256:
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
     expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -1002,14 +1014,16 @@ async def receive_webhook(
         # creation): acknowledge without recording a bogus event.
         return {"status": "ignored", "event_type": event_type}
 
-    event = gh_svc.process_webhook_event(db, repo_full_name, gh_event_type, action, sender, payload)
+    event = await asyncio.to_thread(
+        gh_svc.process_webhook_event, db, repo_full_name, gh_event_type, action, sender, payload
+    )
 
     return {"status": "received", "event_id": event.id if event else None}
 
 
 @router.post("/sync/repo/{repo_id}")
 async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
-    repo = db.get(GitHubRepo, repo_id)
+    repo = await asyncio.to_thread(db.get, GitHubRepo, repo_id)
     if not repo:
         raise HTTPException(status_code=404, detail="Repo not found")
 
@@ -1025,11 +1039,17 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
     except Exception:
         raise HTTPException(status_code=502, detail="GitHub API error") from None
 
+    return await asyncio.to_thread(_apply_issue_sync, db, repo, gh_issues)
+
+
+def _apply_issue_sync(db: Session, repo: GitHubRepo, gh_issues: list) -> dict:
+    """Upsert the fetched issues into ``github_items`` and stamp the repo's
+    ``last_synced_at`` — runs off the event loop."""
     synced_count = 0
     for issue_data in gh_issues:
         external_id = issue_data["id"]
         existing = db.execute(
-            select(GitHubItem).where(GitHubItem.repo_id == repo_id, GitHubItem.external_id == external_id)
+            select(GitHubItem).where(GitHubItem.repo_id == repo.id, GitHubItem.external_id == external_id)
         ).scalar_one_or_none()
 
         labels_str = ",".join([lbl["name"] for lbl in issue_data.get("labels", [])])
@@ -1042,7 +1062,7 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
             existing.updated_at = datetime.now(UTC)
         else:
             item = GitHubItem(
-                repo_id=repo_id,
+                repo_id=repo.id,
                 external_id=external_id,
                 item_type=GitHubItemType.ISSUE,
                 number=issue_data["number"],
@@ -1063,7 +1083,7 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
     db.commit()
 
     return {
-        "repo_id": repo_id,
+        "repo_id": repo.id,
         "synced": synced_count,
         "last_synced_at": repo.last_synced_at.isoformat(),
     }

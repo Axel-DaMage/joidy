@@ -16,6 +16,8 @@ param, where credentials would leak into logs (same hardening as
 ``X-Spotify-Token``/``X-Strava-Token``, #1372).
 """
 
+import asyncio
+
 import httpx
 from database import get_db
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -299,7 +301,7 @@ async def contacts_status(
     user: dict = Depends(get_current_user),
 ):
     """Connection state plus contacts read/write scope capability."""
-    can_read, can_write = gccs.contacts_capabilities(db)
+    can_read, can_write = await asyncio.to_thread(gccs.contacts_capabilities, db)
     return {
         "connected": await gts.has_valid_connection(db),
         "contacts_read": can_read,

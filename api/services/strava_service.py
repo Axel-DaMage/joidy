@@ -1,5 +1,6 @@
 """Strava OAuth and API helpers."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -317,10 +318,10 @@ async def sync_recent_activities(db: Session, token: str, max_pages: int = SYNC_
             if week:
                 weeks.add(week)
 
-            if activity_already_awarded(db, activity_id):
+            if await asyncio.to_thread(activity_already_awarded, db, activity_id):
                 continue
             page_all_known = False
-            result = award_activity_xp(db, activity)
+            result = await asyncio.to_thread(award_activity_xp, db, activity)
             if result is not None:
                 new_count += 1
                 xp_awarded += result.xp_awarded
@@ -330,7 +331,7 @@ async def sync_recent_activities(db: Session, token: str, max_pages: int = SYNC_
 
     bonus_weeks: list[str] = []
     for week in sorted(weeks):
-        result = award_weekly_bonus(db, week)
+        result = await asyncio.to_thread(award_weekly_bonus, db, week)
         if result.xp_awarded > 0:
             bonus_weeks.append(week)
             xp_awarded += result.xp_awarded

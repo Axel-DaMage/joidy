@@ -11,6 +11,7 @@ param, where credentials would leak into logs (same hardening as
 ``X-Spotify-Token``/``X-Strava-Token``, #1372).
 """
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import Any
@@ -99,7 +100,8 @@ async def google_oauth_callback(
 async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
     """Persist the exchanged Google tokens (refresh token encrypted) —
     extracted from the callback for the shared OAuth flow (#1530)."""
-    gts.store_tokens(
+    await asyncio.to_thread(
+        gts.store_tokens,
         db,
         access_token=tokens.get("access_token", ""),
         refresh_token=tokens.get("refresh_token"),
@@ -126,7 +128,8 @@ async def google_connect(
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    gts.store_tokens(
+    await asyncio.to_thread(
+        gts.store_tokens,
         db,
         access_token=tokens.get("access_token", ""),
         refresh_token=tokens.get("refresh_token"),
@@ -259,7 +262,7 @@ async def google_calendar_status(
     user: dict = Depends(get_current_user),
 ):
     """Sync status: last run, cached calendars and event count."""
-    status = gcs.get_sync_status(db)
+    status = await asyncio.to_thread(gcs.get_sync_status, db)
     status["connected"] = await gts.has_valid_connection(db)
     return status
 

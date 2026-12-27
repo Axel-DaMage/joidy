@@ -17,6 +17,7 @@ through ``services.oauth_tokens`` (#1530); this module keeps only the
 ``IntegrationToken``-specific lifecycle.
 """
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -109,7 +110,7 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
     is not connected or the refresh fails — the caller should surface a
     reconnect error.
     """
-    row = get_stored_token(db, provider)
+    row = await asyncio.to_thread(get_stored_token, db, provider)
     if not row or not row.refresh_token_encrypted:
         return None
 
@@ -132,9 +133,16 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
         logger.warning("[%s] Token refresh returned no access_token", provider)
         return None
 
-    # Persist everything the provider returned — including a rotated
-    # refresh_token (Strava invalidates the old one on every refresh).
-    row.access_token = new_access
+    await asyncio.to_thread(_persist_refresh, db, row, data)
+
+    return new_access
+
+
+def _persist_refresh(db: Session, row: IntegrationToken, data: dict[str, Any]) -> None:
+    """Persist everything the provider's refresh returned — including a
+    rotated ``refresh_token`` (Strava invalidates the old one on every
+    refresh). Runs off the event loop (``asyncio.to_thread``)."""
+    row.access_token = data["access_token"]
     if data.get("refresh_token"):
         row.refresh_token_encrypted = encrypt_token(str(data["refresh_token"]))
     row.expires_at = resolve_expiry(
@@ -147,5 +155,3 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
         row.account_id = str(data["account_id"])
     db.commit()
     db.refresh(row)
-
-    return new_access
