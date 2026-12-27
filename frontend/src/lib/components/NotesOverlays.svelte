@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { api } from '$lib/api';
   import { focusTrap } from '$lib/actions/focusTrap';
   import LazyIconPicker from './LazyIconPicker.svelte';
@@ -51,7 +52,7 @@
       aria-modal="true"
       aria-labelledby="folder-create-title"
       tabindex="-1"
-      use:focusTrap={{ onEscape: () => ($creatingFolder = false) }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: () => ($creatingFolder = false) }))}
       onclick={(e) => e.stopPropagation()}
     >
       <h3 id="folder-create-title" class="folder-modal-title">
@@ -162,7 +163,7 @@
       aria-modal="true"
       aria-labelledby="folder-rename-title"
       tabindex="-1"
-      use:focusTrap={{ onEscape: () => ($renamingNode = null) }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: () => ($renamingNode = null) }))}
       onclick={(e) => e.stopPropagation()}
     >
       <h3 id="folder-rename-title" class="folder-modal-title">{$t('notesPage.renameTitle')}</h3>
@@ -215,7 +216,7 @@
       aria-modal="true"
       aria-labelledby="folder-customize-title"
       tabindex="-1"
-      use:focusTrap={{ onEscape: () => ($editingFolder = null) }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: () => ($editingFolder = null) }))}
       onclick={(e) => e.stopPropagation()}
     >
       <h3 id="folder-customize-title" class="folder-modal-title">

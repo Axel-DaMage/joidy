@@ -6,6 +6,7 @@
   import BetaBanner from '$lib/components/BetaBanner.svelte';
   import type { GraphNode, GraphEdge } from '$lib/api';
   import { logger } from '$lib/utils/logger';
+  import { localDayKey } from '$lib/utils/date';
   import { t } from 'svelte-i18n';
 
   // Lazy-load the heavy graph component (d3 + force-graph, 1300+ lines) so it
@@ -60,7 +61,7 @@
 
     const cutoff = new SvelteDate();
     cutoff.setDate(cutoff.getDate() - dateRange);
-    const cutoffStr = cutoff.toISOString().slice(0, 10);
+    const cutoffStr = localDayKey(cutoff);
     const searchLower = graphSearchDebounced.toLowerCase();
 
     let nodes = $graphData.nodes.filter((n: GraphNode) => {

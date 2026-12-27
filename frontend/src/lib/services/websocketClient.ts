@@ -263,6 +263,13 @@ export function initWebSocketClient(): () => void {
   };
 
   const handleOnline = () => {
+    // Same readyState guard as handleVisibilityChange: `online` can fire
+    // while a socket is still alive (brief network flap, captive-portal
+    // recovery) — connecting unconditionally leaked a second live socket
+    // and doubled every toast/refetch (#2152).
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
     logger.info('[layout] Back online, reconnecting WebSocket...');
     if (wsReconnectTimeout) clearTimeout(wsReconnectTimeout);
     wsRetryDelay = 1000;
