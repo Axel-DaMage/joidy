@@ -71,7 +71,7 @@
   .btn.danger {
     background: var(--error);
     border-color: var(--error);
-    color: #fff;
+    color: var(--surface);
   }
 
   .btn.danger:hover {

@@ -308,7 +308,7 @@
   .power-btn.shutdown-confirm {
     background: var(--error);
     border-color: var(--error);
-    color: white;
+    color: var(--surface);
     font-weight: 600;
   }
 

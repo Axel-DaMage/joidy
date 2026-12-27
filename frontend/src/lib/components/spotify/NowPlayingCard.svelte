@@ -503,20 +503,20 @@
     width: 44px;
     height: 44px;
     background: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .np-btn-main:hover:not(:disabled) {
     background: var(--accent);
     opacity: 0.9;
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .np-spinner {
     width: 16px;
     height: 16px;
-    border: 2px solid rgba(255, 255, 255, 0.4);
-    border-top-color: #fff;
+    border: 2px solid color-mix(in srgb, currentColor 40%, transparent);
+    border-top-color: currentColor;
     border-radius: 50%;
     animation: np-spin 0.8s linear infinite;
   }

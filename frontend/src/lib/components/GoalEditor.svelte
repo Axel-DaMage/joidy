@@ -588,29 +588,31 @@
   }
 
   .complete-btn {
-    border-color: var(--success, #22c55e);
-    color: var(--success, #22c55e);
+    border-color: var(--success);
+    color: var(--success);
   }
   .complete-btn:hover {
-    background: color-mix(in srgb, var(--success, #22c55e) 15%, transparent);
+    background: color-mix(in srgb, var(--success) 15%, transparent);
+    color: color-mix(in srgb, var(--success) 60%, var(--text-primary));
   }
   .complete-btn.completed {
-    background: var(--success, #22c55e);
-    color: #ffffff;
+    background: var(--success);
+    color: var(--surface);
   }
 
   .delete-btn {
-    border-color: color-mix(in srgb, #ef4444 50%, var(--border));
-    color: #ef4444;
+    border-color: color-mix(in srgb, var(--error) 50%, var(--border));
+    color: var(--error);
   }
   .delete-btn:hover {
-    background: color-mix(in srgb, #ef4444 15%, transparent);
-    border-color: #ef4444;
+    background: color-mix(in srgb, var(--error) 15%, transparent);
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
+    border-color: var(--error);
   }
 
   /* Unsaved-changes dot — same pulse as the note editor toolbar. */
   .unsaved-indicator {
-    color: #fbbf24;
+    color: var(--warning);
     font-size: 18px;
     font-weight: 700;
     line-height: 1;
