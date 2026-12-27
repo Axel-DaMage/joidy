@@ -290,7 +290,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/gmail/messages/{message_id}/unread` | JWT | Mark as unread: add the UNREAD label. | `account_id` | — | `GmailMessageActionOut` |
 | GET | `/integrations/gmail/watch` | JWT | Whether push is configured plus the last watch registration (if any). | `account_id` | — | `GmailWatchStatusOut` |
 | POST | `/integrations/gmail/watch` | JWT | Register Gmail push notifications on the configured Pub/Sub topic — per account when `account_id` is given (#1659): the registration and its historyId cursor land on that row's `watch_state`/`sync_cursor`. | `label_ids`, `account_id` | — | `GmailWatchOut` |
-| DELETE | `/integrations/gmail/watch` | JWT | Stop push notifications (users.stop) and clear the stored state. | `account_id` | — | — |
+| DELETE | `/integrations/gmail/watch` | JWT | Stop push notifications (users.stop) and clear the stored state. | `account_id` | — | `GmailWatchStopOut` |
 | GET | `/integrations/gmail/history` | JWT | Incremental mailbox changes since `start_history_id` — the polling counterpart of users.watch for detecting new mail. | `start_history_id`, `page_token`, `max_results`, `label_id`, `account_id` | — | `GmailHistoryOut` |
 
 ### integrations/google
@@ -394,8 +394,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| POST | `/webhook/obsidian` | No | Receive external Obsidian change notifications. | `secret` | `ObsidianWebhookIn` | — |
-| POST | `/webhook/obsidian/legacy` | No | Legacy webhook endpoint for backward compatibility. | `secret` | `object` | — |
+| POST | `/webhook/obsidian` | No | Receive external Obsidian change notifications. | `secret` | `ObsidianWebhookIn` | `ObsidianWebhookOut` |
+| POST | `/webhook/obsidian/legacy` | No | Legacy webhook endpoint for backward compatibility. | `secret` | `ObsidianLegacyWebhookIn` | `ObsidianLegacyWebhookOut` |
 
 ### personal-streaks
 
