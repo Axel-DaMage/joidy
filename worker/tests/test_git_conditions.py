@@ -85,6 +85,27 @@ class TestResolveConditions(unittest.TestCase):
         assert eff_flag["autoCommit"]["intervalMin"] == 15
         assert eff_flag["commitMessage"] == "vault sync: {{date}}"
 
+    def test_env_defaults_respected_and_not_clobbered_by_partial_save(self):
+        # Partial API save: user only explicitly edited commitMessage; stored
+        # dict still carries API defaults like autoPull.onStartup=True.
+        stored = default_conditions()
+        stored["commitMessage"] = "custom: {{date}}"
+        eff = resolve_conditions(
+            stored=stored,
+            explicit_fields=["commitMessage"],
+            commit_interval_sec_default=120,
+            push_interval_sec_default=300,
+            pull_interval_sec_default=180,
+            auto_push_default=True,
+            pull_on_startup_default=False,
+        )
+        assert eff["commitMessage"] == "custom: {{date}}"
+        assert eff["autoCommit"]["intervalMin"] == 2
+        assert eff["autoPush"]["intervalMin"] == 5
+        assert eff["autoPush"]["onCommit"] is True
+        assert eff["autoPull"]["intervalMin"] == 3
+        assert eff["autoPull"]["onStartup"] is False
+
 
 class TestGitConditionEngine(unittest.TestCase):
     def _make_engine(self, **overrides):

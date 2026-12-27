@@ -149,6 +149,10 @@ def _effective_settings(
         explicit_fields=link_explicit,
         obsidian_cfg=cfg,
         ignore_obsidian_env=settings.ignore_obsidian_git_config,
+        commit_interval_sec_default=settings.git_sync_commit_interval,
+        push_interval_sec_default=settings.git_sync_push_interval,
+        pull_interval_sec_default=settings.git_sync_pull_interval,
+        auto_push_default=settings.git_sync_auto_push,
         pull_on_startup_default=settings.git_sync_pull_on_startup,
         merge_strategy_default=settings.git_sync_merge_strategy,
     )

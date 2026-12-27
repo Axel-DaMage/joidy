@@ -31,8 +31,18 @@ DEFAULT_SETTLE_DEBOUNCE_SEC = 5.0
 RETRY_DELAY_SEC = 60.0
 
 
+def _sec_to_min(sec: int) -> int | float | None:
+    if sec <= 0:
+        return None
+    return (sec // 60) if sec % 60 == 0 else (sec / 60)
+
+
 def default_conditions(
     *,
+    commit_interval_sec: int = 900,
+    push_interval_sec: int = 3600,
+    pull_interval_sec: int = 0,
+    auto_push: bool = False,
     pull_on_startup: bool = True,
     merge_strategy: str = "merge",
 ) -> dict:
@@ -40,20 +50,20 @@ def default_conditions(
     return {
         "autoCommit": {
             "enabled": True,
-            "intervalMin": 15,
+            "intervalMin": _sec_to_min(commit_interval_sec),
             "onChanges": 5,
             "onSave": False,
             "onIdleSec": None,
         },
         "autoPush": {
             "enabled": True,
-            "intervalMin": 60,
-            "onCommit": False,
+            "intervalMin": _sec_to_min(push_interval_sec),
+            "onCommit": auto_push,
             "onCommits": None,
         },
         "autoPull": {
             "enabled": True,
-            "intervalMin": None,
+            "intervalMin": _sec_to_min(pull_interval_sec),
             "onStartup": pull_on_startup,
             "beforePush": True,
         },
@@ -83,6 +93,10 @@ def resolve_conditions(
     obsidian_cfg: dict | None = None,
     *,
     ignore_obsidian_env: bool = False,
+    commit_interval_sec_default: int = 900,
+    push_interval_sec_default: int = 3600,
+    pull_interval_sec_default: int = 0,
+    auto_push_default: bool = False,
     pull_on_startup_default: bool = True,
     merge_strategy_default: str = "merge",
 ) -> dict:
@@ -93,26 +107,40 @@ def resolve_conditions(
       1. Explicit user-set fields (``explicit_fields`` from ``PUT /vault/git/conditions``)
       2. obsidian-git ``data.json`` (unless ``ignore_obsidian_env`` or
          ``ignoreObsidianGitConfig`` is True)
-      3. Stored conditions (non-explicit fields)
-      4. Defaults
+      3. Stored conditions (when ``explicit_fields`` is omitted) / worker env defaults
+      4. Built-in defaults
     """
     eff = default_conditions(
+        commit_interval_sec=commit_interval_sec_default,
+        push_interval_sec=push_interval_sec_default,
+        pull_interval_sec=pull_interval_sec_default,
+        auto_push=auto_push_default,
         pull_on_startup=pull_on_startup_default,
         merge_strategy=merge_strategy_default,
     )
+    has_explicit_list = explicit_fields is not None
     explicit = set(explicit_fields or ())
 
-    # Layer 1: stored conditions over defaults.
+    # Layer 1: stored conditions over env/built-in defaults.
+    # When ``explicit_fields`` is supplied (from the API link payload), apply
+    # only user-explicit keys so unedited API defaults never clobber worker env
+    # settings.
     if isinstance(stored, dict):
         for section in ("autoCommit", "autoPush", "autoPull"):
             sub = stored.get(section)
             if isinstance(sub, dict):
                 for key, val in sub.items():
-                    if key in eff[section]:
+                    if key in eff[section] and (not has_explicit_list or f"{section}.{key}" in explicit):
                         eff[section][key] = val
-        if isinstance(stored.get("commitMessage"), str) and stored["commitMessage"].strip():
+        if (
+            isinstance(stored.get("commitMessage"), str)
+            and stored["commitMessage"].strip()
+            and (not has_explicit_list or "commitMessage" in explicit)
+        ):
             eff["commitMessage"] = stored["commitMessage"]
-        if isinstance(stored.get("ignoreObsidianGitConfig"), bool):
+        if isinstance(stored.get("ignoreObsidianGitConfig"), bool) and (
+            not has_explicit_list or "ignoreObsidianGitConfig" in explicit
+        ):
             eff["ignoreObsidianGitConfig"] = stored["ignoreObsidianGitConfig"]
 
     # Layer 2: obsidian-git data.json overrides unless disabled or explicitly set by user.
