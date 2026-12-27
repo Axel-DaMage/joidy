@@ -4,11 +4,11 @@ Two operating modes:
 
 - **Interactive** (humans): bare ``joidy`` on a TTY opens a guided picker.
 - **Script** (agents): every command accepts flags for all inputs, emits
-  JSON on stdout (default when piped), writes errors to stderr and never
-  blocks on prompts when stdin/stdout is not a TTY.
+  JSON on stdout (default when piped), writes structured errors to stderr
+  and never blocks on prompts when stdin/stdout is not a TTY.
 
-Stack management (``up/down/status/logs/...``) is delegated to
-``scripts/joidy.sh`` — see ``joidy_cli.stack``.
+Stack management (``up/down/status/logs/backup/restore/idle/doctor/...``) is
+delegated to ``scripts/joidy.sh`` — see ``joidy_cli.stack``.
 """
 
 from __future__ import annotations
@@ -16,13 +16,27 @@ from __future__ import annotations
 import typer
 
 from . import __version__, interactive, output, stack
+from .commands import meta as meta_mod
+from .commands.ai import ai_app
+from .commands.analytics import analytics_app
 from .commands.auth import auth_app
+from .commands.calendar import calendar_app
+from .commands.config_cmd import config_app
+from .commands.export import export_app
+from .commands.focus import focus_app
+from .commands.folders import folders_app
+from .commands.gamification import gamification_app
 from .commands.goals import goals_app
+from .commands.inbox import inbox_app
 from .commands.integrations import integrations_app
-from .commands.meta import commands as _commands_cmd
-from .commands.meta import completion as _completion_cmd
+from .commands.mood import mood_app
 from .commands.notes import notes_app
+from .commands.planning import planning_app
+from .commands.ritual import ritual_app
+from .commands.skills import skills_app
 from .commands.streaks import streaks_app
+from .commands.sync import sync_app
+from .commands.tags import tags_app
 from .commands.vault import vault_app
 
 _PASSTHROUGH = {"allow_extra_args": True, "ignore_unknown_options": True}
@@ -32,7 +46,7 @@ app = typer.Typer(
     help=(
         "Joidy — interactive terminal client and agent-native interface. "
         "Run bare `joidy` on a TTY for the interactive picker; every command "
-        "supports --json, --jq and --yes for agents."
+        "supports --json, --output json|table|plain, --jq and --yes for agents."
     ),
     invoke_without_command=True,
     no_args_is_help=False,
@@ -45,20 +59,41 @@ app.add_typer(auth_app, name="auth")
 app.add_typer(notes_app, name="notes")
 app.add_typer(goals_app, name="goals")
 app.add_typer(streaks_app, name="streaks")
+app.add_typer(tags_app, name="tags")
+app.add_typer(skills_app, name="skills")
+app.add_typer(ai_app, name="ai")
+app.add_typer(config_app, name="config")
+app.add_typer(sync_app, name="sync")
+app.add_typer(gamification_app, name="gamification")
 app.add_typer(integrations_app, name="integrations")
 app.add_typer(vault_app, name="vault")
+app.add_typer(inbox_app, name="inbox")
+app.add_typer(ritual_app, name="ritual")
+app.add_typer(focus_app, name="focus")
+app.add_typer(calendar_app, name="calendar")
+app.add_typer(planning_app, name="planning")
+app.add_typer(mood_app, name="mood")
+app.add_typer(folders_app, name="folders")
+app.add_typer(analytics_app, name="analytics")
+app.add_typer(export_app, name="export")
 
 system_app = typer.Typer(help="Manage the Docker stack (delegated to scripts/joidy.sh).", no_args_is_help=True)
 app.add_typer(system_app, name="system")
 
 # Meta commands live at the top level: `joidy commands`, `joidy completion`.
-app.command("commands")(_commands_cmd)
-app.command("completion")(_completion_cmd)
+app.command("commands")(meta_mod.commands)
+app.command("completion")(meta_mod.completion)
 
 
 def _version_callback(value: bool) -> None:
     if value:
         typer.echo(f"joidy {__version__}")
+        raise typer.Exit()
+
+
+def _commands_json_callback(value: bool) -> None:
+    if value:
+        output.emit(meta_mod.manifest(), json_mode=True)
         raise typer.Exit()
 
 
@@ -72,13 +107,34 @@ def _root(
         is_eager=True,
         help="Print version and exit.",
     ),
+    commands_json: bool = typer.Option(
+        False,
+        "--commands-json",
+        callback=_commands_json_callback,
+        is_eager=True,
+        help="Print the full machine-readable command manifest as JSON and exit.",
+    ),
     json: bool = typer.Option(False, "--json", help="Emit raw JSON output.", hidden=True),
-    jq: str = typer.Option(None, "--jq", help="JMESPath output filter.", hidden=True),
+    output_format: str | None = typer.Option(
+        None, "--output", "-o", help="Output format: json, table, or plain.", hidden=True
+    ),
+    jq: str | None = typer.Option(None, "--jq", help="JMESPath output filter.", hidden=True),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompts.", hidden=True),
-    api_url: str = typer.Option(None, "--api-url", help="Joidy API base URL.", hidden=True),
-    token: str = typer.Option(None, "--token", help="Bearer token.", hidden=True),
+    no_color: bool = typer.Option(False, "--no-color", help="Disable ANSI colors.", hidden=True),
+    api_url: str | None = typer.Option(None, "--api-url", help="Joidy API base URL.", hidden=True),
+    token: str | None = typer.Option(None, "--token", help="Bearer token.", hidden=True),
 ) -> None:
-    ctx.obj = {"json": json, "jq": jq, "yes": yes, "api_url": api_url, "token": token}
+    json_errors = json or (output_format is not None and output_format.strip().lower() == "json") or jq is not None
+    output.configure(json_errors=json_errors, no_color=no_color)
+    ctx.obj = {
+        "json": json,
+        "output_format": output_format,
+        "jq": jq,
+        "yes": yes,
+        "no_color": no_color,
+        "api_url": api_url,
+        "token": token,
+    }
     if ctx.invoked_subcommand is None:
         if interactive.is_interactive():
             interactive.run()
@@ -97,7 +153,7 @@ def _stack_cmd(name: str):
     return _cmd
 
 
-for _name in ("up", "update", "down", "restart", "sleep", "wake", "pull", "logs"):
+for _name in ("up", "update", "down", "restart", "sleep", "wake", "pull", "logs", "backup", "restore", "idle", "doctor"):
     app.command(_name, context_settings=_PASSTHROUGH)(_stack_cmd(_name))
     system_app.command(_name, context_settings=_PASSTHROUGH)(_stack_cmd(_name))
 

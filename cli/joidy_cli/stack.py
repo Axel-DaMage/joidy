@@ -38,6 +38,7 @@ STACK_COMMANDS = (
     "backup",
     "restore",
     "idle",
+    "doctor",
     "pull",
 )
 
