@@ -508,6 +508,21 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      # Icon-set freshness gate (#2125): lucideSet.gen.ts / phosphorSet.gen.ts
+      # and the reactive wrappers are committed GENERATED files — a stale
+      # regen silently falls back per-icon at runtime instead of failing the
+      # build. Regenerate (needs node_modules, so after npm ci) and require
+      # zero drift — porcelain catches modified AND added/deleted wrappers.
+      - name: Icon-set freshness (generated files must be current)
+        working-directory: frontend
+        run: |
+          python3 scripts/generate_icon_sets.py
+          if [ -n "$(git status --porcelain -- src/lib/icons/)" ]; then
+            git status --porcelain -- src/lib/icons/
+            echo "::error::Generated icon sets are stale — run 'python3 frontend/scripts/generate_icon_sets.py' and commit the result."
+            exit 1
+          fi
+
       - name: Typecheck
         working-directory: frontend
         run: npm run check
@@ -548,9 +563,15 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-      - name: Unit tests
+      # Coverage floor (#2125): @vitest/coverage-v8 is already configured in
+      # vitest.config.ts (include: src/lib/stores + src/lib/utils) but was
+      # never enabled — bare `vitest run` skips it. Floors = measured totals
+      # on development (local run, 2026-12-28: lines 62.4 / statements 60.2 /
+      # functions 61.3 / branches 54.5) rounded down with headroom;
+      # ratchet up only — matching the api/ai-service/worker convention.
+      - name: Unit tests (vitest + coverage floor)
         working-directory: frontend
-        run: npm run test:run
+        run: npm run test:run -- --coverage --coverage.thresholds.lines=55 --coverage.thresholds.functions=55 --coverage.thresholds.statements=55 --coverage.thresholds.branches=50
 
   cli-tests:
     name: CLI Tests
