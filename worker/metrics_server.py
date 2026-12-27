@@ -74,10 +74,13 @@ class _MetricsHandler(BaseHTTPRequestHandler):
         if _main_loop is None or not _main_loop.is_running():
             self._json(503, {"ok": False, "detail": "worker event loop unavailable"})
             return
+        future = None
         try:
             future = asyncio.run_coroutine_threadsafe(coro, _main_loop)
             self._json(200, future.result(timeout=GIT_OP_TIMEOUT))
         except TimeoutError:
+            if future is not None:
+                future.cancel()
             self._json(504, {"ok": False, "detail": "git operation timed out"})
         except Exception as exc:
             # Type name only — str(exc) can embed repo URLs or paths (#1299).
