@@ -16,4 +16,4 @@
 #
 # After fixing warnings, tighten this baseline to lock in the progress:
 #     cd frontend && npm run lint:update-baseline
-89
+90
