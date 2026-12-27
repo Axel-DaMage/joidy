@@ -559,8 +559,8 @@ a.btn {
 }
 
 .btn-icon {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   display: flex;
   align-items: center;
@@ -1134,12 +1134,13 @@ textarea.input {
   .app-sidebar {
     flex-direction: row;
     justify-content: space-around;
+    justify-content: safe space-around;
     align-items: center;
     border-right: none;
     border-top: 1px solid var(--border);
     padding: var(--s2) 0;
     gap: 0;
-    overflow: visible;
+    overflow-x: auto;
   }
 
   .app-main {
@@ -1154,9 +1155,13 @@ textarea.input {
     display: none;
   }
 
+  /* Touch-friendly nav targets (WCAG 2.5.5 — 44px minimum) */
   .nav-item {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex-shrink: 0;
   }
 
   /* The rail becomes an evenly-spaced bottom bar — no bottom pinning or
@@ -1226,12 +1231,6 @@ textarea.input {
   .vault-sync-indicator {
     display: none;
   }
-
-  /* Touch-friendly nav targets (44px minimum) */
-  .nav-item {
-    width: 44px;
-    height: 44px;
-  }
 }
 
 /* ── Safe area insets (notched devices) ─────────────────────────────────────── */
@@ -1272,6 +1271,41 @@ textarea.input {
   }
   .app-statusbar {
     display: none;
+  }
+}
+
+/* ── Coarse pointer (touch) tap targets (#2055, WCAG 2.5.5 — 44×44px) ────────
+   Desktop fine-pointer keeps the denser 36px nav rail; touch devices widen
+   the rail proportionally so 44px targets keep the same 6px side breathing
+   room without clipping or layout shift. */
+@media (pointer: coarse) {
+  :root {
+    --sidebar-w: 56px;
+  }
+
+  .nav-item {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex-shrink: 0;
+  }
+
+  .btn-icon {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* On coarse pointers where the sidebar is a vertical left rail (tablets or
+   landscape phones), allow vertical scrolling so 44px items never clip when
+   Dev Mode adds extra routes — without affecting fine-pointer tooltip overflow. */
+@media (pointer: coarse) and (min-width: 769px),
+  (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  .app-sidebar {
+    overflow-y: auto;
   }
 }
 
