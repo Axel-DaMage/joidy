@@ -46,7 +46,7 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | # | Documento | Descripción |
 |---|-----------|-------------|
 | 11 | [Accesibilidad](A11Y.md) | Criterios WCAG 2.1 AA, patrones a11y aplicados en el frontend |
-| 12 | [Internacionalización](I18N.md) | Estado actual del i18n y estrategia para multi-idioma |
+| 12 | [Internacionalización](I18N.md) | svelte-i18n: catálogos `locales/<lang>/common.json`, claves y cómo añadir idiomas |
 | 13 | [Guía de Estilo](STYLE_GUIDE.md) | Convenciones de código para frontend y backend |
 | 14 | [Monitoring](MONITORING.md) | Métricas Prometheus, endpoint `/metrics`, Grafana |
 | 15 | [Comunidad](COMMUNITY.md) | Canales de participación, contribuciones, código de conducta |
