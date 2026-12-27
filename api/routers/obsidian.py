@@ -79,9 +79,7 @@ class ObsidianLegacyWebhookIn(BaseModel):
 
     note_id: StrictInt = Field(..., ge=1)
     path: str | None = Field(default=None, max_length=_MAX_WEBHOOK_PATH_LENGTH)
-    remote_mtime: StrictInt | StrictFloat | None = Field(
-        default=None, ge=0, le=_MAX_UNIX_TIMESTAMP, allow_inf_nan=False
-    )
+    remote_mtime: StrictFloat | None = Field(default=None, ge=0, le=_MAX_UNIX_TIMESTAMP, allow_inf_nan=False)
 
 
 class ObsidianLegacyWebhookOut(BaseModel):

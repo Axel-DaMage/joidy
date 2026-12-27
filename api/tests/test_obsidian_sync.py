@@ -493,6 +493,8 @@ def test_obsidian_webhook_openapi_contracts(client):
     legacy_props = components["ObsidianLegacyWebhookIn"]["properties"]
     assert legacy_props["note_id"]["minimum"] == 1
     assert "remote_mtime" in legacy_props
+    assert {"type": "number", "minimum": 0, "maximum": 253_402_300_799} in legacy_props["remote_mtime"]["anyOf"]
+    assert "ge" not in legacy_props["remote_mtime"] and "le" not in legacy_props["remote_mtime"]
     assert "path" in legacy_props
 
     modern_post = paths["/webhook/obsidian"]["post"]
