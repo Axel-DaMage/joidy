@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { globalLevel } from '$lib/stores/gamification';
   import { onMount } from 'svelte';
   import { inView } from '$lib/actions/inView';
@@ -35,12 +36,12 @@
   // Orbits scaled so the outermost (Saturn, rx=42) fits in the 100×100 viewBox
   // center=(50,50), max radius ~44 to leave a 3px margin on each side
   const PLANETS = [
-    ['Mercurio', 12, 4.5,  2,    4, 0  ],
-    ['Venus',    18, 6.5,  2.5,  7, 60 ],
-    ['Tierra',   25, 9,    3,    11, 130],
-    ['Marte',    31, 11,   2.5,  18, 200],
-    ['Júpiter',  37, 13.5, 4,    28, 290],
-    ['Saturno',  42, 15.5, 3.5,  40, 45 ],
+    ['mercury',  12, 4.5,  2,    4, 0  ],
+    ['venus',    18, 6.5,  2.5,  7, 60 ],
+    ['earth',    25, 9,    3,    11, 130],
+    ['mars',     31, 11,   2.5,  18, 200],
+    ['jupiter',  37, 13.5, 4,    28, 290],
+    ['saturn',   42, 15.5, 3.5,  40, 45 ],
   ] as const;
 
   // 100 levels / 6 planets ≈ 16.6 levels per planet
@@ -114,7 +115,7 @@
     {/each}
   </svg>
 
-  <div class="orbit-tag mono">niv {$globalLevel} · {visiblePlanets.length} planeta{visiblePlanets.length !== 1 ? 's' : ''}</div>
+  <div class="orbit-tag mono">{$t('home.orbitStage', { values: { level: $globalLevel, count: visiblePlanets.length } })}</div>
 </div>
 
 <style>

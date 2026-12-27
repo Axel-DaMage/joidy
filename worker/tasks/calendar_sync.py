@@ -90,7 +90,7 @@ async def _run_sync_with_retry(
     return False
 
 
-async def calendar_sync_loop():
+async def calendar_sync_loop() -> None:
     """Trigger a Google Calendar sync periodically (first run after one interval)."""
     while True:
         await asyncio.sleep(settings.calendar_sync_interval)

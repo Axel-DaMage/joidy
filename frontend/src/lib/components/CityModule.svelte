@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { globalLevel } from '$lib/stores/gamification';
   import { inView } from '$lib/actions/inView';
 
@@ -137,7 +138,7 @@
     {/if}
   </svg>
 
-  <div class="city-tag mono">ciudad nivel {$globalLevel}</div>
+  <div class="city-tag mono">{$t('home.cityStage', { values: { level: $globalLevel } })}</div>
 </div>
 
 <style>

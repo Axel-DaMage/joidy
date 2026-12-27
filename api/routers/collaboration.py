@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from config import settings
 from database import get_db
@@ -90,7 +90,7 @@ class CrdtPersistIn(BaseModel):
 
 
 @router.get("/{note_id}/collaborators")
-def get_note_collaborators(note_id: int, db: Session = Depends(get_db)):
+def get_note_collaborators(note_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     """List users currently editing ``note_id`` in the Yjs room."""
     note = db.query(Note).filter(Note.id == note_id).first()
     if note is None:
@@ -105,7 +105,7 @@ def get_note_collaborators(note_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{note_id}/shares")
-def get_note_shares(note_id: int, db: Session = Depends(get_db)):
+def get_note_shares(note_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     """List share links and permissions for ``note_id``."""
     shares = list_shares(db, note_id)
     if shares is None:
@@ -117,7 +117,7 @@ def get_note_shares(note_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{note_id}/shares", status_code=status.HTTP_201_CREATED)
-def create_note_share(note_id: int, payload: ShareCreateIn, db: Session = Depends(get_db)):
+def create_note_share(note_id: int, payload: ShareCreateIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Create a collaborator share link for ``note_id``."""
     try:
         share = create_share(
@@ -140,7 +140,7 @@ def patch_note_share(
     share_id: int,
     payload: ShareUpdateIn,
     db: Session = Depends(get_db),
-):
+) -> dict[str, Any]:
     """Update a share link's role, label, or expiration."""
     try:
         share = update_share(
@@ -160,7 +160,7 @@ def patch_note_share(
 
 
 @router.delete("/{note_id}/shares/{share_id}")
-def revoke_note_share(note_id: int, share_id: int, db: Session = Depends(get_db)):
+def revoke_note_share(note_id: int, share_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Revoke a collaborator share link."""
     deleted = delete_share(db, note_id, share_id)
     if not deleted:
@@ -169,7 +169,7 @@ def revoke_note_share(note_id: int, share_id: int, db: Session = Depends(get_db)
 
 
 @shared_router.get("/{share_token}")
-def get_shared_note(share_token: str, db: Session = Depends(get_db)):
+def get_shared_note(share_token: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Resolve a share token to its note and collaborator role."""
     resolved = resolve_share_token(db, share_token)
     if resolved is None:
@@ -195,7 +195,7 @@ def internal_authorize_collab(
     note_id: int,
     payload: CollabAuthorizeIn,
     db: Session = Depends(get_db),
-):
+) -> dict[str, Any]:
     """Authorize a Yjs WebSocket client and return its role and user profile."""
     return authorize_collab_connection(
         db,
@@ -208,7 +208,7 @@ def internal_authorize_collab(
 
 
 @internal_router.get("/notes/{note_id}/crdt", dependencies=[Depends(_require_internal_auth)])
-def internal_get_crdt(note_id: int, db: Session = Depends(get_db)):
+def internal_get_crdt(note_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Return persisted Yjs CRDT state and Markdown content for ``note_id``."""
     data = get_crdt_state(db, note_id)
     if data is None:
@@ -217,7 +217,7 @@ def internal_get_crdt(note_id: int, db: Session = Depends(get_db)):
 
 
 @internal_router.put("/notes/{note_id}/crdt", dependencies=[Depends(_require_internal_auth)])
-def internal_put_crdt(note_id: int, payload: CrdtPersistIn, db: Session = Depends(get_db)):
+def internal_put_crdt(note_id: int, payload: CrdtPersistIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Persist updated Yjs CRDT state and derived Markdown to ``notes``."""
     try:
         note = persist_crdt_state(

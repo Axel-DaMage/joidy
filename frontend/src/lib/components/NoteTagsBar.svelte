@@ -112,12 +112,12 @@
     class="tag-input"
     bind:value={tagInput}
     onkeydown={onTagKeydown}
-    placeholder="+ etiqueta..."
+    placeholder={$t('noteEditor.tagPlaceholder')}
     aria-label={$t('noteEditor.tagsLabel')}
   />
   {#if $aiSuggestions.length > 0}
     <span class="ai-label" title={$t('aiDisclosure.tagTooltip')}
-      >ia:<span class="visually-hidden"> {$t('aiDisclosure.tagTooltip')}</span></span
+      >{$t('tagChip.aiBadge')}:<span class="visually-hidden"> {$t('aiDisclosure.tagTooltip')}</span></span
     >
     {#each $aiSuggestions as s (s.tag)}
       <button class="suggestion-chip" onclick={() => acceptSuggestion(s.tag)}>
@@ -126,7 +126,7 @@
       <button
         class="dismiss-btn"
         onclick={() => dismissSuggestion(s.tag)}
-        aria-label="Descartar sugerencia">×</button
+        aria-label={$t('noteEditor.dismissSuggestion')}>×</button
       >
     {/each}
   {/if}

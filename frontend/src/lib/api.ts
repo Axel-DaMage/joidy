@@ -2,6 +2,8 @@
 // PUBLIC_API_PORT → VITE_API_URL → hostname:8000, see utils/apiBase.ts,
 // #1487/#1582); SSR uses INTERNAL_API_URL (Docker internal network) when set,
 // otherwise it uses the runtime API URL/port for the native desktop bundle.
+import { get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { browser } from '$app/env';
 import { PUBLIC_API_PORT, PUBLIC_API_URL } from '$app/env/public';
 import { showNotification } from './stores/notifications';
@@ -156,7 +158,7 @@ async function req<T>(
         if (!isHandlingLogout) {
           isHandlingLogout = true;
           session.logout();
-          showNotification('Sesión expirada. Por favor, vuelve a iniciar sesión.', 'error');
+          showNotification(get(t)('apiErrors.sessionExpired'), 'error');
         }
         throw new Error(`API ${method} ${path} → 401 Unauthorized`);
       }
@@ -165,7 +167,7 @@ async function req<T>(
         const raw = await res.text().catch(() => res.statusText);
         // Parse JSON error bodies to extract a human-readable message instead
         // of showing raw JSON like {"detail":"VAPID not configured"} (#252).
-        let userMsg = raw || res.statusText || 'Error desconocido';
+        let userMsg = raw || res.statusText || get(t)('apiErrors.unknown');
         try {
           const parsed = JSON.parse(raw);
           // detail may be a structured object (e.g. the GitHub re-auth signal:
@@ -182,7 +184,7 @@ async function req<T>(
 
         // Map non-actionable server errors to friendlier messages
         if (res.status === 502 || res.status === 503) {
-          userMsg = 'El servicio no está disponible temporalmente.';
+          userMsg = get(t)('apiErrors.unavailable');
         }
 
         if (!silent) {
@@ -214,7 +216,7 @@ async function req<T>(
           err.message.includes('Failed to fetch') ||
           err.message.includes('fetch failed'))
       ) {
-        showNotification('Error de red. No se pudo conectar con el servidor.', 'error');
+        showNotification(get(t)('apiErrors.network'), 'error');
       }
       throw error;
     }
@@ -1943,7 +1945,7 @@ export const api = {
         if (!isHandlingLogout) {
           isHandlingLogout = true;
           session.logout();
-          showNotification('Sesión expirada. Por favor, vuelve a iniciar sesión.', 'error');
+          showNotification(get(t)('apiErrors.sessionExpired'), 'error');
         }
         throw new Error('API POST /ai/chat/stream → 401 Unauthorized');
       }

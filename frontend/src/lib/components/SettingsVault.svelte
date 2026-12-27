@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { splitInlineCode } from '$lib/utils/inlineCode';
   import { _ } from 'svelte-i18n';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
@@ -15,7 +16,7 @@
 <div class="section-content">
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
-      <span id="sv-vault-dir-label">Directorio del Vault</span>
+      <span id="sv-vault-dir-label">{$_('settings.vault.directory')}</span>
       {#if isConfigured('obsidian_vault_path')}<span class="configured-badge">✓</span>{/if}
     </div>
     <div
@@ -26,21 +27,19 @@
         type="text"
         class="setting-input mono"
         style="border: none; background: transparent; flex: 1; padding-left: 2px;"
-        placeholder="~/Documentos/notas/mi-vault"
+        placeholder={$_('settings.vault.directoryPlaceholder')}
         aria-labelledby="sv-vault-dir-label"
         autocomplete="off"
         bind:value={systemConfig.obsidian_vault_path}
       />
     </div>
     <p class="hint">
-      Ruta a tu vault desde tu <code>home</code>. Ej:
-      <code>~/Documentos/notas/mi-vault</code>. Al guardar, <code>joidy up</code> expande
-      <code>~</code> automáticamente.
+      {#each splitInlineCode($_('settings.vault.directoryHint')) as part, i (i)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}
     </p>
   </div>
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
-      <span id="sv-daily-folder-label">Carpeta de notas diarias</span>
+      <span id="sv-daily-folder-label">{$_('settings.vault.dailyFolder')}</span>
       {#if isConfigured('daily_notes_folder')}<span class="configured-badge">✓</span>{/if}
     </div>
     <div
@@ -52,7 +51,7 @@
         type="text"
         class="setting-input mono"
         style="border: none; background: transparent; flex: 1; padding-left: 2px;"
-        placeholder="Ejemplo/Daily"
+        placeholder={$_('settings.vault.dailyPlaceholder')}
         aria-labelledby="sv-daily-folder-label"
         autocomplete="off"
         bind:value={systemConfig.daily_notes_folder}
@@ -61,7 +60,7 @@
   </div>
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
-      <span id="sv-objectives-folder-label">Carpeta de objetivos</span>
+      <span id="sv-objectives-folder-label">{$_('settings.vault.objectivesFolder')}</span>
       {#if isConfigured('vault_objectives_folder')}<span class="configured-badge">✓</span>{/if}
     </div>
     <div
@@ -81,7 +80,7 @@
   </div>
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
-      <span id="sv-skills-folder-label">Carpeta de habilidades</span>
+      <span id="sv-skills-folder-label">{$_('settings.vault.skillsFolder')}</span>
       {#if isConfigured('vault_skills_folder')}<span class="configured-badge">✓</span>{/if}
     </div>
     <div
@@ -123,7 +122,7 @@
     </p>
   </div>
   <p class="hint">
-    Joidy escribe sus archivos generados en las carpetas configuradas arriba. Las notas de usuario nunca se sobrescriben.
+    {$_('settings.vault.writeHint')}
   </p>
 </div>
 

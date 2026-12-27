@@ -42,7 +42,7 @@
 
   const {
     content = '',
-    placeholder = 'Escribe algo...',
+    placeholder = '',
     noteId = null,
     collabEnabled = false,
     shareToken = null,

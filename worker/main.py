@@ -10,6 +10,8 @@ import contextlib
 import logging
 import signal
 import sys
+from collections.abc import Callable, Coroutine
+from typing import Any
 
 from logging_config import setup_logging
 from metrics_server import set_main_loop, start_metrics_server
@@ -49,7 +51,7 @@ async def _heartbeat(name: str) -> None:
         await asyncio.sleep(HEARTBEAT_INTERVAL)
 
 
-async def _supervise(name: str, coro_factory) -> None:
+async def _supervise(name: str, coro_factory: Callable[[], Coroutine[Any, Any, Any]]) -> None:
     """Run a background task with restart-on-crash semantics.
 
     Replaces the old ``asyncio.gather(..., return_exceptions=True)`` pattern
@@ -120,9 +122,10 @@ async def _supervise(name: str, coro_factory) -> None:
             await heartbeat
 
 
-async def main():
+async def main() -> None:
     global _shutdown_requested
-    _shutdown_requested = asyncio.Event()
+    shutdown_requested = asyncio.Event()
+    _shutdown_requested = shutdown_requested
     setup_logging()
     logger.info("[worker] Joidy Worker starting...")
 
@@ -141,7 +144,7 @@ async def main():
         asyncio.create_task(_supervise("git_sync", watch_git_sync), name="git_sync"),
     ]
 
-    def shutdown(sig):
+    def shutdown(sig: signal.Signals) -> None:
         # Two-phase graceful shutdown (#371):
         # Phase 1: signal the watcher to stop accepting new filesystem events
         # (shutdown_event) so it can drain its in-memory queue. We do NOT
@@ -153,8 +156,8 @@ async def main():
             if task.get_name() != "vault_watcher":
                 task.cancel()
 
-    async def wait_for_shutdown_request():
-        await _shutdown_requested.wait()
+    async def wait_for_shutdown_request() -> None:
+        await shutdown_requested.wait()
         shutdown(signal.SIGTERM)
 
     shutdown_waiter = asyncio.create_task(wait_for_shutdown_request())
@@ -167,7 +170,7 @@ async def main():
             )
     else:
         for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, lambda s=sig: shutdown(s))
+            loop.add_signal_handler(sig, shutdown, sig)
 
     try:
         # No return_exceptions=True: _supervise catches and records crashes so

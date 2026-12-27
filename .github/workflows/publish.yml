@@ -21,6 +21,7 @@ jobs:
   docker:
     name: Docker Hub
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
@@ -74,6 +75,7 @@ jobs:
   homebrew:
     name: Homebrew
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     if: github.event_name == 'release' || inputs.version != ''
     permissions:
       contents: read
@@ -145,6 +147,7 @@ jobs:
   sbom:
     name: SBOM & Third-Party Notices
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: docker
     permissions:
       contents: write # gh release upload
@@ -270,6 +273,7 @@ jobs:
   sign:
     name: Cosign keyless image signing
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: docker
     # No `if` gate: whatever the docker job pushed gets signed — release
     # tags on `release`, :latest on a bare dispatch. The digest logic

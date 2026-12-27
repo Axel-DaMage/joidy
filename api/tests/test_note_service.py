@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 # Stub sqlite_vec before importing any app modules
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from database import Base
@@ -219,6 +219,7 @@ class TestUpdateNote(NoteServiceTestBase):
                 content="New " * 50,
                 rebuild_derived_data=False,
             )
+            assert updated is not None
             self.assertEqual(updated.title, "Updated Title")
             self.assertIsNotNone(gami)
 
@@ -245,6 +246,7 @@ class TestUpdateNote(NoteServiceTestBase):
                 tags=["new-tag-a", "new-tag-b"],
                 rebuild_derived_data=False,
             )
+            assert updated is not None
             tag_names = sorted([nt.tag.name for nt in updated.tags])
             self.assertEqual(tag_names, ["new-tag-a", "new-tag-b"])
 

@@ -356,7 +356,7 @@
         {onCollaboratorsChange}
         onCollabStatusChange={handleCollabStatusChange}
         content={wysiwygContent}
-        placeholder="Escribe algo... (guardado automático)"
+        placeholder={$t('noteEditor.visualPlaceholder')}
         onContentChange={handleWysiwygChange}
         onSave={handleSave}
       />
@@ -386,7 +386,7 @@
         onclick={syncVimCaret}
         onkeyup={syncVimCaret}
         onscroll={syncScroll}
-        placeholder="Escribe en markdown... (guardado automático, Ctrl+P para preview)"
+        placeholder={$t('noteEditor.markdownPlaceholder')}
         aria-label={$t('noteEditor.contentLabel')}
         spellcheck="false"></textarea>
     </div>

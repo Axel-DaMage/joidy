@@ -27,7 +27,7 @@
       return await res.blob();
     } catch (e) {
       logger.error('[share] export PNG failed:', e);
-      showNotification('No se pudo generar la imagen.', 'error');
+      showNotification($t('shareAchievement.imageError'), 'error');
       return null;
     }
   }
@@ -50,7 +50,7 @@
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      showNotification('Imagen descargada.', 'success');
+      showNotification($t('shareAchievement.downloaded'), 'success');
     } finally {
       busy = false;
     }
@@ -63,15 +63,15 @@
       const blob = await exportPng();
       if (!blob) return;
       if (!navigator.clipboard || !window.ClipboardItem) {
-        showNotification('Tu navegador no soporta copiar imágenes.', 'error');
+        showNotification($t('shareAchievement.copyUnsupported'), 'error');
         return;
       }
       const item = new ClipboardItem({ 'image/png': blob });
       await navigator.clipboard.write([item]);
-      showNotification('Imagen copiada al portapapeles.', 'success');
+      showNotification($t('shareAchievement.copied'), 'success');
     } catch (e) {
       logger.error('[share] copy to clipboard failed:', e);
-      showNotification('No se pudo copiar al portapapeles.', 'error');
+      showNotification($t('shareAchievement.copyError'), 'error');
     } finally {
       busy = false;
     }
@@ -97,7 +97,7 @@
     </div>
 
     <p class="privacy-notice">
-      Se compartirá solo el logro, no tus datos personales.
+      {$t('shareAchievement.privacy')}
     </p>
 
     <div class="share-actions">

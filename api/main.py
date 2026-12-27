@@ -1,9 +1,11 @@
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC
 from pathlib import Path
 from time import perf_counter
+from typing import Any
 
 from config import settings
 from database import init_db
@@ -60,10 +62,11 @@ from services.auth_service import (
 from services.env_file import env_file_permissions, get_env_file, get_persisted
 from services.http_client import aclose_http_clients, http_client
 from services.response_cache import get_cache_stats
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.staticfiles import StaticFiles
+from starlette.types import Scope
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +105,7 @@ async def _goal_evaluation_loop() -> None:
 
 
 class RequestTimingMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         start = perf_counter()
         response: Response = await call_next(request)
         duration_ms = (perf_counter() - start) * 1000
@@ -118,7 +121,7 @@ class RequestTimingMiddleware(BaseHTTPMiddleware):
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging()
 
     # Security guard (#647): refuse to boot in production without an
@@ -252,7 +255,7 @@ class CorsSafetyMiddleware(BaseHTTPMiddleware):
     echoed back if it matches the allowlist.
     """
 
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         try:
             response = await call_next(request)
         except Exception:
@@ -455,7 +458,7 @@ class SafeStaticFiles(StaticFiles):
     _INLINE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"})
 
     @staticmethod
-    def _unauthorized(scope) -> Response | None:
+    def _unauthorized(scope: Scope) -> Response | None:
         """Return a 401 response unless the request carries a valid token."""
         if not _effective_auth_password():
             # Dev bypass, mirroring get_current_user: no AUTH_PASSWORD means
@@ -483,7 +486,7 @@ class SafeStaticFiles(StaticFiles):
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    async def get_response(self, path: str, scope):
+    async def get_response(self, path: str, scope: Scope) -> Response:
         denied = self._unauthorized(scope)
         if denied is not None:
             return denied
@@ -500,7 +503,7 @@ if _uploads_available:
 
 
 @app.get("/health")
-def health():
+def health() -> Any:
     """Liveness + basic dependency check.
 
     Unlike ``/health/ready`` (which performs a full readiness probe including
@@ -531,7 +534,7 @@ def health():
 
 
 @app.get("/health/ready")
-async def health_ready():
+async def health_ready() -> Any:
     """Comprehensive health check for orchestration (Kubernetes, Docker)."""
     from database import engine
     from sqlalchemy import text
@@ -587,13 +590,13 @@ async def health_ready():
 
 
 @app.get("/health/cache")
-def health_cache():
+def health_cache() -> dict[str, Any]:
     """Cache performance metrics for monitoring."""
     return get_cache_stats()
 
 
 @app.get("/debug", dependencies=[Depends(get_current_user)])
-def debug_info():
+def debug_info() -> dict[str, Any]:
     """Debug endpoint with safe diagnostic information.
 
     Disabled in production — exposes internal counts and cache stats that
@@ -604,7 +607,7 @@ def debug_info():
     import sys
     from datetime import datetime
 
-    debug_data = {
+    debug_data: dict[str, Any] = {
         "timestamp": datetime.now(UTC).isoformat(),
         "python_version": sys.version,
     }
@@ -626,13 +629,14 @@ def debug_info():
             """)
             ).fetchone()
 
-            debug_data["database"] = {
-                "notes": result[0],
-                "tags": result[1],
-                "skills": result[2],
-                "goals": result[3],
-                "embedding_failures": result[4],
-            }
+            if result is not None:
+                debug_data["database"] = {
+                    "notes": result[0],
+                    "tags": result[1],
+                    "skills": result[2],
+                    "goals": result[3],
+                    "embedding_failures": result[4],
+                }
     except Exception:
         debug_data["database"] = {"error": "unavailable"}
 
@@ -684,5 +688,5 @@ def debug_info():
 
 
 @app.get("/")
-def root():
+def root() -> dict[str, str]:
     return {"name": "Joidy API", "version": "0.1.0", "docs": "/docs"}
