@@ -39,6 +39,7 @@ from services.http_client import http_client, internal_headers
 from services.mood_service import create_or_update_mood, get_today_mood
 from services.sanitizer import sanitize_title
 from services.timezone_utils import get_local_now
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -356,21 +357,60 @@ async def _dispatch(db: Session, command: str, args: str) -> str:
     return f"Unknown command /{command}. Try /help."
 
 
-def _already_processed(db: Session, update_id: int | None) -> bool:
-    """True when this ``update_id`` was already handled.
+def _try_claim_update(db: Session, base: dict[str, Any]) -> TelegramEvent | None:
+    """Insert the ``received`` ledger row that claims ``update_id`` (#2139).
 
-    Telegram retries webhook deliveries until it gets a 200, so network
-    flakes can deliver the same update twice — dedup keeps ``/note`` from
-    creating duplicate notes.
+    Telegram retries webhook deliveries until it gets a 200, and parallel
+    deliveries can race — the partial unique index
+    ``uq_telegram_events_update_id`` (non-``ignored`` rows) is the
+    exactly-once backstop: the first delivery wins the insert, every other
+    delivery fails it and is deduplicated instead of re-running commands
+    (which used to create duplicate notes/XP). Returns the claimed row, or
+    ``None`` when the ``update_id`` was already claimed.
     """
-    if update_id is None:
-        return False
-    return (
-        db.query(TelegramEvent)
-        .filter(TelegramEvent.update_id == update_id, TelegramEvent.status == "processed")
-        .first()
-        is not None
+    event = TelegramEvent(
+        update_id=base["update_id"],
+        telegram_user_id=base["telegram_user_id"],
+        chat_id=base["chat_id"],
+        message_text=(base["message_text"] or "")[:MAX_STORED_TEXT_CHARS],
+        status="received",
     )
+    db.add(event)
+    try:
+        db.flush()
+    except IntegrityError:
+        # Already claimed — the caller logs the delivery as a duplicate.
+        db.rollback()
+        return None
+    return event
+
+
+def _finish_event(
+    db: Session,
+    claimed: TelegramEvent | None,
+    base: dict[str, Any],
+    *,
+    command: str = "",
+    status: str,
+    response: str = "",
+    error: str | None = None,
+) -> TelegramEvent:
+    """Finalize the claimed row, or write a standalone one (no update_id)."""
+    if claimed is None:
+        return log_event(
+            db,
+            **base,
+            command=command,
+            status=status,
+            response=response,
+            error=error,
+        )
+    claimed.command = command[:32]
+    claimed.status = status
+    claimed.response = (response or "")[:MAX_STORED_TEXT_CHARS]
+    claimed.error = error
+    db.commit()
+    return claimed
 
 
 async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
@@ -400,28 +440,43 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
         log_event(db, **base, status="ignored", response="unsupported update type")
         return {"handled": False, "reason": "unsupported_update"}
 
-    if _already_processed(db, base["update_id"]):
-        log_event(db, **base, status="ignored", response="duplicate update")
-        return {"handled": False, "reason": "duplicate"}
+    # Exactly-once claim BEFORE doing any work (#2139): the unique index on
+    # telegram_events.update_id — not a check-then-insert read — decides
+    # dedup, so parallel deliveries and webhook retries lose the insert
+    # instead of racing past the check and duplicating side effects.
+    claimed: TelegramEvent | None = None
+    if base["update_id"] is not None:
+        claimed = _try_claim_update(db, base)
+        if claimed is None:
+            log_event(db, **base, status="ignored", response="duplicate update")
+            return {"handled": False, "reason": "duplicate"}
 
     if not is_authorized(base["telegram_user_id"]):
-        log_event(db, **base, status="unauthorized", response="sender not in TELEGRAM_ALLOWED_USER_ID")
+        _finish_event(db, claimed, base, status="unauthorized", response="sender not in TELEGRAM_ALLOWED_USER_ID")
         logger.info("Ignoring Telegram update from unauthorized user %s", base["telegram_user_id"])
         return {"handled": False, "reason": "unauthorized"}
 
     parsed = parse_command(text)
     if parsed is None:
         reply = "I only understand commands. Try /help."
-        log_event(db, **base, command="message", status="processed", response=reply)
+        _finish_event(db, claimed, base, command="message", status="processed", response=reply)
     else:
         command, args = parsed
         try:
             reply = await _dispatch(db, command, args)
-            log_event(db, **base, command=command, status="processed", response=reply)
+            _finish_event(db, claimed, base, command=command, status="processed", response=reply)
         except Exception as exc:
             logger.exception("Telegram command /%s failed", command)
             reply = "Something went wrong processing that command."
-            log_event(db, **base, command=command, status="error", response=reply, error=str(exc)[:1000])
+            _finish_event(
+                db,
+                claimed,
+                base,
+                command=command,
+                status="error",
+                response=reply,
+                error=str(exc)[:1000],
+            )
 
     if base["chat_id"]:
         await send_message(base["chat_id"], reply)

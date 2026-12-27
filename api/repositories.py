@@ -15,6 +15,7 @@ from models.goal import Goal, GoalState
 from models.personal_streaks import StreakCheckIn
 from models.skill import Skill
 from services.timezone_utils import get_logical_today
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 
@@ -74,16 +75,34 @@ class UserStatsRepository(BaseRepository[UserStats]):
         read-modify-write cycle on the shared row serializes against
         concurrent writers (#2138). SQLite renders no locking clause —
         the flag is a no-op there.
+
+        Exactly-once on the absent-row path (#2139): two concurrent
+        first-ever events both see no row and both insert — the primary
+        key is the backstop, so the losing flush raises IntegrityError,
+        which we translate into re-reading the winner's row. Must be
+        called before any other pending writes in the caller's
+        transaction: the conflict path issues ``db.rollback()``.
         """
         query = self._db.query(UserStats)
         if for_update:
             query = query.with_for_update()
         stats = query.first()
-        if stats is None:
-            stats = UserStats()
-            self._db.add(stats)
+        if stats is not None:
+            return stats
+        stats = UserStats()
+        self._db.add(stats)
+        try:
             self._db.flush()
-            self._db.refresh(stats)
+        except IntegrityError:
+            # Lost the first-event race — re-read the winner.
+            self._db.rollback()
+            winner = self._db.query(UserStats).first()
+            if winner is None:
+                # Constraint fired but no row exists — not a plain
+                # duplicate-key conflict; surface the real error.
+                raise
+            return winner
+        self._db.refresh(stats)
         return stats
 
 
@@ -105,6 +124,35 @@ class StreakRecordRepository(BaseRepository[StreakRecord]):
         # writes into StreakRecord.activity_date (#1818).
         today = get_logical_today()
         return self._db.query(StreakRecord).filter(StreakRecord.activity_date == today).first()
+
+    def get_or_create_today(self, xp_earned: int = 0) -> tuple[StreakRecord, bool]:
+        """Return today's record, creating it if missing.
+
+        Race-safe (#2139): the INSERT runs inside a SAVEPOINT, so a losing
+        concurrent insert under the ``activity_date`` unique constraint is
+        translated into re-reading the winner instead of an IntegrityError
+        bubbling up as a 500. Returns ``(record, created)``.
+        """
+        existing = self.get_today()
+        if existing is not None:
+            return existing, False
+        record = StreakRecord(activity_date=get_logical_today(), xp_earned=xp_earned)
+        try:
+            with self._db.begin_nested():
+                self._db.add(record)
+                self._db.flush()
+        except IntegrityError:
+            # On most versions the savepoint rollback already detaches the
+            # losing object; expunge defensively so a later flush can never
+            # retry the failed insert.
+            if record in self._db:
+                self._db.expunge(record)
+            winner = self.get_today()
+            if winner is None:
+                raise
+            return winner, False
+        self._db.refresh(record)
+        return record, True
 
 
 # ─── GitHub ──────────────────────────────────────────────────────────────────
