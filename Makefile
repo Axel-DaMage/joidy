@@ -102,6 +102,7 @@ setup: ## First-time setup: copy .env, create data directories
 
 dev: ## Start all services in development mode (with hot reload)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
 	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
@@ -109,6 +110,7 @@ dev: ## Start all services in development mode (with hot reload)
 
 dev-d: ## Start all services in development mode (detached)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
 	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
@@ -116,6 +118,7 @@ dev-d: ## Start all services in development mode (detached)
 
 dev-reset: ## Recreate all services in development mode from scratch (one command)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
 	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
@@ -131,6 +134,7 @@ dev-reset: ## Recreate all services in development mode from scratch (one comman
 # case: project name + ai/backup profile flags read from .env.
 prod: ## Start all services in production mode (prefer `joidy up` for port fallback + power mgmt)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
 	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
@@ -397,6 +401,7 @@ start: ## 🚀 Quick start: setup + start all services
 		exit 1; \
 	fi
 	@echo "Step 1: Setting up environment..."
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@if [ ! -f .env ]; then \
 		cp .env.example .env; \
