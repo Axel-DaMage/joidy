@@ -407,7 +407,7 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
 
     async def test_init_vault_repo_reuses_existing_repo_and_uses_joidy_origin(self):
         """#770: non-destructive on existing repo with origin taken and dirty tree."""
-        other_remote = self.tmp_path / "other.git"
+        other_remote = self.tmp / "other.git"
         other_remote.mkdir()
         _git("init", "--bare", cwd=other_remote)
 
@@ -433,7 +433,7 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
     async def test_init_vault_repo_push_failure_reports_step_and_commit_sha(self):
         """#770: push failure reports failedStep='push' while preserving commitSha."""
         (self.vault / "note.md").write_text("hello\n")
-        missing_remote = str(self.tmp_path / "does-not-exist.git")
+        missing_remote = str(self.tmp / "does-not-exist.git")
         git = GitService(self.vault)
         res = await git.init_vault_repo(missing_remote, branch="main", auto_push=True)
         assert res["ok"] is False
@@ -444,7 +444,7 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
 
     async def test_init_vault_repo_isolates_vault_nested_in_parent_repo(self):
         """#770: a vault nested inside an enclosing git repo gets its own .git."""
-        parent = self.tmp_path / "enclosing"
+        parent = self.tmp / "enclosing"
         parent.mkdir()
         _git("init", cwd=parent)
         _commit_file(parent, "secret.txt", "do not publish")
