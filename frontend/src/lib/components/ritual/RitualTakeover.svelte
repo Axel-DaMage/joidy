@@ -546,7 +546,7 @@
           <div
             class="ritual-step"
             class:calendar-step={currentStep.id === 'schedule' && ctx.calendarAvailable}
-            class:fill-step={currentStep.id === 'choose'}
+            class:fill-step={currentStep.id === 'choose' || currentStep.id === 'launch'}
             tabindex="-1"
             bind:this={stepEl}
             in:rise={{ duration: 280 }}

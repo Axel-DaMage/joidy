@@ -10,9 +10,10 @@
    */
   import { t } from 'svelte-i18n';
   import type { Goal } from '$lib/api';
+  import { renderMarkdown } from '$lib/utils/markdown';
   import { rise, popIn, staggerDelay } from '$lib/utils/motion';
   import StreakIcon from '$lib/components/StreakIcon.svelte';
-  import { Rocket, Target, Layers, CalendarClock, Feather } from '$lib/icons';
+  import { Target, Layers, CalendarClock, Feather } from '$lib/icons';
 
   /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
@@ -39,12 +40,12 @@
 
   // Recap card inherits the primary goal's own color (StepChoose contract).
   const goalColor = $derived(primaryGoal?.color || 'var(--xp)');
+  const descriptionHtml = $derived(
+    primaryGoal?.description?.trim() ? renderMarkdown(primaryGoal.description) : ''
+  );
 </script>
 
 <div class="step-card" style="--goal-color: {goalColor}">
-  <header class="step-card-head">
-    <span class="label">{$t('ritual.steps.launch.label')}</span>
-  </header>
   <h2 class="step-title">{$t('ritual.steps.launch.title')}</h2>
   <p class="step-hint">{$t('ritual.steps.launch.hint')}</p>
 
@@ -62,43 +63,18 @@
     <!-- Day detail (#2086 owner review): the selected goal's description and
          the routine template picked while scheduling — a quiet block under
          the hero. -->
-    {#if primaryGoal?.description || primaryTemplateTitle}
-      <div class="launch-notes">
-        {#if primaryGoal?.description}
-          <p class="launch-desc">{primaryGoal.description}</p>
-        {/if}
-        {#if primaryTemplateTitle}
-          <span class="launch-note-line">
-            <span class="note-label">{$t('ritual.schedule.template')}</span>
-            <span class="note-value">{primaryTemplateTitle}</span>
-          </span>
-        {/if}
-      </div>
-    {/if}
-
-    <ul class="launch-facts">
-      <li class="fact">
-        <span class="fact-label">
-          <Layers size={13} />
-          {$t('ritual.launch.secondary')}
+    <div class="launch-notes">
+      {#if descriptionHtml}
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by renderMarkdown -->
+        <div class="launch-desc">{@html descriptionHtml}</div>
+      {/if}
+      {#if primaryTemplateTitle}
+        <span class="launch-note-line">
+          <span class="note-label">{$t('ritual.schedule.template')}</span>
+          <span class="note-value">{primaryTemplateTitle}</span>
         </span>
-        <span class="fact-value mono">{secondaryCount}</span>
-      </li>
-      <li class="fact">
-        <span class="fact-label">
-          <CalendarClock size={13} />
-          {$t('ritual.launch.blocks')}
-        </span>
-        <span class="fact-value mono">{blockCount}</span>
-      </li>
-      <li class="fact">
-        <span class="fact-label">
-          <Feather size={13} />
-          {$t('ritual.launch.lights')}
-        </span>
-        <span class="fact-value mono">{lightTaskIds.length}</span>
-      </li>
-    </ul>
+      {/if}
+    </div>
 
     <div class="launch-duration">
       <span class="label">{$t('ritual.launch.duration')}</span>
@@ -125,12 +101,31 @@
         />
       </div>
     </div>
-
-    <p class="launch-note caption">
-      <Rocket size={11} />
-      {$t('ritual.launch.focusNote')}
-    </p>
   </div>
+
+  <ul class="launch-facts">
+    <li class="fact">
+      <span class="fact-label">
+        <Layers size={13} />
+        {$t('ritual.launch.secondary')}
+      </span>
+      <span class="fact-value mono">{secondaryCount}</span>
+    </li>
+    <li class="fact">
+      <span class="fact-label">
+        <CalendarClock size={13} />
+        {$t('ritual.launch.blocks')}
+      </span>
+      <span class="fact-value mono">{blockCount}</span>
+    </li>
+    <li class="fact">
+      <span class="fact-label">
+        <Feather size={13} />
+        {$t('ritual.launch.lights')}
+      </span>
+      <span class="fact-value mono">{lightTaskIds.length}</span>
+    </li>
+  </ul>
 </div>
 
 <style>
@@ -138,18 +133,14 @@
      the goal-colored .launch-recap below is the content surface. */
   .step-card {
     display: flex;
+    flex: 1;
+    min-height: 0;
     flex-direction: column;
     gap: var(--s3);
     align-items: center;
     width: 100%;
     padding: var(--s2) 0;
     text-align: center;
-  }
-
-  .step-card-head {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
   }
 
   .step-title {
@@ -172,10 +163,12 @@
   .launch-recap {
     display: flex;
     flex-direction: column;
-    gap: var(--s4);
+    gap: var(--s3);
+    flex: 1;
+    min-height: 0;
     width: 100%;
     margin-top: var(--s2);
-    padding: var(--s4);
+    padding: var(--s3) var(--s4);
     border: 1px solid color-mix(in srgb, var(--goal-color) 38%, var(--border));
     border-left: 3px solid var(--goal-color);
     border-radius: var(--r);
@@ -217,23 +210,46 @@
     flex-shrink: 0;
   }
 
-  /* Quiet detail block under the hero — description + note/template picks. */
+  /* The description takes the card's spare height; no scrollbar, an
+     overlong one fades out at the bottom edge. */
   .launch-notes {
     display: flex;
+    flex: 1;
+    min-height: 0;
     flex-direction: column;
     gap: var(--s1_5);
   }
 
   .launch-desc {
-    margin: 0;
-    font-size: 13px;
-    color: var(--text-secondary);
-    line-height: 1.5;
+    flex: 1;
+    min-height: 0;
     overflow: hidden;
-    display: -webkit-box;
-    line-clamp: 3;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
+    mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+    font-size: 14px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+  }
+
+  .launch-desc :global(:is(p, ul, ol, pre, blockquote, table)) {
+    margin: 0 0 var(--s2);
+  }
+
+  .launch-desc :global(:is(ul, ol)) {
+    padding-left: var(--s4);
+  }
+
+  .launch-desc :global(:is(h1, h2, h3, h4)) {
+    margin: var(--s3) 0 var(--s1_5);
+    font-size: 15px;
+    color: var(--text-primary);
+  }
+
+  .launch-desc :global(> :first-child) {
+    margin-top: 0;
+  }
+
+  .launch-desc :global(a) {
+    color: var(--link);
   }
 
   .launch-note-line {
@@ -261,13 +277,16 @@
     white-space: nowrap;
   }
 
-  /* Fact list — aligned label/value rows in the ChartCard dialect. */
+  /* Day counters — one quiet row pinned under the goal card. */
   .launch-facts {
     list-style: none;
     margin: 0;
     padding: 0;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--s2);
+    width: 100%;
+    flex-shrink: 0;
   }
 
   .fact {
@@ -275,8 +294,9 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s3);
-    padding: var(--s2) 0;
-    border-top: 1px solid var(--border-light);
+    padding: var(--s2) var(--s3);
+    border: 1px solid var(--border-light);
+    border-radius: var(--r);
   }
 
   .fact-label {
@@ -370,12 +390,5 @@
   .dur-input::-webkit-inner-spin-button {
     -webkit-appearance: none;
     margin: 0;
-  }
-
-  .launch-note {
-    margin: 0;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s1);
   }
 </style>
