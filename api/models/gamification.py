@@ -1,7 +1,8 @@
+import json
 from datetime import date, datetime
 
 from database import Base
-from sqlalchemy import Date, DateTime, Index, Integer, String, func, text
+from sqlalchemy import Date, DateTime, Index, Integer, String, event, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -16,6 +17,12 @@ class XPEvent(Base):
     # a stable dedup key (e.g. "pomodoro:<uuid>", "goal:<id>"). NULL means the
     # event is not dedup-guarded; the partial unique index ignores NULLs.
     dedup_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Note attribution (#2016): populated on insert from
+    # ``metadata_json.note_id`` so XP reversal on note delete filters an
+    # indexed column instead of LIKE-scanning the JSON text. Plain indexed
+    # column, no FK — ledger rows must keep their attribution after the note
+    # is gone (a ``note_deleted`` row references a dead note by design).
+    note_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
 
     __table_args__ = (
@@ -28,6 +35,26 @@ class XPEvent(Base):
             sqlite_where=text("dedup_key IS NOT NULL"),
         ),
     )
+
+
+@event.listens_for(XPEvent, "before_insert")
+def _xp_event_note_id_from_metadata(_mapper, _connection, target: XPEvent) -> None:
+    """Copy ``metadata_json.note_id`` into the indexed ``note_id`` column.
+
+    Single funnel (#2016): every writer — ``process_event``, the attributed
+    follow-on rows (daily bonus, streak milestones, freeze grants) and the
+    note-service ledger entries — gets the column populated without each
+    call site remembering to set it.
+    """
+    if target.note_id is not None:
+        return
+    try:
+        metadata = json.loads(target.metadata_json or "{}")
+    except (TypeError, ValueError):
+        return
+    note_id = metadata.get("note_id") if isinstance(metadata, dict) else None
+    if isinstance(note_id, int) and not isinstance(note_id, bool):
+        target.note_id = note_id
 
 
 class StreakRecord(Base):
