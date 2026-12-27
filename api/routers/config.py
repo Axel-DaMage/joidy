@@ -52,6 +52,10 @@ CONFIG_KEYS = {
     "app_env": "APP_ENV",
     "ai_service_enabled": "AI_SERVICE_ENABLED",
     "ritual_day_cutoff_hour": "RITUAL_DAY_CUTOFF_HOUR",
+    "git_sync_enabled": "GIT_SYNC_ENABLED",
+    "git_sync_commit_interval": "GIT_SYNC_COMMIT_INTERVAL",
+    "git_sync_push_interval": "GIT_SYNC_PUSH_INTERVAL",
+    "git_sync_merge_strategy": "GIT_SYNC_MERGE_STRATEGY",
 }
 
 # Keys where an empty string is a deliberate "clear" request (e.g. the GitHub
@@ -101,6 +105,10 @@ PUBLIC_KEYS = {
     "app_env": True,
     "ai_service_enabled": True,
     "ritual_day_cutoff_hour": True,
+    "git_sync_enabled": True,
+    "git_sync_commit_interval": True,
+    "git_sync_push_interval": True,
+    "git_sync_merge_strategy": True,
 }
 
 
@@ -135,6 +143,10 @@ class ConfigResponse(BaseModel):
     app_env: str | None = None
     ritual_day_cutoff_hour: str | None = None
     vault_inbox_folder: str | None = None
+    git_sync_enabled: str | None = None
+    git_sync_commit_interval: str | None = None
+    git_sync_push_interval: str | None = None
+    git_sync_merge_strategy: str | None = None
     configured_keys: list[str]
 
 
@@ -163,6 +175,10 @@ class ConfigUpdate(BaseModel):
     telegram_webhook_secret: str | None = None
     secret_key: str | None = None
     ritual_day_cutoff_hour: str | None = None
+    git_sync_enabled: str | None = None
+    git_sync_commit_interval: str | None = None
+    git_sync_push_interval: str | None = None
+    git_sync_merge_strategy: str | None = None
 
 
 @router.get("", response_model=ConfigResponse, dependencies=[Depends(get_current_user)])
@@ -301,6 +317,19 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
             "Cambios en la IA: reinicia el servicio de IA para aplicarlos "
             "(docker compose restart ai-service o el botón de Servicios)."
         )
+    git_sync_keys = {
+        "git_sync_enabled",
+        "git_sync_commit_interval",
+        "git_sync_push_interval",
+        "git_sync_merge_strategy",
+    }
+    if git_sync_keys & update_data.keys():
+        result["requires_restart"] = True
+        result["restart_reason"] = (
+            result.get("restart_reason")
+            or "Vault Git Sync settings updated: restart the worker service to apply them "
+            "(docker compose restart worker)."
+        )
     return result
 
 
@@ -338,6 +367,10 @@ def get_key_description(key: str) -> str:
         "secret_key": "Session signing secret key",
         "app_env": "Application environment (development/production)",
         "ritual_day_cutoff_hour": "Local hour (0-23) at which the ritual day rolls over (default 4)",
+        "git_sync_enabled": "Enable automated vault git sync in the worker (true/false)",
+        "git_sync_commit_interval": "Seconds between automatic vault git commits (default 30)",
+        "git_sync_push_interval": "Seconds between automatic vault git pushes (default 300)",
+        "git_sync_merge_strategy": "Git pull strategy for vault sync (merge or rebase)",
     }
     return descriptions.get(key, "")
 

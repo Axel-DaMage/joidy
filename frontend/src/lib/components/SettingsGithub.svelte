@@ -1,15 +1,17 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { SlidersHorizontal } from '$lib/icons';
+  import { Link, SlidersHorizontal } from '$lib/icons';
   // Lucide dropped brand icons, so DynamicIcon name="Github" never resolved —
   // it pulled the full ~855 kB lucide chunk just to render a Circle fallback
   // (#1543). Phosphor ships the real GitHub mark; import it directly (#257).
   import { GithubLogoIcon } from 'phosphor-svelte';
+  import RepoPicker from './RepoPicker.svelte';
   import SettingsGithubAdvanced from './SettingsGithubAdvanced.svelte';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
   import { showNotification } from '$lib/stores/notifications';
   import { openExternal } from '$lib/utils/openExternal';
+  import { t } from 'svelte-i18n';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
   interface Props {
@@ -37,6 +39,7 @@
   let githubUsernameInput = $state('');
   let githubConnectingUsername = $state(false);
   let showAdvancedGithub = $state(false);
+  let repoPickerOpen = $state(false);
 
   onMount(async () => {
     await checkGithubStatus();
@@ -208,8 +211,16 @@
       {/if}
     </span>
   {:else if githubConnected}
-    <div style="display:flex; align-items:center; gap:8px;">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
       <span class="mono" style="font-size:12px; color: var(--xp);">@{githubUsername}</span>
+      <button
+        type="button"
+        class="intg-btn"
+        onclick={() => (repoPickerOpen = true)}
+      >
+        <Link size={12} />
+        <span>{$t('vaultGit.settings.linkRepoButton')}</span>
+      </button>
       <button class="intg-btn ghost" onclick={disconnectGithub}>Desconectar</button>
     </div>
   {:else}
@@ -274,6 +285,12 @@
 {#if showAdvancedGithub}
   <SettingsGithubAdvanced bind:systemConfig {isConfigured} />
 {/if}
+
+<RepoPicker
+  open={repoPickerOpen}
+  onClose={() => (repoPickerOpen = false)}
+  onLinked={() => (repoPickerOpen = false)}
+/>
 
 <style>
   .row {

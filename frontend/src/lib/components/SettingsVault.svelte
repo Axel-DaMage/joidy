@@ -1,5 +1,8 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n';
+  import { GitBranch, Link, SlidersHorizontal } from '$lib/icons';
+  import RepoPicker from './RepoPicker.svelte';
+  import VaultSyncStatus from './VaultSyncStatus.svelte';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
   interface Props {
@@ -8,7 +11,17 @@
     isConfigured: (key: string) => boolean;
   }
 
-  const { systemConfig = $bindable(), isConfigured }: Props = $props();
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
+  let { systemConfig = $bindable(), isConfigured }: Props = $props();
+
+  let repoPickerOpen = $state(false);
+  let showAdvancedGitSync = $state(false);
+
+  const gitSyncEnabled = $derived(systemConfig.git_sync_enabled === 'true');
+
+  function toggleGitSync() {
+    systemConfig.git_sync_enabled = gitSyncEnabled ? 'false' : 'true';
+  }
 </script>
 
 <!-- Vault — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
@@ -125,7 +138,107 @@
   <p class="hint">
     Joidy escribe sus archivos generados en las carpetas configuradas arriba. Las notas de usuario nunca se sobrescriben.
   </p>
+
+  <!-- Vault Git Sync (#769) -->
+  <div class="git-sync-section">
+    <div class="git-sync-header">
+      <div class="row-label">
+        <GitBranch size={14} />
+        <span class="git-sync-title">{$_('vaultGit.settings.sectionTitle')}</span>
+      </div>
+      <button
+        type="button"
+        class="git-sync-link-btn"
+        onclick={() => (repoPickerOpen = true)}
+      >
+        <Link size={12} />
+        <span>{$_('vaultGit.settings.linkRepoButton')}</span>
+      </button>
+    </div>
+
+    <VaultSyncStatus onOpenPicker={() => (repoPickerOpen = true)} />
+
+    <div class="row">
+      <div class="row-label">
+        <span id="sv-git-sync-enabled-label">{$_('vaultGit.settings.enableLabel')}</span>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={gitSyncEnabled}
+        aria-labelledby="sv-git-sync-enabled-label"
+        class="switch-btn"
+        class:on={gitSyncEnabled}
+        onclick={toggleGitSync}
+      >
+        <span class="switch-thumb"></span>
+      </button>
+    </div>
+    <p class="hint" style="margin-top: 0;">{$_('vaultGit.settings.enableHint')}</p>
+
+    <div>
+      <button
+        type="button"
+        class="advanced-toggle"
+        aria-expanded={showAdvancedGitSync}
+        onclick={() => (showAdvancedGitSync = !showAdvancedGitSync)}
+      >
+        <SlidersHorizontal size={11} />
+        <span>{$_('vaultGit.settings.advancedToggle')}</span>
+      </button>
+    </div>
+
+    {#if showAdvancedGitSync}
+      <div class="git-sync-advanced">
+        <div class="adv-field">
+          <label class="row-label" for="sv-commit-interval">
+            {$_('vaultGit.settings.commitIntervalLabel')}
+          </label>
+          <input
+            id="sv-commit-interval"
+            type="number"
+            min="5"
+            step="5"
+            class="setting-input mono"
+            bind:value={systemConfig.git_sync_commit_interval}
+          />
+        </div>
+        <div class="adv-field">
+          <label class="row-label" for="sv-push-interval">
+            {$_('vaultGit.settings.pushIntervalLabel')}
+          </label>
+          <input
+            id="sv-push-interval"
+            type="number"
+            min="10"
+            step="10"
+            class="setting-input mono"
+            bind:value={systemConfig.git_sync_push_interval}
+          />
+        </div>
+        <div class="adv-field">
+          <label class="row-label" for="sv-merge-strategy">
+            {$_('vaultGit.settings.mergeStrategyLabel')}
+          </label>
+          <select
+            id="sv-merge-strategy"
+            class="setting-input mono"
+            bind:value={systemConfig.git_sync_merge_strategy}
+          >
+            <option value="merge">{$_('vaultGit.settings.strategyMerge')}</option>
+            <option value="rebase">{$_('vaultGit.settings.strategyRebase')}</option>
+          </select>
+        </div>
+      </div>
+    {/if}
+  </div>
 </div>
+
+<RepoPicker
+  open={repoPickerOpen}
+  onClose={() => (repoPickerOpen = false)}
+  onLinked={() => (repoPickerOpen = false)}
+/>
 
 <style>
   .row {
@@ -183,5 +296,118 @@
     font-size: 10px;
     color: var(--success);
     margin-left: 4px;
+  }
+
+  .git-sync-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 16px;
+    padding: 14px;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+  }
+
+  .git-sync-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .git-sync-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .git-sync-link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--text-primary);
+    font-size: 11px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    transition:
+      background var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .git-sync-link-btn:hover {
+    background: var(--hover);
+    border-color: var(--text-muted);
+  }
+
+  .switch-btn {
+    position: relative;
+    width: 34px;
+    height: 18px;
+    padding: 2px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+    transition:
+      background var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .switch-btn.on {
+    background: var(--accent, var(--xp));
+    border-color: var(--accent, var(--xp));
+  }
+  .switch-thumb {
+    display: block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--text-secondary);
+    transition: transform var(--t-fast);
+  }
+  .switch-btn.on .switch-thumb {
+    background: var(--bg);
+    transform: translateX(16px);
+  }
+
+  .advanced-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--text-muted);
+    font-size: 10px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+  }
+  .advanced-toggle:hover {
+    border-color: var(--text-muted);
+    color: var(--text-primary);
+  }
+
+  .git-sync-advanced {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding-top: 6px;
+  }
+
+  .adv-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  @media (max-width: 640px) {
+    .git-sync-advanced {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

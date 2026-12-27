@@ -329,6 +329,7 @@ async def list_repos(
                 "private": r.get("private", False),
                 "url": r["html_url"],
                 "default_branch": r.get("default_branch", "main"),
+                "stargazers_count": r.get("stargazers_count", 0),
                 "updated_at": r["updated_at"],
                 "color": get_repo_color(r["full_name"], is_dark),
             }
@@ -503,6 +504,7 @@ async def list_org_repos(
                 "private": r.get("private", False),
                 "url": r["html_url"],
                 "default_branch": r.get("default_branch", "main"),
+                "stargazers_count": r.get("stargazers_count", 0),
                 "updated_at": r["updated_at"],
                 "color": get_repo_color(r["full_name"], is_dark),
             }
