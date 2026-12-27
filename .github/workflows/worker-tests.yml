@@ -30,6 +30,7 @@ jobs:
   changes:
     name: Detect changed paths
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -57,6 +58,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.worker == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       APP_ENV: test
       LOG_DIR: logs

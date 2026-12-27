@@ -6,7 +6,7 @@ Joidy and external sources (e.g. Obsidian).
 """
 
 from datetime import UTC, datetime
-from typing import cast
+from typing import Any, cast
 
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException
@@ -33,7 +33,7 @@ class ResolveConflictIn(BaseModel):
 
 
 @router.get("/conflicts")
-def get_conflicts(db: Session = Depends(get_db)):
+def get_conflicts(db: Session = Depends(get_db)) -> Any:
     """List all notes with unresolved sync conflicts."""
     conflicts = list_conflicts(db)
     return {"conflicts": conflicts, "count": len(conflicts)}
@@ -44,7 +44,7 @@ def resolve_note_conflict(
     note_id: int,
     payload: ResolveConflictIn,
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Resolve a sync conflict for a specific note.
 
     - ``keep_local``: Discard remote changes, keep DB content.
@@ -72,7 +72,7 @@ def resolve_note_conflict(
 
 
 @router.get("/status")
-def get_sync_status(db: Session = Depends(get_db)):
+def get_sync_status(db: Session = Depends(get_db)) -> Any:
     """Return the current vault sync status (#73).
 
     Provides the last sync time, the number of pending conflicts, and the

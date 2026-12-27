@@ -68,9 +68,9 @@
           ? `![${result.filename}](${result.url})`
           : `[${result.filename}](${result.url})`;
       insertAtCursor(insertion);
-      showNotification(`${type === 'image' ? 'Imagen' : 'Archivo'} subido`, 'success');
+      showNotification($t(type === 'image' ? 'noteEditor.imageUploaded' : 'noteEditor.fileUploaded'), 'success');
     } catch (e) {
-      showNotification(e instanceof Error ? e.message : 'Error subiendo archivo', 'error');
+      showNotification(e instanceof Error ? e.message : $t('noteEditor.uploadError'), 'error');
     } finally {
       uploading = false;
       if (imageInputEl) imageInputEl.value = '';
@@ -267,8 +267,8 @@
           aria-live="polite">-- {vimMode === 'insert' ? 'INSERT' : 'NORMAL'} --</span
         >
       {/if}
-      <span class="stat">{wordCount} palabras</span>
-      <span class="stat">{charCount} caracteres</span>
+      <span class="stat">{$t('editorStatus.words', { values: { count: wordCount } })}</span>
+      <span class="stat">{$t('editorStatus.characters', { values: { count: charCount } })}</span>
 
       <button
         class="toolbar-btn icon-only"
@@ -290,7 +290,7 @@
         aria-pressed={wysiwygMode}
       >
         <Type size={14} />
-        <span>{wysiwygMode ? 'Raw' : 'Visual'}</span>
+        <span>{wysiwygMode ? $t('noteEditor.rawMode') : $t('noteEditor.visualMode')}</span>
       </button>
 
       <button
@@ -302,7 +302,7 @@
         aria-pressed={previewMode}
       >
         {#if previewMode}<EyeOff size={14} />{:else}<Eye size={14} />{/if}
-        <span>{previewMode ? 'Editor' : 'Vista previa'}</span>
+        <span>{previewMode ? $t('noteEditor.editorMode') : $t('noteEditor.previewShort')}</span>
       </button>
 
       <!-- Autosave status — saving is automatic (2s debounce, Ctrl+S forces
@@ -310,11 +310,11 @@
            affordance. States: dirty dot while typing → "Guardando…" →
            "✓ Guardado" flash. -->
       {#if saving}
-        <span class="save-state" class:saving title="Guardando…">Guardando…</span>
+        <span class="save-state" class:saving title={$t('editorStatus.saving')}>{$t('editorStatus.saving')}</span>
       {:else if saved}
-        <span class="save-state saved" title="Cambios guardados">✓ Guardado</span>
+        <span class="save-state saved" title={$t('editorStatus.savedHint')}>{$t('editorStatus.saved')}</span>
       {:else if hasUnsavedChanges}
-        <span class="unsaved-indicator" title="Cambios sin guardar — se guardan automáticamente">·</span>
+        <span class="unsaved-indicator" title={$t('editorStatus.unsavedHint')}>·</span>
       {/if}
 
       {#if note}
@@ -323,14 +323,14 @@
         <button
           class="toolbar-btn danger-btn"
           onclick={onDelete}
-          title="Eliminar nota"
-          aria-label="Eliminar nota"
+          title={$t('noteEditor.deleteNote')}
+          aria-label={$t('noteEditor.deleteNote')}
         >
           <Trash2 size={14} />
         </button>
       {/if}
 
-      <button class="toolbar-btn" onclick={onCancel} title="Cerrar" aria-label="Cerrar">
+      <button class="toolbar-btn" onclick={onCancel} title={$t('common.close')} aria-label={$t('common.close')}>
         <X size={14} />
       </button>
     </div>

@@ -31,7 +31,7 @@
     if (data) {
       weather = data;
     } else {
-      error = 'No disponible';
+      error = $t('widgets.weatherUnavailable');
     }
     loading = false;
   }

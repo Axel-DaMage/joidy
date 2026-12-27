@@ -55,7 +55,7 @@
         if (destroyed || !googleConnected) return;
         stopPolling();
         googleConnecting = false;
-        showNotification('Google conectado correctamente', 'success');
+        showNotification($t('settings.google.connected'), 'success');
       });
     } else if (googleConnecting) {
       stopPolling();
@@ -113,18 +113,18 @@
         if (googleConnected) {
           stopPolling();
           googleConnecting = false;
-          showNotification('Google conectado correctamente', 'success');
+          showNotification($t('settings.google.connected'), 'success');
         }
       }, 3000);
       googlePollTimeout = setTimeout(() => {
         stopPolling();
         googleConnecting = false;
         if (!googleConnected && !destroyed) {
-          googleError = 'Se agotó el tiempo de espera (5 min). Intenta de nuevo.';
+          googleError = $t('settings.google.timeout');
         }
       }, 300000);
     } catch (e) {
-      googleError = e instanceof Error ? e.message : 'Error iniciando autenticación con Google';
+      googleError = e instanceof Error ? e.message : $t('settings.google.authStartError');
       googleConnecting = false;
     }
   }
@@ -135,9 +135,9 @@
     try {
       await api.google.disconnect();
       googleConnected = false;
-      showNotification('Google desconectado', 'info');
+      showNotification($t('settings.google.disconnected'), 'info');
     } catch (e) {
-      googleError = e instanceof Error ? e.message : 'Error al desconectar Google';
+      googleError = e instanceof Error ? e.message : $t('settings.google.disconnectError');
     }
   }
 
@@ -145,9 +145,9 @@
     testingGmail = true;
     try {
       await api.google.gmail(10);
-      showNotification('Gmail OK: token válido y leído con éxito', 'success');
+      showNotification($t('settings.google.gmailOk'), 'success');
     } catch (e) {
-      showNotification('Gmail falló: ' + (e instanceof Error ? e.message : 'error'), 'error');
+      showNotification($t('settings.google.gmailFailed', { values: { error: e instanceof Error ? e.message : 'error' } }), 'error');
     } finally {
       testingGmail = false;
     }
@@ -163,35 +163,35 @@
       <GoogleLogoIcon size={13} />
       <span>Google (Calendar · Tasks · Gmail · Contacts)</span>
       {#if googleConnected}
-        <span class="intg-status on"><span class="dot"></span>Conectado</span>
+        <span class="intg-status on"><span class="dot"></span>{$t('settings.status.connected')}</span>
       {:else if isConfigured('google_client_id')}
-        <span class="intg-status warn"><span class="dot"></span>+ configurado</span>
+        <span class="intg-status warn"><span class="dot"></span>{$t('settings.google.configured')}</span>
       {:else}
-        <span class="intg-status off"><span class="dot"></span>No conectado</span>
+        <span class="intg-status off"><span class="dot"></span>{$t('settings.status.disconnected')}</span>
       {/if}
     </div>
 
     <div class="row-actions">
       {#if googleConnecting}
         <span class="mono" style="font-size: 12px; color: var(--text-muted);">
-          Abre la ventana de Google y da permiso… (esperando hasta 5 min)
+          {$t('settings.google.waiting')}
         </span>
       {:else if googleConnected}
         <button class="intg-btn ghost" onclick={testGmail} disabled={testingGmail}>
-          {testingGmail ? 'Probando...' : 'Probar Gmail'}
+          {testingGmail ? $t('settings.google.testing') : $t('settings.google.testGmail')}
         </button>
-        <button class="intg-btn ghost" onclick={disconnectGoogle}>Desconectar</button>
+        <button class="intg-btn ghost" onclick={disconnectGoogle}>{$t('settings.status.disconnect')}</button>
       {:else if isConfigured('google_client_id')}
-        <button class="intg-btn" onclick={startGoogleAuth}>Conectar con Google</button>
+        <button class="intg-btn" onclick={startGoogleAuth}>{$t('settings.google.connect')}</button>
       {:else}
         <button
           class="intg-btn"
           onclick={() => {
             showAdvancedGoogle = true;
-            showNotification('Pega tu Client ID y Secret de Google y guarda', 'info');
+            showNotification($t('settings.google.pasteCredentials'), 'info');
           }}
         >
-          Configurar
+          {$t('settings.google.configure')}
         </button>
       {/if}
     </div>
@@ -206,7 +206,7 @@
       style="display: flex; flex-direction: column; gap: 8px; border-left: 2px solid var(--border); padding-left: 12px; margin-left: 4px;"
     >
       <p class="hint" style="margin: 0; font-weight: 500;">
-        Credenciales avanzadas de Google (se guardan automáticamente al Conectar, o con Ctrl+S):
+        {$t('settings.google.advancedCredentials')}
       </p>
       <div style="display: flex; flex-direction: column; gap: 4px;">
         <div class="row-label" style="font-size: 11px;">
@@ -215,7 +215,7 @@
             target="_blank"
             rel="noopener noreferrer"
             class="external-setting-link"
-            title="Abrir Google Cloud Console — credenciales OAuth"
+            title={$t('settings.google.openConsole')}
           >
             <span>Google OAuth Client ID</span>
             <ExternalLink size={10} />
@@ -229,7 +229,7 @@
           class="setting-input mono"
           style="font-size: 11px; padding: 4px 8px;"
           placeholder={isConfigured('google_client_id')
-            ? '•••••••••••••••••••••••• (configurado)'
+            ? `•••••••••••••••••••••••• (${$t('settings.google.configuredShort')})`
             : '1234567890-abc.apps.googleusercontent.com'}
           aria-label="Google OAuth Client ID"
           autocomplete="off"
@@ -257,7 +257,7 @@
           class="setting-input mono"
           style="font-size: 11px; padding: 4px 8px;"
           placeholder={isConfigured('google_client_secret') && !systemConfig.google_client_secret
-            ? '•••••••••••••••• (configurado)'
+            ? `•••••••••••••••• (${$t('settings.google.configuredShort')})`
             : 'GOCSPX-...'}
           aria-label="Google OAuth Client Secret"
           autocomplete="off"
@@ -279,8 +279,7 @@
           bind:value={systemConfig.google_redirect_uri}
         />
         <p class="hint" style="margin: 0;">
-          Registra este URI exacto en tu OAuth client de Google Cloud (Authorized redirect URIs).
-          Scopes: Calendar, Tasks, Gmail y Contacts (solo lectura).
+          {$t('settings.google.redirectHint')}
         </p>
       </div>
     </div>

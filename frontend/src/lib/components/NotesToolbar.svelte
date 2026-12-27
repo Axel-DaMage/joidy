@@ -167,8 +167,8 @@
     </div>
     <button
       class="icon-btn"
-      title={$allCollapsed ? 'Expandir todo' : 'Comprimir todo'}
-      aria-label={$allCollapsed ? 'Expandir todo' : 'Comprimir todo'}
+      title={$allCollapsed ? $t('notesPage.expandAll') : $t('notesPage.collapseAll')}
+      aria-label={$allCollapsed ? $t('notesPage.expandAll') : $t('notesPage.collapseAll')}
       onclick={toggleCollapseAll}
     >
       <ChevronsUpDown size={13} />
@@ -179,8 +179,8 @@
     <button
       class="icon-btn"
       class:active={$viewMode === 'tree'}
-      title="Vista de carpetas"
-      aria-label="Vista de carpetas"
+      title={$t('notesPage.folderView')}
+      aria-label={$t('notesPage.folderView')}
       aria-pressed={$viewMode === 'tree'}
       onclick={() => {
         $viewMode = 'tree';
@@ -192,8 +192,8 @@
     <button
       class="icon-btn"
       class:active={$viewMode === 'list'}
-      title="Vista de lista"
-      aria-label="Vista de lista"
+      title={$t('notesPage.listView')}
+      aria-label={$t('notesPage.listView')}
       aria-pressed={$viewMode === 'list'}
       onclick={() => {
         $viewMode = 'list';
@@ -242,16 +242,16 @@
 <div class="list-meta">
   <span
     >{$bulkMode
-      ? `${$selectedNoteIds.size} seleccionadas`
-      : `${$totalNotes || $notes.length} notas`}</span
+      ? $t('notesPage.selectedCount', { values: { count: $selectedNoteIds.size } })
+      : $t('notesPage.noteCount', { values: { count: $totalNotes || $notes.length } })}</span
   >
-  {#if $search}<span class="sep">·</span><span>{$filtered.length} resultados</span>{/if}
+  {#if $search}<span class="sep">·</span><span>{$t('notesPage.resultCount', { values: { count: $filtered.length } })}</span>{/if}
   {#if $bulkMode}
     <button
       class="toolbar-btn select-all"
       onclick={$selectedNoteIds.size === $filtered.length ? clearNoteSelection : selectAllNotes}
     >
-      {$selectedNoteIds.size === $filtered.length ? 'Deseleccionar todo' : 'Seleccionar todo'}
+      {$selectedNoteIds.size === $filtered.length ? $t('notesPage.deselectAll') : $t('notesPage.selectAll')}
     </button>
   {/if}
 </div>
@@ -259,7 +259,7 @@
 {#if $bulkMode && $selectedNoteIds.size > 0}
   <div class="bulk-actions">
     <span class="bulk-count"
-      >{$selectedNoteIds.size} nota{#if $selectedNoteIds.size !== 1}s{/if}</span
+      >{$t('notesPage.noteCount', { values: { count: $selectedNoteIds.size } })}</span
     >
     <button
       class="bulk-btn danger"
@@ -279,7 +279,7 @@
           d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
         /></svg
       >
-      Eliminar
+      {$t('common.delete')}
     </button>
     <button class="bulk-btn" onclick={() => openTagDialog('add')}>
       <svg
@@ -293,7 +293,7 @@
           d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"
         /><line x1="7" y1="7" x2="7.01" y2="7" /></svg
       >
-      Etiquetar
+      {$t('notesPage.addTags')}
     </button>
     <button class="bulk-btn" onclick={() => openTagDialog('remove')}>
       <svg
@@ -307,9 +307,9 @@
           d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"
         /><line x1="7" y1="7" x2="7.01" y2="7" /><line x1="15" y1="9" x2="9" y2="15" /></svg
       >
-      Desetiquetar
+      {$t('notesPage.removeTags')}
     </button>
-    <button class="bulk-btn" onclick={() => clearNoteSelection()}> Cancelar </button>
+    <button class="bulk-btn" onclick={() => clearNoteSelection()}>{$t('common.cancel')}</button>
   </div>
 {/if}
 

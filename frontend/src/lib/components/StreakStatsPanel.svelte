@@ -10,7 +10,7 @@
   <div class="stats-panel">
     <div class="stats-header">
       <ChartNoAxesColumn size={12} />
-      <span>RESUMEN GLOBAL</span>
+      <span>{$t('streakStats.summary')}</span>
     </div>
 
     <div class="stats-grid">
@@ -32,15 +32,15 @@
       <div class="longest-info">
         <span class="longest-label">{$t('streakStats.longestStreak')}</span>
         <span class="longest-name mono">{stats.longest_name}</span>
-        <span class="longest-days">{stats.longest_ever} días</span>
+        <span class="longest-days">{$t('streakStats.days', { values: { count: stats.longest_ever } })}</span>
       </div>
     {/if}
 
     <div class="tracker-row">
       <Calendar size={11} />
-      <span>{stats.days_tracked} días trackeados</span>
+      <span>{$t('streakStats.daysTracked', { values: { count: stats.days_tracked } })}</span>
       <span class="sep">·</span>
-      <span>{stats.total_checkins} check-ins totales</span>
+      <span>{$t('streakStats.totalCheckins', { values: { count: stats.total_checkins } })}</span>
     </div>
   </div>
 {/if}

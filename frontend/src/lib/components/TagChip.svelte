@@ -49,7 +49,7 @@
 >
   {displayTagName(tag)}
   {#if isAI}
-    <span class="ai-badge" title={$t('tagChip.aiSuggestion')}>ia</span>
+    <span class="ai-badge" title={$t('tagChip.aiSuggestion')}>{$t('tagChip.aiBadge')}</span>
   {/if}
   {#if removable}
     <button onclick={handleRemove} aria-label={$t('tagChip.removeTag', { values: { name: displayTagName(tag) } })}>×</button>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { splitInlineCode } from '$lib/utils/inlineCode';
   import { t } from 'svelte-i18n';
 
   interface ColorGroup {
@@ -209,7 +210,7 @@
         {#if activeSection === 'groups'}
           <div class="accordion-content">
             <p class="section-desc">
-              Pinta nodos según consultas (ej. <code>tag:idea</code>, <code>title:nota</code>)
+              {#each splitInlineCode($t('knowledgeGraphForce.colorGroupsHint')) as part, i (i)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}
             </p>
 
             <div class="groups-list">
@@ -225,8 +226,8 @@
                   <input
                     type="text"
                     class="group-query-input"
-                    placeholder="tag:idea o palabra clave..."
-                    aria-label="{$t('knowledgeGraphForce.colorGroups')} {idx + 1} query"
+                    placeholder={$t('knowledgeGraphForce.queryPlaceholder')}
+                    aria-label={$t('knowledgeGraphForce.queryLabel', { values: { index: idx + 1 } })}
                     bind:value={group.query}
                     oninput={saveGroups}
                   />
@@ -241,7 +242,7 @@
             </div>
 
             <button class="btn btn-ghost add-group-btn" onclick={addColorGroup}>
-              + Añadir grupo
+              {$t('knowledgeGraphForce.addGroup')}
             </button>
           </div>
         {/if}
@@ -410,7 +411,7 @@
             </div>
 
             <button class="btn btn-ghost reset-btn" onclick={resetForces}>
-              Reestablecer fuerzas predeterminadas
+              {$t('knowledgeGraphForce.resetForces')}
             </button>
           </div>
         {/if}

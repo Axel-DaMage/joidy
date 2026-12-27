@@ -21,48 +21,48 @@
   <div class="row">
     <div class="row-label">
       <Code size={13} />
-      <span>Metadatos (YAML)</span>
+      <span>{$t('settings.view.metadata')}</span>
     </div>
     <button class="toggle" onclick={() => showFrontmatter.toggle()}>
-      <span class:active={!$showFrontmatter}>oculto</span>
+      <span class:active={!$showFrontmatter}>{$t('settings.view.hidden')}</span>
       <span class="sep">/</span>
-      <span class:active={$showFrontmatter}>visible</span>
+      <span class:active={$showFrontmatter}>{$t('settings.view.visible')}</span>
     </button>
   </div>
 
   <div class="row">
     <div class="row-label">
       <EyeOff size={13} />
-      <span>Carpetas Ocultas</span>
+      <span>{$t('settings.view.hiddenFolders')}</span>
     </div>
     <button class="toggle" onclick={() => showHiddenFiles.toggle()}>
-      <span class:active={!$showHiddenFiles}>oculto</span>
+      <span class:active={!$showHiddenFiles}>{$t('settings.view.hidden')}</span>
       <span class="sep">/</span>
-      <span class:active={$showHiddenFiles}>visible</span>
+      <span class:active={$showHiddenFiles}>{$t('settings.view.visible')}</span>
     </button>
   </div>
 
   <div class="row">
     <div class="row-label">
       <Trash2 size={13} />
-      <span>Mostrar Papelera</span>
+      <span>{$t('settings.view.trash')}</span>
     </div>
     <button class="toggle" onclick={() => showTrash.toggle()}>
-      <span class:active={!$showTrash}>oculto</span>
+      <span class:active={!$showTrash}>{$t('settings.view.hidden')}</span>
       <span class="sep">/</span>
-      <span class:active={$showTrash}>visible</span>
+      <span class:active={$showTrash}>{$t('settings.view.visible')}</span>
     </button>
   </div>
 
   <div class="row">
     <div class="row-label">
       <Tag size={13} />
-      <span>Línea de Etiquetas</span>
+      <span>{$t('settings.view.tagsLine')}</span>
     </div>
     <button class="toggle" onclick={() => hideTagsLine.toggle()}>
-      <span class:active={$hideTagsLine}>oculta</span>
+      <span class:active={$hideTagsLine}>{$t('settings.view.hiddenFem')}</span>
       <span class="sep">/</span>
-      <span class:active={!$hideTagsLine}>visible</span>
+      <span class:active={!$hideTagsLine}>{$t('settings.view.visible')}</span>
     </button>
   </div>
 </div>

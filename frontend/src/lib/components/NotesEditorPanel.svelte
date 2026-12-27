@@ -89,28 +89,28 @@
         <!-- Quick Note Area -->
         <div class="dash-widget quick-note-widget">
           <div class="dash-widget-title">
-            <PenTool size={13} /> Acciones Rápidas
+            <PenTool size={13} /> {$t('notesPage.quickActions')}
           </div>
           <div class="dash-action-buttons">
             <button class="dash-btn primary-dash-btn" onclick={() => openNew()}>
-              <FilePen size={16} /> Crear nota nueva
+              <FilePen size={16} /> {$t('notesPage.createNewNote')}
             </button>
             <button
               class={`dash-btn secondary-dash-btn daily-note-btn ${$dailyNotesConfigured ? '' : 'daily-note-muted'}`}
               onclick={openDaily}
             >
               <span class="daily-note-main">
-                <Calendar size={16} /> Nota Diaria
+                <Calendar size={16} /> {$t('notesPage.dailyNote')}
               </span>
               <span class="daily-note-hint">{$t('notesPage.configureDailyNote')}</span>
             </button>
             <button class="dash-btn secondary-dash-btn momentary-btn" onclick={openMomentary}>
-              <Plus size={16} /> Nota Momentánea
+              <Plus size={16} /> {$t('notesPage.momentaryNote')}
             </button>
           </div>
 
           <div class="dash-divider"></div>
-          <div class="dash-widget-title"><History size={13} /> Recientes</div>
+          <div class="dash-widget-title"><History size={13} /> {$t('notesPage.recent')}</div>
           <div class="recent-list">
             {#each $notes.slice(0, 3) as note (note.id)}
               {@const vis = getNoteVisual(note)}
@@ -132,7 +132,7 @@
 
         <div class="dash-widget">
           <div class="dash-widget-title" style="margin-bottom: 5px;">
-            <Calculator size={13} /> Calculadora
+            <Calculator size={13} /> {$t('notesPage.calculator')}
           </div>
           <ScientificCalculator />
         </div>

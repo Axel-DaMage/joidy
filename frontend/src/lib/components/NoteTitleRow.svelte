@@ -67,8 +67,8 @@
 <div class="title-row">
   <button
     class="note-icon-btn"
-    title="Personalizar icono"
-    aria-label="Personalizar icono"
+    title={$t('noteEditor.customizeIcon')}
+    aria-label={$t('noteEditor.customizeIcon')}
     type="button"
     onclick={() => (showIconSettings = true)}
   >
@@ -77,7 +77,7 @@
   <input
     class="title-input"
     bind:value={title}
-    placeholder="Título de la nota..."
+    placeholder={$t('noteEditor.titlePlaceholder')}
     aria-label={$t('noteEditor.titleLabel')}
     onkeydown={(e) => e.key === 'Enter' && handleSave()}
     oninput={triggerAutosave}
