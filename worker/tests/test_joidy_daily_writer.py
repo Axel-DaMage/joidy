@@ -156,22 +156,26 @@ class ScheduleDailyWritesRetryTest(unittest.TestCase):
         self.assertEqual(sleeps, [60.0, 120.0, 240.0, 43200.0])
         self.assertTrue(any("Exhausted 3 retries" in msg for msg in logs.output))
 
-    def test_retry_delay_is_capped_by_time_until_cutoff(self):
+    def test_retry_landing_on_cutoff_resets_retry_budget_for_new_day(self):
         sleeps: list[float] = []
+        cutoffs = iter([25.0, 86400.0, 86400.0])
 
         async def fake_sleep(delay: float) -> None:
             sleeps.append(delay)
-            raise asyncio.CancelledError()
+            if len(sleeps) >= 3:
+                raise asyncio.CancelledError()
 
         with (
             patch.object(joidy_daily_writer, "write_generated_files", new=AsyncMock(return_value=False)),
-            patch.object(joidy_daily_writer, "_seconds_until_next_cutoff", return_value=25.0),
+            patch.object(joidy_daily_writer, "_seconds_until_next_cutoff", side_effect=lambda: next(cutoffs)),
             patch.object(joidy_daily_writer.asyncio, "sleep", side_effect=fake_sleep),
         ):
             with self.assertRaises(asyncio.CancelledError):
                 _run(joidy_daily_writer.schedule_daily_writes())
 
-        self.assertEqual(sleeps, [25.0])
+        # First failure is 25s before cutoff -> sleep to cutoff and reset budget,
+        # so the new day gets a full retry sequence starting at 60s, then 120s.
+        self.assertEqual(sleeps, [25.0, 60.0, 120.0])
 
 
 if __name__ == "__main__":

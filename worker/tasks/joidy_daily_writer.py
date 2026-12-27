@@ -121,17 +121,21 @@ async def schedule_daily_writes() -> None:
             delay = _seconds_until_next_cutoff()
             logger.info("[writer] Next generated-files update in %.0fs", delay)
         elif consecutive_failures < RETRY_MAX_ATTEMPTS:
-            consecutive_failures += 1
-            delay = min(
-                RETRY_INITIAL_BACKOFF * (2 ** (consecutive_failures - 1)),
-                _seconds_until_next_cutoff(),
-            )
-            logger.warning(
-                "[writer] Scheduling retry %d/%d in %.0fs",
-                consecutive_failures,
-                RETRY_MAX_ATTEMPTS,
-                delay,
-            )
+            backoff = RETRY_INITIAL_BACKOFF * (2**consecutive_failures)
+            cutoff_delay = _seconds_until_next_cutoff()
+            if cutoff_delay <= backoff:
+                consecutive_failures = 0
+                delay = cutoff_delay
+                logger.info("[writer] Next generated-files update in %.0fs", delay)
+            else:
+                consecutive_failures += 1
+                delay = backoff
+                logger.warning(
+                    "[writer] Scheduling retry %d/%d in %.0fs",
+                    consecutive_failures,
+                    RETRY_MAX_ATTEMPTS,
+                    delay,
+                )
         else:
             logger.error(
                 "[writer] Exhausted %d retries; next attempt at ritual-day cutoff",
