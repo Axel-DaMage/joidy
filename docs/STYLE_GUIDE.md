@@ -20,7 +20,7 @@ Esta guía define las convenciones de código para mantener Joidy consistente en
 - Usa `Svelte 5 runes` (`$state`, `$derived`, `$effect`) para reactividad.
 - Declara tipos explícitos en props y stores.
 - Organiza imports: librerías externas primero, luego internos de `$lib/`, luego componentes relativos.
-- Usa `kebab-case` para nombres de archivos de componentes.
+- Usa `PascalCase` para nombres de archivos de componentes (`ModalDialog.svelte`, `GoalCard.svelte`).
 - Mantiene componentes pequeños y enfocados.
 - Accesibilidad: incluye `aria-label`, `role`, y manejo de teclado en componentes interactivos.
 - CSS: usa variables definidas en `app.css` para colores, espaciado y sombras.
