@@ -136,7 +136,7 @@
 
   .ym-day.selected {
     background: var(--xp) !important;
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-weight: 700;
   }
 

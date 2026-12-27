@@ -289,7 +289,7 @@
 
   .btn-primary {
     background: var(--xp);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .btn-primary:hover {

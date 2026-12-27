@@ -180,7 +180,7 @@
   
   .btn-primary {
     background: var(--xp);
-    color: #000;
+    color: var(--xp-contrast-text, var(--bg));
     border: none;
     padding: 12px;
     border-radius: var(--r);

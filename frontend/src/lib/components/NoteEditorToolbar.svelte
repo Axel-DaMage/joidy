@@ -480,7 +480,7 @@
 
   /* ── Unsaved Indicator ── */
   .unsaved-indicator {
-    color: #fbbf24;
+    color: var(--warning);
     font-size: 18px;
     font-weight: 700;
     line-height: 1;

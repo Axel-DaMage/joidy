@@ -536,18 +536,18 @@
 
   /* Priority cues — colors plus non-color styles (WCAG 1.4.1, #1309). */
   .prio-low {
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--text-muted) 60%, var(--text-primary));
   }
   .prio-medium {
-    color: var(--accent);
+    color: color-mix(in srgb, var(--xp-text) 60%, var(--text-primary));
     font-style: italic;
   }
   .prio-high {
-    color: #e08c3a;
+    color: color-mix(in srgb, var(--warning) 60%, var(--text-primary));
     font-weight: 600;
   }
   .prio-urgent {
-    color: #d9534f;
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
     font-weight: 700;
     text-decoration: underline;
   }

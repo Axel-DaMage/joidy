@@ -798,12 +798,12 @@
   .abandon-danger {
     background: var(--error);
     border-color: var(--error);
-    color: #fff;
+    color: var(--surface);
   }
   .abandon-danger:hover {
     opacity: 0.85;
     background: var(--error);
     border-color: var(--error);
-    color: #fff;
+    color: var(--surface);
   }
 </style>

@@ -320,9 +320,9 @@
 
   .error-banner {
     padding: var(--s2) var(--s3);
-    border: 1px solid color-mix(in srgb, #d9534f 50%, var(--border));
-    background: color-mix(in srgb, #d9534f 12%, transparent);
-    color: #d9534f;
+    border: 1px solid color-mix(in srgb, var(--error) 50%, var(--border));
+    background: color-mix(in srgb, var(--error) 12%, transparent);
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
     border-radius: var(--r);
     font-size: 12px;
   }

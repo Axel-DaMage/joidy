@@ -55,7 +55,7 @@
     background: var(--accent, var(--xp));
     border: none;
     border-radius: var(--r);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-family: var(--font-mono);
     cursor: pointer;

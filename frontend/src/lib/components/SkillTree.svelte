@@ -228,7 +228,7 @@
     width: 100%;
     height: 100%;
     position: relative;
-    background: radial-gradient(circle at center, #1a1a1a 0%, #0a0a0a 100%);
+    background: var(--surface);
     border-radius: var(--r);
     overflow: hidden;
     border: 1px solid var(--border);
@@ -240,7 +240,7 @@
     position: fixed;
     z-index: var(--z-modal);
     width: 180px;
-    background: rgba(15, 15, 15, 0.95);
+    background: var(--elevated);
     backdrop-filter: blur(10px);
     border: 1px solid var(--border);
     border-radius: var(--r);

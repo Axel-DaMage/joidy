@@ -591,7 +591,7 @@
     padding: 0 8px;
     background: var(--error, #ef4444);
     border-color: var(--error, #ef4444);
-    color: #fff;
+    color: var(--surface);
     font-weight: 650;
   }
 

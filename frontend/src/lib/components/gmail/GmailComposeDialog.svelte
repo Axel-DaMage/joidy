@@ -346,7 +346,7 @@
     background: var(--accent);
     border: none;
     border-radius: var(--r);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-weight: 600;
     padding: 7px 16px;
