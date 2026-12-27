@@ -108,32 +108,6 @@
         class:completed={isStreakCompleted(selected)}
         style="--theme-ac: {selected.color || 'var(--xp)'};"
       >
-        <!-- Header: streak identity + chrome (icon buttons, no absolute
-             positioning — the .panel-head dialect). -->
-        <header class="detail-head" in:rise={{ duration: 260 }}>
-          <div class="detail-actions">
-            {#if !isStreakCompleted(selected) && isStreakMilestone(selected)}
-              <button
-                class="btn btn-icon"
-                onclick={() => shareStreak(selected)}
-                title={$t('streaks.shareMilestone')}
-                aria-label={$t('streaks.shareStreak', {
-                  values: { name: selected.name },
-                })}
-              >
-                <Share2 size={14} />
-              </button>
-            {/if}
-            <button
-              class="btn btn-icon"
-              onclick={onClose}
-              title={$t('streaks.backToMenu')}
-              aria-label={$t('streaks.backToMenu')}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        </header>
 
         <!-- Metrics strip: check-in ring hero + analytics-style stat blocks
              (mono micro-label captions, larger value type). -->
@@ -271,6 +245,28 @@
               >
             {/each}
           </p>
+          <div class="detail-actions">
+            {#if !isStreakCompleted(selected) && isStreakMilestone(selected)}
+              <button
+                class="btn btn-icon"
+                onclick={() => shareStreak(selected)}
+                title={$t('streaks.shareMilestone')}
+                aria-label={$t('streaks.shareStreak', {
+                  values: { name: selected.name },
+                })}
+              >
+                <Share2 size={14} />
+              </button>
+            {/if}
+            <button
+              class="btn btn-icon"
+              onclick={onClose}
+              title={$t('streaks.backToMenu')}
+              aria-label={$t('streaks.backToMenu')}
+            >
+              <X size={14} />
+            </button>
+          </div>
         </footer>
       </div>
     {/key}
@@ -343,17 +339,6 @@
     --theme-ac: var(--target);
   }
 
-  /* ── Header (panel-head dialect) ── */
-  .detail-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s3);
-    padding: var(--s4_5) 0 var(--s3);
-    border-bottom: 1px solid var(--border-light);
-    flex-shrink: 0;
-    min-width: 0;
-  }
 
 
 
@@ -364,7 +349,6 @@
     align-items: center;
     gap: var(--s1_5);
     flex-shrink: 0;
-    margin-left: auto;
   }
 
   /* ── Metrics strip ── */
@@ -527,6 +511,9 @@
     border-top: 1px solid var(--border-light);
     padding-top: var(--s2);
     flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
   }
 
   .dates-row {
@@ -536,6 +523,7 @@
     gap: var(--s2);
     flex-wrap: wrap;
     margin: 0;
+    flex: 1;
   }
 
   .date-seg {
@@ -589,10 +577,6 @@
   @media (max-width: 768px) {
     .detail-content {
       padding: 0 var(--s3) var(--s2);
-    }
-
-    .detail-head {
-      padding: var(--s3) 0 var(--s2_5);
     }
 
     .metrics-strip {
