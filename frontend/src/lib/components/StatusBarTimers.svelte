@@ -124,8 +124,8 @@
 </script>
 
 {#if primary}
-  {@const p = primary}
-  <div class="sb-timers" class:is-alert={p.kind === 'alert'} class:is-paused={p.paused}>
+  {const p = $derived(primary)}
+  <div class={['sb-timers', { 'is-alert': p.kind === 'alert', 'is-paused': p.paused }]}>
     <button
       type="button"
       class="sb-t-main"

@@ -39,12 +39,9 @@
           {#if cell === null}
             <span class="ym-blank"></span>
           {:else}
-            {@const density = densityScore(metricsByDay.get(cell.key))}
+            {const density = $derived(densityScore(metricsByDay.get(cell.key)))}
             <button
-              class="ym-day"
-              class:today={cell.key === todayKey}
-              class:selected={cell.key === selectedDay}
-              class:active={density > 0}
+              class={['ym-day', { today: cell.key === todayKey, selected: cell.key === selectedDay, active: density > 0 }]}
               style={density > 0
                 ? `background: color-mix(in srgb, var(--accent) ${Math.round(density * 55 + 8)}%, transparent);`
                 : ''}

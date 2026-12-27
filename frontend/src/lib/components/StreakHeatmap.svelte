@@ -236,13 +236,7 @@
   <div class="day-grid">
     {#each cells as cell, i (cell.key)}
       <button
-        class="day-cell"
-        class:out={!cell.inMonth}
-        class:checked={cell.checked}
-        class:failed={cell.failed}
-        class:today={cell.isToday}
-        class:target={cell.isTarget}
-        class:selected={cell.isSelected}
+        class={['day-cell', { out: !cell.inMonth, checked: cell.checked, failed: cell.failed, today: cell.isToday, target: cell.isTarget, selected: cell.isSelected }]}
         in:popIn={{ delay: staggerDelay(i, { step: 8, max: 340 }), duration: 300 }}
         onclick={() => selectDay(cell.key)}
         title={cellLabel(cell)}
@@ -260,24 +254,21 @@
   {#if !hideTabs}
     <div class="tabs" role="tablist" aria-label={$t('streakHeatmap.viewTabs')}>
       <button
-        class="tab"
-        class:on={view === 'week'}
+        class={['tab', { on: view === 'week' }]}
         role="tab"
         aria-selected={view === 'week'}
         onclick={() => (view = 'week')}
         >{$t('streakHeatmap.week')}</button
       >
       <button
-        class="tab"
-        class:on={view === 'month'}
+        class={['tab', { on: view === 'month' }]}
         role="tab"
         aria-selected={view === 'month'}
         onclick={() => (view = 'month')}
         >{$t('streakHeatmap.month')}</button
       >
       <button
-        class="tab"
-        class:on={view === 'year'}
+        class={['tab', { on: view === 'year' }]}
         role="tab"
         aria-selected={view === 'year'}
         onclick={() => (view = 'year')}

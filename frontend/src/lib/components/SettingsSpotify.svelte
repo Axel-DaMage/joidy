@@ -138,7 +138,7 @@
   <div class="row-label">
     <Music size={13} />
     <span>Spotify</span>
-    <span class="intg-status" class:on={isConnected} class:off={!isConnected}>
+    <span class={['intg-status', { on: isConnected, off: !isConnected }]}>
       <span class="dot"></span>{isConnected
         ? $t('settings.status.connected')
         : $t('settings.status.disconnected')}

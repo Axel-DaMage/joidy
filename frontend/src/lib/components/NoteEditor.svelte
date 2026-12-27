@@ -364,7 +364,7 @@
 
 <svelte:window onkeydown={onKeydown} onbeforeunload={handleBeforeUnload} />
 
-<div class="editor-shell" class:zen-mode={zenMode}>
+<div class={['editor-shell', { 'zen-mode': zenMode }]}>
   <NoteRecoveryBanner
     bind:show={showRecoveryPrompt}
     onApply={applyDraft}
