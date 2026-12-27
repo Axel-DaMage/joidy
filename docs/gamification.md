@@ -4,9 +4,11 @@
 
 ```yaml
 module: api/services/gamification_engine.py
+xp_curve_module: api/services/xp_curve.py
 xp_events_table: xp_events
 user_stats_table: user_stats
 streak_records_table: streak_records
+economy_rebuilt_in: "#1828 / #1920"
 ```
 
 ---
@@ -15,10 +17,17 @@ streak_records_table: streak_records
 
 El sistema de gamificación de Joidy motiva el uso consistente a través de:
 
-1. **XP (Experience Points):** Puntos obtenidos por acciones
-2. **Niveles:** Progresión basada en XP acumulada
-3. **Streaks:** Rachas de actividad diaria
-4. **Planta:** Evolución visual según XP total
+1. **XP (Experience Points):** Puntos obtenidos por acciones, con decaimiento
+   dentro del día y pisos de sustancia
+2. **Niveles:** Progresión 1–100 sobre una curva geométrica (`xp_curve.py`)
+3. **Streaks:** Rachas de actividad diaria sobre el "día lógico" (cutoff
+   configurable), con grace period y freezes automáticos
+4. **Planta:** Evolución visual anclada a la curva de niveles
+
+Toda mutación gamificada pasa por `process_event()` en
+`api/services/gamification_engine.py`, que: otorga XP → actualiza la racha →
+recalcula nivel y etapa de planta → devuelve un `GamificationResult` para que
+el frontend anime el resultado.
 
 ---
 
@@ -26,53 +35,136 @@ El sistema de gamificación de Joidy motiva el uso consistente a través de:
 
 ### 2.1 Eventos que Otorgan XP
 
-| Evento | XP | Trigger | metadata_json |
-|--------|-----|---------|----------------|
-| note_created | +10 | POST /notes/ | `{title: string}` |
-| note_edited | +5 | PUT /notes/{id} | `{title: string, changes: number}` |
-| tag_added | +3 | POST notes/{id}/accept-tag | `{tag: string}` |
-| topic_connected | +8 | (futuro) Grafo | `{connection_type: string}` |
-| goal_completed | +50 | POST /goals/{id}/complete | `{goal_title: string}` |
-| daily_activity | +15 | POST /gamification/ping | `{streak: number}` |
+**Ubicación:** `DEFAULT_XP_TABLE` en `api/services/gamification_engine.py`.
+Cada valor es sobreescribible vía la clave `xp_<event_type>` en
+`system_config`, o en bloque con la variable de entorno `xp_table_json`.
 
-### 2.2 Tabla de Niveles
+| Evento | XP base | Trigger | Notas |
+|--------|---------|---------|-------|
+| note_created | +10 | Creación de nota | Sujeto a piso de sustancia (`content_length`) |
+| note_edited | +5 | Edición de nota | Sujeto a piso de sustancia (`delta_chars`) |
+| tag_added | +3 | Tag añadido a nota | Comparte el piso de sustancia de la nota |
+| tag_accepted_ai | +4 | Tag sugerido por IA aceptado | |
+| topic_connected | +8 | Conexión en grafo | |
+| pomodoro_completed | +15 | POST /gamification/pomodoro | Mín. 20 min; dedup por `pomodoro_id` |
+| goal_completed | +50 | POST /goals/{id}/complete | |
+| daily_activity | +15 | Bonus de primer evento del día | Ver §2.4 — el ping solo no minta XP |
+| note_imported_obsidian | +2 | Import desde vault Obsidian | Exento de decaimiento |
+| calendar_task_completed | +5 | Tarea de calendario completada | |
+| calendar_task_completed_no_time | +3 | Ídem sin hora | |
+| day_fully_planned | +15 | Última tarea abierta del día completada | El nombre es histórico (#1235): paga por *ejecución*, no por planificar |
+| strava_activity | +5 | Actividad Strava sincronizada | Dedup — re-syncs no re-pagan |
+| strava_weekly_bonus | +25 | Bonus una vez por semana ISO | Dedup |
+| ritual_startup_completed | +10 | Ritual diario: startup completado | Ver §2.5 |
+| ritual_startup_fast | +5 | Ritual diario: startup rápido | |
+| ritual_primary_completed | +40 | Ritual diario: objetivo primario ejecutado | |
+| ritual_day_closed | +10 | Ritual diario: cierre del día | |
+| ritual_streak_milestone_7/30/100/365 | +100 | Milestones de racha de ritual | |
+| streak_milestone_7 | +75 | Racha global de 7 días | Ver §3.3 |
+| streak_milestone_30 | +300 | Racha global de 30 días | |
+| streak_milestone_100 | +1000 | Racha global de 100 días | |
+| streak_milestone_365 | +4000 | Racha global de 365 días | |
+| focus_clean_session | +25 | Sesión de Focus Mode con 0 distracciones | Dedup por session id (#1912) |
+| streak_freeze_earned | 0 | Freeze ganado en milestone de racha | Fila de ledger (auditoría) |
+| streak_freeze_consumed | 0 | Freeze consumido (auto o manual) | Fila de ledger (auditoría) |
+| note_deleted | −XP | Borrado de nota | Reversa el XP de lifetime de la nota; fila de ledger negativa, no pasa por `process_event` |
 
-**Ubicación:** `api/services/gamification_engine.py`
+### 2.2 Curva de Niveles (1–100)
+
+**Ubicación:** `api/services/xp_curve.py`
+
+Los niveles ya no usan una tabla fija: el coste de cada transición
+`nivel → nivel+1` crece geométricamente.
 
 ```python
-XP_TABLE = {
-    1: 0,
-    2: 100,
-    3: 250,
-    4: 500,
-    5: 1000,
-    6: 2000,
-    7: 3500,
-    8: 5500,
-    9: 8000,
-    10: 12000,
-    11: 17000,
-    12: 23000,
-    13: 30000,
-    14: 38000,
-    15: 47000,
-    16: 57000,
-    17: 68000,
-    18: 80000,
-    19: 95000,
-    20: 115000,
-}
+MAX_LEVEL = 100
+DEFAULT_CURVE_BASE_XP = 2.5      # XP de la transición nivel 1 → 2
+DEFAULT_CURVE_GROWTH = 2 ** 0.1  # ≈ 1.0718 — ratio entre niveles consecutivos
+
+def xp_for_level(level):            # coste de level → level+1
+    return base * growth ** (level - 1)
+
+def cumulative_xp_for_level(level): # XP total para *alcanzar* level (nivel 1 = 0)
+    return base * (growth ** (level - 1) - 1) / (growth - 1)
 ```
 
-### 2.3 Cálculo de Nivel
+Propiedades de la curva por defecto:
+
+- Nivel 1 empieza en 0 XP; el cap es nivel 100.
+- `cumulative_xp_for_level(100)` ≈ **33 244 XP** totales.
+- Llegar a nivel 90 cuesta ~50 % del viaje completo — los últimos 10 niveles
+  concentran la mitad de la economía (endgame de prestigio).
+- Al alcanzar `max_level`, `process_event` deja de otorgar XP.
+
+Funciones públicas: `level_for_xp()`, `xp_to_next_level()` (`None` en el cap),
+`level_progress()` (fracción 0–1 del nivel actual). El nivel se denormaliza en
+`user_stats.level` para que los clientes nunca recalculen la curva.
+
+### 2.3 Diminishing Returns (Decaimiento Dentro del Día)
+
+Cada repetición del **mismo tipo de evento** dentro de un día lógico paga
+menos: el n-ésimo award se multiplica por `decay_factor ** (n-1)`, redondeado
+half-up. La primera ocurrencia del día siempre paga precio completo.
 
 ```python
-def get_level_from_xp(total_xp: int) -> int:
-    for level, xp_required in sorted(XP_TABLE.items(), reverse=True):
-        if total_xp >= xp_required:
-            return level
-    return 1
+DEFAULT_DECAY_FACTOR = 0.65       # xp_decay_factor
+DEFAULT_DECAY_FREE_AFTER = 12     # xp_decay_free_after — más allá paga 0
 ```
+
+Ejemplo con `note_created` (10 XP base):
+
+| Ocurrencia del día | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8+ |
+|--------------------|---|---|---|---|---|---|---|----|
+| XP otorgado | 10 | 7 | 4 | 3 | 2 | 1 | 1 | 0 |
+
+El decaimiento premia la **variedad**, no penaliza el volumen: el ingreso
+diario por tipo queda acotado (~`base · 1/(1−decay)`), así el techo de un
+power user se mantiene ~2× el de un usuario mediano aunque su actividad cruda
+difiera en un orden de magnitud.
+
+**Eventos exentos** (`WEIGHTING_EXEMPT_EVENTS`): los awards intrínsecamente
+una-vez-por-período (ritual, bonus semanal Strava, `daily_activity`,
+`day_fully_planned`), milestones de racha, filas de ledger
+(`note_deleted`, `streak_freeze_*`) e imports de Obsidian.
+
+### 2.4 Bonus Diario y Ping de Apertura
+
+`POST /gamification/ping` (evento `daily_activity`) **ya no minta XP por sí
+solo**: el bonus de +15 se paga una vez por día lógico *junto* al primer
+evento significativo. Las aperturas pasivas de la app no pueden farmear XP ni
+mantener viva una racha.
+
+### 2.5 Eventos de Ritual
+
+Los eventos `ritual_*` se otorgan vía `award_ritual_event()`, con dedup key
+`ritual:<day>:<event_type>` — **máximo un award por evento por día de ritual**.
+Reintentos, replays y segundos dispositivos colapsan en un único award.
+
+Invariante (#1816, verificado por tests): la suma de XP de planificación de un
+día (`day_fully_planned` + `ritual_startup_completed` + `ritual_startup_fast`
++ `ritual_day_closed`) nunca supera a `ritual_primary_completed` — ejecutar el
+objetivo primario siempre paga al menos tanto como todo el loop de
+planificación junto.
+
+### 2.6 Pisos de Sustancia
+
+Contenido trivial nunca minta XP, no cuenta como acción significativa y no
+deja fila en el ledger:
+
+| Evento | Metadata | Piso por defecto | Clave de config |
+|--------|----------|------------------|-----------------|
+| note_created / tag_added (en creación) | `content_length` | < 12 chars → 0 XP | `xp_min_note_chars` |
+| note_edited | `delta_chars` (abs) | < 50 chars → 0 XP | `xp_min_edit_delta_chars` |
+
+Los eventos que no llevan la metadata (p.ej. `tag_added` desde el router de
+tags) no se floorean — la sustancia solo aplica donde fue medida.
+
+### 2.7 Awards Idempotentes (dedup_key)
+
+Los callers que nunca deben pagar dos veces pasan un `dedup_key` estable
+(`pomodoro:<uuid>`, `goal:<id>`, `ritual:<day>:<type>`). Un índice único
+parcial sobre `(event_type, dedup_key)` en `xp_events` es la garantía dura:
+una inserción en carrera se traduce en `IntegrityError` → no-op.
 
 ---
 
@@ -82,66 +174,96 @@ def get_level_from_xp(total_xp: int) -> int:
 
 | Métrica | Descripción |
 |---------|-------------|
-| current_streak | Días consecutivos con actividad |
+| current_streak | Días consecutivos con actividad significativa |
 | longest_streak | Récord histórico |
-| last_activity_date | Fecha del último check-in |
+| last_activity_date | Último día lógico activo |
+| streak_freezes | Stock de freezes disponibles |
+| streak_freezes_earned / streak_freezes_used | Contadores lifetime |
 
-### 3.2 Grace Period
+### 3.2 Día Lógico y Eventos que Avanzan la Racha
 
-**Configuración:** 1 día forgivable por semana
+El "día" es **cutoff-aware**: rueda a la hora configurable
+`ritual_day_cutoff_hour` (default 04:00) en la zona horaria del usuario
+(`user_timezone`). La actividad entre medianoche y el cutoff cuenta para el
+día lógico anterior.
+
+Solo los eventos de `DEFAULT_STREAK_ADVANCING_EVENTS` (acciones
+significativas: notas, tags, pomodoros, goals, tareas de calendario, Strava,
+ritual) avanzan la racha, marcan el día como activo y disparan el bonus
+`daily_activity`. Tráfico pasivo/sistema — ping de apertura, imports,
+milestones, filas de ledger — no mantiene la racha. Lista sobreescribible con
+la clave `streak_advancing_events` (separada por comas).
+
+### 3.3 Grace Period y Streak Freezes
 
 ```python
-GRACE_PERIOD_DAYS = 1
-GRACE_PERIOD_FREQUENCY = 7  # Una vez por semana
+GRACE_PERIOD_DAYS = 1  # Un día perdido perdonado por semana
 ```
 
-**Lógica:**
-- Si el usuario pierde un día, se perdona si no ha usado el grace period esta semana
-- El grace period se resetea cada 7 días
+Al llegar el primer evento significativo tras un gap de `gap_days`:
 
-### 3.3 Milestones de Racha
+- `gap_days == 1` → racha +1 (día consecutivo).
+- `missed = gap_days − 1 ≤ GRACE_PERIOD_DAYS` → racha preservada (no crece).
+- Más allá del grace: los **freezes** en stock cubren los días no perdonados,
+  uno por día (`streak_freeze_consumed`); la racha se preserva sin crecer.
+- Sin stock suficiente → la racha reinicia a 1.
 
-| Días | Bonus XP | Evento |
-|------|----------|--------|
-| 7 | +100 | streak_7 |
-| 30 | +100 | streak_30 |
-| 100 | +100 | streak_100 |
-| 365 | +100 | streak_365 |
+**Economía de freezes:** se ganan en milestones de racha global
+(`streak_freeze_per_milestone` = 1 por milestone, stock máximo
+`streak_freeze_max_stock` = 3). También se puede gastar uno manualmente con
+`POST /gamification/streak/freeze` — cubre el día actual sin pagar el bonus
+diario. Los freezes por-racha de `PersonalStreak` son un mecanismo separado
+(§6).
+
+### 3.4 Milestones de Racha
+
+| Días | Bonus XP | Evento | Freeze |
+|------|----------|--------|--------|
+| 7 | +75 | streak_milestone_7 | +1 (hasta stock máx.) |
+| 30 | +300 | streak_milestone_30 | +1 |
+| 100 | +1000 | streak_milestone_100 | +1 |
+| 365 | +4000 | streak_milestone_365 | +1 |
+
+Los milestones escalan con la magnitud de la hazaña (#1828): una semana es un
+empujón, un año completo es un cuarto del endgame temprano.
 
 ---
 
 ## 4. Sistema de Planta
 
-### 4.1 Etapas
+### 4.1 Etapas (Ancladas a la Curva de Niveles)
 
-| Stage | Index | XP Mínimo | Nombre | Descripción |
-|-------|-------|-----------|--------|-------------|
-| 0 | seed | 0 | Seed | Semilla初始 |
-| 1 | sprout | 50 | Sprout | Broto |
-| 2 | seedling | 150 | Seedling | Plántula |
-| 3 | young | 350 | Young | Joven |
-| 4 | mature | 700 | Mature | Adulta |
-| 5 | flowering | 1200 | Flowering | Floresciendo |
-| 6 | tree | 2000 | Tree | Árbol |
+Las etapas ya no son una tabla estática de XP: desde #1828 se generan con
+`_default_plant_stages()` a partir de la curva efectiva, distribuyendo las 7
+etapas a lo largo de todo el viaje 1–100.
+
+| Index | Nombre | Nivel | XP por defecto |
+|-------|--------|-------|----------------|
+| 0 | semilla | 1 | 0 |
+| 1 | brote | 15 | 57 |
+| 2 | plantón | 30 | 225 |
+| 3 | joven | 50 | 1 005 |
+| 4 | madura | 70 | 4 125 |
+| 5 | floreciendo | 88 | 14 451 |
+| 6 | árbol | 100 | 33 244 |
+
+Los umbrales son los niveles `_PLANT_STAGE_LEVELS = (1, 15, 30, 50, 70, 88,
+100)` resueltos con `cumulative_xp_for_level()`. Cada umbral y nombre es
+sobreescribible con las claves `plant_stage_<i>` / `plant_stage_<i>_name` en
+`system_config`; las claves no definidas caen al default derivado de la curva
+*efectiva* — si se sobreescribe `xp_curve_*`, el crecimiento de la planta se
+mantiene coherente.
 
 ### 4.2 Código
 
 ```python
-PLANT_STAGES = [
-    {"index": 0, "name": "seed", "xp_min": 0},
-    {"index": 1, "name": "sprout", "xp_min": 50},
-    {"index": 2, "name": "seedling", "xp_min": 150},
-    {"index": 3, "name": "young", "xp_min": 350},
-    {"index": 4, "name": "mature", "xp_min": 700},
-    {"index": 5, "name": "flowering", "xp_min": 1200},
-    {"index": 6, "name": "tree", "xp_min": 2000},
-]
-
-def get_plant_stage(total_xp: int) -> int:
-    for stage in reversed(PLANT_STAGES):
-        if total_xp >= stage["xp_min"]:
-            return stage["index"]
-    return 0
+def _compute_plant_stage(total_xp, db) -> tuple[int, str]:
+    stages = get_plant_stages(db)  # [(threshold_xp, name), ...] ordenados
+    stage_idx = 0
+    for i, (threshold, _name) in enumerate(stages):
+        if total_xp >= threshold:
+            stage_idx = i
+    return stage_idx, stages[stage_idx][1]
 ```
 
 ---
@@ -150,8 +272,6 @@ def get_plant_stage(total_xp: int) -> int:
 
 ### 5.1 GET /gamification/stats
 
-**Endpoint:** `GET /gamification/stats`
-
 **Response:**
 ```json
 {
@@ -159,73 +279,50 @@ def get_plant_stage(total_xp: int) -> int:
   "current_streak": 7,
   "longest_streak": 30,
   "plant_stage": 3,
-  "plant_stage_name": "sprout",
-  "next_stage_xp": 2000,
-  "xp_to_next_stage": 500,
+  "plant_stage_name": "joven",
+  "next_stage_xp": 4125,
+  "xp_to_next_stage": 2625,
+  "level": 53,
+  "xp_to_next_level": 95,
+  "level_progress": 0.42,
+  "streak_freezes": 2,
+  "streak_freezes_earned": 4,
+  "streak_freezes_used": 2,
   "last_activity_date": "2024-01-15"
 }
 ```
 
-**Lógica:**
-1. Lee UserStats (singleton id=1)
-2. Calcula nivel desde XP total
-3. Calcula etapa de planta
-4. Calcula XP para siguiente nivel
-
----
+Respuesta cacheada (TTL corto) e invalidada en cada award vía
+`invalidate_cache_groups("gamification")`.
 
 ### 5.2 POST /gamification/ping
 
-**Endpoint:** `POST /gamification/ping`
+**Propósito:** notificar apertura de la app. Ya no otorga XP por sí solo
+(§2.4); devuelve el estado actual completo, incluyendo `level`,
+`xp_to_next_level`, `level_progress` y `streak_freezes`.
 
-**Propósito:** Registrar actividad diaria
+### 5.3 POST /gamification/pomodoro
 
-**Lógica:**
-```python
-def process_event(db, event_type: str, metadata: dict) -> GamificationResult:
-    # 1. Obtener XP del evento
-    xp = XP_EVENTS.get(event_type, 0)
-
-    # 2. Actualizar UserStats
-    user_stats.total_xp += xp
-    user_stats.current_streak = calculate_streak()
-    user_stats.plant_stage = get_plant_stage(user_stats.total_xp)
-    user_stats.last_activity_date = today
-
-    # 3. Guardar XPEvent
-    xp_event = XPEvent(event_type=event_type, xp=xp, metadata_json=json.dumps(metadata))
-    db.add(xp_event)
-
-    # 4. Guardar StreakRecord
-    streak_record = StreakRecord(activity_date=today, xp_earned=xp)
-    db.add(streak_record)
-
-    # 5. Verificar milestones
-    milestone = check_milestone(user_stats.current_streak)
-    if milestone:
-        user_stats.total_xp += milestone_bonus
-
-    # 6. Commit y return result
-```
-
-**Response:**
 ```json
-{
-  "xp_awarded": 15,
-  "total_xp": 1515,
-  "current_streak": 8,
-  "longest_streak": 30,
-  "plant_stage": 3,
-  "plant_stage_name": "sprout",
-  "plant_stage_changed": false,
-  "streak_changed": true,
-  "milestone_reached": null,
-  "message": "¡Bienvenido de vuelta! +15 XP",
-  "next_stage_xp": 2000,
-  "xp_to_next_stage": 485,
-  "last_activity_date": "2024-01-16"
-}
+{ "duration_minutes": 25, "pomodoro_id": "<client-uuid>" }
 ```
+
+Anti-farm: duración mínima `MIN_POMODORO_XP_MINUTES` = 20; `pomodoro_id` es la
+clave de idempotencia — reenviar el mismo id nunca paga dos veces. Respuesta
+incluye `status` (`awarded` / `duplicate` / `too_short`).
+
+### 5.4 POST /gamification/streak/freeze
+
+Gasta un freeze en stock para cubrir el día lógico actual (§3.3). Rechaza si
+no hay stock o el día ya está cubierto/activo.
+
+### 5.5 GET /gamification/streak-history?days=30
+
+Últimos `streak_records` (fecha + XP ganado), más reciente primero.
+
+### 5.6 GET /gamification/recent-events?limit=20
+
+Últimos `xp_events` (`type`, `xp`, `at`), más reciente primero.
 
 ---
 
@@ -233,7 +330,8 @@ def process_event(db, event_type: str, metadata: dict) -> GamificationResult:
 
 ### 6.1 Estructura
 
-Las rachas personales son independientes de la racha global de actividad.
+Las rachas personales son independientes de la racha global de actividad. Sus
+freezes (`freeze_count`) son por-racha y no comparten el stock global.
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
@@ -241,7 +339,7 @@ Las rachas personales son independientes de la racha global de actividad.
 | emoji | VARCHAR(10) | Emoji representativo |
 | frequency | VARCHAR(20) | daily, weekly, monthly |
 | frequency_days | INTEGER | Días entre check-ins |
-| freeze_count | INTEGER | Congelamientos disponibles |
+| freeze_count | INTEGER | Congelamientos disponibles (por-racha) |
 | current_streak | INTEGER | Racha actual |
 | longest_streak | INTEGER | Mejor racha |
 
@@ -254,8 +352,8 @@ POST /personal-streaks/{id}/checkin
 ```json
 {
   "note": "Notas del día (opcional)",
-  "mood": 4 (1-5, opcional),
-  "check_date": "2024-01-15 (opcional, default: today)"
+  "mood": 4,
+  "check_date": "2024-01-15"
 }
 ```
 
@@ -265,7 +363,7 @@ POST /personal-streaks/{id}/checkin
 POST /personal-streaks/{id}/freeze
 ```
 
-Usa un freeze para mantener la racha cuando no se puede hacer check-in.
+Usa un freeze por-racha para mantenerla cuando no se puede hacer check-in.
 
 ---
 
@@ -280,8 +378,10 @@ CREATE TABLE xp_events (
     event_type VARCHAR(100) NOT NULL,
     xp INTEGER NOT NULL,
     metadata_json VARCHAR(500) DEFAULT '{}',
+    dedup_key VARCHAR(200),                -- NULL = sin guarda de idempotencia
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+-- Índice único parcial: UNIQUE (event_type, dedup_key) WHERE dedup_key IS NOT NULL
 ```
 
 **streak_records:**
@@ -302,6 +402,10 @@ CREATE TABLE user_stats (
     current_streak INTEGER DEFAULT 0,
     longest_streak INTEGER DEFAULT 0,
     plant_stage INTEGER DEFAULT 0,
+    level INTEGER DEFAULT 1,                 -- nivel denormalizado (#1828)
+    streak_freezes INTEGER DEFAULT 0,        -- stock global
+    streak_freezes_earned INTEGER DEFAULT 0,
+    streak_freezes_used INTEGER DEFAULT 0,
     last_activity_date DATE,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -316,18 +420,32 @@ CREATE TABLE user_stats (
 **En `api/config.py`:**
 
 ```python
-embedding_retry_max_attempts: int = 8
-embedding_retry_base_seconds: int = 60
-xp_table_json: str = ""  # Override de tabla de XP
+xp_table_json: str = ""   # Override en bloque de la tabla de XP (JSON dict)
+user_timezone            # Zona horaria del día lógico
+ritual_day_cutoff_hour   # Hora de rollover del día lógico (default 4)
 ```
 
-**En `api/services/gamification_engine.py`:**
+**Claves `system_config` (leídas por `gamification_engine.py`, cache 30 s):**
+
+| Clave | Default | Efecto |
+|-------|---------|--------|
+| `xp_<event_type>` | `DEFAULT_XP_TABLE` | XP base por evento |
+| `xp_curve_base_xp` | 2.5 | Escala de toda la economía |
+| `xp_curve_growth` | 2**0.1 | Ratio geométrico del coste por nivel |
+| `xp_decay_factor` | 0.65 | Decaimiento por repetición intra-día |
+| `xp_decay_free_after` | 12 | Ocurrencias/día tras las cuales paga 0 |
+| `xp_min_note_chars` | 12 | Piso de sustancia para notas |
+| `xp_min_edit_delta_chars` | 50 | Piso de sustancia para ediciones |
+| `streak_freeze_max_stock` | 3 | Tope de freezes almacenables |
+| `streak_freeze_per_milestone` | 1 | Freezes ganados por milestone |
+| `streak_advancing_events` | lista default | Eventos que avanzan la racha |
+| `plant_stage_<i>` / `plant_stage_<i>_name` | derivado de la curva | Umbral y nombre de etapa |
+
+**Constantes en `gamification_engine.py`:**
 
 ```python
+STREAK_MILESTONES = {7, 30, 100, 365}
 GRACE_PERIOD_DAYS = 1
-GRACE_PERIOD_FREQUENCY = 7
-XP_TABLE = {...}
-PLANT_STAGES = [...]
 ```
 
 ---
@@ -339,10 +457,17 @@ PLANT_STAGES = [...]
 ```typescript
 // lib/stores/gamification.ts
 totalXP: Writable<number>
-globalLevel: Writable<number>
-nextStageXP: Writable<number | null>
+globalLevel: Writable<number>          // nivel del server (o estimado fallback)
+xpToNextLevel: Writable<number | null> // null solo en el cap real
+levelProgress: Writable<number>        // 0–100 dentro del nivel
 plantStage: Writable<number>
+nextStageXP: Writable<number | null>
+streakFreezes: Writable<number>
 ```
+
+`hasServerLevel` indica si el backend envía `level` (post-#1828); sin él, el
+store estima localmente (600 XP/nivel, clamp a `MAX_LEVEL - 1`) para seguir
+renderizando contra backends antiguos.
 
 ### 9.2 Componentes
 
@@ -352,60 +477,45 @@ plantStage: Writable<number>
 | Plant | Visualización de la planta según etapa |
 | StreakCounter | Contador de racha actual |
 
-### 9.3 Example UI
-
-```svelte
-<div class="gamification">
-  <XPBar current={$totalXP} next={$nextStageXP} />
-  <Plant stage={$plantStage} />
-  <span class="level">Nivel {$globalLevel}</span>
-  <StreakCounter streak={streak} />
-</div>
-```
-
 ---
 
 ## 10. Diagramas de Flujo
 
-### 10.1 Flujo de Actividad
+### 10.1 Flujo de un Evento
 
 ```
-User Action
+Mutation (nota, goal, ritual, ...)
     │
     ▼
-POST /gamification/ping
+process_event(event_type, metadata, dedup_key?)
     │
-    ▼
-process_event()
+    ├──► daily_activity?        ──► no-op pasivo (§2.4)
+    ├──► dedup_key ya existe?   ──► no-op idempotente
+    ├──► level >= MAX_LEVEL?    ──► cap alcanzado, no XP
+    ├──► piso de sustancia?     ──► 0 XP, sin ledger
+    ├──► weighted_xp()          ──► decay intra-día por tipo
     │
-    ├──► XP_EVENTS[event_type] ──► XP awarded
+    ├──► Guardar XPEvent (dedup_key)
+    ├──► total_xp += xp
     │
-    ├──► Calculate streak ──► current_streak
+    ├──► ¿evento significativo y día nuevo?
+    │       ├──► _advance_streak_for_gap() (grace + freezes)
+    │       ├──► +daily_activity bonus (1×/día)
+    │       └──► milestone? → +XP escalado + freeze(s)
     │
-    ├──► Check milestone ──► Bonus XP?
-    │
-    ├──► get_plant_stage() ──► plant_stage
-    │
-    ├──► Save XPEvent
-    │
-    ├──► Save StreakRecord
-    │
-    └──► Update UserStats
-          │
-          ▼
-        Response with GamificationResult
+    ├──► _compute_plant_stage() / level_snapshot()
+    ├──► invalidate_cache_groups("gamification")
+    └──► GamificationResult (+ broadcasts WebSocket)
 ```
 
-### 10.2 Cálculo de Racha
+### 10.2 Cálculo de Racha (gap entre días lógicos)
 
 ```
-Check last_activity_date
+Primer evento significativo del día
     │
-    ├──► Today? ──► streak unchanged
-    │
-    ├──► Yesterday? ──► streak + 1
-    │
-    ├──► Within grace period? ──► streak unchanged (grace used)
-    │
-    └──► Older than grace ──► streak = 1
+    ├──► last_activity_date == hoy?   ──► sin cambio
+    ├──► gap = 1 día                  ──► streak + 1
+    ├──► missed ≤ grace (1)           ──► streak preservada
+    ├──► freezes ≥ días no cubiertos  ──► consume freezes, preservada
+    └──► sin stock                    ──► streak = 1
 ```
