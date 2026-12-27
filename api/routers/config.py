@@ -325,11 +325,11 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
     }
     if git_sync_keys & update_data.keys():
         result["requires_restart"] = True
-        result["restart_reason"] = (
-            result.get("restart_reason")
-            or "Vault Git Sync settings updated: restart the worker service to apply them "
-            "(docker compose restart worker)."
+        git_sync_notice = (
+            "Vault Git Sync settings updated: restart the worker service to apply them (docker compose restart worker)."
         )
+        existing_reason = result.get("restart_reason")
+        result["restart_reason"] = f"{existing_reason} {git_sync_notice}" if existing_reason else git_sync_notice
     return result
 
 
