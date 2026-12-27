@@ -1,7 +1,6 @@
 import json
 import logging
 import os
-import re
 
 from config import settings
 from models.note import EmbeddingFailure, Note, NoteEmbedding, NoteLink, NoteTag, Tag
@@ -208,12 +207,36 @@ def get_or_create_tag(db: Session, name: str) -> Tag:
     return tag
 
 
+def _extract_wikilink_titles(content: str) -> list[str]:
+    """Extract unique WikiLink target titles from ``[[Title]]`` / ``[[Title|Alias]]`` in O(n) time."""
+    if not content or "[[" not in content:
+        return []
+    titles: set[str] = set()
+    pos = 0
+    length = len(content)
+    while pos < length:
+        start = content.find("[[", pos)
+        if start == -1:
+            break
+        close_bracket = content.find("]", start + 2)
+        if close_bracket == -1:
+            break
+        if close_bracket + 1 < length and content[close_bracket + 1] == "]":
+            inner = content[start + 2 : close_bracket]
+            target = inner.split("|", 1)[0].strip()
+            if target:
+                titles.add(target)
+            pos = close_bracket + 2
+        else:
+            pos = close_bracket + 1
+    return list(titles)
+
+
 def sync_note_links(db: Session, source_note_id: int, content: str) -> None:
     """Parse WikiLinks and update note_links table for a note."""
     db.query(NoteLink).filter(NoteLink.source_note_id == source_note_id).delete()
 
-    links = re.findall(r"\[\[\s*([^\]|]+?)\s*(?:\|[^\]]+)?\]\]", content)
-    unique_titles = list({title.strip() for title in links})
+    unique_titles = _extract_wikilink_titles(content)
     if not unique_titles:
         db.flush()
         return

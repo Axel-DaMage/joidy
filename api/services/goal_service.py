@@ -76,24 +76,69 @@ def _parse_fail_config(text: str) -> GoalFailConfig:
     return GoalFailConfig.STATIC
 
 
+def _is_word_token(token: str) -> bool:
+    return bool(token) and all(ch.isalnum() or ch == "_" for ch in token)
+
+
+def _extract_goal_line_parts(line: str) -> tuple[str, str | None, str | None] | None:
+    """Extract ``(title, period, fail_mode)`` from a ``# Objetivo:`` line in O(n) time."""
+    n = len(line)
+    pos = 0
+    while pos < n:
+        idx = line.find("#", pos)
+        if idx == -1:
+            return None
+        j = idx + 1
+        while j < n and line[j] in (" ", "\t"):
+            j += 1
+        if line[j : j + 9].lower() == "objetivo:":
+            raw_rest = line[j + 9 :].rstrip(" \t")
+            fail_mode: str | None = None
+            period: str | None = None
+
+            parts = raw_rest.rsplit(None, 1)
+            if len(parts) == 2 and parts[1].startswith("%") and _is_word_token(parts[1][1:]):
+                fail_mode = parts[1][1:]
+                raw_rest = parts[0].rstrip(" \t")
+            elif (
+                len(parts) == 1
+                and raw_rest[:1] in (" ", "\t")
+                and parts[0].startswith("%")
+                and _is_word_token(parts[0][1:])
+            ):
+                fail_mode = parts[0][1:]
+                raw_rest = ""
+
+            parts = raw_rest.rsplit(None, 1)
+            if len(parts) == 2 and parts[1].startswith("@") and _is_word_token(parts[1][1:]):
+                period = parts[1][1:]
+                raw_rest = parts[0].rstrip(" \t")
+            elif (
+                len(parts) == 1
+                and raw_rest[:1] in (" ", "\t")
+                and parts[0].startswith("@")
+                and _is_word_token(parts[0][1:])
+            ):
+                period = parts[0][1:]
+                raw_rest = ""
+
+            title = raw_rest.strip() or "Unnamed Goal"
+            return title, period, fail_mode
+        pos = idx + 1
+    return None
+
+
 def parse_goals_from_content(content: str) -> list[dict]:
     """
     Parses lines like: # Objetivo: [Meta] [Unidad] @Periodo %Modo_Falla
     Returns a list of dicts with extracted data.
     """
     goals = []
-    # Regex explanation:
-    # # Objetivo:\s+ matches the prefix
-    # (.*?)\s* matches the title (Meta + Unidad) lazily
-    # (?:@(\w+))? optionally matches @Periodo
-    # (?:\s+%(\w+))? optionally matches %Modo_Falla
-    pattern = r"#\s*Objetivo:\s*(.*?)(?:\s+@(\w+))?(?:\s+%(\w+))?(?=$|\n|\r)"
-    matches = re.finditer(pattern, content, re.IGNORECASE)
-
-    for match in matches:
-        title = match.group(1).strip() if match.group(1) else "Unnamed Goal"
-        period = match.group(2)
-        fail_mode = match.group(3)
+    for line in content.splitlines():
+        extracted = _extract_goal_line_parts(line)
+        if extracted is None:
+            continue
+        title, period, fail_mode = extracted
 
         # Simple heuristic to extract numbers from title for target_value
         # Example: "5 notas", target = 5. "10 pages", target = 10.
@@ -108,9 +153,9 @@ def parse_goals_from_content(content: str) -> list[dict]:
         goals.append(
             {
                 "title": title,
-                "temporality": _parse_temporality(period),
+                "temporality": _parse_temporality(period or ""),
                 "has_explicit_temporality": period is not None,
-                "fail_config": _parse_fail_config(fail_mode),
+                "fail_config": _parse_fail_config(fail_mode or ""),
                 "target_value": target_value,
                 "measurement_type": measurement_type,
                 "state": GoalState.ACTIVE,

@@ -302,6 +302,27 @@ class TestSyncNoteLinks(NoteServiceTestBase):
             links = db.query(NoteLink).filter(NoteLink.source_note_id == source.id).all()
             self.assertEqual(len(links), 1)
 
+    def test_wikilinks_whitespace_edge_cases_and_adversarial_redos(self) -> None:
+        import time
+
+        from services.note_service import _extract_wikilink_titles
+
+        self.assertEqual(
+            sorted(_extract_wikilink_titles("[[  Alpha  ]] [[Beta|b]] [[a] [[Gamma]] [[]] [[|x]]")),
+            ["Alpha", "Beta", "Gamma"],
+        )
+
+        # Adversarial ReDoS payloads that triggered polynomial backtracking on the old regex
+        for payload in (
+            "[[" + " " * 50_000,
+            "[[" + "\\|" * 25_000,
+            "[[ " * 10_000 + "]]",
+        ):
+            t0 = time.perf_counter()
+            _extract_wikilink_titles(payload)
+            elapsed = time.perf_counter() - t0
+            self.assertLess(elapsed, 0.5, f"WikiLink parser took too long ({elapsed:.3f}s)")
+
 
 class TestListBacklinks(NoteServiceTestBase):
     def test_returns_notes_linking_to_target(self) -> None:
