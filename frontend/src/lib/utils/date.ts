@@ -1,3 +1,5 @@
+import { get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { getLocale } from '$lib/stores/locale';
 
 /**
@@ -30,13 +32,13 @@ export function formatRelativeDate(date: string | Date): string {
     const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
     if (diffHours === 0) {
       const diffMins = Math.floor(diffMs / (1000 * 60));
-      if (diffMins === 0) return 'ahora';
-      return `hace ${diffMins}m`;
+      if (diffMins === 0) return get(t)('relativeTime.now');
+      return get(t)('relativeTime.minutes', { values: { count: diffMins } });
     }
-    return `hace ${diffHours}h`;
+    return get(t)('relativeTime.hours', { values: { count: diffHours } });
   }
-  if (diffDays === 1) return 'ayer';
-  if (diffDays < 7) return `hace ${diffDays}d`;
+  if (diffDays === 1) return get(t)('relativeTime.yesterday');
+  if (diffDays < 7) return get(t)('relativeTime.days', { values: { count: diffDays } });
 
   return d.toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' });
 }

@@ -269,8 +269,8 @@ async def resolve_pending_profile(db: Session, account: EmailAccount) -> bool:
         return False
     try:
         profile = await gs.get_gmail_profile(token)
-    except Exception as exc:  # noqa: BLE001 — best-effort fill
-        logger.warning("[email-accounts] profile lookup failed: %s", exc)
+    except Exception:  # noqa: BLE001 — best-effort fill
+        logger.warning("[email-accounts] Best-effort profile lookup failed", exc_info=True)
         return False
     address = str(profile.get("emailAddress") or "").strip()
     if not address:

@@ -337,8 +337,8 @@ async def sync_all(db: Session) -> dict[str, Any]:
             logger.error("[google] Sync failed for %s: HTTP %s", calendar_id, exc.response.status_code)
             await asyncio.to_thread(_mark_sync_error, db, calendar_id, exc.response.status_code)
             results.append({"calendar_id": calendar_id, "error": f"HTTP {exc.response.status_code}"})
-        except Exception as exc:  # keep syncing the remaining calendars
-            logger.error("[google] Sync failed for %s: %s", calendar_id, exc)
+        except Exception:  # keep syncing the remaining calendars
+            logger.exception("[google] Sync failed for %s", calendar_id)
             # Generic message — str(exc) can embed URLs/paths that must not
             # be reflected back through the API response (#1332).
             results.append({"calendar_id": calendar_id, "error": "Sync failed"})

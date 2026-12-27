@@ -385,7 +385,7 @@
           <span class="ad-kpi-label">{$t('analyticsPage.kpi.windowXp')}</span>
           <span class="ad-hero-val"><CountUp value={data.summary.window_xp} /></span>
           {#if xpDelta !== null}
-            <span class="ad-delta" class:up={xpDelta >= 5} class:down={xpDelta <= -5}>
+            <span class={['ad-delta', { up: xpDelta >= 5, down: xpDelta <= -5 }]}>
               {#if xpDelta <= -5}<TrendingDown size={11} />{:else}<TrendingUp size={11} />{/if}
               {xpDelta > 0 ? '+' : ''}{xpDelta}%
               <span class="ad-delta-cap">{$t('analyticsPage.kpi.vsPrevious')}</span>

@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 from datetime import UTC, datetime
+from typing import Any
 
 from config import settings
 from database import get_db
@@ -17,7 +18,7 @@ from services.embedding_service import (
     reset_dead_letter_entry,
     trigger_embedding,
 )
-from services.http_client import http_client
+from services.http_client import http_client, internal_headers
 from services.note_service import (
     accept_ai_tag as accept_ai_tag_service,
 )
@@ -282,7 +283,7 @@ def list_notes(
     tag: str | None = None,
     source_path: str | None = None,
     db: Session = Depends(get_db),
-):
+) -> Any:
     query = db.query(Note).options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag))
     if tag:
         query = query.join(NoteTag).join(Tag).filter(Tag.name == tag.lower())
@@ -295,7 +296,7 @@ def list_notes(
 
 
 @router.get("/source-paths")
-def list_source_paths(db: Session = Depends(get_db)):
+def list_source_paths(db: Session = Depends(get_db)) -> Any:
     """Every non-null ``source_path`` currently stored in the notes table.
 
     The vault worker's initial scan calls this once per (re)start to learn
@@ -323,7 +324,7 @@ class SemanticSearchRequest(BaseModel):
 async def semantic_search(
     req: SemanticSearchRequest,
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Semantic search over note embeddings using pgvector cosine similarity (#353).
 
     Embeds the query via the ai-service, then finds the top-K notes by
@@ -337,9 +338,6 @@ async def semantic_search(
     # 1. Embed the query via ai-service
     try:
         async with http_client(timeout=30.0) as client:
-            headers = {}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             resp = await client.post(
                 f"{settings.ai_service_url}/embed",
                 # include_vector: /embed only returns the vector on request
@@ -348,7 +346,7 @@ async def semantic_search(
                 # note_id is a real FK to notes.id, so storing under the
                 # synthetic note_id=0 used to raise IntegrityError -> 500.
                 json={"note_id": 0, "content": req.query, "include_vector": True, "persist": False},
-                headers=headers,
+                headers=internal_headers(),
             )
             resp.raise_for_status()
             embedding = resp.json().get("embedding")
@@ -400,7 +398,7 @@ def _semantic_search_db(db: Session, embedding: list, threshold: float, limit: i
 
 
 @router.get("/{note_id}")
-def get_note(note_id: int, db: Session = Depends(get_db)):
+def get_note(note_id: int, db: Session = Depends(get_db)) -> Any:
     note = db.query(Note).options(selectinload(Note.tags).selectinload(NoteTag.tag)).filter(Note.id == note_id).first()
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
@@ -415,7 +413,7 @@ def create_note(
     x_bulk_import: str | None = Header(default=None, alias="X-Bulk-Import"),
     x_from_vault: str | None = Header(default=None, alias="X-From-Vault"),
     db: Session = Depends(get_db),
-):
+) -> Any:
     # Trust headers are honored only for the internal service token — a
     # regular client sending them gets the normal (stricter) write path.
     internal = _internal_service_request(request)
@@ -465,7 +463,7 @@ def update_note(
     x_bulk_import: str | None = Header(default=None, alias="X-Bulk-Import"),
     x_from_vault: str | None = Header(default=None, alias="X-From-Vault"),
     db: Session = Depends(get_db),
-):
+) -> Any:
     # Same internal-token gating as create_note (#1332).
     internal = _internal_service_request(request)
     from_vault = internal and _is_truthy_header(x_from_vault)
@@ -496,7 +494,7 @@ def update_note(
 
 
 @router.post("/rebuild-derived", status_code=202)
-def rebuild_derived(db: Session = Depends(get_db)):
+def rebuild_derived(db: Session = Depends(get_db)) -> Any:
     rebuild_note_derived_data(db)
     # Rebuild mutates tag_cooccurrences + skills; the tag graph and skills
     # caches must not serve the pre-rebuild snapshot (#1522).
@@ -505,7 +503,7 @@ def rebuild_derived(db: Session = Depends(get_db)):
 
 
 @router.post("/bulk-delete", status_code=200)
-def bulk_delete(data: BulkIds, db: Session = Depends(get_db)):
+def bulk_delete(data: BulkIds, db: Session = Depends(get_db)) -> Any:
     # Batched in note_service: one IN fetch + set-level deletes + one commit
     # instead of a per-note query/commit loop (#1520).
     deleted = bulk_delete_notes_service(db, data.ids)
@@ -513,7 +511,7 @@ def bulk_delete(data: BulkIds, db: Session = Depends(get_db)):
 
 
 @router.post("/bulk-tag", status_code=200)
-def bulk_tag(data: BulkTagRequest, db: Session = Depends(get_db)):
+def bulk_tag(data: BulkTagRequest, db: Session = Depends(get_db)) -> Any:
     # Invalidation lives inside bulk_tag_notes_service (#1522) — same as the
     # single-note paths whose writes self-invalidate in note_service.
     added = bulk_tag_notes_service(db, data.ids, data.tags)
@@ -521,7 +519,7 @@ def bulk_tag(data: BulkTagRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/bulk-untag", status_code=200)
-def bulk_untag(data: BulkTagRequest, db: Session = Depends(get_db)):
+def bulk_untag(data: BulkTagRequest, db: Session = Depends(get_db)) -> Any:
     # Same as bulk_tag: invalidation lives inside the service (#1522).
     removed = bulk_untag_notes_service(db, data.ids, data.tags)
     return {"removed": removed, "notes": len(data.ids), "tags": data.tags}
@@ -532,7 +530,7 @@ def delete_note_by_source_path(
     source_path: str = Query(..., max_length=1000),
     expected_updated_at: str | None = Query(default=None, max_length=64),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Atomically delete the note whose ``source_path`` matches (#1302).
 
     The vault watcher used to list notes, capture an id, then delete it —
@@ -578,7 +576,7 @@ def delete_note_by_source_path(
 
 
 @router.delete("/{note_id}", status_code=204)
-def delete_note(note_id: int, db: Session = Depends(get_db)):
+def delete_note(note_id: int, db: Session = Depends(get_db)) -> None:
     deleted = delete_note_service(db, note_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Note not found")
@@ -590,7 +588,7 @@ def accept_ai_tag(
     background_tasks: BackgroundTasks,
     tag_name: str = Query(max_length=MAX_TAG_LENGTH),
     db: Session = Depends(get_db),
-):
+) -> Any:
     clean_tag = sanitize_tag(tag_name)
     if not clean_tag:
         raise HTTPException(status_code=422, detail="Tag name is empty after sanitization")
@@ -601,7 +599,7 @@ def accept_ai_tag(
 
 
 @router.get("/{note_id}/backlinks")
-def get_backlinks(note_id: int, db: Session = Depends(get_db)):
+def get_backlinks(note_id: int, db: Session = Depends(get_db)) -> Any:
     note = db.query(Note).filter(Note.id == note_id).first()
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
@@ -614,7 +612,7 @@ def get_similar_notes(
     note_id: int,
     limit: int = Query(5, ge=1, le=100),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Find semantically similar notes using pgvector cosine similarity (#393).
 
     Uses the note's stored embedding to find the top-K nearest neighbors.
@@ -665,7 +663,7 @@ def retry_failed_embeddings(
     background_tasks: BackgroundTasks,
     limit: int = 20,
     db: Session = Depends(get_db),
-):
+) -> Any:
     failures = get_retryable_embedding_notes(db, limit=limit)
     queued = 0
     for note in failures:
@@ -677,7 +675,7 @@ def retry_failed_embeddings(
 
 
 @router.get("/embeddings/dead-letters")
-def list_dead_letters(limit: int = 50, db: Session = Depends(get_db)):
+def list_dead_letters(limit: int = 50, db: Session = Depends(get_db)) -> Any:
     """List embedding failures that exceeded max retry attempts."""
     entries = get_dead_letter_entries(db, limit=limit)
     note_ids = [e["note_id"] for e in entries]
@@ -690,7 +688,7 @@ def list_dead_letters(limit: int = 50, db: Session = Depends(get_db)):
 
 
 @router.post("/embeddings/dead-letters/{note_id}/reset")
-def reset_dead_letter(note_id: int, db: Session = Depends(get_db)):
+def reset_dead_letter(note_id: int, db: Session = Depends(get_db)) -> Any:
     """Reset a dead-lettered embedding failure so it can be retried."""
     if not reset_dead_letter_entry(db, note_id):
         raise HTTPException(status_code=404, detail="Dead letter entry not found")
@@ -698,7 +696,7 @@ def reset_dead_letter(note_id: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/embeddings/dead-letters")
-def purge_all_dead_letters(db: Session = Depends(get_db)):
+def purge_all_dead_letters(db: Session = Depends(get_db)) -> Any:
     """Remove all dead-lettered embedding failures."""
     count = purge_dead_letters(db)
     return {"purged": count}

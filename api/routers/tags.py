@@ -1,3 +1,5 @@
+from typing import Any
+
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Response
 from models.note import Note, NoteLink, NoteTag, Tag, TagCooccurrence
@@ -25,7 +27,7 @@ class TagCreate(BaseModel):
 
 
 @ttl_cache(ignore_params={"db"})
-def _tags_with_note_counts(db: Session):
+def _tags_with_note_counts(db: Session) -> Any:
     return (
         db.query(Tag, func.count(NoteTag.tag_id).label("note_count"))
         .outerjoin(NoteTag, NoteTag.tag_id == Tag.id)
@@ -39,7 +41,7 @@ register_cache_clearer(_tags_with_note_counts.cache_clear, groups={"tags", "note
 
 
 @router.get("/")
-def list_tags(db: Session = Depends(get_db)):
+def list_tags(db: Session = Depends(get_db)) -> Any:
     return [
         {
             "id": tag.id,
@@ -52,7 +54,7 @@ def list_tags(db: Session = Depends(get_db)):
 
 
 @router.post("/", status_code=201)
-def create_tag(data: TagCreate, db: Session = Depends(get_db)):
+def create_tag(data: TagCreate, db: Session = Depends(get_db)) -> Any:
     existing = db.query(Tag).filter(Tag.name == data.name).first()
     if existing:
         raise HTTPException(status_code=409, detail="Tag already exists")
@@ -79,7 +81,7 @@ def create_tag(data: TagCreate, db: Session = Depends(get_db)):
 
 
 @router.put("/{tag_id}/parent")
-def set_parent(tag_id: int, parent_id: int | None, db: Session = Depends(get_db)):
+def set_parent(tag_id: int, parent_id: int | None, db: Session = Depends(get_db)) -> Any:
     tag = db.query(Tag).filter(Tag.id == tag_id).first()
     if not tag:
         raise HTTPException(status_code=404, detail="Tag not found")
@@ -116,7 +118,7 @@ def set_parent(tag_id: int, parent_id: int | None, db: Session = Depends(get_db)
 
 
 @ttl_cache(ignore_params={"db"})
-def _cached_tag_graph(db: Session):
+def _cached_tag_graph(db: Session) -> Any:
     """Returns nodes + edges for the knowledge graph (tags + notes)."""
     import re
 
@@ -240,7 +242,7 @@ register_cache_clearer(_cached_tag_graph.cache_clear, groups={"tags", "notes"})
 
 
 @router.get("/graph")
-def get_tag_graph(response: Response, db: Session = Depends(get_db)):
+def get_tag_graph(response: Response, db: Session = Depends(get_db)) -> Any:
     data = _cached_tag_graph(db)
     if response is not None:
         response.headers["X-Total-Nodes"] = str(len(data.get("nodes", [])))

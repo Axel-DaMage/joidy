@@ -1,6 +1,6 @@
 import logging
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -357,7 +357,7 @@ def list_goals(
     state: GoalState | None = Query(None),
     context: GoalContext | None = Query(None),
     db: Session = Depends(get_db),
-):
+) -> Any:
     # #1519 — goal evaluation (expiry, rollover/snowball, vault writes)
     # runs on the periodic background pass; reads serve persisted state.
     query = db.query(Goal)
@@ -373,12 +373,12 @@ def list_goals(
 
 
 @router.get("/streak")
-def goal_streak(db: Session = Depends(get_db)):
+def goal_streak(db: Session = Depends(get_db)) -> Any:
     return get_goal_streak(db)
 
 
 @router.post("/", status_code=201)
-def create_goal(data: GoalCreate, db: Session = Depends(get_db)):
+def create_goal(data: GoalCreate, db: Session = Depends(get_db)) -> Any:
     # New goal has no id yet, so only parent existence can be violated, but
     # validate anyway for consistency and to reject non-existent parents.
     validate_goal_parent(db, goal_id=None, parent_id=data.parent_id)
@@ -431,15 +431,15 @@ def create_goal(data: GoalCreate, db: Session = Depends(get_db)):
             # the DB. Still inside the best-effort guard: a failure here
             # rolls back only the pending ``source_path``, the goal stands.
             db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     return _serialize_goal(goal, db)
 
 
 @router.put("/{goal_id}")
-def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)):
+def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)) -> Any:
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -506,9 +506,9 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)):
             if written is not None:
                 goal.source_path = goal_file_source_path(written)
                 db.commit()
-        except Exception as e:
+        except Exception:
             db.rollback()
-            logger.warning("Failed to write goal file: %s", e)
+            logger.exception("Failed to write goal file")
 
         # #1141 — mirror into the linked real note (same as /content save).
         if goal.note_id is not None:
@@ -538,7 +538,7 @@ class GoalSortRequest(BaseModel):
 
 
 @router.patch("/sort")
-def sort_goals(data: GoalSortRequest, db: Session = Depends(get_db)):
+def sort_goals(data: GoalSortRequest, db: Session = Depends(get_db)) -> Any:
     ids = [item.id for item in data.items]
     if len(ids) != len(set(ids)):
         raise HTTPException(status_code=422, detail="Duplicate goal ids in sort payload")
@@ -565,7 +565,7 @@ EXECUTION_QUEUE_MORNING_CUTOFF_HOUR = 15
 def get_execution_queue(
     context: str = Query("auto", pattern="^(auto|morning|night)$"),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Execution mode queue (#1198).
 
     Resolves active, uncompleted goals ordered by priority DESC, created_at DESC.
@@ -645,12 +645,12 @@ class GoalReviewComplete(BaseModel):
 
 
 @router.get("/review/status")
-def goal_review_status(db: Session = Depends(get_db)):
+def goal_review_status(db: Session = Depends(get_db)) -> Any:
     return get_goal_review_status(db)
 
 
 @router.put("/review/settings")
-def goal_review_settings(data: GoalReviewSettingsUpdate, db: Session = Depends(get_db)):
+def goal_review_settings(data: GoalReviewSettingsUpdate, db: Session = Depends(get_db)) -> Any:
     status = update_goal_review_settings(
         db,
         review_weekday=data.review_weekday,
@@ -661,14 +661,14 @@ def goal_review_settings(data: GoalReviewSettingsUpdate, db: Session = Depends(g
 
 
 @router.post("/review/decision")
-def goal_review_decision(data: GoalReviewDecision, db: Session = Depends(get_db)):
+def goal_review_decision(data: GoalReviewDecision, db: Session = Depends(get_db)) -> Any:
     status = record_goal_review_decision(db, data.goal_id)
     db.commit()
     return status
 
 
 @router.post("/review/complete")
-def goal_review_complete(data: GoalReviewComplete, db: Session = Depends(get_db)):
+def goal_review_complete(data: GoalReviewComplete, db: Session = Depends(get_db)) -> Any:
     status = mark_goal_review_done(db, skipped=data.skipped)
     db.commit()
     return status
@@ -702,28 +702,28 @@ def _set_goal_pause_state(db: Session, goal_id: int, target: GoalState) -> Goal:
         if obj_dir:
             write_goal_file(db, goal, obj_dir)
             db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     return goal
 
 
 @router.post("/{goal_id}/pause")
-def pause_goal(goal_id: int, db: Session = Depends(get_db)):
+def pause_goal(goal_id: int, db: Session = Depends(get_db)) -> Any:
     """ACTIVE → PAUSED: drops the goal out of the execution queue and every
     active listing without cancelling it (#1817)."""
     return _serialize_goal(_set_goal_pause_state(db, goal_id, GoalState.PAUSED), db)
 
 
 @router.post("/{goal_id}/resume")
-def resume_goal(goal_id: int, db: Session = Depends(get_db)):
+def resume_goal(goal_id: int, db: Session = Depends(get_db)) -> Any:
     """PAUSED → ACTIVE (#1817)."""
     return _serialize_goal(_set_goal_pause_state(db, goal_id, GoalState.ACTIVE), db)
 
 
 @router.get("/{goal_id}")
-def get_goal(goal_id: int, db: Session = Depends(get_db)):
+def get_goal(goal_id: int, db: Session = Depends(get_db)) -> Any:
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -731,7 +731,7 @@ def get_goal(goal_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{goal_id}/content")
-def get_goal_content(goal_id: int, db: Session = Depends(get_db)):
+def get_goal_content(goal_id: int, db: Session = Depends(get_db)) -> Any:
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -763,8 +763,8 @@ def get_goal_content(goal_id: int, db: Session = Depends(get_db)):
     # fallback (#1478).
     try:
         file_data = read_goal_file(goal_id)
-    except Exception as e:
-        logger.warning("Failed to read goal file: %s", e)
+    except Exception:
+        logger.exception("Failed to read goal file")
         file_data = None
     if file_data:
         return file_data
@@ -787,7 +787,7 @@ def get_goal_content(goal_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{goal_id}/content")
-def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get_db)):
+def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get_db)) -> Any:
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -858,9 +858,9 @@ def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get
             if written is not None:
                 goal.source_path = goal_file_source_path(written)
                 db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     if linked_note is not None:
         write_to_vault(linked_note)
@@ -875,7 +875,7 @@ def complete_goal(
     goal_id: int,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-):
+) -> Any:
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -938,9 +938,9 @@ def complete_goal(
             # #1583 — persist the source_path assignments in-request (see
             # create_goal); the snowball child's path is committed too.
             db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     return {"goal": _serialize_goal(goal, db), "gamification": vars(gami)}
 
@@ -949,7 +949,7 @@ def complete_goal(
 def fail_goal(
     goal_id: int,
     db: Session = Depends(get_db),
-):
+) -> Any:
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -966,15 +966,15 @@ def fail_goal(
             write_goal_file(db, goal, obj_dir)
             # #1583 — persist source_path in-request (see create_goal).
             db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     return _serialize_goal(goal, db)
 
 
 @router.delete("/{goal_id}", status_code=204)
-def delete_goal(goal_id: int, db: Session = Depends(get_db)):
+def delete_goal(goal_id: int, db: Session = Depends(get_db)) -> None:
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -983,8 +983,8 @@ def delete_goal(goal_id: int, db: Session = Depends(get_db)):
     # even when the vault is unwritable (#1478).
     try:
         delete_goal_file(goal_id)
-    except Exception as e:
-        logger.warning("Failed to delete goal file: %s", e)
+    except Exception:
+        logger.exception("Failed to delete goal file")
 
     # Goal-linked calendar tasks own mirrored Google events. Remove the remote
     # copy first, then either delete pristine planning mirrors or orphan
@@ -1016,7 +1016,7 @@ class ResolveRemoval(BaseModel):
 
 
 @router.post("/{goal_id}/resolve-removal")
-def resolve_removal(goal_id: int, data: ResolveRemoval, db: Session = Depends(get_db)):
+def resolve_removal(goal_id: int, data: ResolveRemoval, db: Session = Depends(get_db)) -> Any:
     goal = resolve_pending_removal(db, goal_id, data.action)
     db.commit()
     if goal is None and data.action == "delete":

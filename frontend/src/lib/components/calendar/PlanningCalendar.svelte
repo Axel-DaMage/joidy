@@ -138,8 +138,7 @@
     </span>
   {:else}
     <span
-      class="pcal-badge pcal-badge-streak"
-      class:checked={badge.checked}
+      class={['pcal-badge pcal-badge-streak', { checked: badge.checked }]}
       title={badge.title}
     >
       <StreakIcon
@@ -153,12 +152,17 @@
 
 {#snippet chipRow(chip: CalendarDayChip, iso: string, variant: 'compact' | 'row' | 'pill')}
   <span
-    class="pcal-chip {priorityClass(chip)}"
-    class:pcal-row={variant === 'row'}
-    class:pcal-pill={variant === 'pill'}
-    class:done={chip.done}
-    class:ghost={chip.ghost}
-    class:dragging={draggingChipKey === chip.key}
+    class={[
+      'pcal-chip',
+      priorityClass(chip),
+      {
+        'pcal-row': variant === 'row',
+        'pcal-pill': variant === 'pill',
+        done: chip.done,
+        ghost: chip.ghost,
+        dragging: draggingChipKey === chip.key,
+      },
+    ]}
     role="button"
     tabindex="-1"
     title={chip.title}
@@ -195,7 +199,7 @@
   </span>
 {/snippet}
 
-<div class="pcal" class:pcal-compact={view === 'month'}>
+<div class={['pcal', { 'pcal-compact': view === 'month' }]}>
   {#if view === 'month'}
     <div class="pcal-weekdays">
       {#each [0, 1, 2, 3, 4, 5, 6] as i (i)}
@@ -204,14 +208,10 @@
     </div>
     <div class="pcal-grid">
       {#each monthCells as cell (cell.iso)}
-        {@const chips = chipsForDay(cell.iso)}
-        {@const badges = badgesForDay(cell.iso)}
+        {const chips = $derived(chipsForDay(cell.iso))}
+        {const badges = $derived(badgesForDay(cell.iso))}
         <button
-          class="pcal-cell"
-          class:other-month={!cell.inMonth}
-          class:today={cell.iso === todayIso}
-          class:selected={cell.iso === selectedDay}
-          class:drop-target={dropTargetKey === cell.iso}
+          class={['pcal-cell', { 'other-month': !cell.inMonth, today: cell.iso === todayIso, selected: cell.iso === selectedDay, 'drop-target': dropTargetKey === cell.iso }]}
           onclick={() => onSelectDay?.(cell.iso)}
           ondragover={(e) => onCellDragOver?.(e, cell.iso)}
           ondragleave={(e) => onCellDragLeave?.(e, cell.iso)}
@@ -241,14 +241,11 @@
   {:else if view === 'week'}
     <div class="pcal-week">
       {#each weekDays as iso, i (iso)}
-        {@const chips = chipsForDay(iso)}
-        {@const badges = badgesForDay(iso)}
+        {const chips = $derived(chipsForDay(iso))}
+        {const badges = $derived(badgesForDay(iso))}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="pcal-col"
-          class:today={iso === todayIso}
-          class:selected={iso === selectedDay}
-          class:drop-target={dropTargetKey === iso}
+          class={['pcal-col', { today: iso === todayIso, selected: iso === selectedDay, 'drop-target': dropTargetKey === iso }]}
           ondragover={(e) => onCellDragOver?.(e, iso)}
           ondragleave={(e) => onCellDragLeave?.(e, iso)}
           ondrop={(e) => onCellDrop?.(e, iso)}
@@ -282,14 +279,11 @@
   {:else}
     <div class="pcal-agenda">
       {#each agendaDays as iso (iso)}
-        {@const chips = chipsForDay(iso)}
-        {@const badges = badgesForDay(iso)}
-        {@const date = new Date(`${iso}T12:00:00`)}
+        {const chips = $derived(chipsForDay(iso))}
+        {const badges = $derived(badgesForDay(iso))}
+        {const date = $derived(new Date(`${iso}T12:00:00`))}
         <div
-          class="pcal-agenda-row"
-          class:today={iso === todayIso}
-          class:selected={iso === selectedDay}
-          class:drop-target={dropTargetKey === iso}
+          class={['pcal-agenda-row', { today: iso === todayIso, selected: iso === selectedDay, 'drop-target': dropTargetKey === iso }]}
           role="button"
           tabindex="0"
           onclick={() => onSelectDay?.(iso)}
@@ -536,18 +530,18 @@
 
   /* Priority cues — colors plus non-color styles (WCAG 1.4.1, #1309). */
   .prio-low {
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--text-muted) 60%, var(--text-primary));
   }
   .prio-medium {
-    color: var(--accent);
+    color: color-mix(in srgb, var(--xp-text) 60%, var(--text-primary));
     font-style: italic;
   }
   .prio-high {
-    color: #e08c3a;
+    color: color-mix(in srgb, var(--warning) 60%, var(--text-primary));
     font-weight: 600;
   }
   .prio-urgent {
-    color: #d9534f;
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
     font-weight: 700;
     text-decoration: underline;
   }

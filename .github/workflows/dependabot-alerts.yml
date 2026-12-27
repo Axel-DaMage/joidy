@@ -23,6 +23,7 @@ jobs:
   open-alerts:
     name: Open HIGH/CRITICAL dependabot alerts
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       # Required for GET /repos/{owner}/{repo}/dependabot/alerts.
       # security-events covers code scanning alerts only — Dependabot alerts

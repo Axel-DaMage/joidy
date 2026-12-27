@@ -289,9 +289,7 @@ def _streaks(db: Session, stats: UserStats | None) -> dict:
     streak, ``30 // frequency_days`` possible check-ins vs. actual check-ins in
     the last 30 days.
     """
-    freq_rows: list[tuple[int | None]] = (
-        db.query(PersonalStreak.frequency_days).filter(PersonalStreak.is_archived.is_(False)).all()
-    )
+    freq_rows = db.query(PersonalStreak.frequency_days).filter(PersonalStreak.is_archived.is_(False)).all()
     active_freqs = [row[0] or 1 for row in freq_rows]
     total_checkins = db.query(func.count(StreakCheckIn.id)).scalar() or 0
 

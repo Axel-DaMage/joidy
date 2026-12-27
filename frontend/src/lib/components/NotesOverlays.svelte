@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { api } from '$lib/api';
   import { focusTrap } from '$lib/actions/focusTrap';
   import LazyIconPicker from './LazyIconPicker.svelte';
@@ -51,7 +52,7 @@
       aria-modal="true"
       aria-labelledby="folder-create-title"
       tabindex="-1"
-      use:focusTrap={{ onEscape: () => ($creatingFolder = false) }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: () => ($creatingFolder = false) }))}
       onclick={(e) => e.stopPropagation()}
     >
       <h3 id="folder-create-title" class="folder-modal-title">
@@ -78,7 +79,7 @@
           aria-label={$t('notesPage.location')}
           style="width:100%; box-sizing:border-box;"
         >
-          <option value="">(Raíz)</option>
+          <option value="">{$t('folderPicker.root')}</option>
           {#each $flatNodes.filter((n) => n.type === 'folder') as f (f.path)}
             <option value={f.path}>{f.path}</option>
           {/each}
@@ -98,7 +99,7 @@
           class="folder-hex-input mono"
           maxlength="7"
           bind:value={$newFolderColor}
-          aria-label="{$t('notesPage.color')} hex"
+          aria-label={$t('noteEditor.iconColorHex')}
         />
       </div>
 
@@ -127,7 +128,7 @@
               $creatingFolder = false;
               await refreshTree();
             } catch (e) {
-              showNotification(e instanceof Error ? e.message : 'Error al crear carpeta', 'error');
+              showNotification(e instanceof Error ? e.message : $t('notesPage.createFolderError'), 'error');
             }
           }}>{$t('notesPage.create')}</button
         >
@@ -162,7 +163,7 @@
       aria-modal="true"
       aria-labelledby="folder-rename-title"
       tabindex="-1"
-      use:focusTrap={{ onEscape: () => ($renamingNode = null) }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: () => ($renamingNode = null) }))}
       onclick={(e) => e.stopPropagation()}
     >
       <h3 id="folder-rename-title" class="folder-modal-title">{$t('notesPage.renameTitle')}</h3>
@@ -215,7 +216,7 @@
       aria-modal="true"
       aria-labelledby="folder-customize-title"
       tabindex="-1"
-      use:focusTrap={{ onEscape: () => ($editingFolder = null) }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: () => ($editingFolder = null) }))}
       onclick={(e) => e.stopPropagation()}
     >
       <h3 id="folder-customize-title" class="folder-modal-title">
@@ -236,7 +237,7 @@
           class="folder-hex-input mono"
           maxlength="7"
           bind:value={$folderColor}
-          aria-label="{$t('notesPage.color')} hex"
+          aria-label={$t('noteEditor.iconColorHex')}
         />
       </div>
 
