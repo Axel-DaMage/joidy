@@ -53,7 +53,6 @@
     goals = [],
     connected = false,
     googleDisconnected = false,
-    defaultPublish = false,
     saving = false,
     onClose,
     onSaveTask,
@@ -76,8 +75,6 @@
     connected?: boolean;
     /** A Google account is on record but its grant no longer works. */
     googleDisconnected?: boolean;
-    /** Create-mode seed for "publish to Google" (ritual blocks default on). */
-    defaultPublish?: boolean;
     saving?: boolean;
     onClose: () => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
@@ -185,7 +182,7 @@
       location = '';
       attendees = '';
       goalId = initialGoalId;
-      publishToGoogle = defaultPublish;
+      publishToGoogle = false;
     }
   });
 

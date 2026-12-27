@@ -689,7 +689,6 @@
       goals={locked ? lockedGoals : data.goals}
       connected={data.status?.connected ?? false}
       googleDisconnected={data.status?.connected === false && (data.status.calendars > 0 || data.status.cached_events > 0)}
-      defaultPublish={locked}
       saving={editor.saving}
       onClose={editor.close}
       onSaveTask={editor.saveTask}
