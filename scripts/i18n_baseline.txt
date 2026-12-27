@@ -12,3 +12,5 @@
 #   orphan <dotted.key>
 orphan goalEditor.save
 orphan mood.history
+orphan ritual.launch.focusNote
+orphan ritual.launch.note
