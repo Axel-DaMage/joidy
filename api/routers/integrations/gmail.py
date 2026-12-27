@@ -491,8 +491,12 @@ async def disconnect_gmail_account(
             token = await eas.get_account_access_token(db, account)
             if token:
                 await gms.request_stop_watch(token)
-        except Exception as exc:  # noqa: BLE001 — disconnect must not fail on a dead watch
-            logger.warning("[gmail] users.stop failed while disconnecting account %s: %s", account_id, exc)
+        except Exception:  # noqa: BLE001 — disconnect must not fail on a dead watch
+            logger.warning(
+                "[gmail] Best-effort users.stop failed while disconnecting account %s",
+                account_id,
+                exc_info=True,
+            )
     eas.delete_account(db, account)
 
 
@@ -703,7 +707,8 @@ async def register_gmail_watch(
     try:
         return await gms.register_watch(db, access_token, label_ids=_parse_label_ids(label_ids), account=account)
     except gms.GmailWatchNotConfigured as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        logger.warning("[gmail] watch requested but GOOGLE_GMAIL_PUBSUB_TOPIC is not configured")
+        raise HTTPException(status_code=503, detail="Gmail push notifications are not configured") from exc
     except gms.GmailReconsentRequired as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except gms.GmailValidationError as exc:

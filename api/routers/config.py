@@ -1,4 +1,5 @@
 import ipaddress
+import logging
 import os
 import secrets
 
@@ -23,6 +24,8 @@ from services.joidy_vault_writer import (
     validate_managed_folder,
 )
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/config", tags=["config"])
 
@@ -247,7 +250,8 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
                 try:
                     env_vars[env_key] = validate_env_value(env_key, value)
                 except ValueError as exc:
-                    raise HTTPException(status_code=400, detail=f"Invalid value for '{short_key}': {exc}") from exc
+                    logger.warning("Invalid config value for '%s': %s", short_key, exc)
+                    raise HTTPException(status_code=400, detail=f"Invalid value for '{short_key}'") from exc
                 # Keep the in-memory update below in sync with the persisted
                 # (possibly normalized) value.
                 update_data[short_key] = env_vars[env_key]
@@ -257,7 +261,8 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
     except ValueError as exc:
         # A key already on disk can fail the universal safety check (#1312) —
         # fail closed rather than round-trip a poisoned value.
-        raise HTTPException(status_code=400, detail=f"Refusing to persist .env: {exc}") from exc
+        logger.exception("Refusing to persist .env due to invalid value")
+        raise HTTPException(status_code=400, detail="Refusing to persist configuration: invalid value") from exc
 
     # Update in-memory settings so services see the new values immediately
     for short_key, value in update_data.items():
@@ -537,7 +542,8 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
         try:
             vault_path = validate_env_value("OBSIDIAN_VAULT_PATH", req.obsidian_vault_path)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid obsidian_vault_path: {exc}") from exc
+            logger.warning("Invalid obsidian_vault_path during setup: %s", exc)
+            raise HTTPException(status_code=400, detail="Invalid obsidian_vault_path") from exc
 
     env_vars["AUTH_PASSWORD"] = hash_password(req.auth_password)
     if vault_path:
@@ -555,7 +561,8 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     try:
         write_env(env_vars)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=f"Refusing to persist .env: {exc}") from exc
+        logger.exception("Refusing to persist .env during setup due to invalid value")
+        raise HTTPException(status_code=400, detail="Refusing to persist configuration: invalid value") from exc
 
     # Reload settings in memory (best-effort — the authoritative source is
     # now the .env file, which every worker reads via get_persisted()).

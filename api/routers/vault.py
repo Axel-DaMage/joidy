@@ -51,8 +51,9 @@ def trigger_restore_goals(db: Session = Depends(get_db)):
     """Restore goals from joidy_managed files in Objetivos/ (#504)."""
     try:
         return restore_goals_from_vault(db)
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Vault not ready: {e}")
+    except Exception:
+        logger.exception("Failed to restore goals from vault")
+        raise HTTPException(status_code=503, detail="Vault not ready")
 
 
 # ── Vault Git Sync (#768) ────────────────────────────────────────────────
@@ -234,7 +235,8 @@ async def _proxy_git_op(path: str, payload: dict | None = None) -> dict:
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="worker git operation failed") from exc
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"worker unreachable: {type(exc).__name__}") from exc
+        logger.exception("Worker git operation %s unreachable", path)
+        raise HTTPException(status_code=503, detail="Worker unreachable") from exc
     if not isinstance(result, dict):
         raise HTTPException(status_code=502, detail="unexpected worker response")
     return {"ok": bool(result.get("ok")), "detail": result.get("detail") or "", "lastSync": result.get("lastSync")}

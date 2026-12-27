@@ -36,8 +36,8 @@ def record_usage(operation: str, input_tokens: int = 0, output_tokens: int = 0):
                 {"op": operation, "in": input_tokens, "out": output_tokens},
             )
             conn.commit()
-    except Exception as exc:
-        logger.warning("[cost_tracker] record_usage failed: %s", exc)
+    except Exception:
+        logger.exception("[cost_tracker] record_usage failed")
 
 
 def get_monthly_stats() -> dict:
@@ -76,8 +76,8 @@ def get_monthly_stats() -> dict:
             "total_api_calls": total_calls,
             "estimated_cost_usd": round(estimated_cost, 4),
         }
-    except Exception as exc:
-        logger.warning("[cost_tracker] get_monthly_stats failed: %s", exc)
+    except Exception:
+        logger.exception("[cost_tracker] get_monthly_stats failed")
         return {
             "month": datetime.now(UTC).strftime("%Y-%m"),
             "total_input_tokens": 0,
