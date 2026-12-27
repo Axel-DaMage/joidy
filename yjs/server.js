@@ -229,6 +229,19 @@ export function createYjsServer(options = {}) {
         const meta = room.conns.get(origin);
         for (const clientId of added) meta.controlledIds.add(clientId);
         for (const clientId of removed) meta.controlledIds.delete(clientId);
+        // Stamp server-verified identity onto awareness states so guests
+        // cannot spoof another collaborator's name, ID, color, or role.
+        for (const clientId of added.concat(updated)) {
+          const state = awareness.states.get(clientId);
+          if (state && typeof state === 'object') {
+            state.user = {
+              id: meta.user.id,
+              name: meta.user.name,
+              color: meta.user.color,
+              role: meta.role,
+            };
+          }
+        }
       }
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
