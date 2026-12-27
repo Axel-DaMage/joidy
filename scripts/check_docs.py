@@ -87,15 +87,20 @@ def _is_generated_path(clean_path: str) -> bool:
     return any(clean_path == prefix or clean_path.startswith(f"{prefix}/") for prefix in GENERATED_PREFIXES)
 
 
-def _read_lines(path: Path) -> list[str]:
+def _read_lines(path: Path, *, strip_inline_comments: bool = True) -> list[str]:
     """Return non-empty, non-comment lines from a baseline/allowlist file."""
     if not path.exists():
         return []
-    return [
-        line.split("#", 1)[0].strip()
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.split("#", 1)[0].strip()
-    ]
+    lines: list[str] = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if strip_inline_comments:
+            stripped = stripped.split("#", 1)[0].strip()
+        if stripped:
+            lines.append(stripped)
+    return lines
 
 
 def _iter_non_fenced_lines(text: str) -> list[tuple[int, str]]:
@@ -317,7 +322,7 @@ def run_checks(
     live_entries = set(doc_findings) | set(env_missing)
 
     baseline_exists = baseline_path.exists()
-    baseline_entries = set(_read_lines(baseline_path))
+    baseline_entries = set(_read_lines(baseline_path, strip_inline_comments=False))
     grown = sorted(live_entries - baseline_entries)
     shrunk = sorted(baseline_entries - live_entries)
 

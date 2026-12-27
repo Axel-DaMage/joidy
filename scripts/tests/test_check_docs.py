@@ -160,6 +160,13 @@ class TestCheckDocs(unittest.TestCase):
         self.assertEqual(check_docs.run_checks(self.root, update=True), 0)
         self.assertEqual(check_docs.run_checks(self.root), 0)
 
+    def test_baseline_preserves_link_fragments(self) -> None:
+        _write(self.root / "docs" / "doc.md", "Broken: [Missing](missing.md#section)\n")
+        (self.root / "scripts" / "docs_baseline.txt").unlink()
+
+        self.assertEqual(check_docs.run_checks(self.root, update=True), 0)
+        self.assertEqual(check_docs.run_checks(self.root), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
