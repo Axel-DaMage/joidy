@@ -37,6 +37,13 @@ La carpeta `database/` contiene PGlite; `vault/` es la carpeta administrada
 para archivos generados, `uploads/` contiene adjuntos y `logs/` contiene los
 registros de cada servicio.
 
+Durante el arranque, la app muestra una pantalla de carga con una barra de
+progreso (base de datos, servicio de IA, API, worker e interfaz) mientras los
+servicios se inician en segundo plano; cuando todos están saludables, la
+ventana navega a la app. En Windows los servicios se ejecutan ocultos — no se
+abre ninguna ventana de consola. Si un servicio no logra arrancar, la
+pantalla de carga muestra el motivo y los detalles quedan en `logs/`.
+
 ### Copia y restauración de datos
 
 Para una copia íntegra compatible con cualquier servicio de la app:
@@ -93,6 +100,12 @@ En AppImage el WebView también viene del sistema — no es un Chromium empaquet
 Ejecuta `Joidy_*_x64-setup.exe` (NSIS, instalación por usuario, no requiere
 admin) o el `.msi`. WebView2 normalmente ya viene en Windows 10/11; si no está,
 el instalador del runtime se obtiene desde Microsoft.
+
+El instalador NSIS muestra el título «Joidy Wizard» mediante una plantilla
+vendorizada (`desktop/src-tauri/nsis/main_template.nsi`, vía
+`bundle.windows.nsis.template`): Tauri no tiene opción de config para el
+título del instalador. El archivo documenta su procedencia (tauri-bundler) y
+cómo re-sincronizarlo al actualizar la CLI de Tauri.
 
 La firma Authenticode se aplica automáticamente cuando se configura el
 certificado opcional de Windows en GitHub Actions. Sin ese secreto, los

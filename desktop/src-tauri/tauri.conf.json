@@ -46,7 +46,8 @@
     ],
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "template": "src-tauri/nsis/main_template.nsi"
       }
     }
   },

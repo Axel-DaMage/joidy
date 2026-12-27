@@ -6,7 +6,8 @@ Covers the first-boot hardening:
   a pre-written SECRET_KEY alone (install.sh / joidy up / desktop runtime) does
   NOT block first-boot setup
 - .env.example placeholder values don't count as configured
-- password policy: min 12 chars, common-password denylist, single-char repeats
+- password policy: min 4 chars — simple/common passwords are allowed by
+  product decision (the #1284 denylist was removed)
 - SECRET_KEY is always minted fresh on success (rotates any placeholder)
 """
 
@@ -171,7 +172,7 @@ def test_setup_runs_when_secret_key_is_placeholder(persisted_env):
 
 def test_setup_short_password_400():
     with _client() as c:
-        resp = c.post("/config/setup", json={"auth_password": "1234"})
+        resp = c.post("/config/setup", json={"auth_password": "123"})
     assert resp.status_code == 400
 
 
@@ -183,14 +184,15 @@ def test_setup_empty_password_400():
 
 @pytest.mark.parametrize(
     "password",
-    ["password1234", "PASSWORD1234", "1q2w3e4r5t6y", "administrator", "aaaaaaaaaaaa"],
+    ["root", "password1234", "PASSWORD1234", "1q2w3e4r5t6y", "administrator", "aaaaaaaaaaaa"],
 )
-def test_setup_common_password_400(password):
-    """Denylist entries (case-insensitive) and single-char repeats are rejected
-    even at ≥12 chars."""
+def test_setup_simple_passwords_accepted(persisted_env, password):
+    """Product decision: the minimum length (4) is the only hard rule — common
+    passwords, classic top-passwords and single-char repeats are all accepted.
+    The wizard's strength meter is guidance, never a gate."""
     with _client() as c:
         resp = c.post("/config/setup", json={"auth_password": password})
-    assert resp.status_code == 400
+    assert resp.status_code == 200
 
 
 # ---------------------------------------------------------------------------

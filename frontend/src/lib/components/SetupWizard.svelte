@@ -232,9 +232,11 @@ import { refreshRitual } from '$lib/stores/ritual';
     return true;
   }
 
-  // Password policy mirrors POST /config/setup (#1284): minimum 12 chars,
-  // common-password denylist enforced server-side.
-  const MIN_PASSWORD_LENGTH = 12;
+  // Password policy mirrors POST /config/setup: minimum 4 characters only.
+  // Simple/common passwords ("root" and friends) are a valid choice by product
+  // decision for this local-first app — the strength meter below is guidance,
+  // never a gate.
+  const MIN_PASSWORD_LENGTH = 4;
 
   // Lightweight strength score (0-4): rewards length and character variety.
   // Indicator only — the server remains the authority.
