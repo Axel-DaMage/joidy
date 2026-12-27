@@ -24,8 +24,9 @@
   let copiedId = $state<number | null>(null);
 
   function shareUrlFor(token: string): string {
-    if (typeof window === 'undefined') return `/notes?share=${token}`;
-    return `${window.location.origin}/notes?share=${encodeURIComponent(token)}`;
+    const encoded = encodeURIComponent(token);
+    if (typeof window === 'undefined') return `/shared/${encoded}`;
+    return `${window.location.origin}/shared/${encoded}`;
   }
 
   async function loadShares() {
