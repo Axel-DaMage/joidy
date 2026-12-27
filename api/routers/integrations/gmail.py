@@ -92,7 +92,7 @@ class GmailAttachmentDownloadOut(BaseModel):
 class GmailAttachmentIn(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     content_type: str | None = Field(default=None, max_length=255)
-    data_base64: str = Field(min_length=1, max_length=gms.MAX_OUT_ATTACHMENT_B64_CHARS)
+    data_base64: str = Field(min_length=1)
 
 
 class GmailSendIn(BaseModel):
