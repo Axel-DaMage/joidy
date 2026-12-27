@@ -869,6 +869,7 @@
     "toQueue": "A la cola",
     "discard": "Descartar",
     "discardConfirm": "¿Confirmar?",
+    "discardConfirmMessage": "¿Descartar «{title}» del Inbox? Esta acción no se puede deshacer.",
     "sortBy": "Ordenar objetivos",
     "poolRecent": "Recientes",
     "poolActive": "Activos",
@@ -879,6 +880,7 @@
     "editorEmptyTitle": "Sin objetivos todavía",
     "editorEmptyHint": "Crea tu primer objetivo para empezar a hacer seguimiento.",
     "editorNoMatches": "No hay objetivos que coincidan con los filtros.",
+    "loading": "Cargando objetivos…",
     "editorRail": {
       "title": "Resumen de objetivos",
       "active": "Objetivos activos",
@@ -1519,6 +1521,7 @@
     "settings": "Ajustes",
     "editGoalSettings": "Editar ajustes del objetivo",
     "close": "Cerrar",
+    "deleteConfirmMessage": "¿Eliminar el objetivo «{title}»? Esta acción no se puede deshacer.",
     "titlePlaceholder": "Título del objetivo...",
     "contentPlaceholder": "Escribe en markdown... (guardado automático)",
     "properties": "Propiedades",
@@ -1604,7 +1607,8 @@
     "errorSend": "No se pudo enviar el mensaje.",
     "sourcesLabel": "Basado en tus notas",
     "conversation": "Conversación con el asistente",
-    "you": "Tú"
+    "you": "Tú",
+    "responseReady": "Respuesta del asistente lista"
   },
   "conflict": {
     "title": "Conflicto de Sincronización",

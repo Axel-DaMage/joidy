@@ -30,6 +30,8 @@
   let input = $state('');
   let scrollContainer: HTMLDivElement | null = $state(null);
   let confirmClearOpen = $state(false);
+  let wasLoading = false;
+  let liveAnnouncement = $state('');
 
   const defaultSuggestions = [
     '¿Qué debería aprender esta semana?',
@@ -58,6 +60,28 @@
     void $messages.length;
     void $isLoading;
     scrollToBottom();
+  });
+
+  // Scope screen-reader announcements to turn boundaries (thinking + response
+  // ready) outside .chat-messages, which carries aria-busy while loading (#2056).
+  $effect(() => {
+    const loading = $isLoading;
+    const msgs = $messages;
+    const err = $chatError;
+    if (loading) {
+      if (!wasLoading) {
+        wasLoading = true;
+        liveAnnouncement = $t('chat.thinking');
+      }
+    } else if (wasLoading) {
+      wasLoading = false;
+      const last = msgs[msgs.length - 1];
+      if (!err && last?.role === 'assistant' && last.content.trim()) {
+        liveAnnouncement = $t('chat.responseReady');
+      } else {
+        liveAnnouncement = '';
+      }
+    }
   });
 
   function renderMarkdown(md: string): string {
@@ -107,9 +131,9 @@
   <div
     class="chat-messages"
     bind:this={scrollContainer}
-    role="log"
-    aria-live="polite"
+    role="region"
     aria-label={$t('chat.conversation')}
+    aria-busy={$isLoading}
   >
     {#if isEmpty}
       <div class="empty-state">
@@ -155,7 +179,7 @@
       {/each}
 
       {#if $chatError}
-        <div class="msg assistant">
+        <div class="msg assistant" role="alert">
           <div class="bubble error-bubble">
             <span>{$t('chat.errorSend')}</span>
             <button class="retry-btn" onclick={retryLast} disabled={$isLoading}>
@@ -167,7 +191,7 @@
       {/if}
 
       {#if $isLoading && !$isStreaming}
-        <div class="msg assistant" role="status">
+        <div class="msg assistant">
           <div class="bubble loading-bubble">
             <LoaderCircle size={16} class="spin" aria-hidden="true" />
             <span>{$t('chat.thinking')}</span>
@@ -185,6 +209,10 @@
         </div>
       {/if}
     {/if}
+  </div>
+
+  <div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+    {liveAnnouncement}
   </div>
 
   <div class="chat-input">
