@@ -30,12 +30,12 @@
 >
   {#each layout.groups as group, gi (gi)}
     {#if gi > 0}
-      <span class="b-sep" class:seg-ghost={ghostHours && gi === 1} aria-hidden="true"></span>
+      <span class={['b-sep', { 'seg-ghost': ghostHours && gi === 1 }]} aria-hidden="true"></span>
     {/if}
     {#each group.split('') as ch, ci (`${gi}:${ci}`)}
-      <span class="b-col" class:seg-ghost={ghostHours && gi === 0}>
+      <span class={['b-col', { 'seg-ghost': ghostHours && gi === 0 }]}>
         {#each bitsOf(ch) as bit, bi (bi)}
-          <span class="b-dot" class:lit={bit}></span>
+          <span class={['b-dot', { lit: bit }]}></span>
         {/each}
       </span>
     {/each}

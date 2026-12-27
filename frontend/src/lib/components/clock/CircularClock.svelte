@@ -62,8 +62,7 @@
           y1="5"
           x2="50"
           y2={i % 3 === 0 ? 11 : 8}
-          class="tick"
-          class:major={i % 3 === 0}
+          class={['tick', { major: i % 3 === 0 }]}
           transform="rotate({i * 30} 50 50)"
         />
       {/each}

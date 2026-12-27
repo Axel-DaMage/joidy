@@ -329,8 +329,7 @@
         </div>
       {/if}
       <textarea
-        class="content-textarea"
-        class:vim-normal={vimActive && $vimEditorMode === 'normal'}
+        class={['content-textarea', { 'vim-normal': vimActive && $vimEditorMode === 'normal' }]}
         bind:this={textareaEl}
         value={visibleEditorContent}
         oninput={updateVisibleContent}
