@@ -348,9 +348,11 @@ if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
   VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | head -1 | cut -d'=' -f2-)
   if [ -n "$VAULT_RAW" ]; then
     VAULT_EXPANDED="$VAULT_RAW"
-    # Expand leading ~/ or bare ~ to $HOME
+    # Expand leading ~/ or bare ~ to $HOME. The strip pattern must escape the
+    # tilde too (${VAULT_RAW#\~/}) — an unescaped ~ in a parameter-expansion
+    # pattern is itself tilde-expanded and fails to match a literal '~'.
     case "$VAULT_RAW" in
-      \~/*) VAULT_EXPANDED="${HOME}/${VAULT_RAW#~/}" ;;
+      \~/*) VAULT_EXPANDED="${HOME}/${VAULT_RAW#\~/}" ;;
       \~)   VAULT_EXPANDED="$HOME" ;;
     esac
     if [ "$VAULT_EXPANDED" != "$VAULT_RAW" ]; then
