@@ -344,21 +344,24 @@
 <div class="content-area">
   {#if previewMode}
     <NoteEditorPreview {visibleEditorContent} {tags} {backlinks} {similarNotes} bind:previewMode />
-  {:else if wysiwygMode}
-    <WysiwygEditor
-      bind:this={wysiwygRef}
-      {noteId}
-      {collabEnabled}
-      {shareToken}
-      {readOnly}
-      {onCollaboratorsChange}
-      onCollabStatusChange={handleCollabStatusChange}
-      content={wysiwygContent}
-      placeholder="Escribe algo... (guardado automático)"
-      onContentChange={handleWysiwygChange}
-      onSave={handleSave}
-    />
-  {:else}
+  {/if}
+  {#if wysiwygMode}
+    <div class="wysiwyg-host" class:hidden={previewMode}>
+      <WysiwygEditor
+        bind:this={wysiwygRef}
+        {noteId}
+        {collabEnabled}
+        {shareToken}
+        {readOnly}
+        {onCollaboratorsChange}
+        onCollabStatusChange={handleCollabStatusChange}
+        content={wysiwygContent}
+        placeholder="Escribe algo... (guardado automático)"
+        onContentChange={handleWysiwygChange}
+        onSave={handleSave}
+      />
+    </div>
+  {:else if !previewMode}
     <div class="editor-container">
       <div class="line-gutter" bind:this={lineGutterEl} aria-hidden="true">
         <pre class="line-numbers">{lineNumbersText}</pre>
@@ -396,6 +399,17 @@
     flex: 1;
     overflow: hidden;
     display: flex;
+  }
+
+  .wysiwyg-host {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .wysiwyg-host.hidden {
+    display: none;
   }
 
   .editor-container {
