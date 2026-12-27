@@ -287,7 +287,7 @@ def _split_yaml_frontmatter(text: str) -> tuple[str, str]:
         return "", text
     try:
         parsed = yaml.safe_load(match.group(1))
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError):
         return "", text
     if parsed is not None and not isinstance(parsed, dict):
         return "", text
