@@ -228,6 +228,15 @@
     transition: opacity var(--t-fast);
   }
 
+  /* Touch devices have no hover state — keep the control discoverable and
+     tappable at reduced opacity (#2056). */
+  @media (hover: none), (pointer: coarse) {
+    .note-settings-btn {
+      opacity: 0.6;
+      pointer-events: auto;
+    }
+  }
+
   .note-card:hover .note-settings-btn,
   .note-card:focus-within .note-settings-btn,
   .note-settings-btn:focus-visible {

@@ -9,8 +9,17 @@ The bind address comes from WORKER_BIND_ADDR (#1277): loopback by default
 when running outside Docker; docker-compose.yml sets it to 0.0.0.0 since the
 port is not published to the host but must be reachable on the internal
 compose network (Prometheus on the external `joidy` network, healthchecks).
+
+It also exposes the vault git-sync control surface (#768):
+``GET /git/status`` and ``POST /git/pull|push|commit|reload``. Handlers run
+in this thread, so work is dispatched onto the worker's asyncio loop via
+``run_coroutine_threadsafe``. When INTERNAL_SECRET is configured the API
+authenticates these endpoints with ``X-Internal-Secret``; with no secret set
+the internal-only network is the trust boundary.
 """
 
+import asyncio
+import hmac
 import json
 import logging
 import threading
@@ -20,13 +29,60 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import task_status
 from config import settings
 from prometheus_client import generate_latest
+from watchers import git_sync_watcher
 
 logger = logging.getLogger(__name__)
 
 _metrics_server: HTTPServer | None = None
+_main_loop: asyncio.AbstractEventLoop | None = None
+
+# Bound for a manual git op dispatched onto the main loop (clone/pull/push
+# can be slow on big vaults; callers get a descriptive timeout instead of
+# hanging the HTTP request forever).
+GIT_OP_TIMEOUT = 120.0
+
+
+def set_main_loop(loop: asyncio.AbstractEventLoop) -> None:
+    """Record the worker's event loop so HTTP handlers can schedule coros."""
+    global _main_loop
+    _main_loop = loop
+
+
+def _secret_ok(handler: BaseHTTPRequestHandler) -> bool:
+    """Constant-time X-Internal-Secret check; skipped when unset."""
+    expected = settings.internal_secret
+    if not expected:
+        return True
+    presented = handler.headers.get("X-Internal-Secret") or ""
+    return hmac.compare_digest(presented, expected)
 
 
 class _MetricsHandler(BaseHTTPRequestHandler):
+    def _json(self, code: int, payload: dict) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _unauthorized(self) -> None:
+        self._json(401, {"ok": False, "detail": "missing or invalid X-Internal-Secret"})
+
+    def _dispatch_git(self, coro) -> None:
+        """Run a git-sync coroutine on the main asyncio loop and reply."""
+        if _main_loop is None or not _main_loop.is_running():
+            self._json(503, {"ok": False, "detail": "worker event loop unavailable"})
+            return
+        try:
+            future = asyncio.run_coroutine_threadsafe(coro, _main_loop)
+            self._json(200, future.result(timeout=GIT_OP_TIMEOUT))
+        except TimeoutError:
+            self._json(504, {"ok": False, "detail": "git operation timed out"})
+        except Exception as exc:
+            # Type name only — str(exc) can embed repo URLs or paths (#1299).
+            self._json(500, {"ok": False, "detail": f"git operation failed: {type(exc).__name__}"})
+
     def do_GET(self):
         if self.path == "/metrics":
             body = generate_latest()
@@ -52,9 +108,41 @@ class _MetricsHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif self.path == "/git/status":
+            if not _secret_ok(self):
+                return self._unauthorized()
+            self._dispatch_git(git_sync_watcher.status_snapshot())
         else:
             self.send_response(404)
             self.end_headers()
+
+    def do_POST(self):
+        if self.path not in ("/git/pull", "/git/push", "/git/commit", "/git/reload"):
+            self.send_response(404)
+            self.end_headers()
+            return
+        if not _secret_ok(self):
+            return self._unauthorized()
+        if self.path == "/git/reload":
+            # Wake the sync loop so it re-fetches the vault link from the API.
+            if _main_loop is not None and _main_loop.is_running():
+                _main_loop.call_soon_threadsafe(git_sync_watcher.request_link_reload)
+            self._json(200, {"ok": True, "detail": "reload requested"})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        message = None
+        if length:
+            try:
+                message = json.loads(self.rfile.read(length)).get("message")
+            except Exception:
+                self._json(400, {"ok": False, "detail": "invalid JSON body"})
+                return
+        if self.path == "/git/pull":
+            self._dispatch_git(git_sync_watcher.manual_pull())
+        elif self.path == "/git/push":
+            self._dispatch_git(git_sync_watcher.manual_push())
+        else:
+            self._dispatch_git(git_sync_watcher.manual_commit(message))
 
     def log_message(self, *_args):
         pass  # Suppress default access logging

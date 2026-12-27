@@ -22,3 +22,4 @@ from .skill import *
 from .sync_state import *
 from .telegram_event import *
 from .usage_event import *
+from .vault_git import *
