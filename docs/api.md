@@ -407,10 +407,10 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/personal-streaks/` | JWT | Create Streak | — | `StreakCreate` | (201) |
 | PUT | `/personal-streaks/{streak_id}` | JWT | Update Streak | — | `StreakUpdate` | — |
 | DELETE | `/personal-streaks/{streak_id}` | JWT | Delete Streak | — | — | (204) |
-| POST | `/personal-streaks/{streak_id}/checkin` | JWT | Checkin | — | `CheckInData` | — |
+| POST | `/personal-streaks/{streak_id}/checkin` | JWT | Checkin | — | `CheckInData \| None` | — |
 | DELETE | `/personal-streaks/{streak_id}/checkin` | JWT | Undo Checkin | — | — | — |
 | POST | `/personal-streaks/{streak_id}/freeze` | JWT | Use a freeze to protect the streak for today. | — | — | — |
-| POST | `/personal-streaks/{streak_id}/fail-day` | JWT | Mark a day as intentionally missed ("rejected") for a streak (#1901). | — | `FailDayData` | — |
+| POST | `/personal-streaks/{streak_id}/fail-day` | JWT | Mark a day as intentionally missed ("rejected") for a streak (#1901). | — | `FailDayData \| None` | — |
 | GET | `/personal-streaks/{streak_id}/history` | JWT | Get detailed check-in history for a streak. | `days` | — | — |
 
 ### planning
