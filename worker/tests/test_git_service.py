@@ -441,3 +441,22 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
         assert res["commitSha"]
         assert res["pushed"] is False
         assert res["detail"].startswith("push:")
+
+    async def test_init_vault_repo_isolates_vault_nested_in_parent_repo(self):
+        """#770: a vault nested inside an enclosing git repo gets its own .git."""
+        parent = self.tmp_path / "enclosing"
+        parent.mkdir()
+        _git("init", cwd=parent)
+        _commit_file(parent, "secret.txt", "do not publish")
+
+        nested_vault = parent / "my-vault"
+        nested_vault.mkdir()
+        (nested_vault / "note.md").write_text("# Vault note\n")
+
+        git = GitService(nested_vault)
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert (nested_vault / ".git").exists()
+        tree_files = _git("ls-tree", "--name-only", "HEAD", cwd=nested_vault)
+        assert "note.md" in tree_files
+        assert "secret.txt" not in tree_files

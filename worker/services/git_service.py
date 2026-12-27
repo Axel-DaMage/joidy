@@ -444,7 +444,12 @@ class GitService:
         commit_sha: str | None = None
         try:
             self.vault_path.mkdir(parents=True, exist_ok=True)
-            already_repo = await self.is_repo()
+            rc_top, out_top, _ = await self._run("rev-parse", "--show-toplevel")
+            already_repo = (
+                rc_top == 0
+                and bool(out_top.strip())
+                and Path(out_top.strip()).resolve() == self.vault_path.resolve()
+            )
             if not already_repo:
                 await self._checked("init")
                 await self._checked("symbolic-ref", "HEAD", f"refs/heads/{branch}")
