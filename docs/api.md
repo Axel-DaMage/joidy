@@ -65,9 +65,9 @@ The `/system/power/*` routes other than `GET /system/power/status` only exist
 when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
-<!-- Do not edit by hand: run `make api-docs` (or `cd api && python scripts/gen_api_reference.py`). -->
+<!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-260 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
+264 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -242,6 +242,10 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/github/repos/db` | JWT | List Repos In Db | `limit`, `offset` | — | — |
 | POST | `/integrations/github/repos/db` | JWT | Add Repo To Db | `full_name` | — | — |
 | DELETE | `/integrations/github/repos/db/{repo_id}` | JWT | Remove Repo From Db | — | — | — |
+| GET | `/integrations/github/orgs` | JWT | List the organizations the authenticated GitHub user belongs to. | — | — | — |
+| GET | `/integrations/github/orgs/{org}` | JWT | Details for a single organization. | — | — | — |
+| GET | `/integrations/github/orgs/{org}/repos` | JWT | Repos of an org — same repo shape as `GET /repos`, pass-through pagination. | `page`, `per_page`, `type`, `sort`, `is_dark` | — | — |
+| GET | `/integrations/github/orgs/{org}/repos/{repo}/branches` | JWT | Branch list for an org repo. | `page`, `per_page` | — | — |
 | GET | `/integrations/github/issues` | JWT | Get My Issues | `state`, `per_page`, `filter` | — | — |
 | GET | `/integrations/github/pulls` | JWT | Get My Pulls | `state`, `per_page`, `filter` | — | — |
 | GET | `/integrations/github/repos/{owner}/{repo}/issues` | JWT | Get Repo Issues | `state`, `per_page` | — | — |
@@ -263,7 +267,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/github/oauth/web/start` | JWT | Inicia el Web Flow de OAuth para GitHub. Redirige al usuario a la página de autorización de GitHub. Tras autorizar, GitHub redirige a la URL configurada (github_oauth_web_url). | — | — | — |
 | GET | `/integrations/github/oauth/callback` | JWT | Callback endpoint para el Web Flow de GitHub OAuth. GitHub redirige aquí tras la autorización del usuario. Intercambia el código por un access_token. | `code`, `state`, `error` | — | — |
 | POST | `/integrations/github/oauth/revoke` | JWT | Revoca el token de acceso GitHub configurado. | — | `RevokeTokenRequest \| None` | — |
-| GET | `/integrations/github/oauth/scopes` | JWT | Lista los scopes disponibles para OAuth. | — | — | — |
+| GET | `/integrations/github/oauth/scopes` | JWT | Lista los scopes solicitados durante OAuth (incluye read:org, #766). | — | — | — |
 
 ### integrations/gmail
 

@@ -128,7 +128,7 @@ def render(schema: dict[str, Any]) -> str:
     total = sum(len(rows) for rows in grouped.values())
     out = [
         BEGIN_MARKER,
-        "<!-- Do not edit by hand: run `make api-docs` (or `cd api && python scripts/gen_api_reference.py`). -->",
+        "<!-- Do not edit by hand: run `make api-docs` to regenerate. -->",
         "",
         f"{total} operations in {len(grouped)} groups (grouped by OpenAPI tag; integrations by provider).",
         "",
