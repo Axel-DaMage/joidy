@@ -54,8 +54,7 @@
     {#each STATE_FILTERS as f (f.key)}
       <button
         type="button"
-        class="gf-chip"
-        class:active={filter === f.value}
+        class={['gf-chip', { active: filter === f.value }]}
         aria-pressed={filter === f.value}
         onclick={() => (filter = f.value)}
       >
@@ -80,8 +79,7 @@
     {#each CONTEXT_CHIPS as chip (chip.value)}
       <button
         type="button"
-        class="gf-chip gf-ctx-chip"
-        class:active={contextFilter === chip.value}
+        class={['gf-chip gf-ctx-chip', { active: contextFilter === chip.value }]}
         onclick={() => toggleContext(chip.value)}
         title={$t(`goalsPage.${chip.key}Hint`)}
         aria-pressed={contextFilter === chip.value}

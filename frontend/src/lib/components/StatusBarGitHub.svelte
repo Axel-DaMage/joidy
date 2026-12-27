@@ -9,6 +9,7 @@
   import { locale } from '$lib/stores/locale';
   import { CircleDot, GitPullRequest, GitMerge, History } from '$lib/icons';
   import { showNotification } from '$lib/stores/notifications';
+  import { localDayKey } from '$lib/utils/date';
 
   type Issue = {
     id: number;
@@ -173,7 +174,7 @@
   $effect(() => {
     if (digestToastDone || digestCount === 0 || loading) return;
     digestToastDone = true;
-    const day = new Date().toISOString().slice(0, 10);
+    const day = localDayKey(new Date());
     const KEY = 'joidy-gh-digest';
     if (localStorage.getItem(KEY) === day) return;
     localStorage.setItem(KEY, day);
@@ -225,8 +226,7 @@
   <div class="sb-gh" onkeydown={handleKeydown}>
     <!-- Assigned Issues -->
     <button
-      class="sb-gh-pill"
-      class:active={showIssues}
+      class={['sb-gh-pill', { active: showIssues }]}
       bind:this={issuesBtn}
       onclick={toggleIssues}
       title={$t('widgets.ghAssigned') + ' — ' + $t('widgets.ghIssues')}
@@ -285,8 +285,7 @@
 
     <!-- Assigned PRs -->
     <button
-      class="sb-gh-pill"
-      class:active={showPRs}
+      class={['sb-gh-pill', { active: showPRs }]}
       bind:this={prsBtn}
       onclick={togglePRs}
       title={$t('widgets.ghAssigned') + ' — PRs'}
@@ -348,9 +347,7 @@
 
     <!-- 24h digest: PRs merged/closed + issues closed since yesterday. -->
     <button
-      class="sb-gh-pill"
-      class:active={showDigest}
-      class:has-changes={digestCount > 0}
+      class={['sb-gh-pill', { active: showDigest, 'has-changes': digestCount > 0 }]}
       bind:this={digestBtn}
       onclick={() => (showDigest = !showDigest)}
       title={$t('widgets.ghDigestTitle')}

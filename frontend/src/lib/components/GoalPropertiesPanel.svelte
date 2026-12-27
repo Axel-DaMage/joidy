@@ -192,8 +192,7 @@
           ></div>
           {#each MILESTONE_STEPS as step (step)}
             <span
-              class="milestone-dot"
-              class:reached={progressPct >= step}
+              class={['milestone-dot', { reached: progressPct >= step }]}
               style="left: {step}%;"
               aria-hidden="true"
             ></span>
@@ -259,7 +258,7 @@
           >
             <option value={null}>{$t('goalDetail.manualUpdate')}</option>
             {#each notes as n (n.id)}
-              {@const tagId = tags.find((tg) => tg.name === n.title)?.id}
+              {const tagId = $derived(tags.find((tg) => tg.name === n.title)?.id)}
               {#if tagId}
                 <option value={tagId}>{n.title} ({$t('goalEditor.autoTracking')})</option>
               {/if}

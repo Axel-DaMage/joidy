@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { onMount } from 'svelte';
   import type { FlatNode } from '$lib/utils/fileTree';
   import { SquarePen, MoveRight, Trash2, FilePlus, FolderX } from '$lib/icons';
@@ -90,7 +91,7 @@
   role="menu"
   aria-label={node.name}
   tabindex="-1"
-  use:menuNav={{ onClose: emitClose }}
+  {@attach fromAction(menuNav, () => ({ onClose: emitClose }))}
   onclick={(e) => e.stopPropagation()}
   oncontextmenu={(e) => e.stopPropagation()}
   onkeydown={(e) => e.stopPropagation()}

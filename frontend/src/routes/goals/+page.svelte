@@ -473,11 +473,10 @@
 
 
   <div
-    class="goals-body framed"
-    class:full-width={currentTab === 'history' ||
+    class={['goals-body framed', { 'full-width': currentTab === 'history' ||
       currentTab === 'planning' ||
       currentTab === 'inbox' ||
-      currentTab === 'editor'}
+      currentTab === 'editor' }]}
   >
     {#if currentTab === 'inbox'}
       <div class="tab-content fade-in">
