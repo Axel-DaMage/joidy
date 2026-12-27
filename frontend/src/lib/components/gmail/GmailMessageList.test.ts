@@ -119,4 +119,24 @@ describe('GmailMessageList', () => {
     await fireEvent.click(firstRow);
     expect(onOpen).toHaveBeenCalledWith(messages[0]);
   });
+
+  it('preserves reading position near newly appended messages when crossing into VirtualList', async () => {
+    const page1 = makeSummaries(50);
+    const { container, rerender } = render(GmailMessageList, baseProps(page1));
+    expect(container.querySelector('.virtual-container')).toBeNull();
+
+    // Simulate clicking "Load more" to append page 2 (same first message id).
+    const twoPages = makeSummaries(100);
+    await rerender(baseProps(twoPages));
+    await tick();
+
+    const scroller = container.querySelector('.virtual-container') as HTMLElement;
+    expect(scroller).not.toBeNull();
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+
+    // Switching labels resets scroll back to top.
+    await rerender(baseProps(makeSummaries(100), { labelFilter: 'SENT' }));
+    await tick();
+    expect(scroller.scrollTop).toBe(0);
+  });
 });

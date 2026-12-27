@@ -40,21 +40,34 @@
   }: Props = $props();
 
   const VIRTUALIZE_THRESHOLD = 50;
+  const ITEM_HEIGHT = 58;
   const useVirtual = $derived(messages.length > VIRTUALIZE_THRESHOLD);
 
   let virtualScrollTop = $state(0);
   let prevFirstId: string | null | undefined;
   let prevLabelFilter: string | undefined;
+  let prevLength = 0;
 
   $effect(() => {
     const firstId = messages[0]?.id;
+    const count = messages.length;
     const labelChanged = prevLabelFilter !== undefined && labelFilter !== prevLabelFilter;
     const listReplaced = prevFirstId !== undefined && firstId !== prevFirstId;
     if (labelChanged || listReplaced) {
       virtualScrollTop = 0;
+    } else if (
+      prevLength > 0 &&
+      prevLength <= VIRTUALIZE_THRESHOLD &&
+      count > VIRTUALIZE_THRESHOLD
+    ) {
+      // First "Load more" crosses into VirtualList: position near the end of
+      // the first page so the newly appended messages stay in view instead of
+      // jumping back to message 1.
+      virtualScrollTop = Math.max(0, (prevLength - 2) * ITEM_HEIGHT);
     }
     prevFirstId = firstId;
     prevLabelFilter = labelFilter;
+    prevLength = count;
   });
 
   const messageKey = (m: GmailMessageSummary, i: number): string | number =>
@@ -169,7 +182,7 @@
   {#if useVirtual}
     <VirtualList
       items={messages}
-      itemHeight={58}
+      itemHeight={ITEM_HEIGHT}
       getKey={messageKey}
       bind:scrollTop={virtualScrollTop}
       {onNearBottom}
