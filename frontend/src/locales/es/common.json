@@ -2009,7 +2009,6 @@
     "openFirst": "Abrir primera nota"
   },
   "streakStats": {
-    "title": "Resumen global",
     "active": "Activas",
     "archived": "Archivadas",
     "record": "Récord",
@@ -2248,7 +2247,6 @@
     "failDayConfirmBtn": "Marcar fallido",
     "finished": "FINALIZADO",
     "shareMilestone": "Compartir hito de racha",
-    "share": "Compartir",
     "shareStreak": "Compartir racha {name}",
     "current": "Actual",
     "best": "Mejor",

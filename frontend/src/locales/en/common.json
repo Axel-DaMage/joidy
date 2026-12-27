@@ -2009,7 +2009,6 @@
     "openFirst": "Open first note"
   },
   "streakStats": {
-    "title": "Global summary",
     "active": "Active",
     "archived": "Archived",
     "record": "Record",
@@ -2248,7 +2247,6 @@
     "failDayConfirmBtn": "Mark failed",
     "finished": "FINISHED",
     "shareMilestone": "Share streak milestone",
-    "share": "Share",
     "shareStreak": "Share streak {name}",
     "current": "Current",
     "best": "Best",
