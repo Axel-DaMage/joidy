@@ -59,8 +59,8 @@ async def get_docker():
 
             sock_path = os.environ.get("DOCKER_SOCK_PATH", "/var/run/docker.sock")
             _docker_client = aiodocker.Docker(url=f"unix://{sock_path}")
-        except Exception as exc:
-            logger.warning("Docker socket not accessible: %s", exc)
+        except Exception:
+            logger.warning("Docker socket not accessible (best-effort)", exc_info=True)
             return None
     return _docker_client
 
@@ -203,8 +203,8 @@ async def get_power_status(_=Depends(get_current_user)):
 
     try:
         containers = await docker.containers.list(all=True)
-    except Exception as exc:
-        logger.error("Failed to list containers: %s", exc)
+    except Exception:
+        logger.exception("Failed to list containers")
         return PowerStatusResponse(
             docker_available=False,
             services=[],
@@ -292,8 +292,8 @@ async def hibernate_services(_=Depends(get_current_user)):
                 await container.stop()
                 affected.append(svc)
                 logger.info("Stopped container %s for hibernation", container_name)
-        except Exception as exc:
-            logger.warning("Failed to stop %s: %s", svc, exc)
+        except Exception:
+            logger.exception("Failed to stop %s", svc)
 
     return PowerActionResponse(
         status="ok",
@@ -319,8 +319,8 @@ async def wake_services(_=Depends(get_current_user)):
                 await container.start()
                 affected.append(svc)
                 logger.info("Started container %s from hibernation", container_name)
-        except Exception as exc:
-            logger.warning("Failed to start %s: %s", svc, exc)
+        except Exception:
+            logger.exception("Failed to start %s", svc)
 
     return PowerActionResponse(
         status="ok",
@@ -354,8 +354,8 @@ async def shutdown_services(_=Depends(get_current_user)):
                 await container.stop()
                 affected.append(svc_name)
                 logger.info("Stopped container %s for shutdown", container_name)
-        except Exception as exc:
-            logger.warning("Failed to stop %s: %s", svc_name, exc)
+        except Exception:
+            logger.exception("Failed to stop %s", svc_name)
 
     return PowerActionResponse(
         status="ok",

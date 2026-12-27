@@ -163,5 +163,5 @@ def start_metrics_server(port: int | None = None) -> None:
             settings.worker_bind_addr,
             port,
         )
-    except Exception as exc:
-        logger.warning("[worker] Failed to start metrics server: %s", exc)
+    except Exception:
+        logger.exception("[worker] Failed to start metrics server")

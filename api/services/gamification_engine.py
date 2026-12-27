@@ -121,7 +121,7 @@ def load_config_from_db(db: Session) -> dict[str, str]:
     try:
         config = ConfigRepository(db).get_all_as_dict()
     except Exception:
-        logger.warning("Failed to load system_config from DB, using defaults")
+        logger.warning("Failed to load system_config from DB, using defaults", exc_info=True)
         return {}
     _db_config_cache = (now, config)
     return config
@@ -770,8 +770,8 @@ def process_event(
             broadcast_xp_gained(xp, stats.total_xp, level=new_level)
         if streak_changed:
             broadcast_streak_updated(new_streak)
-    except Exception as e:
-        logger.error(f"Failed to broadcast gamification event: {e}")
+    except Exception:
+        logger.exception("Failed to broadcast gamification event")
 
     return GamificationResult(
         xp_awarded=xp,

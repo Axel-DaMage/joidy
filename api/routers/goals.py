@@ -431,9 +431,9 @@ def create_goal(data: GoalCreate, db: Session = Depends(get_db)):
             # the DB. Still inside the best-effort guard: a failure here
             # rolls back only the pending ``source_path``, the goal stands.
             db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     return _serialize_goal(goal, db)
 
@@ -506,9 +506,9 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)):
             if written is not None:
                 goal.source_path = goal_file_source_path(written)
                 db.commit()
-        except Exception as e:
+        except Exception:
             db.rollback()
-            logger.warning("Failed to write goal file: %s", e)
+            logger.exception("Failed to write goal file")
 
         # #1141 — mirror into the linked real note (same as /content save).
         if goal.note_id is not None:
@@ -702,9 +702,9 @@ def _set_goal_pause_state(db: Session, goal_id: int, target: GoalState) -> Goal:
         if obj_dir:
             write_goal_file(db, goal, obj_dir)
             db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     return goal
 
@@ -763,8 +763,8 @@ def get_goal_content(goal_id: int, db: Session = Depends(get_db)):
     # fallback (#1478).
     try:
         file_data = read_goal_file(goal_id)
-    except Exception as e:
-        logger.warning("Failed to read goal file: %s", e)
+    except Exception:
+        logger.exception("Failed to read goal file")
         file_data = None
     if file_data:
         return file_data
@@ -858,9 +858,9 @@ def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get
             if written is not None:
                 goal.source_path = goal_file_source_path(written)
                 db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     if linked_note is not None:
         write_to_vault(linked_note)
@@ -938,9 +938,9 @@ def complete_goal(
             # #1583 — persist the source_path assignments in-request (see
             # create_goal); the snowball child's path is committed too.
             db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     return {"goal": _serialize_goal(goal, db), "gamification": vars(gami)}
 
@@ -966,9 +966,9 @@ def fail_goal(
             write_goal_file(db, goal, obj_dir)
             # #1583 — persist source_path in-request (see create_goal).
             db.commit()
-    except Exception as e:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", e)
+        logger.exception("Failed to write goal file")
 
     return _serialize_goal(goal, db)
 
@@ -983,8 +983,8 @@ def delete_goal(goal_id: int, db: Session = Depends(get_db)):
     # even when the vault is unwritable (#1478).
     try:
         delete_goal_file(goal_id)
-    except Exception as e:
-        logger.warning("Failed to delete goal file: %s", e)
+    except Exception:
+        logger.exception("Failed to delete goal file")
 
     # Goal-linked calendar tasks own mirrored Google events. Remove the remote
     # copy first, then either delete pristine planning mirrors or orphan

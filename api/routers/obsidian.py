@@ -174,8 +174,9 @@ def obsidian_webhook(
             allow_conflict_flag=_conflict_writes_allowed(secret),
         )
         return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError:
+        logger.exception("[webhook] Invalid webhook event payload")
+        raise HTTPException(status_code=400, detail="Invalid webhook event")
     except Exception as e:
         logger.exception("[webhook] Error processing event: %s", e)
         raise HTTPException(status_code=500, detail="Internal sync error")

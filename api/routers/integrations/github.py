@@ -598,7 +598,7 @@ async def get_my_issues(
     except Exception as e:
         if isinstance(e, HTTPException) and e.status_code == 428:
             raise  # missing read:org → surface the re-auth signal (#766)
-        logger.warning("Error in get_my_issues: %s", type(e).__name__)
+        logger.exception("Error in get_my_issues")
         return empty
 
 
@@ -651,7 +651,7 @@ async def get_my_pulls(
     except Exception as e:
         if isinstance(e, HTTPException) and e.status_code == 428:
             raise  # missing read:org → surface the re-auth signal (#766)
-        logger.warning("Error in get_my_pulls: %s", type(e).__name__)
+        logger.exception("Error in get_my_pulls")
         return empty
 
 
@@ -1133,7 +1133,8 @@ async def start_device_flow():
             pass
         raise HTTPException(status_code=400, detail=error_msg) from None
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed to communicate with GitHub: {str(e)}") from e
+        logger.exception("Failed to communicate with GitHub")
+        raise HTTPException(status_code=502, detail="Failed to communicate with GitHub") from e
 
     if data.get("error"):
         raise HTTPException(
@@ -1209,7 +1210,8 @@ async def poll_device_code(payload: DevicePollRequest):
             pass
         raise HTTPException(status_code=400, detail=error_msg) from None
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed to communicate with GitHub: {str(e)}") from e
+        logger.exception("Failed to communicate with GitHub")
+        raise HTTPException(status_code=502, detail="Failed to communicate with GitHub") from e
 
     error = data.get("error")
     if error == "authorization_pending":
