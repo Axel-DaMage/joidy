@@ -134,6 +134,9 @@ Three concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debou
 - Never hardcode radius values (`6px`, `10px`) on bordered elements; use `var(--r)`.
   Enforced for `.svelte` files (`<style>` and literal `style=""`) by the ESLint rule `joidy/no-hardcoded-border-radius`
   (`frontend/eslint-rules/`, #2046). Pills (`999px`/`var(--r-full)`), hairlines (≤3px), `%` and `em` radii are allowed.
+  The companion rule `joidy/no-hardcoded-design-values` (#2118, warn + eslint-baseline ratchet) additionally flags
+  px radii on unbordered elements, hex color literals outside token definitions, and sub-40px tap targets on
+  interactive elements.
 - Outer view spacing standard: the view body uses `padding: var(--s3)` and nothing else — no margins, and inner layout containers must not add their own horizontal padding (analytics `.ad-body` is the reference).
 - Flat divider lines (`border-right`/`border-bottom` on one edge) are only for the app shell chrome; interior panels are always boxed.
 - Page tabs belong in the global app header via `$lib/stores/appHeader.ts` (tabs + trailing controls), not in in-page header bars.
