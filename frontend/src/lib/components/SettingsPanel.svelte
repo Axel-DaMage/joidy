@@ -573,6 +573,7 @@
   }
   .save-config-btn.saved {
     background: var(--success, #22c55e);
+    color: var(--surface);
   }
 
   /* Narrow viewports: the rail collapses to a horizontal strip on top. */
