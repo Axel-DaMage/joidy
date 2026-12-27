@@ -70,6 +70,12 @@
   let backdropEl = $state<HTMLElement | undefined>();
   let lineGutterEl = $state<HTMLElement | undefined>();
   let vimCaretEl = $state<HTMLElement | undefined>();
+  let isCollabLive = $state(false);
+
+  function handleCollabStatusChange(status: CollabStatus) {
+    isCollabLive = status === 'live';
+    onCollabStatusChange?.(status);
+  }
 
   function syncScroll() {
     if (backdropEl && textareaEl) {
@@ -271,7 +277,12 @@
       tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',
       frontmatter: rawFrontmatter,
     });
-    onContentChange();
+    // While live Yjs collaboration is active, the Yjs service persists CRDT +
+    // Markdown every 2s; firing the owner's full-snapshot REST autosave would
+    // push an external-update that clobbers concurrent guest edits (#771).
+    if (!isCollabLive) {
+      onContentChange();
+    }
   }
 
   // Editor syntax highlight: update on the next animation frame instead of the
@@ -328,7 +339,7 @@
       {shareToken}
       {readOnly}
       {onCollaboratorsChange}
-      {onCollabStatusChange}
+      onCollabStatusChange={handleCollabStatusChange}
       content={wysiwygContent}
       placeholder="Escribe algo... (guardado automático)"
       onContentChange={handleWysiwygChange}
