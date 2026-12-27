@@ -330,9 +330,10 @@
     window.addEventListener('joidy:github-disconnected', refreshGithubFromEvent);
   });
 
-  // #1512 — without this, every SPA navigation back to `/` stacked another
-  // listener pair and connect events re-fetched the GitHub fan-out N times.
+  // #1512, #2024 — without this, every SPA navigation back to `/` stacked
+  // another listener set (beforeunload + github connect/disconnect).
   onDestroy(() => {
+    window.removeEventListener('beforeunload', handleBeforeUnload);
     window.removeEventListener('joidy:github-connected', refreshGithubFromEvent);
     window.removeEventListener('joidy:github-disconnected', refreshGithubFromEvent);
   });

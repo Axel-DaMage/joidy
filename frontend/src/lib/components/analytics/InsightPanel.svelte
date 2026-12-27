@@ -40,7 +40,7 @@
     <span class="ip-empty">{$t('analyticsPage.insightsEmpty')}</span>
   {:else}
     <ul class="ip-list" class:roomy={!methodOpen}>
-      {#each items as item, i (item.key + JSON.stringify(item.values ?? {}))}
+      {#each items as item, i (item.id ?? item.key)}
         {@const Icon = insightIcon(item.icon)}
         <li class="ip-item" style:--c={toneColor(item.tone)} style:--i={i}>
           <span class="ip-icon" aria-hidden="true"><Icon size={18} /></span>

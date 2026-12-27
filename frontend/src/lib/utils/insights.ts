@@ -15,6 +15,8 @@ import type { AnalyticsOverview, GithubSummary } from '$lib/api';
 export type InsightTone = 'good' | 'warn' | 'bad' | 'info';
 
 export interface Insight {
+  /** Optional stable row identifier for list keying; defaults to `key`. */
+  id?: string;
   /** Lucide icon name (rendered via DynamicIcon). */
   icon: string;
   /** i18n key under `analyticsPage.insights.*`. */
