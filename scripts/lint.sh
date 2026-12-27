@@ -11,6 +11,7 @@
 #   5. mypy — one invocation per service                   (typecheck)
 #   6. bandit -lll -iii (tests excluded, like CI)          (security)
 #   7. npm run check (svelte-check) if frontend deps exist (typecheck)
+#   8. scripts/check_docs.py                               (docs drift)
 #
 # Versions are pinned in the repo-root requirements-dev.txt so local output
 # matches CI:
@@ -153,6 +154,15 @@ if [ -d "$PROJECT_ROOT/frontend/node_modules" ] && command -v npm >/dev/null 2>&
     RAN=$((RAN + 1))
 else
     skip "frontend deps missing (cd frontend && npm ci)"
+fi
+
+# ── 8. Docs drift check (same as the docs-check CI job) ─────────────────────
+gate "docs-check — references, links, env-var coverage, locale parity"
+if [ -n "$PYTHON" ]; then
+    run "$PYTHON" scripts/check_docs.py \
+        && echo -e "${GREEN}✓${NC} docs-check passed"
+else
+    skip "python3 not found — cannot run docs-check"
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────
