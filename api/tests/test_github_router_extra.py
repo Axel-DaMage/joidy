@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from config import settings
 from models.github import (
     GitHubEvent,
     GitHubEventType,
@@ -19,6 +20,7 @@ from models.github import (
 )
 from models.goal import Goal
 from services import oauth_state
+from services.env_file import read_env
 
 GH = "/integrations/github"
 
@@ -888,8 +890,11 @@ def test_device_polling_authorized(client, monkeypatch):
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "authorized"
-    assert data["access_token"] == "gho_abc"
+    # #2144: persisted server-side; only non-secret metadata goes to the browser.
+    assert "access_token" not in data
     assert data["scope"] == "public_repo read:user"
+    assert read_env()["GITHUB_TOKEN"] == "gho_abc"
+    assert settings.github_token == "gho_abc"
 
 
 # ─── OAuth web flow / callback / revoke ───────────────────────────────────────
@@ -961,7 +966,13 @@ def test_callback_success(client, monkeypatch):
     with patch("httpx.AsyncClient.post", new=post):
         resp = client.get(f"{GH}/oauth/callback", params={"code": "good-code", "state": state})
     assert resp.status_code == 200
-    assert resp.json()["access_token"] == "gho_xyz"
+    data = resp.json()
+    # #2144: persisted server-side; only non-secret metadata goes to the browser.
+    assert "access_token" not in data
+    assert data["token_type"] == "bearer"
+    assert data["scope"] == "public_repo"
+    assert read_env()["GITHUB_TOKEN"] == "gho_xyz"
+    assert settings.github_token == "gho_xyz"
 
 
 def test_revoke_without_token(client, monkeypatch):

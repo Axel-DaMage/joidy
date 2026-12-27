@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     container_name: joidy-prometheus
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -16,7 +16,7 @@ services:
     logging: *default-logging
 
   grafana:
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.1
     container_name: joidy-grafana
     ports:
       - "${BIND_ADDR:-127.0.0.1}:3001:3000"

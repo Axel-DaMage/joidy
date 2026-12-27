@@ -1896,16 +1896,27 @@ export const api = {
       handlers: ChatStreamHandlers,
       signal?: AbortSignal
     ): Promise<ChatJsonResult> => {
-      const token = getToken();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const doFetch = () => {
+        const token = getToken();
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        return fetch(`${BASE}/ai/chat/stream`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ messages, session_id: sessionId }),
+          signal,
+        });
+      };
 
-      const res = await fetch(`${BASE}/ai/chat/stream`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ messages, session_id: sessionId }),
-        signal,
-      });
+      let res = await doFetch();
+
+      // Mirror req()'s 401 flow: an access token that expired mid-request gets
+      // one silent refresh + retry before the session is declared dead —
+      // previously a still-valid refresh token force-logged the user out
+      // mid-conversation (#2149).
+      if (res.status === 401 && (await refreshAccessToken())) {
+        res = await doFetch();
+      }
 
       if (res.status === 401) {
         if (!isHandlingLogout) {
@@ -2089,7 +2100,7 @@ export const api = {
       }>('GET', '/integrations/github/oauth/device/start'),
     pollDeviceCode: (pollToken: string) =>
       req<
-        | { status: 'authorized'; access_token: string; token_type: string; scope: string }
+        | { status: 'authorized'; token_type: string; scope: string }
         | { status: 'pending' | 'slowdown' | 'expired' | 'denied'; message: string }
       >('POST', '/integrations/github/oauth/device/polling', { poll_token: pollToken }),
     startWebFlow: () =>
@@ -2098,7 +2109,7 @@ export const api = {
         '/integrations/github/oauth/web/start'
       ),
     oauthCallback: (code: string, state?: string) =>
-      req<{ status: string; access_token: string; token_type: string; scope: string }>(
+      req<{ status: string; token_type: string; scope: string }>(
         'GET',
         `/integrations/github/oauth/callback?code=${encodeURIComponent(code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`
       ),
