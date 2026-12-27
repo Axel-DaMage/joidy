@@ -1,8 +1,8 @@
 """System/activity stats aggregation shared by routers (#1532).
 
-``routers/stats.py`` (``/stats/system``, ``/stats/activity``) and
-``routers/analytics.py`` (``/analytics/dashboard``) need the same queries —
-they used to carry verbatim copies that could drift apart.
+Shared by ``routers/stats.py`` (``/stats/system``, ``/stats/activity``) and
+``routers/analytics.py`` (``/analytics/dashboard``) so both surfaces stay in
+sync.
 """
 
 from datetime import UTC, datetime, timedelta

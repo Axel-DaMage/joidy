@@ -49,11 +49,13 @@ WORKDIR /app
 # Switch apt sources to HTTPS (Fastly 403s on HTTP from Docker build network)
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
 
-# curl is needed for the container healthcheck
+# curl is needed for the container healthcheck; git backs the vault
+# git-sync feature (#768 — HTTPS token auth, no ssh client needed).
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    git \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=deps /install /usr/local

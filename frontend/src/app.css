@@ -569,9 +569,7 @@ a.btn {
 
 /* ── Integration rows (Settings → Integraciones) ─────────────────────────────
    Shared primitives so every provider row looks identical: a status chip with
-   a colored dot, and compact mono buttons (primary = accent, .ghost = outline).
-   Local per-component copies of link-btn/configured-badge were removed in
-   favor of these. */
+   a colored dot, and compact mono buttons (primary = accent, .ghost = outline). */
 .intg-status {
   display: inline-flex;
   align-items: center;

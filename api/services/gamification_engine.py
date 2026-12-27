@@ -541,9 +541,8 @@ def _below_substance_floor(event_type: str, metadata: dict, cfg: EconomyConfig) 
 
     - ``note_created`` / creation-time ``tag_added``: ``content_length`` of
       the note. Trivial notes mint nothing — and neither do their tags.
-    - ``note_edited``: ``delta_chars`` (``abs`` content-length change). The
-      edit-delta rule used to live in ``note_service``; it is enforced here
-      so every caller shares one threshold.
+    - ``note_edited``: ``delta_chars`` (``abs`` content-length change). Enforced
+      here so every caller shares one threshold.
 
     Events that do not carry the metadata (e.g. ``tag_added`` from the tags
     router) are not floored — substance only applies where it was measured.
@@ -658,9 +657,8 @@ def process_event(
     if dedup_key is not None and xp_events.find_by_dedup_key(event_type, dedup_key) is not None:
         return _result_from_stats(stats, "Evento ya registrado", db)
 
-    # Endgame cap (#1828): the old 60k hard ceiling is gone — progression is
-    # bounded by the level curve instead, and only the max level stops
-    # further awards.
+    # Endgame cap (#1828): progression is bounded by the level curve; only
+    # reaching max_level stops further awards.
     if level_snapshot(stats.total_xp, db)[0] >= cfg.max_level:
         return _result_from_stats(stats, "¡Nivel máximo alcanzado! 🌟", db)
 

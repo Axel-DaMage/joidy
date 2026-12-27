@@ -4,8 +4,6 @@
   //   ≥1200px    editor | properties
   //   768–1199px editor stacked over the properties panel
   //   <768px     single column with a tab bar to switch panes
-  // The dedicated live-preview pane was removed — the editor surface itself
-  // is the editing view (the preview lagged typing and duplicated the pane).
   // Panes (GoalEditorContent / GoalPropertiesPanel) read and write the store
   // directly — no prop drilling past one level.
   import { onDestroy, onMount } from 'svelte';
@@ -702,9 +700,7 @@
   }
 
   /* ── Responsive pane grid ──
-     ≥1200px (default): two columns — editor | properties. The dedicated
-     live-preview pane was removed (it lagged typing and duplicated the
-     editing surface). */
+     ≥1200px (default): two columns — editor | properties. */
   .panes {
     flex: 1;
     min-height: 0;

@@ -1,0 +1,403 @@
+"""Git operations for the vault (#768).
+
+Thin async wrapper around the ``git`` CLI. GitPython was considered but the
+CLI keeps the dependency surface at zero — git is already required inside the
+worker image for any of the Python bindings (GitPython shells out to it too).
+
+Authentication is HTTPS with a GitHub token embedded per-command in the
+remote URL (``https://x-access-token:<token>@host/owner/repo.git``) so no SSH
+keys or credential helpers are needed and no credential ever lands in
+``.git/config`` or on disk. Every command output/error is redacted before it
+reaches logs so the token cannot leak (#1299-style path/secret hygiene).
+
+All methods are coroutines: ``git`` is invoked via
+``asyncio.create_subprocess_exec`` (never a shell) so nothing blocks the
+worker event loop.
+"""
+
+import asyncio
+import base64
+import logging
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+from config import settings
+
+logger = logging.getLogger(__name__)
+
+# Timeout for network-bound commands (clone/fetch/pull/push) vs local ones.
+LOCAL_TIMEOUT = 30.0
+REMOTE_TIMEOUT = 300.0
+
+# Fallback identity for auto-sync commits when GIT_SYNC_AUTHOR_NAME /
+# GIT_SYNC_AUTHOR_EMAIL are unset or blank — commit, merge and rebase paths
+# all need a non-empty ident (a container has no ~/.gitconfig by default).
+DEFAULT_AUTHOR_NAME = "joidy-bot"
+DEFAULT_AUTHOR_EMAIL = "bot@joidy.local"
+
+# Written to .gitignore on init/adopt when the vault has none, so Obsidian
+# internals and OS cruft are not committed (#768: "respect .gitignore").
+DEFAULT_GITIGNORE = """\
+# joidy vault sync defaults
+.obsidian/workspace*
+.obsidian/cache
+.trash/
+.DS_Store
+"""
+
+_CREDENTIAL_RE = re.compile(r"(https?://)[^/@\s]+@")
+
+
+class GitError(Exception):
+    """A git command failed. ``detail`` is already credential-redacted."""
+
+    def __init__(self, detail: str, *, conflict: bool = False):
+        super().__init__(detail)
+        self.detail = detail
+        self.conflict = conflict
+
+
+def redact(text: str) -> str:
+    """Strip any embedded credentials from command output before logging."""
+    return _CREDENTIAL_RE.sub(r"\1***@", text)
+
+
+def _authed_url(url: str, token: str | None) -> str:
+    """Return ``url`` rewritten to carry ``token`` as an x-access-token
+    credential, or unchanged when there is no token or the URL is not HTTP(S).
+    SSH-style URLs (``git@host:...``) are left untouched — auth for them is
+    out of scope (#768 requires HTTPS token auth, no SSH key management).
+    """
+    if not token:
+        return url
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        return url
+    host = parts.hostname or ""
+    netloc = f"x-access-token:{token}@{host}"
+    if parts.port:
+        netloc += f":{parts.port}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def ssh_to_https(url: str) -> str:
+    """Normalize ``git@github.com:owner/repo.git`` to ``https://github.com/owner/repo.git``."""
+    m = re.match(r"^git@([^:]+):(.+)$", url.strip())
+    if m:
+        return f"https://{m.group(1)}/{m.group(2)}"
+    return url.strip()
+
+
+_SCP_STYLE_RE = re.compile(r"^[^/\s]+@([^:/]+):")
+
+
+def remote_url_host(url: str) -> str | None:
+    """Return the (lowercased) host a git remote URL would connect to, or
+    ``None`` for local transports — plain paths and ``file://`` URLs perform
+    no network I/O, so they can never carry a credential off-host.
+    """
+    url = url.strip()
+    scp = _SCP_STYLE_RE.match(url)  # user@host:path (scp-style SSH)
+    if scp:
+        return scp.group(1).lower()
+    parts = urlsplit(url)
+    if parts.scheme in ("", "file"):
+        return None
+    return (parts.hostname or "").lower() or None
+
+
+def allowed_hosts() -> tuple[str, ...]:
+    """Hosts git sync may open network connections to.
+
+    ``GIT_SYNC_ALLOWED_HOSTS`` (comma-separated, default ``github.com``);
+    a bare entry also matches its own subdomains. Pinning this matters:
+    the worker injects GITHUB_TOKEN into the remote connection, so an
+    allowlisted-host check before every remote op is what stands between
+    a misconfigured/malicious repo_url and PAT exfiltration (#768 review).
+    """
+    raw = settings.git_sync_allowed_hosts
+    hosts = tuple(h.strip().lower() for h in raw.split(",") if h.strip())
+    return hosts or ("github.com",)
+
+
+def assert_remote_allowed(url: str, allowed: tuple[str, ...] | None = None) -> None:
+    """Raise :class:`GitError` when ``url``'s transport is networked and its
+    host is outside the allowlist (exact or subdomain match — so
+    ``github.com.evil.example`` and ``evilgithub.com`` are rejected).
+    """
+    host = remote_url_host(url)
+    if host is None:
+        return  # local transport — nothing leaves the machine
+    hosts = allowed if allowed is not None else allowed_hosts()
+    if not any(host == h or host.endswith(f".{h}") for h in hosts):
+        raise GitError(f"remote host {host!r} is not in GIT_SYNC_ALLOWED_HOSTS")
+
+
+def _identity_args() -> list[str]:
+    """``-c user.name=… -c user.email=…`` flags for any command that can
+    create commits (commit, merge pull, rebase pull)."""
+    name = settings.git_sync_author_name.strip() or DEFAULT_AUTHOR_NAME
+    email = settings.git_sync_author_email.strip() or DEFAULT_AUTHOR_EMAIL
+    return ["-c", f"user.name={name}", "-c", f"user.email={email}"]
+
+
+class GitService:
+    """Git operations on a vault work tree (standard ``<vault>/.git`` layout)."""
+
+    def __init__(self, vault_path: str | Path, token: str | None = None):
+        self.vault_path = Path(vault_path)
+        self._token = token
+
+    # ── low-level runner ────────────────────────────────────────────────
+
+    async def _run(self, *args: str, cwd: Path | None = None, timeout: float = LOCAL_TIMEOUT) -> tuple[int, str, str]:
+        """Run ``git <args>`` and return (returncode, stdout, stderr).
+
+        ``cwd`` defaults to the vault root via ``git -C``; callers pass an
+        explicit cwd for commands whose target does not exist yet (clone).
+        """
+        cmd = ["git"]
+        if cwd is None:
+            cmd += ["-C", str(self.vault_path)]
+        cmd += list(args)
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                cwd=str(cwd) if cwd is not None else None,
+                env=env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError as exc:
+            raise GitError("git executable not found in worker image") from exc
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise GitError(f"git {args[0] if args else '?'} timed out after {timeout:.0f}s") from None
+        return proc.returncode or 0, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
+
+    async def _checked(self, *args: str, timeout: float = LOCAL_TIMEOUT) -> str:
+        rc, out, err = await self._run(*args, timeout=timeout)
+        if rc != 0:
+            raise GitError(redact(err.strip() or out.strip() or f"git {args[0]} failed (rc={rc})"))
+        return out
+
+    # ── repo state ──────────────────────────────────────────────────────
+
+    async def is_repo(self) -> bool:
+        if not self.vault_path.is_dir():
+            return False
+        rc, out, _ = await self._run("rev-parse", "--is-inside-work-tree")
+        return rc == 0 and out.strip() == "true"
+
+    async def has_conflicts(self) -> bool:
+        """True while the index has unmerged entries (pull stopped on conflict)."""
+        rc, out, _ = await self._run("ls-files", "-u")
+        return rc == 0 and bool(out.strip())
+
+    async def merge_in_progress(self) -> bool:
+        """True when a merge/rebase is open (MERGE_HEAD / rebase state)."""
+        git_dir = self.vault_path / ".git"
+        if not git_dir.is_dir():
+            # Worktrees/commondir layouts: ask git instead of probing paths.
+            rc, out, _ = await self._run("rev-parse", "--git-dir")
+            if rc != 0:
+                return False
+            git_dir = Path(out.strip())
+            if not git_dir.is_absolute():
+                git_dir = self.vault_path / git_dir
+        return any(
+            (git_dir / marker).exists() for marker in ("MERGE_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply")
+        )
+
+    async def current_branch(self) -> str | None:
+        rc, out, _ = await self._run("rev-parse", "--abbrev-ref", "HEAD")
+        if rc != 0:
+            return None
+        branch = out.strip()
+        return None if branch == "HEAD" else branch
+
+    async def remote_default_branch(self) -> str | None:
+        """Resolve ``origin/HEAD`` → default branch name, if known."""
+        rc, out, _ = await self._run("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+        if rc == 0 and out.strip():
+            return out.strip().removeprefix("origin/")
+        return None
+
+    async def status(self, upstream: str | None = None) -> dict:
+        """Working tree status: branch, ahead/behind vs upstream, dirty flag."""
+        if not await self.is_repo():
+            return {"is_repo": False, "branch": None, "ahead": 0, "behind": 0, "dirty": False, "conflict": False}
+        branch = await self.current_branch()
+        rc, out, _ = await self._run("status", "--porcelain")
+        dirty = bool(out.strip()) if rc == 0 else False
+        ahead = behind = 0
+        ref = upstream or (await self._upstream_ref(branch))
+        if ref:
+            rc, out, _ = await self._run("rev-list", "--left-right", "--count", f"HEAD...{ref}")
+            if rc == 0:
+                parts = out.split()
+                if len(parts) == 2:
+                    ahead, behind = int(parts[0]), int(parts[1])
+        return {
+            "is_repo": True,
+            "branch": branch,
+            "ahead": ahead,
+            "behind": behind,
+            "dirty": dirty,
+            "conflict": await self.has_conflicts(),
+        }
+
+    async def _upstream_ref(self, branch: str | None) -> str | None:
+        if not branch:
+            return None
+        rc, out, _ = await self._run("rev-parse", "--verify", "--quiet", f"origin/{branch}")
+        return f"origin/{branch}" if rc == 0 else None
+
+    # ── repo creation ───────────────────────────────────────────────────
+
+    async def init(self) -> None:
+        self.vault_path.mkdir(parents=True, exist_ok=True)
+        await self._checked("init")
+
+    async def add_remote(self, url: str) -> None:
+        """Add ``origin`` or repoint it when it already exists."""
+        rc, _, _ = await self._run("remote", "add", "origin", url)
+        if rc != 0:
+            await self._checked("remote", "set-url", "origin", url)
+
+    async def clone(self, repo_url: str, branch: str | None = None) -> None:
+        """Clone ``repo_url`` into the (empty) vault path.
+
+        The token is injected into the clone URL only for the transfer; the
+        persisted ``origin`` URL is reset to the clean remote afterwards so
+        no credential is stored in ``.git/config``.
+        """
+        self.vault_path.mkdir(parents=True, exist_ok=True)
+        if any(self.vault_path.iterdir()):
+            raise GitError("vault path is not empty; use adopt_existing() instead")
+        url = ssh_to_https(repo_url)
+        assert_remote_allowed(url)  # before ANY network op (#768 review)
+        args = ["clone"]
+        if branch:
+            args += ["--branch", branch]
+        args += [_authed_url(url, self._token), str(self.vault_path)]
+        rc, out, err = await self._run(*args, cwd=self.vault_path.parent, timeout=REMOTE_TIMEOUT)
+        if rc != 0:
+            raise GitError(redact(err.strip() or out.strip() or "git clone failed"))
+        await self._checked("remote", "set-url", "origin", repo_url)
+
+    async def adopt_existing(self, repo_url: str, branch: str | None = None) -> str:
+        """Turn a non-empty non-repo vault into a clone of ``repo_url``
+        WITHOUT destroying existing files.
+
+        init + remote add + fetch + ``git reset --mixed origin/<branch>``:
+        the index/HEAD adopt the remote history while the working tree keeps
+        every local file, which then shows up as uncommitted changes the
+        regular commit path can reconcile. Returns the resolved branch name.
+        """
+        assert_remote_allowed(repo_url)  # before ANY network op (#768 review)
+        await self.init()
+        await self.add_remote(repo_url)
+        # Fetch via the configured remote (not a bare URL) so
+        # refs/remotes/origin/* are created for branch resolution.
+        rc, out, err = await self._run_remote_with_auth(["fetch", "origin"])
+        if rc != 0:
+            raise GitError(redact(err.strip() or out.strip() or "git fetch failed"))
+        rc, out, err = await self._run_remote_with_auth(["remote", "set-head", "origin", "--auto"])
+        if rc != 0:
+            raise GitError(redact(err.strip() or out.strip() or "git remote set-head failed"))
+        target = branch or await self.remote_default_branch()
+        if not target:
+            raise GitError("could not determine remote default branch")
+        await self._checked("symbolic-ref", "HEAD", f"refs/heads/{target}")
+        await self._checked("reset", "--mixed", f"origin/{target}")
+        return target
+
+    async def ensure_gitignore(self) -> bool:
+        """Create a default .gitignore when the vault lacks one (#768)."""
+        path = self.vault_path / ".gitignore"
+        if path.exists():
+            return False
+        path.write_text(DEFAULT_GITIGNORE, encoding="utf-8")
+        return True
+
+    # ── sync operations ─────────────────────────────────────────────────
+
+    async def pull(self, branch: str | None = None, strategy: str = "merge") -> str:
+        """Pull from origin. Raises :class:`GitError` with ``conflict=True``
+        when the merge/rebase stops on conflicts — the tree is left in its
+        conflicted state for the user to resolve in Obsidian."""
+        await self._assert_origin_allowed()
+        # Identity flags are required here: a merge pull creates a merge
+        # commit and a rebase rewrites commits — both die on 'empty ident
+        # name' inside the container, which has no ~/.gitconfig (#768).
+        args = _identity_args() + ["pull", "--rebase" if strategy == "rebase" else "--no-rebase", "origin"]
+        if branch:
+            args.append(branch)
+        rc, out, err = await self._run_remote_with_auth(args)
+        if rc != 0:
+            detail = redact(err.strip() or out.strip() or "git pull failed")
+            raise GitError(detail, conflict=await self.has_conflicts())
+        return redact(out.strip())
+
+    async def _run_remote_with_auth(self, args: list[str]) -> tuple[int, str, str]:
+        """Run a remote-bound git command with credential injected via
+        ``-c http.extraHeader`` so no token reaches ``.git/config`` or the
+        persisted remote URL."""
+        extra: list[str] = []
+        if self._token:
+            basic = base64.b64encode(f"x-access-token:{self._token}".encode()).decode()
+            extra = ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
+        return await self._run(*extra, *args, timeout=REMOTE_TIMEOUT)
+
+    async def _assert_origin_allowed(self, *, push: bool = False) -> None:
+        """Re-validate every configured ``origin`` URL before a remote call.
+
+        Link-time validation is not enough: a pre-existing clone's
+        ``.git/config`` may point anywhere, and the stored URL could also
+        have been edited since linking. Checking the resolved remote URL
+        keeps the credential bound to allowlisted hosts (#768 review).
+        """
+        args = ["remote", "get-url", "--all"]
+        if push:
+            args.append("--push")  # pushurl may differ from the fetch URL
+        args.append("origin")
+        rc, out, _ = await self._run(*args)
+        if rc != 0:
+            return  # no origin configured — git reports the real failure
+        for line in out.splitlines():
+            if line.strip():
+                assert_remote_allowed(line)
+
+    async def commit(self, message: str, files: list[str] | None = None) -> str | None:
+        """Stage ``files`` (default: everything per .gitignore) and commit.
+
+        Returns the new commit sha, or ``None`` when the tree was clean.
+        """
+        await self._checked("add", "-A", *(files or []))
+        rc, out, _ = await self._run("status", "--porcelain")
+        if rc == 0 and not out.strip():
+            return None
+        await self._checked(*_identity_args(), "commit", "-m", message)
+        sha = await self._checked("rev-parse", "HEAD")
+        return sha.strip()
+
+    async def push(self, branch: str | None = None) -> str:
+        """Push ``branch`` (or HEAD's upstream) to origin, setting upstream."""
+        await self._assert_origin_allowed(push=True)
+        args = ["push", "-u", "origin"]
+        target = branch or await self.current_branch()
+        if target:
+            args += [f"HEAD:{target}"]
+        else:
+            args.append("HEAD")
+        rc, out, err = await self._run_remote_with_auth(args)
+        if rc != 0:
+            raise GitError(redact(err.strip() or out.strip() or "git push failed"))
+        return redact((out + err).strip())

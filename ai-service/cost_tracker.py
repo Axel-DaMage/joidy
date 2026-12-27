@@ -6,8 +6,7 @@ $0.075/1M input tokens, $0.30/1M output tokens.
 text-embedding-004: free tier (no input cost).
 
 Records are stored in the shared PostgreSQL database (table ``api_usage``)
-created by Alembic migration. Previously this used a stale SQLite file at
-``/data/db/joidy.db`` which never worked after the PostgreSQL migration (#273).
+created by Alembic migration.
 """
 
 import logging

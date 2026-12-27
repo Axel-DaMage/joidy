@@ -130,6 +130,7 @@
   let historyGoalFilter = $state<number | null>(null);
   let historyRangeDays = $state<number>(HISTORY_DEFAULT_RANGE);
 
+  let isLoading = $state(true);
   let loadError = $state('');
 
   onMount(() => {
@@ -172,7 +173,10 @@
 
     const cachedGoals = getCachedData<Goal[]>('goals');
     const cachedTags = getCachedData<TagType[]>('tags');
-    if (cachedGoals) goals = deduplicateGoals(cachedGoals);
+    if (cachedGoals) {
+      goals = deduplicateGoals(cachedGoals);
+      isLoading = false;
+    }
     if (cachedTags) tags = cachedTags;
 
     // Restore persisted UI state (pins, editor filter and search) from localStorage
@@ -219,6 +223,8 @@
         loadError = 'No se pudo cargar los objetivos.';
         logger.error('[goals] onMount failed:', e);
       }
+    } finally {
+      isLoading = false;
     }
 
     // Weekly review banner (#1817) — independent fetch so an outage can
@@ -475,7 +481,7 @@
   >
     {#if currentTab === 'inbox'}
       <div class="tab-content fade-in">
-        <GoalInbox bind:goals onOpen={openGoalEditor} {getGoalColor} />
+        <GoalInbox bind:goals loading={isLoading} onOpen={openGoalEditor} {getGoalColor} />
       </div>
     {/if}
     {#if currentTab === 'planning'}
@@ -518,6 +524,7 @@
           bind:goals
           {tags}
           {notes}
+          loading={isLoading}
           bind:query={goalSearchQuery}
           bind:filter={goalFilterState}
           bind:contextFilter={goalContextFilter}

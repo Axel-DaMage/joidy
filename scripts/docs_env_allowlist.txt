@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Env-var documentation allowlist (#2000).
+#
+# Variable names present in .env.example that are INTENTIONALLY omitted from
+# docs/configuration.md (for example, compose-internal or dev-only knobs).
+# One variable name per line; comments start with '#'.
+#
+# Pre-existing documentation debt belongs in scripts/docs_baseline.txt (the
+# burn-down ratchet), NOT here — only add variables that should permanently
+# stay undocumented.
