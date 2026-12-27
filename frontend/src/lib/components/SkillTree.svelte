@@ -1,21 +1,17 @@
 <script lang="ts">
   import { onMount, onDestroy, untrack } from 'svelte';
+  import { drag as d3drag, type D3DragEvent } from 'd3-drag';
   import {
-    drag as d3drag,
     forceCenter,
     forceCollide,
     forceLink,
     forceManyBody,
     forceSimulation,
-    select,
-    zoom as d3zoom,
-  } from 'd3';
-  import type {
-    D3DragEvent,
-    D3ZoomEvent,
-    Simulation,
-    SimulationLinkDatum,
-  } from 'd3';
+    type Simulation,
+    type SimulationLinkDatum,
+  } from 'd3-force';
+  import { select } from 'd3-selection';
+  import { zoom as d3zoom, type D3ZoomEvent } from 'd3-zoom';
   import type { SkillTree, SkillNode } from '$lib/api';
   import { displayTagName } from '$lib/utils/format';
   import { Zap, Sparkles } from '$lib/icons';
