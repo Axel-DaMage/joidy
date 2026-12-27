@@ -183,8 +183,8 @@ export function applyMarkdownToXmlFragment(doc, markdown, origin = 'external-upd
   while (i < lines.length) {
     const line = lines[i];
 
-    // Fenced code block
-    const fenceMatch = line.match(/^```(\S*)\s*$/);
+    // Fenced code block (allow multi-word info strings such as ```ts title="demo")
+    const fenceMatch = line.match(/^```(\S*).*$/);
     if (fenceMatch) {
       const lang = fenceMatch[1] || '';
       const codeLines = [];
@@ -279,6 +279,10 @@ export function applyMarkdownToXmlFragment(doc, markdown, origin = 'external-upd
       lines[i].trim() !== '' &&
       !/^(#{1,6}\s|```|> |[-*+]\s|\d+\.\s)/.test(lines[i])
     ) {
+      paraLines.push(lines[i]);
+      i += 1;
+    }
+    if (paraLines.length === 0) {
       paraLines.push(lines[i]);
       i += 1;
     }
