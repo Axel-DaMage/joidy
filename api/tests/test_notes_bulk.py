@@ -218,7 +218,9 @@ def test_bulk_delete_reverts_xp_once_per_note(client: TestClient, db_session: Se
     # direct-seeded notes carry none, so seed the ledger rows a real
     # create_note would have written.
     for note in notes:
-        db_session.add(XPEvent(event_type="note_created", xp=xp, metadata_json=f'{{"note_id": {note.id}}}'))
+        db_session.add(
+            XPEvent(event_type="note_created", xp=xp, metadata_json=f'{{"note_id": {note.id}}}', note_id=note.id)
+        )
     db_session.flush()
 
     res = client.post("/notes/bulk-delete", json={"ids": [n.id for n in notes]})
@@ -238,7 +240,9 @@ def test_bulk_delete_xp_floor_at_zero(client: TestClient, db_session: Session):
     db_session.add(UserStats(id=1, total_xp=5))
     xp = xp_for("note_created", db_session, 10)
     for note in notes:
-        db_session.add(XPEvent(event_type="note_created", xp=xp, metadata_json=f'{{"note_id": {note.id}}}'))
+        db_session.add(
+            XPEvent(event_type="note_created", xp=xp, metadata_json=f'{{"note_id": {note.id}}}', note_id=note.id)
+        )
     db_session.flush()
     res = client.post("/notes/bulk-delete", json={"ids": [n.id for n in notes]})
     assert res.status_code == 200

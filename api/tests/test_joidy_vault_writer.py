@@ -597,6 +597,81 @@ class EventDrivenDailyTest(VaultWriterTestBase):
         frontmatter = content.split("---", 2)[1]
         self.assertNotIn("closed: forged", frontmatter)
 
+    def test_daily_pomodoro_count_respects_logical_day_cutoff_and_filters_in_sql(self) -> None:
+        """Pomodoro counts in write_daily honor the cutoff-aware logical day and
+        filter by created_at range in SQL rather than scanning all events (#2016)."""
+        from unittest.mock import patch
+
+        from sqlalchemy import event
+
+        target = date(2025, 6, 15)
+        with self.Session() as db:
+            # With UTC + cutoff_hour=4, logical day 2025-06-15 spans
+            # [2025-06-15 04:00:00, 2025-06-16 04:00:00).
+            db.add_all(
+                [
+                    # 03:59 on target → belongs to previous logical day (excluded)
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 10}',
+                        created_at=datetime(2025, 6, 15, 3, 59, 0),
+                    ),
+                    # 04:00 on target → exact start bound (included)
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 25}',
+                        created_at=datetime(2025, 6, 15, 4, 0, 0),
+                    ),
+                    # 02:30 next morning → before cutoff, still target (included)
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 30}',
+                        created_at=datetime(2025, 6, 16, 2, 30, 0),
+                    ),
+                    # 04:00 next morning → exact end bound, belongs to next day (excluded)
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 50}',
+                        created_at=datetime(2025, 6, 16, 4, 0, 0),
+                    ),
+                    # Distant past (excluded)
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 99}',
+                        created_at=datetime(2024, 1, 1, 12, 0, 0),
+                    ),
+                ]
+            )
+            db.commit()
+
+            xp_queries: list[str] = []
+
+            def _capture(conn, cursor, statement, parameters, context, executemany):
+                if "xp_events" in statement:
+                    xp_queries.append(statement)
+
+            event.listen(self.engine, "before_cursor_execute", _capture)
+            try:
+                with (
+                    patch("services.timezone_utils.get_ritual_cutoff_hour", return_value=4),
+                    patch("services.timezone_utils.settings.user_timezone", "UTC"),
+                ):
+                    self.assertTrue(write_daily(db, target_date=target))
+            finally:
+                event.remove(self.engine, "before_cursor_execute", _capture)
+
+        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        self.assertIn("Pomodoros completados: **2**", content)
+        self.assertIn("Minutos de foco: **55**", content)
+        self.assertEqual(len(xp_queries), 1)
+        self.assertIn("created_at >=", xp_queries[0])
+        self.assertIn("created_at <", xp_queries[0])
+
 
 if __name__ == "__main__":
     unittest.main()

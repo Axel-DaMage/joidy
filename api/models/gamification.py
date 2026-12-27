@@ -16,6 +16,10 @@ class XPEvent(Base):
     # a stable dedup key (e.g. "pomodoro:<uuid>", "goal:<id>"). NULL means the
     # event is not dedup-guarded; the partial unique index ignores NULLs.
     dedup_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Note attribution (issue #2016): indexed non-FK column populated for
+    # note-scoped XP and freeze-grant rows so deletion reversal avoids a JSON
+    # LIKE scan. Intentionally no FK: ledger rows outlive deleted notes.
+    note_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
 
     __table_args__ = (
@@ -27,6 +31,13 @@ class XPEvent(Base):
             postgresql_where=text("dedup_key IS NOT NULL"),
             sqlite_where=text("dedup_key IS NOT NULL"),
         ),
+        Index(
+            "ix_xp_events_note_id",
+            "note_id",
+            postgresql_where=text("note_id IS NOT NULL"),
+            sqlite_where=text("note_id IS NOT NULL"),
+        ),
+        Index("ix_xp_events_type_created_at", "event_type", "created_at"),
     )
 
 

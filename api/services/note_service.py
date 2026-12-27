@@ -18,7 +18,7 @@ from services.tag_graph import (
     sync_tag_cooccurrences_for_tags,
 )
 from services.vault_paths import normalize_source_path, resolve_confined_source_path
-from sqlalchemy import insert
+from sqlalchemy import func, insert
 from sqlalchemy.orm import Session, selectinload
 
 # Provenance reserved for ingested (pre-existing) content — the notes router
@@ -64,22 +64,18 @@ def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
     if not note_ids:
         return awarded
     rows = (
-        db.query(XPEvent.xp, XPEvent.metadata_json)
+        db.query(XPEvent.note_id, func.sum(XPEvent.xp))
         .filter(
+            XPEvent.note_id.in_(note_ids),
             (XPEvent.event_type.in_(_REVERSIBLE_XP_EVENT_TYPES)) | XPEvent.event_type.like("streak_milestone_%"),
             XPEvent.xp > 0,
-            XPEvent.metadata_json.like('%"note_id":%'),
         )
+        .group_by(XPEvent.note_id)
         .all()
     )
-    for xp, metadata_json in rows:
-        try:
-            metadata = json.loads(metadata_json)
-        except (TypeError, ValueError):
-            continue
-        note_id = metadata.get("note_id") if isinstance(metadata, dict) else None
-        if note_id in note_ids:
-            awarded[note_id] = awarded.get(note_id, 0) + xp
+    for note_id, total_xp in rows:
+        if note_id is not None and total_xp:
+            awarded[note_id] = int(total_xp)
     return awarded
 
 
@@ -97,8 +93,8 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
     rows = (
         db.query(XPEvent.metadata_json)
         .filter(
+            XPEvent.note_id.in_(note_ids),
             XPEvent.event_type == "streak_freeze_earned",
-            XPEvent.metadata_json.like('%"note_id":%'),
         )
         .all()
     )
@@ -108,7 +104,7 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
             metadata = json.loads(metadata_json)
         except (TypeError, ValueError):
             continue
-        if isinstance(metadata, dict) and metadata.get("note_id") in note_ids:
+        if isinstance(metadata, dict):
             revoke += int(metadata.get("granted") or 0)
     if not revoke:
         return 0
@@ -456,7 +452,14 @@ def delete_note(db: Session, note_id: int) -> bool:
         xp_to_revert = _note_xp_awards_by_note(db, {note_id}).get(note_id, 0)
         if xp_to_revert:
             stats.total_xp = max(0, stats.total_xp - xp_to_revert)
-            db.add(XPEvent(event_type="note_deleted", xp=-xp_to_revert, metadata_json=f'{{"note_id": {note_id}}}'))
+            db.add(
+                XPEvent(
+                    event_type="note_deleted",
+                    xp=-xp_to_revert,
+                    metadata_json=f'{{"note_id": {note_id}}}',
+                    note_id=note_id,
+                )
+            )
         _revoke_freeze_grants_by_note(db, {note_id})
 
     db.delete(note)
@@ -606,7 +609,7 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
         if total_revert:
             stats.total_xp = max(0, stats.total_xp - total_revert)
             db.add_all(
-                XPEvent(event_type="note_deleted", xp=-xp, metadata_json=f'{{"note_id": {nid}}}')
+                XPEvent(event_type="note_deleted", xp=-xp, metadata_json=f'{{"note_id": {nid}}}', note_id=nid)
                 for nid, xp in awards.items()
             )
         _revoke_freeze_grants_by_note(db, set(deleted_ids))

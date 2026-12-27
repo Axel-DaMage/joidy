@@ -11,7 +11,7 @@ Every mutation in the system calls process_event(), which:
 import json
 import logging
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date
 from time import monotonic
 from typing import Any
 
@@ -19,7 +19,7 @@ from config import settings
 from models.gamification import StreakRecord, UserStats, XPEvent
 from repositories import ConfigRepository, StreakRecordRepository, UserStatsRepository, XPEventRepository
 from services.response_cache import invalidate_cache_groups
-from services.timezone_utils import get_logical_today, get_ritual_cutoff_hour, get_user_tz
+from services.timezone_utils import get_logical_today, logical_day_bounds_utc
 from services.xp_curve import (
     DEFAULT_CURVE_BASE_XP,
     DEFAULT_CURVE_GROWTH,
@@ -498,21 +498,7 @@ def _compute_streak(db: Session, stats: UserStats) -> tuple[int, bool]:
     return new_streak, new_streak != stats.current_streak
 
 
-def _logical_day_bounds_utc(day: date) -> tuple[datetime, datetime]:
-    """Naive-UTC ``[start, end)`` instants of a logical (cutoff-aware) day.
-
-    The logical day ``day`` runs from ``cutoff_hour``:00 user-local on ``day``
-    to the same local hour on ``day + 1``. Bounds are returned as naive UTC
-    datetimes to compare against ``XPEvent.created_at`` (``func.now()`` UTC,
-    stored naive).
-    """
-    tz = get_user_tz()
-    start_local = datetime.combine(day, time.min, tzinfo=tz) + timedelta(hours=get_ritual_cutoff_hour())
-    end_local = start_local + timedelta(days=1)
-    return (
-        start_local.astimezone(UTC).replace(tzinfo=None),
-        end_local.astimezone(UTC).replace(tzinfo=None),
-    )
+_logical_day_bounds_utc = logical_day_bounds_utc
 
 
 def _same_type_count_today(db: Session, event_type: str, today: date) -> int:
@@ -599,6 +585,12 @@ def _advance_streak_for_gap(
     return 1, True
 
 
+def _extract_note_id(metadata: dict) -> int | None:
+    """Return an integer ``note_id`` from event metadata, or ``None``."""
+    value = metadata.get("note_id")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def _earn_streak_freezes(
     stats: UserStats,
     cfg: EconomyConfig,
@@ -618,7 +610,7 @@ def _earn_streak_freezes(
     stats.streak_freezes = stock + granted
     stats.streak_freezes_earned = (stats.streak_freezes_earned or 0) + granted
     meta = {"granted": granted, **({"note_id": note_id} if note_id is not None else {})}
-    xp_events.add(XPEvent(event_type="streak_freeze_earned", xp=0, metadata_json=json.dumps(meta)))
+    xp_events.add(XPEvent(event_type="streak_freeze_earned", xp=0, metadata_json=json.dumps(meta), note_id=note_id))
     return granted
 
 
@@ -682,7 +674,14 @@ def process_event(
     # Record XP event. The partial unique index on (event_type, dedup_key) is
     # the hard backstop for the pre-check above: a racing insert flips the
     # flush into IntegrityError, which we translate into the same no-op.
-    event = XPEvent(event_type=event_type, xp=xp, metadata_json=json.dumps(metadata), dedup_key=dedup_key)
+    trigger_note_id = _extract_note_id(metadata)
+    event = XPEvent(
+        event_type=event_type,
+        xp=xp,
+        metadata_json=json.dumps(metadata),
+        dedup_key=dedup_key,
+        note_id=trigger_note_id,
+    )
     try:
         xp_events.add(event)
     except IntegrityError:
@@ -713,7 +712,6 @@ def process_event(
             # it unlocked belongs to that note's lifetime award, so deleting
             # the note reconciles them too (create→delete churn cannot bank
             # the daily bonus or a milestone).
-            trigger_note_id = metadata.get("note_id")
             attributed_meta = {"note_id": trigger_note_id} if trigger_note_id is not None else {}
             # Record activity for this day; the first-of-day daily bonus is
             # the "first meaningful event" reward.
@@ -724,7 +722,12 @@ def process_event(
                 stats.total_xp += daily_xp
                 xp += daily_xp
                 xp_events.add(
-                    XPEvent(event_type="daily_activity", xp=daily_xp, metadata_json=json.dumps(attributed_meta))
+                    XPEvent(
+                        event_type="daily_activity",
+                        xp=daily_xp,
+                        metadata_json=json.dumps(attributed_meta),
+                        note_id=trigger_note_id,
+                    )
                 )
             if new_streak > stats.longest_streak:
                 stats.longest_streak = new_streak
@@ -738,6 +741,7 @@ def process_event(
                         event_type=f"streak_milestone_{new_streak}",
                         xp=milestone_xp,
                         metadata_json=json.dumps({"streak": new_streak, **attributed_meta}),
+                        note_id=trigger_note_id,
                     )
                 )
                 milestone_reached = new_streak

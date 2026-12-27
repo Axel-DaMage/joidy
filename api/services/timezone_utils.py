@@ -169,3 +169,20 @@ def to_utc_datetime(local_day: date) -> datetime:
     # Midnight in the user tz, then convert to UTC.
     local_midnight = datetime.combine(local_day, datetime.min.time(), tzinfo=get_user_tz())
     return local_midnight.astimezone(UTC)
+
+
+def logical_day_bounds_utc(day: date) -> tuple[datetime, datetime]:
+    """Naive-UTC ``[start, end)`` instants of a logical (cutoff-aware) day.
+
+    The logical day ``day`` runs from ``cutoff_hour``:00 user-local on ``day``
+    to the same local hour on ``day + 1``. Bounds are returned as naive UTC
+    datetimes to compare against ``XPEvent.created_at`` (``func.now()`` UTC,
+    stored naive).
+    """
+    tz = get_user_tz()
+    start_local = datetime.combine(day, datetime.min.time(), tzinfo=tz) + timedelta(hours=get_ritual_cutoff_hour())
+    end_local = start_local + timedelta(days=1)
+    return (
+        start_local.astimezone(UTC).replace(tzinfo=None),
+        end_local.astimezone(UTC).replace(tzinfo=None),
+    )
