@@ -798,7 +798,8 @@
     "syncedManyFromVault": "Synced {count} notes from vault",
     "syncingVault": "Syncing vault...",
     "syncedVault": "Vault synced",
-    "totalSynced": "{count} notes synced"
+    "totalSynced": "{count} notes synced",
+    "offlineQueueError": "Could not save the change for offline sync — it may be lost"
   },
   "goalsPage": {
     "dayGoals": "Today's Goals",

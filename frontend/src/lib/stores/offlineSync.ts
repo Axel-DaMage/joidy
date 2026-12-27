@@ -4,6 +4,7 @@
  */
 import { writable, get } from 'svelte/store';
 import { browser } from '$app/env';
+import { t } from 'svelte-i18n';
 import { api, type Note } from '$lib/api';
 import {
   openDB,
@@ -21,6 +22,7 @@ import {
 } from '$lib/utils/indexedDB';
 import { logger } from '$lib/utils/logger';
 import { markNoteLocallySaved } from '$lib/utils/localNoteEcho';
+import { showNotification } from './notifications';
 import { SESSION_RESET_EVENT } from './session';
 
 export type SyncStatus = 'idle' | 'syncing' | 'error' | 'offline';
@@ -98,6 +100,9 @@ export async function processOutbox(): Promise<void> {
   let hadError = false;
   for (const change of outbox) {
     if (change.id === undefined) continue;
+    // Connectivity may have dropped mid-flush: stop instead of burning a
+    // retry slot on every remaining entry (#2147).
+    if (!navigator.onLine) break;
     try {
       switch (change.type) {
         case 'create': {
@@ -153,8 +158,15 @@ export async function processOutbox(): Promise<void> {
       if (retries >= MAX_RETRIES) {
         logger.error(`[offlineSync] Dropping change ${change.id} after ${retries} retries`);
         await removeFromOutbox(change.id);
+      } else {
+        // Persist the incremented counter — keeping it only in memory reset
+        // it to 0 on every pass, so a poisoned change retried forever and
+        // MAX_RETRIES was dead code (#2147).
+        await updateOutboxChange({ ...change, retries });
       }
-      break;
+      // Skip past the failed change: one poisoned entry must not
+      // head-of-line block every later queued edit (#2147).
+      continue;
     }
   }
 
@@ -179,8 +191,71 @@ export async function forceSync(): Promise<void> {
 }
 
 /**
+ * Collapses a new change against entries already queued for the same note so
+ * a long offline session doesn't append a full-snapshot `update` per
+ * autosave (#2147):
+ *   update + queued update → keep the latest snapshot only
+ *   update + queued create → fold the snapshot into the create
+ *   delete + queued create → the note never reached the server: drop both
+ *   delete + queued update → the delete supersedes the updates
+ * Returns true when the change was fully absorbed and nothing must be added.
+ */
+async function coalesceOutboxEntry(
+  type: 'create' | 'update' | 'delete',
+  note: Note
+): Promise<boolean> {
+  const outbox = await getOutbox();
+  const queued = outbox.filter((c) => c.note.id === note.id);
+  if (queued.length === 0) return false;
+
+  if (type === 'update') {
+    const create = queued.find((c) => c.type === 'create');
+    if (create) {
+      await updateOutboxChange({ ...create, note });
+      return true;
+    }
+    const updates = queued.filter((c) => c.type === 'update');
+    if (updates.length > 0) {
+      // Fold into the newest queued update; drop any older duplicates.
+      const latest = updates[updates.length - 1];
+      await updateOutboxChange({ ...latest, note });
+      for (const stale of updates.slice(0, -1)) {
+        if (stale.id !== undefined) await removeFromOutbox(stale.id);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  if (type === 'delete') {
+    const hasCreate = queued.some((c) => c.type === 'create');
+    // A delete makes every queued update for the note moot.
+    for (const update of queued.filter((c) => c.type === 'update')) {
+      if (update.id !== undefined) await removeFromOutbox(update.id);
+    }
+    if (hasCreate) {
+      // Created and deleted while offline — nothing ever reached the
+      // server, so the whole queue for this note evaporates.
+      for (const create of queued.filter((c) => c.type === 'create')) {
+        if (create.id !== undefined) await removeFromOutbox(create.id);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  return false;
+}
+
+/**
  * Queues a change in the outbox and updates the IndexedDB cache so the UI
  * reflects the change immediately even while offline.
+ *
+ * Throws when the change could not be durably queued (e.g. IndexedDB quota)
+ * — callers must keep the optimistic update unapplied / surface the error,
+ * otherwise the edit exists in no durable layer and silently vanishes on
+ * reload, indistinguishable from a successful save (#2147). The failure is
+ * also surfaced to the user as an error toast.
  */
 export async function queueChange(
   type: 'create' | 'update' | 'delete',
@@ -189,18 +264,26 @@ export async function queueChange(
   if (!browser) return;
   try {
     await openDB();
-    await addToOutbox({ type, note, timestamp: Date.now(), retries: 0 });
+    if (!(await coalesceOutboxEntry(type, note))) {
+      await addToOutbox({ type, note, timestamp: Date.now(), retries: 0 });
+    }
     if (type === 'delete') {
       await deleteNote(note.id);
     } else {
       await putNote(note);
     }
     await refreshPendingCount();
-    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-      navigator.serviceWorker.controller.postMessage({ type: 'joidy:register-sync' });
+    try {
+      if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'joidy:register-sync' });
+      }
+    } catch {
+      /* SW registration is best-effort — the change is already durable */
     }
   } catch (e) {
     logger.error('[offlineSync] Failed to queue change:', e);
+    showNotification(get(t)('sync.offlineQueueError'), 'error');
+    throw e;
   }
 }
 

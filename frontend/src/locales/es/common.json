@@ -798,7 +798,8 @@
     "syncedManyFromVault": "Se sincronizaron {count} notas desde la bóveda",
     "syncingVault": "Sincronizando bóveda...",
     "syncedVault": "Bóveda sincronizada",
-    "totalSynced": "{count} notas sincronizadas"
+    "totalSynced": "{count} notas sincronizadas",
+    "offlineQueueError": "No se pudo guardar el cambio para sincronizar sin conexión — puede perderse"
   },
   "goalsPage": {
     "dayGoals": "Objetivos del Día",
