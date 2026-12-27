@@ -1,102 +1,36 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, cleanup } from '@testing-library/svelte';
+import { render, cleanup, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
+import { get } from 'svelte/store';
 import type { Goal } from '$lib/api';
-
-const stateRef = vi.hoisted(() => ({
-  page: {
-    url: new URL('http://localhost/goals'),
-    state: {} as Record<string, unknown>,
-  },
-}));
-
-vi.mock('$app/state', () => ({
-  get page() {
-    return stateRef.page;
-  },
-}));
-
-vi.mock('$app/navigation', () => ({
-  afterNavigate: vi.fn(),
-  goto: vi.fn(),
-  replaceState: vi.fn(() => Promise.resolve()),
-}));
-
-vi.mock('$app/paths', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('$app/paths')>();
-  return { ...mod, resolve: (path: string) => path };
-});
 
 const apiMocks = vi.hoisted(() => ({
   goalsList: vi.fn<() => Promise<Goal[]>>(),
-  tagsList: vi.fn(async () => []),
-  notesList: vi.fn(async () => []),
-  reviewStatus: vi.fn(async () => null),
 }));
 
+vi.mock('$app/state', () => import('$lib/testing/kitState'));
+vi.mock('$app/navigation', () => import('$lib/testing/kitNavigation'));
+vi.mock('$app/paths', () => import('$lib/testing/kitPaths'));
 vi.mock('$lib/api', async (importOriginal) => {
   const mod = await importOriginal<typeof import('$lib/api')>();
+  const { mockApi } = await import('$lib/testing/apiMock');
   return {
     ...mod,
-    api: {
-      ...mod.api,
-      goals: {
-        ...mod.api.goals,
-        list: apiMocks.goalsList,
-        reviewStatus: apiMocks.reviewStatus,
-      },
-      tags: {
-        ...mod.api.tags,
-        list: apiMocks.tagsList,
-      },
-      notes: {
-        ...mod.api.notes,
-        list: apiMocks.notesList,
-      },
-      planning: {
-        ...mod.api.planning,
-        getAssignments: vi.fn(async () => ({ date: '2026-01-01', goal_ids: [] })),
-      },
-      userSettings: {
-        ...mod.api.userSettings,
-        get: vi.fn(async () => ({ value: null })),
-        set: vi.fn(async () => ({})),
-      },
-    },
+    api: mockApi(mod.api, {
+      goals: { list: apiMocks.goalsList },
+      tags: { list: async () => [] },
+      notes: { list: async () => [] },
+      planning: { getAssignments: async () => ({ date: '2026-01-01', goal_ids: [] }) },
+    }),
   };
 });
 
 import GoalsPage from './+page.svelte';
-
-function makeGoal(id: number, title: string): Goal {
-  return {
-    id,
-    title,
-    description: '',
-    source_path: null,
-    state: 'ACTIVE',
-    is_completed: false,
-    temporality: 'DAILY',
-    context: 'ANY',
-    measurement_type: 'COUNT',
-    current_value: 0,
-    target_value: 10,
-    progress_pct: 0,
-    priority: 1,
-    fail_config: 'STATIC',
-    fail_emoji: '',
-    color: '',
-    theme: '',
-    tag_id: null,
-    note_id: null,
-    parent_id: null,
-    max_assignment_days: null,
-    pending_removal: false,
-    completed_at: null,
-    created_at: '2026-01-01T00:00:00',
-    updated_at: '2026-01-01T00:00:00',
-  };
-}
+import { goto } from '$app/navigation';
+import { appHeaderTabs } from '$lib/stores/appHeader';
+import { click, fill, find, need } from '$lib/testing/dom';
+import { makeGoal } from '$lib/testing/fixtures';
+import { setPage } from '$lib/testing/kitState';
 
 async function settle(rounds = 8) {
   for (let i = 0; i < rounds; i++) await tick();
@@ -105,6 +39,7 @@ async function settle(rounds = 8) {
 describe('/goals cold-load loading state (#2054)', () => {
   beforeEach(() => {
     cleanup();
+    setPage('/goals');
     localStorage.clear();
     sessionStorage.clear();
     vi.clearAllMocks();
@@ -160,5 +95,152 @@ describe('/goals cold-load loading state (#2054)', () => {
 
     expect(container.querySelector('.goal-list [role="status"]')).toBeNull();
     expect(container.querySelector('.goal-list .empty-state')).not.toBeNull();
+  });
+});
+
+describe('/goals — tabs', () => {
+  beforeEach(() => {
+    cleanup();
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.clearAllMocks();
+    setPage('/goals');
+    apiMocks.goalsList.mockResolvedValue([makeGoal(1, 'Ship it')]);
+  });
+
+  it('publishes its tabs to the app header and clears them on unmount', async () => {
+    const { unmount } = render(GoalsPage);
+    await settle();
+    const header = get(appHeaderTabs);
+    // Analytics has lived on its own route since #1499.
+    expect(header?.tabs.map((tab) => tab.id)).toEqual([
+      'exec',
+      'editor',
+      'inbox',
+      'planning',
+      'history',
+    ]);
+    expect(header?.activeId).toBe('editor');
+    unmount();
+    expect(get(appHeaderTabs)).toBeNull();
+  });
+
+  it('switches content when a header tab is selected', async () => {
+    render(GoalsPage);
+    await settle();
+    expect(find('.editor-tab')).not.toBeNull();
+
+    for (const id of ['inbox', 'planning', 'history']) {
+      get(appHeaderTabs)?.onSelect(id);
+      await settle();
+      expect(get(appHeaderTabs)?.activeId).toBe(id);
+      expect(find('.editor-tab')).toBeNull();
+    }
+    expect(find('.history-layout')).not.toBeNull();
+
+    get(appHeaderTabs)?.onSelect('editor');
+    await settle();
+    expect(find('.editor-tab')).not.toBeNull();
+    expect(find('.history-layout')).toBeNull();
+  });
+
+  it('redirects the legacy ?tab=analytics deep link', async () => {
+    setPage('/goals?tab=analytics');
+    render(GoalsPage);
+    await settle();
+    expect(goto).toHaveBeenCalledWith('/analytics', expect.anything());
+  });
+});
+
+describe('/goals — editor list', () => {
+  const titles = () =>
+    [...document.querySelectorAll('.grow-main')].map((el) => el.textContent ?? '');
+  const expectOnly = (...expected: string[]) =>
+    waitFor(() => {
+      expect(titles()).toHaveLength(expected.length);
+      for (const title of expected) expect(titles().some((t) => t.includes(title))).toBe(true);
+    });
+
+  beforeEach(async () => {
+    cleanup();
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.clearAllMocks();
+    setPage('/goals');
+    apiMocks.goalsList.mockResolvedValue([
+      makeGoal(1, 'Read daily'),
+      makeGoal(2, 'Run marathon', { state: 'FAILED' }),
+      makeGoal(3, 'Ship release', { state: 'COMPLETED', is_completed: true }),
+    ]);
+    render(GoalsPage);
+    await waitFor(() => expect(find('.grow-main')).not.toBeNull());
+  });
+
+  it('offers every state filter', () => {
+    for (const label of [
+      'Todos',
+      'Fijados',
+      'Activos',
+      'Completados',
+      'Archivados',
+      'Fallidos',
+    ]) {
+      expect(find('button.gf-chip', label), label).not.toBeNull();
+    }
+  });
+
+  it('filters by state and resets with Todos', async () => {
+    await click('button.gf-chip', 'Fallidos');
+    expect(need('button.gf-chip', 'Fallidos').classList.contains('active')).toBe(true);
+    await expectOnly('Run marathon');
+
+    await click('button.gf-chip', 'Completados');
+    await expectOnly('Ship release');
+
+    await click('button.gf-chip', 'Todos');
+    expect(need('button.gf-chip', 'Todos').classList.contains('active')).toBe(true);
+    await expectOnly('Read daily', 'Run marathon', 'Ship release');
+  });
+
+  it('filters by search text', async () => {
+    await fill('input[placeholder="Buscar objetivos..."]', 'marathon');
+    await expectOnly('Run marathon');
+  });
+
+  it('pins a goal and lists it under Fijados', async () => {
+    const row = need('.grow', 'Read daily');
+    row.querySelector<HTMLButtonElement>('button[aria-label="Fijar"]')?.click();
+    await waitFor(() =>
+      expect(
+        need('.grow', 'Read daily').querySelector('button[aria-label="Desfijar"]')
+      ).not.toBeNull()
+    );
+    await click('button.gf-chip', 'Fijados');
+    await expectOnly('Read daily');
+  });
+
+  it('opens the goal detail route on click', async () => {
+    await click('.grow-main', 'Run marathon');
+    expect(goto).toHaveBeenCalledWith('/goals/2');
+  });
+
+  it('shows row actions', () => {
+    const row = need('.grow', 'Read daily');
+    expect(row.querySelector('.grow-actions button[aria-label="Eliminar objetivo"]')).not.toBeNull();
+  });
+
+  it('opens the new-goal panel with its sections and cancels it', async () => {
+    await click('button', 'Nuevo Objetivo');
+    expect(need('.new-goal-heading').textContent).toBe('Nuevo Objetivo');
+    for (const column of [/B[áa]sico/, /Apariencia/, /Avanzado/]) {
+      expect(find('.ng-col-title', column), String(column)).not.toBeNull();
+    }
+    for (const frequency of ['Diario', 'Semanal', 'Mensual', 'Anual']) {
+      expect(find('.new-goal-panel .ng-freq-btn', frequency), frequency).not.toBeNull();
+    }
+    expect(find('#new-goal-title')).not.toBeNull();
+
+    await click('.new-goal-footer .btn-ghost', 'Cancelar');
+    await waitFor(() => expect(find('.new-goal-backdrop')).toBeNull());
   });
 });

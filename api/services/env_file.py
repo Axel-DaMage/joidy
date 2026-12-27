@@ -5,10 +5,12 @@ Lives in ``services/`` because both ``routers/config.py`` (settings UI) and
 router must never be imported from a service.
 """
 
+import fcntl
 import json
 import logging
 import os
 import re
+import shutil
 import stat
 import threading
 from collections.abc import Callable
@@ -358,13 +360,34 @@ def validate_env_value(key: str, value: str) -> str:
     return value
 
 
+# ── Atomic, serialized writes (#2142) ───────────────────────────────────
+# write_env() used to os.open(..., O_TRUNC) the live .env: a kill mid-write
+# left a truncated file missing SECRET_KEY/AUTH_PASSWORD (complete lockout,
+# no backup), and concurrent POST /config handlers on sibling uvicorn
+# workers each rebuilt the file from the same stale snapshot — the loser's
+# keys silently dropped (lost update). Now:
+#   * the whole read-modify-write runs under an exclusive flock(2) on a
+#     sibling ``.env.lock`` so every process serializes (threads AND the
+#     other uvicorn workers). The lock lives on its own file so deleting or
+#     recreating .env never strands the lock;
+#   * the previous contents are copied to ``.env.bak`` for rollback before
+#     anything mutates (project rule: backup before touching critical
+#     files);
+#   * the new contents go to ``.env.tmp`` + fsync, then ``os.replace()``
+#     swaps it in atomically — a crash can only leave the old file or the
+#     new one, never a partial write;
+#   * callers pass only the keys they mean to change: lines for keys not in
+#     ``env_vars`` are preserved verbatim, so two concurrent writers editing
+#     disjoint keys both land.
+
+
 def write_env(env_vars: dict) -> None:
     """Persist ``env_vars`` while keeping the file's comments and layout.
 
-    The previous implementation rewrote the file from scratch as a flat list of
-    ``KEY=VALUE`` lines, which destroyed every comment and commented-out
-    template entry the user (or ``.env.example``) had — including the hints
-    needed to configure the app later.
+    ``env_vars`` is a set of *updates*: keys present in the file but absent
+    from ``env_vars`` keep their current line verbatim; keys in ``env_vars``
+    replace their line (or are appended when new). Keys can never be deleted
+    through this function.
 
     Raises ``ValueError`` — before touching the file — if any value could
     forge extra ``KEY=`` lines or execute under shell sourcing (#1312). This
@@ -375,35 +398,68 @@ def write_env(env_vars: dict) -> None:
         _assert_safe_chars(key, str(value))
 
     env_file = get_env_file()
-    lines: list[str] = []
-    if env_file.is_file():
-        with open(env_file) as f:
-            lines = f.read().splitlines()
+    lock_file = env_file.with_name(env_file.name + ".lock")
+    tmp_file = env_file.with_name(env_file.name + ".tmp")
+    bak_file = env_file.with_name(env_file.name + ".bak")
 
-    remaining = dict(env_vars)
-    output: list[str] = []
-    for line in lines:
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#") and "=" in stripped:
-            key = stripped.split("=", 1)[0].strip()
-            if key in remaining:
-                output.append(f"{key}={remaining.pop(key)}")
-                continue
-        output.append(line)
+    lock_fd = os.open(lock_file, os.O_RDWR | os.O_CREAT, ENV_FILE_MODE)
+    with os.fdopen(lock_fd, "r+") as lock:
+        # Held across the entire read-modify-write so a second writer (in
+        # this or another uvicorn worker) re-reads the file only after our
+        # update is fully in place (#2142).
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
 
-    if remaining:
-        if output and output[-1].strip():
-            output.append("")
-        output.extend(f"{key}={value}" for key, value in remaining.items())
+        lines: list[str] = []
+        if env_file.is_file():
+            # Rollback snapshot first — if anything below fails, the prior
+            # file is recoverable from .env.bak.
+            bak_fd = os.open(bak_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, ENV_FILE_MODE)
+            with os.fdopen(bak_fd, "wb") as bak, open(env_file, "rb") as src:
+                shutil.copyfileobj(src, bak)
+            _secure_env_file(bak_file)
+            with open(env_file) as f:
+                lines = f.read().splitlines()
 
-    # os.open with mode 0o600 so a *new* file is never readable by other
-    # users even under a permissive umask (umask can only strip bits), then
-    # chmod to tighten files that predate this fix or were created by hand
-    # with a loose mode (#1281).
-    fd = os.open(env_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, ENV_FILE_MODE)
-    with os.fdopen(fd, "w") as f:
-        f.write("\n".join(output).rstrip("\n") + "\n")
-    _secure_env_file(env_file)
+        remaining = dict(env_vars)
+        output: list[str] = []
+        for line in lines:
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                key = stripped.split("=", 1)[0].strip()
+                if key in remaining:
+                    output.append(f"{key}={remaining.pop(key)}")
+                    continue
+            output.append(line)
+
+        if remaining:
+            if output and output[-1].strip():
+                output.append("")
+            output.extend(f"{key}={value}" for key, value in remaining.items())
+
+        # os.open with mode 0o600 so a *new* file is never readable by other
+        # users even under a permissive umask (umask can only strip bits),
+        # then chmod to tighten files that predate this fix or were created
+        # by hand with a loose mode (#1281).
+        try:
+            tmp_fd = os.open(tmp_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, ENV_FILE_MODE)
+            with os.fdopen(tmp_fd, "w") as f:
+                f.write("\n".join(output).rstrip("\n") + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            _secure_env_file(tmp_file)
+            os.replace(tmp_file, env_file)
+        finally:
+            tmp_file.unlink(missing_ok=True)
+        _secure_env_file(env_file)
+        # fsync the directory so the rename itself survives a crash.
+        try:
+            dir_fd = os.open(env_file.parent, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
     # The signature check already invalidates on the next read; dropping the
     # entry eagerly also covers the same-mtime/same-size corner (#1518).
     _drop_env_cache(str(env_file))

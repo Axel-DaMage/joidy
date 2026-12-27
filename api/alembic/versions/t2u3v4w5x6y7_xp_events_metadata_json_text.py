@@ -1,7 +1,7 @@
 """xp_events.metadata_json VARCHAR(500) -> Text
 
-Revision ID: r0s1t2u3v4w5
-Revises: q9r0s1t2u3v4
+Revision ID: t2u3v4w5x6y7
+Revises: s1t2u3v4w5x6
 Create Date: 2026-12-27 13:00:00.000000
 
 Issue #2141 — ``metadata_json`` was ``VARCHAR(500)`` but callers serialize
@@ -18,8 +18,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "r0s1t2u3v4w5"
-down_revision: str | None = "q9r0s1t2u3v4"
+revision: str = "t2u3v4w5x6y7"
+down_revision: str | None = "s1t2u3v4w5x6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

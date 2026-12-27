@@ -4,12 +4,14 @@ import { tick } from 'svelte';
 import type { Writable } from 'svelte/store';
 import type { ChatMessage } from '$lib/stores/chat';
 
-const { clearChatMock, loadHistoryMock, sendMessageMock, retryLastMock } = vi.hoisted(() => ({
-  clearChatMock: vi.fn(),
-  loadHistoryMock: vi.fn(),
-  sendMessageMock: vi.fn(),
-  retryLastMock: vi.fn(),
-}));
+const { clearChatMock, loadHistoryMock, sendMessageMock, retryLastMock, abortChatStreamMock } =
+  vi.hoisted(() => ({
+    clearChatMock: vi.fn(),
+    loadHistoryMock: vi.fn(),
+    sendMessageMock: vi.fn(),
+    retryLastMock: vi.fn(),
+    abortChatStreamMock: vi.fn(),
+  }));
 
 vi.mock('$lib/utils/motion', () => ({
   backdropIn: () => ({ duration: 0 }),
@@ -28,6 +30,7 @@ vi.mock('$lib/stores/chat', async () => {
     loadHistory: loadHistoryMock,
     sendMessage: sendMessageMock,
     retryLast: retryLastMock,
+    abortChatStream: abortChatStreamMock,
   };
 });
 
@@ -182,5 +185,19 @@ describe('ChatInterface — a11y live-region scoping (#2056)', () => {
       '.visually-hidden[role="status"][aria-live="polite"]'
     ) as HTMLElement;
     expect(statusRegion.textContent?.trim()).toBe('');
+  });
+});
+
+describe('ChatInterface — stream cancellation on unmount (#2149)', () => {
+  beforeEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    messages.set([]);
+  });
+
+  it('aborts the in-flight stream when the component unmounts', () => {
+    const { unmount } = render(ChatInterface);
+    unmount();
+    expect(abortChatStreamMock).toHaveBeenCalled();
   });
 });
