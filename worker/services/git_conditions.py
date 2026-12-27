@@ -201,6 +201,8 @@ class GitConditionEngine:
     last_pull_at: float = field(default=0.0)
     last_change_at: float | None = field(default=None)
     changed_files: set[str] = field(default_factory=set)
+    _file_change_ts: dict[str, float] = field(default_factory=dict)
+    _commit_started_at: float | None = field(default=None)
     pending_commits_count: int = field(default=0)
     in_flight: set[str] = field(default_factory=set)
     _retries: dict[str, _RetrySlot] = field(
@@ -236,15 +238,19 @@ class GitConditionEngine:
         if ".git" in Path(path).parts:
             return False
         ts = self._now() if now is None else now
-        self.changed_files.add(str(path))
+        key = str(path)
+        self.changed_files.add(key)
+        self._file_change_ts[key] = ts
         self.last_change_at = ts
         return True
 
-    def mark_started(self, op: str) -> bool:
+    def mark_started(self, op: str, *, now: float | None = None) -> bool:
         """Mark ``op`` in-flight; returns False if already running (dedupe)."""
         if op in self.in_flight:
             return False
         self.in_flight.add(op)
+        if op == "commit":
+            self._commit_started_at = self._now() if now is None else now
         slot = self._retries.get(op)
         if slot is not None and slot.retry_at is not None:
             slot.retry_at = None
@@ -259,8 +265,17 @@ class GitConditionEngine:
             self._retries[op] = _RetrySlot()
         if op == "commit":
             self.last_commit_at = ts
-            self.changed_files.clear()
-            self.last_change_at = None
+            started = self._commit_started_at
+            self._commit_started_at = None
+            if started is not None:
+                kept = {p for p in self.changed_files if self._file_change_ts.get(p, -1.0) > started}
+                self.changed_files = kept
+                self._file_change_ts = {p: self._file_change_ts[p] for p in kept}
+                self.last_change_at = max(self._file_change_ts.values(), default=None)
+            else:
+                self.changed_files.clear()
+                self._file_change_ts.clear()
+                self.last_change_at = None
             if committed:
                 self.pending_commits_count += 1
         elif op == "push":
@@ -288,7 +303,9 @@ class GitConditionEngine:
         self._retries[op] = _RetrySlot()
         if op == "commit":
             self.last_commit_at = ts
+            self._commit_started_at = None
             self.changed_files.clear()
+            self._file_change_ts.clear()
             self.last_change_at = None
         elif op == "push":
             self.last_push_at = ts

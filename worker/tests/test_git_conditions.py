@@ -218,6 +218,17 @@ class TestGitConditionEngine(unittest.TestCase):
         assert "pull" in eng.evaluate(now=1000.0 + 301.0, conflict_open=False)
         assert "pull" not in eng.evaluate(now=1000.0 + 301.0, conflict_open=True)
 
+    def test_commit_completion_preserves_files_saved_during_commit(self):
+        eng = self._make_engine(autoCommit={"onSave": True})
+        eng.record_file_change("/vault/a.md", now=1001.0)
+        assert eng.mark_started("commit", now=1010.0) is True
+        # New edit arrives while commit is in-flight.
+        eng.record_file_change("/vault/b.md", now=1011.0)
+        eng.mark_succeeded("commit", now=1012.0, committed=True)
+        assert eng.changed_files == {"/vault/b.md"}
+        assert eng.last_change_at == 1011.0
+        assert "commit" in eng.evaluate(now=1016.0)
+
     def test_simultaneous_triggers_dedupe_and_inflight_guard(self):
         eng = self._make_engine(autoCommit={"onSave": True, "onChanges": 1, "intervalMin": 1})
         eng.record_file_change("/vault/a.md", now=1001.0)
