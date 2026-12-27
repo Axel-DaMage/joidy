@@ -3,7 +3,9 @@
 Receives Telegram Bot API updates on ``POST /telegram/webhook`` and hands
 them to ``services.telegram_service`` for command → CRUD translation.
 The webhook is intentionally unauthenticated (Telegram servers call it);
-access is controlled by two optional layers:
+access is controlled by two guards, at least one of which MUST be
+configured (#2143 — with neither, deliveries are refused with 503 instead
+of failing open):
 
 - ``TELEGRAM_WEBHOOK_SECRET`` — verified against the
   ``X-Telegram-Bot-Api-Secret-Token`` header Telegram sends when the
@@ -51,6 +53,16 @@ async def telegram_webhook(request: Request, db: Session = Depends(get_db)) -> A
     secret so Telegram does not retry deliveries we already processed."""
     if not telegram_service.is_configured():
         raise HTTPException(status_code=503, detail="Telegram bot is not configured")
+    # Fail closed (#2143): with neither guard configured this endpoint is an
+    # unauthenticated write path into notes/goals/moods plus the billable
+    # /ask LLM call — refuse rather than serve anyone who can reach the URL.
+    if not telegram_service.webhook_guards_configured():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Telegram webhook is not secured — set TELEGRAM_WEBHOOK_SECRET or TELEGRAM_ALLOWED_USER_ID in .env"
+            ),
+        )
     if not telegram_service.verify_webhook_secret(request.headers.get(SECRET_HEADER)):
         raise HTTPException(status_code=401, detail="Invalid webhook secret")
 

@@ -33,8 +33,10 @@ import {
   sendMessage,
   retryLast,
   clearChat,
+  abortChatStream,
   loadHistory,
 } from './chat';
+import { SESSION_RESET_EVENT } from './session';
 
 function reset() {
   messages.set([]);
@@ -156,5 +158,92 @@ describe('chat store (#1131)', () => {
     expect(get(messages)).toEqual([]);
     expect(get(sessionId)).toBeNull();
     expect(apiMock.ai.clearChatHistory).toHaveBeenCalled();
+  });
+});
+
+describe('chat stream resilience (#2149)', () => {
+  beforeEach(reset);
+
+  /** chatStream impl that stays pending; exposes the signal + reject handle.
+   *  The handles live on a mutable object — they are only bound once the impl
+   *  runs (during sendMessage), so they cannot be captured by value upfront. */
+  function mockPendingStream() {
+    const stream = {
+      signal: undefined as AbortSignal | undefined,
+      reject: (_e: unknown) => {},
+      abortError: () =>
+        Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }),
+    };
+    apiMock.ai.chatStream.mockImplementation(
+      (_msgs: unknown, _sid: unknown, _handlers: unknown, signal?: AbortSignal) => {
+        stream.signal = signal;
+        return new Promise((_resolve, reject) => {
+          stream.reject = reject;
+        });
+      }
+    );
+    return stream;
+  }
+
+  it('blocks a second send while a stream is in flight', async () => {
+    let release: () => void = () => {};
+    apiMock.ai.chatStream.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ status: 'streamed' });
+        })
+    );
+
+    const first = sendMessage('one');
+    // The first send flips isLoading synchronously before awaiting the stream.
+    expect(get(isLoading)).toBe(true);
+
+    await sendMessage('two');
+
+    expect(apiMock.ai.chatStream).toHaveBeenCalledTimes(1);
+    expect(
+      get(messages).filter((m) => m.role === 'user' && m.content === 'two')
+    ).toHaveLength(0);
+
+    release();
+    await first;
+  });
+
+  it('passes an AbortSignal to chatStream and clearChat aborts the fetch', async () => {
+    const stream = mockPendingStream();
+
+    const pending = sendMessage('hi');
+    expect(stream.signal).toBeInstanceOf(AbortSignal);
+
+    clearChat();
+    expect(stream.signal?.aborted).toBe(true);
+
+    // Simulate the fetch rejecting with AbortError, as a real aborted
+    // stream does — a deliberate cancel must not surface a retry state.
+    stream.reject(stream.abortError());
+    await pending;
+
+    expect(get(chatError)).toBeNull();
+    expect(get(isLoading)).toBe(false);
+    expect(get(isStreaming)).toBe(false);
+  });
+
+  it('session reset aborts the in-flight stream', async () => {
+    const stream = mockPendingStream();
+
+    const pending = sendMessage('hi');
+    window.dispatchEvent(new Event(SESSION_RESET_EVENT));
+    expect(stream.signal?.aborted).toBe(true);
+
+    stream.reject(stream.abortError());
+    await pending;
+
+    expect(get(messages)).toEqual([]);
+    expect(get(chatError)).toBeNull();
+  });
+
+  it('abortChatStream is idempotent and safe with no stream in flight', () => {
+    expect(() => abortChatStream()).not.toThrow();
+    abortChatStream();
   });
 });

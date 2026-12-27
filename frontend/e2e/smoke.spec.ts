@@ -56,17 +56,45 @@ test.describe('Smoke — app shell', () => {
   });
 });
 
+test.describe('Smoke — shell wiring', () => {
+  test('status bar enters focus mode and Escape asks before abandoning', async ({ page }) => {
+    await authGoto(page, '/');
+    await page.locator('.mini-focus-btn').click();
+    await expect(page.locator('.focus-overlay')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page
+      .locator('.abandon-card')
+      .getByRole('button', { name: /abandonar sesión/i })
+      .click();
+    await expect(page.locator('.focus-overlay')).not.toBeVisible();
+  });
+});
+
+test.describe('Smoke — write paths', () => {
+  test('a new note autosaves and survives a reload', async ({ page }) => {
+    const title = `E2E Note ${Date.now()}`;
+    const row = page.getByRole('treeitem', { name: title });
+    await authGoto(page, '/notes');
+    await page.locator('button[aria-label="Crear nota"]').first().click();
+    await page.locator('.title-input').fill(title);
+    await expect(row).toBeVisible({ timeout: 10_000 });
+
+    await authGoto(page, '/notes');
+    await row.click();
+    await expect(page.locator('.title-input')).toHaveValue(title);
+  });
+});
+
 test.describe('Smoke — navigation between pages', () => {
+  // Representative routes only: calendar, graph and analytics have their own
+  // specs, and page behaviour lives in src/routes/**/page.test.ts (#2011).
   const pages = [
-    { path: '/', title: 'Home' },
     { path: '/notes', title: 'Notes' },
-    { path: '/graph', title: 'Graph' },
     { path: '/skills', title: 'Skills' },
     { path: '/ai', title: 'AI' },
     { path: '/streaks', title: 'Streaks' },
     { path: '/goals', title: 'Goals' },
     { path: '/gmail', title: 'Gmail' },
-    { path: '/calendar', title: 'Calendar' },
     { path: '/timers', title: 'Timers' },
   ];
 
@@ -78,18 +106,9 @@ test.describe('Smoke — navigation between pages', () => {
       // No networkidle: the app keeps a WebSocket open, so it would burn its
       // full timeout — the retrying toHaveURL below expresses the wait.
       await dismissConflictModal(page);
-      // Verify URL changed (for Home, check we're at root)
-      if (p.path === '/') {
-        await expect(page).toHaveURL(/\/$/);
-      } else {
-        await expect(page).toHaveURL(new RegExp(escapeRegex(p.path)));
-      }
+      await expect(page).toHaveURL(new RegExp(`${p.path}$`));
       // Main content should be visible
       await expect(page.locator('main.app-main')).toBeVisible();
     });
   }
 });
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}

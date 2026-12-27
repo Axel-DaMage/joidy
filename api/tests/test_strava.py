@@ -33,6 +33,11 @@ def _configure_webhook(monkeypatch, token="test-verify-token"):
     monkeypatch.setattr("config.settings.strava_webhook_verify_token", token)
 
 
+def _webhook_url(token: str = "test-verify-token") -> str:
+    """The registered callback URL Strava POSTs events to (#2143)."""
+    return f"/integrations/strava/webhook?token={token}"
+
+
 def _auth_url_state(client) -> str:
     """Round-trip helper: fetch /auth and extract the signed state param."""
     url = client.get("/integrations/strava/auth").json()["url"]
@@ -635,7 +640,7 @@ def test_strava_webhook_event_awards_xp_idempotent(client, db_session, monkeypat
     event = {"object_type": "activity", "aspect_type": "create", "object_id": 555, "owner_id": 12345}
 
     with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=_fake_response(activity))):
-        resp = client.post("/integrations/strava/webhook", json=event)
+        resp = client.post(_webhook_url(), json=event)
 
     assert resp.status_code == 200
     data = resp.json()
@@ -650,12 +655,42 @@ def test_strava_webhook_event_awards_xp_idempotent(client, db_session, monkeypat
 
     # Replay (Strava retries deliveries) → no double award.
     with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=_fake_response(activity))):
-        resp2 = client.post("/integrations/strava/webhook", json=event)
+        resp2 = client.post(_webhook_url(), json=event)
 
     assert resp2.status_code == 200
     assert resp2.json()["awarded"] is False
     assert resp2.json()["weekly_bonus"] is False
     assert len(_xp_events(db_session, "strava_activity")) == 1
+
+
+def test_strava_webhook_rejects_forged_event_without_token(client, db_session, monkeypatch):
+    """#2143: a forged event must be rejected before any upstream fetch."""
+    _configure_strava(monkeypatch)
+    _configure_webhook(monkeypatch)
+    _seed_tokens(db_session, account_id="12345")
+
+    event = {"object_type": "activity", "aspect_type": "create", "object_id": 555, "owner_id": 12345}
+    get_mock = AsyncMock()
+    with patch("httpx.AsyncClient.get", new=get_mock):
+        resp = client.post("/integrations/strava/webhook", json=event)
+
+    assert resp.status_code == 403
+    get_mock.assert_not_awaited()  # rejected pre-fetch — no Strava quota burned
+    assert _xp_events(db_session, "strava_activity") == []
+
+
+def test_strava_webhook_rejects_wrong_token(client, db_session, monkeypatch):
+    _configure_strava(monkeypatch)
+    _configure_webhook(monkeypatch)
+    _seed_tokens(db_session, account_id="12345")
+
+    event = {"object_type": "activity", "aspect_type": "create", "object_id": 555, "owner_id": 12345}
+    get_mock = AsyncMock()
+    with patch("httpx.AsyncClient.get", new=get_mock):
+        resp = client.post(_webhook_url("wrong-token"), json=event)
+
+    assert resp.status_code == 403
+    get_mock.assert_not_awaited()
 
 
 def test_strava_webhook_ignores_foreign_owner(client, db_session, monkeypatch):
@@ -665,11 +700,29 @@ def test_strava_webhook_ignores_foreign_owner(client, db_session, monkeypatch):
     _seed_tokens(db_session, account_id="12345")
 
     event = {"object_type": "activity", "aspect_type": "create", "object_id": 777, "owner_id": 99999}
-    resp = client.post("/integrations/strava/webhook", json=event)
+    resp = client.post(_webhook_url(), json=event)
 
     assert resp.status_code == 200
     assert resp.json()["status"] == "ignored"
     assert resp.json()["reason"] == "owner_mismatch"
+    assert _xp_events(db_session, "strava_activity") == []
+
+
+def test_strava_webhook_owner_check_fails_closed_without_account_id(client, db_session, monkeypatch):
+    """#2143: no stored account_id → the owner check must NOT pass."""
+    _configure_strava(monkeypatch)
+    _configure_webhook(monkeypatch)
+    _seed_tokens(db_session, account_id=None)
+
+    event = {"object_type": "activity", "aspect_type": "create", "object_id": 777, "owner_id": 12345}
+    get_mock = AsyncMock()
+    with patch("httpx.AsyncClient.get", new=get_mock):
+        resp = client.post(_webhook_url(), json=event)
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ignored"
+    assert resp.json()["reason"] == "owner_mismatch"
+    get_mock.assert_not_awaited()
     assert _xp_events(db_session, "strava_activity") == []
 
 
@@ -683,7 +736,7 @@ def test_strava_webhook_ignores_non_activity_events(client, db_session, monkeypa
         {"object_type": "activity", "aspect_type": "update", "object_id": 1, "owner_id": 12345},
         {"object_type": "activity", "aspect_type": "delete", "object_id": 1, "owner_id": 12345},
     ):
-        resp = client.post("/integrations/strava/webhook", json=event)
+        resp = client.post(_webhook_url(), json=event)
         assert resp.status_code == 200
         assert resp.json()["status"] == "ignored"
 
@@ -692,7 +745,7 @@ def test_strava_webhook_not_connected(client, monkeypatch):
     _configure_webhook(monkeypatch)
 
     event = {"object_type": "activity", "aspect_type": "create", "object_id": 1, "owner_id": 1}
-    resp = client.post("/integrations/strava/webhook", json=event)
+    resp = client.post(_webhook_url(), json=event)
     assert resp.status_code == 200
     assert resp.json()["reason"] == "not_connected"
 
@@ -701,7 +754,7 @@ def test_strava_webhook_rejects_invalid_json(client, monkeypatch):
     _configure_webhook(monkeypatch)
 
     resp = client.post(
-        "/integrations/strava/webhook",
+        _webhook_url(),
         content=b"not-json",
         headers={"Content-Type": "application/json"},
     )

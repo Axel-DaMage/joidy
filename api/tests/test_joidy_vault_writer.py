@@ -542,6 +542,44 @@ class EventDrivenDailyTest(VaultWriterTestBase):
         self.assertIn("Minutos de foco: **25**", content)
         self.assertIn("Retrospectiva: Good day", content)
 
+    def test_pomodoro_progress_respects_logical_day_cutoff(self) -> None:
+        """Pomodoro counting is filtered in SQL by the cutoff-aware logical
+        day bounds (#2016): a pomodoro at 02:00 the next morning still belongs
+        to the previous logical day (default cutoff 04:00), one at 05:00
+        already belongs to the next."""
+        target = date(2025, 6, 15)
+        with self.Session() as db:
+            db.add_all(
+                [
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 25}',
+                        created_at=datetime(2025, 6, 15, 12, tzinfo=UTC),
+                    ),
+                    # 02:00 on the 16th — before the 04:00 cutoff, still the 15th.
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 30}',
+                        created_at=datetime(2025, 6, 16, 2, tzinfo=UTC),
+                    ),
+                    # 05:00 on the 16th — past the cutoff, belongs to the 16th.
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 50}',
+                        created_at=datetime(2025, 6, 16, 5, tzinfo=UTC),
+                    ),
+                ]
+            )
+            db.commit()
+            self.assertTrue(write_daily(db, target_date=target))
+
+        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        self.assertIn("Pomodoros completados: **2**", content)
+        self.assertIn("Minutos de foco: **55**", content)
+
     def test_daily_renders_checkin_energy(self) -> None:
         """The check-in step's energy (plan_json.checkin, #1809) lands in the
         Estado section (#1814); absent or out-of-range values stay unlogged."""

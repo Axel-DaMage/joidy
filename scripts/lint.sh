@@ -17,6 +17,7 @@
 #   8. bandit -lll -iii (tests excluded, like CI)          (security)
 #   9. npm run check (svelte-check) if frontend deps exist (typecheck)
 #  10. scripts/check_docs.py                               (docs drift)
+#  11. scripts/check_i18n.py                               (i18n hygiene, #2119)
 #
 # Versions are pinned in the repo-root requirements-dev.txt so local output
 # matches CI:
@@ -184,6 +185,15 @@ if [ -n "$PYTHON" ]; then
         && echo -e "${GREEN}✓${NC} docs-check passed"
 else
     skip "python3 not found — cannot run docs-check"
+fi
+
+# ── 11. i18n locale hygiene (same as the frontend-check CI step, #2119) ─────
+gate "i18n — cross-locale parity + orphan-key ratchet"
+if [ -n "$PYTHON" ]; then
+    run "$PYTHON" scripts/check_i18n.py \
+        && echo -e "${GREEN}✓${NC} i18n check passed"
+else
+    skip "python3 not found — cannot run i18n check"
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────
