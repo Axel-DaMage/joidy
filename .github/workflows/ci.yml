@@ -43,6 +43,7 @@ jobs:
       python: ${{ steps.filter.outputs.python || steps.all.outputs.python }}
       api: ${{ steps.scope.outputs.docs_only != 'true' && (steps.filter.outputs.api || steps.all.outputs.api) }}
       ai_service: ${{ steps.scope.outputs.docs_only != 'true' && (steps.filter.outputs.ai_service || steps.all.outputs.ai_service) }}
+      worker: ${{ steps.scope.outputs.docs_only != 'true' && (steps.filter.outputs.worker || steps.all.outputs.worker) }}
       frontend: ${{ steps.scope.outputs.docs_only != 'true' && (steps.filter.outputs.frontend || steps.all.outputs.frontend) }}
       e2e: ${{ steps.scope.outputs.docs_only != 'true' && (steps.filter.outputs.e2e || steps.all.outputs.e2e) }}
       cli: ${{ steps.filter.outputs.cli || steps.all.outputs.cli }}
@@ -62,7 +63,7 @@ jobs:
         if: github.event_name != 'pull_request' && steps.scope.outputs.docs_only != 'true'
         id: all
         run: |
-          for f in python api ai_service frontend e2e cli security sbom env_docs api_docs postgres_image; do
+          for f in python api ai_service worker frontend e2e cli security sbom env_docs api_docs postgres_image; do
             echo "$f=true" >> "$GITHUB_OUTPUT"
           done
 
@@ -99,6 +100,11 @@ jobs:
               - '.github/actions/**'
             ai_service:
               - 'ai-service/**'
+              - 'requirements-dev.txt'
+              - '.github/workflows/**'
+              - '.github/actions/**'
+            worker:
+              - 'worker/**'
               - 'requirements-dev.txt'
               - '.github/workflows/**'
               - '.github/actions/**'
@@ -509,6 +515,66 @@ jobs:
         with:
           name: coverage-report-ai-service
           path: ai-service/coverage.xml
+          retention-days: 30
+
+  # Canonical worker test run (#2032): folded in from the deleted standalone
+  # worker-tests.yml workflow so it shares ci.yml's path gate, pip cache,
+  # timeout, and concurrency policy.
+  # NOTE: `name:` must stay "Worker Unit Tests" verbatim — it is a required
+  # status check context in the branch-protection rulesets.
+  worker-test:
+    name: Worker Unit Tests
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.worker == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      APP_ENV: test
+      LOG_DIR: logs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Cache pip
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-worker-${{ hashFiles('worker/requirements.txt', 'worker/requirements-dev.txt') }}
+          restore-keys: ${{ runner.os }}-pip-worker-
+
+      - name: Install worker dependencies
+        working-directory: worker
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      # Coverage floor (#1259): the suite stays on `unittest discover`; it is
+      # wrapped in `coverage run` instead of switching runners. See
+      # worker/.coveragerc (source = ., omits tests/). Floor 60 = measured
+      # ~65% on development (local run, 2026-11-20) rounded down with
+      # headroom; ratchet up only.
+      - name: Run worker tests with coverage
+        working-directory: worker
+        # Status capture (instead of plain `bash -e` short-circuit) keeps the
+        # coverage report + floor check running even when tests fail, so a
+        # red suite still emits the coverage signal.
+        run: |
+          python -m coverage run -m unittest discover -s tests -v || status=$?
+          python -m coverage xml
+          python -m coverage report -m --fail-under=60 || status=$?
+          exit ${status:-0}
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report-worker
+          path: worker/coverage.xml
           retention-days: 30
 
   frontend-check:
