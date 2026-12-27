@@ -176,10 +176,10 @@
         embedding_model: config.embedding_model || '',
         telegram_bot_token: '',
         telegram_allowed_user_id: '',
-        git_sync_enabled: config.git_sync_enabled || 'false',
-        git_sync_commit_interval: config.git_sync_commit_interval || '30',
-        git_sync_push_interval: config.git_sync_push_interval || '300',
-        git_sync_merge_strategy: config.git_sync_merge_strategy || 'merge',
+        git_sync_enabled: (config.git_sync_enabled || 'false').trim().replace(/^['"]|['"]$/g, '').toLowerCase(),
+        git_sync_commit_interval: (config.git_sync_commit_interval || '30').trim().replace(/^['"]|['"]$/g, ''),
+        git_sync_push_interval: (config.git_sync_push_interval || '300').trim().replace(/^['"]|['"]$/g, ''),
+        git_sync_merge_strategy: (config.git_sync_merge_strategy || 'merge').trim().replace(/^['"]|['"]$/g, ''),
       };
       configLoaded = true;
     } catch (e) {
