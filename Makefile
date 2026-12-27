@@ -196,7 +196,7 @@ backup-verify: ## Round-trip test: dump → restore into throwaway DB → health
 	COMPOSE_PROJECT_NAME=$(COMPOSE_PROJECT) bash scripts/backup_verify.sh
 
 api-docs: ## Regenerate the endpoint index in docs/api.md from the API's OpenAPI schema (#1999)
-	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -v "$(CURDIR)/docs:/docs" api python scripts/gen_api_reference.py --doc /docs/api.md
+	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -v "$(CURDIR)/docs:/docs" api python scripts/gen_api_reference.py --doc /docs/api.md
 
 sbom: ## Generate SPDX + CycloneDX SBOMs and THIRD-PARTY-NOTICES for all services into ./sbom/
 	bash scripts/generate_sbom.sh --mode source --out-dir sbom
