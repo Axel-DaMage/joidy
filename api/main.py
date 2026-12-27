@@ -534,10 +534,13 @@ async def health_ready():
 
     checks = {"database": "unknown", "cache": "unknown", "ai_service": "unknown"}
 
-    # Database check
-    try:
+    # Database check (offloaded to threadpool so a slow/down DB doesn't stall the event loop)
+    def _ping_db() -> None:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
+
+    try:
+        await asyncio.to_thread(_ping_db)
         checks["database"] = "ok"
     except Exception:
         # Fixed reason strings only — no raw exception text is returned to

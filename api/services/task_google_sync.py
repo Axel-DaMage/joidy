@@ -76,6 +76,11 @@ async def _access_token(db: Session) -> str | None:
         return None
 
 
+def _set_google_event_id(db: Session, task: CalendarTask, event_id: str | None) -> None:
+    task.google_event_id = event_id
+    db.commit()
+
+
 async def _sync_async(db: Session, task: CalendarTask) -> None:
     token = await _access_token(db)
     if not token:
@@ -84,8 +89,7 @@ async def _sync_async(db: Session, task: CalendarTask) -> None:
         if task.date is None:
             if task.google_event_id:
                 await gs.delete_event(token, PUBLISH_CALENDAR_ID, task.google_event_id)
-                task.google_event_id = None
-                db.commit()
+                await asyncio.to_thread(_set_google_event_id, db, task, None)
             return
 
         payload = _event_payload(task)
@@ -101,8 +105,7 @@ async def _sync_async(db: Session, task: CalendarTask) -> None:
         created = await gs.create_event(token, PUBLISH_CALENDAR_ID, payload)
         new_id = created.get("id") if isinstance(created, dict) else None
         if new_id:
-            task.google_event_id = new_id
-            db.commit()
+            await asyncio.to_thread(_set_google_event_id, db, task, new_id)
     except Exception as exc:
         logger.warning("[google] Task publish failed for task %s: %s", task.id, exc)
 

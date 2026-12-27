@@ -7,6 +7,8 @@ records a lightweight usage event from the frontend (only while the app is in
 the foreground). ``GET /analytics/usage`` returns the aggregated usage summary.
 """
 
+import asyncio
+
 import httpx
 from config import settings
 from database import get_db
@@ -61,13 +63,8 @@ async def _ai_usage() -> dict:
             return {"ai_enabled": False, "estimated_cost_usd": 0, "error": "AI service unreachable"}
 
 
-@router.get("/dashboard")
-async def get_dashboard(
-    days: int = Query(30, ge=1, le=366),
-    db: Session = Depends(get_db),
-    user_id: int = Depends(get_current_user),
-):
-    """Unified analytics dashboard: system + activity + mood + AI usage + usage summary."""
+def _load_dashboard_db(db: Session, user_id: int, days: int) -> dict:
+    """Run all synchronous analytics dashboard queries off the event loop."""
     system = get_system_stats(db)
     activity = get_activity_stats(db, days)
     mood_stats = get_mood_stats(db, user_id)
@@ -78,9 +75,7 @@ async def get_dashboard(
         }
         for e in get_mood_history(db, user_id, days)
     ]
-    ai_usage = await _ai_usage()
     usage = get_usage_summary(db, user_id, days)
-
     return {
         "system": system,
         "activity": activity,
@@ -88,8 +83,28 @@ async def get_dashboard(
             "stats": mood_stats,
             "history": mood_history,
         },
-        "ai_usage": ai_usage,
         "usage": usage,
+    }
+
+
+@router.get("/dashboard")
+async def get_dashboard(
+    days: int = Query(30, ge=1, le=366),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+):
+    """Unified analytics dashboard: system + activity + mood + AI usage + usage summary."""
+    db_part, ai_usage = await asyncio.gather(
+        asyncio.to_thread(_load_dashboard_db, db, user_id, days),
+        _ai_usage(),
+    )
+
+    return {
+        "system": db_part["system"],
+        "activity": db_part["activity"],
+        "mood": db_part["mood"],
+        "ai_usage": ai_usage,
+        "usage": db_part["usage"],
     }
 
 
@@ -117,7 +132,7 @@ async def github_activity(
     live = await fetch_weekly_activity()
     if live is not None and live.get("available"):
         return live
-    fallback = webhook_github_activity(db)
+    fallback = await asyncio.to_thread(webhook_github_activity, db)
     if live is not None and live.get("error"):
         # Account configured but the API failed — tell the UI why.
         fallback["error"] = live["error"]

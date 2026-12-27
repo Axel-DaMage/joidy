@@ -18,6 +18,7 @@ a Spotify Premium account — free accounts get 403/404 from Spotify, mapped
 to clear errors by ``_map_spotify_error``.
 """
 
+import asyncio
 import logging
 from collections.abc import Awaitable
 from typing import Any
@@ -190,7 +191,8 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
     except Exception:  # noqa: BLE001 — profile is cosmetic; tokens are already valid
         logger.warning("[spotify] profile fetch after OAuth failed", exc_info=True)
 
-    its.store_tokens(
+    await asyncio.to_thread(
+        its.store_tokens,
         db,
         PROVIDER,
         access_token=access_token,
@@ -213,7 +215,7 @@ async def spotify_status(
     user: dict = Depends(get_current_user),
 ):
     """Connection status: configured flag, stored tokens, profile summary."""
-    connected = its.is_connected(db, PROVIDER)
+    connected = await asyncio.to_thread(its.is_connected, db, PROVIDER)
     account_summary: dict[str, Any] | None = None
     if connected:
         token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens)

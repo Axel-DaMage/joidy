@@ -343,20 +343,7 @@ async def get_repo(owner: str, repo: str):
     return await _fetch(f"/repos/{owner}/{repo}", optional_auth=True)
 
 
-@router.post("/repos/db")
-async def add_repo_to_db(
-    db: Session = Depends(get_db),
-    full_name: str = Query(..., max_length=201, description="owner/repo"),
-):
-    owner, name = _repo_full_name_parts(full_name)
-
-    try:
-        gh_repo = await _fetch(f"/repos/{owner}/{name}")
-    except HTTPException:
-        raise  # upstream-mapped errors (428/403/404/429) keep their envelope
-    except Exception:
-        raise HTTPException(status_code=404, detail="Repo not found") from None
-
+def _insert_tracked_repo_db(db: Session, full_name: str, name: str, gh_repo: dict[str, Any]) -> dict[str, Any]:
     existing = db.execute(select(GitHubRepo).where(GitHubRepo.full_name == full_name)).scalar_one_or_none()
     if existing:
         raise HTTPException(status_code=400, detail="Repo already tracked")
@@ -374,6 +361,23 @@ async def add_repo_to_db(
     db.refresh(repo)
 
     return {"id": repo.id, "full_name": repo.full_name, "status": repo.status.value}
+
+
+@router.post("/repos/db")
+async def add_repo_to_db(
+    db: Session = Depends(get_db),
+    full_name: str = Query(..., max_length=201, description="owner/repo"),
+):
+    owner, name = _repo_full_name_parts(full_name)
+
+    try:
+        gh_repo = await _fetch(f"/repos/{owner}/{name}")
+    except HTTPException:
+        raise  # upstream-mapped errors (428/403/404/429) keep their envelope
+    except Exception:
+        raise HTTPException(status_code=404, detail="Repo not found") from None
+
+    return await asyncio.to_thread(_insert_tracked_repo_db, db, full_name, name, gh_repo)
 
 
 @router.get("/repos/db")
@@ -443,10 +447,15 @@ async def list_orgs(db: Session = Depends(get_db)):
     """List the organizations the authenticated GitHub user belongs to."""
     orgs = await gh_svc.get_orgs()
     try:
-        gh_svc.sync_orgs_to_db(db, orgs)
+        await asyncio.to_thread(gh_svc.sync_orgs_to_db, db, orgs)
     except Exception:
         logger.warning("github_orgs sync failed", exc_info=True)
     return {"orgs": [_org_shape(o) for o in orgs]}
+
+
+def _upsert_org_and_commit(db: Session, data: dict[str, Any]) -> None:
+    gh_svc.upsert_org(db, data)
+    db.commit()
 
 
 @router.get("/orgs/{org}")
@@ -455,8 +464,7 @@ async def get_org_details(org: str, db: Session = Depends(get_db)):
     org = _repo_part(org)
     data = await gh_svc.get_org(org)
     try:
-        gh_svc.upsert_org(db, data)
-        db.commit()
+        await asyncio.to_thread(_upsert_org_and_commit, db, data)
     except Exception:
         logger.warning("github_orgs upsert failed", exc_info=True)
     org_shape = _org_shape(data)
@@ -490,7 +498,13 @@ async def list_org_repos(
     try:
         # Stale-flagging is only safe once the org's entire repo set has been
         # seen: a short first page means no later pages exist.
-        gh_svc.sync_repos_to_db(db, repos, org_login=org, complete=(page == 1 and len(repos) < per_page))
+        await asyncio.to_thread(
+            gh_svc.sync_repos_to_db,
+            db,
+            repos,
+            org_login=org,
+            complete=(page == 1 and len(repos) < per_page),
+        )
     except Exception:
         logger.warning("github_repos sync failed for org %s", org, exc_info=True)
     return {
@@ -985,7 +999,7 @@ async def receive_webhook(
     if isinstance(payload.get("sender"), dict):
         sender = payload["sender"].get("login", "")
 
-    secret = _webhook_secret_for(db, repo_full_name)
+    secret = await asyncio.to_thread(_webhook_secret_for, db, repo_full_name)
     if not secret or not x_hub_signature_256:
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
     expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -1002,13 +1016,14 @@ async def receive_webhook(
         # creation): acknowledge without recording a bogus event.
         return {"status": "ignored", "event_type": event_type}
 
-    event = gh_svc.process_webhook_event(db, repo_full_name, gh_event_type, action, sender, payload)
+    event = await asyncio.to_thread(
+        gh_svc.process_webhook_event, db, repo_full_name, gh_event_type, action, sender, payload
+    )
 
     return {"status": "received", "event_id": event.id if event else None}
 
 
-@router.post("/sync/repo/{repo_id}")
-async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
+def _load_repo_for_sync_db(db: Session, repo_id: int) -> tuple[GitHubRepo, str, str]:
     repo = db.get(GitHubRepo, repo_id)
     if not repo:
         raise HTTPException(status_code=404, detail="Repo not found")
@@ -1016,15 +1031,12 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
     parts = repo.full_name.split("/")
     if len(parts) != 2:
         raise HTTPException(status_code=400, detail="Invalid repo full_name")
-    owner, name = parts
+    return repo, parts[0], parts[1]
 
-    try:
-        gh_issues = await _fetch(f"/repos/{owner}/{name}/issues", {"state": "all", "per_page": 100})
-    except HTTPException:
-        raise  # upstream-mapped errors (428/403/404/429) keep their envelope
-    except Exception:
-        raise HTTPException(status_code=502, detail="GitHub API error") from None
 
+def _persist_synced_issues_db(
+    db: Session, repo: GitHubRepo, repo_id: int, gh_issues: list[dict[str, Any]]
+) -> dict[str, Any]:
     synced_count = 0
     for issue_data in gh_issues:
         external_id = issue_data["id"]
@@ -1067,6 +1079,20 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
         "synced": synced_count,
         "last_synced_at": repo.last_synced_at.isoformat(),
     }
+
+
+@router.post("/sync/repo/{repo_id}")
+async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
+    repo, owner, name = await asyncio.to_thread(_load_repo_for_sync_db, db, repo_id)
+
+    try:
+        gh_issues = await _fetch(f"/repos/{owner}/{name}/issues", {"state": "all", "per_page": 100})
+    except HTTPException:
+        raise  # upstream-mapped errors (428/403/404/429) keep their envelope
+    except Exception:
+        raise HTTPException(status_code=502, detail="GitHub API error") from None
+
+    return await asyncio.to_thread(_persist_synced_issues_db, db, repo, repo_id, gh_issues)
 
 
 # Least privilege (#1318): issue/PR reading and issue/comment authoring on

@@ -201,6 +201,11 @@ jobs:
       - name: Quality baseline ratchet
         run: python scripts/check_quality_baselines.py
 
+      # Guard (#2018): disallow synchronous SQLAlchemy/DB calls directly inside
+      # async def handlers/services so slow queries cannot block Uvicorn's loop.
+      - name: Async blocking DB guard
+        run: python scripts/check_async_blocking_db.py
+
   api-mypy:
     name: API Mypy Typecheck
     needs: changes

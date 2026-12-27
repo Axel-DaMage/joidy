@@ -17,6 +17,7 @@ through ``services.oauth_tokens`` (#1530); this module keeps only the
 ``IntegrationToken``-specific lifecycle.
 """
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -101,6 +102,22 @@ def clear_tokens(db: Session, provider: str) -> None:
         db.commit()
 
 
+def _persist_refreshed_token(db: Session, row: IntegrationToken, new_access: str, data: dict[str, Any]) -> None:
+    row.access_token = new_access
+    if data.get("refresh_token"):
+        row.refresh_token_encrypted = encrypt_token(str(data["refresh_token"]))
+    row.expires_at = resolve_expiry(
+        data.get("expires_in") if isinstance(data.get("expires_in"), int) else None,
+        data.get("expires_at") if isinstance(data.get("expires_at"), datetime) else None,
+    )
+    if data.get("scope"):
+        row.scope = str(data["scope"])
+    if data.get("account_id") is not None:
+        row.account_id = str(data["account_id"])
+    db.commit()
+    db.refresh(row)
+
+
 async def get_valid_access_token(db: Session, provider: str, refresher: Refresher) -> str | None:
     """Return a valid access token for ``provider``, refreshing if needed.
 
@@ -109,7 +126,7 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
     is not connected or the refresh fails — the caller should surface a
     reconnect error.
     """
-    row = get_stored_token(db, provider)
+    row = await asyncio.to_thread(get_stored_token, db, provider)
     if not row or not row.refresh_token_encrypted:
         return None
 
@@ -134,18 +151,6 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
 
     # Persist everything the provider returned — including a rotated
     # refresh_token (Strava invalidates the old one on every refresh).
-    row.access_token = new_access
-    if data.get("refresh_token"):
-        row.refresh_token_encrypted = encrypt_token(str(data["refresh_token"]))
-    row.expires_at = resolve_expiry(
-        data.get("expires_in") if isinstance(data.get("expires_in"), int) else None,
-        data.get("expires_at") if isinstance(data.get("expires_at"), datetime) else None,
-    )
-    if data.get("scope"):
-        row.scope = str(data["scope"])
-    if data.get("account_id") is not None:
-        row.account_id = str(data["account_id"])
-    db.commit()
-    db.refresh(row)
+    await asyncio.to_thread(_persist_refreshed_token, db, row, new_access, data)
 
     return new_access

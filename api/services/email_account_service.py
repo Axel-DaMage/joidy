@@ -13,6 +13,7 @@ lazily fills the ``__pending__`` placeholder address left by the alembic
 migration via ``users.getProfile``.
 """
 
+import asyncio
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -138,35 +139,14 @@ def _save_credentials(db: Session, account: EmailAccount, credentials: dict[str,
     db.commit()
 
 
-async def store_gmail_tokens(
+def _upsert_gmail_account_db(
     db: Session,
     user_id: int,
     email_address: str,
     tokens: dict[str, Any],
-    *,
-    profile: dict[str, Any] | None = None,
+    profile: dict[str, Any] | None,
 ) -> EmailAccount:
-    """Upsert a gmail account from an OAuth token response.
-
-    ``tokens`` is the Google token endpoint JSON (access_token, refresh_token,
-    expires_in, scope, token_type). An existing row keeps its refresh token
-    when the re-consent did not issue a new one; ``profile`` (users.getProfile)
-    seeds email/historyId when available.
-
-    A migrated ``__pending__`` placeholder is the same mailbox as the migrated
-    shared token — but its real address is only knowable through ITS OWN
-    credentials, so it is resolved first: only a placeholder that resolves to
-    the connecting address may be reused. Otherwise a different second mailbox
-    would hijack the migrated row and its credentials (#1659).
-    """
     account = get_account_by_address(db, user_id, PROVIDER_GMAIL, email_address)
-    if account is None:
-        placeholder = get_account_by_address(db, user_id, PROVIDER_GMAIL, PLACEHOLDER_EMAIL)
-        if placeholder is not None and email_address != PLACEHOLDER_EMAIL:
-            if await resolve_pending_profile(db, placeholder):
-                # Placeholder merged into an existing row or now carries its
-                # real address — re-check whether it is the connecting mailbox.
-                account = get_account_by_address(db, user_id, PROVIDER_GMAIL, email_address)
     if account is None:
         account = EmailAccount(
             user_id=user_id,
@@ -195,6 +175,35 @@ async def store_gmail_tokens(
     db.commit()
     db.refresh(account)
     return account
+
+
+async def store_gmail_tokens(
+    db: Session,
+    user_id: int,
+    email_address: str,
+    tokens: dict[str, Any],
+    *,
+    profile: dict[str, Any] | None = None,
+) -> EmailAccount:
+    """Upsert a gmail account from an OAuth token response.
+
+    ``tokens`` is the Google token endpoint JSON (access_token, refresh_token,
+    expires_in, scope, token_type). An existing row keeps its refresh token
+    when the re-consent did not issue a new one; ``profile`` (users.getProfile)
+    seeds email/historyId when available.
+
+    A migrated ``__pending__`` placeholder is the same mailbox as the migrated
+    shared token — but its real address is only knowable through ITS OWN
+    credentials, so it is resolved first: only a placeholder that resolves to
+    the connecting address may be reused. Otherwise a different second mailbox
+    would hijack the migrated row and its credentials (#1659).
+    """
+    account = await asyncio.to_thread(get_account_by_address, db, user_id, PROVIDER_GMAIL, email_address)
+    if account is None and email_address != PLACEHOLDER_EMAIL:
+        placeholder = await asyncio.to_thread(get_account_by_address, db, user_id, PROVIDER_GMAIL, PLACEHOLDER_EMAIL)
+        if placeholder is not None:
+            await resolve_pending_profile(db, placeholder)
+    return await asyncio.to_thread(_upsert_gmail_account_db, db, user_id, email_address, tokens, profile)
 
 
 async def get_account_access_token(db: Session, account: EmailAccount) -> str | None:
@@ -227,7 +236,7 @@ async def get_account_access_token(db: Session, account: EmailAccount) -> str | 
     credentials["access_token"] = data["access_token"]
     expires_in = int(data.get("expires_in") or 3600)
     credentials["expires_at"] = (datetime.now(UTC) + timedelta(seconds=expires_in)).isoformat()
-    _save_credentials(db, account, credentials)
+    await asyncio.to_thread(_save_credentials, db, account, credentials)
     return str(data["access_token"])
 
 
@@ -246,6 +255,29 @@ def account_capabilities(account: EmailAccount) -> dict[str, bool | None]:
 def require_account_capability(account: EmailAccount, capability: str) -> None:
     """Account-scoped variant of ``gmail_service.require_capability``."""
     gms.require_scope_capability(_load_credentials(account).get("scope"), capability)
+
+
+def _apply_resolved_profile_db(db: Session, account: EmailAccount, address: str, profile: dict[str, Any]) -> bool:
+    existing = get_account_by_address(db, account.user_id, PROVIDER_GMAIL, address)
+    if existing is not None and existing.id != account.id:
+        credentials = _load_credentials(account)
+        if credentials:
+            existing.credentials = json.dumps(credentials)
+        if account.watch_state and not existing.watch_state:
+            existing.watch_state = account.watch_state
+        if account.sync_cursor and not existing.sync_cursor:
+            existing.sync_cursor = account.sync_cursor
+        db.delete(account)
+        db.commit()
+        return True
+    account.email_address = address[:320]
+    if not account.display_name:
+        account.display_name = address
+    history_id = profile.get("historyId")
+    if history_id is not None and not account.sync_cursor:
+        account.sync_cursor = str(history_id)
+    db.commit()
+    return True
 
 
 async def resolve_pending_profile(db: Session, account: EmailAccount) -> bool:
@@ -270,26 +302,7 @@ async def resolve_pending_profile(db: Session, account: EmailAccount) -> bool:
         return False
     # Same-address row already exists (user reconnected before this ran) —
     # merge into it by re-pointing nothing and deleting the placeholder.
-    existing = get_account_by_address(db, account.user_id, PROVIDER_GMAIL, address)
-    if existing is not None and existing.id != account.id:
-        credentials = _load_credentials(account)
-        if credentials:
-            existing.credentials = json.dumps(credentials)
-        if account.watch_state and not existing.watch_state:
-            existing.watch_state = account.watch_state
-        if account.sync_cursor and not existing.sync_cursor:
-            existing.sync_cursor = account.sync_cursor
-        db.delete(account)
-        db.commit()
-        return True
-    account.email_address = address[:320]
-    if not account.display_name:
-        account.display_name = address
-    history_id = profile.get("historyId")
-    if history_id is not None and not account.sync_cursor:
-        account.sync_cursor = str(history_id)
-    db.commit()
-    return True
+    return await asyncio.to_thread(_apply_resolved_profile_db, db, account, address, profile)
 
 
 # ---------------------------------------------------------------------------

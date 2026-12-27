@@ -1,5 +1,6 @@
 """Strava OAuth and API helpers."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -289,6 +290,46 @@ def award_weekly_bonus(db: Session, week_key: str) -> GamificationResult:
     )
 
 
+def _award_batch_activities(
+    db: Session,
+    batch: list[dict[str, Any]],
+) -> tuple[bool, int, int, set[str]]:
+    """Process one page of fetched Strava activities against the DB."""
+    page_all_known = True
+    new_count = 0
+    xp_awarded = 0
+    weeks: set[str] = set()
+
+    for activity in batch:
+        activity_id = activity.get("id")
+        if activity_id is None:
+            continue
+        week = activity_iso_week(activity)
+        if week:
+            weeks.add(week)
+
+        if activity_already_awarded(db, activity_id):
+            continue
+        page_all_known = False
+        result = award_activity_xp(db, activity)
+        if result is not None:
+            new_count += 1
+            xp_awarded += result.xp_awarded
+
+    return page_all_known, new_count, xp_awarded, weeks
+
+
+def _award_weekly_bonuses(db: Session, sorted_weeks: list[str]) -> tuple[list[str], int]:
+    bonus_weeks: list[str] = []
+    bonus_xp = 0
+    for week in sorted_weeks:
+        result = award_weekly_bonus(db, week)
+        if result.xp_awarded > 0:
+            bonus_weeks.append(week)
+            bonus_xp += result.xp_awarded
+    return bonus_weeks, bonus_xp
+
+
 async def sync_recent_activities(db: Session, token: str, max_pages: int = SYNC_MAX_PAGES) -> dict[str, Any]:
     """Pull recent activities and award XP idempotently.
 
@@ -308,38 +349,23 @@ async def sync_recent_activities(db: Session, token: str, max_pages: int = SYNC_
             break
         fetched.extend(batch)
 
-        page_all_known = True
-        for activity in batch:
-            activity_id = activity.get("id")
-            if activity_id is None:
-                continue
-            week = activity_iso_week(activity)
-            if week:
-                weeks.add(week)
-
-            if activity_already_awarded(db, activity_id):
-                continue
-            page_all_known = False
-            result = award_activity_xp(db, activity)
-            if result is not None:
-                new_count += 1
-                xp_awarded += result.xp_awarded
+        page_all_known, batch_new, batch_xp, batch_weeks = await asyncio.to_thread(_award_batch_activities, db, batch)
+        new_count += batch_new
+        xp_awarded += batch_xp
+        weeks.update(batch_weeks)
 
         if page_all_known:
             break
 
-    bonus_weeks: list[str] = []
-    for week in sorted(weeks):
-        result = award_weekly_bonus(db, week)
-        if result.xp_awarded > 0:
-            bonus_weeks.append(week)
-            xp_awarded += result.xp_awarded
+    sorted_weeks = sorted(weeks)
+    bonus_weeks, bonus_xp = await asyncio.to_thread(_award_weekly_bonuses, db, sorted_weeks)
+    xp_awarded += bonus_xp
 
     return {
         "fetched": len(fetched),
         "new": new_count,
         "xp_awarded": xp_awarded,
-        "weeks": sorted(weeks),
+        "weeks": sorted_weeks,
         "bonus_weeks": bonus_weeks,
     }
 

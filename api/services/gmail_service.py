@@ -859,15 +859,7 @@ async def request_stop_watch(token: str) -> dict[str, Any]:
     return {"status": "stopped"}
 
 
-async def register_watch(
-    db: Session,
-    token: str,
-    label_ids: list[str] | None = None,
-    account: EmailAccount | None = None,
-) -> dict[str, Any]:
-    """Register users.watch and persist historyId/expiration so clients can
-    poll /history from it — per account when ``account`` is given (#1659)."""
-    state = await request_watch(token, label_ids=label_ids)
+def _persist_watch_state(db: Session, state: dict[str, Any], account: EmailAccount | None) -> None:
     if account is not None:
         account.watch_state = state
         history_id = state.get("history_id")
@@ -878,15 +870,31 @@ async def register_watch(
         db.commit()
     else:
         _save_watch_state(db, state)
+
+
+async def register_watch(
+    db: Session,
+    token: str,
+    label_ids: list[str] | None = None,
+    account: EmailAccount | None = None,
+) -> dict[str, Any]:
+    """Register users.watch and persist historyId/expiration so clients can
+    poll /history from it — per account when ``account`` is given (#1659)."""
+    state = await request_watch(token, label_ids=label_ids)
+    await asyncio.to_thread(_persist_watch_state, db, state, account)
     return state
 
 
-async def stop_watch(db: Session, token: str, account: EmailAccount | None = None) -> dict[str, Any]:
-    """users.stop — halt push notifications and clear the stored state."""
-    result = await request_stop_watch(token)
+def _clear_watch_for_account(db: Session, account: EmailAccount | None) -> None:
     if account is not None:
         account.watch_state = None
         db.commit()
     else:
         _clear_watch_state(db)
+
+
+async def stop_watch(db: Session, token: str, account: EmailAccount | None = None) -> dict[str, Any]:
+    """users.stop — halt push notifications and clear the stored state."""
+    result = await request_stop_watch(token)
+    await asyncio.to_thread(_clear_watch_for_account, db, account)
     return result

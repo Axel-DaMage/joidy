@@ -11,6 +11,7 @@ default-allow: in ``blocklist`` mode nothing is blocked unless a rule matches;
 stores and validates rules; enforcement belongs to the desktop shell (#1911).
 """
 
+import asyncio
 import logging
 import re
 from datetime import UTC, date, datetime, timedelta
@@ -278,7 +279,7 @@ async def send_distraction_nag(db: Session, user_id: int, session: FocusSession)
     """
     if _nag_recently_attempted(session):
         return False
-    _mark_nag_attempt(db, session)
+    await asyncio.to_thread(_mark_nag_attempt, db, session)
 
     sent = False
     body = (

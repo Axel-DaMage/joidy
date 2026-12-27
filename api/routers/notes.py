@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from datetime import UTC, datetime
@@ -318,6 +319,43 @@ class SemanticSearchRequest(BaseModel):
     threshold: float = 0.3  # max cosine distance to include a result
 
 
+def _semantic_search_db(db: Session, embedding: list[float], threshold: float, limit: int) -> list[dict]:
+    """Run pgvector similarity scan and hydrate matching notes off the event loop."""
+    rows = db.execute(
+        text("""
+            SELECT ne.note_id, ne.embedding <=> :embedding AS distance
+            FROM note_embeddings ne
+            WHERE ne.embedding <=> :embedding <= :threshold
+            ORDER BY ne.embedding <=> :embedding ASC
+            LIMIT :limit
+        """),
+        {"embedding": str(embedding), "threshold": threshold, "limit": limit},
+    ).fetchall()
+
+    note_ids = [row[0] for row in rows]
+    if not note_ids:
+        return []
+
+    notes = (
+        db.query(Note)
+        .options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag))
+        .filter(Note.id.in_(note_ids))
+        .all()
+    )
+    note_map = {n.id: n for n in notes}
+    results = []
+    for row in rows:
+        note = note_map.get(row[0])
+        if note:
+            results.append(
+                {
+                    "note": note_to_response(note),
+                    "score": 1.0 - float(row[1]),  # convert distance to similarity
+                }
+            )
+    return results
+
+
 @router.post("/search/semantic")
 async def semantic_search(
     req: SemanticSearchRequest,
@@ -356,39 +394,8 @@ async def semantic_search(
     except Exception:
         raise HTTPException(status_code=503, detail="AI service unavailable for semantic search")
 
-    # 2. Query pgvector for similar notes
-    rows = db.execute(
-        text("""
-            SELECT ne.note_id, ne.embedding <=> :embedding AS distance
-            FROM note_embeddings ne
-            WHERE ne.embedding <=> :embedding <= :threshold
-            ORDER BY ne.embedding <=> :embedding ASC
-            LIMIT :limit
-        """),
-        {"embedding": str(embedding), "threshold": req.threshold, "limit": req.limit},
-    ).fetchall()
-
-    note_ids = [row[0] for row in rows]
-    if not note_ids:
-        return {"results": []}
-
-    notes = (
-        db.query(Note)
-        .options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag))
-        .filter(Note.id.in_(note_ids))
-        .all()
-    )
-    note_map = {n.id: n for n in notes}
-    results = []
-    for row in rows:
-        note = note_map.get(row[0])
-        if note:
-            results.append(
-                {
-                    "note": note_to_response(note),
-                    "score": 1.0 - float(row[1]),  # convert distance to similarity
-                }
-            )
+    # 2. Query pgvector for similar notes off the event loop
+    results = await asyncio.to_thread(_semantic_search_db, db, embedding, req.threshold, req.limit)
     return {"results": results}
 
 

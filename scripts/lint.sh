@@ -175,6 +175,15 @@ else
     skip "python3 not found — cannot run docs-check"
 fi
 
+# ── 10. Async blocking DB guard (#2018) ─────────────────────────────────────
+gate "async-blocking-db — no sync DB calls inside async def handlers/services"
+if [ -n "$PYTHON" ]; then
+    run "$PYTHON" scripts/check_async_blocking_db.py \
+        && echo -e "${GREEN}✓${NC} async-blocking-db passed"
+else
+    skip "python3 not found — cannot run async-blocking-db check"
+fi
+
 # ── Summary ──────────────────────────────────────────────────────────────────
 echo ""
 if [ "$FAILED" -ne 0 ]; then

@@ -11,6 +11,7 @@ through ``services.oauth_tokens`` (#1530); this module keeps only the
 ``GoogleToken``-specific lifecycle.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -104,12 +105,18 @@ async def refresh_access_token(refresh_token: str) -> dict[str, Any] | None:
         return None
 
 
+def _update_refreshed_token(db: Session, row: GoogleToken, new_access: str, expires_in: int) -> None:
+    row.access_token = new_access
+    row.expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
+    db.commit()
+
+
 async def get_valid_access_token(db: Session) -> str | None:
     """Return a valid access token, refreshing if necessary.
 
     Returns None if not connected or refresh fails.
     """
-    row = get_stored_token(db)
+    row = await asyncio.to_thread(get_stored_token, db)
     if not row or not row.refresh_token_encrypted:
         return None
 
@@ -129,9 +136,7 @@ async def get_valid_access_token(db: Session) -> str | None:
     new_access: str = data.get("access_token", "")
     expires_in = data.get("expires_in", 3600)
 
-    row.access_token = new_access
-    row.expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
-    db.commit()
+    await asyncio.to_thread(_update_refreshed_token, db, row, new_access, expires_in)
 
     return new_access
 

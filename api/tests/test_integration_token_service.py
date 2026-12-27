@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
@@ -37,7 +38,9 @@ class IntegrationTokenTestBase(unittest.TestCase):
         self._orig_secret = settings.secret_key
         settings.secret_key = "test-secret-key-for-fernet-derivation"
 
-        self.engine = create_engine("sqlite:///:memory:")
+        self.engine = create_engine(
+            "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        )
         Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine)
 
