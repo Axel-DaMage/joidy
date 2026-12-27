@@ -1,17 +1,10 @@
 import { test, expect, authGoto } from './helpers/auth';
 
 /**
- * Analytics page (#1499) — dedicated route, one-page layout (no scrolling),
- * labeled tabs, window selector and keyboard navigation.
+ * Analytics one-page layout (#1499): measures real overflow, which jsdom cannot.
+ * Tabs, range selector and keyboard: src/routes/analytics/page.test.ts (#2011).
  */
 test.describe('Analytics — dedicated page', () => {
-  test('is reachable from the sidebar without Dev Mode gating', async ({ page }) => {
-    await authGoto(page, '/');
-    await page.locator('nav.app-sidebar a[href="/analytics"]').click();
-    await expect(page).toHaveURL(/\/analytics$/);
-    await expect(page.locator('.header-tab').first()).toBeVisible({ timeout: 10000 });
-  });
-
   test('renders every slide without any scroll container', async ({ page }) => {
     await authGoto(page, '/analytics');
     const tabs = page.locator('[role="tab"].header-tab');
@@ -34,24 +27,5 @@ test.describe('Analytics — dedicated page', () => {
       expect(overflow.bad).toEqual([]);
       expect(overflow.doc).toBeLessThanOrEqual(0);
     }
-  });
-
-  test('arrow keys move between slides and tabs expose ARIA state', async ({ page }) => {
-    await authGoto(page, '/analytics');
-    const tabs = page.locator('[role="tab"].header-tab');
-    await expect(tabs.first()).toBeVisible({ timeout: 10000 });
-    await tabs.first().click();
-    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.press('ArrowRight');
-    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('[role="tabpanel"]')).toBeVisible();
-  });
-
-  test('window selector re-windows the dashboard', async ({ page }) => {
-    await authGoto(page, '/analytics');
-    const btn = page.locator('.header-segmented-btn').first();
-    await expect(btn).toBeVisible({ timeout: 10000 });
-    await btn.click();
-    await expect(btn).toHaveClass(/active/);
   });
 });

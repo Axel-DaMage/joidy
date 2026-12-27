@@ -647,8 +647,8 @@ jobs:
   #     parallel shards — post-merge verification stays complete, just
   #     parallel (the serial single-worker run hit the 30-min job timeout
   #     and every push run was dying as "cancelled").
-  #   - pull_request: smoke + route-scoped specs on 1-4 shards (one leg
-  #     per spec file, capped at 4), unless shared frontend code changed
+  #   - pull_request: smoke + route-scoped specs on a single shard,
+  #     unless shared frontend code changed
   #     (then the full suite, sharded). Same src/routes/<dir>/ →
   #     e2e/<dir>.spec.ts mapping as before (#1255).
   #   - any event whose diff is docs/metadata-only: e2e is skipped — those
@@ -680,16 +680,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Full-suite parallelism: N runners, each booting its own
           # docker stack + DB and running ~1/N of the suite serially
-          # (workers:1 stays — see playwright.config.ts). Serial runtime
-          # exceeded the 30-min timeout on 2026-11-20; measured ~15-16 min
-          # of tests total across 8 shards on run 45883923669 (~230 tests,
-          # 15 specs) — i.e. only ~2 min of tests per leg, with ~4 min of
-          # fixed setup (image build + stack boot) dominating each leg.
-          # 12 shards keep ~1:15 of tests per leg; raising further adds
-          # fixed-cost legs without shrinking the wall clock much. Do NOT
-          # raise workers instead: tests share the shard's API/DB and are
-          # only serially safe.
-          SHARD_COUNT: '12'
+          # (workers:1 stays — see playwright.config.ts). Since #2011 the
+          # suite is a thin browser-only layer (18 tests, under a minute
+          # serially; the rest runs in vitest) while every leg pays ~4 min
+          # of fixed setup (image build + stack boot), so extra legs only
+          # add cost. Raise this if the suite grows; do NOT raise workers
+          # instead: tests share the shard's API/DB and are only serially
+          # safe.
+          SHARD_COUNT: '1'
         run: |
           set -euo pipefail
 
@@ -757,17 +755,11 @@ jobs:
             ROUTE_DIRS="$(printf '%s\n' "$CHANGED" | grep -oE '^frontend/src/routes/[^/.+]+' | sed 's|^frontend/src/routes/||' | sort -u || true)"
             for dir in $ROUTE_DIRS; do
               case "$dir" in
-                notes)   SPECS="$SPECS e2e/notes.spec.ts e2e/note-editor.spec.ts" ;;
-                goals)   SPECS="$SPECS e2e/goals.spec.ts e2e/goal-editor.spec.ts e2e/analytics.spec.ts" ;;
-                streaks) SPECS="$SPECS e2e/streaks.spec.ts e2e/streak-interactions.spec.ts" ;;
+                goals)   SPECS="$SPECS e2e/analytics.spec.ts" ;;
+                streaks) SPECS="$SPECS e2e/streak-interactions.spec.ts" ;;
                 *)       [ -f "frontend/e2e/${dir}.spec.ts" ] && SPECS="$SPECS e2e/${dir}.spec.ts" ;;
               esac
             done
-
-            # The root page (/) is covered by home + settings specs.
-            if printf '%s\n' "$CHANGED" | grep -q '^frontend/src/routes/+page.svelte'; then
-              SPECS="$SPECS e2e/home.spec.ts e2e/settings.spec.ts"
-            fi
           fi
 
           if [ "$RUN_ALL" = "true" ]; then
@@ -779,23 +771,13 @@ jobs:
               echo "shards=[$SHARDS]"
             } >> "$GITHUB_OUTPUT"
           else
-            # Scoped sets run on up to 4 legs, bounded by the spec count:
-            # --shard splits by test count, so more legs cap how much of a
-            # heavy spec set a single leg can own — under runner load it is
-            # the per-leg test share, not the fixed setup, that pushes a leg
-            # over the job timeout (#1700's 5-spec set put ~25 tests on leg
-            # 1 of 2). A smoke-only scope still runs on a single leg rather
-            # than paying for near-empty ones.
-            SPEC_COUNT="$(printf '%s' "$SPECS" | wc -w)"
-            LEGS="$SPEC_COUNT"
-            [ "$LEGS" -gt 4 ] && LEGS=4
-            [ "$LEGS" -lt 1 ] && LEGS=1
-            SHARDS="$(seq -s, 1 "$LEGS")"
-            echo "Route-scoped specs on $LEGS shard(s): $SPECS"
+            # A scoped set is a subset of an already small suite (#2011), so
+            # it always fits on one leg.
+            echo "Route-scoped specs on 1 shard: $SPECS"
             {
               echo "run=true"
               echo "specs=$SPECS"
-              echo "shards=[$SHARDS]"
+              echo "shards=[1]"
             } >> "$GITHUB_OUTPUT"
           fi
 
@@ -974,8 +956,8 @@ jobs:
       # --shard=n/M makes Playwright run only this leg's share of the
       # suite — each shard owns an isolated stack + DB, so tests stay
       # serially safe (workers:1) while the suite runs M× faster.
-      # e2e-plan emits specs only for route-scoped PR runs (1-4 legs
-      # depending on the spec count); empty specs = whole suite.
+      # e2e-plan emits specs only for route-scoped PR runs (one
+      # leg); empty specs = whole suite.
       # GEMINI_API_KEY stays unset so specs exercise the real "AI
       # disabled" path.
       - name: Run e2e suite (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
