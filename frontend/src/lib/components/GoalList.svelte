@@ -12,6 +12,8 @@
 
   interface Props {
     goals: Goal[];
+    /** True while the initial cold-load goals fetch is in flight (#2054). */
+    loading?: boolean;
     query: string;
     filter: string | null;
     contextFilter?: GoalContext | null;
@@ -45,6 +47,7 @@
 
   const {
     goals,
+    loading = false,
     query,
     filter,
     contextFilter = null,
@@ -176,8 +179,16 @@
   });
 </script>
 
-<div class="goal-list" class:virtual={useVirtual}>
-  {#if visibleGoals.length === 0}
+<div class="goal-list" class:virtual={useVirtual} aria-busy={loading && visibleGoals.length === 0}>
+  {#if loading && visibleGoals.length === 0}
+    <div class="goal-list-skeleton" role="status">
+      <span class="visually-hidden">{$t('goalsPage.loading')}</span>
+      {#each [0, 1, 2, 3, 4] as i (i)}
+        <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
+        <div class="goal-skeleton-row m-skeleton" aria-hidden="true"></div>
+      {/each}
+    </div>
+  {:else if visibleGoals.length === 0}
     {#if !hasAnyGoal && onNew}
       <EmptyState
         title={$t('goalsPage.editorEmptyTitle')}
@@ -245,6 +256,17 @@
   }
   .goal-list > :global(.empty-state) {
     margin: auto;
+  }
+  .goal-list-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+  }
+  /* Gradient sweep + border-radius come from the shared `m-skeleton`
+     utility (app.css); this class only keeps the geometry. */
+  .goal-skeleton-row {
+    height: 56px;
+    flex-shrink: 0;
   }
   @media (max-width: 900px) {
     .goal-list.virtual {
