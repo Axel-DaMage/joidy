@@ -71,11 +71,13 @@ describe('GoalInbox — ConfirmDialog for goal discard (#2056)', () => {
     expect(document.activeElement).toBe(discardBtn);
   });
 
-  it('deletes the goal only after confirming in ConfirmDialog', async () => {
-    const goals = [makeInboxGoal(2, 'Descartar esto')];
+  it('deletes the goal only after confirming in ConfirmDialog and moves focus to the next remaining item', async () => {
+    const goals = [makeInboxGoal(2, 'Descartar esto'), makeInboxGoal(3, 'Siguiente idea')];
     const { container } = render(GoalInbox, { goals });
 
-    fireEvent.click(container.querySelector('.discard-btn')!);
+    const firstDiscardBtn = container.querySelector('.discard-btn') as HTMLButtonElement;
+    firstDiscardBtn.focus();
+    fireEvent.click(firstDiscardBtn);
     await tick();
 
     const confirmBtn = container.querySelector('[role="dialog"] button.btn.danger') as HTMLButtonElement;
@@ -85,6 +87,24 @@ describe('GoalInbox — ConfirmDialog for goal discard (#2056)', () => {
     await waitFor(() => {
       expect(deleteGoalMock).toHaveBeenCalledWith(2);
       expect(container.querySelector('[role="dialog"]')).toBeNull();
+      const nextTitle = container.querySelector('.inbox-card-title') as HTMLButtonElement;
+      expect(nextTitle?.textContent).toBe('Siguiente idea');
+      expect(document.activeElement).toBe(nextTitle);
+    });
+  });
+
+  it('moves focus to the inbox container after discarding the last remaining goal', async () => {
+    const goals = [makeInboxGoal(4, 'Última idea')];
+    const { container } = render(GoalInbox, { goals });
+
+    fireEvent.click(container.querySelector('.discard-btn')!);
+    await tick();
+
+    fireEvent.click(container.querySelector('[role="dialog"] button.btn.danger')!);
+
+    await waitFor(() => {
+      expect(deleteGoalMock).toHaveBeenCalledWith(4);
+      expect(document.activeElement).toBe(container.querySelector('.inbox-section'));
     });
   });
 });

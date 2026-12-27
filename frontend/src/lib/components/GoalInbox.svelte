@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { Inbox, Sun, Moon, Zap, Trash2, ListPlus } from '$lib/icons';
             import { t } from 'svelte-i18n';
@@ -50,6 +51,7 @@
   let triage = $state<Record<number, { context: GoalContext; priority: InboxPriority }>>({});
   let busyIds = $state<Set<number>>(new Set());
   let discardTarget = $state<Goal | null>(null);
+  let inboxSectionEl = $state<HTMLDivElement | null>(null);
 
   function triageFor(goal: Goal) {
     return (
@@ -93,10 +95,20 @@
   }
 
   async function confirmDiscardGoal(goal: Goal) {
+    const prevIndex = items.findIndex((g) => g.id === goal.id);
     setBusy(goal.id, true);
     try {
       await api.goals.delete(goal.id);
       goals = goals.filter((g) => g.id !== goal.id);
+      await tick();
+      const remainingTitles =
+        inboxSectionEl?.querySelectorAll<HTMLButtonElement>('.inbox-card-title');
+      if (remainingTitles && remainingTitles.length > 0) {
+        const nextIndex = Math.min(Math.max(prevIndex, 0), remainingTitles.length - 1);
+        remainingTitles[nextIndex].focus();
+      } else {
+        inboxSectionEl?.focus();
+      }
     } catch (e) {
       logger.error('[GoalInbox] discard failed:', e);
       showNotification($t('goalsPage.inboxDiscardError'), 'error');
@@ -106,7 +118,7 @@
   }
 </script>
 
-<div class="inbox-section">
+<div class="inbox-section" tabindex="-1" bind:this={inboxSectionEl}>
   <div class="inbox-topbar">
     <div class="inbox-heading">
       <div class="inbox-icon">
