@@ -114,7 +114,10 @@ def test_plugins_list_get_config_and_set_config(invoke, api, tmp_path):
         if request.method == "GET" and request.url.path == "/integrations/obsidian/plugins":
             return httpx.Response(
                 200,
-                json={"plugins": [{"plugin_id": "obsidian-git", "plugin_name": "Git", "version": "2.24.0"}], "count": 1},
+                json={
+                    "plugins": [{"plugin_id": "obsidian-git", "plugin_name": "Git", "version": "2.24.0"}],
+                    "count": 1,
+                },
             )
         if request.method == "GET" and request.url.path == "/integrations/obsidian/plugins/obsidian-git":
             return httpx.Response(
@@ -124,7 +127,9 @@ def test_plugins_list_get_config_and_set_config(invoke, api, tmp_path):
         if request.method == "GET" and request.url.path == "/integrations/obsidian/plugins/obsidian-git/config":
             return httpx.Response(200, json={"autoSaveInterval": 5})
         if request.method == "PUT" and request.url.path == "/integrations/obsidian/plugins/obsidian-git/config":
-            return httpx.Response(200, json={"plugin_id": "obsidian-git", "config": {"autoSaveInterval": 10}, "written_to_vault": True})
+            return httpx.Response(
+                200, json={"plugin_id": "obsidian-git", "config": {"autoSaveInterval": 10}, "written_to_vault": True}
+            )
         return httpx.Response(404, json={"detail": "not found"})
 
     api.respond["fn"] = handler
