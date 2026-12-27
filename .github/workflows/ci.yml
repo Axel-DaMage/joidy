@@ -531,7 +531,6 @@ jobs:
       # Pure stdlib — needs no node_modules.
       - name: i18n locale hygiene (parity + orphan keys)
         run: python3 scripts/check_i18n.py
-
       - name: Typecheck
         working-directory: frontend
         run: npm run check
