@@ -1525,6 +1525,8 @@
   "chat": {
     "assistantName": "Joidy Assistant",
     "clearConversation": "Clear conversation",
+    "clearConfirmTitle": "Clear conversation?",
+    "clearConfirmMessage": "All messages in this conversation will be permanently deleted. This action cannot be undone.",
     "welcomeTitle": "Chat with your assistant",
     "thinking": "Thinking…",
     "inputPlaceholder": "Type a message… (Enter to send, Shift+Enter for newline)",
@@ -1902,6 +1904,8 @@
     "empty": "No notifications yet",
     "markAllRead": "Mark all as read",
     "clearHistory": "Clear history",
+    "clearHistoryConfirmTitle": "Clear notification history?",
+    "clearHistoryConfirmMessage": "All notifications in your history ({count}) will be permanently deleted. This action cannot be undone.",
     "justNow": "now",
     "minutesAgo": "{count}m ago",
     "hoursAgo": "{count}h ago",
@@ -2087,7 +2091,12 @@
       "repeatHint": "Restart automatically each time it fires",
       "restart": "Restart",
       "running": "Running",
-      "paused": "Paused"
+      "paused": "Paused",
+      "deleteConfirmTitle": "Delete timer?",
+      "deleteConfirmMessageNamed": "Delete timer \"{label}\" ({remaining} remaining)? Its remaining time and progress will be lost.",
+      "deleteConfirmMessageUnnamed": "Delete this timer ({remaining} remaining)? Its remaining time and progress will be lost.",
+      "deleteConfirmMessageDoneNamed": "Delete finished timer \"{label}\"?",
+      "deleteConfirmMessageDoneUnnamed": "Delete this finished timer?"
     },
     "stopwatch": {
       "start": "Start",
