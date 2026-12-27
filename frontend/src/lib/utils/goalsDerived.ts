@@ -1,7 +1,7 @@
 // Shared derivations + persisted-pref restore for the /goals surface (#1271).
 // Everything here is framework-free (no runes, no Svelte imports) so the page
-// and the extracted tab components (EditorTab/PlanningTab/HistoryTab) share
-// the exact same logic the monolith page used to own inline.
+// and its tab components (EditorTab/PlanningTab/HistoryTab) share the same
+// derivation logic.
 import type { Goal, GoalContext } from '$lib/api';
 import { assignedIdsForDate, getNormalizedDate } from '$lib/stores/planningCalendar';
 import { TEMPORALITY_COLORS } from '$lib/utils/goalColors';

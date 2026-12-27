@@ -398,11 +398,11 @@
   {:else if wid === 'pomodoro'}
     <PomodoroWidget />
   {:else if wid === 'quick-capture'}
-    <!-- quick-capture widget moved to notes page -->
+    <!-- Ignored if present in a persisted layout. -->
   {:else if wid === 'mood-tracker'}
     <MoodWidget />
   {:else if wid === 'recent-notes'}
-    <!-- recent-notes widget removed from dashboard per user request -->
+    <!-- Ignored if present in a persisted layout. -->
   {:else if wid === 'github-issues'}
     <GithubWidget
       accentColor={$accentColors[1]}
