@@ -4,6 +4,12 @@
    * goals from the deterministic shortlist, plus unlimited light tasks.
    * When `GET /ritual/shortlist` 404s the component degrades to the top
    * active goals by priority with a sensible base limit.
+   *
+   * #2086 owner review: the retired Check-in step merged here as a compact
+   * mood + energy strip at the top (energy lives on `ctx.energy` and ships
+   * in the step `data` payload when leaving — see RitualTakeover.advance);
+   * the step itself is densified to fit one page at ≥1280×800: single-column
+   * candidate rows with inline meta and a slim light-task composer.
    */
   import { t } from 'svelte-i18n';
   import { api, type Goal, type RitualShortlist } from '$lib/api';
@@ -12,6 +18,7 @@
   import { popIn, staggerDelay } from '$lib/utils/motion';
   import { TEMPORALITY_COLORS } from '$lib/utils/goalColors';
   import type { RitualContext } from './pipeline';
+  import MoodPicker from '$lib/components/MoodPicker.svelte';
   import { Star, Plus, X, Feather } from '$lib/icons';
 
   /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
@@ -30,6 +37,8 @@
     onGoalCreated?: (goal: Goal) => void;
   } = $props();
   /* eslint-enable prefer-const */
+
+  const ENERGY_LEVELS = [1, 2, 3, 4, 5];
 
   interface Candidate {
     goal: Goal;
@@ -70,7 +79,7 @@
 
   // Same color contract as the goals board (getGoalColor in
   // routes/goals/+page.svelte): explicit goal.color wins, else the
-  // temporality palette — every candidate card is tinted by its own color.
+  // temporality palette — every candidate row is tinted by its own color.
   function goalColor(goal: Goal): string {
     if (goal.color) return goal.color;
     return TEMPORALITY_COLORS[goal.temporality] ?? 'var(--today)';
@@ -148,6 +157,32 @@
 </script>
 
 <div class="step-choose">
+  <!-- Check-in strip (#2086 owner review): the retired standalone step's
+       mood + energy picks as one minimal-height banner at the top. -->
+  <div class="checkin-strip">
+    <div class="strip-group">
+      <span class="label strip-label">{$t('ritual.steps.checkin.mood')}</span>
+      <MoodPicker large />
+    </div>
+    <div class="strip-divider" aria-hidden="true"></div>
+    <div class="strip-group">
+      <span class="label strip-label">{$t('ritual.steps.checkin.energy')}</span>
+      <div class="strip-energy" role="group" aria-label={$t('ritual.steps.checkin.energy')}>
+        {#each ENERGY_LEVELS as level (level)}
+          <button
+            type="button"
+            class="energy-btn mono"
+            class:selected={ctx.energy === level}
+            aria-pressed={ctx.energy === level}
+            onclick={() => (ctx.energy = level)}
+          >
+            {level}
+          </button>
+        {/each}
+      </div>
+    </div>
+  </div>
+
   <h2 class="step-title">{$t('ritual.steps.choose.title')}</h2>
   <p class="step-hint">
     {$t('ritual.steps.choose.hint', { values: { limit: ctx.secondaryLimit } })}
@@ -180,21 +215,17 @@
         >
           <Star size={14} fill={isPrimary ? 'currentColor' : 'none'} />
         </button>
-        <span class="choose-main">
-          <span class="choose-title">
-            <span class="goal-dot" aria-hidden="true"></span>
-            {cand.goal.title}
-          </span>
-          <span class="choose-sub caption">
-            {#if isPrimary}<span class="choose-role role-primary">{$t('ritual.choose.primary')}</span>{/if}
-            {#if isSecondary}<span class="choose-role role-secondary">{$t('ritual.choose.secondary')}</span>{/if}
-            {#if cand.reasons.length > 0}
-              <span class="choose-reasons">
-                {cand.reasons.map(reasonLabel).join(' · ')}
-              </span>
-            {/if}
-          </span>
+        <span class="choose-title">
+          <span class="goal-dot" aria-hidden="true"></span>
+          <span class="choose-name">{cand.goal.title}</span>
         </span>
+        {#if isPrimary}<span class="choose-role role-primary">{$t('ritual.choose.primary')}</span>{/if}
+        {#if isSecondary}<span class="choose-role role-secondary">{$t('ritual.choose.secondary')}</span>{/if}
+        {#if cand.reasons.length > 0}
+          <span class="choose-reasons caption">
+            {cand.reasons.map(reasonLabel).join(' · ')}
+          </span>
+        {/if}
         <button
           type="button"
           class="btn btn-ghost choose-secondary-btn"
@@ -243,7 +274,7 @@
   </div>
 
   <div class="light-block">
-    <span class="checkin-label">
+    <span class="light-label">
       <Feather size={11} />
       {$t('ritual.choose.lightTasks')}
     </span>
@@ -262,7 +293,7 @@
         aria-label={$t('ritual.choose.lightPlaceholder')}
         maxlength="200"
       />
-      <button type="submit" class="btn btn-ghost" disabled={!lightDraft.trim()} aria-label={$t('ritual.choose.addLight')}>
+      <button type="submit" class="btn btn-ghost light-add-btn" disabled={!lightDraft.trim()} aria-label={$t('ritual.choose.addLight')}>
         <Plus size={14} />
       </button>
     </form>
@@ -291,36 +322,100 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--s3);
+    gap: var(--s2);
     min-height: 0;
     text-align: center;
     width: 100%;
   }
 
+  /* ── Check-in strip (#2086 owner review): mood + energy as one compact
+     banner — a single row at normal widths, two tight rows when narrow. */
+  .checkin-strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s4);
+    width: 100%;
+    padding: var(--s2) var(--s3);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+  }
+
+  .strip-group {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+
+  .strip-divider {
+    width: 1px;
+    height: 32px;
+    background: var(--border-light);
+  }
+
+  .strip-energy {
+    display: flex;
+    gap: var(--s1_5);
+  }
+
+  /* Same dialect as the retired Check-in step's scale — ≥40px targets,
+     selection on --xp-tint + --accent-border (#2055). */
+  .energy-btn {
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--bg);
+    color: var(--text-secondary);
+    font-size: 15px;
+    cursor: pointer;
+    transition:
+      border-color var(--t-fast),
+      background var(--t-fast),
+      color var(--t-fast);
+  }
+
+  .energy-btn:hover {
+    background: var(--hover);
+    color: var(--text-primary);
+  }
+
+  .energy-btn.selected {
+    border-color: var(--accent-border);
+    background: var(--xp-tint);
+    color: var(--xp);
+    font-weight: 700;
+  }
+
   .step-title {
     margin: 0;
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 700;
   }
 
   .step-hint {
     margin: 0;
-    font-size: 13px;
+    font-size: 12px;
     color: var(--text-secondary);
-    max-width: 60ch;
+    max-width: 68ch;
   }
 
   .limit-source {
     font-style: italic;
   }
 
-  /* Grid fills the body's width instead of one narrow column — two cards
-     per row on wide sheets, one on narrow. */
+  /* Dense single-column rows (#2086 owner review): priority star, goal dot,
+     title, role + reasons inline, trailing secondary toggle — each row is
+     one ~44px line so the whole step fits without scrolling at ≥1280×800. */
   .choose-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
-    gap: var(--s2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1_5);
     width: 100%;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     /* Headroom so the hover lift on the first row isn't clipped by the
        scroll edge. */
@@ -328,13 +423,14 @@
     margin: -4px -2px;
   }
 
-  /* Each candidate card inherits its own goal color (custom color or the
+  /* Each candidate row inherits its own goal color (custom color or the
      temporality palette) — same treatment as GoalRow on the goals board. */
   .choose-item {
     display: flex;
     align-items: center;
     gap: var(--s2);
-    padding: var(--s2) var(--s3);
+    padding: var(--s1) var(--s2);
+    min-height: 44px;
     border: 1px solid color-mix(in srgb, var(--goal-color) 38%, var(--border));
     border-left: 4px solid var(--goal-color);
     border-radius: var(--r);
@@ -370,9 +466,15 @@
     flex-shrink: 0;
   }
 
+  /* ≥40px touch target (#2055) — the star toggles primary. */
   .choose-primary-btn {
     display: inline-flex;
-    padding: 5px;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    margin: calc(-1 * var(--s1)) 0;
     border: none;
     background: transparent;
     color: var(--text-muted);
@@ -390,35 +492,19 @@
     color: var(--xp);
   }
 
-  .choose-main {
+  .choose-title {
     flex: 1;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-
-  .choose-title {
     font-size: 13px;
     display: flex;
     align-items: center;
     gap: var(--s2);
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
-  /* Role lives on its own caption line under the title — no inline pill
-     competing with long titles for the row (was clipped under the star). */
-  .choose-sub {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-    min-height: 14px;
+  .choose-name {
     overflow: hidden;
-    white-space: nowrap;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .choose-role {
@@ -438,6 +524,9 @@
   }
 
   .choose-reasons {
+    flex-shrink: 2;
+    min-width: 0;
+    max-width: 32ch;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -445,10 +534,12 @@
 
   .choose-secondary-btn {
     font-size: 11px;
+    min-height: 40px;
     display: inline-flex;
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .choose-empty-panel {
@@ -460,6 +551,7 @@
     border-radius: var(--r);
     background: var(--surface);
     width: min(520px, 100%);
+    align-self: center;
     text-align: left;
   }
 
@@ -494,19 +586,22 @@
     }
   }
 
+  /* Slim footer composer (#2086 owner review): one horizontal band —
+     label + input + add button, with queued tasks trailing as chips. */
   .light-block {
     display: flex;
-    flex-direction: column;
     align-items: center;
+    flex-wrap: wrap;
     gap: var(--s2);
-    padding: var(--s3);
+    padding: var(--s2) var(--s3);
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
-    width: min(640px, 100%);
+    width: 100%;
+    text-align: left;
   }
 
-  .checkin-label {
+  .light-label {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -514,17 +609,30 @@
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.06em;
+    flex-shrink: 0;
   }
 
   .light-add {
     display: flex;
-    gap: var(--s2);
-    width: 100%;
+    gap: var(--s1_5);
+    flex: 1;
+    min-width: 200px;
   }
 
   .light-input {
     flex: 1;
+    min-width: 0;
     font-size: 13px;
+    height: 36px;
+  }
+
+  .light-add-btn {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .light-list {
@@ -533,16 +641,15 @@
     padding: 0;
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--s2);
+    gap: var(--s1_5);
   }
 
   .light-item {
     display: flex;
     align-items: center;
-    gap: var(--s2);
+    gap: var(--s1_5);
     font-size: 12px;
-    padding: 4px 6px 4px 10px;
+    padding: 2px 4px 2px 10px;
     border: 1px solid color-mix(in srgb, var(--link) 35%, var(--border));
     border-left: 3px solid var(--link);
     border-radius: var(--r);
@@ -558,6 +665,11 @@
   }
 
   .triage-btn {
-    padding: 4px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 </style>

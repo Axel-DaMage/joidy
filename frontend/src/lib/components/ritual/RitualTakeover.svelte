@@ -12,6 +12,7 @@
    * the same step.
    */
   import { onMount, tick } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
   import {
@@ -36,10 +37,10 @@
     refreshRitual,
     ritualSession,
   } from '$lib/stores/ritual';
+  import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
   import { loadUserSettings } from '$lib/utils/userSettings';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import StepCloseYesterday from './StepCloseYesterday.svelte';
-  import StepCheckin from './StepCheckin.svelte';
   import StepEmpty from './StepEmpty.svelte';
   import StepChoose from './StepChoose.svelte';
   import StepSchedule from './StepSchedule.svelte';
@@ -58,6 +59,7 @@
   let ctx = $state<RitualContext>({
     session: get(ritualSession),
     moodLogged: false,
+    energy: null,
     inboxAvailable: false,
     inboxRemaining: 0,
     primaryGoalId: null,
@@ -75,8 +77,12 @@
   let shortlist = $state<RitualShortlist | null>(null);
   let shortlistFailed = $state(false);
   let templateNotes = $state<{ id: number; title: string }[]>([]);
+  const noteTitles = new SvelteMap<number, string>();
   let carryOver = $state(true);
-  let energy = $state<number | null>(null);
+  // Routine-template picks captured inside the locked calendar (schedule
+  // step) — the store is cleared when that step unmounts, so the takeover
+  // keeps the last known map to show the chosen template at Launch.
+  let templatePicks = $state<Record<number, number>>({});
   let lightTasks = $state<string[]>([]);
   let lightTaskIds = $state<number[]>([]);
   // First-pomodoro length picked on the Launch step (default = the user's
@@ -118,6 +124,19 @@
       .filter((g): g is Goal => g !== undefined)
   );
   const primaryGoal = $derived(goals.find((g) => g.id === ctx.primaryGoalId) ?? null);
+
+  // Launch recap detail (#2086 review): the primary goal's linked note title
+  // (goal.note_id → notes list) and the routine template picked while
+  // scheduling, resolved from the copies the takeover keeps.
+  const primaryNoteTitle = $derived(
+    primaryGoal?.note_id != null ? (noteTitles.get(primaryGoal.note_id) ?? null) : null
+  );
+  const primaryTemplateTitle = $derived.by(() => {
+    if (ctx.primaryGoalId === null) return null;
+    const noteId = templatePicks[ctx.primaryGoalId];
+    if (!noteId) return null;
+    return templateNotes.find((n) => n.id === noteId)?.title ?? null;
+  });
 
   const dayLabel = $derived.by(() => {
     const day = ctx.session?.ritual_day;
@@ -169,7 +188,16 @@
       }
     }
     if (calRes.status === 'fulfilled') {
-      ctx.calendarAvailable = calRes.value.connected;
+      // `connected` answers "can the grant produce a token right now"
+      // (#1888): an expired/revoked grant reports false even though the user
+      // has a synced calendar. The locked schedule view works off cached
+      // events and Joidy tasks, so the real calendar stays available
+      // whenever the integration has anything on record — the ordering
+      // fallback is only for users with no calendar usage at all.
+      ctx.calendarAvailable =
+        calRes.value.connected ||
+        calRes.value.calendars > 0 ||
+        calRes.value.cached_events > 0;
     }
     if (notesRes.status === 'fulfilled') {
       // Optional per-block routine templates (#1812): notes under the
@@ -178,6 +206,8 @@
       templateNotes = notesRes.value
         .filter((n) => n.source_path?.startsWith(`${folder}/`))
         .map((n) => ({ id: n.id, title: n.title }));
+      // Goal-linked note titles for the Launch recap ("la nota").
+      for (const n of notesRes.value) noteTitles.set(n.id, n.title);
     }
 
     ctx.inboxRemaining = inboxItems.length;
@@ -186,7 +216,7 @@
     stepIdx = resumeStepIndex(ctx);
     // Restore the check-in energy persisted earlier (reload / second device).
     const savedEnergy = ctx.session?.session.plan?.checkin?.energy;
-    if (typeof savedEnergy === 'number') energy = savedEnergy;
+    if (typeof savedEnergy === 'number') ctx.energy = savedEnergy;
     loading = false;
 
     // Entering the takeover marks the session in_progress and persists the
@@ -197,8 +227,9 @@
   // ── Step persistence ─────────────────────────────────────────────────────
   // `POST /ritual/startup/step` stores the step id resume pointer; the plan
   // itself is validated and stored by `POST /ritual/startup/complete` (#1808).
-  // `data` rides along as the step's payload — the check-in step's energy
-  // scale is the only producer today (#1809).
+  // `data` rides along as the step's payload — the check-in energy pick is
+  // the only producer today (#1809); the backend merges it into
+  // `plan.checkin` whatever step id the write arrives with.
   async function persistStep(stepId: RitualStepId, data?: Record<string, unknown>): Promise<void> {
     try {
       const session = await api.ritual.startupStep(stepId, data);
@@ -271,10 +302,15 @@
       }
       if (currentStep.id === 'choose') await materializeLightTasks();
 
-      // Leaving the check-in step ships its data payload so the energy
-      // pick survives reloads/devices and reaches the daily note (#1809).
+      // Leaving Choose ships the check-in payload — the mood pick already
+      // reached `/mood` through MoodPicker; the energy pick rides the step
+      // `data`, which the backend merges into `plan.checkin` whatever step
+      // id it arrives with (#1809), so reloads and second devices resume
+      // the values and the daily note renders them (#1814).
       const stepData =
-        currentStep.id === 'checkin' && energy !== null ? { energy } : undefined;
+        currentStep.id === 'choose' && ctx.energy !== null
+          ? { energy: ctx.energy }
+          : undefined;
 
       const next = stepIdx + 1;
       if (next < steps.length) {
@@ -414,12 +450,18 @@
 
   onMount(() => {
     // MoodPicker reads `todayMood`; keep ctx.moodLogged in sync so the
-    // Check-in step's Continue unlocks (a pre-existing entry counts too).
+    // check-in strip inside Choose gates Continue (a pre-existing entry
+    // counts too).
     const unsub = todayMood.subscribe((m) => {
       ctx.moodLogged = m !== null;
     });
     const unsubSession = ritualSession.subscribe((s) => {
       ctx.session = s;
+    });
+    // Capture the locked calendar's template picks before the Schedule step
+    // clears the store on unmount — Launch renders them in the recap.
+    const unsubLock = ritualCalendarLock.subscribe((s) => {
+      if (s) templatePicks = s.templateNoteIds;
     });
 
     void loadContext();
@@ -431,6 +473,7 @@
     return () => {
       unsub();
       unsubSession();
+      unsubLock();
       if (timer) clearInterval(timer);
     };
   });
@@ -505,6 +548,7 @@
           <div
             class="ritual-step"
             class:calendar-step={currentStep.id === 'schedule' && ctx.calendarAvailable}
+            class:fill-step={currentStep.id === 'choose'}
             tabindex="-1"
             bind:this={stepEl}
             in:rise={{ duration: 280 }}
@@ -514,8 +558,6 @@
                 pendingCount={yesterdayPendingCount}
                 bind:carryOver
               />
-            {:else if currentStep.id === 'checkin'}
-              <StepCheckin bind:energy />
             {:else if currentStep.id === 'empty'}
               <StepEmpty
                 items={inboxItems.filter((i) => !triagedKeys.has(itemKey(i)))}
@@ -533,7 +575,8 @@
               />
             {:else if currentStep.id === 'launch'}
               <StepLaunch {primaryGoal} secondaryCount={ctx.secondaryGoalIds.length}
-                blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} bind:focusMins />
+                blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} bind:focusMins
+                {primaryNoteTitle} {primaryTemplateTitle} />
             {/if}
           </div>
         {/key}
@@ -785,6 +828,15 @@
     align-items: center;
     text-align: center;
     overflow: visible;
+  }
+
+  /* Steps whose inner list scrolls itself (Elegir enfoque, #2086 owner
+     review): bound the step to the body height so chrome (check-in strip,
+     title) stays fixed and only .choose-list scrolls internally. The step
+     root is a flex item with min-height:0, so it shrinks to fit. */
+  .ritual-step.fill-step {
+    height: 100%;
+    min-height: 0;
   }
 
   /* Programmatic focus target only — never draw a ring on the container. */

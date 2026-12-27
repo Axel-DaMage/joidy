@@ -21,6 +21,8 @@
     blockCount = 0,
     lightTaskIds = [],
     focusMins = $bindable(25),
+    primaryNoteTitle = null,
+    primaryTemplateTitle = null,
   }: {
     primaryGoal: Goal | null;
     secondaryCount?: number;
@@ -29,6 +31,11 @@
     /** First pomodoro length in minutes — the user picks it here instead of
      * being locked to the global 25-min default. */
     focusMins?: number;
+    /** Title of the primary goal's linked note (goal.note_id → notes list)
+     * — surfaced in the recap so the day's context is visible (#2086). */
+    primaryNoteTitle?: string | null;
+    /** Routine template picked for the primary goal while scheduling. */
+    primaryTemplateTitle?: string | null;
   } = $props();
   /* eslint-enable prefer-const */
 
@@ -55,6 +62,29 @@
       <span class="launch-goal">{primaryGoal?.title ?? '—'}</span>
       <span class="launch-role">{$t('ritual.choose.primary')}</span>
     </div>
+
+    <!-- Day detail (#2086 owner review): the selected goal's description,
+         its linked note ("la nota") and the routine template picked while
+         scheduling — a quiet block under the hero. -->
+    {#if primaryGoal?.description || primaryNoteTitle || primaryTemplateTitle}
+      <div class="launch-notes">
+        {#if primaryGoal?.description}
+          <p class="launch-desc">{primaryGoal.description}</p>
+        {/if}
+        {#if primaryNoteTitle}
+          <span class="launch-note-line">
+            <span class="note-label">{$t('ritual.launch.note')}</span>
+            <span class="note-value">{primaryNoteTitle}</span>
+          </span>
+        {/if}
+        {#if primaryTemplateTitle}
+          <span class="launch-note-line">
+            <span class="note-label">{$t('ritual.schedule.template')}</span>
+            <span class="note-value">{primaryTemplateTitle}</span>
+          </span>
+        {/if}
+      </div>
+    {/if}
 
     <ul class="launch-facts">
       <li class="fact">
@@ -195,6 +225,50 @@
     flex-shrink: 0;
   }
 
+  /* Quiet detail block under the hero — description + note/template picks. */
+  .launch-notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1_5);
+  }
+
+  .launch-desc {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    overflow: hidden;
+    display: -webkit-box;
+    line-clamp: 3;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+
+  .launch-note-line {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+    font-size: 12px;
+    min-width: 0;
+  }
+
+  .note-label {
+    font-size: 9px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .note-value {
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   /* Fact list — aligned label/value rows in the ChartCard dialect. */
   .launch-facts {
     list-style: none;
@@ -232,17 +306,20 @@
   .launch-duration {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--s2);
     padding-top: var(--s3);
     border-top: 1px solid var(--border);
+    text-align: center;
   }
 
   .duration-scale {
     display: flex;
     align-items: center;
+    justify-content: center;
     flex-wrap: wrap;
     gap: var(--s2);
+    width: 100%;
   }
 
   .dur-btn {

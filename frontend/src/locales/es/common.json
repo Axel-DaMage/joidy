@@ -2701,7 +2701,8 @@
       "focusNote": "Nota de enfoque",
       "duration": "Tiempo del primer pomodoro",
       "minutesShort": "{count} min",
-      "launchBtn": "Entrar en modo foco"
+      "launchBtn": "Entrar en modo foco",
+      "note": "Nota"
     }
   }
 }

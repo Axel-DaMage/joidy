@@ -249,11 +249,21 @@
     flex-shrink: 0;
   }
 
+  /* Position chip — a real centered box: flex centering keeps the mono
+     digits optically dead-center horizontally and vertically. */
   .order-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    line-height: 1;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--bg);
     font-size: 12px;
     font-weight: 700;
     color: var(--xp);
-    width: 2ch;
     flex-shrink: 0;
   }
 

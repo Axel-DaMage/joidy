@@ -2701,7 +2701,8 @@
       "focusNote": "Focus note",
       "duration": "First pomodoro length",
       "minutesShort": "{count} min",
-      "launchBtn": "Enter focus mode"
+      "launchBtn": "Enter focus mode",
+      "note": "Note"
     }
   }
 }

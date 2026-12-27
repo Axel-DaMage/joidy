@@ -44,6 +44,7 @@ function makeCtx(overrides: Partial<RitualContext> = {}): RitualContext {
   return {
     session: makeToday(),
     moodLogged: false,
+    energy: null,
     inboxAvailable: false,
     inboxRemaining: 0,
     primaryGoalId: null,
@@ -66,7 +67,9 @@ describe('applicableSteps', () => {
   it('excludes close_yesterday when no previous session is open', () => {
     const ids = applicableSteps(makeCtx()).map((s) => s.id);
     expect(ids).not.toContain('close_yesterday');
-    expect(ids).toEqual(['checkin', 'choose', 'schedule', 'launch']);
+    // Check-in merged into Choose (#2086 owner review) — it is no longer a
+    // standalone wizard step even though the server still lists it.
+    expect(ids).toEqual(['choose', 'schedule', 'launch']);
   });
 
   it('includes close_yesterday when yesterday is still open and the server lists it', () => {
@@ -112,14 +115,14 @@ describe('applicableSteps', () => {
       inboxAvailable: true,
       inboxRemaining: 3,
     });
-    expect(applicableSteps(ctx).map((s) => s.id)).toEqual(['checkin', 'choose', 'launch']);
+    expect(applicableSteps(ctx).map((s) => s.id)).toEqual(['choose', 'launch']);
   });
 
   it('keeps a coherent shorter flow for a user with no integrations', () => {
-    // No inbox, no calendar: checkin → choose → (schedule as ordering) → launch.
+    // No inbox, no calendar: choose → (schedule as ordering) → launch.
     const ctx = makeCtx({ primaryGoalId: 1, orderedGoalIds: [1] });
     const ids = applicableSteps(ctx).map((s) => s.id);
-    expect(ids).toEqual(['checkin', 'choose', 'schedule', 'launch']);
+    expect(ids).toEqual(['choose', 'schedule', 'launch']);
   });
 });
 
@@ -128,9 +131,24 @@ describe('canContinue', () => {
     expect(step('close_yesterday').canContinue(makeCtx())).toBe(true);
   });
 
-  it('checkin requires a logged mood', () => {
-    expect(step('checkin').canContinue(makeCtx())).toBe(false);
-    expect(step('checkin').canContinue(makeCtx({ moodLogged: true }))).toBe(true);
+  it('checkin merged into choose: continue requires mood + energy + focus', () => {
+    // serverAllows('checkin') is true in the default session, so the strip
+    // must be completed: mood on record AND an energy pick AND a primary.
+    const base = { primaryGoalId: 1 };
+    expect(step('choose').canContinue(makeCtx(base))).toBe(false);
+    expect(step('choose').canContinue(makeCtx({ ...base, moodLogged: true }))).toBe(false);
+    expect(step('choose').canContinue(makeCtx({ ...base, energy: 3 }))).toBe(false);
+    expect(
+      step('choose').canContinue(makeCtx({ ...base, moodLogged: true, energy: 3 }))
+    ).toBe(true);
+  });
+
+  it('choose does not gate on the strip when the server omits checkin', () => {
+    const ctx = makeCtx({
+      session: makeToday({ steps: ['choose', 'launch'] }),
+      primaryGoalId: 1,
+    });
+    expect(step('choose').canContinue(ctx)).toBe(true);
   });
 
   it('empty never hard-blocks (untouched items stay for tomorrow)', () => {
@@ -139,8 +157,16 @@ describe('canContinue', () => {
 
   it('choose requires a primary goal within the secondary cap', () => {
     expect(step('choose').canContinue(makeCtx())).toBe(false);
-    expect(step('choose').canContinue(makeCtx({ primaryGoalId: 1 }))).toBe(true);
-    const overCap = makeCtx({ primaryGoalId: 1, secondaryGoalIds: [2, 3, 4, 5], secondaryLimit: 3 });
+    expect(
+      step('choose').canContinue(makeCtx({ primaryGoalId: 1, moodLogged: true, energy: 3 }))
+    ).toBe(true);
+    const overCap = makeCtx({
+      primaryGoalId: 1,
+      secondaryGoalIds: [2, 3, 4, 5],
+      secondaryLimit: 3,
+      moodLogged: true,
+      energy: 3,
+    });
     expect(step('choose').canContinue(overCap)).toBe(false);
   });
 
@@ -178,6 +204,14 @@ describe('resumeStepIndex', () => {
     const today = makeToday();
     today.session.startup_step = 'choose';
     const ctx = makeCtx({ session: today, primaryGoalId: 1 });
+    const steps = applicableSteps(ctx);
+    expect(resumeStepIndex(ctx)).toBe(steps.findIndex((s) => s.id === 'choose'));
+  });
+
+  it('aliases a persisted checkin pointer to choose (strip merged there)', () => {
+    const today = makeToday();
+    today.session.startup_step = 'checkin';
+    const ctx = makeCtx({ session: today });
     const steps = applicableSteps(ctx);
     expect(resumeStepIndex(ctx)).toBe(steps.findIndex((s) => s.id === 'choose'));
   });
