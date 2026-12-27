@@ -36,7 +36,13 @@ describe('SettingsVaultGitConditions (#772)', () => {
     vi.clearAllMocks();
     cleanup();
     getConditionsMock.mockResolvedValue(structuredClone(DEFAULT_COND));
-    updateConditionsMock.mockImplementation(async (data) => structuredClone(data));
+    updateConditionsMock.mockImplementation(async (patch) => ({
+      ...structuredClone(DEFAULT_COND),
+      ...patch,
+      autoCommit: { ...DEFAULT_COND.autoCommit, ...(patch.autoCommit ?? {}) },
+      autoPush: { ...DEFAULT_COND.autoPush, ...(patch.autoPush ?? {}) },
+      autoPull: { ...DEFAULT_COND.autoPull, ...(patch.autoPull ?? {}) },
+    }));
     resetConditionsMock.mockResolvedValue(structuredClone(DEFAULT_COND));
     getStatusMock.mockResolvedValue({
       ok: true,
@@ -82,7 +88,9 @@ describe('SettingsVaultGitConditions (#772)', () => {
 
     await fireEvent.click(getByText('Guardar condiciones'));
     await waitFor(() => expect(updateConditionsMock).toHaveBeenCalledTimes(1));
-    expect(updateConditionsMock.mock.calls[0][0].autoPush.enabled).toBe(false);
+    expect(updateConditionsMock.mock.calls[0][0]).toEqual({
+      autoPush: { enabled: false },
+    });
 
     await fireEvent.click(getByText('Restablecer'));
     await waitFor(() => expect(resetConditionsMock).toHaveBeenCalledTimes(1));

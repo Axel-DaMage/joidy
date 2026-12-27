@@ -2735,7 +2735,7 @@ export const api = {
         undefined,
         { silent: true }
       ),
-    updateConditions: (data: Partial<GitSyncConditions>, vaultId = 'default') =>
+    updateConditions: (data: GitSyncConditionsPatch, vaultId = 'default') =>
       req<GitSyncConditions>(
         'PUT',
         `/vault/git/conditions?vault_id=${encodeURIComponent(vaultId)}`,
@@ -2785,6 +2785,14 @@ export interface GitSyncConditions {
   autoPull: AutoPullConditions;
   commitMessage: string;
   ignoreObsidianGitConfig: boolean;
+}
+
+export interface GitSyncConditionsPatch {
+  autoCommit?: Partial<AutoCommitConditions>;
+  autoPush?: Partial<AutoPushConditions>;
+  autoPull?: Partial<AutoPullConditions>;
+  commitMessage?: string;
+  ignoreObsidianGitConfig?: boolean;
 }
 
 export interface VaultGitSchedule {

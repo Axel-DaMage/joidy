@@ -1,6 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type GitSyncConditions, type VaultGitSchedule } from '$lib/api';
+  import {
+    api,
+    type GitSyncConditions,
+    type GitSyncConditionsPatch,
+    type VaultGitSchedule,
+  } from '$lib/api';
 
   const DEFAULT_CONDITIONS: GitSyncConditions = {
     autoCommit: {
@@ -27,6 +32,7 @@
   };
 
   let conditions = $state<GitSyncConditions>(structuredClone(DEFAULT_CONDITIONS));
+  let savedConditions = $state<GitSyncConditions>(structuredClone(DEFAULT_CONDITIONS));
   let schedule = $state<VaultGitSchedule | null>(null);
   let obsidianGitDetected = $state(false);
   let loading = $state(true);
@@ -65,6 +71,30 @@
     return Number.isFinite(n) && n >= 1 ? n : null;
   }
 
+  function buildPatch(base: GitSyncConditions, next: GitSyncConditions): GitSyncConditionsPatch {
+    const patch: GitSyncConditionsPatch = {};
+    for (const section of ['autoCommit', 'autoPush', 'autoPull'] as const) {
+      const subPatch: Record<string, unknown> = {};
+      const baseSub = base[section] as unknown as Record<string, unknown>;
+      const nextSub = next[section] as unknown as Record<string, unknown>;
+      for (const key of Object.keys(nextSub)) {
+        if (nextSub[key] !== baseSub[key]) {
+          subPatch[key] = nextSub[key];
+        }
+      }
+      if (Object.keys(subPatch).length > 0) {
+        patch[section] = subPatch;
+      }
+    }
+    if (next.commitMessage !== base.commitMessage) {
+      patch.commitMessage = next.commitMessage;
+    }
+    if (next.ignoreObsidianGitConfig !== base.ignoreObsidianGitConfig) {
+      patch.ignoreObsidianGitConfig = next.ignoreObsidianGitConfig;
+    }
+    return patch;
+  }
+
   async function loadAll() {
     loading = true;
     errorMsg = '';
@@ -74,6 +104,7 @@
         api.vaultGit.getStatus().catch(() => null),
       ]);
       conditions = cond;
+      savedConditions = structuredClone(cond);
       obsidianGitDetected = Boolean(status?.worker?.obsidian_git_detected);
       schedule = status?.worker?.schedule ?? null;
     } catch {
@@ -88,7 +119,14 @@
     feedback = '';
     errorMsg = '';
     try {
-      conditions = await api.vaultGit.updateConditions(conditions);
+      const patch = buildPatch(savedConditions, conditions);
+      if (Object.keys(patch).length === 0) {
+        feedback = 'Sin cambios pendientes.';
+        return;
+      }
+      const updated = await api.vaultGit.updateConditions(patch);
+      conditions = updated;
+      savedConditions = structuredClone(updated);
       const status = await api.vaultGit.getStatus().catch(() => null);
       schedule = status?.worker?.schedule ?? schedule;
       feedback = 'Condiciones guardadas.';
@@ -104,7 +142,9 @@
     feedback = '';
     errorMsg = '';
     try {
-      conditions = await api.vaultGit.resetConditions();
+      const reset = await api.vaultGit.resetConditions();
+      conditions = reset;
+      savedConditions = structuredClone(reset);
       const status = await api.vaultGit.getStatus().catch(() => null);
       schedule = status?.worker?.schedule ?? null;
       feedback = 'Condiciones restablecidas a valores por defecto.';
