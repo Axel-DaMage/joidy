@@ -39,8 +39,8 @@
     {:else}
       <div class="rd-list">
         {#each rows as day, i (day.date)}
-          {@const d = parseLocalDate(day.date)}
-          <div class="rd-row" class:negative={day.xp < 0} style:--i={i}>
+          {const d = $derived(parseLocalDate(day.date))}
+          <div class={['rd-row', { negative: day.xp < 0 }]} style:--i={i}>
             <span class="rd-date">
               {dateFmt.format(d)}
               {#if d.toDateString() === today}<span class="rd-today">{$t('analyticsPage.recent.today')}</span>{/if}

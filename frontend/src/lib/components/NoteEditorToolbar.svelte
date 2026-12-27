@@ -261,8 +261,7 @@
     <div class="toolbar-right">
       {#if vimMode}
         <span
-          class="vim-badge"
-          class:insert={vimMode === 'insert'}
+          class={['vim-badge', { insert: vimMode === 'insert' }]}
           title={$t('noteEditor.vimModeBadge')}
           aria-live="polite">-- {vimMode === 'insert' ? 'INSERT' : 'NORMAL'} --</span
         >
@@ -271,8 +270,7 @@
       <span class="stat">{$t('editorStatus.characters', { values: { count: charCount } })}</span>
 
       <button
-        class="toolbar-btn icon-only"
-        class:active={zenMode}
+        class={['toolbar-btn icon-only', { active: zenMode }]}
         onclick={() => (zenMode = !zenMode)}
         title={$t('noteEditor.zenMode')}
         aria-label={$t('noteEditor.zenModeShort')}
@@ -282,8 +280,7 @@
       </button>
 
       <button
-        class="toolbar-btn"
-        class:active={wysiwygMode}
+        class={['toolbar-btn', { active: wysiwygMode }]}
         onclick={() => (wysiwygMode = !wysiwygMode)}
         title={$t('noteEditor.wysiwyg')}
         aria-label={$t('noteEditor.wysiwygShort')}
@@ -294,8 +291,7 @@
       </button>
 
       <button
-        class="toolbar-btn"
-        class:active={previewMode}
+        class={['toolbar-btn', { active: previewMode }]}
         onclick={() => (previewMode = !previewMode)}
         title={$t('noteEditor.preview')}
         aria-label={$t('noteEditor.previewShort')}
@@ -310,7 +306,7 @@
            affordance. States: dirty dot while typing → "Guardando…" →
            "✓ Guardado" flash. -->
       {#if saving}
-        <span class="save-state" class:saving title={$t('editorStatus.saving')}>{$t('editorStatus.saving')}</span>
+        <span class={['save-state', { saving }]} title={$t('editorStatus.saving')}>{$t('editorStatus.saving')}</span>
       {:else if saved}
         <span class="save-state saved" title={$t('editorStatus.savedHint')}>{$t('editorStatus.saved')}</span>
       {:else if hasUnsavedChanges}

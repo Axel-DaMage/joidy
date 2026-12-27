@@ -21,8 +21,7 @@
 
 {#if visible}
   <div
-    class="chart-tooltip"
-    class:below={placeBelow}
+    class={['chart-tooltip', { below: placeBelow }]}
     style="left: {x}px; top: {y}px;"
     role="tooltip"
   >

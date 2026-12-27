@@ -22,9 +22,9 @@
       onclick={() => vimModeEnabled.toggle()}
       title={touchOnly ? $t('settings.editor.vimModeTouchHint') : $t('settings.editor.vimModeHint')}
     >
-      <span class:active={!$vimModeEnabled}>{$t('settings.editor.off')}</span>
+      <span class={{ active: !$vimModeEnabled }}>{$t('settings.editor.off')}</span>
       <span class="sep">/</span>
-      <span class:active={$vimModeEnabled}>{$t('settings.editor.on')}</span>
+      <span class={{ active: $vimModeEnabled }}>{$t('settings.editor.on')}</span>
     </button>
   </div>
   <div class="row-hint">

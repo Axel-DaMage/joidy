@@ -123,8 +123,7 @@
             <path
               d={arcGen(a) ?? ''}
               fill={a.data.color}
-              class="xs-arc"
-              class:dim={hovered !== null && hovered !== a.data}
+              class={['xs-arc', { dim: hovered !== null && hovered !== a.data }]}
               onmouseenter={() => (hovered = a.data)}
               onmouseleave={() => (hovered = null)}
             />
@@ -141,8 +140,7 @@
         {#each slices as s (s.type)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
-            class="xs-leg-row"
-            class:dim={hovered !== null && hovered !== s}
+            class={['xs-leg-row', { dim: hovered !== null && hovered !== s }]}
             onmouseenter={() => (hovered = s)}
             onmouseleave={() => (hovered = null)}
           >
