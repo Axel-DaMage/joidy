@@ -112,7 +112,9 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
             revoke += int(metadata.get("granted") or 0)
     if not revoke:
         return 0
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    # Row lock (#2138): the freeze counters are read-modify-write — serialize
+    # against concurrent process_event awards on the shared stats row.
+    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
     if stats:
         stats.streak_freezes = max(0, (stats.streak_freezes or 0) - revoke)
         stats.streak_freezes_earned = max(0, (stats.streak_freezes_earned or 0) - revoke)
@@ -451,7 +453,9 @@ def delete_note(db: Session, note_id: int) -> bool:
     # flat guess — so create→edit→delete cycles net zero too.
     from models.gamification import UserStats, XPEvent
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    # Row lock (#2138): the XP revert is read-modify-write on the shared
+    # stats row — serialize against concurrent process_event awards.
+    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
     if stats:
         xp_to_revert = _note_xp_awards_by_note(db, {note_id}).get(note_id, 0)
         if xp_to_revert:
@@ -599,7 +603,9 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
     # (equivalent to the sequential per-note ``max(0, total - xp)`` updates).
     from models.gamification import UserStats, XPEvent
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    # Row lock (#2138): same read-modify-write hazard as delete_note — the
+    # aggregated revert must serialize against concurrent awards.
+    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
     if stats:
         awards = _note_xp_awards_by_note(db, set(deleted_ids))
         total_revert = sum(awards.values())
