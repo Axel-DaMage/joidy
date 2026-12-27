@@ -186,8 +186,7 @@
       </div>
       <div class="grf-head-meta">
         <span
-          class="grf-cap"
-          class:over={overCap}
+          class={['grf-cap', { over: overCap }]}
           title={$t('goalReview.capHint')}
         >
           {$t('goalReview.activeVsCap', { values: { active: liveActiveCount, cap } })}
