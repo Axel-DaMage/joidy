@@ -28,6 +28,8 @@
     goals: Goal[];
     tags: TagType[];
     notes: Note[];
+    /** True while the initial cold-load goals fetch is in flight (#2054). */
+    loading?: boolean;
     /** Persisted by the page (userSettings `goalsUi.editorSearch`, debounced). */
     query?: string;
     /** Persisted by the page (`goals.editorFilter` pref, #1673). */
@@ -57,6 +59,7 @@
     goals = $bindable(),
     tags,
     notes,
+    loading = false,
     query = $bindable(''),
     filter = $bindable<string | null>(null),
     contextFilter = $bindable<GoalContext | null>(null),
@@ -177,6 +180,7 @@
   </div>
   <GoalList
     {goals}
+    {loading}
     {query}
     {filter}
     {contextFilter}

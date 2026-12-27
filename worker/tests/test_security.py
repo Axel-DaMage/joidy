@@ -337,8 +337,14 @@ class TestLoggedFilenamesAreEscaped(unittest.IsolatedAsyncioTestCase):
             self.assertIn("forged", synced[0])  # name still identifiable
 
 
-class TestComposeVaultMountReadOnly(unittest.TestCase):
-    """#1300: the worker must not get a writable /vault mount."""
+class TestComposeVaultMount(unittest.TestCase):
+    """#1300 required a read-only /vault mount; #768 (vault git sync) amends
+    that contract: pulling/checking out the linked repo writes vault files,
+    so the mount is now ``:rw``. The original invariant survives in code —
+    outside git-sync operations the worker performs no vault writes
+    (generated-file writes still go through the API's joidy_vault_writer).
+    This test pins the declared flag so a future change to the mount must be
+    as deliberate as this one."""
 
     def _worker_block(self, compose: Path) -> str:
         text = compose.read_text(encoding="utf-8")
@@ -350,15 +356,15 @@ class TestComposeVaultMountReadOnly(unittest.TestCase):
         (REPO_ROOT / "docker-compose.yml").exists(),
         "compose files not present (tests running inside the worker image)",
     )
-    def test_worker_vault_mount_is_read_only(self):
+    def test_worker_vault_mount_matches_git_sync_contract(self):
         for name in ("docker-compose.yml", "docker-compose.dev.yml"):
             block = self._worker_block(REPO_ROOT / name)
             mounts = [ln.strip() for ln in block.splitlines() if ":/vault" in ln]
             self.assertTrue(mounts, f"no /vault mount found in {name} worker service")
             for mount in mounts:
                 self.assertTrue(
-                    mount.endswith(":ro"),
-                    f"{name}: worker /vault mount is not read-only: {mount}",
+                    mount.endswith(":rw"),
+                    f"{name}: worker /vault mount must stay read-write for vault git sync (#768): {mount}",
                 )
 
 
