@@ -40,8 +40,7 @@
 </script>
 
 <span 
-  class="tag-chip" 
-  class:ai={isAI} 
+  class={['tag-chip', { ai: isAI }]} 
   onclick={handleClick}
   onkeydown={handleKeydown}
   role="button"

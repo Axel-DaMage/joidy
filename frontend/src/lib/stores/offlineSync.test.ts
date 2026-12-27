@@ -19,6 +19,7 @@ const { apiMock, idb } = vi.hoisted(() => ({
     openDB: vi.fn(async () => ({})),
     getAllNotes: vi.fn(async () => []),
     putNote: vi.fn(async () => {}),
+    putNotes: vi.fn(async () => {}),
     deleteNote: vi.fn(async () => {}),
     addToOutbox: vi.fn(async () => 1),
     getOutbox: vi.fn(async () => [] as OutboxChange[]),
@@ -26,6 +27,7 @@ const { apiMock, idb } = vi.hoisted(() => ({
     updateOutboxChange: vi.fn(async () => {}),
     setMeta: vi.fn(async () => {}),
     getMeta: vi.fn(async () => null),
+    clearUserData: vi.fn(async () => {}),
   },
 }));
 
@@ -35,7 +37,7 @@ vi.mock('$lib/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), log: vi.fn(), debug: vi.fn() },
 }));
 
-import { processOutbox, onTempIdRemap } from './offlineSync';
+import { processOutbox, queueChange, onTempIdRemap } from './offlineSync';
 
 const tempNote: Note = {
   id: -123,
@@ -94,5 +96,135 @@ describe('processOutbox — temp id remap (#1304)', () => {
     expect(idb.removeFromOutbox).toHaveBeenCalledWith(1);
     expect(idb.removeFromOutbox).toHaveBeenCalledWith(2);
     expect(remapped).toEqual([[-123, realNote]]);
+  });
+});
+
+// #2147 — the retry counter was only kept in a local variable, so it reset
+// to 0 on every pass and MAX_RETRIES never fired; and `break` on the first
+// failure head-of-line blocked every later queued edit.
+describe('processOutbox — retries + head-of-line (#2147)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMock.notes.create.mockResolvedValue(realNote);
+    apiMock.notes.update.mockResolvedValue(realNote);
+    apiMock.notes.delete.mockResolvedValue(undefined);
+  });
+
+  it('persists the incremented retry counter and keeps processing later entries', async () => {
+    const failing: OutboxChange = {
+      id: 10,
+      type: 'update',
+      note: { ...realNote, id: 7 },
+      timestamp: 1,
+      retries: 2,
+    };
+    const ok: OutboxChange = { id: 11, type: 'delete', note: realNote, timestamp: 2, retries: 0 };
+    idb.getOutbox.mockResolvedValue([failing, ok]);
+    apiMock.notes.update.mockRejectedValue(new Error('server 500'));
+
+    await processOutbox();
+
+    expect(idb.updateOutboxChange).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 10, retries: 3 })
+    );
+    // The later change still synced — no head-of-line blocking.
+    expect(apiMock.notes.delete).toHaveBeenCalledWith(realNote.id);
+    expect(idb.removeFromOutbox).toHaveBeenCalledWith(11);
+    expect(idb.removeFromOutbox).not.toHaveBeenCalledWith(10);
+  });
+
+  it('drops a change once it reaches MAX_RETRIES', async () => {
+    const poisoned: OutboxChange = {
+      id: 20,
+      type: 'update',
+      note: realNote,
+      timestamp: 1,
+      retries: 4,
+    };
+    idb.getOutbox.mockResolvedValue([poisoned]);
+    apiMock.notes.update.mockRejectedValue(new Error('gone'));
+
+    await processOutbox();
+
+    expect(idb.removeFromOutbox).toHaveBeenCalledWith(20);
+    expect(idb.updateOutboxChange).not.toHaveBeenCalled();
+  });
+});
+
+// #2147 — long offline sessions used to append one full-snapshot `update`
+// per autosave; queueChange now collapses entries per note id.
+describe('queueChange — coalescing (#2147)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    idb.getOutbox.mockResolvedValue([]);
+    idb.addToOutbox.mockResolvedValue(1);
+  });
+
+  it('queues a fresh change when the outbox has nothing for the note', async () => {
+    await queueChange('update', realNote);
+    expect(idb.addToOutbox).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'update', note: realNote })
+    );
+  });
+
+  it('folds a repeated update into the queued update instead of appending', async () => {
+    const queued: OutboxChange = {
+      id: 30,
+      type: 'update',
+      note: { ...realNote, content: 'v1' },
+      timestamp: 1,
+      retries: 0,
+    };
+    idb.getOutbox.mockResolvedValue([queued]);
+
+    await queueChange('update', { ...realNote, content: 'v2' });
+
+    expect(idb.addToOutbox).not.toHaveBeenCalled();
+    expect(idb.updateOutboxChange).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 30, note: expect.objectContaining({ content: 'v2' }) })
+    );
+  });
+
+  it('folds an update into a queued create (create+update → create)', async () => {
+    const queued: OutboxChange = { id: 31, type: 'create', note: tempNote, timestamp: 1, retries: 0 };
+    idb.getOutbox.mockResolvedValue([queued]);
+
+    await queueChange('update', { ...tempNote, content: 'edited' });
+
+    expect(idb.addToOutbox).not.toHaveBeenCalled();
+    expect(idb.updateOutboxChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 31,
+        type: 'create',
+        note: expect.objectContaining({ content: 'edited' }),
+      })
+    );
+  });
+
+  it('drops the whole queue on create+delete for a note never synced', async () => {
+    const created: OutboxChange = { id: 40, type: 'create', note: tempNote, timestamp: 1, retries: 0 };
+    const edited: OutboxChange = { id: 41, type: 'update', note: tempNote, timestamp: 2, retries: 0 };
+    idb.getOutbox.mockResolvedValue([created, edited]);
+
+    await queueChange('delete', tempNote);
+
+    expect(idb.addToOutbox).not.toHaveBeenCalled();
+    expect(idb.removeFromOutbox).toHaveBeenCalledWith(40);
+    expect(idb.removeFromOutbox).toHaveBeenCalledWith(41);
+  });
+
+  it('queues the delete but drops superseded updates for a synced note', async () => {
+    const edited: OutboxChange = { id: 42, type: 'update', note: realNote, timestamp: 1, retries: 0 };
+    idb.getOutbox.mockResolvedValue([edited]);
+
+    await queueChange('delete', realNote);
+
+    expect(idb.removeFromOutbox).toHaveBeenCalledWith(42);
+    expect(idb.addToOutbox).toHaveBeenCalledWith(expect.objectContaining({ type: 'delete' }));
+  });
+
+  it('rejects when the change cannot be durably queued', async () => {
+    idb.addToOutbox.mockRejectedValue(new Error('quota'));
+    await expect(queueChange('update', realNote)).rejects.toThrow('quota');
   });
 });

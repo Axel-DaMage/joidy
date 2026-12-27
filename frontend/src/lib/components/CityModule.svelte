@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { t } from 'svelte-i18n';
   import { globalLevel } from '$lib/stores/gamification';
   import { inView } from '$lib/actions/inView';
@@ -68,10 +69,9 @@
 </script>
 
 <div
-  class="city-wrap"
-  class:paused={!onScreen}
+  class={['city-wrap', { paused: !onScreen }]}
   style="width:{size}px; height:{size}px;"
-  use:inView={(v) => (onScreen = v)}
+  {@attach fromAction(inView, () => (v) => (onScreen = v))}
 >
   <!-- Decorative SVG; .city-tag below provides the text alternative (#1309) -->
   <svg
@@ -116,7 +116,7 @@
           width={(bw - 6) / cols * 0.55}
           height={(bh - 8) / rows * 0.5}
           fill="var(--plant-tertiary)" opacity="0.4"
-          class:lit={atMax && (bi * 7 + wi) % 4 === 0}
+          class={{ lit: atMax && (bi * 7 + wi) % 4 === 0 }}
           style="animation-delay: {((bi * 7 + wi) % 5) * 0.9}s"
         />
       {/each}

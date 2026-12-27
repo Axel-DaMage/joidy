@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { api } from '$lib/api';
@@ -538,7 +539,7 @@ import { refreshRitual } from '$lib/stores/ritual';
   }
 </script>
 
-<div class="setup-wrapper" class:overlay={mode === 'rerun'}>
+<div class={['setup-wrapper', { overlay: mode === 'rerun' }]}>
   <!-- In rerun mode the card is a modal dialog over the app shell: trapped
        focus + Escape → closeOverlay (same path as the X button). In
        first-run 'setup' mode it is the whole document — the trap is
@@ -548,10 +549,10 @@ import { refreshRitual } from '$lib/stores/ritual';
     role={mode === 'rerun' ? 'dialog' : undefined}
     aria-modal={mode === 'rerun' ? 'true' : undefined}
     aria-label={mode === 'rerun' ? $t('setupWizard.dialogLabel') : undefined}
-    use:focusTrap={{
+    {@attach fromAction(focusTrap, () => ({
       onEscape: mode === 'rerun' ? closeOverlay : undefined,
       restoreFocus: mode === 'rerun',
-    }}
+    }))}
   >
     <div class="card-top">
       <div class="logo mono">JOIDY</div>
@@ -613,11 +614,7 @@ import { refreshRitual } from '$lib/stores/ritual';
                   <div class="strength-bar">
                     {#each [0, 1, 2, 3] as i (i)}
                       <span
-                        class="segment"
-                        class:filled={i < passwordScore}
-                        class:weak={passwordScore <= 1}
-                        class:fair={passwordScore === 2}
-                        class:strong={passwordScore >= 3}
+                        class={['segment', { filled: i < passwordScore, weak: passwordScore <= 1, fair: passwordScore === 2, strong: passwordScore >= 3 }]}
                       ></span>
                     {/each}
                   </div>
@@ -853,8 +850,7 @@ import { refreshRitual } from '$lib/stores/ritual';
               <div class="segmented" role="group" aria-labelledby="ob-secondary-label">
                 <button
                   type="button"
-                  class="seg"
-                  class:active={secondaryMode === 'auto'}
+                  class={['seg', { active: secondaryMode === 'auto' }]}
                   onclick={() => {
                     secondaryMode = 'auto';
                     ritualEdited = true;
@@ -863,8 +859,7 @@ import { refreshRitual } from '$lib/stores/ritual';
                 >
                 <button
                   type="button"
-                  class="seg"
-                  class:active={secondaryMode === 'manual'}
+                  class={['seg', { active: secondaryMode === 'manual' }]}
                   onclick={() => {
                     secondaryMode = 'manual';
                     ritualEdited = true;
@@ -901,7 +896,7 @@ import { refreshRitual } from '$lib/stores/ritual';
                   ritualEdited = true;
                 }}
               >
-                <span class="knob" class:on={ritual.startupLock}></span>
+                <span class={['knob', { on: ritual.startupLock }]}></span>
               </button>
             </div>
 
@@ -987,8 +982,7 @@ import { refreshRitual } from '$lib/stores/ritual';
             <div class="theme-options" role="radiogroup" aria-label={$t('setupWizard.appearanceTitle')}>
               <button
                 type="button"
-                class="theme-option"
-                class:active={themeChoice === 'dark'}
+                class={['theme-option', { active: themeChoice === 'dark' }]}
                 role="radio"
                 aria-checked={themeChoice === 'dark'}
                 onclick={() => {
@@ -1000,8 +994,7 @@ import { refreshRitual } from '$lib/stores/ritual';
               </button>
               <button
                 type="button"
-                class="theme-option"
-                class:active={themeChoice === 'light'}
+                class={['theme-option', { active: themeChoice === 'light' }]}
                 role="radio"
                 aria-checked={themeChoice === 'light'}
                 onclick={() => {
