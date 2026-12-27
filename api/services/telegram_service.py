@@ -26,6 +26,7 @@ billable ``/ask`` LLM call, so the router refuses every delivery with 503
 instead of failing open.
 """
 
+import asyncio
 import hmac
 import logging
 import os
@@ -387,15 +388,15 @@ async def _dispatch(db: Session, command: str, args: str) -> str:
     if command in ("start", "help"):
         return HELP_TEXT
     if command == "note":
-        return _cmd_note(db, args)
+        return await asyncio.to_thread(_cmd_note, db, args)
     if command == "goal":
-        return _cmd_goal(db, args)
+        return await asyncio.to_thread(_cmd_goal, db, args)
     if command == "checkin":
-        return _cmd_checkin(db, args)
+        return await asyncio.to_thread(_cmd_checkin, db, args)
     if command == "ask":
         return await _cmd_ask(db, args)
     if command == "status":
-        return _cmd_status(db)
+        return await asyncio.to_thread(_cmd_status, db)
     return f"Unknown command /{command}. Try /help."
 
 
@@ -440,31 +441,35 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
     }
 
     if not isinstance(text, str) or not text:
-        log_event(db, **base, status="ignored", response="unsupported update type")
+        await asyncio.to_thread(log_event, db, **base, status="ignored", response="unsupported update type")
         return {"handled": False, "reason": "unsupported_update"}
 
-    if _already_processed(db, base["update_id"]):
-        log_event(db, **base, status="ignored", response="duplicate update")
+    if await asyncio.to_thread(_already_processed, db, base["update_id"]):
+        await asyncio.to_thread(log_event, db, **base, status="ignored", response="duplicate update")
         return {"handled": False, "reason": "duplicate"}
 
     if not is_authorized(base["telegram_user_id"]):
-        log_event(db, **base, status="unauthorized", response="sender not in TELEGRAM_ALLOWED_USER_ID")
+        await asyncio.to_thread(
+            log_event, db, **base, status="unauthorized", response="sender not in TELEGRAM_ALLOWED_USER_ID"
+        )
         logger.info("Ignoring Telegram update from unauthorized user %s", base["telegram_user_id"])
         return {"handled": False, "reason": "unauthorized"}
 
     parsed = parse_command(text)
     if parsed is None:
         reply = "I only understand commands. Try /help."
-        log_event(db, **base, command="message", status="processed", response=reply)
+        await asyncio.to_thread(log_event, db, **base, command="message", status="processed", response=reply)
     else:
         command, args = parsed
         try:
             reply = await _dispatch(db, command, args)
-            log_event(db, **base, command=command, status="processed", response=reply)
+            await asyncio.to_thread(log_event, db, **base, command=command, status="processed", response=reply)
         except Exception as exc:
             logger.exception("Telegram command /%s failed", command)
             reply = "Something went wrong processing that command."
-            log_event(db, **base, command=command, status="error", response=reply, error=str(exc)[:1000])
+            await asyncio.to_thread(
+                log_event, db, **base, command=command, status="error", response=reply, error=str(exc)[:1000]
+            )
 
     if base["chat_id"]:
         await send_message(base["chat_id"], reply)

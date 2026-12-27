@@ -6,6 +6,7 @@ ruleset endpoints serve the deterministic filter contract — rules are data
 for the future Tauri enforcement layer, not traffic the API filters.
 """
 
+import asyncio
 import json
 import logging
 from datetime import datetime
@@ -132,8 +133,8 @@ async def record_event(
 ) -> Any:
     """Record a distraction/return/heartbeat event; nag on distractions."""
     try:
-        session, is_distraction = focus_service.record_event(
-            db, user_id, session_id, data.type, data.occurred_at, data.metadata
+        session, is_distraction = await asyncio.to_thread(
+            focus_service.record_event, db, user_id, session_id, data.type, data.occurred_at, data.metadata
         )
     except FocusError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -239,7 +240,7 @@ async def import_rules(
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=422, detail="Import payload is not valid JSON") from exc
     try:
-        ruleset = focus_service.import_ruleset(db, user_id, payload)
+        ruleset = await asyncio.to_thread(focus_service.import_ruleset, db, user_id, payload)
     except FocusError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return _serialize_ruleset(ruleset)
