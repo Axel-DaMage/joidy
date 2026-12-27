@@ -151,7 +151,9 @@
   const editor = createEventEditor({
     data,
     getDefaultDate: () => selectedDay ?? todayKey,
-    getAnchorKey: () => anchorKey,
+    // Ritual blocks land on the day the user sees selected, not on the
+    // persisted navigation cursor.
+    getAnchorKey: () => (locked ? (selectedDay ?? todayKey) : anchorKey),
   });
   const dnd = createCalendarDnd({
     data,
@@ -686,6 +688,8 @@
       initialTitle={editor.initialTitle}
       goals={locked ? lockedGoals : data.goals}
       connected={data.status?.connected ?? false}
+      googleDisconnected={data.status?.connected === false && (data.status.calendars > 0 || data.status.cached_events > 0)}
+      defaultPublish={locked}
       saving={editor.saving}
       onClose={editor.close}
       onSaveTask={editor.saveTask}

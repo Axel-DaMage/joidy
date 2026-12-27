@@ -153,6 +153,10 @@ export function resumeStepIndex(ctx: RitualContext): number {
   if (!saved) return 0;
 
   const match = steps.findIndex((s) => s.id === saved);
+  // Focus picks live only in memory until the ritual completes, so a reload
+  // past Choose would land on an empty Schedule/Launch: pick again instead.
+  const choose = steps.findIndex((s) => s.id === 'choose');
+  if (ctx.primaryGoalId === null && choose >= 0 && match > choose) return choose;
   if (match >= 0) return match;
   // Step ids retired mid-flow keep their resume target: a persisted
   // 'checkin' pointer reopens Choose, where the check-in strip now lives.

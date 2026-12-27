@@ -235,7 +235,7 @@
             {#if isSecondary}<span class="choose-role role-secondary">{$t('ritual.choose.secondary')}</span>{/if}
             {#if cand.reasons.length > 0}
               <span class="choose-reasons">
-                {cand.reasons.map(reasonLabel).join(' · ')}
+                {[...new Set(cand.reasons.map(reasonLabel))].join(' · ')}
               </span>
             {/if}
           </span>
@@ -529,35 +529,25 @@
     color: var(--xp);
   }
 
-  /* Required-pick affordance (#2086 owner review round 3): while no primary
-     is selected the star radios carry a constant --info tint plus a calm
-     breathing halo — continuous motion, never fully at rest, uniform across
-     rows. --info (cyan) is used instead of --xp/--accent (both gold in this
-     palette) so the affordance reads as a contrasting "press me" against
-     the dark surface. It stops the moment a primary is chosen; the global
-     prefers-reduced-motion block in app.css collapses the animation and the
-     explicit gate below matches the .ritual-spinner precedent. */
+  /* Required-pick affordance (#2086 owner review): while no primary is
+     selected the inside of each star fills and blinks. */
   .choose-list.needs-primary .choose-primary-btn {
     color: var(--info);
-    animation: star-beacon 3s ease-in-out infinite;
   }
 
-  @keyframes star-beacon {
-    0%,
-    100% {
-      box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--info) 22%, transparent),
-        0 0 6px color-mix(in srgb, var(--info) 10%, transparent);
-    }
+  .choose-list.needs-primary .choose-primary-btn :global(svg) {
+    fill: currentColor;
+    animation: star-blink 1.2s ease-in-out infinite;
+  }
+
+  @keyframes star-blink {
     50% {
-      box-shadow:
-        0 0 0 1.5px color-mix(in srgb, var(--info) 48%, transparent),
-        0 0 12px color-mix(in srgb, var(--info) 24%, transparent);
+      fill-opacity: 0;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .choose-list.needs-primary .choose-primary-btn {
+    .choose-list.needs-primary .choose-primary-btn :global(svg) {
       animation: none;
     }
   }

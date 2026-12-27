@@ -178,6 +178,7 @@
       "tooltip": "Enfoque {focus} · {xp} XP · {notes} notas"
     },
     "editor": {
+      "googleDisconnected": "Google Calendar está desconectado: este bloque se guardará solo en Joidy. Vuelve a conectarlo en Ajustes.",
       "newEvent": "Nuevo evento",
       "editEvent": "Editar evento",
       "editGoogle": "Evento de Google",

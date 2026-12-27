@@ -179,20 +179,15 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
   }
 
-  /* The embedded locked view owns its own padding — shrink its outer chrome
-     so it reads as part of the step, not a nested page. */
+  /* No outer box or page padding: the takeover itself is the container. */
   .schedule-calendar :global(.calendar-page) {
-    padding: var(--s2) var(--s3);
+    padding: 0;
   }
 
   /* ── Degraded ordering mode (#2086) — flat on the stage (round 2 owner
-     review dropped the inner .card box); the calendar branch above keeps
-     its own boxed panel untouched. */
+     review dropped the inner .card box). */
   .step-card {
     display: flex;
     flex-direction: column;

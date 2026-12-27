@@ -21,7 +21,6 @@
     blockCount = 0,
     lightTaskIds = [],
     focusMins = $bindable(25),
-    primaryNoteTitle = null,
     primaryTemplateTitle = null,
   }: {
     primaryGoal: Goal | null;
@@ -31,9 +30,6 @@
     /** First pomodoro length in minutes — the user picks it here instead of
      * being locked to the global 25-min default. */
     focusMins?: number;
-    /** Title of the primary goal's linked note (goal.note_id → notes list)
-     * — surfaced in the recap so the day's context is visible (#2086). */
-    primaryNoteTitle?: string | null;
     /** Routine template picked for the primary goal while scheduling. */
     primaryTemplateTitle?: string | null;
   } = $props();
@@ -63,19 +59,13 @@
       <span class="launch-role">{$t('ritual.choose.primary')}</span>
     </div>
 
-    <!-- Day detail (#2086 owner review): the selected goal's description,
-         its linked note ("la nota") and the routine template picked while
-         scheduling — a quiet block under the hero. -->
-    {#if primaryGoal?.description || primaryNoteTitle || primaryTemplateTitle}
+    <!-- Day detail (#2086 owner review): the selected goal's description and
+         the routine template picked while scheduling — a quiet block under
+         the hero. -->
+    {#if primaryGoal?.description || primaryTemplateTitle}
       <div class="launch-notes">
         {#if primaryGoal?.description}
           <p class="launch-desc">{primaryGoal.description}</p>
-        {/if}
-        {#if primaryNoteTitle}
-          <span class="launch-note-line">
-            <span class="note-label">{$t('ritual.launch.note')}</span>
-            <span class="note-value">{primaryNoteTitle}</span>
-          </span>
         {/if}
         {#if primaryTemplateTitle}
           <span class="launch-note-line">
@@ -200,6 +190,7 @@
   .launch-primary {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: var(--s3);
     font-size: 18px;
     font-weight: 700;
@@ -209,7 +200,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    flex: 1;
     min-width: 0;
   }
 

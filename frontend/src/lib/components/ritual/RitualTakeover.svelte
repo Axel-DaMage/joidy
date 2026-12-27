@@ -12,7 +12,7 @@
    * the same step.
    */
   import { onMount, tick } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
+
   import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
   import {
@@ -77,7 +77,7 @@
   let shortlist = $state<RitualShortlist | null>(null);
   let shortlistFailed = $state(false);
   let templateNotes = $state<{ id: number; title: string }[]>([]);
-  const noteTitles = new SvelteMap<number, string>();
+
   let carryOver = $state(true);
   // Routine-template picks captured inside the locked calendar (schedule
   // step) — the store is cleared when that step unmounts, so the takeover
@@ -125,12 +125,8 @@
   );
   const primaryGoal = $derived(goals.find((g) => g.id === ctx.primaryGoalId) ?? null);
 
-  // Launch recap detail (#2086 review): the primary goal's linked note title
-  // (goal.note_id → notes list) and the routine template picked while
-  // scheduling, resolved from the copies the takeover keeps.
-  const primaryNoteTitle = $derived(
-    primaryGoal?.note_id != null ? (noteTitles.get(primaryGoal.note_id) ?? null) : null
-  );
+  // Launch recap detail (#2086 review): the routine template picked while
+  // scheduling, resolved from the copy the takeover keeps.
   const primaryTemplateTitle = $derived.by(() => {
     if (ctx.primaryGoalId === null) return null;
     const noteId = templatePicks[ctx.primaryGoalId];
@@ -206,8 +202,6 @@
       templateNotes = notesRes.value
         .filter((n) => n.source_path?.startsWith(`${folder}/`))
         .map((n) => ({ id: n.id, title: n.title }));
-      // Goal-linked note titles for the Launch recap ("la nota").
-      for (const n of notesRes.value) noteTitles.set(n.id, n.title);
     }
 
     ctx.inboxRemaining = inboxItems.length;
@@ -576,7 +570,7 @@
             {:else if currentStep.id === 'launch'}
               <StepLaunch {primaryGoal} secondaryCount={ctx.secondaryGoalIds.length}
                 blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} bind:focusMins
-                {primaryNoteTitle} {primaryTemplateTitle} />
+                {primaryTemplateTitle} />
             {/if}
           </div>
         {/key}
@@ -849,9 +843,8 @@
     outline: none;
   }
 
-  /* The embedded real calendar keeps its own boxed panel — it IS the
-     calendar view, so that surface stays (#2086 round 2); the compact
-     ordering fallback renders flat like the other steps. */
+  /* The embedded real calendar fills the stage; its own panels are the only
+     surfaces. */
   .ritual-step.calendar-step {
     width: 100%;
     height: 100%;
@@ -860,11 +853,6 @@
     align-items: stretch;
     text-align: left;
     overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
-    padding: var(--s3);
-    box-sizing: border-box;
   }
 
   .ritual-foot {

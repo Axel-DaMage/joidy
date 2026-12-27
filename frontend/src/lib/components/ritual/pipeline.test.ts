@@ -216,6 +216,13 @@ describe('resumeStepIndex', () => {
     expect(resumeStepIndex(ctx)).toBe(steps.findIndex((s) => s.id === 'choose'));
   });
 
+  it('reopens Choose when a reload lost the focus picks', () => {
+    const today = makeToday();
+    today.session.startup_step = 'launch';
+    const ctx = makeCtx({ session: today });
+    expect(resumeStepIndex(ctx)).toBe(applicableSteps(ctx).findIndex((s) => s.id === 'choose'));
+  });
+
   it('resumes at the last applicable step when the saved id no longer applies', () => {
     const today = makeToday();
     today.session.startup_step = 'empty'; // inbox now empty → not applicable
