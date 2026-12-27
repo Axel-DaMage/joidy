@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+import yaml
 from config import settings
 from models.note import Note, NoteShare
 from services.auth_service import (
@@ -269,15 +270,26 @@ def authorize_collab_connection(
     return {"allowed": False, "reason": "Missing or invalid authentication token"}
 
 
-_FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 
 
 def _split_yaml_frontmatter(text: str) -> tuple[str, str]:
-    """Split leading YAML frontmatter from a Markdown note body."""
+    """Split leading YAML frontmatter from a Markdown note body.
+
+    Only treats a leading ``--- ... ---`` block as YAML frontmatter when its
+    body parses as a YAML mapping (or empty block), so Markdown horizontal rules
+    surrounding plain prose are left untouched (#771).
+    """
     if not text:
         return "", ""
     match = _FRONTMATTER_RE.match(text)
     if not match:
+        return "", text
+    try:
+        parsed = yaml.safe_load(match.group(1))
+    except yaml.YAMLError:
+        return "", text
+    if parsed is not None and not isinstance(parsed, dict):
         return "", text
     return match.group(0), text[match.end() :]
 
@@ -322,13 +334,24 @@ def persist_crdt_state(
     note.crdt_state = raw_state
 
     if content is not None:
+        from services.gamification_engine import process_event
         from services.note_service import sanitize_content, sync_goals_from_note, sync_note_links, write_to_vault
         from services.sync_service import update_local_mtime
 
-        existing_fm, _ = _split_yaml_frontmatter(note.content or "")
+        old_content = note.content or ""
+        existing_fm, _ = _split_yaml_frontmatter(old_content)
         clean_body = sanitize_content(content)
-        full_content = f"{existing_fm}{clean_body}" if existing_fm else clean_body
+        if existing_fm:
+            sep = "" if (not clean_body or existing_fm.endswith("\n")) else "\n"
+            full_content = f"{existing_fm}{sep}{clean_body}"
+        else:
+            full_content = clean_body
         note.content = full_content
+        process_event(
+            db,
+            "note_edited",
+            {"note_id": note.id, "delta_chars": abs(len(full_content) - len(old_content))},
+        )
         sync_note_links(db, note.id, full_content)
         sync_goals_from_note(db, note.id, full_content)
         db.commit()
