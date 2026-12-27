@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# ESLint warning baseline (#2042) — the ratchet ceiling.
+#
+# Maximum number of ESLint warnings allowed by `npm run lint`
+# (`eslint . --max-warnings=<baseline>`). Pre-existing findings in
+# frontend/eslint.config.js are downgraded to `'warn'` so CI fails on NEW
+# error-severity violations; this ratchet pins the warning count so debt
+# cannot grow invisibly while it is burned down toward 0.
+#
+# Policy:
+#   - Increases (> baseline): FAIL CI — fix the new warnings instead of
+#     raising the number.
+#   - Reductions (< baseline): PASS CI (never blocks burn-down).
+#
+# After fixing warnings, tighten this baseline to lock in the progress:
+#     cd frontend && npm run lint:update-baseline
+56
