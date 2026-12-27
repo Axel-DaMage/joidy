@@ -8,6 +8,13 @@ on:
   schedule:
     - cron: '30 3 * * 1'
 
+# Same semantics as ci.yml (#1261/#1464): cancel in-flight runs only for
+# pull_request; pushes and the weekly schedule queue so every merge keeps
+# its CodeQL signal.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   actions: read
   contents: read
