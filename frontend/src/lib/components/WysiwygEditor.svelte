@@ -202,6 +202,21 @@
         }
       };
 
+      const fallbackOnInitFailure = () => {
+        if (hasSynced) return;
+        // Yjs server unreachable or handshake rejected on open: stop the
+        // reconnect loop so a later reconnect cannot duplicate nodes against
+        // local REST saves, and seed the editor with the existing Markdown (#771).
+        currentProvider.disconnect();
+        currentProvider.destroy();
+        if (provider === currentProvider) provider = null;
+        seedLocalFallback();
+        onCollabStatusChange?.('offline');
+      };
+
+      currentProvider.on('connection-error', fallbackOnInitFailure);
+      currentProvider.on('connection-close', fallbackOnInitFailure);
+
       currentProvider.on('status', (ev: { status: string }) => {
         if (ev.status === 'connected') {
           onCollabStatusChange?.('live');
@@ -209,13 +224,8 @@
           onCollabStatusChange?.('connecting');
         } else {
           if (!hasSynced) {
-            // Yjs server unreachable on open: stop the reconnect loop so a
-            // later reconnect cannot duplicate nodes against local REST saves,
-            // and seed the editor with the existing Markdown body (#771).
-            currentProvider.disconnect();
-            currentProvider.destroy();
-            if (provider === currentProvider) provider = null;
-            seedLocalFallback();
+            fallbackOnInitFailure();
+            return;
           }
           onCollabStatusChange?.('offline');
         }

@@ -173,9 +173,9 @@
   });
 
   function onTagsChange() {
-    if (note && collabStatus === 'live') {
-      // Persist metadata-only tag updates during live collaboration so we
-      // never drop tags or overwrite concurrent CRDT content (#771).
+    if (note && !momentary && collabStatus !== 'disabled') {
+      // Persist metadata-only tag updates when collaboration is active or
+      // temporarily offline so we never queue a stale full-body REST save (#771).
       api.notes.update(note.id, { tags }).catch(() => {});
       return;
     }
@@ -429,7 +429,7 @@
   <NoteEditorContent
     bind:this={contentRef}
     noteId={note?.id ?? null}
-    collabEnabled={Boolean(note?.id)}
+    collabEnabled={Boolean(note?.id) && !momentary}
     onCollaboratorsChange={(users) => (collaborators = users)}
     onCollabStatusChange={(status) => (collabStatus = status)}
     bind:content
