@@ -313,7 +313,7 @@
     align-items: center;
     justify-content: center;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     background: var(--surface);
     color: var(--text-muted);
     cursor: pointer;

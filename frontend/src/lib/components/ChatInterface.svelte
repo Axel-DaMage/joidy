@@ -213,7 +213,7 @@
     min-height: 0;
     background: var(--surface, #0c0c0c);
     border: 1px solid var(--border, #262626);
-    border-radius: var(--r-lg, 8px);
+    border-radius: var(--r);
     overflow: hidden;
   }
   .chat-header {

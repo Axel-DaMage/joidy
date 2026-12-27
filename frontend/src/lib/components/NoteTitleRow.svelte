@@ -42,8 +42,8 @@
   const noteIconPack = $derived(iconMeta.pack || undefined);
 
   function pickIcon(ic: string) {
-    // Note: iconPack frontmatter is no longer written — icon names are
-    // canonical lucide names and the pack is purely a render-time concern.
+    // Write only the canonical lucide icon name; the active icon pack is
+    // resolved at render time.
     updateFrontmatterMany([
       ['icon', ic],
     ]);
@@ -100,7 +100,7 @@
     width: 28px;
     height: 28px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r);
     background: var(--surface);
     color: var(--text-muted);
     cursor: pointer;

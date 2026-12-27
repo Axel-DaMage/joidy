@@ -63,8 +63,7 @@
       </button>
     {/each}
     {#if filter === 'INBOX'}
-      <!-- Persisted legacy value: keep it visible and clearable even though
-           the dedicated chip was removed. -->
+      <!-- Persisted 'INBOX' filter value: keep it visible and clearable as a fallback chip. -->
       <button
         type="button"
         class="gf-chip active"
@@ -113,7 +112,7 @@
     padding: 0 11px;
     background: color-mix(in srgb, var(--surface-hover) 78%, transparent);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     color: var(--text-muted);
     width: min(240px, 24vw);
     flex: 0 0 auto;
@@ -153,7 +152,7 @@
     scrollbar-width: none;
     background: color-mix(in srgb, var(--surface-hover) 56%, transparent);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
   }
   .gf-group::-webkit-scrollbar {
     display: none;
@@ -166,7 +165,7 @@
     gap: 4px;
     height: 26px;
     padding: 0 9px;
-    border-radius: 6px;
+    border-radius: var(--r);
     font-size: 11px;
     line-height: 1;
     font-family: var(--font-sans);

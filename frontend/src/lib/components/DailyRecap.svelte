@@ -14,8 +14,7 @@
   let loading = $state(true);
   let dismissed = $state(false);
 
-  // #1813 — the manual Close day flow is the end-of-day trigger. The recap no
-  // longer appears just because a fixed clock time (previously 20:00) passed.
+  // #1813 — triggered by the manual Close day flow rather than a fixed clock time.
   const STORAGE_KEY = 'joidy-daily-recap-dismissed';
   const today = new Date().toISOString().slice(0, 10);
   let recapRequested = false;

@@ -174,7 +174,7 @@
     width: 32px; height: 32px;
     display: flex; align-items: center; justify-content: center;
     background: var(--xp); color: var(--xp-contrast-text, var(--bg));
-    border: 1px solid var(--xp); border-radius: 8px;
+    border: 1px solid var(--xp); border-radius: var(--r);
     cursor: pointer;
   }
   .new-btn:hover { opacity: 0.85; transform: scale(1.05); }
@@ -183,7 +183,7 @@
     width: 32px; height: 32px;
     display: flex; align-items: center; justify-content: center;
     background: var(--surface); color: var(--text-primary);
-    border: 1px solid var(--border); border-radius: 8px;
+    border: 1px solid var(--border); border-radius: var(--r);
     cursor: pointer; transition: all 0.15s;
   }
   .header-action-btn:hover { background: var(--elevated); border-color: var(--text-muted); transform: scale(1.05); }
@@ -193,7 +193,7 @@
     display: flex; align-items: center; gap: 8px;
     padding: 6px 10px;
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 6px; color: var(--text-muted);
+    border-radius: var(--r); color: var(--text-muted);
     transition: border-color 0.15s;
   }
   .search-row:focus-within { border-color: var(--text-muted); }

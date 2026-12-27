@@ -1,6 +1,5 @@
 <script lang="ts">
-  // Rendered markdown editing pane for the Goal Editor. The raw textarea +
-  // syntax-highlight backdrop + line gutter were replaced by the shared
+  // Rendered markdown editing pane for the Goal Editor, backed by the shared
   // WysiwygEditor (TipTap): markdown rendering is the editing surface itself
   // (Obsidian-style), matching the note editor's default mode.
   // Content lives in the shared `goalEditor` store. The WYSIWYG markdown

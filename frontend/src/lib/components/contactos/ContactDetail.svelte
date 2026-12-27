@@ -188,12 +188,12 @@
     text-align: center;
     color: var(--text-muted);
     border: 1px dashed var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
   }
 
   .detail-card {
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--surface);
     overflow: hidden;
   }
@@ -237,7 +237,7 @@
     width: 30px;
     height: 30px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;

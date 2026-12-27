@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { pie, arc, type PieArcDatum } from 'd3';
+  import { pie, arc, type PieArcDatum } from 'd3-shape';
   import { ChartPie } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import type { AnalyticsOverview } from '$lib/api';

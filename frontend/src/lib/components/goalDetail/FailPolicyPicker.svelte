@@ -37,7 +37,7 @@
     padding: 12px;
     background: var(--surface-hover);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     text-align: left;
     cursor: pointer;
     transition: all 0.2s;

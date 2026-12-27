@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { SvelteDate } from 'svelte/reactivity';
-  import { scaleQuantize } from 'd3';
+  import { scaleQuantize } from 'd3-scale';
   import { CalendarCheck } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';

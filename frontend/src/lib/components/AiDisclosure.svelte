@@ -50,7 +50,7 @@
     line-height: 1.4;
     color: var(--text-muted);
     border: 1px dashed var(--border);
-    border-radius: var(--r-md, 5px);
+    border-radius: var(--r);
     background: var(--surface);
   }
   .ai-disclosure.compact {

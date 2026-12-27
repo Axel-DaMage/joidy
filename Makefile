@@ -1,4 +1,4 @@
-.PHONY: help setup dev dev-d dev-reset prod stop restart logs logs-api logs-ai logs-worker build clean backup restore db-backup db-restore backup-verify sbom api-docs shell-api shell-worker migrate db-health test-api test-ai test-frontend test-frontend-e2e test-frontend-check test lint lint-api fix-permissions install-deps doctor start
+.PHONY: help setup dev dev-d dev-reset prod stop restart logs logs-api logs-ai logs-worker build clean backup restore db-backup db-restore backup-verify sbom api-docs shell-api shell-worker migrate db-health test-api test-ai test-frontend test-frontend-e2e test-frontend-check test lint lint-api docs-check fix-permissions install-deps doctor start
 
 COMPOSE_PROJECT ?= joidy
 DOCKER_COMPOSE := $(shell command -v docker-compose >/dev/null 2>&1 && echo "docker-compose" || (command -v docker >/dev/null 2>&1 && echo "docker compose" || (command -v podman-compose >/dev/null 2>&1 && echo "podman-compose" || (command -v podman >/dev/null 2>&1 && echo "podman compose" || echo "docker compose"))))
@@ -236,8 +236,11 @@ lint-api: ## Docker fallback: compileall syntax check in each backend container 
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm ai-service python -m compileall -q /app || (echo "Syntax errors found in ai-service"; exit 1)
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm worker python -m compileall -q /app || (echo "Syntax errors found in worker"; exit 1)
 
-lint: ## Lint like CI on the host (no Docker): compileall + ruff + ruff format --check + mypy + bandit + frontend svelte-check
+lint: ## Lint like CI on the host (no Docker): compileall + ruff + ruff format --check + mypy + bandit + frontend svelte-check + docs-check
 	bash scripts/lint.sh
+
+docs-check: ## Check docs for broken links/paths, env-var drift and locale key parity
+	python3 scripts/check_docs.py
 
 fix-permissions: ## Clean Docker artifacts and fix project permissions (no sudo needed since #886)
 	bash scripts/fix-permissions.sh

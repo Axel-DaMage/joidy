@@ -443,7 +443,7 @@
     gap: 4px;
     padding: 2px 8px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--surface);
     color: var(--text-secondary);
     font-size: 10px;
