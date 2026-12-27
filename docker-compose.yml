@@ -12,11 +12,20 @@ services:
     # `backup` service below, and in .github/workflows/ci.yml (enforced by
     # scripts/check_postgres_image_sync.sh, #2034). The `pg16` floating tag can
     # still be selected via POSTGRES_IMAGE in .env.
-    image: ${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f}
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-joidy}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in .env}
       POSTGRES_DB: ${POSTGRES_DB:-joidy}
+      # libpq defaults for in-container clients (#2122): any bare `psql` /
+      # `pg_isready` exec'd into this container without -U (ad-hoc docker
+      # exec, third-party healthchecks, agent sessions) defaults to the OS
+      # user "root" and spams the log with
+      #   FATAL: role "root" does not exist
+      # on every probe. Exporting PGUSER/PGDATABASE pins the correct role
+      # and database as the default for every libpq client in the container.
+      PGUSER: ${POSTGRES_USER:-joidy}
+      PGDATABASE: ${POSTGRES_DB:-joidy}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -176,7 +185,7 @@ services:
   # is set in .env; plain `docker compose up` and `make dev` never start it.
   # Manual equivalent: `docker compose --profile backup up -d backup`.
   backup:
-    image: ${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f}
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30}
     profiles: ["backup"]
     # Runs as the host UID/GID when exported by `joidy up` / `make dev` so dumps
     # land on the host filesystem owned by the user, not root.

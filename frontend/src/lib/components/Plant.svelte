@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { plantStageName, globalLevel } from '$lib/stores/gamification';
   import { accentColors } from '$lib/stores/settings';
   import { inView } from '$lib/actions/inView';
@@ -42,14 +43,12 @@
 </script>
 
 <div
-  class="plant-container"
-  class:wilted
-  class:paused={!onScreen}
+  class={['plant-container', { wilted, paused: !onScreen }]}
   style="width:{size}px; height:{size}px;"
   role="img"
   aria-label={$t('plant.stageLabel', { values: { stage: stageName, level: $globalLevel } })}
   title={$t('plant.stageLabel', { values: { stage: stageName, level: $globalLevel } })}
-  use:inView={(v) => (onScreen = v)}
+  {@attach fromAction(inView, () => (v) => (onScreen = v))}
 >
   <svg
     viewBox="0 0 100 120"

@@ -158,10 +158,12 @@ jobs:
               - 'scripts/check_postgres_image_sync.sh'
               - '.github/workflows/ci.yml'
 
-  # Split into three parallel legs (#2010): lint, typecheck and the
-  # postgres-backed suite used to run serially in one job. The `python`
-  # filter covers every tree the lint/typecheck steps touch (they span
-  # api + ai-service + worker + cli); `api` gates the suite itself.
+  # Split into parallel legs (#2010, fast-fail ordering tightened in #2126):
+  # lint, typecheck and the postgres-backed suites used to run serially in
+  # one job — a 5-second ruff failure surfaced only after ~20 min of setup
+  # and test work. The `python` filter covers every tree the lint/typecheck
+  # steps touch (they span api + ai-service + worker + cli); `api` gates the
+  # suite itself.
   # NOTE: `name:` must stay "API Lint & Typecheck" verbatim — it is a
   # required status check context in the branch-protection rulesets;
   # the typecheck moved to api-mypy but the check name is the contract.
@@ -188,14 +190,18 @@ jobs:
           key: ${{ runner.os }}-pip-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
           restore-keys: ${{ runner.os }}-pip-
 
-      - name: Install dependencies
-        working-directory: api
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
-
+      # Zero-dependency gate first (#2126): compileall runs on bare Python,
+      # so a syntax error fails in seconds — before any pip install.
       - name: Check Python syntax
         run: python -m compileall api ai-service worker cli
+
+      # Lint toolchain only (#2126): install JUST the pinned ruff before the
+      # full requirements-dev.txt set (which pulls the api runtime deps via
+      # `-r requirements.txt`), so a ruff failure reports in well under a
+      # minute even on a cold pip cache.
+      - name: Install ruff (pinned)
+        working-directory: api
+        run: pip install "$(grep -E '^ruff==' requirements-dev.txt)"
 
       # Real lint gate (#994): ruff (pinned via requirements-dev.txt) fails on
       # violations; baseline exceptions live in pyproject.toml [tool.ruff.lint].
@@ -203,6 +209,12 @@ jobs:
         run: |
           ruff check api ai-service worker cli
           ruff format --check api ai-service worker cli
+
+      - name: Install dependencies
+        working-directory: api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
 
       # The ruff-pre-commit rev must stay pinned to the same ruff version as
       # requirements-dev.txt so local pre-commit hooks and this gate agree
@@ -293,7 +305,7 @@ jobs:
       postgres:
         # Canonical pin lives in docker-compose.yml (POSTGRES_IMAGE default,
         # #1555); kept in lockstep by scripts/check_postgres_image_sync.sh (#2034).
-        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
         env:
           POSTGRES_USER: joidy
           POSTGRES_PASSWORD: joidy
@@ -388,7 +400,7 @@ jobs:
       postgres:
         # Canonical pin lives in docker-compose.yml (POSTGRES_IMAGE default,
         # #1555); kept in lockstep by scripts/check_postgres_image_sync.sh (#2034).
-        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
         env:
           POSTGRES_USER: joidy
           POSTGRES_PASSWORD: joidy
@@ -521,6 +533,29 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      # Icon-set freshness gate (#2125): lucideSet.gen.ts / phosphorSet.gen.ts
+      # and the reactive wrappers are committed GENERATED files — a stale
+      # regen silently falls back per-icon at runtime instead of failing the
+      # build. Regenerate (needs node_modules, so after npm ci) and require
+      # zero drift — porcelain catches modified AND added/deleted wrappers.
+      - name: Icon-set freshness (generated files must be current)
+        working-directory: frontend
+        run: |
+          python3 scripts/generate_icon_sets.py
+          if [ -n "$(git status --porcelain -- src/lib/icons/)" ]; then
+            git status --porcelain -- src/lib/icons/
+            echo "::error::Generated icon sets are stale — run 'python3 frontend/scripts/generate_icon_sets.py' and commit the result."
+            exit 1
+          fi
+
+      # i18n hygiene gate (#2119): cross-locale key parity generalized to
+      # every catalog file/locale dir + orphan-key ratchet
+      # (scripts/i18n_baseline.txt, same convention as docs_baseline.txt).
+      # Hardcoded user-facing Spanish strings stay gated by
+      # src/locales/locales.test.ts (vitest, below) — not duplicated here.
+      # Pure stdlib — needs no node_modules.
+      - name: i18n locale hygiene (parity + orphan keys)
+        run: python3 scripts/check_i18n.py
       - name: Typecheck
         working-directory: frontend
         run: npm run check
@@ -561,9 +596,15 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-      - name: Unit tests
+      # Coverage floor (#2125): @vitest/coverage-v8 is already configured in
+      # vitest.config.ts (include: src/lib/stores + src/lib/utils) but was
+      # never enabled — bare `vitest run` skips it. Floors = measured totals
+      # on development (local run, 2026-12-28: lines 62.4 / statements 60.2 /
+      # functions 61.3 / branches 54.5) rounded down with headroom;
+      # ratchet up only — matching the api/ai-service/worker convention.
+      - name: Unit tests (vitest + coverage floor)
         working-directory: frontend
-        run: npm run test:run
+        run: npm run test:run -- --coverage --coverage.thresholds.lines=55 --coverage.thresholds.functions=55 --coverage.thresholds.statements=55 --coverage.thresholds.branches=50
 
   cli-tests:
     name: CLI Tests
@@ -639,8 +680,8 @@ jobs:
   #     parallel shards — post-merge verification stays complete, just
   #     parallel (the serial single-worker run hit the 30-min job timeout
   #     and every push run was dying as "cancelled").
-  #   - pull_request: smoke + route-scoped specs on 1-4 shards (one leg
-  #     per spec file, capped at 4), unless shared frontend code changed
+  #   - pull_request: smoke + route-scoped specs on a single shard,
+  #     unless shared frontend code changed
   #     (then the full suite, sharded). Same src/routes/<dir>/ →
   #     e2e/<dir>.spec.ts mapping as before (#1255).
   #   - any event whose diff is docs/metadata-only: e2e is skipped — those
@@ -676,16 +717,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Full-suite parallelism: N runners, each booting its own
           # docker stack + DB and running ~1/N of the suite serially
-          # (workers:1 stays — see playwright.config.ts). Serial runtime
-          # exceeded the 30-min timeout on 2026-11-20; measured ~15-16 min
-          # of tests total across 8 shards on run 45883923669 (~230 tests,
-          # 15 specs) — i.e. only ~2 min of tests per leg, with ~4 min of
-          # fixed setup (image build + stack boot) dominating each leg.
-          # 12 shards keep ~1:15 of tests per leg; raising further adds
-          # fixed-cost legs without shrinking the wall clock much. Do NOT
-          # raise workers instead: tests share the shard's API/DB and are
-          # only serially safe.
-          SHARD_COUNT: '12'
+          # (workers:1 stays — see playwright.config.ts). Since #2011 the
+          # suite is a thin browser-only layer (18 tests, under a minute
+          # serially; the rest runs in vitest) while every leg pays ~4 min
+          # of fixed setup (image build + stack boot), so extra legs only
+          # add cost. Raise this if the suite grows; do NOT raise workers
+          # instead: tests share the shard's API/DB and are only serially
+          # safe.
+          SHARD_COUNT: '1'
         run: |
           set -euo pipefail
 
@@ -744,17 +783,11 @@ jobs:
             ROUTE_DIRS="$(printf '%s\n' "$CHANGED" | grep -oE '^frontend/src/routes/[^/.+]+' | sed 's|^frontend/src/routes/||' | sort -u || true)"
             for dir in $ROUTE_DIRS; do
               case "$dir" in
-                notes)   SPECS="$SPECS e2e/notes.spec.ts e2e/note-editor.spec.ts" ;;
-                goals)   SPECS="$SPECS e2e/goals.spec.ts e2e/goal-editor.spec.ts e2e/analytics.spec.ts" ;;
-                streaks) SPECS="$SPECS e2e/streaks.spec.ts e2e/streak-interactions.spec.ts" ;;
+                goals)   SPECS="$SPECS e2e/analytics.spec.ts" ;;
+                streaks) SPECS="$SPECS e2e/streak-interactions.spec.ts" ;;
                 *)       [ -f "frontend/e2e/${dir}.spec.ts" ] && SPECS="$SPECS e2e/${dir}.spec.ts" ;;
               esac
             done
-
-            # The root page (/) is covered by home + settings specs.
-            if printf '%s\n' "$CHANGED" | grep -q '^frontend/src/routes/+page.svelte'; then
-              SPECS="$SPECS e2e/home.spec.ts e2e/settings.spec.ts"
-            fi
           fi
 
           if [ "$RUN_ALL" = "true" ]; then
@@ -766,29 +799,65 @@ jobs:
               echo "shards=[$SHARDS]"
             } >> "$GITHUB_OUTPUT"
           else
-            # Scoped sets run on up to 4 legs, bounded by the spec count:
-            # --shard splits by test count, so more legs cap how much of a
-            # heavy spec set a single leg can own — under runner load it is
-            # the per-leg test share, not the fixed setup, that pushes a leg
-            # over the job timeout (#1700's 5-spec set put ~25 tests on leg
-            # 1 of 2). A smoke-only scope still runs on a single leg rather
-            # than paying for near-empty ones.
-            SPEC_COUNT="$(printf '%s' "$SPECS" | wc -w)"
-            LEGS="$SPEC_COUNT"
-            [ "$LEGS" -gt 4 ] && LEGS=4
-            [ "$LEGS" -lt 1 ] && LEGS=1
-            SHARDS="$(seq -s, 1 "$LEGS")"
-            echo "Route-scoped specs on $LEGS shard(s): $SPECS"
+            # A scoped set is a subset of an already small suite (#2011), so
+            # it always fits on one leg.
+            echo "Route-scoped specs on 1 shard: $SPECS"
             {
               echo "run=true"
               echo "specs=$SPECS"
-              echo "shards=[$SHARDS]"
+              echo "shards=[1]"
             } >> "$GITHUB_OUTPUT"
           fi
 
+  # Single-shot image build (#2136): the four dev images are built once here
+  # and exported as a workflow artifact; every shard leg then docker-loads
+  # them instead of running its own BuildKit + GHA-cache build. This bounds
+  # the worst case — on a cold cache every one of 12 legs used to pay a full
+  # ~4-min build; now only this job does, and legs pay a fixed ~1-min
+  # download+load. Warm builds (~1 min) still stay on the fast path because
+  # .github/workflows/e2e-image-warm.yml keeps the type=gha scopes alive on
+  # development.
+  e2e-images:
+    name: E2E image build
+    needs: [changes, e2e-plan]
+    if: always() && needs.e2e-plan.outputs.run == 'true' && (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build images (BuildKit GHA cache)
+        uses: ./.github/actions/build-joidy-images
+
+      # Save BOTH tag pairs (d4mag3/joidy-*:latest + joidy-*:dev): they share
+      # the same image IDs so the extra tags are free, and the base compose's
+      # :latest references resolve even if the override order ever changes.
+      # upload-artifact compresses on upload, so the raw tar is the cheapest
+      # form to hand off (no pre-gzip).
+      - name: Export images as a workflow artifact
+        run: |
+          docker save \
+            d4mag3/joidy-api:latest joidy-api:dev \
+            d4mag3/joidy-ai-service:latest joidy-ai-service:dev \
+            d4mag3/joidy-worker:latest joidy-worker:dev \
+            d4mag3/joidy-frontend:latest joidy-frontend:dev \
+            -o "$RUNNER_TEMP/e2e-stack-images.tar"
+
+      - name: Upload image archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-stack-images
+          path: ${{ runner.temp }}/e2e-stack-images.tar
+          retention-days: 1
+          # A failed upload must not silently fall back to a 12-leg rebuild —
+          # fail loudly so the run is retried instead of paying 12 cold builds.
+          if-no-files-found: error
+
   frontend-e2e:
     name: Frontend E2E (Playwright)
-    needs: [changes, e2e-plan]
+    needs: [changes, e2e-plan, e2e-images]
     # run (e2e-plan) decides docs-only/spec scoping; changes.e2e adds the
     # path gate (#2010): backend-only diffs skip the suite — the stack
     # build+boot they do affect is still covered by docker-build.
@@ -811,11 +880,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Shared definitions (#1254): identical image build + stack boot as
-      # docker-build via .github/actions — every shard's build is a
-      # BuildKit GHA cache hit (~1 min for all 4 images), so this costs
-      # little and the definitions can never drift. extra-env adds the
-      # deterministic AUTH_PASSWORD the e2e login helper needs.
+      # Shared definitions (#1254): identical stack boot as docker-build via
+      # .github/actions. The image build moved to the single e2e-images job
+      # (#2136) — legs docker-load the exported archive instead of running
+      # their own BuildKit+GHA-cache build, cutting the dominant per-leg
+      # fixed cost (especially on cold caches, where every leg used to pay
+      # a full ~4-min build). extra-env adds the deterministic AUTH_PASSWORD
+      # the e2e login helper needs.
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -847,8 +918,19 @@ jobs:
         working-directory: frontend
         run: npx vite optimize || echo "::warning::vite optimize failed — the dev server will optimize on boot"
 
-      - name: Build images (BuildKit GHA cache)
-        uses: ./.github/actions/build-joidy-images
+      - name: Download e2e image archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-stack-images
+          path: ${{ runner.temp }}
+
+      # --no-build in boot-joidy-stack's `compose up` turns a missing
+      # joidy-*:dev tag into a loud failure rather than a silent local
+      # rebuild, so a truncated archive can never slip through.
+      - name: Load e2e images into the daemon
+        run: |
+          docker load -i "$RUNNER_TEMP/e2e-stack-images.tar"
+          docker image ls --filter 'reference=joidy-*' --filter 'reference=d4mag3/joidy-*'
 
       - name: Boot dev stack and verify API health
         uses: ./.github/actions/boot-joidy-stack
@@ -902,8 +984,8 @@ jobs:
       # --shard=n/M makes Playwright run only this leg's share of the
       # suite — each shard owns an isolated stack + DB, so tests stay
       # serially safe (workers:1) while the suite runs M× faster.
-      # e2e-plan emits specs only for route-scoped PR runs (1-4 legs
-      # depending on the spec count); empty specs = whole suite.
+      # e2e-plan emits specs only for route-scoped PR runs (one
+      # leg); empty specs = whole suite.
       # GEMINI_API_KEY stays unset so specs exercise the real "AI
       # disabled" path.
       - name: Run e2e suite (shard ${{ matrix.shard }} of ${{ strategy.job-total }})

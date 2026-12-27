@@ -16,9 +16,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
-  class="card padding-{padding}"
-  class:hoverable
-  class:clickable
+  class={[['card padding-', padding].join(''), { hoverable, clickable }]}
   role={clickable ? 'button' : undefined}
   tabindex={clickable ? 0 : undefined}
   onkeydown={(e) => {

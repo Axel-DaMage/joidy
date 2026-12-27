@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { tick } from 'svelte';
   import { ChevronRight, Settings } from '$lib/icons';
       import DynamicIcon from './DynamicIcon.svelte';
@@ -95,10 +96,9 @@
 </script>
 
 <div
-  class="list-scroll"
-  class:scroll-ready={$scrollReady}
+  class={['list-scroll', { 'scroll-ready': $scrollReady }]}
   aria-busy={$notesLoading || $loadingMore}
-  use:registerListScrollEl
+  {@attach fromAction(registerListScrollEl)}
   onscroll={onListScroll}
 >
   {#if $notesLoading}
@@ -107,8 +107,7 @@
       {#each [0, 1, 2, 3, 4, 5] as i (i)}
         <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
         <div
-          class="notes-skeleton-row m-skeleton"
-          class:tree={$viewMode === 'tree'}
+          class={['notes-skeleton-row m-skeleton', { tree: $viewMode === 'tree' }]}
           aria-hidden="true"
         ></div>
       {/each}
@@ -127,9 +126,8 @@
         onScrollChange={onVirtualScrollChange}
         role="tree"
         ariaLabel={$t('notesPage.treeLabel')}
-        let:item
-        let:index
       >
+        {#snippet children(item, index)}
         {#if item.type === 'folder'}
           <div
             class="tree-row folder-row"
@@ -146,7 +144,7 @@
               (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleFolder(item.path))}
             oncontextmenu={(e) => handleContextMenu(e, item)}
           >
-            <span class="chevron" class:open={!$collapsed.has(item.path)}>
+            <span class={['chevron', { open: !$collapsed.has(item.path) }]}>
               <ChevronRight size={11} />
             </span>
             <div class="t-icon">
@@ -165,8 +163,7 @@
           </div>
         {:else}
           <div
-            class="tree-row file-row"
-            class:active={item.note?.id === $selectedNote?.id}
+            class={['tree-row file-row', { active: item.note?.id === $selectedNote?.id }]}
             style="padding-left: {20 + item.depth * 14}px"
             role="treeitem"
             tabindex="0"
@@ -201,6 +198,7 @@
             </button>
           </div>
         {/if}
+        {/snippet}
       </VirtualList>
     {:else}
       <div class="tree-wrap" role="tree" aria-label={$t('notesPage.treeLabel')}>
@@ -222,7 +220,7 @@
                 (e.preventDefault(), toggleFolder(node.path))}
               oncontextmenu={(e) => handleContextMenu(e, node)}
             >
-              <span class="chevron" class:open={!$collapsed.has(node.path)}>
+              <span class={['chevron', { open: !$collapsed.has(node.path) }]}>
                 <ChevronRight size={11} />
               </span>
               <div class="t-icon">
@@ -241,8 +239,7 @@
             </div>
           {:else}
             <div
-              class="tree-row file-row"
-              class:active={node.note?.id === $selectedNote?.id}
+              class={['tree-row file-row', { active: node.note?.id === $selectedNote?.id }]}
               style="padding-left: {20 + node.depth * 14}px"
               role="treeitem"
               tabindex="0"
@@ -292,17 +289,18 @@
         bind:scrollTop={$virtualScrollTop}
         onScrollChange={onVirtualScrollChange}
         onNearBottom={handleNearBottom}
-        let:item
       >
-        <NoteCard
-          note={item}
-          active={$selectedNote?.id === item.id}
-          selected={$selectedNoteIds.has(item.id)}
-          bulkMode={$bulkMode}
-          onSelect={openNote}
-          onToggleSelect={toggleNoteSelection}
-          onCustomize={openFolderCustomizer}
-        />
+        {#snippet children(item)}
+          <NoteCard
+            note={item}
+            active={$selectedNote?.id === item.id}
+            selected={$selectedNoteIds.has(item.id)}
+            bulkMode={$bulkMode}
+            onSelect={openNote}
+            onToggleSelect={toggleNoteSelection}
+            onCustomize={openFolderCustomizer}
+          />
+        {/snippet}
       </VirtualList>
     {:else}
       {#each $filtered as note, i (note.id)}

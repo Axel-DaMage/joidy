@@ -1,0 +1,30 @@
+# Scheduled e2e image warm-up (#2136).
+#
+# The e2e-images job and docker-build both build the four dev images with
+# `type=gha` BuildKit caches scoped per service. GitHub Actions cache
+# entries are evicted after ~7 days without access, so a quiet stretch
+# (weekend, release freeze) turns the next PR's image build cold — the
+# ~4-min-per-leg regression #2136 exists to fix. A daily build on
+# development keeps every scope's cache-to output fresh so the first run
+# after idle time stays on the warm path.
+name: E2E Image Warm
+
+on:
+  schedule:
+    # Daily at 04:17 UTC — off the top-of-the-hour congestion window.
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Warm BuildKit image cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build images (BuildKit GHA cache)
+        uses: ./.github/actions/build-joidy-images
