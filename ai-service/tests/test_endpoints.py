@@ -418,6 +418,34 @@ class TestEmbedEndpoint:
         assert resp.json()["provider"] == "gemini"  # model prefix on cache hit
         ai_enabled.emb.embed.assert_awaited_once()
 
+    def test_concurrent_identical_embed_misses_call_provider_once(self, ai_enabled):
+        import asyncio
+
+        calls = 0
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_embed(content: str) -> list[float]:
+            nonlocal calls
+            calls += 1
+            started.set()
+            await release.wait()
+            return [0.4, 0.5, 0.6]
+
+        ai_enabled.emb.embed = slow_embed
+
+        async def run():
+            req = main.EmbedRequest(note_id=1, content="same text", persist=False, include_vector=True)
+            tasks = [asyncio.create_task(main.embed(req)) for _ in range(8)]
+            await asyncio.wait_for(started.wait(), timeout=5.0)
+            await asyncio.sleep(0)
+            release.set()
+            return await asyncio.gather(*tasks)
+
+        responses = asyncio.run(run())
+        assert calls == 1
+        assert all(r["status"] == "success" and r["embedding"] == [0.4, 0.5, 0.6] for r in responses)
+
     def test_invalid_payload_returns_422(self, ai_disabled):
         resp = _client().post("/embed", json={"note_id": "not-an-int"})
         assert resp.status_code == 422
@@ -457,6 +485,37 @@ class TestClassifyEndpoint:
         assert resp.status_code == 200
         assert resp.json()["status"] == "circuit_open"
         assert resp.json()["suggestions"] == []
+
+    def test_concurrent_identical_classify_misses_call_provider_once(self, ai_enabled):
+        import asyncio
+
+        calls = 0
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_classify(content: str, existing_tags: list[str], prompt: str):
+            nonlocal calls
+            calls += 1
+            started.set()
+            await release.wait()
+            return [{"tag": "coalesced", "confidence": 0.95, "is_new": True}]
+
+        ai_enabled.llm.classify = slow_classify
+
+        async def run():
+            req = main.ClassifyRequest(note_id=1, content="same note", existing_tags=["a", "b"])
+            tasks = [asyncio.create_task(main.classify(req)) for _ in range(8)]
+            await asyncio.wait_for(started.wait(), timeout=5.0)
+            await asyncio.sleep(0)
+            release.set()
+            return await asyncio.gather(*tasks)
+
+        responses = asyncio.run(run())
+        assert calls == 1
+        assert all(
+            r["status"] == "success" and r["suggestions"] == [{"tag": "coalesced", "confidence": 0.95, "is_new": True}]
+            for r in responses
+        )
 
 
 # ── /rag ───────────────────────────────────────────────────────────────
