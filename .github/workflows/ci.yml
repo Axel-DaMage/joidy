@@ -523,6 +523,14 @@ jobs:
             exit 1
           fi
 
+      # i18n hygiene gate (#2119): cross-locale key parity generalized to
+      # every catalog file/locale dir + orphan-key ratchet
+      # (scripts/i18n_baseline.txt, same convention as docs_baseline.txt).
+      # Hardcoded user-facing Spanish strings stay gated by
+      # src/locales/locales.test.ts (vitest, below) — not duplicated here.
+      # Pure stdlib — needs no node_modules.
+      - name: i18n locale hygiene (parity + orphan keys)
+        run: python3 scripts/check_i18n.py
       - name: Typecheck
         working-directory: frontend
         run: npm run check
