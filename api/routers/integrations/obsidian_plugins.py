@@ -310,7 +310,7 @@ async def update_plugin_config(
     try:
         parsed = json.loads(raw_bytes.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Request body must be valid JSON")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Request body must be valid JSON") from None
 
     if not isinstance(parsed, dict):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Config payload must be a JSON object")
