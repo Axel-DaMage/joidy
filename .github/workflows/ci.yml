@@ -622,8 +622,9 @@ jobs:
     name: E2E plan
     needs: changes
     # Required check that other jobs read outputs from: runs even if the
-    # gate failed, in which case nothing is treated as docs-only.
-    if: always()
+    # gate failed, in which case nothing is treated as docs-only. Not
+    # `always()`: a superseded run must not go on to start the e2e shards.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
