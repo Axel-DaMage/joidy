@@ -151,7 +151,7 @@
     flex-direction: column;
     gap: var(--s3);
     align-items: center;
-    width: min(560px, 100%);
+    width: 100%;
     padding: var(--s2) 0;
     text-align: center;
   }
