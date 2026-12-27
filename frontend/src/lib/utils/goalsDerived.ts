@@ -33,7 +33,7 @@ export type GoalsPoolFilter = (typeof VALID_POOL_FILTERS)[number];
 
 export const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-type Translate = (id: string) => string;
+type Translate = (_id: string) => string;
 
 /** Goal list/history wording: ONEOFF reads as open-ended, unlike the pickers. */
 export function temporalityLabels(t: Translate): Record<string, string> {
