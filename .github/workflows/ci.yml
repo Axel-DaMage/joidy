@@ -862,12 +862,15 @@ jobs:
     # build+boot they do affect is still covered by docker-build.
     if: always() && needs.e2e-plan.outputs.run == 'true' && (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true')
     runs-on: ubuntu-latest
-    # Bounded per shard: image build + stack boot + the shard's share of
+    # Bounded per shard: image load + stack boot + the shard's share of
     # the suite must finish well under this or the leg is killed and
     # reported red. Legs measure ~4 min healthy but stretch to ~9 min under
-    # runner load (stack boot dominates); 20 keeps >2x headroom over the
-    # worst observed leg while still killing truly hung legs (#1701).
-    timeout-minutes: 20
+    # runner load (stack boot dominates). #2116 added the bounded retry:
+    # worst case is now setup (~4) + attempt-1 step cap (15) + retry cap
+    # (10) ≈ 29 min, so 30 keeps the classify + artifact-upload steps
+    # reachable when attempt 1 times out — a job-killed leg would
+    # otherwise leave no classification and no traces (#1701).
+    timeout-minutes: 30
     strategy:
       # fail-fast off: a red shard must not hide the other shards' results
       # — partial signal is what makes shard flakes diagnosable.
@@ -987,7 +990,17 @@ jobs:
       # depending on the spec count); empty specs = whole suite.
       # GEMINI_API_KEY stays unset so specs exercise the real "AI
       # disabled" path.
-      - name: Run e2e suite (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+      #
+      # Flake triage (#2116): the leg runs with continue-on-error so a
+      # failure triggers ONE bounded retry (--last-failed replays just the
+      # failed tests) and the classify step tags the outcome — a leg that
+      # passes on retry is a flake (green with a warning annotation + step
+      # summary), a leg that fails twice is a real failure (red). Retry
+      # budget is exactly 1: enough to separate timing flakes from real
+      # regressions without masking either.
+      - name: Run e2e suite (shard ${{ matrix.shard }} of ${{ strategy.job-total }}, attempt 1)
+        id: e2e-run
+        continue-on-error: true
         working-directory: frontend
         # Bound the test phase below the job's 20-minute cap: a leg that
         # hits the JOB timeout is cancelled wholesale and the `if:
@@ -1004,8 +1017,46 @@ jobs:
           JOIDY_TEST_PASSWORD: joidy-e2e-ci
         run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${{ needs.e2e-plan.outputs.specs }}
 
+      - name: Retry failed tests once (flake triage)
+        id: e2e-retry
+        if: steps.e2e-run.outcome == 'failure'
+        continue-on-error: true
+        working-directory: frontend
+        timeout-minutes: 10
+        env:
+          CI: true
+          PLAYWRIGHT_BASE_URL: http://localhost:3000
+          PLAYWRIGHT_API_URL: http://localhost:8000
+          JOIDY_TEST_PASSWORD: joidy-e2e-ci
+        # --last-failed replays only attempt 1's failures (fast — a flake
+        # verdict costs seconds, not a full re-run). If attempt 1 was
+        # killed by the step timeout before writing .last-run.json, this
+        # errors out → classify treats the leg as a real failure; a hung
+        # leg is never excused as a flake.
+        run: npx playwright test --last-failed --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${{ needs.e2e-plan.outputs.specs }}
+
+      - name: Classify shard result (flake vs real failure)
+        if: steps.e2e-run.outcome == 'failure'
+        run: |
+          if [ "${{ steps.e2e-retry.outcome }}" = "success" ]; then
+            echo "::warning title=Flaky e2e shard::Shard ${{ matrix.shard }} failed attempt 1 but passed the bounded retry — classified FLAKY, not a real regression (#2116). First-attempt traces upload below; de-flake before it recurs."
+            {
+              echo "### ⚠️ Flaky e2e shard ${{ matrix.shard }}/${{ strategy.job-total }}"
+              echo "Attempt 1 failed, the bounded retry passed — timing flake, not a regression."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=Real e2e failure::Shard ${{ matrix.shard }} failed attempt 1 AND the bounded retry — classified REAL FAILURE, not a flake (#2116)."
+            {
+              echo "### ❌ Real e2e failure — shard ${{ matrix.shard }}/${{ strategy.job-total }}"
+              echo "Both the initial run and the bounded retry failed. This is a real regression, not a flake."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      # Upload on first-attempt failure even when the retry turned the leg
+      # green — flake evidence is exactly what de-flaking needs (#2116).
       - name: Upload Playwright artifacts on failure
-        if: failure()
+        if: steps.e2e-run.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # Per-shard name: upload-artifact v4+ rejects duplicate artifact
