@@ -16,19 +16,4 @@
 #
 # After fixing documented debt, regenerate this file:
 #     python3 scripts/check_docs.py --update
-path AGENTS.md -> scripts/generate_icon_sets.py
 path docs/I18N.md -> frontend/src/lib/i18n/
-path docs/ai-service.md -> ai-service/gemini_client.py
-path docs/frontend.md -> components/ActivityProgress.svelte
-path docs/frontend.md -> components/Badge.svelte
-path docs/frontend.md -> components/ErrorBoundary.svelte
-path docs/frontend.md -> components/FileTree.svelte
-path docs/frontend.md -> components/GoalCard.svelte
-path docs/frontend.md -> components/KnowledgeGraph.svelte
-path docs/frontend.md -> components/Modal.svelte
-path docs/frontend.md -> components/NoteSearch.svelte
-path docs/frontend.md -> components/Skeleton.svelte
-path docs/frontend.md -> components/Spinner.svelte
-path docs/frontend.md -> components/StreakCounter.svelte
-path docs/frontend.md -> components/ThemePicker.svelte
-path docs/frontend.md -> components/TutorialOverlay.svelte

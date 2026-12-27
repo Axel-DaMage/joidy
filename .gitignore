@@ -19,6 +19,7 @@ build/
 *.egg
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 frontend/coverage/
@@ -52,6 +53,10 @@ scratch/
 
 # Root-level screenshots (keep images out of the repo root)
 /*.png
+
+# Agent/git worktrees (local only, never commit)
+.worktrees/
+.devin-worktrees/
 
 # Editor
 .vscode/

@@ -139,7 +139,7 @@ Three concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debou
 - The wrappers are drop-in replacements for the lucide exports: same names, same props (`size`, `color`, `strokeWidth`, …), and they keep working as component values (`icon: Moon` in config objects).
 - **Dynamic icons** (icon name comes from data/config): use `<DynamicIcon name={iconName} />` or `<StreakIcon name={streak.icon} />` — both resolve through the same pack-reactive layer with emoji fallback.
 - Never use `<DynamicIcon name="StaticName" />` with a hardcoded string — import the wrapper from `$lib/icons` instead.
-- Implementation: `lib/icons/IconBase.svelte` resolves canonical lucide names per pack; `lucideSet.gen.ts`/`phosphorSet.gen.ts`/`wrappers/` are GENERATED — re-run `python3 scripts/generate_icon_sets.py` after adding any new icon import. Phosphor loads as a single lazy chunk on first activation; unmapped names fall back to lucide per-icon.
+- Implementation: `lib/icons/IconBase.svelte` resolves canonical lucide names per pack; `lucideSet.gen.ts`/`phosphorSet.gen.ts`/`wrappers/` are GENERATED — re-run `python3 frontend/scripts/generate_icon_sets.py` after adding any new icon import. Phosphor loads as a single lazy chunk on first activation; unmapped names fall back to lucide per-icon.
 
 #### Motion System (#1657)
 - Shared animation language extracted from `lib/components/analytics/`. Two layers, both in `lib/utils/motion.ts` (Svelte transitions + JS helpers) and `app.css` (CSS utilities, section "Motion system").
