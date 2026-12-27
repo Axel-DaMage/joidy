@@ -17,6 +17,7 @@
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import FocusMode from '$lib/components/FocusMode.svelte';
   import Toast from '$lib/components/Toast.svelte';
+  import UpdateToast from '$lib/components/UpdateToast.svelte';
   import StatusBarGitHub from '$lib/components/StatusBarGitHub.svelte';
   import StatusBarTimers from '$lib/components/StatusBarTimers.svelte';
   import Login from '$lib/components/Login.svelte';
@@ -525,25 +526,6 @@
         </div>
       {/if}
 
-      {#if $showUpdateBanner && $waitingWorker}
-        <div class="pwa-banner" transition:fade={{ duration: 150 }}>
-          <DynamicIcon name="RefreshCw" size={13} />
-          <span>{$t('pwa.updateAvailable')}</span>
-          <div class="pwa-actions">
-            <button class="pwa-btn pwa-install" onclick={() => applyServiceWorkerUpdate()}
-              >{$t('pwa.update')}</button
-            >
-            <button
-              class="pwa-btn pwa-dismiss"
-              aria-label={$t('pwa.closeUpdateNotice')}
-              onclick={() => showUpdateBanner.set(false)}
-            >
-              <DynamicIcon name="X" size={12} />
-            </button>
-          </div>
-        </div>
-      {/if}
-
       {#if !$appHeaderTabs}
         <div style="flex:1;"></div>
       {/if}
@@ -693,19 +675,25 @@
 
     <!-- Status bar -->
     <footer class="app-statusbar">
-      <button
-        type="button"
-        class="statusbar-version-btn"
-        title={$t('layout.testNotification')}
-        aria-label={$t('layout.testNotification')}
-        onclick={() => {
-          showNotification($t('layout.testNotifInfo'), 'info');
-          // intentional: one-shots target the notification store, not
-          // component state — safe to outlive the layout (#1003)
-          setTimeout(() => showNotification($t('layout.testNotifSuccess'), 'success'), 600);
-          setTimeout(() => showNotification($t('layout.testNotifLevel'), 'level'), 1200);
-        }}>joidy v{__APP_VERSION__}{#if $devMode && __GIT_SHA__}&nbsp;<span class="mono">({__GIT_SHA__})</span>{/if}</button
-      >
+      <!-- #2087 — the version is display-only text; the click-to-test-
+           notifications easter egg only exists while dev mode is on. -->
+      {#if $devMode}
+        <button
+          type="button"
+          class="statusbar-version-btn"
+          title={$t('layout.testNotification')}
+          aria-label={$t('layout.testNotification')}
+          onclick={() => {
+            showNotification($t('layout.testNotifInfo'), 'info');
+            // intentional: one-shots target the notification store, not
+            // component state — safe to outlive the layout (#1003)
+            setTimeout(() => showNotification($t('layout.testNotifSuccess'), 'success'), 600);
+            setTimeout(() => showNotification($t('layout.testNotifLevel'), 'level'), 1200);
+          }}>joidy v{__APP_VERSION__}{#if __GIT_SHA__}&nbsp;<span class="mono">({__GIT_SHA__})</span>{/if}</button
+        >
+      {:else}
+        <span class="statusbar-version">joidy v{__APP_VERSION__}</span>
+      {/if}
 
       <!-- #1662 — every status-bar pill is a real link: nothing in the
            footer stays dead. Each lands on its canonical view. -->
@@ -817,22 +805,31 @@
   {/if}
 {/if}
 
-<!-- Stale-chunk prompt (#1459): shown when a lazy import failed after the
-     guarded auto-reload was already spent. Top-level so it overlays every
-     branch — boot screen, setup wizard, login and the app shell. -->
-{#if $chunkUpdateAvailable}
-  <div class="chunk-update-banner" role="alert" transition:fade={{ duration: 150 }}>
-    <DynamicIcon name="RefreshCw" size={13} />
-    <span>{$t('pwa.updateAvailable')}</span>
-    <button class="btn btn-primary chunk-reload-btn" onclick={() => window.location.reload()}>
-      {$t('common.reload')}
-    </button>
-    <button
-      class="chunk-dismiss"
-      aria-label={$t('common.close')}
-      onclick={() => chunkUpdateAvailable.set(false)}
-    >
-      <DynamicIcon name="X" size={12} />
-    </button>
+<!-- Update notifications (#2087): the SW update CTA and the stale-chunk
+     prompt (#1459) share one sticky stack anchored bottom-left, above the
+     status bar. Top-level so they overlay every branch — boot screen, setup
+     wizard, login and the app shell. Dismissal is session-only (in-memory
+     store flags); a new waiting-SW event re-shows the update toast. -->
+{#if ($showUpdateBanner && $waitingWorker) || $chunkUpdateAvailable}
+  <div class="update-toast-stack">
+    {#if $showUpdateBanner && $waitingWorker}
+      <UpdateToast
+        message={$t('pwa.updateAvailable')}
+        actionLabel={$t('pwa.update')}
+        onAction={() => applyServiceWorkerUpdate()}
+        dismissLabel={$t('pwa.closeUpdateNotice')}
+        onDismiss={() => showUpdateBanner.set(false)}
+      />
+    {/if}
+    {#if $chunkUpdateAvailable}
+      <UpdateToast
+        role="alert"
+        message={$t('pwa.updateAvailable')}
+        actionLabel={$t('common.reload')}
+        onAction={() => window.location.reload()}
+        dismissLabel={$t('common.close')}
+        onDismiss={() => chunkUpdateAvailable.set(false)}
+      />
+    {/if}
   </div>
 {/if}
