@@ -61,18 +61,41 @@ joidy/
 ├── ai-service/             # Servicio de IA
 │   ├── main.py
 │   ├── config.py
-│   ├── gemini_client.py
 │   ├── database.py
 │   ├── rate_limiter.py
-│   └── cost_tracker.py
+│   ├── cost_tracker.py
+│   ├── circuit_breaker.py
+│   ├── response_cache.py
+│   ├── plan_suggest.py
+│   ├── logging_config.py
+│   ├── clients/            # Factory de proveedores LLM
+│   │   ├── factory.py
+│   │   ├── base.py
+│   │   ├── fallback.py
+│   │   ├── retry.py
+│   │   ├── prompts.py
+│   │   ├── httpx_utils.py
+│   │   ├── gemini.py
+│   │   ├── openai.py
+│   │   ├── anthropic.py
+│   │   ├── cohere.py
+│   │   ├── ollama.py
+│   │   └── openrouter.py
+│   └── tests/              # Tests (pytest)
 │
 ├── worker/                 # Tareas background
 │   ├── main.py             # Entry point
 │   ├── config.py
+│   ├── metrics_server.py   # HTTP /metrics + /health (puerto 8001 interno)
+│   ├── auth.py
+│   ├── task_status.py
+│   ├── logging_config.py
 │   ├── watchers/
 │   │   └── vault_watcher.py
-│   └── tasks/
-│       └── joidy_daily_writer.py
+│   ├── tasks/
+│   │   ├── joidy_daily_writer.py
+│   │   └── calendar_sync.py
+│   └── tests/              # Tests (pytest)
 │
 ├── frontend/              # Frontend SvelteKit
 │   ├── src/
@@ -80,13 +103,19 @@ joidy/
 │   │   ├── lib/
 │   │   │   ├── components/
 │   │   │   ├── stores/
+│   │   │   ├── icons/
+│   │   │   ├── actions/
+│   │   │   ├── utils/
 │   │   │   └── api.ts
+│   │   ├── locales/        # i18n (en/, es/)
+│   │   ├── service-worker/
+│   │   ├── app.html
 │   │   └── app.css
 │   ├── package.json
 │   └── vite.config.ts
 │
 ├── docs/                  # Documentación
-├── data/                  # Datos (DB, uploads)
+├── data/                  # Datos (DB, uploads) — generado por `make setup`
 ├── docker-compose.yml    # Definición de servicios
 ├── docker-compose.dev.yml # Overrides desarrollo
 ├── Makefile              # Comandos
@@ -100,12 +129,16 @@ joidy/
 
 ### 3.1 Linux/Mac (Makefile)
 
+Comandos más comunes. La lista completa y al día está en `make help`.
+
 | Comando | Descripción |
 |---------|-------------|
 | `make start` | Setup + iniciar servicios (interactivo) |
+| `make setup` | Setup inicial: copia .env y crea directorios de datos |
 | `make dev` | Iniciar en modo desarrollo |
 | `make dev-d` | Iniciar en background |
 | `make dev-reset` | Reiniciar desde cero (borra datos) |
+| `make prod` | Iniciar en modo producción |
 | `make stop` | Detener servicios |
 | `make restart` | Reiniciar servicios |
 | `make logs` | Ver todos los logs |
@@ -116,7 +149,19 @@ joidy/
 | `make shell-worker` | Shell en contenedor worker |
 | `make migrate` | Ejecutar migraciones |
 | `make db-health` | Verificar base de datos |
-| `make test-api` | Ejecutar tests |
+| `make backup` | Backup completo de datos de usuario |
+| `make db-backup` | Dump de la base de datos (pg_dump) |
+| `make db-restore` | Restaurar un dump: `make db-restore FILE=...` |
+| `make backup-verify` | Verificar backup: dump → restore en DB desechable |
+| `make test` | Suite completa (API + AI service + frontend) |
+| `make test-api` | Tests de la API |
+| `make test-ai` | Tests del AI service |
+| `make test-frontend` | Tests unitarios del frontend (vitest) |
+| `make test-frontend-e2e` | Tests E2E (Playwright, requiere `make dev`) |
+| `make lint` | Lint con paridad CI en el host (ruff + mypy + bandit + svelte-check) |
+| `make sbom` | Generar SBOMs (SPDX + CycloneDX) en ./sbom/ |
+| `make doctor` | Verificar prerequisitos |
+| `make fix-permissions` | Limpiar artefactos Docker y arreglar permisos |
 | `make build` | Rebuild imágenes |
 | `make clean` | Limpiar contenedores |
 
@@ -480,9 +525,10 @@ def GetUser(id):
 
 ### 11.1 Hot Reload
 
-El código fuente está montado como volumen:
-- Frontend: `frontend/src` → `/app/src`
+El código fuente está montado como volumen (ver `docker-compose.dev.yml`):
+- Frontend: `frontend` → `/app` (todo el directorio; `node_modules` excluido vía volumen anónimo)
 - API: `api` → `/app`
+- AI service: `ai-service` → `/app`
 - Worker: `worker` → `/app`
 
 Los cambios se reflejan automáticamente.

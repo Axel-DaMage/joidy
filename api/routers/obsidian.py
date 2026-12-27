@@ -31,7 +31,7 @@ from typing import Any
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, StrictFloat, StrictInt, field_validator
 from services.auth_service import _connection_host, _effective_auth_password, _is_loopback, get_current_user_id
 from services.sync_service import to_utc_naive
 from services.webhook_sync import process_webhook_event
@@ -42,13 +42,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/webhook/obsidian", tags=["obsidian"])
 
 
+# Upper bound for Unix timestamps passed to datetime.fromtimestamp (year 9999 UTC).
+# Values outside [0, _MAX_UNIX_TIMESTAMP] raise OverflowError / ValueError on Linux.
+_MAX_UNIX_TIMESTAMP = 253_402_300_799
+_MAX_WEBHOOK_PATH_LENGTH = 4096
+_MAX_WEBHOOK_CONTENT_LENGTH = 1_000_000
+
+
 class ObsidianWebhookIn(BaseModel):
     """Payload for the Obsidian webhook."""
 
-    event: str
-    path: str
-    content: str | None = None
-    mtime: int | None = None
+    event: str = Field(..., min_length=1, max_length=16)
+    path: str = Field(..., min_length=1, max_length=_MAX_WEBHOOK_PATH_LENGTH)
+    content: str | None = Field(default=None, max_length=_MAX_WEBHOOK_CONTENT_LENGTH)
+    mtime: StrictInt | None = Field(default=None, ge=0, le=_MAX_UNIX_TIMESTAMP)
 
     @field_validator("event")
     @classmethod
@@ -57,6 +64,31 @@ class ObsidianWebhookIn(BaseModel):
         if v not in ("create", "update", "delete"):
             raise ValueError("event must be 'create', 'update', or 'delete'")
         return v
+
+
+class ObsidianWebhookOut(BaseModel):
+    """Response for the Obsidian webhook."""
+
+    status: str
+    note_id: int | None = None
+    action: str
+    conflict: bool
+
+
+class ObsidianLegacyWebhookIn(BaseModel):
+    """Payload for the legacy Obsidian webhook."""
+
+    note_id: StrictInt = Field(..., ge=1)
+    path: str | None = Field(default=None, max_length=_MAX_WEBHOOK_PATH_LENGTH)
+    remote_mtime: StrictFloat | None = Field(default=None, ge=0, le=_MAX_UNIX_TIMESTAMP, allow_inf_nan=False)
+
+
+class ObsidianLegacyWebhookOut(BaseModel):
+    """Response for the legacy Obsidian webhook."""
+
+    status: str
+    note_id: int
+    conflict: bool
 
 
 def _verify_access(request: Request, secret: str, db: Session) -> None:
@@ -117,7 +149,7 @@ def _conflict_writes_allowed(secret: str) -> bool:
     return bool(settings.obsidian_webhook_secret) and secret == settings.obsidian_webhook_secret
 
 
-@router.post("")
+@router.post("", response_model=ObsidianWebhookOut)
 def obsidian_webhook(
     payload: ObsidianWebhookIn,
     request: Request,
@@ -150,9 +182,9 @@ def obsidian_webhook(
         raise HTTPException(status_code=500, detail="Internal sync error")
 
 
-@router.post("/legacy")
+@router.post("/legacy", response_model=ObsidianLegacyWebhookOut)
 def obsidian_webhook_legacy(
-    payload: dict,
+    payload: ObsidianLegacyWebhookIn,
     request: Request,
     secret: str = Query(default=""),
     db: Session = Depends(get_db),
@@ -166,11 +198,8 @@ def obsidian_webhook_legacy(
 
     from models.sync_state import SyncState
 
-    note_id = payload.get("note_id")
-    remote_mtime = payload.get("remote_mtime")
-
-    if not note_id:
-        raise HTTPException(status_code=400, detail="note_id is required")
+    note_id = payload.note_id
+    remote_mtime = payload.remote_mtime
 
     sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
     if not sync:

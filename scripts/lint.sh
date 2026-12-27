@@ -8,10 +8,12 @@
 #      pin in requirements-dev.txt (#1586; always runs, no tools needed)
 #   4. requirements-dev sync — per-service copies must match the repo-root
 #      canonical pins (#1557; always runs, no tools needed)
-#   5. mypy — one invocation per service                   (typecheck)
-#   6. bandit -lll -iii (tests excluded, like CI)          (security)
-#   7. npm run check (svelte-check) if frontend deps exist (typecheck)
-#   8. scripts/check_docs.py                               (docs drift)
+#   5. env docs sync — every variable in .env.example must be documented in
+#      docs/configuration.md (#1992; always runs, no tools needed)
+#   6. mypy — one invocation per service                   (typecheck)
+#   7. bandit -lll -iii (tests excluded, like CI)          (security)
+#   8. npm run check (svelte-check) if frontend deps exist (typecheck)
+#   9. scripts/check_docs.py                               (docs drift)
 #
 # Versions are pinned in the repo-root requirements-dev.txt so local output
 # matches CI:
@@ -120,7 +122,15 @@ gate "requirements-dev sync — service copies vs root requirements-dev.txt"
 run bash scripts/check_requirements_dev_sync.sh \
     && echo -e "${GREEN}✓${NC} requirements-dev sync passed"
 
-# ── 5. Mypy (one invocation per service, same as CI) ────────────────────────
+# ── 5. .env.example vs docs/configuration.md sync (always runs — pure text) ─
+# Every variable in .env.example (active and commented optional) must be
+# documented in docs/configuration.md (#1992). Shared with the api-lint CI
+# job via check_env_docs_sync.sh.
+gate "env docs sync — .env.example vs docs/configuration.md"
+run bash scripts/check_env_docs_sync.sh \
+    && echo -e "${GREEN}✓${NC} env docs sync passed"
+
+# ── 6. Mypy (one invocation per service, same as CI) ────────────────────────
 gate "mypy — per-service typecheck"
 if [ -n "$MYPY" ]; then
     for svc in api ai-service worker; do
@@ -135,7 +145,7 @@ else
     skip "mypy not installed (pip install -r requirements-dev.txt)"
 fi
 
-# ── 6. Bandit (same flags as the security CI job) ───────────────────────────
+# ── 7. Bandit (same flags as the security CI job) ───────────────────────────
 gate "bandit — security scan (-lll -iii, tests excluded)"
 if [ -n "$BANDIT" ]; then
     run "$BANDIT" -r api/ ai-service/ worker/ -lll -iii -x api/tests,ai-service/tests,worker/tests -q \
@@ -144,7 +154,7 @@ else
     skip "bandit not installed (pip install -r requirements-dev.txt)"
 fi
 
-# ── 7. Frontend typecheck (same as the frontend-check CI job) ───────────────
+# ── 8. Frontend typecheck (same as the frontend-check CI job) ───────────────
 gate "frontend — npm run check (svelte-check)"
 if [ -d "$PROJECT_ROOT/frontend/node_modules" ] && command -v npm >/dev/null 2>&1; then
     (cd frontend && npm run check)
@@ -156,7 +166,7 @@ else
     skip "frontend deps missing (cd frontend && npm ci)"
 fi
 
-# ── 8. Docs drift check (same as the docs-check CI job) ─────────────────────
+# ── 9. Docs drift check (same as the docs-check CI job) ─────────────────────
 gate "docs-check — references, links, env-var coverage, locale parity"
 if [ -n "$PYTHON" ]; then
     run "$PYTHON" scripts/check_docs.py \
