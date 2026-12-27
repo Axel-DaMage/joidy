@@ -1839,10 +1839,14 @@
     "noTopics": "No se detectaron temas con suficientes notas. Sigue escribiendo para que emerjan patrones."
   },
   "streakStats": {
+    "title": "Resumen global",
     "active": "Activas",
     "archived": "Archivadas",
     "record": "Récord",
-    "longestStreak": "Racha más larga:"
+    "longestStreak": "Racha más larga:",
+    "days": "días",
+    "daysTracked": "{count} días trackeados",
+    "totalCheckins": "{count} check-ins totales"
   },
   "streakList": {
     "title": "Rachas",
@@ -2032,6 +2036,7 @@
     "current": "Actual",
     "best": "Mejor",
     "checkIns": "Check-ins",
+    "activity": "Actividad",
     "loadingCalendar": "Cargando calendario...",
     "startDate": "Inicio",
     "targetDate": "Objetivo",

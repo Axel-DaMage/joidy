@@ -1839,10 +1839,14 @@
     "noTopics": "No topics detected with enough notes. Keep writing for patterns to emerge."
   },
   "streakStats": {
+    "title": "Global summary",
     "active": "Active",
     "archived": "Archived",
     "record": "Record",
-    "longestStreak": "Longest streak:"
+    "longestStreak": "Longest streak:",
+    "days": "days",
+    "daysTracked": "{count} days tracked",
+    "totalCheckins": "{count} total check-ins"
   },
   "streakList": {
     "title": "Streaks",
@@ -2032,6 +2036,7 @@
     "current": "Current",
     "best": "Best",
     "checkIns": "Check-ins",
+    "activity": "Activity",
     "loadingCalendar": "Loading calendar...",
     "startDate": "Start",
     "targetDate": "Target",
