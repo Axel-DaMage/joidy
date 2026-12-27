@@ -147,6 +147,31 @@ def test_put_plugin_config_writes_db_and_vault(client: TestClient, db_session, t
     assert client.get("/integrations/obsidian/plugins/obsidian-git/config").json() == new_cfg
 
 
+def test_put_plugin_config_resolves_mismatched_folder_name(client: TestClient, db_session, tmp_path: Path, monkeypatch):
+    actual_dir = tmp_path / ".obsidian" / "plugins" / "custom-git-folder"
+    actual_dir.mkdir(parents=True)
+    (actual_dir / "manifest.json").write_text(
+        json.dumps({"id": "obsidian-git", "name": "Git", "version": "2.24.0"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(plugins_router.settings, "obsidian_vault_path", str(tmp_path))
+
+    db_session.add(
+        ObsidianPluginConfig(
+            plugin_id="obsidian-git",
+            plugin_name="Git",
+            version="2.24.0",
+            config_json={},
+        )
+    )
+    db_session.commit()
+
+    resp = client.put("/integrations/obsidian/plugins/obsidian-git/config", json={"autoSaveInterval": 7})
+    assert resp.status_code == 200
+    assert resp.json()["written_to_vault"] is True
+    assert json.loads((actual_dir / "data.json").read_text(encoding="utf-8")) == {"autoSaveInterval": 7}
+
+
 def test_put_plugin_config_validation_and_404(client: TestClient, db_session):
     db_session.add(
         ObsidianPluginConfig(

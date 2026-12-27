@@ -107,6 +107,50 @@ def _to_out(row: ObsidianPluginConfig) -> ObsidianPluginOut:
     )
 
 
+def _find_plugin_dir(plugins_root: Path, plugin_id: str) -> Path | None:
+    """Locate the vault directory for ``plugin_id`` by scanning ``plugins_root``.
+
+    Resolves the folder via ``manifest.json["id"]`` (handling folders whose
+    name differs from the manifest ID) and never interpolates ``plugin_id``
+    directly into a filesystem path.
+    """
+    if not plugins_root.is_dir():
+        return None
+    try:
+        resolved_root = plugins_root.resolve()
+        entries = sorted(plugins_root.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return None
+
+    name_fallback: Path | None = None
+    for entry in entries:
+        if entry.name.startswith(".") or not entry.is_dir():
+            continue
+        try:
+            resolved_entry = entry.resolve()
+            resolved_entry.relative_to(resolved_root)
+        except (OSError, ValueError):
+            continue
+
+        manifest_path = resolved_entry / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                manifest = None
+            if isinstance(manifest, dict):
+                raw_id = manifest.get("id")
+                declared_id = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else entry.name
+                if declared_id == plugin_id:
+                    return resolved_entry
+                continue
+
+        if entry.name == plugin_id and name_fallback is None:
+            name_fallback = resolved_entry
+
+    return name_fallback
+
+
 def _write_vault_data_json(plugin_id: str, config: dict[str, Any]) -> bool:
     """Write ``data.json`` to the vault's plugin directory when it exists.
 
@@ -114,15 +158,8 @@ def _write_vault_data_json(plugin_id: str, config: dict[str, Any]) -> bool:
     a crafted plugin ID or symlink can never write outside the plugins folder.
     """
     plugins_root = Path(settings.obsidian_vault_path) / ".obsidian" / "plugins"
-    if not plugins_root.is_dir():
-        return False
-    try:
-        resolved_root = plugins_root.resolve()
-        plugin_dir = (plugins_root / plugin_id).resolve()
-        plugin_dir.relative_to(resolved_root)
-    except (OSError, ValueError):
-        return False
-    if not plugin_dir.is_dir():
+    plugin_dir = _find_plugin_dir(plugins_root, plugin_id)
+    if plugin_dir is None:
         return False
     data_path = plugin_dir / "data.json"
     try:
