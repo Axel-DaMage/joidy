@@ -1062,7 +1062,8 @@
     },
     "tabPlanning": "Planificación",
     "tabHistory": "Historial",
-    "loadError": "No se pudieron cargar los objetivos."
+    "loadError": "No se pudieron cargar los objetivos.",
+    "discardConfirmMessage": "¿Descartar «{title}» del Inbox? Esta acción no se puede deshacer."
   },
   "analyticsPage": {
     "loading": "Cargando analíticas…",
@@ -1759,8 +1760,7 @@
     "previewPaneLabel": "Vista previa de markdown",
     "propertiesPaneLabel": "Propiedades del objetivo",
     "markPending": "Marcar como pendiente",
-    "deleteConfirmHint": "Haz clic de nuevo para eliminar",
-    "deleteConfirm": "¿Eliminar?"
+    "deleteConfirmMessage": "¿Eliminar el objetivo «{title}»? Esta acción no se puede deshacer."
   },
   "goalFilters": {
     "searchPlaceholder": "Buscar objetivos...",
@@ -1834,7 +1834,8 @@
     },
     "emptyHint": "Pregunta sobre tus notas, metas y progreso. Joidy usa tu contexto personal para responder.",
     "contactError": "Lo siento, ocurrió un error al contactar al asistente.",
-    "responseError": "No se pudo obtener respuesta del asistente."
+    "responseError": "No se pudo obtener respuesta del asistente.",
+    "responseReady": "Respuesta del asistente lista"
   },
   "conflict": {
     "title": "Conflicto de Sincronización",

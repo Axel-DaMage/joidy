@@ -24,9 +24,9 @@ describe('English locale (#2052)', () => {
   it('shows the goal delete confirmation in English', async () => {
     render(GoalEditor, { props: { goal } });
 
-    await fireEvent.click(screen.getByTitle('Delete goal'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }));
 
-    expect(screen.getByTitle('Click again to delete').textContent).toContain('Delete?');
+    expect(screen.getByRole('dialog').textContent).toContain('Delete goal "Read"?');
   });
 
   it('shows the note export menu in English', async () => {

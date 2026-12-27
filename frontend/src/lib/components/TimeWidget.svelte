@@ -43,6 +43,9 @@
     ['🌐 UTC', 'UTC'],
   ] as const);
 
+  const uid = $props.id();
+  const tzErrorId = `${uid}-tz-error`;
+
   let timezone = $state('UTC');
   let showTzPicker = $state(false);
   let tzInput = $state('');
@@ -59,6 +62,7 @@
       tick().then(() => tzInputEl?.focus());
     } else if (tzPickerWasOpen) {
       tzPickerWasOpen = false;
+      tzError = '';
       tick().then(() => clockBtnEl?.focus());
     }
   });
@@ -127,6 +131,11 @@
             bind:value={tzInput}
             placeholder={$t('widgets.timezonePlaceholder')}
             aria-label={$t('widgets.timezonePlaceholder')}
+            aria-invalid={tzError ? 'true' : undefined}
+            aria-describedby={tzError ? tzErrorId : undefined}
+            oninput={() => {
+              if (tzError) tzError = '';
+            }}
             onkeydown={(e) => e.key === 'Enter' && applyTzInput()}
           />
           <button
@@ -136,7 +145,7 @@
             aria-label={$t('widgets.close')}>✕</button
           >
         </div>
-        {#if tzError}<span class="tz-error">{tzError}</span>{/if}
+        {#if tzError}<span id={tzErrorId} class="tz-error" role="alert">{tzError}</span>{/if}
         <div class="tz-presets">
           {#each TZ_PRESETS as [label, tz] (tz)}
             <button class="tz-preset mono" onclick={() => setTimezone(tz)}>{label}</button>
@@ -227,6 +236,9 @@
   .tz-input:focus-visible {
     outline: 2px solid var(--xp);
     outline-offset: 2px;
+  }
+  .tz-input[aria-invalid='true'] {
+    border-color: var(--error);
   }
   .tz-input::placeholder {
     color: var(--text-muted);

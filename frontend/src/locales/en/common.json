@@ -1062,7 +1062,8 @@
     },
     "tabPlanning": "Planning",
     "tabHistory": "History",
-    "loadError": "Could not load the goals."
+    "loadError": "Could not load the goals.",
+    "discardConfirmMessage": "Discard \"{title}\" from Inbox? This action cannot be undone."
   },
   "analyticsPage": {
     "loading": "Loading analytics…",
@@ -1759,8 +1760,7 @@
     "previewPaneLabel": "Markdown preview",
     "propertiesPaneLabel": "Goal properties",
     "markPending": "Mark as pending",
-    "deleteConfirmHint": "Click again to delete",
-    "deleteConfirm": "Delete?"
+    "deleteConfirmMessage": "Delete goal \"{title}\"? This action cannot be undone."
   },
   "goalFilters": {
     "searchPlaceholder": "Search goals...",
@@ -1834,7 +1834,8 @@
     },
     "emptyHint": "Ask about your notes, goals and progress. Joidy uses your personal context to answer.",
     "contactError": "Sorry, something went wrong while contacting the assistant.",
-    "responseError": "Could not get a response from the assistant."
+    "responseError": "Could not get a response from the assistant.",
+    "responseReady": "Assistant response ready"
   },
   "conflict": {
     "title": "Sync Conflict",
