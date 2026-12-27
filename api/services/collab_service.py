@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+import re
 import secrets
 from datetime import UTC, datetime
 from typing import Any
@@ -268,16 +269,30 @@ def authorize_collab_connection(
     return {"allowed": False, "reason": "Missing or invalid authentication token"}
 
 
+_FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+
+
+def _split_yaml_frontmatter(text: str) -> tuple[str, str]:
+    """Split leading YAML frontmatter from a Markdown note body."""
+    if not text:
+        return "", ""
+    match = _FRONTMATTER_RE.match(text)
+    if not match:
+        return "", text
+    return match.group(0), text[match.end() :]
+
+
 def get_crdt_state(db: Session, note_id: int) -> dict[str, Any] | None:
-    """Load persisted binary Yjs CRDT state and markdown content for a note."""
+    """Load persisted binary Yjs CRDT state and markdown body for a note."""
     note = db.query(Note).filter(Note.id == note_id).first()
     if note is None:
         return None
     crdt_b64 = base64.b64encode(note.crdt_state).decode("ascii") if note.crdt_state else None
+    _, body = _split_yaml_frontmatter(note.content or "")
     return {
         "note_id": note.id,
         "title": note.title,
-        "content": note.content or "",
+        "content": body,
         "crdt_state_b64": crdt_b64,
         "updated_at": note.updated_at.isoformat() if note.updated_at else None,
     }
@@ -310,10 +325,12 @@ def persist_crdt_state(
         from services.note_service import sanitize_content, sync_goals_from_note, sync_note_links, write_to_vault
         from services.sync_service import update_local_mtime
 
-        clean_content = sanitize_content(content)
-        note.content = clean_content
-        sync_note_links(db, note.id, clean_content)
-        sync_goals_from_note(db, note.id, clean_content)
+        existing_fm, _ = _split_yaml_frontmatter(note.content or "")
+        clean_body = sanitize_content(content)
+        full_content = f"{existing_fm}{clean_body}" if existing_fm else clean_body
+        note.content = full_content
+        sync_note_links(db, note.id, full_content)
+        sync_goals_from_note(db, note.id, full_content)
         db.commit()
         db.refresh(note)
         write_to_vault(note)
@@ -345,9 +362,10 @@ def notify_yjs_external_update(note_id: int, content: str) -> bool:
     if not yjs_url:
         return False
     try:
+        _, body = _split_yaml_frontmatter(content)
         resp = httpx.post(
             f"{yjs_url}/internal/notes/{note_id}/external-update",
-            json={"content": content},
+            json={"content": body},
             headers=_yjs_headers(),
             timeout=_YJS_HTTP_TIMEOUT_SECONDS,
         )
