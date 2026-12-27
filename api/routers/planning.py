@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from typing import Any
 
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException
@@ -40,7 +41,7 @@ def _event_sources(rows: list[PlanningAssignment]) -> dict[int, str]:
 
 
 @ttl_cache(ignore_params={"db"})
-def _cached_assignments(date: str | None = None, db: Session = Depends(get_db)):
+def _cached_assignments(date: str | None = None, db: Session = Depends(get_db)) -> Any:
     if not date:
         raise HTTPException(status_code=400, detail="date is required")
     try:
@@ -130,12 +131,12 @@ def _remove_pristine_mirrors(db: Session, date_obj: date, removed_goal_ids: list
 
 
 @router.get("/assignments")
-def get_assignments(date: str | None = None, db: Session = Depends(get_db)):
+def get_assignments(date: str | None = None, db: Session = Depends(get_db)) -> Any:
     return _cached_assignments(date=date, db=db)
 
 
 @router.post("/assignments")
-def set_assignments(data: AssignmentsIn, db: Session = Depends(get_db)):
+def set_assignments(data: AssignmentsIn, db: Session = Depends(get_db)) -> Any:
     try:
         date_obj = datetime.strptime(data.date, "%Y-%m-%d").date()
     except ValueError:

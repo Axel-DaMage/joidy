@@ -18,6 +18,7 @@
   import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
   import GoalEditorContent from './GoalEditorContent.svelte';
   import GoalPropertiesPanel from './GoalPropertiesPanel.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
 
   const timers = createTimerRegistry();
 
@@ -190,12 +191,7 @@
   }
 
   function handleDeleteClick() {
-    if (!goalEditor.deleteConfirm) {
-      goalEditor.deleteConfirm = true;
-      timers.timeout(() => (goalEditor.deleteConfirm = false), 3000);
-      return;
-    }
-    onDelete?.();
+    goalEditor.deleteConfirm = true;
   }
 
   // ── Zen mode (#270): sync with body class to hide layout chrome ────────────
@@ -260,6 +256,7 @@
       handleSave();
     }
     if (e.key === 'Escape') {
+      if (goalEditor.deleteConfirm) return;
       e.preventDefault();
       e.stopPropagation();
       if (goalEditor.zenMode) {
@@ -311,8 +308,8 @@
       </div>
 
       <div class="toolbar-right">
-        <span class="stat">{wordCount} palabras</span>
-        <span class="stat">{charCount} caracteres</span>
+        <span class="stat">{$t('editorStatus.words', { values: { count: wordCount } })}</span>
+        <span class="stat">{$t('editorStatus.characters', { values: { count: charCount } })}</span>
 
         <button
           class="toolbar-btn icon-only"
@@ -329,21 +326,21 @@
           class="toolbar-btn complete-btn"
           class:completed={goal?.is_completed}
           onclick={() => onComplete?.()}
-          title={goal?.is_completed ? 'Marcar como pendiente' : 'Completar objetivo'}
+          title={goal?.is_completed ? $t('goalEditor.markPending') : $t('goalsPage.completeGoal')}
         >
           <CheckCircle2 size={14} />
-          <span>{goal?.is_completed ? 'Completado' : 'Completar'}</span>
+          <span>{goal?.is_completed ? $t('goalsPage.completed') : $t('goalsPage.complete')}</span>
         </button>
 
         <!-- Autosave status — saving is automatic (2s debounce, Ctrl+S forces
              an immediate flush); the button it replaces was a redundant manual
              affordance. Same states as the note editor toolbar. -->
         {#if goalEditor.saving}
-          <span class="save-state" class:saving={goalEditor.saving} title="Guardando…">Guardando…</span>
+          <span class="save-state" class:saving={goalEditor.saving} title={$t('editorStatus.saving')}>{$t('editorStatus.saving')}</span>
         {:else if goalEditor.saved}
-          <span class="save-state saved" title="Cambios guardados">✓ Guardado</span>
+          <span class="save-state saved" title={$t('editorStatus.savedHint')}>{$t('editorStatus.saved')}</span>
         {:else if goalEditor.hasUnsavedChanges}
-          <span class="unsaved-indicator" title="Cambios sin guardar — se guardan automáticamente">·</span>
+          <span class="unsaved-indicator" title={$t('editorStatus.unsavedHint')}>·</span>
         {/if}
 
         <button
@@ -356,13 +353,14 @@
         </button>
 
         <button
+          type="button"
           class="toolbar-btn delete-btn"
-          class:confirming={goalEditor.deleteConfirm}
           onclick={handleDeleteClick}
-          title={goalEditor.deleteConfirm ? 'Haz clic de nuevo para eliminar' : 'Eliminar objetivo'}
+          title={$t('goalCard.delete')}
+          aria-label={$t('goalCard.delete')}
         >
           <Trash2 size={14} />
-          <span>{goalEditor.deleteConfirm ? '¿Eliminar?' : 'Eliminar'}</span>
+          <span>{$t('common.delete')}</span>
         </button>
 
         <button
@@ -449,6 +447,18 @@
     </div>
   </div>
 </div>
+
+<ConfirmDialog
+  open={goalEditor.deleteConfirm}
+  title={$t('goalCard.delete')}
+  message={$t('goalEditor.deleteConfirmMessage', {
+    values: { title: goalEditor.title || goal?.title || '' },
+  })}
+  confirmLabel={$t('common.delete')}
+  danger
+  onConfirm={() => onDelete?.()}
+  onClose={() => (goalEditor.deleteConfirm = false)}
+/>
 
 <style>
   .editor-shell {
@@ -578,35 +588,31 @@
   }
 
   .complete-btn {
-    border-color: var(--success, #22c55e);
-    color: var(--success, #22c55e);
+    border-color: var(--success);
+    color: var(--success);
   }
   .complete-btn:hover {
-    background: color-mix(in srgb, var(--success, #22c55e) 15%, transparent);
+    background: color-mix(in srgb, var(--success) 15%, transparent);
+    color: color-mix(in srgb, var(--success) 60%, var(--text-primary));
   }
   .complete-btn.completed {
-    background: var(--success, #22c55e);
-    color: #ffffff;
+    background: var(--success);
+    color: var(--surface);
   }
 
   .delete-btn {
-    border-color: color-mix(in srgb, #ef4444 50%, var(--border));
-    color: #ef4444;
+    border-color: color-mix(in srgb, var(--error) 50%, var(--border));
+    color: var(--error);
   }
   .delete-btn:hover {
-    background: color-mix(in srgb, #ef4444 15%, transparent);
-    border-color: #ef4444;
-  }
-  .delete-btn.confirming {
-    background: #ef4444;
-    color: #ffffff;
-    border-color: #ef4444;
-    font-weight: 600;
+    background: color-mix(in srgb, var(--error) 15%, transparent);
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
+    border-color: var(--error);
   }
 
   /* Unsaved-changes dot — same pulse as the note editor toolbar. */
   .unsaved-indicator {
-    color: #fbbf24;
+    color: var(--warning);
     font-size: 18px;
     font-weight: 700;
     line-height: 1;

@@ -76,8 +76,8 @@ Notas:
   docker exec joidy-postgres-1 psql -U joidy -d joidy \
     -c "ALTER USER joidy WITH PASSWORD '<valor en .env>'"
   ```
-- **Lockfile placeholders:** `scripts/release_bump.sh --check` (o el flag
-  equivalente) debe reportar cero `${...}` sin expandir en
+- **Lockfile placeholders:** `scripts/release_bump.sh --check "$(cat VERSION)"`
+  debe reportar cero `${...}` sin expandir en
   `frontend/package-lock.json` — regresión cubierta por #1693/#1703; el guard
   existe y hay que ejecutarlo, no asumirlo.
 - **Alembic upgrade path:** el upgrade debe probarse sobre un dump del schema

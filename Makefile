@@ -1,4 +1,4 @@
-.PHONY: help setup dev dev-d dev-reset prod stop restart logs logs-api logs-ai logs-worker build clean backup restore db-backup db-restore backup-verify sbom shell-api shell-worker migrate db-health test-api test-ai test-frontend test-frontend-e2e test-frontend-check test lint lint-api docs-check fix-permissions install-deps doctor start
+.PHONY: help setup dev dev-d dev-reset prod stop restart logs logs-api logs-ai logs-worker build clean backup restore db-backup db-restore backup-verify sbom api-docs shell-api shell-worker migrate db-health test-api test-ai test-frontend test-frontend-e2e test-frontend-check test lint lint-api docs-check fix-permissions install-deps doctor start
 
 COMPOSE_PROJECT ?= joidy
 DOCKER_COMPOSE := $(shell command -v docker-compose >/dev/null 2>&1 && echo "docker-compose" || (command -v docker >/dev/null 2>&1 && echo "docker compose" || (command -v podman-compose >/dev/null 2>&1 && echo "podman-compose" || (command -v podman >/dev/null 2>&1 && echo "podman compose" || echo "docker compose"))))
@@ -78,8 +78,8 @@ setup: ## First-time setup: copy .env, create data directories
 	@INTERNAL_SECRET=$(call env_key,INTERNAL_SECRET); \
 	if [ -z "$$INTERNAL_SECRET" ]; then \
 		NEW_IS=$$(openssl rand -hex 32 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "dev_internal_$$(date +%s)"); \
-		if grep -qE '^\#?INTERNAL_SECRET=' .env; then \
-			$(SED_INPLACE) "s|^\#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
+		if grep -qE '^#?INTERNAL_SECRET=' .env; then \
+			$(SED_INPLACE) -E "s|^#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
 		else \
 			printf '\nINTERNAL_SECRET=%s\n' "$$NEW_IS" >> .env; \
 		fi; \
@@ -194,6 +194,9 @@ db-restore: ## Restore a database dump: make db-restore FILE=data/backups/joidy-
 
 backup-verify: ## Round-trip test: dump → restore into throwaway DB → health check (needs a running stack)
 	COMPOSE_PROJECT_NAME=$(COMPOSE_PROJECT) bash scripts/backup_verify.sh
+
+api-docs: ## Regenerate the endpoint index in docs/api.md from the API's OpenAPI schema (#1999)
+	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -v "$(CURDIR)/docs:/docs" api python scripts/gen_api_reference.py --doc /docs/api.md
 
 sbom: ## Generate SPDX + CycloneDX SBOMs and THIRD-PARTY-NOTICES for all services into ./sbom/
 	bash scripts/generate_sbom.sh --mode source --out-dir sbom
@@ -446,8 +449,8 @@ start: ## 🚀 Quick start: setup + start all services
 	@INTERNAL_SECRET=$(call env_key,INTERNAL_SECRET); \
 	if [ -z "$$INTERNAL_SECRET" ]; then \
 		NEW_IS=$$(openssl rand -hex 32 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "dev_internal_$$(date +%s)"); \
-		if grep -qE '^\#?INTERNAL_SECRET=' .env; then \
-			$(SED_INPLACE) "s|^\#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
+		if grep -qE '^#?INTERNAL_SECRET=' .env; then \
+			$(SED_INPLACE) -E "s|^#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
 		else \
 			printf '\nINTERNAL_SECRET=%s\n' "$$NEW_IS" >> .env; \
 		fi; \

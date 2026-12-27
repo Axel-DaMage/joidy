@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
   import { Search, SlidersHorizontal } from '$lib/icons';
     import { goto } from '$app/navigation';
@@ -67,6 +68,42 @@
   // #1670 — secondary filters (type/scope/state) live in an overflow popover;
   // the header keeps only the segmented tabs, search and one toggle button.
   let filtersOpen = $state(false);
+  let filterToggleEl = $state<HTMLButtonElement | null>(null);
+  let filterMenuEl = $state<HTMLDivElement | null>(null);
+
+  function openFilters() {
+    filtersOpen = true;
+    void tick().then(() => {
+      if (filtersOpen) {
+        filterMenuEl?.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+      }
+    });
+  }
+
+  function closeFilters(restoreFocus = true) {
+    if (!filtersOpen) return;
+    filtersOpen = false;
+    if (restoreFocus && filterToggleEl?.isConnected) {
+      filterToggleEl.focus();
+    }
+  }
+
+  function toggleFilters() {
+    if (filtersOpen) closeFilters(true);
+    else openFilters();
+  }
+
+  // Non-modal popover (NotificationCenter precedent, #1307/#2056): Escape
+  // closes and returns focus to the toggle only if focus is still in the popover.
+  function handleKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !filtersOpen) return;
+    e.preventDefault();
+    const active = document.activeElement;
+    const focusInPopover =
+      active instanceof Node &&
+      ((filterMenuEl?.contains(active) ?? false) || active === filterToggleEl);
+    closeFilters(focusInPopover);
+  }
 
   const hasActiveFilters = $derived(ghType !== 'all' || ghFilter !== 'created' || ghState !== 'all');
 
@@ -87,7 +124,7 @@
   }
 
   function handleTabClick(tab: 'github' | 'recent-notes') {
-    if (tab !== 'github') filtersOpen = false;
+    if (tab !== 'github') closeFilters(false);
     if (onTabChange) {
       onTabChange(tab);
     } else {
@@ -137,7 +174,7 @@
 <!-- #1670 — boxed panel per the Panel Border Standard (same chrome as the
      analytics .ac-card): one bordered surface, tabs up top, restrained
      actions, single-column lists below. -->
-<svelte:window onkeydown={(e) => filtersOpen && e.key === 'Escape' && (filtersOpen = false)} />
+<svelte:window onkeydown={handleKeydown} />
 
 <div class="gh-panel">
   <div class="gh-panel-head">
@@ -192,7 +229,8 @@
             class="gh-icon-btn gh-filter-toggle"
             class:active={filtersOpen}
             style="z-index: {filtersOpen ? 'var(--z-overlay)' : 'auto'};"
-            onclick={() => (filtersOpen = !filtersOpen)}
+            bind:this={filterToggleEl}
+            onclick={toggleFilters}
             title={$t('widgets.ghFilters')}
             aria-label={$t('widgets.ghFilters')}
             aria-haspopup="dialog"
@@ -209,13 +247,14 @@
             <!-- Backdrop to close dropdown on outside click -->
             <div
               class="gh-filter-backdrop"
-              onclick={() => (filtersOpen = false)}
+              onclick={() => closeFilters(true)}
               role="presentation"
               tabindex="-1"
             ></div>
             <div
               id="gh-filter-menu"
               class="gh-filter-menu"
+              bind:this={filterMenuEl}
               role="dialog"
               aria-label={$t('widgets.ghFilters')}
             >
@@ -390,7 +429,7 @@
     flex-shrink: 0;
   }
   .gh-seg-btn {
-    min-height: 24px;
+    min-height: 36px;
     padding: 0 10px;
     border: none;
     border-left: 1px solid var(--border);
@@ -433,7 +472,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 24px;
+    height: 36px;
     padding: 0 8px;
     border: 1px solid var(--border);
     border-radius: var(--r);
@@ -464,8 +503,8 @@
     position: relative;
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 36px;
+    height: 36px;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: transparent;
@@ -673,7 +712,7 @@
   .stat-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; }
   .stat-divider { width: 1px; height: 30px; background: var(--border-light); }
   .empty-state { padding: var(--s6) var(--s5); color: var(--text-muted); text-align: center; }
-  .empty-state.success { color: #238636; text-align: center; padding: 12px; }
+  .empty-state.success { color: var(--success); text-align: center; padding: 12px; }
 
   .github-skeleton {
     display: flex; flex-direction: column; gap: 10px;
@@ -755,6 +794,22 @@
     }
     .gh-filter-menu {
       width: min(220px, 80vw);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .gh-seg-btn,
+    .filter-btn {
+      min-height: 44px;
+    }
+    .gh-search-wrap {
+      height: 44px;
+    }
+    .gh-icon-btn {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
     }
   }
 </style>

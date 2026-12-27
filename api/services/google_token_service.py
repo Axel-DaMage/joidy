@@ -99,8 +99,8 @@ async def refresh_access_token(refresh_token: str) -> dict[str, Any] | None:
             r = await client.post(GOOGLE_TOKEN_URL, data=payload)
             r.raise_for_status()
             return cast(dict[str, Any], r.json())
-    except Exception as e:
-        logger.error("[google] Token refresh failed: %s", e)
+    except Exception:
+        logger.exception("[google] Token refresh failed")
         return None
 
 

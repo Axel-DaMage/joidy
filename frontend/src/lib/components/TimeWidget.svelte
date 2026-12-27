@@ -32,16 +32,19 @@
     utc: 'UTC',
   };
 
-  const TZ_PRESETS = [
-    ['🇨🇱 Chile', 'America/Santiago'],
-    ['🇪🇸 España', 'Europe/Madrid'],
-    ['🇲🇽 México', 'America/Mexico_City'],
-    ['🇦🇷 Argentina', 'America/Argentina/Buenos_Aires'],
-    ['🇨🇴 Colombia', 'America/Bogota'],
-    ['🇵🇪 Perú', 'America/Lima'],
-    ['🇧🇷 Brasil', 'America/Sao_Paulo'],
+  const TZ_PRESETS = $derived([
+    [$t('widgets.countries.chile'), 'America/Santiago'],
+    [$t('widgets.countries.spain'), 'Europe/Madrid'],
+    [$t('widgets.countries.mexico'), 'America/Mexico_City'],
+    [$t('widgets.countries.argentina'), 'America/Argentina/Buenos_Aires'],
+    [$t('widgets.countries.colombia'), 'America/Bogota'],
+    [$t('widgets.countries.peru'), 'America/Lima'],
+    [$t('widgets.countries.brazil'), 'America/Sao_Paulo'],
     ['🌐 UTC', 'UTC'],
-  ] as const;
+  ] as const);
+
+  const uid = $props.id();
+  const tzErrorId = `${uid}-tz-error`;
 
   let timezone = $state('UTC');
   let showTzPicker = $state(false);
@@ -59,6 +62,7 @@
       tick().then(() => tzInputEl?.focus());
     } else if (tzPickerWasOpen) {
       tzPickerWasOpen = false;
+      tzError = '';
       tick().then(() => clockBtnEl?.focus());
     }
   });
@@ -77,7 +81,7 @@
       tzError = '';
       updateClock();
     } catch {
-      tzError = 'Timezone inválido';
+      tzError = $t('widgets.invalidTimezone');
     }
   }
 
@@ -127,6 +131,11 @@
             bind:value={tzInput}
             placeholder={$t('widgets.timezonePlaceholder')}
             aria-label={$t('widgets.timezonePlaceholder')}
+            aria-invalid={tzError ? 'true' : undefined}
+            aria-describedby={tzError ? tzErrorId : undefined}
+            oninput={() => {
+              if (tzError) tzError = '';
+            }}
             onkeydown={(e) => e.key === 'Enter' && applyTzInput()}
           />
           <button
@@ -136,7 +145,7 @@
             aria-label={$t('widgets.close')}>✕</button
           >
         </div>
-        {#if tzError}<span class="tz-error">{tzError}</span>{/if}
+        {#if tzError}<span id={tzErrorId} class="tz-error" role="alert">{tzError}</span>{/if}
         <div class="tz-presets">
           {#each TZ_PRESETS as [label, tz] (tz)}
             <button class="tz-preset mono" onclick={() => setTimezone(tz)}>{label}</button>
@@ -227,6 +236,9 @@
   .tz-input:focus-visible {
     outline: 2px solid var(--xp);
     outline-offset: 2px;
+  }
+  .tz-input[aria-invalid='true'] {
+    border-color: var(--error);
   }
   .tz-input::placeholder {
     color: var(--text-muted);

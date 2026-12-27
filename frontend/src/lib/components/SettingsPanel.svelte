@@ -557,7 +557,7 @@
     background: var(--accent, var(--xp));
     border: none;
     border-radius: var(--r);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-family: var(--font-mono);
     cursor: pointer;
@@ -573,6 +573,7 @@
   }
   .save-config-btn.saved {
     background: var(--success, #22c55e);
+    color: var(--surface);
   }
 
   /* Narrow viewports: the rail collapses to a horizontal strip on top. */

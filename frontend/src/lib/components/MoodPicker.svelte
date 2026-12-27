@@ -60,6 +60,7 @@
 <style>
   .mood-picker {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: var(--s1);
@@ -68,8 +69,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     background: transparent;
     border: 1px solid transparent;
@@ -115,5 +116,13 @@
   .mood-picker.compact .mood-btn.selected {
     background: var(--xp-tint);
     border-color: var(--accent-border);
+  }
+  @media (pointer: coarse) {
+    .mood-btn {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
+    }
   }
 </style>

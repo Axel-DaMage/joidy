@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" role="img" aria-label="Joidy — personal knowledge management, gamified">
+  <title>Joidy</title>
+  <desc>Joidy wordmark on a black canvas with a single emerald accent.</desc>
+  <rect width="1200" height="280" fill="#000000"/>
+  <rect x="0.5" y="0.5" width="1199" height="279" fill="none" stroke="#1a1a1a"/>
+  <text x="600" y="152" text-anchor="middle"
+        font-family="Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="104" font-weight="800" letter-spacing="16" fill="#ffffff">JOIDY</text>
+  <text x="600" y="212" text-anchor="middle"
+        font-family="'Fira Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
+        font-size="26" letter-spacing="2"><tspan fill="#10b981" font-weight="700">&gt;</tspan><tspan fill="#ffffff" opacity="0.72" dx="12">personal knowledge, gamified</tspan></text>
+</svg>

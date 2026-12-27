@@ -34,12 +34,12 @@
   } from '$lib/utils/goalsHistory';
   import {
     ISO_DAY,
-    TEMPORALITY_LABELS,
     VALID_TABS,
     deduplicateGoals,
     getGoalColor,
     restoreGoalsUserSettings,
     restoreGoalsViewPrefs,
+    temporalityLabels,
     type GoalsPoolFilter,
     type GoalsTab,
   } from '$lib/utils/goalsDerived';
@@ -70,15 +70,15 @@
       },
       tabs: [
         { id: 'exec', label: $t('executionPage.tabLabel'), icon: Zap, href: resolve('/goals/ejecucion') },
-        { id: 'editor', label: 'Editor', icon: Pencil },
+        { id: 'editor', label: $t('goalEditor.tabEditor'), icon: Pencil },
         {
           id: 'inbox',
           label: $t('goalsPage.inboxTab'),
           icon: Inbox,
           badge: inboxBadgeCount,
         },
-        { id: 'planning', label: 'Planificación', icon: Clock },
-        { id: 'history', label: 'Historial', icon: Calendar },
+        { id: 'planning', label: $t('goalsPage.tabPlanning'), icon: Clock },
+        { id: 'history', label: $t('goalsPage.tabHistory'), icon: Calendar },
       ],
     });
   });
@@ -130,6 +130,7 @@
   let historyGoalFilter = $state<number | null>(null);
   let historyRangeDays = $state<number>(HISTORY_DEFAULT_RANGE);
 
+  let isLoading = $state(true);
   let loadError = $state('');
 
   onMount(() => {
@@ -172,7 +173,10 @@
 
     const cachedGoals = getCachedData<Goal[]>('goals');
     const cachedTags = getCachedData<TagType[]>('tags');
-    if (cachedGoals) goals = deduplicateGoals(cachedGoals);
+    if (cachedGoals) {
+      goals = deduplicateGoals(cachedGoals);
+      isLoading = false;
+    }
     if (cachedTags) tags = cachedTags;
 
     // Restore persisted UI state (pins, editor filter and search) from localStorage
@@ -216,9 +220,11 @@
       setCachedData('tags', tags);
     } catch (e) {
       if (goals.length === 0) {
-        loadError = 'No se pudo cargar los objetivos.';
+        loadError = $t('goalsPage.loadError');
         logger.error('[goals] onMount failed:', e);
       }
+    } finally {
+      isLoading = false;
     }
 
     // Weekly review banner (#1817) — independent fetch so an outage can
@@ -475,7 +481,7 @@
   >
     {#if currentTab === 'inbox'}
       <div class="tab-content fade-in">
-        <GoalInbox bind:goals onOpen={openGoalEditor} {getGoalColor} />
+        <GoalInbox bind:goals loading={isLoading} onOpen={openGoalEditor} {getGoalColor} />
       </div>
     {/if}
     {#if currentTab === 'planning'}
@@ -507,7 +513,7 @@
           bind:historyGoalFilter
           bind:historyRangeDays
           {getGoalColor}
-          {TEMPORALITY_LABELS}
+          TEMPORALITY_LABELS={temporalityLabels($t)}
           onOpen={openGoalEditor}
         />
       </div>
@@ -518,6 +524,7 @@
           bind:goals
           {tags}
           {notes}
+          loading={isLoading}
           bind:query={goalSearchQuery}
           bind:filter={goalFilterState}
           bind:contextFilter={goalContextFilter}

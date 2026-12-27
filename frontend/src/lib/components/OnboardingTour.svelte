@@ -289,11 +289,11 @@
 
   .btn-primary {
     background: var(--xp);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .btn-primary:hover {
-    background: color-mix(in srgb, var(--xp) 85%, black);
+    border-color: var(--text-primary);
   }
 
   .btn-secondary {

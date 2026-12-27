@@ -14,12 +14,12 @@
   import { applyGamificationResult, showXPGain } from '$lib/stores/gamification';
   import { planningAssignments } from '$lib/stores/planningCalendar';
   import {
-    STATE_LABELS,
-    TEMPORALITY_LABELS,
     buildEditorRailStats,
     buildUpcomingWeek,
     formatFailConfig,
     getGoalColor,
+    stateLabels,
+    temporalityLabels,
   } from '$lib/utils/goalsDerived';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
@@ -28,6 +28,8 @@
     goals: Goal[];
     tags: TagType[];
     notes: Note[];
+    /** True while the initial cold-load goals fetch is in flight (#2054). */
+    loading?: boolean;
     /** Persisted by the page (userSettings `goalsUi.editorSearch`, debounced). */
     query?: string;
     /** Persisted by the page (`goals.editorFilter` pref, #1673). */
@@ -57,6 +59,7 @@
     goals = $bindable(),
     tags,
     notes,
+    loading = false,
     query = $bindable(''),
     filter = $bindable<string | null>(null),
     contextFilter = $bindable<GoalContext | null>(null),
@@ -177,6 +180,7 @@
   </div>
   <GoalList
     {goals}
+    {loading}
     {query}
     {filter}
     {contextFilter}
@@ -185,9 +189,9 @@
     {tags}
     {notes}
     {getGoalColor}
-    {TEMPORALITY_LABELS}
-    {STATE_LABELS}
-    {formatFailConfig}
+    TEMPORALITY_LABELS={temporalityLabels($t)}
+    STATE_LABELS={stateLabels($t)}
+    formatFailConfig={(config) => formatFailConfig(config, $t)}
     onTogglePin={onTogglePin}
     onClick={onOpen}
     onComplete={completeGoal}

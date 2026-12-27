@@ -58,9 +58,9 @@
     const now = new Date();
     const diffMs = now.getTime() - d.getTime();
     const diffDays = Math.floor(diffMs / 86400000);
-    if (diffDays <= 0) return 'hoy'; // ≤0 handles timezone-naive UTC strings
-    if (diffDays === 1) return 'ayer';
-    if (diffDays < 7) return `hace ${diffDays} días`;
+    if (diffDays <= 0) return $t('relativeTime.today'); // ≤0 handles timezone-naive UTC strings
+    if (diffDays === 1) return $t('relativeTime.yesterday');
+    if (diffDays < 7) return $t('relativeTime.daysLong', { values: { count: diffDays } });
     return d.toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' });
   }
 
@@ -226,6 +226,15 @@
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--t-fast);
+  }
+
+  /* Touch devices have no hover state — keep the control discoverable and
+     tappable at reduced opacity (#2056). */
+  @media (hover: none), (pointer: coarse) {
+    .note-settings-btn {
+      opacity: 0.6;
+      pointer-events: auto;
+    }
   }
 
   .note-card:hover .note-settings-btn,

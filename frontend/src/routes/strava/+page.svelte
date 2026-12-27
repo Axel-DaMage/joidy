@@ -481,7 +481,7 @@
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-family: var(--font-mono);
     cursor: pointer;
@@ -643,7 +643,7 @@
   .chip.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .activities-list {

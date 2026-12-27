@@ -354,12 +354,7 @@
   }
 
   .exec-header-actions .btn-icon {
-    width: 30px;
-    height: 30px;
-    padding: 0;
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 
   .inbox-link {
@@ -368,9 +363,9 @@
 
   .error-banner {
     padding: var(--s2) var(--s3);
-    border: 1px solid color-mix(in srgb, #d9534f 50%, var(--border));
-    background: color-mix(in srgb, #d9534f 12%, transparent);
-    color: #d9534f;
+    border: 1px solid color-mix(in srgb, var(--error) 50%, var(--border));
+    background: color-mix(in srgb, var(--error) 12%, transparent);
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
     border-radius: var(--r);
     font-size: 12px;
   }
@@ -422,16 +417,16 @@
     white-space: nowrap;
   }
   .prio-goal {
-    color: var(--xp);
+    color: var(--xp-text);
   }
   .prio-urgent {
-    color: #d9534f;
+    color: var(--error);
   }
   .prio-high {
-    color: #e08c3a;
+    color: var(--warning);
   }
   .prio-medium {
-    color: var(--accent);
+    color: var(--xp-text);
   }
   .prio-low {
     color: var(--text-muted);

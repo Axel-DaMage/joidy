@@ -512,7 +512,7 @@
   .done-btn.checked {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .prio-btn {
@@ -528,16 +528,16 @@
   }
 
   .prio-low {
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--text-muted) 60%, var(--text-primary));
   }
   .prio-medium {
-    color: var(--accent);
+    color: color-mix(in srgb, var(--xp-text) 60%, var(--text-primary));
   }
   .prio-high {
-    color: #e08c3a;
+    color: color-mix(in srgb, var(--warning) 60%, var(--text-primary));
   }
   .prio-urgent {
-    color: #d9534f;
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
   }
 
   .quick-add {
