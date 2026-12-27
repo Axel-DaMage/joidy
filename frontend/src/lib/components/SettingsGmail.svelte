@@ -294,7 +294,7 @@
               <input
                 type="text"
                 class="setting-input mono"
-                placeholder="projects/<proyecto>/topics/<topic>"
+                placeholder="projects/<project>/topics/<topic>"
                 aria-label={$t('gmail.settings.watchTopicLabel')}
                 autocomplete="off"
                 bind:value={topicDraft}

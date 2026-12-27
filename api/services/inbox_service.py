@@ -617,9 +617,9 @@ def _create_goal_for_note(
         if obj_dir:
             write_goal_file(db, goal, obj_dir)
             db.commit()
-    except Exception as exc:
+    except Exception:
         db.rollback()
-        logger.warning("Failed to write goal file: %s", exc)
+        logger.exception("Failed to write goal file")
 
     if today:
         _assign_goal_to_today(db, goal)
@@ -664,8 +664,8 @@ def _delete_goal(db: Session, goal: Goal) -> None:
 
     try:
         delete_goal_file(goal.id)
-    except Exception as exc:
-        logger.warning("Failed to delete goal file: %s", exc)
+    except Exception:
+        logger.exception("Failed to delete goal file")
 
     linked_tasks = db.query(CalendarTask).filter(CalendarTask.goal_id == goal.id).all()
     for task in linked_tasks:
@@ -897,9 +897,9 @@ def _triage_goal(
             if obj_dir:
                 write_goal_file(db, goal, obj_dir)
                 db.commit()
-        except Exception as exc:
+        except Exception:
             db.rollback()
-            logger.warning("Failed to update goal file: %s", exc)
+            logger.exception("Failed to update goal file")
         if action == "task_today":
             _assign_goal_to_today(db, goal)
         return {"status": "ok", "action": action, "kind": "goal", "goal_id": goal.id}

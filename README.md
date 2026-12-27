@@ -1,19 +1,19 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/JOIDY-v2.2.1-blue?style=for-the-badge" alt="Joidy">
+  <img src="docs/assets/joidy-banner.svg" alt="Joidy — personal knowledge, gamified" width="896">
 </p>
 
 <p align="center">
   <a href="https://github.com/Axel-DaMage/joidy/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/Axel-DaMage/joidy/ci.yml?style=for-the-badge&logo=github" alt="CI">
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-AGPL_v3-181717?style=for-the-badge" alt="License">
+    <img src="https://img.shields.io/github/actions/workflow/status/Axel-DaMage/joidy/ci.yml?style=flat&labelColor=000000&color=10b981" alt="CI">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/releases">
-    <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?include_prereleases&sort=semver&style=for-the-badge" alt="Release">
+    <img src="https://img.shields.io/badge/JOIDY-v2.2.1-blue?style=flat&labelColor=000000" alt="JOIDY v2.2.1">
   </a>
-  <a href="https://github.com/Axel-DaMage/joidy/discussions">
-    <img src="https://img.shields.io/badge/Discussions-join-5865F2?style=for-the-badge&logo=github" alt="Discussions">
+  <a href="https://github.com/Axel-DaMage/joidy/releases">
+    <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?include_prereleases&sort=semver&style=flat&labelColor=000000&color=10b981" alt="Release">
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-AGPL_v3-10b981?style=flat&labelColor=000000" alt="License">
   </a>
 </p>
 

@@ -38,9 +38,8 @@
   let searchQuery = $state('');
   let levelFilter = $state<string | null>(null);
 
-  const LEVEL_LABELS: Record<string, string> = {
-    locked: 'Bloqueado', apprentice: 'Aprendiz', journeyman: 'Oficial', expert: 'Experto', master: 'Maestro'
-  };
+  const LEVELS = ['locked', 'apprentice', 'journeyman', 'expert', 'master'];
+  const levelLabel = (level: string) => (LEVELS.includes(level) ? $t(`skills.levels.${level}`) : level);
   const LEVEL_ORDER = ['locked', 'apprentice', 'journeyman', 'expert', 'master'];
 
   const LEVEL_COLORS: Record<string, string> = {
@@ -55,8 +54,8 @@
     openShare({
       title: displayTagName(skill.tag_name),
       icon: 'Zap',
-      value: LEVEL_LABELS[skill.level] ?? skill.level,
-      subtitle: `${skill.note_count} notas`,
+      value: levelLabel(skill.level),
+      subtitle: $t('skills.noteCount', { values: { count: skill.note_count } }),
       color: LEVEL_COLORS[skill.level] ?? 'var(--xp)',
     });
   }
@@ -107,12 +106,12 @@
     <!-- Tree visualization -->
     <div class="tree-panel">
       {#if loading}
-        <div class="loading-state caption">Cargando árbol...</div>
+        <div class="loading-state caption">{$t('skills.loadingTree')}</div>
       {:else if loadError}
         <div class="loading-state caption">{$t('skills.loadError')}</div>
       {:else if treeData.nodes.length === 0}
         <div class="loading-state caption">
-          Agrega 3+ notas con un tag para desbloquear una habilidad.
+          {$t('skills.emptyTree')}
         </div>
       {:else if SkillTree}
         <SkillTree data={treeData} width={560} height={420} />
@@ -122,13 +121,13 @@
           <button class="btn btn-ghost" onclick={loadSkillTree}>{$t('common.retry')}</button>
         </div>
       {:else}
-        <div class="loading-state caption">Cargando árbol...</div>
+        <div class="loading-state caption">{$t('skills.loadingTree')}</div>
       {/if}
     </div>
 
     <!-- Skills list sidebar -->
     <aside class="skills-list">
-      <div class="skills-list-header label">Habilidades</div>
+      <div class="skills-list-header label">{$t('nav.skills')}</div>
 
       <div class="skills-search">
         <div class="search-wrap">
@@ -160,7 +159,7 @@
             class:active={levelFilter === level}
             data-level={level}
             onclick={() => levelFilter = levelFilter === level ? null : level}
-          >{LEVEL_LABELS[level]}</button>
+          >{levelLabel(level)}</button>
         {/each}
       </div>
 
@@ -182,11 +181,11 @@
               </button>
             {/if}
             <span class="level-badge" data-level={skill.level}>
-              {LEVEL_LABELS[skill.level] ?? skill.level}
+              {levelLabel(skill.level)}
             </span>
           </div>
         {:else}
-          <div class="caption" style="padding: 24px 16px; color: var(--text-muted);">Sin habilidades aún.</div>
+          <div class="caption" style="padding: 24px 16px; color: var(--text-muted);">{$t('skills.empty')}</div>
         {/each}
       </div>
     </aside>
@@ -197,7 +196,7 @@
     {#each ['apprentice', 'journeyman', 'expert', 'master'] as level (level)}
       <div class="legend-item">
         <div class="legend-dot" data-level={level}></div>
-        <span class="caption">{LEVEL_LABELS[level]}</span>
+        <span class="caption">{levelLabel(level)}</span>
       </div>
     {/each}
   </div>

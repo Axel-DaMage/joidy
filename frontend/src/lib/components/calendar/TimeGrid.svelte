@@ -256,7 +256,7 @@
 
   .tg-col-head.selected {
     background: var(--xp);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .tg-col-label {
@@ -401,10 +401,10 @@
   }
 
   .tg-block.prio-urgent {
-    border-left-color: #d9534f;
+    border-left-color: var(--error);
   }
   .tg-block.prio-high {
-    border-left-color: #e08c3a;
+    border-left-color: var(--warning);
   }
 
   .tg-block-label {

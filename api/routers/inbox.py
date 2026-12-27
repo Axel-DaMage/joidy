@@ -10,7 +10,7 @@ Domain errors raised by ``services.inbox_service`` map onto HTTP codes:
 validation → 400, missing item → 404, filesystem/DB conflict → 409.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException
@@ -66,7 +66,7 @@ def _http_error(exc: InboxError) -> HTTPException:
 
 
 @router.get("")
-def get_inbox(db: Session = Depends(get_db)):
+def get_inbox(db: Session = Depends(get_db)) -> Any:
     """Unified inbox: merged items from all three sources, each with origin(s).
 
     ``folder`` is the configured managed inbox folder (``vault_inbox_folder``
@@ -78,7 +78,7 @@ def get_inbox(db: Session = Depends(get_db)):
 
 
 @router.post("/triage")
-def triage(data: TriageRequest, db: Session = Depends(get_db)):
+def triage(data: TriageRequest, db: Session = Depends(get_db)) -> Any:
     """Apply a triage action to a single inbox item. Untouched items stay."""
     if data.kind in ("note", "goal") and data.ref_id is None:
         raise HTTPException(status_code=400, detail="ref_id is required for note/goal items")

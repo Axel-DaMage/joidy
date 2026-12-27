@@ -249,28 +249,28 @@
   }
 
   .day-cell.today .day-num {
-    color: var(--xp);
+    color: color-mix(in srgb, var(--xp-text) 60%, var(--text-primary));
     font-weight: 700;
   }
 
   .day-cell.selected {
     background: var(--xp);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .day-cell.selected .day-num,
   .day-cell.selected .day-mood {
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-weight: 700;
   }
 
   .day-cell.selected .chip {
-    background: rgba(0, 0, 0, 0.15);
-    color: var(--bg);
+    background: transparent;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .day-cell.selected:hover {
-    background: var(--xp-2);
+    background: var(--xp);
   }
 
   .day-head {
@@ -312,7 +312,7 @@
   }
 
   .chip-google {
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--text-muted) 60%, var(--text-primary));
   }
 
   .chip.done {
@@ -335,18 +335,18 @@
   }
 
   .prio-low {
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--text-muted) 60%, var(--text-primary));
   }
   .prio-medium {
-    color: var(--accent);
+    color: color-mix(in srgb, var(--xp-text) 60%, var(--text-primary));
     font-style: italic;
   }
   .prio-high {
-    color: #e08c3a;
+    color: color-mix(in srgb, var(--warning) 60%, var(--text-primary));
     font-weight: 600;
   }
   .prio-urgent {
-    color: #d9534f;
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
     font-weight: 700;
     text-decoration: underline;
   }

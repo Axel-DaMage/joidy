@@ -22,7 +22,7 @@
         clusters = resp.clusters;
       }
     } catch (e) {
-      error = e instanceof Error ? e.message : 'Error al cargar temas';
+      error = e instanceof Error ? e.message : $t('topicClusters.loadError');
     } finally {
       loading = false;
     }
@@ -38,7 +38,7 @@
 
 <div class="topic-clusters">
   <div class="clusters-header">
-    <h4><Layers size={16} /> Temas detectados</h4>
+    <h4><Layers size={16} /> {$t('topicClusters.title')}</h4>
     {#if loading}<span class="caption">{$t('topicClusters.analyzing')}</span>{/if}
     <AiDisclosure compact />
   </div>
@@ -64,7 +64,7 @@
           {/each}
           {#if cluster.note_ids.length > 0}
             <button class="cluster-open-btn" onclick={(e) => { e.stopPropagation(); goto(resolve(`/notes?id=${cluster.note_ids[0]}`)); }}>
-              Abrir primera nota
+              {$t('topicClusters.openFirst')}
             </button>
           {/if}
         </div>

@@ -10,10 +10,13 @@
 #      canonical pins (#1557; always runs, no tools needed)
 #   5. env docs sync — every variable in .env.example must be documented in
 #      docs/configuration.md (#1992; always runs, no tools needed)
-#   6. mypy — one invocation per service                   (typecheck)
-#   7. bandit -lll -iii (tests excluded, like CI)          (security)
-#   8. npm run check (svelte-check) if frontend deps exist (typecheck)
-#   9. scripts/check_docs.py                               (docs drift)
+#   6. postgres image digest sync — CI postgres services must match the
+#      canonical digest-pinned POSTGRES_IMAGE in docker-compose.yml (#2034;
+#      always runs, no tools needed)
+#   7. mypy — one invocation per service                   (typecheck)
+#   8. bandit -lll -iii (tests excluded, like CI)          (security)
+#   9. npm run check (svelte-check) if frontend deps exist (typecheck)
+#  10. scripts/check_docs.py                               (docs drift)
 #
 # Versions are pinned in the repo-root requirements-dev.txt so local output
 # matches CI:
@@ -130,7 +133,15 @@ gate "env docs sync — .env.example vs docs/configuration.md"
 run bash scripts/check_env_docs_sync.sh \
     && echo -e "${GREEN}✓${NC} env docs sync passed"
 
-# ── 6. Mypy (one invocation per service, same as CI) ────────────────────────
+# ── 6. Postgres image digest sync (always runs — pure text) ────────────────
+# CI postgres services and docker-compose.yml's postgres + backup services
+# must pin the exact same pgvector tag@sha256 digest (#2034). Shared with
+# the api-lint CI job via check_postgres_image_sync.sh.
+gate "postgres image digest sync — docker-compose.yml vs .github/workflows/ci.yml"
+run bash scripts/check_postgres_image_sync.sh \
+    && echo -e "${GREEN}✓${NC} postgres image digest sync passed"
+
+# ── 7. Mypy (one invocation per service, same as CI) ────────────────────────
 gate "mypy — per-service typecheck"
 if [ -n "$MYPY" ]; then
     for svc in api ai-service worker; do
@@ -145,7 +156,7 @@ else
     skip "mypy not installed (pip install -r requirements-dev.txt)"
 fi
 
-# ── 7. Bandit (same flags as the security CI job) ───────────────────────────
+# ── 8. Bandit (same flags as the security CI job) ───────────────────────────
 gate "bandit — security scan (-lll -iii, tests excluded)"
 if [ -n "$BANDIT" ]; then
     run "$BANDIT" -r api/ ai-service/ worker/ -lll -iii -x api/tests,ai-service/tests,worker/tests -q \
@@ -154,7 +165,7 @@ else
     skip "bandit not installed (pip install -r requirements-dev.txt)"
 fi
 
-# ── 8. Frontend typecheck (same as the frontend-check CI job) ───────────────
+# ── 9. Frontend typecheck (same as the frontend-check CI job) ───────────────
 gate "frontend — npm run check (svelte-check)"
 if [ -d "$PROJECT_ROOT/frontend/node_modules" ] && command -v npm >/dev/null 2>&1; then
     (cd frontend && npm run check)
@@ -166,7 +177,7 @@ else
     skip "frontend deps missing (cd frontend && npm ci)"
 fi
 
-# ── 9. Docs drift check (same as the docs-check CI job) ─────────────────────
+# ── 10. Docs drift check (same as the docs-check CI job) ────────────────────
 gate "docs-check — references, links, env-var coverage, locale parity"
 if [ -n "$PYTHON" ]; then
     run "$PYTHON" scripts/check_docs.py \

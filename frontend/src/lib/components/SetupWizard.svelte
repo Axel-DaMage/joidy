@@ -1391,7 +1391,7 @@ import { refreshRitual } from '$lib/stores/ritual';
 
   .btn-primary {
     background: var(--xp);
-    color: #000;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .btn-primary:hover:not(:disabled) {

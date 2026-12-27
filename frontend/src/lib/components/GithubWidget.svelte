@@ -712,7 +712,7 @@
   .stat-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; }
   .stat-divider { width: 1px; height: 30px; background: var(--border-light); }
   .empty-state { padding: var(--s6) var(--s5); color: var(--text-muted); text-align: center; }
-  .empty-state.success { color: #238636; text-align: center; padding: 12px; }
+  .empty-state.success { color: var(--success); text-align: center; padding: 12px; }
 
   .github-skeleton {
     display: flex; flex-direction: column; gap: 10px;

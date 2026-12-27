@@ -6,10 +6,17 @@ from functools import wraps
 from inspect import signature
 from threading import RLock
 from time import monotonic
-from typing import Any, TypeVar
+from typing import Any, ParamSpec, Protocol, TypeVar, cast
 
 logger = logging.getLogger(__name__)
-F = TypeVar("F", bound=Callable[..., Any])
+P = ParamSpec("P")
+R = TypeVar("R", covariant=True)
+
+
+class CachedCallable(Protocol[P, R]):
+    cache_clear: Callable[[], None]
+
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R: ...
 
 
 class _CacheStats:
@@ -51,17 +58,17 @@ class _TTLCache:
         self.max_entries = max_entries
         self.stats = _CacheStats()
 
-    def decorator(self, ignore_params: set[str] | None = None) -> Callable[[F], F]:
+    def decorator(self, ignore_params: set[str] | None = None) -> Callable[[Callable[P, R]], CachedCallable[P, R]]:
         ignore_params = ignore_params or set()
         ignore_params.add("db")  # Defensive: always ignore standard database sessions in cache keys
 
-        def wrap(func: F) -> F:
+        def wrap(func: Callable[P, R]) -> CachedCallable[P, R]:
             values: dict[tuple[Any, ...], tuple[float, Any]] = {}
             lock = RLock()
             param_names = tuple(signature(func).parameters)
 
             @wraps(func)
-            def cached(*args: Any, **kwargs: Any):
+            def cached(*args: Any, **kwargs: Any) -> Any:
                 bound = signature(func).bind_partial(*args, **kwargs)
                 key = tuple(
                     (name, bound.arguments.get(name))
@@ -100,8 +107,8 @@ class _TTLCache:
                     for _ in range(evicted):
                         self.stats.record_eviction()
 
-            cached.cache_clear = cache_clear  # type: ignore[attr-defined]
-            return cached  # type: ignore[return-value]
+            cast(Any, cached).cache_clear = cache_clear
+            return cast(CachedCallable[P, R], cached)
 
         return wrap
 
@@ -109,7 +116,7 @@ class _TTLCache:
 _cache = _TTLCache(ttl_seconds=60.0, max_entries=256)
 
 
-def ttl_cache(*, ignore_params: set[str] | None = None):
+def ttl_cache(*, ignore_params: set[str] | None = None) -> Callable[[Callable[P, R]], CachedCallable[P, R]]:
     return _cache.decorator(ignore_params=ignore_params)
 
 

@@ -14,6 +14,8 @@ The management endpoints (``/telegram/status``, ``/telegram/webhook``
 PUT/DELETE for registering the URL with Telegram) do require the app JWT.
 """
 
+from typing import Any
+
 import httpx
 from config import settings
 from database import get_db
@@ -44,7 +46,7 @@ class WebhookUrl(BaseModel):
 
 
 @router.post("/webhook")
-async def telegram_webhook(request: Request, db: Session = Depends(get_db)):
+async def telegram_webhook(request: Request, db: Session = Depends(get_db)) -> Any:
     """Receive a Telegram update. Always answers 200 once authenticated by
     secret so Telegram does not retry deliveries we already processed."""
     if not telegram_service.is_configured():
@@ -64,7 +66,7 @@ async def telegram_webhook(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/status")
-def telegram_status(user: dict = Depends(get_current_user)):
+def telegram_status(user: dict = Depends(get_current_user)) -> Any:
     """Report whether the bot is configured (no secrets disclosed)."""
     return {
         "configured": telegram_service.is_configured(),
@@ -77,7 +79,7 @@ def telegram_status(user: dict = Depends(get_current_user)):
 async def register_webhook(
     data: WebhookUrl,
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Register ``url`` as the Telegram webhook via ``setWebhook``.
 
     Sends ``TELEGRAM_WEBHOOK_SECRET`` as ``secret_token`` when configured so
@@ -94,7 +96,7 @@ async def register_webhook(
 
 
 @router.delete("/webhook")
-async def unregister_webhook(user: dict = Depends(get_current_user)):
+async def unregister_webhook(user: dict = Depends(get_current_user)) -> Any:
     """Remove the registered Telegram webhook."""
     try:
         return await telegram_service.delete_webhook()

@@ -31,11 +31,11 @@
   // double-mount (#1309)
   const ringGradId = `pomodoroRingBlend-${Math.random().toString(36).slice(2, 8)}`;
 
-  const PHASE_LABEL: Record<string, string> = {
-    work: 'TRABAJO',
-    break: 'DESCANSO',
-    longBreak: 'DESCANSO LARGO',
-  };
+  const PHASE_LABEL: Record<string, string> = $derived({
+    work: $t('pomodoro.phase.work'),
+    break: $t('pomodoro.phase.break'),
+    longBreak: $t('pomodoro.phase.longBreak'),
+  });
 
   const timeLeft = $derived(
     timerParts.h > 0
@@ -144,7 +144,7 @@
         disabled={$running}
         aria-label={$t('widgets.workMinutes')}
       />
-      <span class="dur-label" aria-hidden="true">min trabajo</span>
+      <span class="dur-label" aria-hidden="true">{$t('pomodoro.workMin')}</span>
     </div>
     <span class="dur-sep" aria-hidden="true">·</span>
     <div class="dur-input-wrap" class:disabled={$running}>
@@ -157,7 +157,7 @@
         disabled={$running}
         aria-label={$t('widgets.breakMinutes')}
       />
-      <span class="dur-label" aria-hidden="true">min descanso</span>
+      <span class="dur-label" aria-hidden="true">{$t('pomodoro.breakMin')}</span>
     </div>
   </div>
 </div>
