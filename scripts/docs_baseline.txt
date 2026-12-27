@@ -16,14 +16,6 @@
 #
 # After fixing documented debt, regenerate this file:
 #     python3 scripts/check_docs.py --update
-link docs/realtime-security.md -> api/middleware/rate_limit.py
-link docs/realtime-security.md -> api/routers/websocket.py
-link docs/realtime-security.md -> api/services/gamification_engine.py
-link docs/realtime-security.md -> api/services/note_service.py
-link docs/realtime-security.md -> frontend/src/lib/api.ts
-link docs/realtime-security.md -> frontend/src/lib/components/Toast.svelte
-link docs/realtime-security.md -> frontend/src/lib/stores/notifications.ts
-link docs/realtime-security.md -> frontend/src/routes/+layout.svelte
 path AGENTS.md -> scripts/generate_icon_sets.py
 path docs/I18N.md -> frontend/src/lib/i18n/
 path docs/ai-service.md -> ai-service/gemini_client.py
