@@ -668,9 +668,14 @@
     display: flex;
     flex-direction: column;
     gap: var(--s3);
+    width: 100%;
     max-width: min(1200px, 100%);
     margin: 0 auto;
     padding: var(--s3);
+    flex: 1;
+    min-height: 0;
+    box-sizing: border-box;
+    overflow-y: auto;
   }
 
   .gmail-header {

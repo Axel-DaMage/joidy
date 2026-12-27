@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { SvelteMap } from 'svelte/reactivity';
   import type { GmailMessage, GmailMessageSummary } from '$lib/api';
+  import VirtualList from '$lib/components/VirtualList.svelte';
   import { senderLabel, formatEmailDate } from '$lib/utils/gmail';
   import { t } from 'svelte-i18n';
   import { MailOpen, Archive, Trash2, ArchiveRestore, Star } from '$lib/icons';
@@ -22,6 +23,7 @@
     onUntrash: (message: GmailMessageSummary) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onToggleRead: (message: GmailMessageSummary) => void;
+    onNearBottom?: () => void;
   }
 
   const {
@@ -34,7 +36,29 @@
     onTrash,
     onUntrash,
     onToggleRead,
+    onNearBottom,
   }: Props = $props();
+
+  const VIRTUALIZE_THRESHOLD = 50;
+  const useVirtual = $derived(messages.length > VIRTUALIZE_THRESHOLD);
+
+  let virtualScrollTop = $state(0);
+  let prevFirstId: string | null | undefined;
+  let prevLabelFilter: string | undefined;
+
+  $effect(() => {
+    const firstId = messages[0]?.id;
+    const labelChanged = prevLabelFilter !== undefined && labelFilter !== prevLabelFilter;
+    const listReplaced = prevFirstId !== undefined && firstId !== prevFirstId;
+    if (labelChanged || listReplaced) {
+      virtualScrollTop = 0;
+    }
+    prevFirstId = firstId;
+    prevLabelFilter = labelFilter;
+  });
+
+  const messageKey = (m: GmailMessageSummary, i: number): string | number =>
+    m.id ?? m.thread_id ?? m.snippet ?? i;
 
   const hasLabel = (m: GmailMessageSummary, label: string): boolean =>
     (m.label_ids || []).includes(label);
@@ -57,90 +81,107 @@
   }
 </script>
 
-<div class="gmail-list">
-  {#each messages as message (message.id ?? message.thread_id ?? message.snippet)}
-    {@const unread = isUnread(message)}
-    {@const starred = hasLabel(message, 'STARRED')}
-    {@const title = titleFor(message)}
-    {@const sender = senderFor(message)}
-    <div
-      class="gmail-item"
-      class:unread
-      role="button"
-      tabindex="0"
-      onclick={() => onOpen(message)}
-      onkeydown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onOpen(message);
-        }
-      }}
-    >
-      <div class="gmail-main">
-        <div class="gmail-top">
-          <span class="sender" class:unread-text={unread}>{sender}</span>
-          <span class="when">{formatEmailDate(message.internal_date)}</span>
-        </div>
-        <div class="subject" class:unread-text={unread}>
-          {#if starred}<span class="star"><Star size={11} /></span>{/if}
-          {title}
-        </div>
-        {#if message.snippet && title !== message.snippet}
-          <div class="snippet caption">{message.snippet}</div>
-        {/if}
+{#snippet messageRow(message: GmailMessageSummary)}
+  {@const unread = isUnread(message)}
+  {@const starred = hasLabel(message, 'STARRED')}
+  {@const title = titleFor(message)}
+  {@const sender = senderFor(message)}
+  <div
+    class="gmail-item"
+    class:unread
+    role="button"
+    tabindex="0"
+    onclick={() => onOpen(message)}
+    onkeydown={(e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onOpen(message);
+      }
+    }}
+  >
+    <div class="gmail-main">
+      <div class="gmail-top">
+        <span class="sender" class:unread-text={unread}>{sender}</span>
+        <span class="when">{formatEmailDate(message.internal_date)}</span>
       </div>
-      <div class="gmail-side">
-        {#if unread}<span class="dot unread-dot" title={$t('gmail.labels.unread')}></span>{/if}
-        {#if canModify}
-          <div class="gmail-ops">
+      <div class="subject" class:unread-text={unread}>
+        {#if starred}<span class="star"><Star size={11} /></span>{/if}
+        {title}
+      </div>
+      {#if message.snippet && title !== message.snippet}
+        <div class="snippet caption">{message.snippet}</div>
+      {/if}
+    </div>
+    <div class="gmail-side">
+      {#if unread}<span class="dot unread-dot" title={$t('gmail.labels.unread')}></span>{/if}
+      {#if canModify}
+        <div class="gmail-ops">
+          <button
+            onclick={(e) => {
+              e.stopPropagation();
+              onToggleRead(message);
+            }}
+            title={unread ? $t('gmail.markRead') : $t('gmail.markUnread')}
+            aria-label={unread ? $t('gmail.markRead') : $t('gmail.markUnread')}
+          >
+            <MailOpen size={13} />
+          </button>
+          {#if inTrash}
             <button
               onclick={(e) => {
                 e.stopPropagation();
-                onToggleRead(message);
+                onUntrash(message);
               }}
-              title={unread ? $t('gmail.markRead') : $t('gmail.markUnread')}
-              aria-label={unread ? $t('gmail.markRead') : $t('gmail.markUnread')}
+              title={$t('gmail.untrash')}
+              aria-label={$t('gmail.untrash')}
             >
-              <MailOpen size={13} />
+              <ArchiveRestore size={13} />
             </button>
-            {#if inTrash}
-              <button
-                onclick={(e) => {
-                  e.stopPropagation();
-                  onUntrash(message);
-                }}
-                title={$t('gmail.untrash')}
-                aria-label={$t('gmail.untrash')}
-              >
-                <ArchiveRestore size={13} />
-              </button>
-            {:else}
-              <button
-                onclick={(e) => {
-                  e.stopPropagation();
-                  onArchive(message);
-                }}
-                title={$t('gmail.archive')}
-                aria-label={$t('gmail.archive')}
-              >
-                <Archive size={13} />
-              </button>
-              <button
-                onclick={(e) => {
-                  e.stopPropagation();
-                  onTrash(message);
-                }}
-                title={$t('gmail.trash')}
-                aria-label={$t('gmail.trash')}
-              >
-                <Trash2 size={13} />
-              </button>
-            {/if}
-          </div>
-        {/if}
-      </div>
+          {:else}
+            <button
+              onclick={(e) => {
+                e.stopPropagation();
+                onArchive(message);
+              }}
+              title={$t('gmail.archive')}
+              aria-label={$t('gmail.archive')}
+            >
+              <Archive size={13} />
+            </button>
+            <button
+              onclick={(e) => {
+                e.stopPropagation();
+                onTrash(message);
+              }}
+              title={$t('gmail.trash')}
+              aria-label={$t('gmail.trash')}
+            >
+              <Trash2 size={13} />
+            </button>
+          {/if}
+        </div>
+      {/if}
     </div>
-  {/each}
+  </div>
+{/snippet}
+
+<div class="gmail-list" class:virtual={useVirtual}>
+  {#if useVirtual}
+    <VirtualList
+      items={messages}
+      itemHeight={58}
+      getKey={messageKey}
+      bind:scrollTop={virtualScrollTop}
+      {onNearBottom}
+      let:item
+    >
+      {@render messageRow(item)}
+    </VirtualList>
+  {:else}
+    {#each messages as message, i (messageKey(message, i))}
+      {@render messageRow(message)}
+    {/each}
+  {/if}
 </div>
 
 <style>
@@ -153,6 +194,11 @@
     background: var(--surface);
   }
 
+  .gmail-list.virtual {
+    flex: 1 1 0;
+    min-height: 320px;
+  }
+
   .gmail-item {
     display: flex;
     justify-content: space-between;
@@ -163,8 +209,15 @@
     cursor: pointer;
   }
 
-  .gmail-item:last-child {
+  .gmail-list:not(.virtual) > .gmail-item:last-child {
     border-bottom: none;
+  }
+
+  @media (max-width: 768px) {
+    .gmail-list.virtual {
+      flex: none;
+      height: 65vh;
+    }
   }
 
   .gmail-item.unread {

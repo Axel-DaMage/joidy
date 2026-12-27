@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import GoalRow from './GoalRow.svelte';
   import EmptyState from './EmptyState.svelte';
+  import VirtualList from './VirtualList.svelte';
   import { Target } from '$lib/icons';
   import type { Goal, GoalContext, Note } from '$lib/api';
   import type { Tag as TagType } from '$lib/api';
@@ -122,13 +124,59 @@
     });
   }
 
-  const visibleGoals = $derived(filteredGoals(goals, query, filter, contextFilter, pinned));
+  const SEARCH_DEBOUNCE_MS = 300;
+  const VIRTUALIZE_THRESHOLD = 50;
+
+  // Debounce free-text query so rapid keystrokes don't re-filter & re-sort
+  // the full goal list on every character (#2022).
+  let debouncedQuery = $state(untrack(() => query));
+
+  $effect(() => {
+    const next = query;
+    if (next === untrack(() => debouncedQuery)) return;
+    const timer = setTimeout(() => {
+      debouncedQuery = next;
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  });
+
+  const visibleGoals = $derived(
+    filteredGoals(goals, debouncedQuery, filter, contextFilter, pinned)
+  );
+  const useVirtual = $derived(visibleGoals.length > VIRTUALIZE_THRESHOLD);
   // "No goals at all" gets the create CTA; "filters match nothing" gets a
   // plain message (the toolbar owns clearing them).
   const hasAnyGoal = $derived(goals.length > 0);
+
+  let virtualScrollTop = $state(0);
+
+  // Only animate the initial paint of a short list. Once the first non-empty
+  // list has painted or any filter input changes, suppress row entrances so
+  // filtering never replays staggered transitions (#2022).
+  let hasPaintedOnce = false;
+  let animateEntrance = $state(true);
+
+  $effect(() => {
+    void debouncedQuery;
+    void filter;
+    void contextFilter;
+    virtualScrollTop = 0;
+    if (hasPaintedOnce) {
+      animateEntrance = false;
+    }
+  });
+
+  $effect(() => {
+    if (visibleGoals.length > 0 && !hasPaintedOnce) {
+      hasPaintedOnce = true;
+      queueMicrotask(() => {
+        animateEntrance = false;
+      });
+    }
+  });
 </script>
 
-<div class="goal-list">
+<div class="goal-list" class:virtual={useVirtual}>
   {#if visibleGoals.length === 0}
     {#if !hasAnyGoal && onNew}
       <EmptyState
@@ -142,13 +190,28 @@
     {:else}
       <EmptyState message={$t('goalsPage.editorNoMatches')} />
     {/if}
+  {:else if useVirtual}
+    <VirtualList
+      items={visibleGoals}
+      itemHeight={64}
+      getKey={(goal) => goal.id}
+      bind:scrollTop={virtualScrollTop}
+      let:item
+    >
+      <div class="goal-item goal-item--virtual">
+        <GoalRow goal={item} pinned={pinned.has(item.id)} selected={item.id === selectedId} />
+      </div>
+    </VirtualList>
   {:else}
     {#each visibleGoals as goal, i (goal.id)}
-      <!-- Staggered rise entrance (shared motion system, #1657). The wrapper
-           keeps flex-shrink:0 — GoalRow only carries it as a direct child. -->
+      <!-- Staggered rise entrance (shared motion system, #1657). Only runs on
+           the initial paint — filtering suppresses replay (#2022). -->
       <div
         class="goal-item"
-        in:rise={{ delay: staggerDelay(i, { step: 30 }), duration: 300 }}
+        in:rise={{
+          delay: animateEntrance ? staggerDelay(i, { step: 30 }) : 0,
+          duration: animateEntrance ? 300 : 0,
+        }}
       >
         <GoalRow {goal} pinned={pinned.has(goal.id)} selected={goal.id === selectedId} />
       </div>
@@ -166,6 +229,10 @@
     gap: var(--s2);
     padding: var(--s1);
   }
+  .goal-list.virtual {
+    overflow: hidden;
+    gap: 0;
+  }
   /* Rows are direct flex children of .goal-list — without flex-shrink:0 they
      would squash instead of overflowing into scroll (mirrors .grow in
      GoalRow). */
@@ -173,7 +240,15 @@
     flex-shrink: 0;
     min-width: 0;
   }
+  .goal-item--virtual {
+    padding-bottom: var(--s2);
+  }
   .goal-list > :global(.empty-state) {
     margin: auto;
+  }
+  @media (max-width: 900px) {
+    .goal-list.virtual {
+      height: 65vh;
+    }
   }
 </style>
