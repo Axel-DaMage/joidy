@@ -213,6 +213,19 @@ class TestGitConditionEngine(unittest.TestCase):
         assert eng.mark_failed("commit", now=1071.0) is True
         assert "commit" not in eng.evaluate(now=1072.0)
 
+    def test_failed_threshold_push_does_not_loop_on_same_ahead_count(self):
+        eng = self._make_engine(autoPush={"enabled": True, "intervalMin": None, "onCommit": False, "onCommits": 2})
+        assert "push" in eng.evaluate(now=1010.0, commits_ahead=2)
+        assert eng.mark_started("push") is True
+        assert eng.mark_failed("push", now=1010.0) is False
+        assert "push" in eng.evaluate(now=1070.0, commits_ahead=2)
+        assert eng.mark_started("push") is True
+        assert eng.mark_failed("push", now=1071.0) is True
+        # Same ahead count must not immediately restart another push cycle.
+        assert "push" not in eng.evaluate(now=1072.0, commits_ahead=2)
+        # New commits reaching the threshold again re-trigger push.
+        assert "push" in eng.evaluate(now=1073.0, commits_ahead=4)
+
     def test_conflict_open_pauses_periodic_pulls(self):
         eng = self._make_engine(autoPull={"enabled": True, "intervalMin": 5})
         assert "pull" in eng.evaluate(now=1000.0 + 301.0, conflict_open=False)

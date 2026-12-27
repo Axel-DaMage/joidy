@@ -204,6 +204,8 @@ class GitConditionEngine:
     _file_change_ts: dict[str, float] = field(default_factory=dict)
     _commit_started_at: float | None = field(default=None)
     pending_commits_count: int = field(default=0)
+    _last_seen_ahead: int = field(default=0)
+    _failed_push_ahead: int = field(default=0)
     in_flight: set[str] = field(default_factory=set)
     _retries: dict[str, _RetrySlot] = field(
         default_factory=lambda: {
@@ -281,6 +283,7 @@ class GitConditionEngine:
         elif op == "push":
             self.last_push_at = ts
             self.pending_commits_count = 0
+            self._failed_push_ahead = 0
         elif op == "pull":
             self.last_pull_at = ts
 
@@ -310,6 +313,7 @@ class GitConditionEngine:
         elif op == "push":
             self.last_push_at = ts
             self.pending_commits_count = 0
+            self._failed_push_ahead = self._last_seen_ahead
         elif op == "pull":
             self.last_pull_at = ts
         return True
@@ -379,7 +383,11 @@ class GitConditionEngine:
         if not ap.get("enabled", True):
             return False
 
-        total_pending = max(self.pending_commits_count, commits_ahead)
+        self._last_seen_ahead = commits_ahead
+        if commits_ahead < self._failed_push_ahead:
+            self._failed_push_ahead = commits_ahead
+        unconsumed_ahead = max(0, commits_ahead - self._failed_push_ahead)
+        total_pending = max(self.pending_commits_count, unconsumed_ahead)
 
         # Event trigger: push immediately after commit.
         if ap.get("onCommit") and self.pending_commits_count > 0:
