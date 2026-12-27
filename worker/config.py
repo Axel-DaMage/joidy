@@ -30,6 +30,39 @@ class Settings(BaseSettings):
     # User-local ritual day inputs for the fallback daily writer (#1814).
     user_timezone: str = "UTC"
     ritual_day_cutoff_hour: int = 4
+    # Shared secret the API presents on API → worker calls (X-Internal-Secret).
+    # Same credential ai-service uses; when empty the internal-only compose
+    # network is the trust boundary and the check is skipped (#1277, #768).
+    internal_secret: str = ""
+    # Vault Git Sync (#768). Disabled by default: when false the git sync
+    # task exits cleanly and the worker performs zero git operations
+    # (backward compatible). When a `.obsidian/plugins/obsidian-git/data.json`
+    # exists its values override these env defaults (never the DB link).
+    git_sync_enabled: bool = False
+    git_sync_auto_push: bool = False
+    git_sync_pull_on_startup: bool = True
+    # Minimum seconds between auto-commits / between pushes.
+    git_sync_commit_interval: int = 30
+    git_sync_push_interval: int = 300
+    # Periodic pull interval; 0 disables periodic pulls (pull still runs on
+    # startup and on manual triggers). obsidian-git's autoPullInterval can
+    # override this.
+    git_sync_pull_interval: int = 0
+    # Branch to sync; empty = linked repo's default branch.
+    git_sync_branch: str = ""
+    # Pull strategy: merge | rebase.
+    git_sync_merge_strategy: str = "merge"
+    # How often to re-check the API for a vault git link while unlinked.
+    git_sync_link_poll_interval: int = 60
+    # Comma-separated allowlist of remote hosts git sync may contact; a bare
+    # entry also matches its subdomains. Pinned to github.com by default so a
+    # repo_url can never steer GITHUB_TOKEN (or vault contents on push) to an
+    # attacker host — enforced before every clone/pull/push (#768).
+    git_sync_allowed_hosts: str = "github.com"
+    # Deterministic identity stamped on sync commits, merge pulls and rebases
+    # so they never depend on a host/container gitconfig existing (#768).
+    git_sync_author_name: str = "joidy-bot"
+    git_sync_author_email: str = "bot@joidy.local"
 
 
 settings = Settings()
