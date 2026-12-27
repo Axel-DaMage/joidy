@@ -124,6 +124,7 @@ def _find_plugin_dir(plugins_root: Path, plugin_id: str) -> Path | None:
     except OSError:
         return None
 
+    manifest_match: Path | None = None
     name_fallback: Path | None = None
     for entry in entries:
         if entry.name.startswith(".") or not entry.is_dir():
@@ -144,13 +145,15 @@ def _find_plugin_dir(plugins_root: Path, plugin_id: str) -> Path | None:
                 raw_id = manifest.get("id")
                 declared_id = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else entry.name
                 if declared_id == plugin_id:
-                    return resolved_entry
+                    if entry.name == plugin_id:
+                        return resolved_entry
+                    manifest_match = resolved_entry
                 continue
 
         if entry.name == plugin_id and name_fallback is None:
             name_fallback = resolved_entry
 
-    return name_fallback
+    return manifest_match or name_fallback
 
 
 def _write_vault_data_json(plugin_id: str, serialized: str) -> bool:
