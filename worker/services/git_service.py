@@ -446,9 +446,7 @@ class GitService:
             self.vault_path.mkdir(parents=True, exist_ok=True)
             rc_top, out_top, _ = await self._run("rev-parse", "--show-toplevel")
             already_repo = (
-                rc_top == 0
-                and bool(out_top.strip())
-                and Path(out_top.strip()).resolve() == self.vault_path.resolve()
+                rc_top == 0 and bool(out_top.strip()) and Path(out_top.strip()).resolve() == self.vault_path.resolve()
             )
             if not already_repo:
                 await self._checked("init")
