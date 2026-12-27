@@ -1,4 +1,4 @@
-.PHONY: help setup dev dev-d dev-reset prod stop restart logs logs-api logs-ai logs-worker build clean backup restore db-backup db-restore backup-verify sbom api-docs shell-api shell-worker migrate db-health test-api test-ai test-frontend test-frontend-e2e test-frontend-check test lint lint-api docs-check fix-permissions install-deps doctor start
+.PHONY: help setup dev dev-d dev-reset prod stop restart logs logs-api logs-ai logs-worker build clean backup restore db-backup db-restore backup-verify sbom api-docs shell-api shell-worker migrate db-health test-api test-ai test-frontend test-frontend-e2e e2e-local test-frontend-check test lint lint-api docs-check fix-permissions install-deps doctor start
 
 COMPOSE_PROJECT ?= joidy
 DOCKER_COMPOSE := $(shell command -v docker-compose >/dev/null 2>&1 && echo "docker-compose" || (command -v docker >/dev/null 2>&1 && echo "docker compose" || (command -v podman-compose >/dev/null 2>&1 && echo "podman-compose" || (command -v podman >/dev/null 2>&1 && echo "podman compose" || echo "docker compose"))))
@@ -225,6 +225,9 @@ test-frontend: ## Run frontend unit tests (vitest) inside Docker
 
 test-frontend-e2e: ## Run frontend E2E tests (Playwright) — requires the dev stack running (make dev)
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm frontend npx playwright test
+
+e2e-local: ## Reproduce the CI e2e stack locally (docker-compose.e2e-ci.yml + same env/health gating). Usage: make e2e-local [SHARD=1/4] [KEEP_UP=1] [ARGS="--grep x"]
+	bash scripts/e2e-local.sh
 
 test-frontend-check: ## Run frontend typechecking (svelte-check) inside Docker
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm frontend npm run check
