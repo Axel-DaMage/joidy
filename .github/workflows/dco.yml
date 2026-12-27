@@ -19,6 +19,7 @@ jobs:
   signoff-check:
     name: Signed-off-by check
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
