@@ -14,6 +14,7 @@
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
   import EmptyState from './EmptyState.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
 
   interface Props {
     goals: Goal[];
@@ -48,7 +49,7 @@
   // values — state is only written from event handlers, never during render.
   let triage = $state<Record<number, { context: GoalContext; priority: InboxPriority }>>({});
   let busyIds = $state<Set<number>>(new Set());
-  let discardConfirmId = $state<number | null>(null);
+  let discardTarget = $state<Goal | null>(null);
 
   function triageFor(goal: Goal) {
     return (
@@ -91,16 +92,7 @@
     }
   }
 
-  async function discardGoal(goal: Goal) {
-    // Two-step inline confirm, same pattern as GoalEditor's delete button.
-    if (discardConfirmId !== goal.id) {
-      discardConfirmId = goal.id;
-      setTimeout(() => {
-        if (discardConfirmId === goal.id) discardConfirmId = null;
-      }, 3000);
-      return;
-    }
-    discardConfirmId = null;
+  async function confirmDiscardGoal(goal: Goal) {
     setBusy(goal.id, true);
     try {
       await api.goals.delete(goal.id);
@@ -218,16 +210,12 @@
             <button
               type="button"
               class="discard-btn"
-              class:confirming={discardConfirmId === goal.id}
-              onclick={() => discardGoal(goal)}
+              onclick={() => (discardTarget = goal)}
               disabled={busyIds.has(goal.id)}
               title={$t('goalsPage.discard')}
               aria-label={$t('goalsPage.discard')}
             >
               <Trash2 size={13} />
-              {#if discardConfirmId === goal.id}
-                <span>{$t('goalsPage.discardConfirm')}</span>
-              {/if}
             </button>
           </div>
         </div>
@@ -235,6 +223,19 @@
     </div>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={discardTarget !== null}
+  title={$t('goalsPage.discard')}
+  message={$t('goalsPage.discardConfirmMessage', { values: { title: discardTarget?.title ?? '' } })}
+  confirmLabel={$t('goalsPage.discard')}
+  danger
+  onConfirm={() => {
+    const target = discardTarget;
+    if (target) void confirmDiscardGoal(target);
+  }}
+  onClose={() => (discardTarget = null)}
+/>
 
 <style>
   .inbox-section {
@@ -574,15 +575,6 @@
     color: var(--error, #ef4444);
     border-color: color-mix(in srgb, var(--error, #ef4444) 55%, transparent);
     background: color-mix(in srgb, var(--error, #ef4444) 8%, transparent);
-  }
-
-  .discard-btn.confirming {
-    width: auto;
-    padding: 0 8px;
-    background: var(--error, #ef4444);
-    border-color: var(--error, #ef4444);
-    color: #fff;
-    font-weight: 650;
   }
 
   @media (max-width: 1180px) {

@@ -869,6 +869,7 @@
     "toQueue": "To queue",
     "discard": "Discard",
     "discardConfirm": "Confirm?",
+    "discardConfirmMessage": "Discard \"{title}\" from Inbox? This action cannot be undone.",
     "sortBy": "Sort goals",
     "poolRecent": "Recent",
     "poolActive": "Active",
@@ -1519,6 +1520,7 @@
     "settings": "Settings",
     "editGoalSettings": "Edit goal settings",
     "close": "Close",
+    "deleteConfirmMessage": "Delete goal \"{title}\"? This action cannot be undone.",
     "titlePlaceholder": "Goal title...",
     "contentPlaceholder": "Write in markdown... (auto-saved)",
     "properties": "Properties",
@@ -1602,7 +1604,8 @@
     "errorSend": "The message could not be sent.",
     "sourcesLabel": "Based on your notes",
     "conversation": "Conversation with the assistant",
-    "you": "You"
+    "you": "You",
+    "responseReady": "Assistant response ready"
   },
   "conflict": {
     "title": "Sync Conflict",

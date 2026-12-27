@@ -28,6 +28,8 @@
 
   let input = $state('');
   let scrollContainer: HTMLDivElement | null = $state(null);
+  let wasLoading = false;
+  let liveAnnouncement = $state('');
 
   const defaultSuggestions = [
     '¿Qué debería aprender esta semana?',
@@ -56,6 +58,24 @@
     void $messages.length;
     void $isLoading;
     scrollToBottom();
+  });
+
+  // Scope screen-reader announcements to completed assistant turns rather than
+  // live-mutating .chat-messages on every streamed token (#2056).
+  $effect(() => {
+    const loading = $isLoading;
+    const msgs = $messages;
+    const err = $chatError;
+    if (loading) {
+      wasLoading = true;
+      liveAnnouncement = '';
+    } else if (wasLoading) {
+      wasLoading = false;
+      const last = msgs[msgs.length - 1];
+      if (!err && last?.role === 'assistant' && last.content.trim()) {
+        liveAnnouncement = $t('chat.responseReady');
+      }
+    }
   });
 
   function renderMarkdown(md: string): string {
@@ -105,9 +125,9 @@
   <div
     class="chat-messages"
     bind:this={scrollContainer}
-    role="log"
-    aria-live="polite"
+    role="region"
     aria-label={$t('chat.conversation')}
+    aria-busy={$isLoading}
   >
     {#if isEmpty}
       <div class="empty-state">
@@ -153,7 +173,7 @@
       {/each}
 
       {#if $chatError}
-        <div class="msg assistant">
+        <div class="msg assistant" role="alert">
           <div class="bubble error-bubble">
             <span>{$t('chat.errorSend')}</span>
             <button class="retry-btn" onclick={retryLast} disabled={$isLoading}>
@@ -183,6 +203,10 @@
         </div>
       {/if}
     {/if}
+  </div>
+
+  <div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+    {liveAnnouncement}
   </div>
 
   <div class="chat-input">

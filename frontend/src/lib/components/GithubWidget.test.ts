@@ -204,6 +204,37 @@ describe('GithubWidget — visual refactor (#1670)', () => {
     expect(container.querySelector('.gh-filter-menu')).toBeNull();
   });
 
+  it('mueve el foco al diálogo de filtros al abrir y lo devuelve al toggle al cerrar (#2056)', async () => {
+    const { container } = render(GithubWidget, baseProps());
+    const toggle = container.querySelector('.gh-filter-toggle') as HTMLButtonElement;
+    toggle.focus();
+
+    fireEvent.click(toggle);
+    await tick();
+    await tick();
+
+    const menu = container.querySelector('#gh-filter-menu') as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect(menu.contains(document.activeElement)).toBe(true);
+
+    // Escape closes and restores focus to the toggle button.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await tick();
+    expect(container.querySelector('#gh-filter-menu')).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+
+    // Reopen and close via backdrop click — focus also returns to the toggle.
+    fireEvent.click(toggle);
+    await tick();
+    await tick();
+    expect(container.querySelector('#gh-filter-menu')!.contains(document.activeElement)).toBe(true);
+
+    fireEvent.click(container.querySelector('.gh-filter-backdrop')!);
+    await tick();
+    expect(container.querySelector('#gh-filter-menu')).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
+
   it('marca el toggle con un punto cuando hay filtros activos', () => {
     const { container } = render(GithubWidget, baseProps({ ghType: 'prs' }));
     expect(container.querySelector('.gh-filter-toggle .gh-filter-dot')).not.toBeNull();

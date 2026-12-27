@@ -20,6 +20,7 @@
   import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
   import GoalEditorContent from './GoalEditorContent.svelte';
   import GoalPropertiesPanel from './GoalPropertiesPanel.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
 
   const timers = createTimerRegistry();
 
@@ -192,12 +193,7 @@
   }
 
   function handleDeleteClick() {
-    if (!goalEditor.deleteConfirm) {
-      goalEditor.deleteConfirm = true;
-      timers.timeout(() => (goalEditor.deleteConfirm = false), 3000);
-      return;
-    }
-    onDelete?.();
+    goalEditor.deleteConfirm = true;
   }
 
   // ── Zen mode (#270): sync with body class to hide layout chrome ────────────
@@ -262,6 +258,7 @@
       handleSave();
     }
     if (e.key === 'Escape') {
+      if (goalEditor.deleteConfirm) return;
       e.preventDefault();
       e.stopPropagation();
       if (goalEditor.zenMode) {
@@ -358,13 +355,14 @@
         </button>
 
         <button
+          type="button"
           class="toolbar-btn delete-btn"
-          class:confirming={goalEditor.deleteConfirm}
           onclick={handleDeleteClick}
-          title={goalEditor.deleteConfirm ? 'Haz clic de nuevo para eliminar' : 'Eliminar objetivo'}
+          title={$t('goalCard.delete')}
+          aria-label={$t('goalCard.delete')}
         >
           <Trash2 size={14} />
-          <span>{goalEditor.deleteConfirm ? '¿Eliminar?' : 'Eliminar'}</span>
+          <span>{$t('common.delete')}</span>
         </button>
 
         <button
@@ -451,6 +449,18 @@
     </div>
   </div>
 </div>
+
+<ConfirmDialog
+  open={goalEditor.deleteConfirm}
+  title={$t('goalCard.delete')}
+  message={$t('goalEditor.deleteConfirmMessage', {
+    values: { title: goalEditor.title || goal?.title || '' },
+  })}
+  confirmLabel={$t('common.delete')}
+  danger
+  onConfirm={() => onDelete?.()}
+  onClose={() => (goalEditor.deleteConfirm = false)}
+/>
 
 <style>
   .editor-shell {
@@ -598,12 +608,6 @@
   .delete-btn:hover {
     background: color-mix(in srgb, #ef4444 15%, transparent);
     border-color: #ef4444;
-  }
-  .delete-btn.confirming {
-    background: #ef4444;
-    color: #ffffff;
-    border-color: #ef4444;
-    font-weight: 600;
   }
 
   /* Unsaved-changes dot — same pulse as the note editor toolbar. */
