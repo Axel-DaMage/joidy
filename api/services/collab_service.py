@@ -158,6 +158,13 @@ def update_share(
         share.expires_at = expires_at
     db.commit()
     db.refresh(share)
+    notify_yjs_share_changed(
+        note_id,
+        share.id,
+        action="updated",
+        role=share.role,
+        expires_at=share.expires_at.isoformat() if share.expires_at else None,
+    )
     return share
 
 
@@ -167,6 +174,7 @@ def delete_share(db: Session, note_id: int, share_id: int) -> bool:
         return False
     db.delete(share)
     db.commit()
+    notify_yjs_share_changed(note_id, share_id, action="revoked")
     return True
 
 
@@ -232,6 +240,8 @@ def authorize_collab_connection(
             return {
                 "allowed": True,
                 "role": share.role,
+                "share_id": share.id,
+                "expires_at": share.expires_at.isoformat() if share.expires_at else None,
                 "user": {
                     "id": collab_id,
                     "name": name,
@@ -344,6 +354,31 @@ def notify_yjs_external_update(note_id: int, content: str) -> bool:
         return resp.status_code < 400
     except Exception as exc:
         logger.debug("Yjs external-update notification skipped for note %s: %s", note_id, exc)
+        return False
+
+
+def notify_yjs_share_changed(
+    note_id: int,
+    share_id: int,
+    *,
+    action: str,
+    role: str | None = None,
+    expires_at: str | None = None,
+) -> bool:
+    """Notify Yjs immediately when a share is revoked or its role/expiry changes."""
+    yjs_url = (settings.yjs_url or "").rstrip("/")
+    if not yjs_url:
+        return False
+    try:
+        resp = httpx.post(
+            f"{yjs_url}/internal/notes/{note_id}/share-event",
+            json={"share_id": share_id, "action": action, "role": role, "expires_at": expires_at},
+            headers=_yjs_headers(),
+            timeout=_YJS_HTTP_TIMEOUT_SECONDS,
+        )
+        return resp.status_code < 400
+    except Exception as exc:
+        logger.debug("Yjs share-event notification skipped for note %s: %s", note_id, exc)
         return False
 
 

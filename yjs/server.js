@@ -212,7 +212,12 @@ export function createYjsServer(options = {}) {
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
       syncProtocol.writeUpdate(encoder, update);
       const message = encoding.toUint8Array(encoder);
-      for (const conn of room.conns.keys()) {
+      const now = Date.now();
+      for (const [conn, connMeta] of room.conns.entries()) {
+        if (connMeta.expiresAtMs && now >= connMeta.expiresAtMs) {
+          conn.close(4003, 'Share expired');
+          continue;
+        }
         if (conn !== origin) {
           sendBinary(conn, message);
         }
@@ -356,6 +361,46 @@ export function createYjsServer(options = {}) {
       return;
     }
 
+    const shareEventMatch = pathname.match(/^\/internal\/notes\/(\d+)\/share-event$/);
+    if (req.method === 'POST' && shareEventMatch) {
+      if (!isInternalAuthorized(req)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ detail: 'Unauthorized' }));
+        return;
+      }
+      const noteId = Number(shareEventMatch[1]);
+      try {
+        const body = await readJsonBody(req);
+        const room = rooms.get(noteId);
+        let affected = 0;
+        if (room && body.share_id != null) {
+          const shareId = Number(body.share_id);
+          const now = Date.now();
+          for (const [conn, connMeta] of room.conns.entries()) {
+            if (connMeta.shareId !== shareId) continue;
+            affected += 1;
+            if (body.action === 'revoked') {
+              conn.close(4003, 'Share revoked');
+            } else if (body.action === 'updated') {
+              if (body.role === 'viewer' || body.role === 'editor') {
+                connMeta.role = body.role;
+              }
+              connMeta.expiresAtMs = body.expires_at ? Date.parse(body.expires_at) : null;
+              if (connMeta.expiresAtMs && now >= connMeta.expiresAtMs) {
+                conn.close(4003, 'Share expired');
+              }
+            }
+          }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'ok', affected }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ detail: err?.message || 'Bad request' }));
+      }
+      return;
+    }
+
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ detail: 'Not found' }));
   });
@@ -416,6 +461,8 @@ export function createYjsServer(options = {}) {
     const meta = {
       controlledIds: new Set(),
       role: auth.role || 'viewer',
+      shareId: auth.share_id ?? null,
+      expiresAtMs: auth.expires_at ? Date.parse(auth.expires_at) : null,
       user: auth.user || { id: 'anon', name: 'Guest', color: '#2f81f7' },
     };
     room.conns.set(ws, meta);
@@ -448,6 +495,10 @@ export function createYjsServer(options = {}) {
 
     ws.on('message', (raw) => {
       try {
+        if (meta.expiresAtMs && Date.now() >= meta.expiresAtMs) {
+          ws.close(4003, 'Share expired');
+          return;
+        }
         const message = raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw);
         const decoder = decoding.createDecoder(message);
         const messageType = decoding.readVarUint(decoder);
