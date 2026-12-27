@@ -172,6 +172,16 @@
     return () => clearTimeout(timer);
   });
 
+  function onTagsChange() {
+    if (note && collabStatus === 'live') {
+      // Persist metadata-only tag updates during live collaboration so we
+      // never drop tags or overwrite concurrent CRDT content (#771).
+      api.notes.update(note.id, { tags }).catch(() => {});
+      return;
+    }
+    onContentChange();
+  }
+
   function onContentChange() {
     triggerAutosave();
     if (!note || content.length < 20) return;
@@ -413,7 +423,7 @@
   />
 
   <!-- Tags bar -->
-  <NoteTagsBar bind:tags bind:content bind:previousContentTags />
+  <NoteTagsBar bind:tags bind:content bind:previousContentTags {onTagsChange} />
 
   <!-- Content area -->
   <NoteEditorContent
