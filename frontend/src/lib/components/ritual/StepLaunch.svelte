@@ -3,10 +3,14 @@
    * Step 5 — Launch (#1809): recap of the day structure. The footer's Launch
    * button completes the ritual and lands the user in Focus Mode on the
    * primary goal with the first pomodoro already running.
+   *
+   * #2086 redesign: the recap keeps the primary-goal-color ceremony but is
+   * composed like ChartCard content — a hero line, aligned label/value fact
+   * rows, and tag-chip-consistent duration selectors (≥40px targets).
    */
   import { t } from 'svelte-i18n';
   import type { Goal } from '$lib/api';
-  import { popIn } from '$lib/utils/motion';
+  import { rise, popIn, staggerDelay } from '$lib/utils/motion';
   import StreakIcon from '$lib/components/StreakIcon.svelte';
   import { Rocket, Target, Layers, CalendarClock, Feather } from '$lib/icons';
 
@@ -34,11 +38,14 @@
   const goalColor = $derived(primaryGoal?.color || 'var(--xp)');
 </script>
 
-<div class="step-launch">
+<div class="step-card card" style="--goal-color: {goalColor}">
+  <header class="step-card-head">
+    <span class="label">{$t('ritual.steps.launch.label')}</span>
+  </header>
   <h2 class="step-title">{$t('ritual.steps.launch.title')}</h2>
   <p class="step-hint">{$t('ritual.steps.launch.hint')}</p>
 
-  <div class="launch-card" style="--goal-color: {goalColor}" in:popIn>
+  <div class="launch-recap" in:rise={{ duration: 260 }}>
     <div class="launch-primary">
       {#if primaryGoal?.fail_emoji}
         <StreakIcon name={primaryGoal.fail_emoji} size={26} color={goalColor} />
@@ -48,26 +55,33 @@
       <span class="launch-goal">{primaryGoal?.title ?? '—'}</span>
       <span class="launch-role">{$t('ritual.choose.primary')}</span>
     </div>
+
     <ul class="launch-facts">
-      <li class="fact" style="--fact-color: var(--link)">
-        <Layers size={14} />
-        <span class="fact-count mono">{secondaryCount}</span>
-        <span class="fact-label">{$t('ritual.launch.secondary')}</span>
+      <li class="fact">
+        <span class="fact-label">
+          <Layers size={13} />
+          {$t('ritual.launch.secondary')}
+        </span>
+        <span class="fact-value mono">{secondaryCount}</span>
       </li>
-      <li class="fact" style="--fact-color: var(--today)">
-        <CalendarClock size={14} />
-        <span class="fact-count mono">{blockCount}</span>
-        <span class="fact-label">{$t('ritual.launch.blocks')}</span>
+      <li class="fact">
+        <span class="fact-label">
+          <CalendarClock size={13} />
+          {$t('ritual.launch.blocks')}
+        </span>
+        <span class="fact-value mono">{blockCount}</span>
       </li>
-      <li class="fact" style="--fact-color: var(--xp)">
-        <Feather size={14} />
-        <span class="fact-count mono">{lightTaskIds.length}</span>
-        <span class="fact-label">{$t('ritual.launch.lights')}</span>
+      <li class="fact">
+        <span class="fact-label">
+          <Feather size={13} />
+          {$t('ritual.launch.lights')}
+        </span>
+        <span class="fact-value mono">{lightTaskIds.length}</span>
       </li>
     </ul>
 
     <div class="launch-duration">
-      <span class="checkin-label">{$t('ritual.launch.duration')}</span>
+      <span class="label">{$t('ritual.launch.duration')}</span>
       <div class="duration-scale" role="group" aria-label={$t('ritual.launch.duration')}>
         {#each FOCUS_PRESETS as mins, i (mins)}
           <button
@@ -75,7 +89,7 @@
             class="dur-btn mono"
             class:selected={focusMins === mins}
             aria-pressed={focusMins === mins}
-            in:popIn={{ delay: i * 30 }}
+            in:popIn={{ delay: staggerDelay(i, { step: 30 }) }}
             onclick={() => (focusMins = mins)}
           >
             {mins}
@@ -100,14 +114,20 @@
 </div>
 
 <style>
-  .step-launch {
+  .step-card {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
     align-items: center;
-    justify-content: center;
-    flex: 1;
+    width: min(560px, 100%);
+    padding: var(--s6);
     text-align: center;
+  }
+
+  .step-card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
   }
 
   .step-title {
@@ -121,22 +141,27 @@
     font-size: 13px;
     color: var(--text-secondary);
     max-width: 52ch;
+    line-height: 1.55;
   }
 
-  .launch-card {
+  /* The ceremony surface: the primary goal's own color tints the left
+     edge and header band — same language as the goal-colored accents
+     elsewhere, not an ad-hoc palette. */
+  .launch-recap {
     display: flex;
     flex-direction: column;
     gap: var(--s4);
+    width: 100%;
+    margin-top: var(--s2);
     padding: var(--s4);
     border: 1px solid color-mix(in srgb, var(--goal-color) 38%, var(--border));
-    border-left: 4px solid var(--goal-color);
+    border-left: 3px solid var(--goal-color);
     border-radius: var(--r);
     background: linear-gradient(
       90deg,
       color-mix(in srgb, var(--goal-color) 8%, transparent) 0%,
-      var(--surface) 50%
+      var(--surface) 55%
     );
-    width: min(560px, 100%);
     text-align: left;
   }
 
@@ -159,59 +184,51 @@
   .launch-role {
     font-size: 9px;
     font-weight: 700;
+    font-family: var(--font-mono);
     text-transform: uppercase;
     letter-spacing: 0.07em;
     padding: 2px 8px;
-    border-radius: 999px;
+    border-radius: var(--r-full);
     border: 1px solid color-mix(in srgb, var(--goal-color) 45%, var(--border));
     background: color-mix(in srgb, var(--goal-color) 12%, transparent);
     color: var(--goal-color);
     flex-shrink: 0;
   }
 
-  /* Stat tiles — same boxed-panel language as the dashboard fact cards. */
+  /* Fact list — aligned label/value rows in the ChartCard dialect. */
   .launch-facts {
     list-style: none;
     margin: 0;
     padding: 0;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: var(--s2);
+    display: flex;
+    flex-direction: column;
   }
 
   .fact {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 3px;
-    padding: var(--s3) var(--s2);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--bg);
-    color: var(--fact-color);
-    text-align: center;
-  }
-
-  .fact-count {
-    font-weight: 700;
-    font-size: 18px;
-    color: var(--fact-color);
+    justify-content: space-between;
+    gap: var(--s3);
+    padding: var(--s2) 0;
+    border-top: 1px solid var(--border-light);
   }
 
   .fact-label {
-    font-size: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    font-size: 12px;
     color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
   }
 
-  .checkin-label {
-    font-size: 11px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+  .fact-value {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
   }
 
+  /* Duration presets — tag-chip dialect scaled up to a ≥40px target;
+     selection stays on the goal-color tint. */
   .launch-duration {
     display: flex;
     flex-direction: column;
@@ -229,48 +246,51 @@
   }
 
   .dur-btn {
-    min-width: 40px;
-    height: 34px;
-    padding: 0 8px;
+    min-width: 44px;
+    height: 40px;
+    padding: 0 var(--s3);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--bg);
+    border-radius: var(--r-sm);
+    background: transparent;
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: 12px;
     cursor: pointer;
     transition:
       border-color var(--t-fast),
       background var(--t-fast),
-      color var(--t-fast),
-      transform var(--t-fast);
+      color var(--t-fast);
   }
 
   .dur-btn:hover {
     background: var(--hover);
+    border-color: var(--text-muted);
     color: var(--text-primary);
-    transform: translateY(-1px);
   }
 
   .dur-btn.selected {
-    border-color: var(--goal-color);
-    background: color-mix(in srgb, var(--goal-color) 16%, var(--bg));
+    border-color: color-mix(in srgb, var(--goal-color) 45%, var(--border));
+    background: color-mix(in srgb, var(--goal-color) 14%, var(--surface));
     color: var(--goal-color);
     font-weight: 700;
   }
 
   .dur-input {
-    width: 52px;
-    height: 34px;
-    padding: 0 6px;
+    width: 56px;
+    height: 40px;
+    padding: 0 var(--s1_5);
     border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--bg);
+    border-radius: var(--r-sm);
+    background: transparent;
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: 12px;
     text-align: center;
     outline: none;
     appearance: textfield;
     -moz-appearance: textfield;
+    transition: border-color var(--t-fast);
   }
 
   .dur-input:focus-visible {
@@ -287,6 +307,12 @@
     margin: 0;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--s1);
+  }
+
+  @media (max-width: 720px) {
+    .step-card {
+      padding: var(--s5) var(--s4);
+    }
   }
 </style>

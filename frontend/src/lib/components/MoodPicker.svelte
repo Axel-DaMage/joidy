@@ -15,9 +15,12 @@
      *  "logged" confirmation in the analytics empty state). */
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onLogged?: (score: number) => void;
+    /** ≥40px touch-target variant used by the ritual check-in step (#2086).
+     *  Default keeps the compact 32px row every other consumer renders. */
+    large?: boolean;
   }
 
-  const { onLogged }: Props = $props();
+  const { onLogged, large = false }: Props = $props();
 
   let saving = $state(false);
 
@@ -39,7 +42,7 @@
   }
 </script>
 
-<div class="mood-picker" role="group" aria-label={$t('mood.title')}>
+<div class="mood-picker" class:large role="group" aria-label={$t('mood.title')}>
   {#each MOOD_SCALE as m, i (m.score)}
     <button
       class="mood-btn"
@@ -95,5 +98,20 @@
   }
   .mood-btn:disabled {
     cursor: default;
+  }
+
+  /* Ritual check-in variant (#2086): ≥40px targets and an explicit selected
+     ring on the accent tokens, same as the energy scale beside it. */
+  .mood-picker.large {
+    gap: var(--s2);
+  }
+  .mood-picker.large .mood-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 22px;
+  }
+  .mood-picker.large .mood-btn.selected {
+    background: var(--xp-tint);
+    border-color: var(--accent-border);
   }
 </style>

@@ -11,7 +11,7 @@
    * `POST /ritual/startup/step`, so a reload or a second device resumes at
    * the same step.
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
   import {
@@ -21,7 +21,7 @@
     type RitualInboxItem,
     type RitualShortlist,
   } from '$lib/api';
-  import { rise, enter } from '$lib/utils/motion';
+  import { rise, backdropIn, dialogIn } from '$lib/utils/motion';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { logger } from '$lib/utils/logger';
   import { locale } from '$lib/stores/locale';
@@ -52,7 +52,7 @@
     type RitualStepDef,
     type RitualStepId,
   } from './pipeline';
-  import { Sunrise, Rocket, ChevronRight, ChevronLeft } from '$lib/icons';
+  import { Sunrise, Rocket, ChevronRight, ChevronLeft, Check } from '$lib/icons';
 
   // ── Wizard context (the pipeline's decision surface) ─────────────────────
   let ctx = $state<RitualContext>({
@@ -95,9 +95,22 @@
   let totalSeconds = $state(0);
   let timer: ReturnType<typeof setInterval> | null = null;
 
+  // Focus hand-off (#2086): every step change moves focus onto the freshly
+  // mounted step container (tabindex=-1, never in the tab cycle) so keyboard
+  // and screen-reader users land inside the new step. Tab from there reaches
+  // the step's own controls in DOM order.
+  let stepEl = $state<HTMLElement | null>(null);
+
   const currentStep = $derived(steps[stepIdx]);
   const canContinue = $derived(currentStep ? currentStep.canContinue(ctx) : false);
   const isLastStep = $derived(currentStep?.id === 'launch');
+
+  // Move focus into each freshly rendered step (#2086 keyboard flow).
+  $effect(() => {
+    if (!currentStep) return;
+    void currentStep.id; // dependency: rerun on every step change
+    void tick().then(() => stepEl?.focus({ preventScroll: true }));
+  });
 
   const chosenGoals = $derived(
     chosenGoalIds(ctx)
@@ -431,12 +444,14 @@
   tabindex="-1"
   use:focusTrap={{ initialFocus: '[data-ritual-autofocus]', restoreFocus: false }}
   onkeydown={onOverlayKeydown}
+  in:backdropIn
 >
-  <div class="ritual-sheet" in:rise={{ duration: 300, y: 10 }}>
+  <div class="ritual-sheet" in:dialogIn>
     <header class="ritual-head">
       <div class="ritual-brand">
-        <Sunrise size={16} color="var(--xp)" />
+        <Sunrise size={15} strokeWidth={1.8} color="var(--xp)" />
         <span class="mono ritual-logo">JOIDY</span>
+        <span class="label ritual-eyebrow">{$t('ritual.title')}</span>
         <span class="ritual-day">{dayLabel}</span>
       </div>
       <div class="ritual-meta">
@@ -469,7 +484,12 @@
             aria-current={i === stepIdx ? 'step' : undefined}
           >
             <span class="ritual-seg-bar"></span>
-            <span class="ritual-seg-label">{$t(`ritual.steps.${step.id}.label`)}</span>
+            <span class="ritual-seg-label">
+              {#if i < stepIdx}
+                <Check size={10} strokeWidth={2.5} />
+              {/if}
+              {$t(`ritual.steps.${step.id}.label`)}
+            </span>
           </li>
         {/each}
       </ol>
@@ -480,10 +500,14 @@
 
       <section class="ritual-body" aria-live="polite">
         {#key currentStep.id}
+          <!-- tabindex=-1 is a programmatic focus target for the step-change
+               hand-off only — it never enters the tab cycle. -->
           <div
             class="ritual-step"
             class:calendar-step={currentStep.id === 'schedule' && ctx.calendarAvailable}
-            in:enter={{ duration: 220, x: 14 }}
+            tabindex="-1"
+            bind:this={stepEl}
+            in:rise={{ duration: 280 }}
           >
             {#if currentStep.id === 'close_yesterday'}
               <StepCloseYesterday
@@ -622,6 +646,11 @@
     letter-spacing: 0.08em;
   }
 
+  .ritual-eyebrow {
+    padding-left: var(--s2);
+    border-left: 1px solid var(--border);
+  }
+
   .ritual-day {
     font-size: 12px;
     color: var(--text-muted);
@@ -692,9 +721,9 @@
 
   .ritual-seg-bar {
     height: 3px;
-    border-radius: 2px;
+    border-radius: var(--r-full);
     background: var(--border);
-    transition: background var(--t-normal);
+    transition: background var(--t-slow) var(--ease-out);
   }
 
   .ritual-seg.done .ritual-seg-bar {
@@ -702,17 +731,25 @@
   }
 
   .ritual-seg.active .ritual-seg-bar {
-    background: color-mix(in srgb, var(--xp) 55%, var(--border));
+    background: var(--accent-border);
   }
 
   .ritual-seg-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-size: 10px;
+    font-family: var(--font-mono);
     color: var(--text-muted);
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.08em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .ritual-seg.done .ritual-seg-label {
+    color: var(--xp);
   }
 
   .ritual-seg.active .ritual-seg-label {
@@ -725,16 +762,15 @@
     flex-shrink: 0;
   }
 
+  /* Flat single-surface stage (#2093): the body is plain app background —
+     each step renders its own boxed .card surface. */
   .ritual-body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
     display: flex;
     flex-direction: column;
-    padding: var(--s3);
+    padding: var(--s4) var(--s3);
   }
 
   /* Keep short steps optically centered without clipping tall ones: auto
@@ -751,8 +787,14 @@
     overflow: visible;
   }
 
-  /* The embedded real calendar needs the whole body surface to remain
-     operable; the compact ordering fallback still uses the centered measure. */
+  /* Programmatic focus target only — never draw a ring on the container. */
+  .ritual-step:focus {
+    outline: none;
+  }
+
+  /* The embedded real calendar keeps the boxed panel the old .ritual-body
+     provided, so calendar mode renders exactly as before; the compact
+     ordering fallback uses the centered .card dialect instead. */
   .ritual-step.calendar-step {
     width: 100%;
     height: 100%;
@@ -761,6 +803,11 @@
     align-items: stretch;
     text-align: left;
     overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    padding: var(--s3);
+    box-sizing: border-box;
   }
 
   .ritual-foot {
@@ -768,6 +815,13 @@
     align-items: center;
     gap: var(--s3);
     flex-shrink: 0;
+    padding-top: var(--s2);
+    border-top: 1px solid var(--border-light);
+  }
+
+  /* ≥40px touch targets on the wizard chrome (#2055). */
+  .ritual-foot .btn {
+    min-height: 40px;
   }
 
   .ritual-skip {

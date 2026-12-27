@@ -2615,6 +2615,7 @@
         "label": "Check-in",
         "title": "¿Cómo llegas hoy?",
         "hint": "Un registro rápido de tu estado para ajustar las sugerencias del día.",
+        "mood": "Ánimo",
         "energy": "Energía"
       },
       "empty": {
@@ -2678,6 +2679,7 @@
       "lockedNote": "Modo ritual: solo puedes agendar las metas elegidas."
     },
     "empty": {
+      "dumpLabel": "Vaciado rápido",
       "dumpBtn": "Descargar todo",
       "dumpPlaceholder": "Escribe rápido, clasifica después…",
       "toGoal": "A meta",

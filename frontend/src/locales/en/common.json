@@ -2615,6 +2615,7 @@
         "label": "Check-in",
         "title": "How are you arriving today?",
         "hint": "A quick state check to tune today's suggestions.",
+        "mood": "Mood",
         "energy": "Energy"
       },
       "empty": {
@@ -2678,6 +2679,7 @@
       "lockedNote": "Ritual mode: you can only schedule the chosen goals."
     },
     "empty": {
+      "dumpLabel": "Brain dump",
       "dumpBtn": "Dump everything",
       "dumpPlaceholder": "Write fast, triage later…",
       "toGoal": "To goal",
