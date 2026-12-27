@@ -52,7 +52,7 @@ class GoogleConnectCallback(BaseModel):
 
 
 @router.get("/auth", response_model=GoogleAuthUrl, dependencies=[Depends(get_current_user)])
-def get_google_auth_url():
+def get_google_auth_url() -> Any:
     """Return the Google OAuth consent URL with a signed CSRF ``state`` (#1280)."""
     try:
         state = oauth_state.generate_state("google")
@@ -68,7 +68,7 @@ async def google_oauth_callback(
     error: str = "",
     state: str = "",
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Handle the OAuth callback from Google.
 
     This is hit by a browser redirect (no Bearer header available), so it must
@@ -116,7 +116,7 @@ async def google_connect(
     payload: GoogleConnectCallback,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Exchange OAuth code and persist tokens in the database.
 
     The refresh token is encrypted before storage.
@@ -142,7 +142,7 @@ async def google_connect(
 
 
 @router.get("/status", dependencies=[Depends(get_current_user)])
-async def google_status(db: Session = Depends(get_db)):
+async def google_status(db: Session = Depends(get_db)) -> Any:
     """Check if Google integration can produce a usable access token."""
     connected = await gts.has_valid_connection(db)
     return {"connected": connected}
@@ -152,7 +152,7 @@ async def google_status(db: Session = Depends(get_db)):
 def google_disconnect(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Disconnect Google integration — removes stored tokens."""
     gts.clear_tokens(db)
     return {"status": "disconnected"}
@@ -163,7 +163,7 @@ async def get_google_calendars(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List Google Calendars. Uses the stored token unless ``X-Google-Token`` overrides it."""
     try:
         return await gs.list_calendars(await _access_token(google_token, db))
@@ -177,7 +177,7 @@ async def get_google_calendar_events(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List events from a Google Calendar. Uses the stored token unless ``X-Google-Token`` overrides it."""
     try:
         return await gs.list_events(await _access_token(google_token, db), calendar_id)
@@ -190,7 +190,7 @@ async def get_google_task_lists(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List Google Tasks lists. Uses the stored token unless ``X-Google-Token`` overrides it."""
     try:
         return await gs.list_task_lists(await _access_token(google_token, db))
@@ -204,7 +204,7 @@ async def get_google_gmail_messages(
     max_results: int = Query(default=10, ge=1, le=500),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List recent Gmail message summaries. Uses the stored token unless
     ``X-Google-Token`` overrides it. Bare id/threadId stubs are hydrated with
     real metadata fields — same fix as the dedicated gmail router (#1458)."""
@@ -222,7 +222,7 @@ async def get_google_contacts(
     page_size: int = 50,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List Google Contacts. Uses the stored token unless ``X-Google-Token`` overrides it."""
     try:
         return await gs.list_contacts(await _access_token(google_token, db), page_size)
@@ -260,7 +260,7 @@ class GoogleCalendarSyncResult(BaseModel):
 async def google_calendar_status(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Sync status: last run, cached calendars and event count."""
     status = await asyncio.to_thread(gcs.get_sync_status, db)
     status["connected"] = await gts.has_valid_connection(db)
@@ -271,7 +271,7 @@ async def google_calendar_status(
 async def google_calendar_sync(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user_or_internal),
-):
+) -> Any:
     """Sync all selected Google Calendars into the local cache."""
     try:
         return await gcs.sync_all(db)
@@ -288,7 +288,7 @@ def google_calendar_events(
     calendar_id: str | None = Query(default=None),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Read cached calendar events. Served locally — no Google API call."""
     events: list[GoogleCalendarEvent] = gcs.get_cached_events(db, start, end, calendar_id)
     colors = gcs.effective_colors(db, events)
@@ -349,7 +349,7 @@ async def google_calendar_create_event(
     body: GoogleEventWriteIn,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Create a Google Calendar event from joidy (write-back, #1233)."""
     token = await _access_token(None, db)
     try:
@@ -385,7 +385,7 @@ async def google_calendar_update_event(
     calendar_id: str = Query(default="primary"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Patch a Google Calendar event from joidy (write-back, #1233)."""
     token = await _access_token(None, db)
     patch = body.model_dump(exclude_unset=True, exclude_none=True)
@@ -415,7 +415,7 @@ async def google_calendar_delete_event(
     calendar_id: str = Query(default="primary"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Delete a Google Calendar event from joidy (write-back, #1233)."""
     token = await _access_token(None, db)
     try:

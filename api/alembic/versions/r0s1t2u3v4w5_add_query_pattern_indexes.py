@@ -1,7 +1,7 @@
 """add xp_events(event_type, created_at) composite and notes.source indexes
 
-Revision ID: q9r0s1t2u3v4
-Revises: p8q9r0s1t2u3
+Revision ID: r0s1t2u3v4w5
+Revises: q9r0s1t2u3v4
 Create Date: 2026-12-31 00:00:00.000000
 
 Issue #2019 — two hot query patterns run unindexed:
@@ -21,8 +21,8 @@ from collections.abc import Sequence
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "q9r0s1t2u3v4"
-down_revision: str | None = "p8q9r0s1t2u3"
+revision: str = "r0s1t2u3v4w5"
+down_revision: str | None = "q9r0s1t2u3v4"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -3,6 +3,7 @@ import logging
 import re
 import uuid
 from pathlib import Path
+from typing import Any
 
 import aiofiles
 from config import settings
@@ -182,12 +183,12 @@ async def _save_upload(file: UploadFile, max_bytes: int, allowed: set[str]) -> d
 
 
 @router.post("/image")
-async def upload_image(file: UploadFile = File(...)):
+async def upload_image(file: UploadFile = File(...)) -> Any:
     """Sube una imagen y devuelve la URL pública."""
     return await _save_upload(file, settings.upload_max_image_bytes, ALLOWED_IMAGE_TYPES)
 
 
 @router.post("/file")
-async def upload_file(file: UploadFile = File(...)):
+async def upload_file(file: UploadFile = File(...)) -> Any:
     """Sube un archivo adjunto y devuelve la URL pública."""
     return await _save_upload(file, settings.upload_max_file_bytes, ALLOWED_FILE_TYPES)

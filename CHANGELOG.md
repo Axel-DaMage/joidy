@@ -215,7 +215,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- _Nothing yet_
+- Hardcoded hex colors in component styles now use the theme tokens, and text on accent backgrounds stays readable with light custom accents (#2051)
 
 ## [2.3.0] - 2026-12-19
 

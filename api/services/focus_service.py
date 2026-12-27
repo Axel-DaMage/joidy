@@ -332,7 +332,7 @@ def finish_session(
     status: str,
     elapsed_seconds: int,
     pomodoros_done: int | None = None,
-):
+) -> tuple[FocusSession, Any]:
     """Close a session; clean completions award ``focus_clean_session`` XP.
 
     Idempotent: finishing an already-finished session returns it unchanged

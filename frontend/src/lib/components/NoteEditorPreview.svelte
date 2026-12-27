@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { untrack } from 'svelte';
   import { renderMarkdown as renderMarkdownUtil } from '$lib/utils/markdown';
   import { hideTagsLine } from '$lib/stores/settings';
@@ -96,7 +97,7 @@
 
   {#if backlinks.length > 0}
     <div class="backlinks-section">
-      <h5 class="mono">ENLACES ENTRANTES</h5>
+      <h5 class="mono">{$t('noteEditor.backlinks')}</h5>
       <div class="backlinks-grid">
         {#each backlinks as bl (bl.id)}
           <button class="backlink-card" onclick={() => goto(resolve(`/notes?id=${bl.id}`))}>
@@ -110,7 +111,7 @@
 
   {#if similarNotes.length > 0}
     <div class="backlinks-section">
-      <h5 class="mono">NOTAS RELACIONADAS (SEMÁNTICO)</h5>
+      <h5 class="mono">{$t('noteEditor.relatedNotes')}</h5>
       <div class="backlinks-grid">
         {#each similarNotes as result (result.note.id)}
           <button class="backlink-card" onclick={() => goto(resolve(`/notes?id=${result.note.id}`))}>

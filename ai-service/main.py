@@ -3,7 +3,7 @@ import hmac
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from rate_limiter import get_limiter, get_local_limiter
 from response_cache import cache_key, get_cache
 from sqlalchemy import text
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse, StreamingResponse
 
 # Prometheus metrics — exposed at /metrics for scraping (#406). Only counters
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging()
     logger = logging.getLogger(__name__)
     logger.info("[ai-service] Starting up")
@@ -121,7 +121,7 @@ app = FastAPI(title="Joidy AI Service", version="0.2.0", lifespan=lifespan)
 
 
 class CorrelationMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         set_correlation_id(request.headers.get("X-Request-ID", ""))
         response = await call_next(request)
         cid = get_correlation_id()
@@ -163,7 +163,7 @@ class InternalAuthMiddleware(BaseHTTPMiddleware):
     secret's length/prefix through response timing (#1288).
     """
 
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         # /health and /metrics are always public so Prometheus can scrape
         # without needing the internal secret (#406).
         if request.url.path in ("/health", "/metrics"):
@@ -260,7 +260,7 @@ class ChatRequest(BaseModel):
     stream: bool = False
 
 
-def _get_provider_info():
+def _get_provider_info() -> dict[str, Any]:
     available = settings.available_providers
     llm_provider, llm_model = (
         settings.llm_model.split(":", 1) if ":" in settings.llm_model else ("gemini", settings.llm_model)
@@ -314,7 +314,7 @@ def reset_health_probe_cache() -> None:
     _health_probe_at = 0.0
 
 
-async def _probe_one(client, timeout: float = _HEALTH_PROBE_TIMEOUT) -> bool:
+async def _probe_one(client: Any, timeout: float = _HEALTH_PROBE_TIMEOUT) -> bool:
     try:
         return bool(await asyncio.wait_for(client.health_check(), timeout=timeout))
     except Exception:
@@ -442,7 +442,7 @@ def _pick_health_state(fresh_probe: dict[str, dict] | None, observed: dict, obse
 
 
 @app.get("/health")
-async def health(request: Request, probe: bool = Query(default=False)):
+async def health(request: Request, probe: bool = Query(default=False)) -> dict[str, Any]:
     provider_info = _get_provider_info()
     privileged = _internal_secret_valid(request)
 
@@ -508,13 +508,13 @@ async def health(request: Request, probe: bool = Query(default=False)):
 
 
 @app.get("/metrics")
-def metrics():
+def metrics() -> Response:
     """Expose Prometheus-compatible metrics for scraping (#406)."""
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/providers")
-def providers(request: Request):
+def providers(request: Request) -> dict[str, Any]:
     """Provider/model inventory — internal callers only (#1291).
 
     Requires a configured INTERNAL_SECRET presented via X-Internal-Secret.
@@ -610,7 +610,7 @@ async def _retrieve_note_context(question: str, top_k: int = 5) -> list[dict]:
 
 
 @app.post("/embed")
-async def embed(req: EmbedRequest):
+async def embed(req: EmbedRequest) -> dict[str, Any]:
     if not settings.is_ai_enabled:
         return {"status": "disabled", "note_id": req.note_id, "error": "No AI provider configured"}
 
@@ -665,7 +665,7 @@ async def embed(req: EmbedRequest):
 
 
 @app.post("/classify")
-async def classify(req: ClassifyRequest):
+async def classify(req: ClassifyRequest) -> dict[str, Any]:
     if not settings.is_ai_enabled:
         return {"status": "disabled", "note_id": req.note_id, "suggestions": [], "error": "No AI provider configured"}
 
@@ -706,7 +706,7 @@ async def classify(req: ClassifyRequest):
 
 
 @app.get("/usage")
-async def usage():
+async def usage() -> dict[str, Any]:
     # get_monthly_stats queries the DB synchronously — off the loop (#1533).
     stats = await asyncio.to_thread(get_monthly_stats)
     return {
@@ -717,7 +717,7 @@ async def usage():
 
 
 @app.post("/rag")
-async def rag(req: RAGRequest):
+async def rag(req: RAGRequest) -> dict[str, Any]:
     if not settings.is_ai_enabled:
         return {"status": "disabled", "answer": "No AI provider configured"}
 
@@ -774,7 +774,7 @@ class DailyRecapRequest(BaseModel):
 
 
 @app.post("/daily-recap")
-async def daily_recap(req: DailyRecapRequest):
+async def daily_recap(req: DailyRecapRequest) -> dict[str, Any]:
     """Generate a natural-language daily recap from structured activity data (#354).
 
     The API sends a summary of the day's activity; the AI service generates
@@ -860,7 +860,7 @@ class PlanSuggestRequest(BaseModel):
 
 
 @app.post("/plan-suggest")
-async def plan_suggest(req: PlanSuggestRequest):
+async def plan_suggest(req: PlanSuggestRequest) -> dict[str, Any]:
     """Propose time slots for open tasks around busy calendar blocks (#1237).
 
     Always returns 200: when no LLM provider is configured or the provider
@@ -903,7 +903,7 @@ async def plan_suggest(req: PlanSuggestRequest):
     return {"suggestions": suggestions, "available": True, "provider": client.provider_name}
 
 
-def _fetch_cluster_rows(max_notes: int):
+def _fetch_cluster_rows(max_notes: int) -> Sequence[Any]:
     """Fetch ``(note_id, embedding)`` rows for clustering — synchronous DB I/O.
 
     Called via ``asyncio.to_thread`` so the psycopg2 round-trip never blocks
@@ -925,7 +925,7 @@ def _fetch_cluster_rows(max_notes: int):
         ).fetchall()
 
 
-def _parse_and_cluster(rows, eps: float, min_samples: int):
+def _parse_and_cluster(rows: Sequence[Any], eps: float, min_samples: int) -> tuple[list[int], Any, list[int]]:
     """Parse pgvector rows and run DBSCAN — synchronous, CPU-bound.
 
     Called via ``asyncio.to_thread`` so the O(n²) fit on up to
@@ -968,7 +968,7 @@ def _parse_and_cluster(rows, eps: float, min_samples: int):
     return note_ids, clustering.labels_.tolist(), malformed
 
 
-def _build_cluster_results(clusters) -> list[dict]:
+def _build_cluster_results(clusters: dict[int, list[int]]) -> list[dict[str, Any]]:
     """Fetch note titles per cluster and build result payloads — sync DB I/O.
 
     A single ``IN`` query fetches titles for every note across all clusters —
@@ -1009,7 +1009,7 @@ async def cluster_notes(
     eps: float = Query(default=0.3, gt=0.0, le=2.0),
     min_samples: int = Query(default=3, ge=1, le=settings.max_cluster_min_samples),
     max_notes: int = Query(default=500, ge=1, le=settings.max_cluster_notes),
-):
+) -> dict[str, Any]:
     """Cluster notes by embedding similarity using DBSCAN (#393).
 
     Returns clusters of note IDs that share semantic themes, plus a
@@ -1079,7 +1079,7 @@ async def _anext_or_none(agen: AsyncIterator[str]) -> str | None:
         return None
 
 
-async def _llm_token_stream(client, prompt: str, system_prompt: str) -> AsyncIterator[str]:
+async def _llm_token_stream(client: Any, prompt: str, system_prompt: str) -> AsyncIterator[str]:
     """Yield LLM response chunks. Falls back to a single-chunk ``generate()``
     for test doubles that don't implement ``generate_stream`` (#1131)."""
     stream_fn = getattr(client, "generate_stream", None)
@@ -1100,7 +1100,9 @@ async def _llm_token_stream(client, prompt: str, system_prompt: str) -> AsyncIte
         yield token
 
 
-async def _chat_event_stream(client, prompt: str, system_prompt: str, suggestions: list[str], sources: list[str]):
+async def _chat_event_stream(
+    client: Any, prompt: str, system_prompt: str, suggestions: list[str], sources: list[str]
+) -> AsyncIterator[str]:
     """SSE generator for ``POST /chat`` with ``stream=true`` (#1131).
 
     Frame sequence: ``meta`` (provider + retrieved-note sources) → ``token``
@@ -1148,7 +1150,7 @@ async def _chat_event_stream(client, prompt: str, system_prompt: str, suggestion
 
 
 @app.post("/chat")
-async def chat(req: ChatRequest):
+async def chat(req: ChatRequest) -> Any:
     if not settings.is_ai_enabled:
         return {
             "status": "disabled",

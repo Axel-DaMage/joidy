@@ -22,6 +22,7 @@
   } from '$lib/utils/goalsHistory';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
+  import { getLocale } from '$lib/stores/locale';
 
   interface Props {
     goals: Goal[];
@@ -188,22 +189,13 @@
     if (!iso) return '';
     const [y, m, d] = iso.split('-').map(Number);
     const date = new Date(y, m - 1, d);
-    const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-    const MONTHS = [
-      'enero',
-      'febrero',
-      'marzo',
-      'abril',
-      'mayo',
-      'junio',
-      'julio',
-      'agosto',
-      'septiembre',
-      'octubre',
-      'noviembre',
-      'diciembre',
-    ];
-    return `${DAYS[date.getDay()]}, ${d} de ${MONTHS[m - 1]} de ${y}`;
+    const label = date.toLocaleDateString(getLocale(), {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    return label.charAt(0).toUpperCase() + label.slice(1);
   }
 </script>
 
@@ -259,8 +251,7 @@
     >
       {#each HISTORY_STATE_FILTERS as s (s)}
         <button
-          class="hist-chip"
-          class:active={historyStateFilter === s}
+          class={['hist-chip', { active: historyStateFilter === s }]}
           aria-pressed={historyStateFilter === s}
           title={$t(HISTORY_STATE_LABEL_KEYS[s])}
           onclick={() => (historyStateFilter = s)}
@@ -287,8 +278,7 @@
     >
       {#each HISTORY_RANGE_OPTIONS as r (r)}
         <button
-          class="hist-chip"
-          class:active={historyRangeDays === r}
+          class={['hist-chip', { active: historyRangeDays === r }]}
           aria-pressed={historyRangeDays === r}
           title={$t(HISTORY_RANGE_LABEL_KEYS[r])}
           onclick={() => (historyRangeDays = r)}
@@ -351,16 +341,14 @@
     </div>
     <div class="hist-feed" bind:this={historyFeedEl}>
       {#each historyGroups as group (group.date)}
-        {@const doneCount = group.items.filter((e) => e.kind === 'COMPLETED').length}
-        {@const failedCount = group.items.filter((e) => e.kind === 'FAILED').length}
-        {@const cancelledCount = group.items.filter(
+        {const doneCount = $derived(group.items.filter((e) => e.kind === 'COMPLETED').length)}
+        {const failedCount = $derived(group.items.filter((e) => e.kind === 'FAILED').length)}
+        {const cancelledCount = $derived(group.items.filter(
           (e) => e.kind === 'CANCELLED'
-        ).length}
+        ).length)}
         <div
-          class="hist-day"
+          class={['hist-day', { selected: group.date === selectedHistoryDate, today: group.date === todayIso }]}
           data-hist-date={group.date}
-          class:selected={group.date === selectedHistoryDate}
-          class:today={group.date === todayIso}
         >
           <button
             class="hist-day-head"
@@ -383,10 +371,7 @@
           <div class="hist-day-items">
             {#each group.items as ev (`${ev.goal.id}-${ev.kind}`)}
               <div
-                class="hist-event"
-                class:completed={ev.kind === 'COMPLETED'}
-                class:failed={ev.kind === 'FAILED'}
-                class:cancelled={ev.kind === 'CANCELLED'}
+                class={['hist-event', { completed: ev.kind === 'COMPLETED', failed: ev.kind === 'FAILED', cancelled: ev.kind === 'CANCELLED' }]}
               >
                 {#if ev.goal.fail_emoji}
                   <span class="hist-ev-emoji">
@@ -407,10 +392,7 @@
                 </button>
                 {#if ev.time}<span class="hist-ev-time">{ev.time}</span>{/if}
                 <span
-                  class="hist-ev-status"
-                  class:success={ev.kind === 'COMPLETED'}
-                  class:error={ev.kind === 'FAILED'}
-                  class:warning={ev.kind === 'CANCELLED'}
+                  class={['hist-ev-status', { success: ev.kind === 'COMPLETED', error: ev.kind === 'FAILED', warning: ev.kind === 'CANCELLED' }]}
                 >
                   {#if ev.kind === 'COMPLETED'}
                     <Check size={10} />{$t('goalsPage.completed')}

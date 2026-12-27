@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from enum import Enum as PyEnum
 
 from database import Base
@@ -52,8 +52,8 @@ class CalendarTask(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
-    start_time: Mapped[datetime | None] = mapped_column(Time, nullable=True)
-    end_time: Mapped[datetime | None] = mapped_column(Time, nullable=True)
+    start_time: Mapped[time | None] = mapped_column(Time, nullable=True)
+    end_time: Mapped[time | None] = mapped_column(Time, nullable=True)
     priority: Mapped[CalendarTaskPriority] = mapped_column(
         Enum(CalendarTaskPriority, name="calendar_task_priority"),
         nullable=False,

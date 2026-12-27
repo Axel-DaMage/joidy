@@ -129,6 +129,45 @@ describe('loadNotes', () => {
     await loadNotes();
     expect(get(notes)[0].title).toBe('Fresh');
   });
+
+  // #2152 — a load for a different tag arriving while another load is in
+  // flight must re-run after it, not be silently dropped.
+  it('re-runs a dropped load for a different tag once the in-flight load finishes', async () => {
+    let resolveFirst!: (_data: Note[]) => void;
+    apiMock.notes.list
+      .mockImplementationOnce(
+        () => new Promise<Note[]>((resolve) => { resolveFirst = resolve; })
+      )
+      .mockResolvedValueOnce([makeNote({ id: 2, title: 'TagB note' })]);
+
+    const first = loadNotes('tagA', true);
+    const second = loadNotes('tagB');
+    resolveFirst([makeNote({ id: 1, title: 'TagA note' })]);
+    await first;
+    await second;
+
+    expect(apiMock.notes.list).toHaveBeenCalledTimes(2);
+    expect(apiMock.notes.list).toHaveBeenNthCalledWith(2, 'tagB', 200, 0);
+    expect(get(notes)[0].title).toBe('TagB note');
+  });
+
+  it('re-runs a forced load arriving while another load is in flight', async () => {
+    let resolveFirst!: (_data: Note[]) => void;
+    apiMock.notes.list
+      .mockImplementationOnce(
+        () => new Promise<Note[]>((resolve) => { resolveFirst = resolve; })
+      )
+      .mockResolvedValueOnce([makeNote({ id: 3, title: 'Refreshed' })]);
+
+    const first = loadNotes('tagA', true);
+    const forced = loadNotes('tagA', true);
+    resolveFirst([makeNote({ id: 1 })]);
+    await first;
+    await forced;
+
+    expect(apiMock.notes.list).toHaveBeenCalledTimes(2);
+    expect(get(notes)[0].title).toBe('Refreshed');
+  });
 });
 
 describe('findNoteByTitle', () => {

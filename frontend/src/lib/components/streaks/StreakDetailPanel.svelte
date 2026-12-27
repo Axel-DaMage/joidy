@@ -68,8 +68,7 @@
 <div class="detail-panel">
   {#if selected}
     <div
-      class="detail-content"
-      class:completed={isStreakCompleted(selected)}
+      class={['detail-content', { completed: isStreakCompleted(selected) }]}
       style="--theme-ac: {selected.color || 'var(--xp)'};"
     >
       <button

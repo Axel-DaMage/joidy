@@ -69,27 +69,27 @@ async def exchange_code(code: str) -> dict[str, Any]:
     async with http_client(timeout=30.0) as client:
         r = await client.post(GOOGLE_TOKEN_URL, data=payload)
         r.raise_for_status()
-        return r.json()
+        return dict(r.json())
 
 
-async def _request(token: str, url: str, params: dict | None = None) -> Any:
+async def _request(token: str, url: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     async with http_client(timeout=30.0) as client:
         r = await client.get(url, headers=headers, params=params or {})
         r.raise_for_status()
-        return r.json()
+        return dict(r.json())
 
 
 async def list_calendars(token: str) -> list[dict[str, Any]]:
     """List the user's Google Calendars."""
     data = await _request(token, f"{GOOGLE_CALENDAR_API}/users/me/calendarList")
-    return data.get("items", [])
+    return list(data.get("items", []))
 
 
 async def list_events(token: str, calendar_id: str = "primary") -> list[dict[str, Any]]:
     """List upcoming events from a calendar."""
     data = await _request(token, f"{GOOGLE_CALENDAR_API}/calendars/{calendar_id}/events")
-    return data.get("items", [])
+    return list(data.get("items", []))
 
 
 async def list_events_raw(token: str, calendar_id: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -110,7 +110,7 @@ async def _mutating_request(
         r.raise_for_status()
         if r.status_code == 204 or not r.content:
             return {}
-        return r.json()
+        return dict(r.json())
 
 
 async def create_event(
@@ -152,7 +152,7 @@ async def delete_event(token: str, calendar_id: str, google_event_id: str, send_
 async def list_task_lists(token: str) -> list[dict[str, Any]]:
     """List the user's Google Tasks lists."""
     data = await _request(token, f"{GOOGLE_TASKS_API}/users/@me/lists")
-    return data.get("items", [])
+    return list(data.get("items", []))
 
 
 async def list_gmail_messages(token: str, max_results: int = 10) -> list[dict[str, Any]]:
@@ -162,7 +162,7 @@ async def list_gmail_messages(token: str, max_results: int = 10) -> list[dict[st
         f"{GOOGLE_GMAIL_API}/users/me/messages",
         params={"maxResults": max_results},
     )
-    return data.get("messages", [])
+    return list(data.get("messages", []))
 
 
 async def get_gmail_profile(token: str) -> dict[str, Any]:
@@ -180,7 +180,7 @@ async def list_contacts(token: str, page_size: int = 50) -> list[dict[str, Any]]
         f"{GOOGLE_PEOPLE_API}/people/me/connections",
         params={"personFields": "names,emailAddresses", "pageSize": page_size},
     )
-    return data.get("connections", [])
+    return list(data.get("connections", []))
 
 
 # ---------------------------------------------------------------------------

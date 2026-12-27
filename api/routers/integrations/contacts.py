@@ -17,6 +17,7 @@ param, where credentials would leak into logs (same hardening as
 """
 
 import asyncio
+from typing import Any
 
 import httpx
 from database import get_db
@@ -299,7 +300,7 @@ def _payload(body: ContactWriteIn) -> dict:
 async def contacts_status(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Connection state plus contacts read/write scope capability."""
     can_read, can_write = await asyncio.to_thread(gccs.contacts_capabilities, db)
     return {
@@ -316,7 +317,7 @@ async def list_contact_groups(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List Google contact groups (``contactGroups/{id}`` resource names)."""
     access_token = await _read_token(google_token, db)
     try:
@@ -338,7 +339,7 @@ async def list_contacts(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List contacts, optionally filtered by search query or contact group."""
     access_token = await _read_token(google_token, db)
     search = (q or query or "").strip() or None
@@ -364,7 +365,7 @@ async def create_contact(
     body: ContactWriteIn,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Create a Google contact (requires the ``contacts`` write scope)."""
     access_token = await _write_token(db)
     try:
@@ -383,7 +384,7 @@ async def get_contact(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Contact detail. ``resource_name`` is ``people/{id}`` (URL-encoded path)."""
     access_token = await _read_token(google_token, db)
     try:
@@ -402,7 +403,7 @@ async def update_contact(
     body: ContactWriteIn,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Update a contact — provided sections fully replace stored ones."""
     access_token = await _write_token(db)
     try:
@@ -420,7 +421,7 @@ async def delete_contact(
     resource_name: str,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Delete a contact."""
     access_token = await _write_token(db)
     try:

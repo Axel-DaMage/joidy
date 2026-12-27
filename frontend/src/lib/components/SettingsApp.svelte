@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { Download } from '$lib/icons';
   import { deferredPrompt, isAppInstalled, showInstallBanner } from '$lib/stores/pwa';
 </script>
@@ -8,7 +9,7 @@
   <div class="section-content">
     <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
       <p class="hint" style="margin-top: 0;">
-        Instala Joidy en tu dispositivo para acceso rápido y sin conexión.
+        {$t('settings.app.hint')}
       </p>
       <button
         class="save-config-btn"
@@ -22,7 +23,7 @@
           deferredPrompt.set(null);
         }}
       >
-        <Download size={12} /> Instalar Joidy
+        <Download size={12} /> {$t('settings.app.install')}
       </button>
     </div>
   </div>
@@ -55,7 +56,7 @@
     background: var(--accent, var(--xp));
     border: none;
     border-radius: var(--r);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-family: var(--font-mono);
     cursor: pointer;

@@ -6,6 +6,7 @@ import ipaddress
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import bcrypt
 import jwt
@@ -291,7 +292,7 @@ def _is_loopback(host: str | None) -> bool:
     return ip.is_loopback
 
 
-def _connection_host(conn) -> str | None:
+def _connection_host(conn: Any) -> str | None:
     """Extract the peer host from a Request or WebSocket (None when absent)."""
     client = getattr(conn, "client", None)
     return client.host if client else None

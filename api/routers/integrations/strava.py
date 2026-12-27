@@ -100,7 +100,7 @@ def _map_strava_error(exc: httpx.HTTPStatusError) -> HTTPException:
 
 
 @router.get("/auth", response_model=StravaAuthUrl, dependencies=[Depends(get_current_user)])
-def get_strava_auth_url():
+def get_strava_auth_url() -> Any:
     """Return the Strava OAuth consent URL with a signed CSRF ``state`` (#1328)."""
     try:
         state = oauth_state.generate_state("strava")
@@ -116,7 +116,7 @@ async def strava_oauth_callback(
     error: str = "",
     state: str = "",
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Handle the OAuth callback from Strava.
 
     Public route (bare browser redirect — no JWT). Tokens are exchanged and
@@ -163,7 +163,7 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
 async def strava_status(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Connection status: configured flag, stored tokens, athlete summary."""
     connected = await asyncio.to_thread(its.is_connected, db, PROVIDER)
     athlete_summary: dict[str, Any] | None = None
@@ -188,7 +188,7 @@ async def strava_status(
 async def strava_disconnect(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Disconnect Strava — deauthorizes at Strava (best-effort) and deletes tokens."""
     row = await asyncio.to_thread(its.get_stored_token, db, PROVIDER)
     if row and row.access_token:
@@ -215,7 +215,7 @@ async def get_strava_activities(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List recent Strava activities.
 
     Uses the stored token (auto-refreshed); ``X-Strava-Token`` remains as an
@@ -238,7 +238,7 @@ async def get_strava_activity(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Get a single activity's full detail (map, laps/splits, elevation, …)."""
     token = await _strava_token(db, strava_token)
     try:
@@ -254,7 +254,7 @@ async def get_strava_activity_streams(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Get time-series streams (time, latlng, altitude, heartrate, …) for the
     activity detail view — map route + elevation chart."""
     token = await _strava_token(db, strava_token)
@@ -269,7 +269,7 @@ async def get_strava_athlete(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Get the authenticated Strava athlete profile."""
     token = await _strava_token(db, strava_token)
     try:
@@ -283,7 +283,7 @@ async def get_strava_stats(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Get athlete stats: recent totals, year-to-date and all-time."""
     token = await _strava_token(db, strava_token)
     try:
@@ -300,7 +300,7 @@ async def get_strava_routes(
     strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """List the athlete's saved routes."""
     token = await _strava_token(db, strava_token)
     try:
@@ -318,7 +318,7 @@ async def get_strava_routes(
 async def strava_sync(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Pull recent activities and award XP idempotently.
 
     +5 XP per activity (``strava:activity:<id>`` dedup key) plus a weekly
@@ -343,7 +343,7 @@ def _webhook_enabled() -> bool:
 
 
 @router.get("/webhook")
-def strava_webhook_verify(request: Request):
+def strava_webhook_verify(request: Request) -> Any:
     """Strava subscription handshake: echo ``hub.challenge`` only when
     ``hub.verify_token`` matches the configured secret (constant-time)."""
     if not _webhook_enabled():
@@ -361,7 +361,7 @@ def strava_webhook_verify(request: Request):
 
 
 @router.post("/webhook")
-async def strava_webhook_event(request: Request, db: Session = Depends(get_db)):
+async def strava_webhook_event(request: Request, db: Session = Depends(get_db)) -> Any:
     """Receive Strava activity events and award XP idempotently.
 
     Strava push events carry no signature — protection is the subscription

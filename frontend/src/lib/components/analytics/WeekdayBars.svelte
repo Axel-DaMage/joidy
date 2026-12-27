@@ -46,8 +46,7 @@
       {#each avgs as v, i (i)}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="wd-col"
-          class:peak={i === best}
+          class={['wd-col', { peak: i === best }]}
           onmouseenter={(e) => onBar(e, i)}
           onmousemove={(e) => onBar(e, i)}
           onmouseleave={() => (tip = null)}

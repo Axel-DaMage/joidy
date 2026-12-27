@@ -1,7 +1,7 @@
 """add indexed note_id column to xp_events for note-XP reversal
 
-Revision ID: p8q9r0s1t2u3
-Revises: n4o5p6q7r8s9
+Revision ID: q9r0s1t2u3v4
+Revises: p8q9r0s1t2u3
 Create Date: 2026-12-31 00:00:00.000000
 
 Issue #2016 — note deletion reconciled XP awards and freeze grants via a
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "p8q9r0s1t2u3"
-down_revision: str | None = "n4o5p6q7r8s9"
+revision: str = "q9r0s1t2u3v4"
+down_revision: str | None = "p8q9r0s1t2u3"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -39,7 +39,7 @@ class AchievementUnlock(BaseModel):
 def list_achievements(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """List the achievements unlocked by the authenticated user."""
     records = get_unlocked_achievements(db, user_id)
     return [serialize_achievement(r) for r in records]
@@ -50,7 +50,7 @@ def unlock(
     data: AchievementUnlock,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Unlock an achievement (idempotent — replaying a key is a no-op).
 
     The key must exist in the server-side catalog and its precondition must

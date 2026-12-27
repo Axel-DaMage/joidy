@@ -124,8 +124,8 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
 
     try:
         data = await refresher(refresh_token)
-    except Exception as e:  # noqa: BLE001 — any provider/transport failure means "not connected"
-        logger.warning("[%s] Token refresh failed: %s", provider, e)
+    except Exception:  # noqa: BLE001 — any provider/transport failure means "not connected"
+        logger.warning("[%s] Token refresh failed", provider, exc_info=True)
         return None
 
     new_access = data.get("access_token")

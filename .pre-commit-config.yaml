@@ -50,3 +50,42 @@ repos:
       # NOTE: prettier was removed from the frontend toolchain (#1257) — the
       # tree was never prettier-clean and nothing ran it, so the config was
       # dead weight. eslint + svelte-check remain the frontend gates.
+
+      # ── CI-parity drift gates (#2128) ─────────────────────────────────
+      # Pure-text, instant checks that previously only failed post-push in
+      # CI. File-gated so they only fire when the pinned inputs change.
+      - id: check-ruff-precommit-sync
+        name: ruff/pre-commit version sync
+        entry: bash scripts/check_ruff_precommit_sync.sh
+        language: system
+        files: '^(requirements-dev\.txt|\.pre-commit-config\.yaml)$'
+        pass_filenames: false
+      - id: check-requirements-dev-sync
+        name: requirements-dev pin sync (service copies vs root)
+        entry: bash scripts/check_requirements_dev_sync.sh
+        language: system
+        files: '(^|/)requirements-dev\.txt$'
+        pass_filenames: false
+      - id: check-env-docs-sync
+        name: .env.example vs docs/configuration.md sync
+        entry: bash scripts/check_env_docs_sync.sh
+        language: system
+        files: '^\.env\.example$|^docs/configuration\.md$'
+        pass_filenames: false
+      # mypy per service, same flags as scripts/lint.sh / api-lint CI job.
+      # Skips cleanly when the dev toolchain is not installed (#2128).
+      - id: mypy
+        name: mypy (per-service typecheck)
+        entry: bash scripts/precommit_mypy.sh
+        language: system
+        files: '^(api|ai-service|worker)/.*\.py$'
+        pass_filenames: false
+      # DCO trailer check: the last non-blank line must be Signed-off-by.
+      # Catches missing/malformed sign-offs (blank line between trailers)
+      # at commit time instead of in the dco.yml CI gate. Install with:
+      #   pre-commit install --hook-type commit-msg
+      - id: dco-signoff
+        name: DCO Signed-off-by trailer
+        entry: bash scripts/check_dco_signoff.sh
+        language: system
+        stages: [commit-msg]

@@ -1,5 +1,6 @@
 import json
 from datetime import date, datetime
+from typing import Any
 
 from database import Base
 from sqlalchemy import Date, DateTime, Index, Integer, String, event, func, text
@@ -41,7 +42,7 @@ class XPEvent(Base):
 
 
 @event.listens_for(XPEvent, "before_insert")
-def _xp_event_note_id_from_metadata(_mapper, _connection, target: XPEvent) -> None:
+def _xp_event_note_id_from_metadata(_mapper: Any, _connection: Any, target: XPEvent) -> None:
     """Copy ``metadata_json.note_id`` into the indexed ``note_id`` column.
 
     Single funnel (#2016): every writer — ``process_event``, the attributed

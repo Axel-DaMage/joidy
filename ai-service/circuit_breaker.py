@@ -33,7 +33,7 @@ class CircuitBreaker:
         self.last_success_time = 0.0
         self._lock = asyncio.Lock()
 
-    async def call(self, func: Callable, *args, **kwargs) -> Any:
+    async def call(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         async with self._lock:
             if self.state == CircuitState.OPEN:
                 if monotonic() - self.last_failure_time >= self.recovery_timeout:

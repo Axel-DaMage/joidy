@@ -14,10 +14,10 @@
   import { t } from 'svelte-i18n';
   import { mapToSupportedLocale, type SupportedLocale } from '$lib/i18n';
 
-  const ICON_PACKS: { value: IconPack; label: string }[] = [
-    { value: 'lucide', label: 'Lucide (Por Defecto)' },
+  const ICON_PACKS: { value: IconPack; label: string }[] = $derived([
+    { value: 'lucide', label: $t('settings.iconPackDefault') },
     { value: 'phosphor', label: 'Phosphor' },
-  ];
+  ]);
 
   // Language selector options (#370). The store holds the full BCP-47 tag
   // (e.g. "es-CL"); we map it to a supported base locale for the dropdown.
@@ -42,7 +42,7 @@
       <span>{$t('settings.theme')}</span>
     </div>
     <div class="theme-mode-options">
-      <label class="theme-mode-option" class:active={$themeMode === 'light'}>
+      <label class={['theme-mode-option', { active: $themeMode === 'light' }]}>
         <input
           type="radio"
           name="theme-mode"
@@ -53,7 +53,7 @@
         <Sun size={14} />
         <span>{$t('settings.themeLight')}</span>
       </label>
-      <label class="theme-mode-option" class:active={$themeMode === 'dark'}>
+      <label class={['theme-mode-option', { active: $themeMode === 'dark' }]}>
         <input
           type="radio"
           name="theme-mode"
@@ -79,9 +79,9 @@
       aria-label={$t('settings.timeFormat')}
       onclick={() => use24HourClock.toggle()}
     >
-      <span class:active={$use24HourClock}>24h</span>
+      <span class={{ active: $use24HourClock }}>24h</span>
       <span class="sep">/</span>
-      <span class:active={!$use24HourClock}>12h</span>
+      <span class={{ active: !$use24HourClock }}>12h</span>
     </button>
   </div>
 
@@ -125,14 +125,14 @@
   >
     <div class="row-label">
       <Shapes size={13} />
-      <span id="sa-iconpack-label">Set de Iconos (Alternativa Emojis)</span>
+      <span id="sa-iconpack-label">{$t('settings.iconPack')}</span>
     </div>
     <select class="setting-input mono" aria-labelledby="sa-iconpack-label" bind:value={$activeIconPack}>
       {#each ICON_PACKS as pack (pack.value)}
         <option value={pack.value}>{pack.label}</option>
       {/each}
     </select>
-    <p class="hint" style="margin-top: 2px;">Los iconos cambian en toda la aplicación.</p>
+    <p class="hint" style="margin-top: 2px;">{$t('settings.iconPackHint')}</p>
   </div>
 </div>
 
