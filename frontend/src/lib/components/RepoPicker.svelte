@@ -87,6 +87,22 @@
     return msg.includes('reauth_required') || msg.includes('read:org');
   }
 
+  const PAGE_SIZE = 100;
+  const MAX_PAGES = 5;
+
+  async function fetchAllPages(
+    fetchPage: (_page: number, _perPage: number) => Promise<{ repos: PickerRepo[] }>
+  ): Promise<PickerRepo[]> {
+    const all: PickerRepo[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const res = await fetchPage(page, PAGE_SIZE);
+      const batch = res.repos || [];
+      all.push(...batch);
+      if (batch.length < PAGE_SIZE) break;
+    }
+    return all;
+  }
+
   async function fetchRepositories() {
     loading = true;
     loadError = '';
@@ -95,12 +111,12 @@
 
     try {
       const [reposResult, orgsResult] = await Promise.allSettled([
-        api.github.repos({ silent: true }),
+        fetchAllPages((page, perPage) => api.github.repos(page, perPage, { silent: true })),
         api.github.orgs({ silent: true }),
       ]);
 
       if (reposResult.status === 'fulfilled') {
-        personalRepos = reposResult.value.repos || [];
+        personalRepos = reposResult.value;
       } else {
         personalRepos = [];
         const reason = reposResult.reason;
@@ -114,8 +130,10 @@
         if (orgs.length > 0) {
           const perOrg = await Promise.allSettled(
             orgs.map(async (org) => {
-              const res = await api.github.orgRepos(org.login, 1, 50, { silent: true });
-              return { login: org.login, repos: res.repos || [] };
+              const repos = await fetchAllPages((page, perPage) =>
+                api.github.orgRepos(org.login, page, perPage, { silent: true })
+              );
+              return { login: org.login, repos };
             })
           );
           const nextMap: Record<string, PickerRepo[]> = {};

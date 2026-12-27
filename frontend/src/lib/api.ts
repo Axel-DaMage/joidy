@@ -1988,8 +1988,12 @@ export const api = {
         undefined,
         opts
       ),
-    repos: (opts?: RequestOptions) =>
-      req<{
+    repos: (optsOrPage?: RequestOptions | number, perPage: number = 30, opts?: RequestOptions) => {
+      const isPage = typeof optsOrPage === 'number';
+      const page = isPage ? optsOrPage : 1;
+      const reqOpts = isPage ? opts : optsOrPage;
+      const query = isPage ? `?page=${page}&per_page=${perPage}` : '';
+      return req<{
         repos: {
           id: number;
           name: string;
@@ -2002,7 +2006,8 @@ export const api = {
           updated_at?: string;
           color: string;
         }[];
-      }>('GET', '/integrations/github/repos', undefined, opts),
+      }>('GET', `/integrations/github/repos${query}`, undefined, reqOpts);
+    },
     // GitHub Organizations (#766): org endpoints answer 428 with
     // {detail: {reauth_required: true}} when the stored token predates the
     // read:org scope — callers should route through the OAuth flow again.
