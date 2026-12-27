@@ -354,12 +354,7 @@
   }
 
   .exec-header-actions .btn-icon {
-    width: 30px;
-    height: 30px;
-    padding: 0;
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 
   .inbox-link {

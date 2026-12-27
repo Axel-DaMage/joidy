@@ -429,7 +429,7 @@
     flex-shrink: 0;
   }
   .gh-seg-btn {
-    min-height: 24px;
+    min-height: 36px;
     padding: 0 10px;
     border: none;
     border-left: 1px solid var(--border);
@@ -472,7 +472,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 24px;
+    height: 36px;
     padding: 0 8px;
     border: 1px solid var(--border);
     border-radius: var(--r);
@@ -503,8 +503,8 @@
     position: relative;
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 36px;
+    height: 36px;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: transparent;
@@ -794,6 +794,22 @@
     }
     .gh-filter-menu {
       width: min(220px, 80vw);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .gh-seg-btn,
+    .filter-btn {
+      min-height: 44px;
+    }
+    .gh-search-wrap {
+      height: 44px;
+    }
+    .gh-icon-btn {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
     }
   }
 </style>
