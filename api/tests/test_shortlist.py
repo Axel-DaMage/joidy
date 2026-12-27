@@ -279,6 +279,16 @@ def test_shortlist_capacity_cap(db_session, monkeypatch):
     db_session.commit()
     monkeypatch.setattr("services.shortlist_service.google_token_service.is_connected", lambda db: True)
 
+    # Freeze the clock inside the workday (same pattern as
+    # test_shortlist_capacity_partial_day below): the event spans the frozen
+    # "now", so the 08:00–20:00 window is always fully covered. With the old
+    # wall-clock event (now-6h → now+12h) a run before 08:00 local left the
+    # window's tail uncovered and free_minutes came back > 0 — a time-of-day
+    # flake that failed CI runs in the 00:00–08:00 local window.
+    real_now = svc.get_local_now()
+    fixed_now = real_now.replace(hour=svc.WORKDAY_END_HOUR - 2, minute=0, second=0, microsecond=0)
+    monkeypatch.setattr(svc, "get_local_now", lambda: fixed_now)
+
     from models.google_calendar_event import GoogleCalendarEvent
 
     # One event covering the rest of the day → zero free minutes.
@@ -287,8 +297,8 @@ def test_shortlist_capacity_cap(db_session, monkeypatch):
         calendar_id="primary",
         google_id="evt1",
         all_day=False,
-        start_at=datetime.now(UTC) - timedelta(hours=6),
-        end_at=datetime.now(UTC) + timedelta(hours=12),
+        start_at=(fixed_now - timedelta(hours=6)).astimezone(UTC),
+        end_at=(fixed_now + timedelta(hours=12)).astimezone(UTC),
     )
     db_session.add(event)
     db_session.commit()
