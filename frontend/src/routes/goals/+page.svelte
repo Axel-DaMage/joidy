@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { Zap, Pencil, Inbox, Clock, Calendar } from '$lib/icons';
+  import { Pencil, Inbox, Clock, Calendar } from '$lib/icons';
   import {
     api,
     type Goal,
@@ -26,7 +26,7 @@
   import EditorTab from '$lib/components/goals/EditorTab.svelte';
   import OrphanGoalsModal from '$lib/components/goals/OrphanGoalsModal.svelte';
   import DeleteGoalDialog from '$lib/components/goals/DeleteGoalDialog.svelte';
-  import { inboxCount } from '$lib/utils/goalTriage';
+  import { inboxCount, inboxTabVisible } from '$lib/utils/goalTriage';
   import { localDayKey } from '$lib/utils/date';
   import {
     HISTORY_DEFAULT_RANGE,
@@ -69,14 +69,19 @@
         }
       },
       tabs: [
-        { id: 'exec', label: $t('executionPage.tabLabel'), icon: Zap, href: resolve('/goals/ejecucion') },
         { id: 'editor', label: 'Editor', icon: Pencil },
-        {
-          id: 'inbox',
-          label: $t('goalsPage.inboxTab'),
-          icon: Inbox,
-          badge: inboxBadgeCount,
-        },
+        // Auto-hide (#2089): the Inbox tab only exists while there are
+        // captures to triage — an empty inbox gets no header entry.
+        ...(inboxTabVisible(goals)
+          ? [
+              {
+                id: 'inbox',
+                label: $t('goalsPage.inboxTab'),
+                icon: Inbox,
+                badge: inboxBadgeCount,
+              },
+            ]
+          : []),
         { id: 'planning', label: 'Planificación', icon: Clock },
         { id: 'history', label: 'Historial', icon: Calendar },
       ],
@@ -93,6 +98,10 @@
   // Energy-context filter for the editor list (#1200); persisted in goalsUi.
   let goalContextFilter = $state<GoalContext | null>(null);
   const inboxBadgeCount = $derived(inboxCount(goals));
+  // Gate for the inbox auto-hide flip (#2089): `?tab=inbox` deep links and
+  // the persisted tab must survive the initial goals fetch — until the list
+  // has loaded once we can't tell "empty" from "not yet arrived".
+  let goalsLoaded = $state(false);
   // Weekly goal review (#1817) — null until the status call lands; the
   // editor-tab banner shows only while `due`. EditorTab owns the skip
   // action and writes the completed-cycle status back through the bind.
@@ -219,6 +228,8 @@
         loadError = 'No se pudo cargar los objetivos.';
         logger.error('[goals] onMount failed:', e);
       }
+    } finally {
+      goalsLoaded = true;
     }
 
     // Weekly review banner (#1817) — independent fetch so an outage can
@@ -314,6 +325,15 @@
   // persist current tab and selected planning date in localStorage
   $effect(() => {
     savePref('goals', 'tab', currentTab);
+  });
+
+  // Inbox auto-hide (#2089): once the goals list has loaded, an emptied inbox
+  // (fresh deep link, or the last capture triaged away) drops the user back
+  // on the editor instead of a dead view.
+  $effect(() => {
+    if (goalsLoaded && currentTab === 'inbox' && !inboxTabVisible(goals)) {
+      currentTab = 'editor';
+    }
   });
 
   $effect(() => {
@@ -475,7 +495,12 @@
   >
     {#if currentTab === 'inbox'}
       <div class="tab-content fade-in">
-        <GoalInbox bind:goals onOpen={openGoalEditor} {getGoalColor} />
+        <GoalInbox
+          bind:goals
+          onOpen={openGoalEditor}
+          {getGoalColor}
+          onCapture={toggleNewGoalForm}
+        />
       </div>
     {/if}
     {#if currentTab === 'planning'}

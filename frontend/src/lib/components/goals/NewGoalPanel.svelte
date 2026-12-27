@@ -2,7 +2,7 @@
   // "Nuevo Objetivo" slide-down panel extracted from the /goals page (#1271
   // slice). The component stays mounted — `open` only toggles the backdrop —
   // so the in-progress draft survives close/reopen exactly as before.
-  import { Plus, X } from '$lib/icons';
+  import { Plus, X, Inbox } from '$lib/icons';
   import { api, type Goal, type Note, type Tag as TagType } from '$lib/api';
   import StreakIcon from '$lib/components/StreakIcon.svelte';
   import LazyIconPicker from '$lib/components/LazyIconPicker.svelte';
@@ -267,13 +267,16 @@
     }
   }
 
-  async function addGoal() {
+  // `state: 'INBOX'` is the "Save to inbox" secondary action (#2089): the
+  // same draft lands as an untriaged capture instead of an active goal.
+  async function addGoal(state: 'ACTIVE' | 'INBOX' = 'ACTIVE') {
     if (!newTitle.trim()) return;
     saving = true;
     addError = '';
     try {
       const g = await api.goals.create({
         title: newTitle.trim(),
+        state,
         description: '',
         target_value: newTargetValue,
         temporality: newTemporality,
@@ -644,7 +647,20 @@
           <button class="btn btn-ghost" onclick={() => (open = false)}
             >{$t('goalsPage.cancel')}</button
           >
-          <button class="btn btn-primary" onclick={addGoal} disabled={saving || !newTitle.trim()}>
+          <button
+            class="btn btn-ghost"
+            onclick={() => addGoal('INBOX')}
+            disabled={saving || !newTitle.trim()}
+            title={$t('goalsPage.saveToInboxHint')}
+          >
+            <Inbox size={14} />
+            {$t('goalsPage.saveToInbox')}
+          </button>
+          <button
+            class="btn btn-primary"
+            onclick={() => addGoal()}
+            disabled={saving || !newTitle.trim()}
+          >
             {saving ? $t('common.saving') : $t('goalsPage.createGoal')}
           </button>
         </div>

@@ -723,7 +723,7 @@
           aria-label="{$currentDate} — {$t('layout.openCalendar')}">{$currentDate}</a
         >
         <a
-          href={resolve('/goals/ejecucion')}
+          href={resolve('/goals')}
           class="status-pill status-tasks status-nav"
           class:has-pending={$pendingTasks > 0}
           class:is-completed={$pendingTasks === 0}

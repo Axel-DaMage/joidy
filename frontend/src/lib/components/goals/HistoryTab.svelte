@@ -259,7 +259,7 @@
     >
       {#each HISTORY_STATE_FILTERS as s (s)}
         <button
-          class="hist-chip"
+          class="tag-chip"
           class:active={historyStateFilter === s}
           aria-pressed={historyStateFilter === s}
           title={$t(HISTORY_STATE_LABEL_KEYS[s])}
@@ -287,7 +287,7 @@
     >
       {#each HISTORY_RANGE_OPTIONS as r (r)}
         <button
-          class="hist-chip"
+          class="tag-chip"
           class:active={historyRangeDays === r}
           aria-pressed={historyRangeDays === r}
           title={$t(HISTORY_RANGE_LABEL_KEYS[r])}
@@ -542,44 +542,17 @@
   min-height: 0;
 }
 
-/* Filters */
+/* Filters — standard .tag-chip buttons (#2089); the group only supplies
+   layout, the active state reuses the previous xp-tinted readout. */
 .hist-filter-group {
   display: flex;
-  flex-wrap: nowrap;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  overflow: hidden;
+  flex-wrap: wrap;
+  gap: var(--s1);
   flex-shrink: 0;
 }
-.hist-chip {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 2px;
-  font-size: 10px;
-  font-family: var(--font-mono);
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-muted);
-  background: transparent;
-  border: none;
-  border-right: 1px solid var(--border);
-  border-radius: 0;
-  cursor: pointer;
-  transition:
-    color var(--t-fast),
-    background var(--t-fast);
-}
-.hist-chip:last-child {
-  border-right: none;
-}
-.hist-chip:hover {
+.hist-filter-group .tag-chip.active {
   color: var(--text-primary);
-  background: var(--hover);
-}
-.hist-chip.active {
-  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--xp) 40%, var(--border));
   background: color-mix(in srgb, var(--xp) 12%, transparent);
 }
 .hist-field {
@@ -788,6 +761,12 @@
   padding: 4px 10px;
   font-size: 12px;
   border-left: 2px solid transparent;
+  border-radius: 0 var(--r) var(--r) 0;
+  transition: background var(--t-fast);
+}
+/* Same hover readout as the today view's rows (#2089). */
+.hist-event:hover {
+  background: var(--hover);
 }
 .hist-event + .hist-event {
   border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
