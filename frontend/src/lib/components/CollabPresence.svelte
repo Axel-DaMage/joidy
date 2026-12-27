@@ -86,11 +86,11 @@
   }
 
   .status-dot.live {
-    background: #2da44e;
+    background: var(--success);
   }
 
   .status-dot.connecting {
-    background: #d29922;
+    background: var(--warning);
   }
 
   .status-dot.offline {
@@ -111,7 +111,7 @@
     height: 24px;
     border-radius: 999px;
     border: 2px solid var(--surface);
-    color: #ffffff;
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 10px;
     font-weight: 600;
     line-height: 1;

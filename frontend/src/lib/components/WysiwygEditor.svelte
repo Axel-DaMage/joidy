@@ -450,7 +450,7 @@
   :global(.wysiwyg-editor .collaboration-carets__label),
   :global(.wysiwyg-editor .collaboration-cursor__label) {
     border-radius: 3px 3px 3px 0;
-    color: #ffffff;
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 11px;
     font-style: normal;
     font-weight: 600;

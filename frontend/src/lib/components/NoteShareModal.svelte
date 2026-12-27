@@ -368,6 +368,6 @@
   }
 
   .icon-btn.danger:hover {
-    color: #cf222e;
+    color: var(--error);
   }
 </style>
