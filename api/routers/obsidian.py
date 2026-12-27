@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictFloat, StrictInt, field_validator
 from services.auth_service import _connection_host, _effective_auth_password, _is_loopback, get_current_user_id
 from services.sync_service import to_utc_naive
 from services.webhook_sync import process_webhook_event
@@ -54,7 +54,7 @@ class ObsidianWebhookIn(BaseModel):
     event: str = Field(..., min_length=1, max_length=16)
     path: str = Field(..., min_length=1, max_length=_MAX_WEBHOOK_PATH_LENGTH)
     content: str | None = Field(default=None, max_length=_MAX_WEBHOOK_CONTENT_LENGTH)
-    mtime: int | None = Field(default=None, ge=0, le=_MAX_UNIX_TIMESTAMP)
+    mtime: StrictInt | None = Field(default=None, ge=0, le=_MAX_UNIX_TIMESTAMP)
 
     @field_validator("event")
     @classmethod
@@ -77,9 +77,11 @@ class ObsidianWebhookOut(BaseModel):
 class ObsidianLegacyWebhookIn(BaseModel):
     """Payload for the legacy Obsidian webhook."""
 
-    note_id: int = Field(..., ge=1)
+    note_id: StrictInt = Field(..., ge=1)
     path: str | None = Field(default=None, max_length=_MAX_WEBHOOK_PATH_LENGTH)
-    remote_mtime: float | None = Field(default=None, ge=0, le=_MAX_UNIX_TIMESTAMP, allow_inf_nan=False)
+    remote_mtime: StrictInt | StrictFloat | None = Field(
+        default=None, ge=0, le=_MAX_UNIX_TIMESTAMP, allow_inf_nan=False
+    )
 
 
 class ObsidianLegacyWebhookOut(BaseModel):
