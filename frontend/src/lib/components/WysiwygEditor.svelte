@@ -220,8 +220,9 @@
       };
       currentProvider.awareness.on('change', emitAwareness);
 
-      // Seed empty Y.Doc from existing markdown once initial sync completes
-      // (or after a short offline fallback delay so offline editing has content).
+      // Seed empty Y.Doc from existing markdown ONLY after initial server sync
+      // completes so offline/slow connections never create duplicate CRDT nodes
+      // that collide with the persisted document on reconnect (#771).
       let seeded = false;
       const seedIfEmpty = () => {
         if (seeded || !editor || !currentYdoc) return;
@@ -237,9 +238,6 @@
       currentProvider.on('sync', (isSynced: boolean) => {
         if (isSynced) seedIfEmpty();
       });
-      setTimeout(() => {
-        if (!seeded) seedIfEmpty();
-      }, 600);
 
       extensions.push(
         Collaboration.configure({ document: currentYdoc }),
