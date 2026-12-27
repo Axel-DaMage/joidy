@@ -14,7 +14,7 @@ import logging
 import time
 
 from config import settings
-from services.http_client import http_client
+from services.http_client import http_client, internal_headers
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +37,7 @@ async def ai_service_health() -> dict:
     body: dict | None = None
     try:
         async with http_client(timeout=3.0) as client:
-            headers = {}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
-            r = await client.get(f"{settings.ai_service_url}/health", headers=headers)
+            r = await client.get(f"{settings.ai_service_url}/health", headers=internal_headers())
             if r.status_code == 200:
                 body = r.json()
     except Exception:

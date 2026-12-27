@@ -11,13 +11,12 @@ import httpx
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, Query
-from middleware.correlation_id import get_correlation_id
 from pydantic import BaseModel, field_validator
 from services.ai_status import ai_module_available
 from services.analytics_service import get_overview, webhook_github_activity
 from services.auth_service import get_current_user
 from services.github_activity import fetch_weekly_activity
-from services.http_client import http_client
+from services.http_client import http_client, internal_headers
 from services.mood_service import get_mood_history, get_mood_stats
 from services.stats_service import get_activity_stats, get_system_stats
 from services.usage_service import (
@@ -50,10 +49,7 @@ async def _ai_usage() -> dict:
         return {"ai_enabled": False, "estimated_cost_usd": 0, "status": "disabled"}
     async with http_client(timeout=5.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
-            r = await client.get(f"{settings.ai_service_url}/usage", headers=headers)
+            r = await client.get(f"{settings.ai_service_url}/usage", headers=internal_headers())
             r.raise_for_status()
             data: dict = r.json()
             return data

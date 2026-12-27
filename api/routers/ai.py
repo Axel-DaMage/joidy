@@ -20,7 +20,7 @@ from models.note import Note, NoteTag, Tag
 from pydantic import BaseModel, Field
 from services.ai_status import ai_module_available
 from services.auth_service import get_current_user
-from services.http_client import http_client
+from services.http_client import http_client, internal_headers
 from services.timezone_utils import get_local_today, get_user_tz, to_utc_datetime
 from services.usage_service import EVENT_FEATURE_USE, track_event
 from sqlalchemy import func, or_
@@ -89,13 +89,10 @@ async def classify(req: ClassifyRequest):
         return {**_ai_disabled_response("classify"), "note_id": req.note_id, "suggestions": []}
     async with http_client(timeout=30.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             r = await client.post(
                 f"{settings.ai_service_url}/classify",
                 json=req.model_dump(),
-                headers=headers,
+                headers=internal_headers(),
             )
             r.raise_for_status()
             return r.json()
@@ -149,9 +146,7 @@ async def usage():
             "ai_status_detail": "AI service disabled (AI_SERVICE_ENABLED=false)",
         }
     async with http_client(timeout=10.0) as client:
-        headers = {"X-Request-ID": get_correlation_id()}
-        if settings.internal_secret:
-            headers["X-Internal-Secret"] = settings.internal_secret
+        headers = internal_headers()
         try:
             r = await client.get(f"{settings.ai_service_url}/usage", headers=headers)
             r.raise_for_status()
@@ -190,13 +185,10 @@ async def cluster_notes(
         return {**_ai_disabled_response("cluster"), "clusters": [], "total_notes": 0}
     async with http_client(timeout=60.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             r = await client.post(
                 f"{settings.ai_service_url}/cluster",
                 params={"eps": eps, "min_samples": min_samples, "max_notes": max_notes},
-                headers=headers,
+                headers=internal_headers(),
             )
             r.raise_for_status()
             return r.json()
@@ -264,13 +256,10 @@ async def daily_recap(
 
     async with http_client(timeout=60.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             r = await client.post(
                 f"{settings.ai_service_url}/daily-recap",
                 json=payload,
-                headers=headers,
+                headers=internal_headers(),
             )
             r.raise_for_status()
             return r.json()
@@ -467,13 +456,6 @@ def _validate_chat_messages(req: ChatRequest) -> None:
         raise HTTPException(status_code=422, detail="last message must be from user")
 
 
-def _internal_headers() -> dict[str, str]:
-    headers = {"X-Request-ID": get_correlation_id()}
-    if settings.internal_secret:
-        headers["X-Internal-Secret"] = settings.internal_secret
-    return headers
-
-
 def _upstream_error_detail(exc: BaseException) -> str | None:
     """Extract the ``detail`` field from an upstream JSON error body (#1460).
 
@@ -541,7 +523,7 @@ async def chat(
                     "messages": [m.model_dump() for m in req.messages],
                     "context": context,
                 },
-                headers=_internal_headers(),
+                headers=internal_headers(),
             )
             r.raise_for_status()
             data = r.json()
@@ -621,7 +603,7 @@ async def chat_stream(
         "context": context,
         "stream": True,
     }
-    headers = _internal_headers()
+    headers = internal_headers()
 
     async def event_stream():
         yield _sse("session", {"session_id": session_id})
@@ -868,13 +850,10 @@ async def plan_suggest(
 
     async with http_client(timeout=60.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             r = await client.post(
                 f"{settings.ai_service_url}/plan-suggest",
                 json=payload,
-                headers=headers,
+                headers=internal_headers(),
             )
             r.raise_for_status()
             return r.json()
