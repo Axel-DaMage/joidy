@@ -114,7 +114,29 @@ case "$sub" in
     [ -f "$state/pull-fails" ] && exit 1
     exit 0
     ;;
-  up|ps|down|start|stop|restart)
+  up|down|start|stop|restart)
+    exit 0
+    ;;
+  ps)
+    # Report postgres running only while the flag file exists — used by the
+    # doctor tests to reach the live auth probe.
+    if [ -f "$state/pg-running" ]; then
+      printf '%s\n' 'NAME                STATUS'
+      printf '%s\n' 'joidy-postgres-1    Up 5 minutes (healthy)'
+    fi
+    exit 0
+    ;;
+  exec)
+    # Simulated password drift: the TCP auth probe (psql -h 127.0.0.1) fails
+    # while pg-auth-drift exists; the documented ALTER USER repair over the
+    # trust socket clears the flag so the re-probe succeeds.
+    if printf ' %s' "${args[@]}" | grep -q '127\.0\.0\.1'; then
+      [ -f "$state/pg-auth-drift" ] && exit 1
+      exit 0
+    fi
+    if printf ' %s' "${args[@]}" | grep -q 'ALTER USER'; then
+      rm -f "$state/pg-auth-drift"
+    fi
     exit 0
     ;;
   *)
@@ -132,7 +154,8 @@ NEW_DIGEST="sha256:2222222222222222222222222222222222222222222222222222222222222
 SAME_DIGEST="sha256:3333333333333333333333333333333333333333333333333333333333333333"
 
 reset_state() {
-  rm -f "$STATE"/events.log "$STATE"/offline "$STATE"/no-buildx "$STATE"/pull-fails
+  rm -f "$STATE"/events.log "$STATE"/offline "$STATE"/no-buildx "$STATE"/pull-fails \
+    "$STATE"/pg-auth-drift "$STATE"/pg-running
   {
     echo "$API_IMAGE"
     echo "$WORKER_IMAGE"
@@ -334,5 +357,36 @@ assert_rc 0 "joidy help should succeed"
 assert_contains "joidy update" "help must list update"
 assert_contains "joidy restart    Recreate all containers" "help must document restart recreation"
 assert_contains "JOIDY_SKIP_UPDATE_CHECK=1" "help must document the skip variable"
+
+# 12. POSTGRES_PASSWORD drift self-heal on `joidy up` (#2121): the TCP auth
+#     probe fails while pg-auth-drift is set, the documented ALTER USER repair
+#     runs over the local trust socket, and the re-probe succeeds — the stack
+#     still comes up with a logged warning instead of a dead API.
+reset_state
+touch "$STATE/pg-auth-drift" "$STATE/pg-running"
+run_cli up
+assert_rc 0 "joidy up must keep working while it repairs password drift"
+assert_contains "env drift detected" "joidy up must log the detected drift"
+assert_contains "drift repaired" "joidy up must log the successful repair"
+grep -q "ALTER USER" "$STATE/events.log" \
+  || fail "joidy up must run ALTER USER via the local trust socket"
+
+# 13. `joidy doctor --json` reports the repaired drift as ok and exits 0.
+reset_state
+touch "$STATE/pg-auth-drift" "$STATE/pg-running"
+run_cli doctor --json
+assert_rc 0 "joidy doctor should exit 0 when the only issue is auto-repaired"
+assert_contains '"check":"postgres-auth"' "doctor --json must emit the postgres-auth check"
+assert_contains 'auto-repaired' "doctor should report the drift was auto-repaired"
+[ ! -f "$STATE/pg-auth-drift" ] || fail "doctor must apply the ALTER USER repair"
+
+# 14. `joidy doctor` fails (exit 1) when a check cannot be fixed —
+#     e.g. postgres auth rejected and no repair path (drift marker pinned).
+reset_state
+touch "$STATE/pg-running"
+rm -f "$PROJECT/.env"
+run_cli doctor
+assert_rc 1 "joidy doctor must exit 1 when the env file is missing"
+assert_contains "no .env resolved" "doctor must report the missing env file"
 
 echo "joidy CLI update tests passed"
