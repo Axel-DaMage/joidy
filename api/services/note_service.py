@@ -17,7 +17,7 @@ from services.tag_graph import (
     rebuild_tag_cooccurrences,
     sync_tag_cooccurrences_for_tags,
 )
-from services.vault_paths import normalize_source_path, resolve_confined_source_path
+from services.vault_paths import normalize_source_path, open_confined_vault_file, resolve_confined_source_path
 from sqlalchemy import insert
 from sqlalchemy.orm import Session, selectinload
 
@@ -160,17 +160,14 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
         full_path = resolve_confined_source_path(note.source_path)
         if full_path is None:
             return False
-        if os.path.exists(full_path):
-            try:
-                current = open(full_path, encoding="utf-8").read()
-            except Exception:
-                current = None
-            if current is not None and current == note.content:
-                return True
-        parent = os.path.dirname(full_path)
-        if parent and not os.path.isdir(parent):
-            os.makedirs(parent, exist_ok=True)
-        with open(full_path, "w", encoding="utf-8") as f:
+        try:
+            with open_confined_vault_file(full_path, "r") as f:
+                current: str | None = f.read()
+        except FileNotFoundError:
+            current = None
+        if current is not None and current == note.content:
+            return True
+        with open_confined_vault_file(full_path, "w", create_parents=True) as f:
             f.write(note.content)
         return True
     except Exception:

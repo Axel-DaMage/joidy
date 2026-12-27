@@ -23,7 +23,11 @@ from models.note import Note
 from models.sync_state import SyncState
 from services.note_service import write_to_vault
 from services.sync_service import resolve_conflict
-from services.vault_paths import normalize_source_path, resolve_confined_source_path
+from services.vault_paths import (
+    normalize_source_path,
+    open_confined_vault_file,
+    resolve_confined_source_path,
+)
 
 
 @pytest.fixture
@@ -754,3 +758,106 @@ def test_webhook_legit_path_accepted(client: TestClient, db_session, monkeypatch
     )
     assert resp.status_code == 200
     assert resp.json()["action"] == "created"
+
+
+# ── Symlink TOCTOU hardening via dir_fd + O_NOFOLLOW (#2148) ──────────────────
+
+
+def test_open_confined_refuses_swapped_leaf_symlink(vault, tmp_path):
+    """If a leaf file is replaced by a symlink after resolve_confined_source_path,
+    open_confined_vault_file refuses it via O_NOFOLLOW."""
+    outside = tmp_path / "outside.md"
+    outside.write_text("original")
+    target = vault / "note.md"
+    target.write_text("in-vault")
+    resolved = resolve_confined_source_path(str(target))
+    assert resolved is not None
+
+    # Simulate TOCTOU swap after validation.
+    target.unlink()
+    target.symlink_to(outside)
+
+    with pytest.raises(OSError):
+        open_confined_vault_file(resolved, "r")
+    with pytest.raises(OSError):
+        open_confined_vault_file(resolved, "w")
+    assert outside.read_text() == "original"
+
+
+def test_open_confined_refuses_swapped_parent_dir_symlink(vault, tmp_path):
+    """If an intermediate directory is swapped for a symlink after validation,
+    dir_fd + O_NOFOLLOW refuses the traversal."""
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    outside_file = outside_dir / "note.md"
+    outside_file.write_text("original")
+
+    sub = vault / "sub"
+    sub.mkdir()
+    target = sub / "note.md"
+    target.write_text("in-vault")
+    resolved = resolve_confined_source_path(str(target))
+    assert resolved is not None
+
+    # Simulate TOCTOU swap of the parent directory.
+    target.unlink()
+    sub.rmdir()
+    sub.symlink_to(outside_dir)
+
+    with pytest.raises(OSError):
+        open_confined_vault_file(resolved, "r")
+    with pytest.raises(OSError):
+        open_confined_vault_file(resolved, "w", create_parents=True)
+    assert outside_file.read_text() == "original"
+
+
+def test_write_to_vault_refuses_symlink_toctou_between_resolve_and_open(db_session, vault, tmp_path, monkeypatch):
+    """write_to_vault fails closed if a symlink is planted after resolve_confined_source_path."""
+    outside = tmp_path / "outside.md"
+    outside.write_text("original")
+    target = vault / "race.md"
+    target.write_text("old")
+    note = _note_with_path(db_session, str(target), content="pwned")
+
+    import services.note_service as ns
+
+    real_resolve = ns.resolve_confined_source_path
+
+    def _resolve_then_swap(path, **kwargs):
+        res = real_resolve(path, **kwargs)
+        target.unlink()
+        target.symlink_to(outside)
+        return res
+
+    monkeypatch.setattr(ns, "resolve_confined_source_path", _resolve_then_swap)
+
+    assert write_to_vault(note) is False
+    assert outside.read_text() == "original"
+
+
+def test_keep_remote_refuses_symlink_toctou_between_resolve_and_open(db_session, vault, tmp_path, monkeypatch):
+    """resolve_conflict(keep_remote) fails closed if a symlink is planted after resolve_confined_source_path."""
+    outside = tmp_path / "outside-secret.md"
+    outside.write_text("SECRET-DATA")
+    target = vault / "race.md"
+    target.write_text("legit")
+    note = _conflicted_note(db_session, str(target))
+
+    import services.sync_service as ss
+
+    real_resolve = ss.resolve_confined_source_path
+
+    def _resolve_then_swap(path, **kwargs):
+        res = real_resolve(path, **kwargs)
+        target.unlink()
+        target.symlink_to(outside)
+        return res
+
+    monkeypatch.setattr(ss, "resolve_confined_source_path", _resolve_then_swap)
+
+    result = resolve_conflict(db_session, note.id, "keep_remote")
+
+    assert result["status"] == "error"
+    assert result["message"] == "Cannot read remote vault file"
+    db_session.refresh(note)
+    assert note.content == "local content"

@@ -82,3 +82,36 @@ def test_api_url_env_override(invoke, api, monkeypatch):
     api.respond["fn"] = lambda req: httpx.Response(200, json={"enabled": True})
     result = invoke("auth", "status")
     assert output_json(result)["api_url"] == "http://remote:9000"
+
+
+def test_config_save_tightens_existing_loose_perms(tmp_path, monkeypatch):
+    monkeypatch.setenv("JOIDY_CONFIG_DIR", str(tmp_path))
+    path = config.config_path()
+    path.write_text('[auth]\ntoken = "old"\n', encoding="utf-8")
+    path.chmod(0o644)
+
+    config.store_token("new-jwt")
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert config.get_token()[0] == "new-jwt"
+    assert list(tmp_path.glob(".config.*.tmp")) == []
+
+
+def test_config_save_atomic_on_replace_failure(tmp_path, monkeypatch):
+    monkeypatch.setenv("JOIDY_CONFIG_DIR", str(tmp_path))
+    config.store_token("original-jwt")
+
+    def _boom(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config.os, "replace", _boom)
+
+    try:
+        config.store_token("replacement-jwt")
+    except OSError:
+        pass
+    else:
+        raise AssertionError("expected OSError from os.replace")
+
+    assert config.get_token()[0] == "original-jwt"
+    assert list(tmp_path.glob(".config.*.tmp")) == []

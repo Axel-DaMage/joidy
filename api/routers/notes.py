@@ -259,6 +259,10 @@ def _validated_source_path(
 
     One generic detail for every rejection: distinguishing "outside vault"
     from "already exists" would leak a file-existence oracle (#1314).
+
+    Symlink TOCTOU between this check and the subsequent filesystem open is
+    closed by ``open_confined_vault_file`` (``dir_fd`` + ``O_NOFOLLOW``) in
+    ``note_service.write_to_vault`` (#2148).
     """
     if source_path is None:
         return
