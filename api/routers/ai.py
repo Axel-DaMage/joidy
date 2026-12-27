@@ -1,7 +1,7 @@
 import json
 import logging
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Annotated, cast
+from typing import Annotated, Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -84,7 +84,7 @@ class ClassifyRequest(BaseModel):
 
 
 @router.post("/classify")
-async def classify(req: ClassifyRequest):
+async def classify(req: ClassifyRequest) -> Any:
     if not await ai_module_available():
         return {**_ai_disabled_response("classify"), "note_id": req.note_id, "suggestions": []}
     async with http_client(timeout=30.0) as client:
@@ -140,7 +140,7 @@ def _derive_ai_status(health: dict) -> tuple[str, str | None]:
 
 
 @router.get("/usage")
-async def usage():
+async def usage() -> Any:
     if not await ai_module_available():
         return {
             **_ai_disabled_response("usage"),
@@ -184,7 +184,7 @@ async def cluster_notes(
     eps: float = Query(default=0.3, gt=0.0, le=2.0),
     min_samples: int = Query(default=3, ge=1, le=200),
     max_notes: int = Query(default=500, ge=1, le=2_000),
-):
+) -> Any:
     """Cluster notes by semantic similarity via the ai-service (#393)."""
     if not await ai_module_available():
         return {**_ai_disabled_response("cluster"), "clusters": [], "total_notes": 0}
@@ -209,7 +209,7 @@ async def cluster_notes(
 async def daily_recap(
     target_date: str | None = None,
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Generate an AI daily recap from the day's activity (#354).
 
     Gathers notes created, XP gained, goals completed, and focus time,
@@ -491,7 +491,7 @@ def _upstream_error_detail(exc: BaseException) -> str | None:
         return None
 
 
-async def _read_upstream_detail(r) -> str | None:
+async def _read_upstream_detail(r: httpx.Response) -> str | None:
     """Best-effort read of a non-200 streaming response body for the SSE
     error frame (#1460)."""
     try:
@@ -510,7 +510,7 @@ async def chat(
     req: ChatRequest,
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Conversational AI assistant endpoint (#1131).
 
     Fetches the user's personal context (goals, streaks, XP, top tags, recent
@@ -594,7 +594,7 @@ async def chat_stream(
     req: ChatRequest,
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Streaming variant of /chat (#1131): proxies the ai-service SSE stream.
 
     Emits an ``event: session`` frame first so the client learns the
@@ -623,7 +623,7 @@ async def chat_stream(
     }
     headers = _internal_headers()
 
-    async def event_stream():
+    async def event_stream() -> Any:
         yield _sse("session", {"session_id": session_id})
         tokens: list[str] = []
         last_event = ""
@@ -718,7 +718,7 @@ async def chat_stream(
 def chat_history(
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Return the user's most recent chat session so the UI can restore the
     conversation across reloads (#1131 AC2)."""
     session = _latest_session(db, user_id)
@@ -731,7 +731,7 @@ def chat_history(
 def clear_chat_history(
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Delete all of the user's chat sessions (the UI "clear conversation" action)."""
     db.query(ChatSession).filter(ChatSession.user_id == user_id).delete()
     db.commit()
@@ -778,7 +778,7 @@ async def plan_suggest(
     req: PlanSuggestRequest,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """AI planning suggestions (#1237): slot open tasks around busy blocks.
 
     Builds the payload server-side — open calendar tasks (unscheduled NULL-date

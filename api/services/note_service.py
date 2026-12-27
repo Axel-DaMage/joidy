@@ -243,7 +243,7 @@ def create_note(
     from_vault: bool = False,
     sync_goals: bool = True,
     xp_eligible: bool = True,
-):
+) -> tuple[Note, GamificationResult]:
     title = sanitize_title(title)
     content = sanitize_content(content)
     tags = [sanitize_tag(t) for t in tags if sanitize_tag(t)]
@@ -345,7 +345,7 @@ def update_note(
     source: str | None = None,
     rebuild_derived_data: bool = True,
     from_vault: bool = False,
-):
+) -> tuple[Note | None, GamificationResult | None]:
     note = db.query(Note).filter(Note.id == note_id).first()
     if note is None:
         return None, None
@@ -643,7 +643,7 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
     return len(deleted_ids)
 
 
-def accept_ai_tag(db: Session, note_id: int, tag_name: str):
+def accept_ai_tag(db: Session, note_id: int, tag_name: str) -> tuple[Tag | None, GamificationResult | None]:
     note = db.query(Note).filter(Note.id == note_id).first()
     if note is None:
         return None, None

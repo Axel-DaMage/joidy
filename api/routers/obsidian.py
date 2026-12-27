@@ -26,6 +26,7 @@ Webhook payload format:
 import hmac
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from config import settings
 from database import get_db
@@ -122,7 +123,7 @@ def obsidian_webhook(
     request: Request,
     secret: str = Query(default=""),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Receive external Obsidian change notifications.
 
     Processes create/update/delete events and synchronizes the note
@@ -155,7 +156,7 @@ def obsidian_webhook_legacy(
     request: Request,
     secret: str = Query(default=""),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Legacy webhook endpoint for backward compatibility.
 
     Accepts the old payload format (note_id, path, remote_mtime) and

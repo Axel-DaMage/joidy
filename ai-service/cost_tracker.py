@@ -21,7 +21,7 @@ COST_PER_1M_INPUT = 0.075
 COST_PER_1M_OUTPUT = 0.300
 
 
-def record_usage(operation: str, input_tokens: int = 0, output_tokens: int = 0):
+def record_usage(operation: str, input_tokens: int = 0, output_tokens: int = 0) -> None:
     """Persist a single API call's token usage.
 
     Non-blocking: logs a warning on failure instead of raising, so a tracking

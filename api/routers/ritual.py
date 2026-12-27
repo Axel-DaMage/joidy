@@ -71,7 +71,7 @@ class ClosePayload(BaseModel):
     dropped_goal_ids: list[int] | None = None
 
 
-def _iso(value) -> str | None:
+def _iso(value: Any) -> str | None:
     return value.isoformat() if value else None
 
 
@@ -98,7 +98,7 @@ def _serialize_session(session: DailySession) -> dict:
 def get_today(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Current ritual day's session (created lazily), the applicable Startup
     steps, and whether the previous day's session is still open."""
     session, previous_open, ritual_day = ritual_service.get_today_state(db, user_id)
@@ -118,7 +118,7 @@ def startup_step(
     payload: StartupStepPayload,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Persist step progress so a reload or a second device resumes in place.
     ``data`` (optional) stores the step's payload — e.g. the check-in energy."""
     return _serialize_session(ritual_service.record_step(db, user_id, payload.step, payload.data))
@@ -129,7 +129,7 @@ def startup_complete(
     payload: CompletePayload,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Complete today's Startup. Idempotent; the plan is validated
     server-side (primary goal required, all goals must be plannable)."""
     session = ritual_service.complete_startup(
@@ -146,7 +146,7 @@ def startup_complete(
 def startup_skip(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Skip today — unlocks the app; the Startup can still be completed
     later the same ritual day."""
     return _serialize_session(ritual_service.skip_startup(db, user_id))
@@ -157,7 +157,7 @@ def close_day(
     payload: ClosePayload | None = None,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Close a ritual day. Today's close is ``close_mode=manual``; passing a
     past ``day`` resolves that still-open session with ``close_mode=auto``
     (the Startup step-0 path). Idempotent."""

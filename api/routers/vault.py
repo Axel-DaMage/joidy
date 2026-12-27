@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
@@ -28,26 +29,26 @@ _WORKER_GIT_TIMEOUT = 130.0
 
 
 @router.post("/write-daily")
-def trigger_write_daily(db: Session = Depends(get_db)):
+def trigger_write_daily(db: Session = Depends(get_db)) -> Any:
     ok = write_daily(db)
     folder = settings.daily_notes_folder or "Diario"
     return {"status": "ok" if ok else "no_vault", "file": f"{folder}/{get_logical_today().isoformat()}.md"}
 
 
 @router.post("/write-objectives")
-def trigger_write_objectives(db: Session = Depends(get_db)):
+def trigger_write_objectives(db: Session = Depends(get_db)) -> Any:
     ok = write_objectives(db)
     return {"status": "ok" if ok else "no_vault"}
 
 
 @router.post("/write-skills")
-def trigger_write_skills(db: Session = Depends(get_db)):
+def trigger_write_skills(db: Session = Depends(get_db)) -> Any:
     ok = write_skills(db)
     return {"status": "ok" if ok else "no_vault"}
 
 
 @router.post("/restore-goals")
-def trigger_restore_goals(db: Session = Depends(get_db)):
+def trigger_restore_goals(db: Session = Depends(get_db)) -> Any:
     """Restore goals from joidy_managed files in Objetivos/ (#504)."""
     try:
         return restore_goals_from_vault(db)
@@ -172,7 +173,7 @@ async def _notify_worker_reload() -> None:
 
 
 @router.post("/git/link", status_code=status.HTTP_201_CREATED)
-async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(get_db)):
+async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(get_db)) -> Any:
     """Link a GitHub repo as the vault's git remote (#768).
 
     One active link per vault — re-linking replaces the previous row.
@@ -201,7 +202,7 @@ async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(ge
 
 
 @router.delete("/git/link")
-async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
     """Remove the vault's git link; the worker stops syncing on next check."""
     link = _get_link(db, vault_id)
     if link is None:
@@ -216,7 +217,7 @@ async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depe
 
 
 @router.get("/git/status")
-async def vault_git_status(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+async def vault_git_status(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
     """Stored git-sync state (branch, ahead/behind, dirty, conflict)."""
     payload = _state_payload(_get_link(db, vault_id), _get_state(db, vault_id))
     try:
@@ -241,25 +242,25 @@ async def _proxy_git_op(path: str, payload: dict | None = None) -> dict:
 
 
 @router.post("/git/pull")
-async def vault_git_pull():
+async def vault_git_pull() -> Any:
     """Manual pull trigger — proxied to the worker (#768)."""
     return await _proxy_git_op("/git/pull")
 
 
 @router.post("/git/push")
-async def vault_git_push():
+async def vault_git_push() -> Any:
     """Manual push trigger — proxied to the worker (#768)."""
     return await _proxy_git_op("/git/push")
 
 
 @router.post("/git/commit")
-async def vault_git_commit(payload: VaultGitCommitRequest | None = None):
+async def vault_git_commit(payload: VaultGitCommitRequest | None = None) -> Any:
     """Manual commit trigger — proxied to the worker (#768)."""
     return await _proxy_git_op("/git/commit", {"message": payload.message if payload else None})
 
 
 @router.get("/git/internal/link", dependencies=[Depends(_require_internal)])
-def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
     """Worker-facing link lookup: repo coordinates + resolved auth token."""
     link = _get_link(db, vault_id)
     if link is None:
@@ -273,7 +274,7 @@ def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depe
 
 
 @router.post("/git/internal/state", dependencies=[Depends(_require_internal)])
-def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends(get_db)):
+def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends(get_db)) -> Any:
     """Worker-facing sync-state report: persisted + broadcast as
     ``vault.git.status`` over WebSocket (#768)."""
     st = _get_state(db, payload.vault_id)
