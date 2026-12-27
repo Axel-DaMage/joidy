@@ -43,12 +43,13 @@ jobs:
       cli: ${{ steps.filter.outputs.cli || steps.all.outputs.cli }}
       security: ${{ steps.filter.outputs.security || steps.all.outputs.security }}
       sbom: ${{ steps.filter.outputs.sbom || steps.all.outputs.sbom }}
+      env_docs: ${{ steps.filter.outputs.env_docs || steps.all.outputs.env_docs }}
     steps:
       - name: Full coverage on non-PR events
         if: github.event_name != 'pull_request'
         id: all
         run: |
-          for f in python api ai_service frontend e2e cli security sbom; do
+          for f in python api ai_service frontend e2e cli security sbom env_docs; do
             echo "$f=true" >> "$GITHUB_OUTPUT"
           done
 
@@ -120,6 +121,11 @@ jobs:
               - 'scripts/check_licenses.py'
               - 'scripts/generate_notices.py'
               - '.github/workflows/ci.yml'
+            env_docs:
+              - '.env.example'
+              - 'docs/configuration.md'
+              - 'scripts/check_env_docs_sync.sh'
+              - '.github/workflows/ci.yml'
 
   # Split into three parallel legs (#2010): lint, typecheck and the
   # postgres-backed suite used to run serially in one job. The `python`
@@ -131,7 +137,7 @@ jobs:
   api-lint:
     name: API Lint & Typecheck
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.env_docs == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -181,6 +187,12 @@ jobs:
       - name: requirements-dev pin sync
         run: bash scripts/check_requirements_dev_sync.sh
 
+      # Every variable in .env.example must be documented in
+      # docs/configuration.md (#1992). Shared with `make lint`
+      # (scripts/lint.sh).
+      - name: env docs sync
+        run: bash scripts/check_env_docs_sync.sh
+
       # Ratchet (#1264): scripts/mypy_baseline.txt pins the exact mypy
       # ignore_errors module list (grow = fail, stale = fail) and
       # scripts/ruff_budgets.txt pins site budgets for the globally-ignored
@@ -216,7 +228,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
-
       # Real typecheck gate (#994). One invocation per service so
       # cwd-relative module names (models, services, ...) stay unambiguous;
       # pre-existing debt is baselined in pyproject.toml
@@ -467,10 +478,11 @@ jobs:
         working-directory: frontend
         run: npm run check
 
-      # ESLint gate (#1257): eslint.config.js used to be dead config — nothing
-      # ran it. Pre-existing findings are baselined to warnings in the config
-      # (same ratchet pattern as the pyproject.toml mypy overrides), so this
-      # step fails only on NEW error-severity violations. Prettier was
+      # ESLint gate (#1257, #2042): pre-existing findings are baselined to
+      # warnings in eslint.config.js and pinned by frontend/eslint-baseline.txt
+      # (`npm run lint` runs `eslint . --max-warnings=<baseline>`). Increases
+      # fail CI; reductions pass and can be locked in via
+      # `cd frontend && npm run lint:update-baseline`. Prettier was
       # deliberately removed instead of gated: the tree was never
       # prettier-clean and nothing executed it — dead config.
       - name: Lint (eslint)
