@@ -92,6 +92,26 @@ def test_internal_sync_upserts_and_prunes(client: TestClient, db_session):
     assert rows[0].config_json == {"autoSaveInterval": 10}
 
 
+def test_internal_sync_deduplicates_duplicate_plugin_ids(client: TestClient, db_session):
+    with patch.object(plugins_router, "verify_internal_token", return_value=True):
+        resp = client.post(
+            "/integrations/obsidian/plugins/internal/sync",
+            headers={"Authorization": "Bearer internal-tok"},
+            json=_sync_payload(
+                [
+                    {"plugin_id": "dup-plugin", "plugin_name": "First", "version": "1.0.0", "config_json": {"a": 1}},
+                    {"plugin_id": "dup-plugin", "plugin_name": "Second", "version": "2.0.0", "config_json": {"a": 2}},
+                ]
+            ),
+        )
+    assert resp.status_code == 200
+    assert resp.json() == {"synced": 1, "removed": 0}
+    row = db_session.query(ObsidianPluginConfig).filter(ObsidianPluginConfig.plugin_id == "dup-plugin").first()
+    assert row is not None
+    assert row.version == "2.0.0"
+    assert row.config_json == {"a": 2}
+
+
 def test_get_plugin_and_config(client: TestClient, db_session):
     db_session.add(
         ObsidianPluginConfig(

@@ -211,13 +211,16 @@ def sync_plugins_internal(
     """Upsert discovered plugins from the worker and optionally prune removed ones."""
     _require_internal(request)
 
-    seen_ids: set[str] = set()
-    synced = 0
+    deduped: dict[str, ObsidianPluginSyncItem] = {}
     for item in payload.plugins:
         pid = item.plugin_id.strip()
         if not _PLUGIN_ID_RE.match(pid) or ".." in pid:
             continue
-        seen_ids.add(pid)
+        deduped[pid] = item
+
+    seen_ids: set[str] = set(deduped.keys())
+    synced = 0
+    for pid, item in deduped.items():
         cfg: dict[str, Any] = item.config_json if isinstance(item.config_json, dict) else {}
         existing = db.query(ObsidianPluginConfig).filter(ObsidianPluginConfig.plugin_id == pid).first()
         if existing is None:
