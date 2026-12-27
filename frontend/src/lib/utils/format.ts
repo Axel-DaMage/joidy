@@ -1,3 +1,5 @@
+import { get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 // Formatters live in the module that owns their domain — do not re-add
 // generic duplicates here:
 //   - durations (ms):  $lib/utils/spotify.ts     → formatDuration
@@ -10,7 +12,7 @@
  * replaced with a fallback label so the UI never shows a raw color code (#260).
  */
 export function displayTagName(name: string | undefined | null): string {
-  if (!name) return 'Sin nombre';
-  if (/^[0-9a-f]{6}$/.test(name)) return 'Sin nombre';
+  if (!name) return get(t)('tagChip.unnamed');
+  if (/^[0-9a-f]{6}$/.test(name)) return get(t)('tagChip.unnamed');
   return name;
 }

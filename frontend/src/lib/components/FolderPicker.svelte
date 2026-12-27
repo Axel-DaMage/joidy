@@ -51,7 +51,7 @@
         onclick={() => selectedPath = ''}
       >
         <FolderRoot size={12} />
-        (Raíz)
+        {$t('folderPicker.root')}
       </button>
       {#each folders as f (f.path)}
         <button

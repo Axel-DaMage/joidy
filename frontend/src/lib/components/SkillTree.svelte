@@ -208,13 +208,13 @@
     <div class="skill-tooltip" style="left: {tooltip.x + 15}px; top: {tooltip.y - 15}px;">
       <div class="tooltip-header">
         <span class="level-tag" style="background: {COLORS[tooltip.node.level as keyof typeof COLORS]}">
-          {tooltip.node.level.toUpperCase()}
+          {$t(`skills.levels.${tooltip.node.level}`).toUpperCase()}
         </span>
         <h4>{displayTagName(tooltip.node.name)}</h4>
       </div>
       <div class="tooltip-body">
-        <div class="stat"><Zap size={10}/> {tooltip.node.note_count} Notas</div>
-        <div class="stat"><Sparkles size={10}/> {tooltip.node.xp} XP acumulada</div>
+        <div class="stat"><Zap size={10}/> {$t('skills.noteCount', { values: { count: tooltip.node.note_count } })}</div>
+        <div class="stat"><Sparkles size={10}/> {$t('skillTree.accumulatedXp', { values: { xp: tooltip.node.xp } })}</div>
         {#if tooltip.node.level === 'locked'}
           <p class="req">{$t('skillTree.requiresMore', { values: { count: 3 - tooltip.node.note_count } })}</p>
         {/if}

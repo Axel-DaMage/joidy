@@ -8,7 +8,7 @@ from unittest.mock import patch
 # Stub sqlite_vec before importing any app modules
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from services.vault_paths import normalize_source_path

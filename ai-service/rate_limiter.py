@@ -30,7 +30,7 @@ class RateLimiter:
         self.max_per_minute = max(1, max_per_minute)
         self.interval = 60.0 / self.max_per_minute
 
-    async def acquire(self, weight: int = 1):
+    async def acquire(self, weight: int = 1) -> None:
         """Reserve ``weight`` consecutive pacing slots, then wait for the first.
 
         ``weight`` > 1 is for requests that fan out into several provider

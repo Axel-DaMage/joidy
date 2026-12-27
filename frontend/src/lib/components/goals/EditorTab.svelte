@@ -14,12 +14,12 @@
   import { applyGamificationResult, showXPGain } from '$lib/stores/gamification';
   import { planningAssignments } from '$lib/stores/planningCalendar';
   import {
-    STATE_LABELS,
-    TEMPORALITY_LABELS,
     buildEditorRailStats,
     buildUpcomingWeek,
     formatFailConfig,
     getGoalColor,
+    stateLabels,
+    temporalityLabels,
   } from '$lib/utils/goalsDerived';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
@@ -189,9 +189,9 @@
     {tags}
     {notes}
     {getGoalColor}
-    {TEMPORALITY_LABELS}
-    {STATE_LABELS}
-    {formatFailConfig}
+    TEMPORALITY_LABELS={temporalityLabels($t)}
+    STATE_LABELS={stateLabels($t)}
+    formatFailConfig={(config) => formatFailConfig(config, $t)}
     onTogglePin={onTogglePin}
     onClick={onOpen}
     onComplete={completeGoal}

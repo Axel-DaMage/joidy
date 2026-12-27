@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from database import Base
@@ -107,7 +107,7 @@ class TestProcessWebhookCreate(WebhookSyncTestBase):
 
         with self.Session() as db:
             note = db.query(Note).filter(Note.source_path == "/vault/test-note.md").first()
-            self.assertIsNotNone(note)
+            assert note is not None
             self.assertEqual(note.source, "obsidian")
 
     def test_create_with_frontmatter_title(self) -> None:
@@ -124,7 +124,7 @@ class TestProcessWebhookCreate(WebhookSyncTestBase):
 
         with self.Session() as db:
             note = db.query(Note).filter(Note.source_path == "/vault/note.md").first()
-            self.assertIsNotNone(note)
+            assert note is not None
             self.assertEqual(note.title, "Custom Title")
 
     def test_create_extracts_tags(self) -> None:
@@ -141,6 +141,7 @@ class TestProcessWebhookCreate(WebhookSyncTestBase):
 
         with self.Session() as db:
             note = db.query(Note).filter(Note.source_path == "/vault/tagged.md").first()
+            assert note is not None
             tag_names = {nt.tag.name for nt in note.tags}
             self.assertIn("python", tag_names)
             self.assertIn("web", tag_names)
@@ -159,7 +160,7 @@ class TestProcessWebhookCreate(WebhookSyncTestBase):
 
         with self.Session() as db:
             sync = db.query(SyncState).filter(SyncState.note_id == result["note_id"]).first()
-            self.assertIsNotNone(sync)
+            assert sync is not None
             self.assertIsNotNone(sync.remote_mtime)
             self.assertFalse(sync.conflict)
 
@@ -190,6 +191,7 @@ class TestProcessWebhookUpdate(WebhookSyncTestBase):
 
         with self.Session() as db:
             note = db.query(Note).filter(Note.source_path == "/vault/update.md").first()
+            assert note is not None
             self.assertEqual(note.content, "updated content")
 
     def test_update_creates_if_not_found(self) -> None:
@@ -389,7 +391,7 @@ class TestProcessWebhookConflict(WebhookSyncTestBase):
 
         with self.Session() as db:
             sync = db.query(SyncState).filter(SyncState.note_id == result["note_id"]).first()
-            self.assertIsNotNone(sync)
+            assert sync is not None
             self.assertIsNotNone(sync.remote_mtime)
             self.assertIsNotNone(sync.last_synced_at)
 

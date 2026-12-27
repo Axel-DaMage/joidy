@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { globalProgress, globalLevel } from '$lib/stores/gamification';
   import { inView } from '$lib/actions/inView';
 
@@ -22,9 +23,9 @@
     return { x, y, r: sr, op };
   });
 
-  const STAGE_LABELS = [
-    'nebulosa oscura', 'proto-estrella', 'estrella joven', 'sistema solar',
-    'cúmulo estelar', 'galaxia espiral', 'universo conocido',
+  const STAGE_KEYS = [
+    'darkNebula', 'protostar', 'youngStar', 'solarSystem',
+    'starCluster', 'spiralGalaxy', 'knownUniverse',
   ];
 
   // Dev preview maps stage s onto a representative progress so the disc
@@ -37,7 +38,7 @@
       ? Math.min(6, Math.max(0, previewStage))
       : Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)))
   );
-  const stageLabel   = $derived(STAGE_LABELS[stageIdx] ?? STAGE_LABELS[6]);
+  const stageLabel   = $derived($t(`home.galaxyStages.${STAGE_KEYS[stageIdx] ?? STAGE_KEYS[6]}`));
   const coreSize     = $derived(2 + stageIdx * 0.6);
   // Max level: full spiral galaxy — rotating arms, twinkling stars,
   // occasional shooting star (#1822).
@@ -126,7 +127,7 @@
     <circle cx="50" cy="60" r={coreSize} fill="var(--plant-secondary)" class="core-pulse" />
   </svg>
 
-  <div class="stage-tag mono">{stageLabel} · niv {$globalLevel}</div>
+  <div class="stage-tag mono">{$t('home.moduleStage', { values: { stage: stageLabel, level: $globalLevel } })}</div>
 </div>
 
 <style>

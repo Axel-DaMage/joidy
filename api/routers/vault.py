@@ -3,6 +3,7 @@
 import json
 import logging
 from datetime import datetime
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
@@ -13,6 +14,7 @@ from models.config import SystemConfig
 from models.vault_git import VaultGitLink, VaultGitSyncState
 from pydantic import BaseModel, ConfigDict, Field
 from services.auth_service import verify_internal_token
+from services.http_client import internal_headers
 from services.joidy_vault_writer import restore_goals_from_vault, write_daily, write_objectives, write_skills
 from services.timezone_utils import get_logical_today
 from services.url_security import URLValidationError, validate_public_https_url
@@ -30,31 +32,32 @@ _WORKER_GIT_TIMEOUT = 130.0
 
 
 @router.post("/write-daily")
-def trigger_write_daily(db: Session = Depends(get_db)):
+def trigger_write_daily(db: Session = Depends(get_db)) -> Any:
     ok = write_daily(db)
     folder = settings.daily_notes_folder or "Diario"
     return {"status": "ok" if ok else "no_vault", "file": f"{folder}/{get_logical_today().isoformat()}.md"}
 
 
 @router.post("/write-objectives")
-def trigger_write_objectives(db: Session = Depends(get_db)):
+def trigger_write_objectives(db: Session = Depends(get_db)) -> Any:
     ok = write_objectives(db)
     return {"status": "ok" if ok else "no_vault"}
 
 
 @router.post("/write-skills")
-def trigger_write_skills(db: Session = Depends(get_db)):
+def trigger_write_skills(db: Session = Depends(get_db)) -> Any:
     ok = write_skills(db)
     return {"status": "ok" if ok else "no_vault"}
 
 
 @router.post("/restore-goals")
-def trigger_restore_goals(db: Session = Depends(get_db)):
+def trigger_restore_goals(db: Session = Depends(get_db)) -> Any:
     """Restore goals from joidy_managed files in Objetivos/ (#504)."""
     try:
         return restore_goals_from_vault(db)
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Vault not ready: {e}")
+    except Exception:
+        logger.exception("Failed to restore goals from vault")
+        raise HTTPException(status_code=503, detail="Vault not ready")
 
 
 # ── Vault Git Sync (#768) ────────────────────────────────────────────────
@@ -195,7 +198,7 @@ def _write_raw_conditions(db: Session, vault_id: str, conditions: GitSyncConditi
         if row is None:
             db.add(SystemConfig(key=key, value=serialized))
         else:
-            row.value = serialized  # type: ignore[assignment]
+            row.value = serialized
     db.commit()
 
 
@@ -281,9 +284,7 @@ def _state_payload(link: VaultGitLink | None, st: VaultGitSyncState | None) -> d
 
 async def _worker_git(path: str, payload: dict | None = None, timeout: float = _WORKER_GIT_TIMEOUT) -> dict:
     """Best-effort call into the worker's internal git control surface."""
-    headers = {}
-    if settings.internal_secret:
-        headers["X-Internal-Secret"] = settings.internal_secret
+    headers = internal_headers()
     async with httpx.AsyncClient(timeout=timeout) as client:
         if payload is None:
             r = await client.get(f"{settings.worker_url}{path}", headers=headers)
@@ -302,7 +303,7 @@ async def _notify_worker_reload() -> None:
 
 
 @router.post("/git/link", status_code=status.HTTP_201_CREATED)
-async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(get_db)):
+async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(get_db)) -> Any:
     """Link a GitHub repo as the vault's git remote (#768).
 
     One active link per vault — re-linking replaces the previous row.
@@ -341,7 +342,7 @@ async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(ge
 
 
 @router.delete("/git/link")
-async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
     """Remove the vault's git link; the worker stops syncing on next check."""
     link = _get_link(db, vault_id)
     if link is None:
@@ -356,7 +357,7 @@ async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depe
 
 
 @router.get("/git/status")
-async def vault_git_status(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+async def vault_git_status(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
     """Stored git-sync state (branch, ahead/behind, dirty, conflict)."""
     payload = _state_payload(_get_link(db, vault_id), _get_state(db, vault_id))
     try:
@@ -374,32 +375,33 @@ async def _proxy_git_op(path: str, payload: dict | None = None) -> dict:
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="worker git operation failed") from exc
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"worker unreachable: {type(exc).__name__}") from exc
+        logger.exception("Worker git operation %s unreachable", path)
+        raise HTTPException(status_code=503, detail="Worker unreachable") from exc
     if not isinstance(result, dict):
         raise HTTPException(status_code=502, detail="unexpected worker response")
     return {"ok": bool(result.get("ok")), "detail": result.get("detail") or "", "lastSync": result.get("lastSync")}
 
 
 @router.post("/git/pull")
-async def vault_git_pull():
+async def vault_git_pull() -> Any:
     """Manual pull trigger — proxied to the worker (#768)."""
     return await _proxy_git_op("/git/pull")
 
 
 @router.post("/git/push")
-async def vault_git_push():
+async def vault_git_push() -> Any:
     """Manual push trigger — proxied to the worker (#768)."""
     return await _proxy_git_op("/git/push")
 
 
 @router.post("/git/commit")
-async def vault_git_commit(payload: VaultGitCommitRequest | None = None):
+async def vault_git_commit(payload: VaultGitCommitRequest | None = None) -> Any:
     """Manual commit trigger — proxied to the worker (#768)."""
     return await _proxy_git_op("/git/commit", {"message": payload.message if payload else None})
 
 
 @router.get("/git/conditions", response_model=GitSyncConditions)
-def get_vault_git_conditions(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+def get_vault_git_conditions(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> GitSyncConditions:
     """Return per-vault git-sync trigger conditions; always 200 (#772)."""
     conditions, _ = _parse_conditions(_read_raw_conditions(db, vault_id))
     return conditions
@@ -410,7 +412,7 @@ async def update_vault_git_conditions(
     payload: GitSyncConditions,
     vault_id: str = DEFAULT_VAULT_ID,
     db: Session = Depends(get_db),
-):
+) -> GitSyncConditions:
     """Update per-vault git-sync trigger conditions; always 200 (#772)."""
     existing, existing_explicit = _parse_conditions(_read_raw_conditions(db, vault_id))
     merged, explicit = _merge_conditions(existing, existing_explicit, payload)
@@ -420,7 +422,9 @@ async def update_vault_git_conditions(
 
 
 @router.post("/git/conditions/reset", response_model=GitSyncConditions)
-async def reset_vault_git_conditions(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+async def reset_vault_git_conditions(
+    vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)
+) -> GitSyncConditions:
     """Reset per-vault git-sync trigger conditions to defaults; always 200 (#772)."""
     link = _get_link(db, vault_id)
     if link is not None:
@@ -434,7 +438,7 @@ async def reset_vault_git_conditions(vault_id: str = DEFAULT_VAULT_ID, db: Sessi
 
 
 @router.get("/git/internal/link", dependencies=[Depends(_require_internal)])
-def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
     """Worker-facing link lookup: repo coordinates, resolved auth token, and conditions."""
     link = _get_link(db, vault_id)
     if link is None:
@@ -451,7 +455,7 @@ def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depe
 
 
 @router.post("/git/internal/state", dependencies=[Depends(_require_internal)])
-def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends(get_db)):
+def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends(get_db)) -> Any:
     """Worker-facing sync-state report: persisted + broadcast as
     ``vault.git.status`` (and ``notify_git_conflict`` on conflicts) over WebSocket (#768, #772)."""
     st = _get_state(db, payload.vault_id)

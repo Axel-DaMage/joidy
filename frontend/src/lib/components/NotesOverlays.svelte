@@ -78,7 +78,7 @@
           aria-label={$t('notesPage.location')}
           style="width:100%; box-sizing:border-box;"
         >
-          <option value="">(Raíz)</option>
+          <option value="">{$t('folderPicker.root')}</option>
           {#each $flatNodes.filter((n) => n.type === 'folder') as f (f.path)}
             <option value={f.path}>{f.path}</option>
           {/each}
@@ -98,7 +98,7 @@
           class="folder-hex-input mono"
           maxlength="7"
           bind:value={$newFolderColor}
-          aria-label="{$t('notesPage.color')} hex"
+          aria-label={$t('noteEditor.iconColorHex')}
         />
       </div>
 
@@ -127,7 +127,7 @@
               $creatingFolder = false;
               await refreshTree();
             } catch (e) {
-              showNotification(e instanceof Error ? e.message : 'Error al crear carpeta', 'error');
+              showNotification(e instanceof Error ? e.message : $t('notesPage.createFolderError'), 'error');
             }
           }}>{$t('notesPage.create')}</button
         >
@@ -236,7 +236,7 @@
           class="folder-hex-input mono"
           maxlength="7"
           bind:value={$folderColor}
-          aria-label="{$t('notesPage.color')} hex"
+          aria-label={$t('noteEditor.iconColorHex')}
         />
       </div>
 

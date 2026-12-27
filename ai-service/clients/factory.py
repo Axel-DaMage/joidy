@@ -209,7 +209,7 @@ class ClientFactory:
         cls.reset()
 
     @classmethod
-    def reset(cls):
+    def reset(cls) -> None:
         """Reset cached clients (useful for testing)."""
         cls._llm_client = None
         cls._embedding_client = None

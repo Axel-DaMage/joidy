@@ -91,11 +91,11 @@
   const dashOffset = $derived(CIRC * (1 - progress));
   const timerParts = $derived(getTimerParts($secondsLeft));
 
-  const PHASE_LABEL: Record<string, string> = {
-    work: 'TRABAJO',
-    break: 'DESCANSO',
-    longBreak: 'DESCANSO LARGO',
-  };
+  const PHASE_LABEL: Record<string, string> = $derived({
+    work: $t('pomodoro.phase.work'),
+    break: $t('pomodoro.phase.break'),
+    longBreak: $t('pomodoro.phase.longBreak'),
+  });
 
   const activeNoteTitle = $derived.by(() => {
     const session = $focusSession;
@@ -383,7 +383,7 @@
           </div>
 
           <button class="ctrl-main" class:active={$running} onclick={toggleTimer}>
-            {$running ? 'Pausar' : 'Reanudar'}
+            {$running ? $t('timers.timer.pause') : $t('timers.timer.resume')}
           </button>
 
           {#if $focusSession?.noteId && !notePaneOpen}
@@ -400,7 +400,7 @@
           <div class="completion-badge">
             <Target size={28} />
           </div>
-          <span class="completion-title">¡Sesión completada!</span>
+          <span class="completion-title">{$t('focus.sessionComplete')}</span>
           <span class="completion-xp mono">+{earnedXp} XP</span>
         </div>
       {/if}
@@ -409,7 +409,7 @@
     <footer class="focus-footer">
       {#if $queuedNotifications.length > 0}
         <div class="queued-count" title={$t('focus.queuedNotifications')}>
-          {$queuedNotifications.length} notificación{#if $queuedNotifications.length !== 1}s{/if} en cola
+          {$t('focus.queuedCount', { values: { count: $queuedNotifications.length } })}
         </div>
       {/if}
     </footer>

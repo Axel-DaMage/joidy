@@ -506,7 +506,7 @@
           <Send size={13} /> {$t('gmail.compose')}
         </button>
       {/if}
-      <button class="filter-chip refresh" onclick={() => void refreshList()} aria-label="refresh">
+      <button class="filter-chip refresh" onclick={() => void refreshList()} aria-label={$t('gmail.refresh')}>
         <RefreshCw size={13} />
       </button>
     </div>

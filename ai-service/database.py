@@ -39,7 +39,7 @@ def _vector_literal(embedding: list[float]) -> str:
     return json.dumps(embedding, separators=(",", ":"))
 
 
-def store_embedding(note_id: int, embedding: list[float]):
+def store_embedding(note_id: int, embedding: list[float]) -> None:
     """Store or update embedding for a note."""
     with engine.connect() as conn:
         conn.execute(
