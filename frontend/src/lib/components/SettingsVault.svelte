@@ -200,7 +200,8 @@
             min="5"
             step="5"
             class="setting-input mono"
-            bind:value={systemConfig.git_sync_commit_interval}
+            value={systemConfig.git_sync_commit_interval}
+            oninput={(e) => (systemConfig.git_sync_commit_interval = e.currentTarget.value)}
           />
         </div>
         <div class="adv-field">
@@ -213,7 +214,8 @@
             min="10"
             step="10"
             class="setting-input mono"
-            bind:value={systemConfig.git_sync_push_interval}
+            value={systemConfig.git_sync_push_interval}
+            oninput={(e) => (systemConfig.git_sync_push_interval = e.currentTarget.value)}
           />
         </div>
         <div class="adv-field">
