@@ -92,6 +92,12 @@ jobs:
       - name: requirements-dev pin sync
         run: bash scripts/check_requirements_dev_sync.sh
 
+      # Every variable in .env.example must be documented in
+      # docs/configuration.md (#1992). Shared with `make lint`
+      # (scripts/lint.sh).
+      - name: env docs sync
+        run: bash scripts/check_env_docs_sync.sh
+
       # Real typecheck gate (#994). One invocation per service so
       # cwd-relative module names (models, services, ...) stay unambiguous;
       # pre-existing debt is baselined in pyproject.toml
