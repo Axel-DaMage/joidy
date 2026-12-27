@@ -24,10 +24,16 @@ import { logger } from '$lib/utils/logger';
 import { markNoteLocallySaved } from '$lib/utils/localNoteEcho';
 import { showNotification } from './notifications';
 import { SESSION_RESET_EVENT } from './session';
+import { isOnline } from './connection';
 
 export type SyncStatus = 'idle' | 'syncing' | 'error' | 'offline';
 
-export const isOnline = writable(true);
+// Single source of truth for connectivity: two separate `isOnline` stores
+// (here and in stores/connection) listened on their own online/offline
+// handlers and could diverge (#2152). This store re-exports the connection
+// store's flag; initOfflineSync keeps setting it so the flag stays correct
+// even if initConnectionStore never ran.
+export { isOnline };
 export const pendingChanges = writable(0);
 export const syncStatus = writable<SyncStatus>('idle');
 
