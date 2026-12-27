@@ -179,7 +179,7 @@
   });
 </script>
 
-<div class="goal-list" class:virtual={useVirtual} aria-busy={loading && visibleGoals.length === 0}>
+<div class={['goal-list', { virtual: useVirtual }]} aria-busy={loading && visibleGoals.length === 0}>
   {#if loading && visibleGoals.length === 0}
     <div class="goal-list-skeleton" role="status">
       <span class="visually-hidden">{$t('goalsPage.loading')}</span>
@@ -207,11 +207,12 @@
       itemHeight={64}
       getKey={(goal) => goal.id}
       bind:scrollTop={virtualScrollTop}
-      let:item
     >
-      <div class="goal-item goal-item--virtual">
-        <GoalRow goal={item} pinned={pinned.has(item.id)} selected={item.id === selectedId} />
-      </div>
+      {#snippet children(item)}
+        <div class="goal-item goal-item--virtual">
+          <GoalRow goal={item} pinned={pinned.has(item.id)} selected={item.id === selectedId} />
+        </div>
+      {/snippet}
     </VirtualList>
   {:else}
     {#each visibleGoals as goal, i (goal.id)}

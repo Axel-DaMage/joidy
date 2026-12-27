@@ -37,8 +37,7 @@
   aria-label={label || undefined}
 >
   <div
-    class="progress-fill"
-    class:success={variant === 'success'}
+    class={['progress-fill', { success: variant === 'success' }]}
     style="width: {pct}%; {color ? `background: ${color};` : ''}"
   ></div>
 </div>

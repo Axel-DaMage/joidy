@@ -96,8 +96,7 @@
         </button>
       {/if}
       <button
-        class="btn btn-ghost hero-tool"
-        class:active={$pomRunning}
+        class={['btn btn-ghost hero-tool', { active: $pomRunning }]}
         onclick={toggleTimer}
         title={$pomRunning
           ? $t('executionPage.pausePomodoro')
@@ -107,8 +106,7 @@
         <span class="mono">{$pomRunning ? pomTime : ''}</span>
       </button>
       <button
-        class="btn btn-ghost hero-tool"
-        class:active={$focusActive}
+        class={['btn btn-ghost hero-tool', { active: $focusActive }]}
         onclick={toggleFocus}
         title={$focusActive
           ? $t('executionPage.stopFocus')

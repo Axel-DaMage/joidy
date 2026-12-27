@@ -44,8 +44,8 @@
 
   <div class="pc-wrap"><div class="pc-list">
     {#each metrics as m, i (m.key)}
-      {@const d = delta(m)}
-      {@const top = Math.max(1, m.now, m.prev)}
+      {const d = $derived(delta(m))}
+      {const top = $derived(Math.max(1, m.now, m.prev))}
       <div class="pc-row" style:--i={i}>
         <div class="pc-head">
           <span class="pc-name">{$t(`analyticsPage.compare.${m.key}`)}</span>

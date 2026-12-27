@@ -38,7 +38,7 @@
   <p class="confirm-message">{message}</p>
   {#snippet footer()}
     <button class="btn ghost" type="button" onclick={close}>{$t('common.cancel')}</button>
-    <button class="btn" class:danger type="button" onclick={confirm}>
+    <button class={['btn', { danger }]} type="button" onclick={confirm}>
       {confirmLabel || $t('common.delete')}
     </button>
   {/snippet}
