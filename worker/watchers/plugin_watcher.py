@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 PLUGIN_WATCH_DEBOUNCE_MS = 500
 SYNC_TIMEOUT_SECONDS = 15.0
 MISSING_DIR_POLL_SECONDS = 30.0
+STARTUP_RETRY_INITIAL_SECONDS = 1.0
+STARTUP_RETRY_MAX_SECONDS = 30.0
 
 # Latest adapted plugin configs keyed by plugin_id (in-memory cache for
 # sibling worker tasks such as git_sync_watcher).
@@ -163,14 +165,33 @@ async def scan_and_sync(
     client: httpx.AsyncClient,
     *,
     registry: PluginRegistry | None = None,
-) -> list[DiscoveredPlugin]:
+) -> tuple[list[DiscoveredPlugin], bool]:
     """Scan ``vault_path``, refresh adapted configs, and sync to the API."""
     scanner = PluginScanner(vault_path)
     plugins = scanner.scan()
     _refresh_adapted_configs(plugins, registry=registry)
-    await sync_plugins_to_api(client, plugins, prune=True)
-    logger.info("[plugin-watcher] Synced %d Obsidian plugin(s)", len(plugins))
-    return plugins
+    ok = await sync_plugins_to_api(client, plugins, prune=True)
+    if ok:
+        logger.info("[plugin-watcher] Synced %d Obsidian plugin(s)", len(plugins))
+    return plugins, ok
+
+
+async def _initial_sync_with_retry(vault_path: Path, plugins_dir: Path, client: httpx.AsyncClient) -> None:
+    """Retry the startup sync with exponential backoff until the API accepts it."""
+    backoff = STARTUP_RETRY_INITIAL_SECONDS
+    while not vault_watcher.shutdown_event.is_set():
+        if plugins_dir.is_dir():
+            _, ok = await scan_and_sync(vault_path, client)
+        else:
+            logger.info("[plugin-watcher] No .obsidian/plugins directory; treating as non-Obsidian vault")
+            ok = await sync_plugins_to_api(client, [], prune=True)
+        if ok:
+            return
+        try:
+            await asyncio.wait_for(vault_watcher.shutdown_event.wait(), timeout=backoff)
+            return
+        except TimeoutError:
+            backoff = min(backoff * 2, STARTUP_RETRY_MAX_SECONDS)
 
 
 async def watch_plugins() -> None:
@@ -179,11 +200,7 @@ async def watch_plugins() -> None:
     plugins_dir = vault_path / ".obsidian" / "plugins"
 
     async with httpx.AsyncClient() as client:
-        if plugins_dir.is_dir():
-            await scan_and_sync(vault_path, client)
-        else:
-            logger.info("[plugin-watcher] No .obsidian/plugins directory; treating as non-Obsidian vault")
-            await sync_plugins_to_api(client, [], prune=True)
+        await _initial_sync_with_retry(vault_path, plugins_dir, client)
 
         while not vault_watcher.shutdown_event.is_set():
             if not plugins_dir.is_dir():

@@ -296,8 +296,9 @@ class TestPluginWatcher(unittest.TestCase):
         mock_client.post = AsyncMock(return_value=mock_resp)
 
         with patch.object(plugin_watcher.shared_auth, "get_auth_token", new=AsyncMock(return_value="svc-tok")):
-            plugins = asyncio.run(plugin_watcher.scan_and_sync(self.vault, mock_client))
+            plugins, ok = asyncio.run(plugin_watcher.scan_and_sync(self.vault, mock_client))
 
+        assert ok is True
         assert len(plugins) == 1
         mock_client.post.assert_awaited_once()
         _, kwargs = mock_client.post.call_args
@@ -312,3 +313,21 @@ class TestPluginWatcher(unittest.TestCase):
 
     def test_debounce_constant_is_500ms(self) -> None:
         assert plugin_watcher.PLUGIN_WATCH_DEBOUNCE_MS == 500
+
+    def test_initial_sync_retries_until_api_accepts(self) -> None:
+        _make_plugin(
+            self.vault,
+            "obsidian-git",
+            manifest={"id": "obsidian-git", "name": "Git", "version": "2.24.0"},
+        )
+        plugins_dir = self.vault / ".obsidian" / "plugins"
+        mock_client = AsyncMock()
+        outcomes = [([], False), ([], True)]
+
+        with (
+            patch.object(plugin_watcher, "STARTUP_RETRY_INITIAL_SECONDS", 0.01),
+            patch.object(plugin_watcher, "scan_and_sync", new=AsyncMock(side_effect=outcomes)) as mock_sync,
+        ):
+            asyncio.run(plugin_watcher._initial_sync_with_retry(self.vault, plugins_dir, mock_client))
+
+        assert mock_sync.await_count == 2
