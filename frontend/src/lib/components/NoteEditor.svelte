@@ -6,7 +6,9 @@
   import NoteEditorContent from './NoteEditorContent.svelte';
   import NoteTitleRow from './NoteTitleRow.svelte';
   import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
+  import NoteShareModal from './NoteShareModal.svelte';
   import PromptDialog from './PromptDialog.svelte';
+  import type { CollabStatus, CollabUser } from '$lib/utils/collab';
   import { fetchAISuggestions } from '$lib/stores/notes';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
   import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
@@ -90,6 +92,9 @@
   let showRecoveryPrompt = $state(false);
   let recoveredDraft = $state<{ title: string; content: string; tags: string[] } | null>(null);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
+  let collaborators = $state<CollabUser[]>([]);
+  let collabStatus = $state<CollabStatus>('disabled');
+  let shareModalOpen = $state(false);
 
   // New notes (note === null) also get a draft slot so untitled content is never lost (#1129). It is cleared in handleSave once the note is created with a real title.
   const draftKey = $derived(note ? `${DRAFT_PREFIX}${note.id}` : `${DRAFT_PREFIX}new`);
@@ -395,7 +400,17 @@
   />
 
   <!-- Title -->
-  <NoteTitleRow {note} bind:title bind:content {triggerAutosave} {onContentChange} {handleSave} />
+  <NoteTitleRow
+    {note}
+    bind:title
+    bind:content
+    {collaborators}
+    {collabStatus}
+    onShareClick={() => (shareModalOpen = true)}
+    {triggerAutosave}
+    {onContentChange}
+    {handleSave}
+  />
 
   <!-- Tags bar -->
   <NoteTagsBar bind:tags bind:content bind:previousContentTags />
@@ -403,6 +418,10 @@
   <!-- Content area -->
   <NoteEditorContent
     bind:this={contentRef}
+    noteId={note?.id ?? null}
+    collabEnabled={Boolean(note?.id)}
+    onCollaboratorsChange={(users) => (collaborators = users)}
+    onCollabStatusChange={(status) => (collabStatus = status)}
     bind:content
     bind:tags
     bind:previousContentTags
@@ -431,6 +450,13 @@
     confirmLabel={$t('noteEditor.linkUrlInsert')}
     onSubmit={(url) => wysiwygRef?.setLink(url)}
     onClose={() => (linkDialogOpen = false)}
+  />
+
+  <NoteShareModal
+    open={shareModalOpen}
+    noteId={note?.id ?? null}
+    noteTitle={title}
+    onClose={() => (shareModalOpen = false)}
   />
 </div>
 

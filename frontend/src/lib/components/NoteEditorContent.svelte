@@ -9,8 +9,17 @@
   import { highlightMarkdown } from '$lib/utils/markdownHighlight';
   import { t } from 'svelte-i18n';
   import type { Note } from '$lib/api';
+  import type { CollabStatus, CollabUser } from '$lib/utils/collab';
 
   interface Props {
+    noteId?: number | null;
+    collabEnabled?: boolean;
+    shareToken?: string | null;
+    readOnly?: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onCollaboratorsChange?: (users: CollabUser[]) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onCollabStatusChange?: (status: CollabStatus) => void;
     content: string;
     tags: string[];
     previousContentTags: string[];
@@ -32,6 +41,12 @@
 
   /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
+    noteId = null,
+    collabEnabled = false,
+    shareToken = null,
+    readOnly = false,
+    onCollaboratorsChange = undefined,
+    onCollabStatusChange = undefined,
     content = $bindable(),
     tags = $bindable(),
     previousContentTags = $bindable(),
@@ -308,6 +323,12 @@
   {:else if wysiwygMode}
     <WysiwygEditor
       bind:this={wysiwygRef}
+      {noteId}
+      {collabEnabled}
+      {shareToken}
+      {readOnly}
+      {onCollaboratorsChange}
+      {onCollabStatusChange}
       content={wysiwygContent}
       placeholder="Escribe algo... (guardado automático)"
       onContentChange={handleWysiwygChange}

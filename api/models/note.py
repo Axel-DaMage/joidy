@@ -2,7 +2,7 @@ from datetime import datetime
 
 from database import Base
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, func
 from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
 
 
@@ -30,10 +30,12 @@ class Note(Base):
     content: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String(50), default="joidy")  # joidy | obsidian
     source_path: Mapped[str | None] = mapped_column(String(1000), nullable=True, index=True)
+    crdt_state: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
     tags: Mapped[list["NoteTag"]] = relationship("NoteTag", back_populates="note", cascade="all, delete-orphan")
+    shares: Mapped[list["NoteShare"]] = relationship("NoteShare", back_populates="note", cascade="all, delete-orphan")
 
     __table_args__ = (
         # Notes are frequently listed/ordered by these timestamps (#403).
@@ -113,3 +115,21 @@ class EmbeddingFailure(Base):
         # The retry scheduler filters/orders by next_retry_at (#403).
         Index("ix_embedding_failures_next_retry_at", "next_retry_at"),
     )
+
+
+class NoteShare(Base):
+    """Per-note collaborator share links and permissions (#771)."""
+
+    __tablename__ = "note_shares"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    note_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    share_token: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="viewer")  # viewer | editor
+    label: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    note: Mapped["Note"] = relationship("Note", back_populates="shares")

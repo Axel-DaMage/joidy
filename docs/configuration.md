@@ -109,7 +109,9 @@ Todas las variables definidas en `.env.example` (activas y opcionales comentadas
 | `BIND_ADDR` | No | `127.0.0.1` | Dirección de enlace en el host para los puertos publicados (`frontend` y `api`). El valor por defecto restringe el acceso a localhost (#1277). Cámbialo a `0.0.0.0` solo si quieres exponer Joidy en la LAN (termina TLS en un proxy inverso si sale de localhost; ver `SECURITY.md`). |
 | `FRONTEND_PORT` | No | `3000` | Puerto publicado en el host para el frontend SvelteKit. |
 | `API_PORT` | No | `8000` | Puerto publicado en el host para la API FastAPI. |
+| `YJS_PORT` | No | `8003` | Puerto publicado en el host para el servidor WebSocket de colaboración en tiempo real Yjs (#771). |
 | `PUBLIC_API_URL` | No | *(vacío)* | URL pública completa de la API para despliegues tras proxy inverso/TLS (p. ej. `https://api.example.com` o `https://example.com/api`, #1582). Cuando se define, tiene prioridad sobre la resolución por puerto; déjala vacía en instalaciones directas. |
+| `PUBLIC_YJS_URL` | No | *(vacío)* | URL pública completa del servidor WebSocket Yjs para despliegues tras proxy inverso/TLS (p. ej. `wss://collab.example.com`, #771). Cuando está vacía, el navegador usa `YJS_PORT` en el host actual. |
 
 > **Aislamiento de red (#1277):** `ai-service` (8002) y `worker` (8001) no publican ningún puerto en el host; solo son accesibles desde la red interna de Docker Compose.
 
@@ -353,6 +355,7 @@ Genera el par de claves con `npx web-push generate-vapid-keys`:
 |----------|---------|-------------|
 | `AI_SERVICE_URL` | `http://ai-service:8002` | URL interna con la que la API alcanza `ai-service`. Solo sobrescribir fuera de Docker Compose. |
 | `WORKER_URL` | `http://worker:8001` | URL interna con la que la API alcanza `worker`. Solo sobrescribir fuera de Docker Compose. |
+| `YJS_URL` | `http://yjs:8003` | URL interna con la que la API alcanza el servidor WebSocket `yjs` (#771). Solo sobrescribir fuera de Docker Compose. |
 | `UPLOAD_DIR` | `data/uploads` | Directorio donde la API guarda archivos subidos. |
 | `UPLOAD_MAX_IMAGE_BYTES` | `10485760` (10 MB) | Tamaño máximo en bytes permitido para subidas de imágenes. |
 | `UPLOAD_MAX_FILE_BYTES` | `52428800` (50 MB) | Tamaño máximo en bytes permitido para subidas de archivos generales. |

@@ -86,6 +86,7 @@ os.environ.setdefault("SECRET_KEY", "joidy-test-secret-key-not-for-production")
 #   http_client explicitly.
 os.environ["POWER_MANAGEMENT_ENABLED"] = "true"
 os.environ["AI_SERVICE_URL"] = "http://127.0.0.1:1"
+os.environ["YJS_URL"] = "http://127.0.0.1:1"
 
 # The dev container exports UPLOAD_DIR=/data/uploads — a root-owned dir the
 # uid-1000 test process cannot write, so every upload endpoint 500'd

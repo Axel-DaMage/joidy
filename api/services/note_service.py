@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 
@@ -20,6 +21,8 @@ from services.tag_graph import (
 from services.vault_paths import normalize_source_path, resolve_confined_source_path
 from sqlalchemy import insert
 from sqlalchemy.orm import Session, selectinload
+
+logger = logging.getLogger(__name__)
 
 # Provenance reserved for ingested (pre-existing) content — the notes router
 # already clamps these to "joidy" for non-internal callers (#1332). Content
@@ -413,6 +416,13 @@ def update_note(
 
         update_local_mtime(db, note.id)
         db.commit()
+    if content is not None:
+        try:
+            from services.collab_service import notify_yjs_external_update
+
+            notify_yjs_external_update(note.id, note.content)
+        except Exception as exc:
+            logger.debug("Best-effort Yjs external update failed for note %s: %s", note.id, exc)
     invalidate_cache_groups("notes")
 
     # Broadcast a vault_synced event when the update came from Obsidian so the

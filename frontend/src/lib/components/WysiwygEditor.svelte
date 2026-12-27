@@ -1,29 +1,64 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { Editor } from '@tiptap/core';
+  import { Editor, type AnyExtension } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
   import { TableKit } from '@tiptap/extension-table';
   import Link from '@tiptap/extension-link';
   import Placeholder from '@tiptap/extension-placeholder';
+  import Collaboration from '@tiptap/extension-collaboration';
+  import CollaborationCaret from '@tiptap/extension-collaboration-caret';
+  import * as Y from 'yjs';
+  import { WebsocketProvider } from 'y-websocket';
   import { marked } from 'marked';
   import TurndownService from 'turndown';
   import { gfm as turndownGfm } from 'turndown-plugin-gfm';
   import DOMPurify from 'dompurify';
+  import { PUBLIC_YJS_PORT, PUBLIC_YJS_URL } from '$app/env/public';
+  import { getToken } from '$lib/stores/session';
+  import {
+    buildLocalCollabUser,
+    resolveYjsWsUrl,
+    type CollabStatus,
+    type CollabUser,
+  } from '$lib/utils/collab';
   import { authorizeUploadUrls, stripUploadAuth } from '$lib/utils/markdown';
   import { isAllowedLinkUrl } from '$lib/utils/markdownFormat';
 
   interface Props {
     content: string;
     placeholder?: string;
+    noteId?: number | null;
+    collabEnabled?: boolean;
+    shareToken?: string | null;
+    readOnly?: boolean;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onContentChange?: (markdown: string) => void;
     onSave?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onCollaboratorsChange?: (users: CollabUser[]) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onCollabStatusChange?: (status: CollabStatus) => void;
   }
 
-  const { content = '', placeholder = 'Escribe algo...', onContentChange, onSave }: Props = $props();
+  const {
+    content = '',
+    placeholder = 'Escribe algo...',
+    noteId = null,
+    collabEnabled = false,
+    shareToken = null,
+    readOnly = false,
+    onContentChange,
+    onSave,
+    onCollaboratorsChange,
+    onCollabStatusChange,
+  }: Props = $props();
 
   let editor: Editor | null = null;
   let editorElement: HTMLElement | null = null;
+  let ydoc: Y.Doc | null = null;
+  let provider: WebsocketProvider | null = null;
+  let activeCollabNoteId: number | null = null;
+  let mounted = false;
 
   // ── Debounced markdown mirror ──────────────────────────────────────────────
   // Turndown walks the whole document HTML→markdown; running it on every
@@ -91,31 +126,141 @@
     return turndown.turndown(stripUploadAuth(html));
   }
 
-  onMount(() => {
+  function teardownEditor() {
+    flushMirror();
+    if (provider) {
+      provider.destroy();
+      provider = null;
+    }
+    if (ydoc) {
+      ydoc.destroy();
+      ydoc = null;
+    }
+    if (editor) {
+      editor.destroy();
+      editor = null;
+    }
+    activeCollabNoteId = null;
+    lastMirroredMd = null;
+    onCollaboratorsChange?.([]);
+  }
+
+  function initEditor() {
     if (!editorElement) return;
+    teardownEditor();
+
+    const useCollab = Boolean(collabEnabled && noteId !== null && typeof WebSocket !== 'undefined');
+    const extensions: AnyExtension[] = [
+      // StarterKit keeps its default CodeBlock; disable built-in undoRedo when
+      // Yjs Collaboration provides CRDT-aware history.
+      useCollab ? StarterKit.configure({ undoRedo: false }) : StarterKit,
+      TableKit,
+      Link.configure({
+        openOnClick: false,
+        HTMLAttributes: { class: 'tiptap-link' },
+        isAllowedUri: (url, ctx) => ctx.defaultValidate(url) && isAllowedLinkUrl(url),
+      }),
+      Placeholder.configure({ placeholder }),
+    ];
+
+    if (useCollab && noteId !== null) {
+      activeCollabNoteId = noteId;
+      ydoc = new Y.Doc();
+      const jwt = getToken();
+      const localUser = buildLocalCollabUser(jwt, shareToken);
+      const wsBase = resolveYjsWsUrl(
+        PUBLIC_YJS_URL,
+        PUBLIC_YJS_PORT,
+        typeof window !== 'undefined' ? window.location : { protocol: 'http:', hostname: 'localhost' }
+      );
+      const params: Record<string, string> = {};
+      if (jwt) params.token = jwt;
+      if (shareToken) params.share_token = shareToken;
+      params.name = localUser.name;
+
+      onCollabStatusChange?.('connecting');
+      provider = new WebsocketProvider(wsBase, String(noteId), ydoc, {
+        params,
+        connect: true,
+        resyncInterval: 5000,
+      });
+
+      const currentProvider = provider;
+      const currentYdoc = ydoc;
+
+      currentProvider.on('status', (ev: { status: string }) => {
+        if (ev.status === 'connected') {
+          onCollabStatusChange?.('live');
+        } else if (ev.status === 'connecting') {
+          onCollabStatusChange?.('connecting');
+        } else {
+          // Graceful degradation: Yjs server unreachable — local editing stays
+          // buffered in Y.Doc and reconciles automatically on reconnect (#771).
+          onCollabStatusChange?.('offline');
+        }
+      });
+
+      const emitAwareness = () => {
+        const states = currentProvider.awareness.getStates();
+        const remoteUsers: CollabUser[] = [];
+        states.forEach((state, clientId) => {
+          if (clientId === currentProvider.awareness.clientID) return;
+          const u = state?.user as Partial<CollabUser> | undefined;
+          if (u?.name) {
+            remoteUsers.push({
+              id: u.id || String(clientId),
+              name: u.name,
+              color: u.color || '#2f81f7',
+              role: u.role,
+              clientId,
+            });
+          }
+        });
+        onCollaboratorsChange?.(remoteUsers);
+      };
+      currentProvider.awareness.on('change', emitAwareness);
+
+      // Seed empty Y.Doc from existing markdown once initial sync completes
+      // (or after a short offline fallback delay so offline editing has content).
+      let seeded = false;
+      const seedIfEmpty = () => {
+        if (seeded || !editor || !currentYdoc) return;
+        const fragment = currentYdoc.getXmlFragment('default');
+        if (fragment.length === 0 && content.trim()) {
+          seeded = true;
+          editor.commands.setContent(markdownToHtml(content), { emitUpdate: false });
+        } else if (fragment.length > 0) {
+          seeded = true;
+          scheduleMirror();
+        }
+      };
+      currentProvider.on('sync', (isSynced: boolean) => {
+        if (isSynced) seedIfEmpty();
+      });
+      setTimeout(() => {
+        if (!seeded) seedIfEmpty();
+      }, 600);
+
+      extensions.push(
+        Collaboration.configure({ document: currentYdoc }),
+        CollaborationCaret.configure({
+          provider: currentProvider,
+          user: {
+            id: localUser.id,
+            name: localUser.name,
+            color: localUser.color,
+          },
+        })
+      );
+    } else {
+      onCollabStatusChange?.('disabled');
+    }
 
     editor = new Editor({
       element: editorElement,
-      extensions: [
-        // StarterKit keeps its default CodeBlock: fenced code blocks must
-        // render in Visual mode and survive the mirror round-trip (the
-        // turndown `codeBlockStyle: 'fenced'` above serializes them back).
-        StarterKit,
-        // GFM tables (Table/Row/Cell/Header) — marked renders `| … |` to
-        // <table>, TableKit parses it, and the gfm turndown rules write it
-        // back, so tables round-trip instead of being flattened on edit.
-        TableKit,
-        Link.configure({
-          openOnClick: false,
-          HTMLAttributes: { class: 'tiptap-link' },
-          // Scheme allowlist (#1331): enforced on setLink/toggleLink, paste,
-          // autolink, and parseHTML — so javascript:/data: hrefs never enter
-          // the editor DOM, while http(s)/mailto/relative links still work.
-          isAllowedUri: (url, ctx) => ctx.defaultValidate(url) && isAllowedLinkUrl(url),
-        }),
-        Placeholder.configure({ placeholder }),
-      ],
-      content: markdownToHtml(content),
+      editable: !readOnly,
+      extensions,
+      content: useCollab ? undefined : markdownToHtml(content),
       onUpdate: () => {
         // The markdown mirror trails typing by ≤150ms instead of converting
         // the whole document on every keystroke (see flushMirror above).
@@ -140,12 +285,33 @@
       },
     });
     lastMirroredMd = content;
+  }
+
+  onMount(() => {
+    mounted = true;
+    initEditor();
   });
 
-  // Sync external content changes (e.g. note switch). Compare against the
-  // cached last mirrored markdown first and only run the full Turndown
-  // HTML→markdown conversion when they differ or a local mirror is pending
-  // (#1311, #2024).
+  // Re-initialize collaboration provider when switching notes or toggling collab.
+  $effect(() => {
+    const targetNoteId = collabEnabled ? noteId : null;
+    if (mounted && targetNoteId !== activeCollabNoteId) {
+      initEditor();
+    }
+  });
+
+  // Keep readOnly editable state in sync without firing an artificial update.
+  $effect(() => {
+    if (editor && editor.isEditable !== !readOnly) {
+      editor.setEditable(!readOnly, false);
+    }
+  });
+
+  // Sync external content changes (e.g. note switch in non-collab mode).
+  // Compare against the cached last mirrored markdown first and only run the
+  // full Turndown HTML→markdown conversion when they differ or a local mirror
+  // is pending (#1311, #2024). In active collaboration mode, Yjs is the source
+  // of truth so external prop updates do not clobber CRDT state.
   let syncFromEditor = false;
   $effect(() => {
     if (editor && content !== undefined) {
@@ -153,9 +319,9 @@
         syncFromEditor = false;
         return;
       }
-      // External change (note switch, draft recovery): drop any pending
-      // mirror conversion so a stale markdown snapshot can't clobber the
-      // incoming content when its debounce window fires.
+      if (activeCollabNoteId !== null) {
+        return;
+      }
       const hadPendingMirror = mirrorPending;
       mirrorPending = false;
       if (mirrorTimer !== null) {
@@ -174,12 +340,8 @@
   });
 
   onDestroy(() => {
-    // Best-effort: mirror any edits made in the last debounce window so the
-    // parent's draft/autosave (which reads `content`) sees them.
-    flushMirror();
-    editor?.destroy();
-    editor = null;
-    lastMirroredMd = null;
+    mounted = false;
+    teardownEditor();
   });
 
   // Toolbar actions
@@ -249,6 +411,34 @@
     pointer-events: none;
     float: left;
     height: 0;
+  }
+
+  /* Collaborative cursor carets & user labels (#771) */
+  :global(.wysiwyg-editor .collaboration-carets__caret),
+  :global(.wysiwyg-editor .collaboration-cursor__caret) {
+    border-left: 2px solid currentColor;
+    border-right: none;
+    margin-left: -1px;
+    margin-right: -1px;
+    pointer-events: none;
+    position: relative;
+    word-break: normal;
+  }
+
+  :global(.wysiwyg-editor .collaboration-carets__label),
+  :global(.wysiwyg-editor .collaboration-cursor__label) {
+    border-radius: 3px 3px 3px 0;
+    color: #ffffff;
+    font-size: 11px;
+    font-style: normal;
+    font-weight: 600;
+    left: -1px;
+    line-height: 1.2;
+    padding: 1px 5px;
+    position: absolute;
+    top: -1.4em;
+    user-select: none;
+    white-space: nowrap;
   }
 
   :global(.wysiwyg-editor .tiptap-prose h1) {

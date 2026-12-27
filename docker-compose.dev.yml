@@ -29,6 +29,8 @@ services:
       # Same full-URL escape hatch as production (#1582) — set PUBLIC_API_URL
       # in .env to point the SPA at a reverse-proxied API. Empty = unset.
       - PUBLIC_API_URL=${PUBLIC_API_URL:-}
+      - PUBLIC_YJS_PORT=${YJS_PORT:-8003}
+      - PUBLIC_YJS_URL=${PUBLIC_YJS_URL:-}
       # Commit sha for the dev-mode status-bar version (.git is not bind-
       # mounted into /app — the Makefile exports GIT_SHA from the host repo).
       - VITE_GIT_SHA=${GIT_SHA:-}
@@ -148,3 +150,23 @@ services:
       # file writes still go through the API's joidy_vault_writer (#1300).
       - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:rw
     command: watchfiles "python main.py" /app
+
+  yjs:
+    image: joidy-yjs:dev
+    build:
+      context: ./yjs
+      dockerfile: Dockerfile
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    user: ${UID:-1000}:${GID:-1000}
+    volumes:
+      - ./yjs:/app
+      - /app/node_modules
+    environment:
+      - YJS_PORT=8003
+      - YJS_HOST=0.0.0.0
+      - API_URL=http://api:8000
+      - INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required — set it in .env}
+      - YJS_PERSIST_DEBOUNCE_MS=${YJS_PERSIST_DEBOUNCE_MS:-2000}
+    command: node --watch server.js

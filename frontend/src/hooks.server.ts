@@ -29,9 +29,13 @@ export const handle: Handle = async ({ event, resolve }) => {
     // runtime, so patch it into connect-src/img-src here (#1487, #1582).
     const csp = response.headers.get('Content-Security-Policy');
     if (csp) {
-      const augmented = augmentCspWithApiPort(
+      let augmented = augmentCspWithApiPort(
         augmentCspWithApiUrl(csp, process.env.PUBLIC_API_URL),
         process.env.PUBLIC_API_PORT
+      );
+      augmented = augmentCspWithApiPort(
+        augmentCspWithApiUrl(augmented, process.env.PUBLIC_YJS_URL),
+        process.env.PUBLIC_YJS_PORT
       );
       response.headers.set('Content-Security-Policy', augmented);
     }

@@ -96,3 +96,49 @@ def test_notes_jq_filter(invoke, api):
     result = invoke("notes", "ls", "--jq", "[].id")
     assert result.exit_code == 0
     assert output_json(result) == [42, 7]
+
+
+SHARE = {"id": 5, "note_id": 42, "share_token": "tok123", "role": "editor", "label": "Alice"}
+
+
+def test_notes_collaborators(invoke, api):
+    payload = {
+        "note_id": 42,
+        "collaborators": [{"user_id": "owner", "name": "Owner", "color": "#2f81f7", "role": "owner"}],
+    }
+    api.respond["fn"] = lambda req: httpx.Response(200, json=payload)
+    result = invoke("notes", "collaborators", "42")
+    assert result.exit_code == 0
+    assert api.records[-1].url.path == "/notes/42/collaborators"
+    assert output_json(result)["note_id"] == 42
+
+
+def test_notes_shares_list_and_create(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(201, json=SHARE)
+    result = invoke("notes", "share", "42", "--role", "editor", "--label", "Alice")
+    assert result.exit_code == 0
+    assert api.records[-1].method == "POST"
+    assert api.records[-1].url.path == "/notes/42/shares"
+    assert last_body(api) == {"role": "editor", "label": "Alice"}
+
+    api.respond["fn"] = lambda req: httpx.Response(200, json=[SHARE])
+    result = invoke("notes", "shares", "42")
+    assert result.exit_code == 0
+    assert api.records[-1].url.path == "/notes/42/shares"
+    assert output_json(result) == [SHARE]
+
+
+def test_notes_share_update_and_unshare(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json={**SHARE, "role": "viewer"})
+    result = invoke("notes", "share-update", "42", "5", "--role", "viewer")
+    assert result.exit_code == 0
+    assert api.records[-1].method == "PATCH"
+    assert api.records[-1].url.path == "/notes/42/shares/5"
+    assert last_body(api) == {"role": "viewer"}
+
+    api.respond["fn"] = lambda req: httpx.Response(204)
+    result = invoke("notes", "unshare", "42", "5", "--yes")
+    assert result.exit_code == 0
+    assert api.records[-1].method == "DELETE"
+    assert api.records[-1].url.path == "/notes/42/shares/5"
+    assert output_json(result)["status"] == "deleted"

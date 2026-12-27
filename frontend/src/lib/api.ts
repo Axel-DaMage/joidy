@@ -242,6 +242,38 @@ function spotifyOpts(token?: string | null): RequestOptions {
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
+export interface NoteShare {
+  id: number;
+  note_id: number;
+  share_token: string;
+  role: 'viewer' | 'editor';
+  label: string | null;
+  created_at: string | null;
+  expires_at: string | null;
+  expired: boolean;
+}
+
+export interface CollaboratorInfo {
+  id: string;
+  name: string;
+  color: string;
+  role: 'owner' | 'editor' | 'viewer';
+}
+
+export interface SharedNoteResponse {
+  note: {
+    id: number;
+    title: string;
+    content: string;
+    tags: string[];
+    created_at: string | null;
+    updated_at: string | null;
+  };
+  role: 'viewer' | 'editor';
+  share_token: string;
+  label: string | null;
+}
+
 export interface Note {
   id: number;
   title: string;
@@ -1489,6 +1521,31 @@ export const api = {
         limit,
         threshold,
       }),
+    collaborators: (id: number) =>
+      req<{
+        note_id: number;
+        collaborators: CollaboratorInfo[];
+        count: number;
+        yjs_available: boolean;
+      }>('GET', `/notes/${id}/collaborators`),
+    listShares: (id: number) =>
+      req<{ note_id: number; shares: NoteShare[] }>('GET', `/notes/${id}/shares`),
+    createShare: (
+      id: number,
+      data: { role: 'viewer' | 'editor'; label?: string | null; expires_at?: string | null }
+    ) => req<NoteShare>('POST', `/notes/${id}/shares`, data),
+    updateShare: (
+      id: number,
+      shareId: number,
+      data: { role?: 'viewer' | 'editor'; label?: string | null }
+    ) => req<NoteShare>('PATCH', `/notes/${id}/shares/${shareId}`, data),
+    deleteShare: (id: number, shareId: number) =>
+      req<{ status: string; note_id: number; share_id: number }>(
+        'DELETE',
+        `/notes/${id}/shares/${shareId}`
+      ),
+    getShared: (shareToken: string) =>
+      req<SharedNoteResponse>('GET', `/notes/shared/${encodeURIComponent(shareToken)}`),
   },
 
   tags: {
