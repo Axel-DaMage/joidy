@@ -460,3 +460,18 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
         tree_files = _git("ls-tree", "--name-only", "HEAD", cwd=nested_vault)
         assert "note.md" in tree_files
         assert "secret.txt" not in tree_files
+
+    async def test_init_vault_repo_aborts_on_unresolved_conflicts(self):
+        """#770: init_vault_repo must refuse to commit unresolved merge conflicts."""
+        git = GitService(self.vault)
+        await git.init()
+        _commit_file(self.vault, "shared.md", "base\n")
+        # Simulate an in-progress merge via MERGE_HEAD.
+        (self.vault / ".git" / "MERGE_HEAD").write_text(_git("rev-parse", "HEAD", cwd=self.vault) + "\n")
+        (self.vault / "shared.md").write_text("<<<<<<< HEAD\na\n=======\nb\n>>>>>>> branch\n")
+
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is False
+        assert res["failedStep"] == "commit"
+        assert "conflict" in res["detail"].lower()
+        assert res["pushed"] is False

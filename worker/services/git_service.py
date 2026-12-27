@@ -477,6 +477,11 @@ class GitService:
             gitignore_created = await self.ensure_gitignore()
 
             step = "commit"
+            if await self.has_conflicts():
+                raise GitError(
+                    "vault has unresolved merge conflicts — resolve them before initializing",
+                    conflict=True,
+                )
             commit_sha = await self.commit(commit_message)
             if commit_sha is None:
                 rc_head, out_head, _ = await self._run("rev-parse", "HEAD")
