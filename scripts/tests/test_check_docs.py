@@ -49,6 +49,7 @@ class TestCheckDocs(unittest.TestCase):
                     "Broken inside fence: [missing](does-not-exist.md) `api/fake.py` components/Ghost.svelte",
                     "```",
                     "Placeholder ignored: `api/routers/<name>.py` and `docs/*.md`",
+                    "Generated dir ignored: `frontend/.svelte-kit` and `frontend/.svelte-kit/env.d.ts`",
                 ]
             )
             + "\n",

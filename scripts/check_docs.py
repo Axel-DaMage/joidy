@@ -75,6 +75,16 @@ ENV_VAR_RE = re.compile(r"^#?([A-Z][A-Z0-9_]+)=")
 TABLENAME_RE = re.compile(r'__tablename__\s*=\s*["\']([a-z0-9_]+)["\']')
 
 PLACEHOLDER_TOKENS = ("*", "<", ">", "{", "}", "$", "…", "...", "?", "|")
+GENERATED_PREFIXES = (
+    "frontend/.svelte-kit",
+    "frontend/node_modules",
+    "frontend/build",
+    "frontend/.vite",
+)
+
+
+def _is_generated_path(clean_path: str) -> bool:
+    return any(clean_path == prefix or clean_path.startswith(f"{prefix}/") for prefix in GENERATED_PREFIXES)
 
 
 def _read_lines(path: Path) -> list[str]:
@@ -184,7 +194,7 @@ def check_doc_references(repo_root: Path = REPO_ROOT) -> tuple[dict[str, list[in
                 if _has_placeholder(tok):
                     continue
                 clean = _strip_line_anchor(tok).rstrip("/")
-                if not clean:
+                if not clean or _is_generated_path(clean):
                     continue
                 if (repo_root / clean).exists():
                     valid_count += 1
