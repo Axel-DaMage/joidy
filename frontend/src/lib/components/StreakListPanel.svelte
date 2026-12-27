@@ -103,16 +103,11 @@
     </div>
   </div>
 
-  <div class="list-body">
+  <div class="list-body" aria-busy={loading}>
     {#if error}
       <div class="error-msg">{error}</div>
     {:else if loading}
-      <div
-        class="list-skeleton"
-        role="status"
-        aria-busy="true"
-        aria-label={$t('streakList.loading')}
-      >
+      <div class="list-skeleton" role="status">
         <span class="visually-hidden">{$t('streakList.loading')}</span>
         {#each [0, 1, 2, 3, 4] as i (i)}
           <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->

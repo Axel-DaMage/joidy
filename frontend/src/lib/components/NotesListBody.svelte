@@ -97,16 +97,12 @@
 <div
   class="list-scroll"
   class:scroll-ready={$scrollReady}
+  aria-busy={$notesLoading || $loadingMore}
   use:registerListScrollEl
   onscroll={onListScroll}
 >
   {#if $notesLoading}
-    <div
-      class="notes-skeleton"
-      role="status"
-      aria-busy="true"
-      aria-label={$t('notesPage.loading')}
-    >
+    <div class="notes-skeleton" role="status">
       <span class="visually-hidden">{$t('notesPage.loading')}</span>
       {#each [0, 1, 2, 3, 4, 5] as i (i)}
         <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
@@ -329,7 +325,7 @@
   {/if}
 
   {#if $loadingMore}
-    <div class="loading-more-indicator" role="status" aria-busy="true">{$t('notesPage.loading')}</div>
+    <div class="loading-more-indicator" role="status">{$t('notesPage.loading')}</div>
   {/if}
 </div>
 

@@ -116,7 +116,7 @@
   }
 </script>
 
-<div class="inbox-section">
+<div class="inbox-section" aria-busy={loading && items.length === 0}>
   <div class="inbox-topbar">
     <div class="inbox-heading">
       <div class="inbox-icon">
@@ -134,12 +134,7 @@
   </div>
 
   {#if loading && items.length === 0}
-    <div
-      class="inbox-skeleton"
-      role="status"
-      aria-busy="true"
-      aria-label={$t('goalsPage.loading')}
-    >
+    <div class="inbox-skeleton" role="status">
       <span class="visually-hidden">{$t('goalsPage.loading')}</span>
       {#each [0, 1, 2, 3] as i (i)}
         <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->

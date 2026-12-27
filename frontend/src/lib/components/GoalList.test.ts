@@ -79,7 +79,8 @@ describe('GoalList loading and empty states (#2054)', () => {
 
     const status = container.querySelector('[role="status"]');
     expect(status).not.toBeNull();
-    expect(status?.getAttribute('aria-busy')).toBe('true');
+    expect(status?.getAttribute('aria-busy')).toBeNull();
+    expect(container.querySelector('.goal-list')?.getAttribute('aria-busy')).toBe('true');
     expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
     expect(container.querySelector('.empty-state')).toBeNull();
   });
@@ -110,7 +111,8 @@ describe('GoalInbox loading and empty states (#2054)', () => {
 
     const status = container.querySelector('[role="status"]');
     expect(status).not.toBeNull();
-    expect(status?.getAttribute('aria-busy')).toBe('true');
+    expect(status?.getAttribute('aria-busy')).toBeNull();
+    expect(container.querySelector('.inbox-section')?.getAttribute('aria-busy')).toBe('true');
     expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
     expect(container.querySelector('.empty-state')).toBeNull();
   });
@@ -153,7 +155,8 @@ describe('StreakListPanel loading and empty states (#2054)', () => {
 
     const status = container.querySelector('[role="status"]');
     expect(status).not.toBeNull();
-    expect(status?.getAttribute('aria-busy')).toBe('true');
+    expect(status?.getAttribute('aria-busy')).toBeNull();
+    expect(container.querySelector('.list-body')?.getAttribute('aria-busy')).toBe('true');
     expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
     expect(container.querySelector('.empty-state')).toBeNull();
   });
@@ -182,7 +185,8 @@ describe('NotesListBody loading and empty states (#2054)', () => {
 
     const status = container.querySelector('[role="status"]');
     expect(status).not.toBeNull();
-    expect(status?.getAttribute('aria-busy')).toBe('true');
+    expect(status?.getAttribute('aria-busy')).toBeNull();
+    expect(container.querySelector('.list-scroll')?.getAttribute('aria-busy')).toBe('true');
     expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
     expect(container.querySelector('.empty-msg')).toBeNull();
   });

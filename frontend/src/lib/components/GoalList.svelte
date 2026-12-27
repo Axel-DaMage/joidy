@@ -131,14 +131,9 @@
   const hasAnyGoal = $derived(goals.length > 0);
 </script>
 
-<div class="goal-list">
+<div class="goal-list" aria-busy={loading && visibleGoals.length === 0}>
   {#if loading && visibleGoals.length === 0}
-    <div
-      class="goal-list-skeleton"
-      role="status"
-      aria-busy="true"
-      aria-label={$t('goalsPage.loading')}
-    >
+    <div class="goal-list-skeleton" role="status">
       <span class="visually-hidden">{$t('goalsPage.loading')}</span>
       {#each [0, 1, 2, 3, 4] as i (i)}
         <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->

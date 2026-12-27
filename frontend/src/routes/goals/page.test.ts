@@ -125,7 +125,8 @@ describe('/goals cold-load loading state (#2054)', () => {
     // While fetch is in flight on a cold load: skeleton is shown, EmptyState is NOT.
     const status = container.querySelector('.goal-list [role="status"]');
     expect(status).not.toBeNull();
-    expect(status?.getAttribute('aria-busy')).toBe('true');
+    expect(status?.getAttribute('aria-busy')).toBeNull();
+    expect(container.querySelector('.goal-list')?.getAttribute('aria-busy')).toBe('true');
     expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
     expect(container.querySelector('.goal-list .empty-state')).toBeNull();
 
@@ -134,6 +135,7 @@ describe('/goals cold-load loading state (#2054)', () => {
     await settle();
 
     expect(container.querySelector('.goal-list [role="status"]')).toBeNull();
+    expect(container.querySelector('.goal-list')?.getAttribute('aria-busy')).toBe('false');
     expect(container.querySelector('.goal-list .empty-state')).toBeNull();
     expect(container.querySelectorAll('.goal-list .goal-item').length).toBe(1);
   });
