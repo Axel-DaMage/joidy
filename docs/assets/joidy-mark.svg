@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="Joidy">
+  <title>Joidy mark</title>
+  <rect width="96" height="96" rx="18" fill="#000000"/>
+  <rect x="0.5" y="0.5" width="95" height="95" rx="17.5" fill="none" stroke="#1a1a1a"/>
+  <text x="48" y="66" text-anchor="middle"
+        font-family="Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="52" font-weight="800" fill="#ffffff">J<tspan fill="#10b981">.</tspan></text>
+</svg>
