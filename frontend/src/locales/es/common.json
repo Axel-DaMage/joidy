@@ -437,9 +437,10 @@
     "installPrompt": "Instala Joidy para acceso rápido",
     "closeInstallNotice": "Cerrar aviso de instalación",
     "installed": "¡Joidy instalado! Ahora puedes acceder desde tu escritorio.",
-    "updateAvailable": "Hay una nueva versión de Joidy disponible",
+    "updateAvailable": "Nueva versión disponible",
     "update": "Actualizar",
-    "closeUpdateNotice": "Cerrar aviso de actualización"
+    "closeUpdateNotice": "Cerrar aviso de actualización",
+    "staleChunk": "Pestaña desactualizada"
   },
   "onboarding": {
     "skipTour": "Saltar tour de bienvenida",
