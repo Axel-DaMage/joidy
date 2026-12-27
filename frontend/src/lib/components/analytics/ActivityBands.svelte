@@ -43,8 +43,8 @@
   {:else}
     <div class="bands">
       {#each shares as band, i (band.key)}
-        {@const Icon = band.icon}
-        <div class="band-row" class:top={band.top} style:--i={i}>
+        {const Icon = $derived(band.icon)}
+        <div class={['band-row', { top: band.top }]} style:--i={i}>
           <span class="band-icon"><Icon size={14} /></span>
           <div class="band-main">
             <div class="band-head">

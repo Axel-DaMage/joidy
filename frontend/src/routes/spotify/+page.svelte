@@ -288,7 +288,7 @@
     </div>
   {:else}
     {#if sectionNotice}
-      <div class="sp-notice" class:premium={sectionNotice === 'premium'} role="status">
+      <div class={['sp-notice', { premium: sectionNotice === 'premium' }]} role="status">
         {#if sectionNotice === 'premium'}
           <Crown size={14} />
           <span>{$t('spotify.premiumRequired')}</span>
@@ -403,12 +403,12 @@
   .chip-btn.primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .chip-btn.primary:hover:not(:disabled) {
-    opacity: 0.9;
-    color: #fff;
+    border-color: var(--text-primary);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .chip-btn.danger:hover:not(:disabled) {

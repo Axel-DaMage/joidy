@@ -145,8 +145,7 @@
               cx={x(pt.mx)}
               cy={y(pt.xp)}
               r="4"
-              class="mp-dot"
-              class:hovered={tip?.pt === pt}
+              class={['mp-dot', { hovered: tip?.pt === pt }]}
               style:--i={i}
               onmouseenter={(e) => onDot(e, pt)}
               onmousemove={(e) => onDot(e, pt)}

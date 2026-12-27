@@ -190,13 +190,13 @@
   .share-btn.primary {
     background: var(--xp);
     border-color: var(--xp);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .share-btn.primary:hover:not(:disabled) {
-    background: var(--xp-dark);
-    border-color: var(--xp-dark);
-    color: var(--bg);
+    background: var(--xp);
+    border-color: var(--text-primary);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .share-btn.ghost {
