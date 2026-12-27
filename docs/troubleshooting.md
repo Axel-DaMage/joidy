@@ -3,8 +3,8 @@
 ## Metadata
 
 ```yaml
-last_updated: 2026-12-19
-version: 2.2.1
+last_updated: 2026-12-27
+version: 2.2.2
 ```
 
 ---
@@ -48,14 +48,17 @@ Error response from daemon: port is already allocated
 
 **Solución:**
 
-Editar `.env` y cambiar los puertos:
+Editar `.env` y cambiar los puertos publicados (solo `frontend` y `api`
+exponen puertos al host):
 
 ```env
 FRONTEND_PORT=3001
-API_PORT=8001
-AI_SERVICE_PORT=8003
-WORKER_PORT=8002
+API_PORT=8080
 ```
+
+Los puertos 8001 (worker) y 8002 (ai-service) son **internos** de la red de
+compose: no se publican al host (#1277), por lo que no pueden colisionar ni
+remapearse con variables de `.env`.
 
 Luego reiniciar:
 ```bash
@@ -220,23 +223,36 @@ api_1  | Error: Service failed to start
 
 ---
 
-### 2.3 Database Locked
+### 2.3 Lock Errors en PostgreSQL (deadlock / lock timeout)
 
 **Síntoma:**
 ```
-database is locked
+psycopg2.errors.DeadlockDetected: deadlock detected
+```
+o
+```
+psycopg2.errors.LockNotAvailable: canceling statement due to lock timeout
 ```
 
-**Causa:** Múltiples procesos escribiendo simultáneamente.
+**Causa:** La base de datos es PostgreSQL 16 — no emite `database is locked`
+(ese error era de SQLite, arquitectura eliminada). Un `deadlock detected`
+indica que dos transacciones se bloquean mutuamente; un `lock timeout` indica
+que una consulta esperó demasiado un lock de otra transacción.
 
 **Solución:**
 
-```bash
-make stop
-make dev-d
-```
-
-El código ya usa WAL mode para minimizar bloqueos.
+1. Reintentar la operación — PostgreSQL aborta una de las transacciones del
+   deadlock y la otra continúa, por lo que el reintento suele resolverlo.
+2. Si se repite, revisar qué proceso retiene locks:
+   ```bash
+   make logs-api
+   docker compose exec postgres psql -U joidy -d joidy -c \
+     "SELECT pid, state, query FROM pg_stat_activity WHERE state <> 'idle';"
+   ```
+3. Reiniciar los servicios si una transacción quedó colgada:
+   ```bash
+   docker compose restart api worker
+   ```
 
 ---
 
@@ -244,7 +260,7 @@ El código ya usa WAL mode para minimizar bloqueos.
 
 **Síntoma:**
 ```
-Table 'table_name' doesn't exist
+psycopg2.errors.UndefinedTable: relation "table_name" does not exist
 ```
 
 **Causa:** Migraciones no se ejecutaron.
@@ -304,10 +320,11 @@ NetworkError
    make logs-api
    ```
 
-2. Verificar VITE_API_URL:
+2. Verificar `VITE_API_URL` — es una variable de entorno del contenedor
+   `frontend` (derivada de `API_PORT` en `.env`), no del shell del host:
    ```bash
-   echo $VITE_API_URL
-   # Debe ser: http://localhost:8000
+   docker compose exec frontend env | grep VITE_API_URL
+   # Debe ser: http://localhost:8000 (o el valor de API_PORT)
    ```
 
 3. Reiniciar servicios:
@@ -468,9 +485,18 @@ sudo chown -R $USER:$USER /path/to/vault
    docker compose exec worker ls -la /vault
    ```
 
-3. Forzar sync manual:
+3. El watcher del worker sincroniza automáticamente los `.md` del vault con
+   un debounce de ~2 segundos — **no existe un endpoint manual de sync** (los
+   únicos endpoints `/vault/*` de la API disparan escrituras de archivos
+   generados, no un rescan). Comprobar en los logs que el watcher esté
+   procesando los cambios:
    ```bash
-   curl -X POST http://localhost:8000/vault/sync
+   make logs-worker
+   ```
+
+   Si el worker no registra eventos al editar una nota, reiniciarlo:
+   ```bash
+   docker compose restart worker
    ```
 
 ---
@@ -690,5 +716,7 @@ docker compose restart frontend
 ### 9.4 Verificar Puertos
 
 ```bash
-lsof -i :3000 -i :8000 -i :8001 -i :8002
+# Solo :3000 (frontend) y :8000 (api) se publican al host; 8001/8002 son
+# internos de la red de compose (#1277) y nunca aparecerán aquí.
+lsof -i :3000 -i :8000
 ```
