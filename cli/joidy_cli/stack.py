@@ -65,15 +65,23 @@ def project_dir() -> Path | None:
 
 
 def find_stack_cli() -> Path | None:
-    """Locate the bash stack CLI without mistaking this Python entry point for it."""
+    """Locate the stack CLI (joidy.sh on POSIX, joidy.ps1 on Windows)."""
     explicit = os.environ.get("JOIDY_STACK_CLI")
     if explicit:
         return Path(explicit) if Path(explicit).exists() else None
 
+    script_names = ("joidy.ps1", "joidy.sh") if sys.platform == "win32" else ("joidy.sh",)
+
     for candidate in _project_dir_candidates():
-        script = candidate / "scripts" / "joidy.sh"
-        if script.is_file():
-            return script
+        for sname in script_names:
+            script = candidate / "scripts" / sname
+            if script.is_file():
+                return script
+
+    if sys.platform == "win32":
+        local_ps1 = Path.home() / ".local" / "bin" / "joidy.ps1"
+        if local_ps1.is_file():
+            return local_ps1
 
     aur = Path("/usr/share/joidy/scripts/joidy.sh")
     if aur.is_file():
@@ -103,8 +111,13 @@ def run(argv: list[str]) -> int:
             "stack CLI not found — set JOIDY_STACK_CLI or JOIDY_DIR, or create ~/.config/joidy/path",
             output.EXIT_USAGE,
         )
+    if script.suffix.lower() == ".ps1":
+        shell = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
+        cmd = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *argv]
+    else:
+        cmd = [str(script), *argv]
     try:
-        proc = subprocess.run([str(script), *argv], check=False)  # noqa: S603
+        proc = subprocess.run(cmd, check=False)  # noqa: S603
     except OSError as exc:
         output.die(f"failed to run stack CLI {script}: {exc}", output.EXIT_ERROR)
         return output.EXIT_ERROR  # unreachable

@@ -85,6 +85,13 @@ app.command("commands")(meta_mod.commands)
 app.command("completion")(meta_mod.completion)
 
 
+@app.command("help", hidden=True)
+def _help_cmd(ctx: typer.Context) -> None:
+    """Print top-level help (compatibility alias for `joidy --help`)."""
+    parent = ctx.parent or ctx
+    typer.echo(parent.get_help())
+
+
 def _version_callback(value: bool) -> None:
     if value:
         typer.echo(f"joidy {__version__}")
