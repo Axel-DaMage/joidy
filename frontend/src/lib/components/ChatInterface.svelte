@@ -60,20 +60,24 @@
     scrollToBottom();
   });
 
-  // Scope screen-reader announcements to completed assistant turns rather than
-  // live-mutating .chat-messages on every streamed token (#2056).
+  // Scope screen-reader announcements to turn boundaries (thinking + response
+  // ready) outside .chat-messages, which carries aria-busy while loading (#2056).
   $effect(() => {
     const loading = $isLoading;
     const msgs = $messages;
     const err = $chatError;
     if (loading) {
-      wasLoading = true;
-      liveAnnouncement = '';
+      if (!wasLoading) {
+        wasLoading = true;
+        liveAnnouncement = $t('chat.thinking');
+      }
     } else if (wasLoading) {
       wasLoading = false;
       const last = msgs[msgs.length - 1];
       if (!err && last?.role === 'assistant' && last.content.trim()) {
         liveAnnouncement = $t('chat.responseReady');
+      } else {
+        liveAnnouncement = '';
       }
     }
   });
@@ -185,7 +189,7 @@
       {/if}
 
       {#if $isLoading && !$isStreaming}
-        <div class="msg assistant" role="status">
+        <div class="msg assistant">
           <div class="bubble loading-bubble">
             <LoaderCircle size={16} class="spin" aria-hidden="true" />
             <span>{$t('chat.thinking')}</span>

@@ -44,36 +44,41 @@ describe('ChatInterface — a11y live-region scoping (#2056)', () => {
     expect(statusRegion).not.toBeNull();
     expect(statusRegion.textContent?.trim()).toBe('');
 
-    // Start a streamed assistant turn.
+    // Start a streamed assistant turn — external status region announces
+    // thinking outside the aria-busy .chat-messages container.
     messages.set([{ role: 'user', content: 'Hola', timestamp: 1 }]);
     isLoading.set(true);
     isStreaming.set(false);
     await tick();
     expect(logContainer.getAttribute('aria-busy')).toBe('true');
-    expect(statusRegion.textContent?.trim()).toBe('');
+    expect(logContainer.querySelector('[role="status"]')).toBeNull();
+    const thinkingText = statusRegion.textContent?.trim() ?? '';
+    expect(thinkingText).not.toBe('');
 
-    // Stream tokens — status region stays silent while tokens mutate the DOM.
+    // Stream tokens — status region does not re-announce while tokens mutate.
     isStreaming.set(true);
     messages.set([
       { role: 'user', content: 'Hola', timestamp: 1 },
       { role: 'assistant', content: 'Parte 1', timestamp: 2 },
     ]);
     await tick();
-    expect(statusRegion.textContent?.trim()).toBe('');
+    expect(statusRegion.textContent?.trim()).toBe(thinkingText);
 
     messages.set([
       { role: 'user', content: 'Hola', timestamp: 1 },
       { role: 'assistant', content: 'Parte 1 y parte 2', timestamp: 2 },
     ]);
     await tick();
-    expect(statusRegion.textContent?.trim()).toBe('');
+    expect(statusRegion.textContent?.trim()).toBe(thinkingText);
 
-    // Finish streaming — announces once at the message boundary.
+    // Finish streaming — announces response ready once at the message boundary.
     isStreaming.set(false);
     isLoading.set(false);
     await tick();
     expect(logContainer.getAttribute('aria-busy')).toBe('false');
-    expect(statusRegion.textContent?.trim()).not.toBe('');
+    const readyText = statusRegion.textContent?.trim() ?? '';
+    expect(readyText).not.toBe('');
+    expect(readyText).not.toBe(thinkingText);
   });
 
   it('announces send errors with role="alert" and does not announce response-ready on error', async () => {
