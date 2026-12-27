@@ -49,7 +49,7 @@ Two separate problems were conflated as "every run gets cancelled":
 
 - **`e2e-plan`** computes the diff for the event and emits `run`,
   `specs`, `shards` (JSON matrix array).
-- **Push to `main`/`development`**: always the **full suite** — post-merge
+- **Push to `main`/`development`**: the **full suite** unless docs-only — post-merge
   verification stays complete — split across `SHARD_COUNT` (default 12)
   parallel legs via `npx playwright test --shard=n/M`. Each shard boots
   its **own** docker stack + Postgres, so tests remain serial per shard
@@ -61,15 +61,10 @@ Two separate problems were conflated as "every run gets cancelled":
   playwright config, package files) **or** the workflows/actions
   themselves changed (`.github/workflows/`, `.github/actions/` — CI
   self-tests the full suite) — then the full sharded suite.
-- **Docs/metadata-only diffs** (under `docs/`, `*.md`, `LICENSE*`,
-  `CHANGELOG*`, `CODEOWNERS`, dotfiles, `.reuse/`, `REUSE.toml`,
-  `.trivyignore`, `.pre-commit-config.yaml`, `aur/`): e2e is **skipped**.
-  These files cannot affect the app — markdown is only ever linked from
-  the frontend, never bundled into it. The list is deliberately narrow:
-  anything else (backend code, compose files, workflows, scripts) keeps
-  full verification.
-- **Failed/empty diff** (e.g. unreachable `before` SHA after a
-  force-push, or >300 changed files which the compare API truncates):
+- **Docs/metadata-only diffs**: e2e is **skipped** — see
+  [Docs-only changes](#docs-only-changes-2031).
+- **Failed/empty diff** (e.g. a compare API error, or 300+ changed
+  files, which the API truncates):
   the safe default is the **full suite** — an unknown diff is never
   scoped or skipped.
 - The diff comes from the **compare API** (`/compare/{base}...{head}`),
@@ -97,6 +92,48 @@ being **cancelled** with zero diagnostics.
 
 Artifacts are per-shard (`playwright-report-<n>`) because
 `upload-artifact` v4+ rejects duplicate names across parallel legs.
+
+## Docs-only changes (#2031)
+
+`.github/actions/detect-docs-only` decides whether a push or PR touches only
+documentation or metadata: `docs/`, `*.md`, `LICENSE*`, `NOTICE*`, `CHANGELOG*`,
+`CODEOWNERS`, `.gitignore`, `.gitattributes`, `.mailmap`, `.editorconfig`,
+`.trivyignore`, `.pre-commit-config.yaml`, `REUSE.toml`, `.reuse/`, `aur/`.
+Any other path keeps the normal gating. To change the list, edit `detect.sh`
+there; `ci.yml` and `codeql.yml` both read it.
+
+| On a docs-only change | Jobs |
+|-----------------------|------|
+| Always run | `docs-check`, `version-consistency`, `e2e-plan`, REUSE Lint |
+| Run only if their own input changed | `api-lint` (`docs/configuration.md`, `.pre-commit-config.yaml`), `security` (`.trivyignore`), `sbom` (`REUSE.toml`, `LICENSES/`), `api-lint`/`api-mypy`/`security`/`cli-tests` for a README inside their directories |
+| Skipped | API and ai-service tests, `frontend-check`, `docker-build`, `frontend-e2e`, CodeQL analysis |
+
+- **CI changes are never docs-only.** Any file under `.github/workflows/` or
+  `.github/actions/` counts as touching every `ci.yml` area, and CodeQL
+  runs.
+- **Pushes diff against the last green push run** of the same workflow on
+  that branch, not against the previous tip. Queued push runs get superseded
+  (see above), so a docs push may be the first run to see earlier code
+  commits; it then runs in full. This also keeps the release gate honest: a
+  docs commit on top of a red code commit cannot turn CI green by skipping.
+- **Unknown means full CI**: API errors, 300+ files, no previous green run,
+  or a non-fast-forward push. A rename counts both its old and new path.
+- **The weekly CodeQL schedule always scans.**
+
+### Required checks and skipping
+
+The rulesets require 14 check contexts (listed in `AGENTS.md`, #1252). How a
+job is skipped decides whether a PR can still merge:
+
+| Skip mechanism | Required check result | Used |
+|----------------|-----------------------|------|
+| Workflow-level `paths` / `paths-ignore` | Never reported; stays pending and blocks the merge | No, only for non-required workflows (`dist-smoke.yml`) |
+| Job-level `if` | Reported as skipped, which satisfies the rule | `ci.yml` jobs |
+| Job-level `if` on a matrix job | Name is not expanded, so `Analyze (python)` is never reported and blocks the merge | No |
+| Step-level `if` | Job succeeds under its normal name | `codeql.yml` |
+
+`release.yml` also needs a completed `ci.yml` run for the released commit,
+which `paths-ignore` would not create.
 
 ## Why not shared image artifacts
 
