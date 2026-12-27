@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { Inbox, Sun, Moon, Zap, Trash2, ListPlus } from '$lib/icons';
             import { t } from 'svelte-i18n';
@@ -14,9 +15,12 @@
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
   import EmptyState from './EmptyState.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
 
   interface Props {
     goals: Goal[];
+    /** True while the initial cold-load goals fetch is in flight (#2054). */
+    loading?: boolean;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpen?: (goal: Goal) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
@@ -24,7 +28,7 @@
   }
 
   // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
-  let { goals = $bindable(), onOpen, getGoalColor = () => 'var(--accent)' }: Props = $props();
+  let { goals = $bindable(), loading = false, onOpen, getGoalColor = () => 'var(--accent)' }: Props = $props();
 
   const items = $derived(inboxGoals(goals));
 
@@ -48,7 +52,8 @@
   // values — state is only written from event handlers, never during render.
   let triage = $state<Record<number, { context: GoalContext; priority: InboxPriority }>>({});
   let busyIds = $state<Set<number>>(new Set());
-  let discardConfirmId = $state<number | null>(null);
+  let discardTarget = $state<Goal | null>(null);
+  let inboxSectionEl = $state<HTMLDivElement | null>(null);
 
   function triageFor(goal: Goal) {
     return (
@@ -91,20 +96,21 @@
     }
   }
 
-  async function discardGoal(goal: Goal) {
-    // Two-step inline confirm, same pattern as GoalEditor's delete button.
-    if (discardConfirmId !== goal.id) {
-      discardConfirmId = goal.id;
-      setTimeout(() => {
-        if (discardConfirmId === goal.id) discardConfirmId = null;
-      }, 3000);
-      return;
-    }
-    discardConfirmId = null;
+  async function confirmDiscardGoal(goal: Goal) {
+    const prevIndex = items.findIndex((g) => g.id === goal.id);
     setBusy(goal.id, true);
     try {
       await api.goals.delete(goal.id);
       goals = goals.filter((g) => g.id !== goal.id);
+      await tick();
+      const remainingTitles =
+        inboxSectionEl?.querySelectorAll<HTMLButtonElement>('.inbox-card-title');
+      if (remainingTitles && remainingTitles.length > 0) {
+        const nextIndex = Math.min(Math.max(prevIndex, 0), remainingTitles.length - 1);
+        remainingTitles[nextIndex].focus();
+      } else {
+        inboxSectionEl?.focus();
+      }
     } catch (e) {
       logger.error('[GoalInbox] discard failed:', e);
       showNotification($t('goalsPage.inboxDiscardError'), 'error');
@@ -114,7 +120,7 @@
   }
 </script>
 
-<div class="inbox-section">
+<div class="inbox-section" tabindex="-1" bind:this={inboxSectionEl} aria-busy={loading && items.length === 0}>
   <div class="inbox-topbar">
     <div class="inbox-heading">
       <div class="inbox-icon">
@@ -131,7 +137,15 @@
     </div>
   </div>
 
-  {#if items.length === 0}
+  {#if loading && items.length === 0}
+    <div class="inbox-skeleton" role="status">
+      <span class="visually-hidden">{$t('goalsPage.loading')}</span>
+      {#each [0, 1, 2, 3] as i (i)}
+        <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
+        <div class="inbox-skeleton-row m-skeleton" aria-hidden="true"></div>
+      {/each}
+    </div>
+  {:else if items.length === 0}
     <div class="inbox-empty-wrap">
       <EmptyState title={$t('goalsPage.inboxEmpty')} message={$t('goalsPage.inboxEmptyHint')}>
         {#snippet icon()}
@@ -218,16 +232,12 @@
             <button
               type="button"
               class="discard-btn"
-              class:confirming={discardConfirmId === goal.id}
-              onclick={() => discardGoal(goal)}
+              onclick={() => (discardTarget = goal)}
               disabled={busyIds.has(goal.id)}
               title={$t('goalsPage.discard')}
               aria-label={$t('goalsPage.discard')}
             >
               <Trash2 size={13} />
-              {#if discardConfirmId === goal.id}
-                <span>{$t('goalsPage.discardConfirm')}</span>
-              {/if}
             </button>
           </div>
         </div>
@@ -235,6 +245,19 @@
     </div>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={discardTarget !== null}
+  title={$t('goalsPage.discard')}
+  message={$t('goalsPage.discardConfirmMessage', { values: { title: discardTarget?.title ?? '' } })}
+  confirmLabel={$t('goalsPage.discard')}
+  danger
+  onConfirm={() => {
+    const target = discardTarget;
+    if (target) void confirmDiscardGoal(target);
+  }}
+  onClose={() => (discardTarget = null)}
+/>
 
 <style>
   .inbox-section {
@@ -576,15 +599,6 @@
     background: color-mix(in srgb, var(--error, #ef4444) 8%, transparent);
   }
 
-  .discard-btn.confirming {
-    width: auto;
-    padding: 0 8px;
-    background: var(--error, #ef4444);
-    border-color: var(--error, #ef4444);
-    color: #fff;
-    font-weight: 650;
-  }
-
   @media (max-width: 1180px) {
     .inbox-column-head {
       display: none;
@@ -658,5 +672,18 @@
     .queue-btn {
       flex: 1;
     }
+  }
+
+  .inbox-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    padding: 10px 12px;
+  }
+  /* Gradient sweep + border-radius come from the shared `m-skeleton`
+     utility (app.css); this class only keeps the geometry. */
+  .inbox-skeleton-row {
+    height: 60px;
+    flex-shrink: 0;
   }
 </style>

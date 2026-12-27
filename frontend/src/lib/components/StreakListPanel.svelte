@@ -103,11 +103,17 @@
     </div>
   </div>
 
-  <div class="list-body">
+  <div class="list-body" aria-busy={loading}>
     {#if error}
       <div class="error-msg">{error}</div>
     {:else if loading}
-      <div class="empty-state mono">{$t('streakList.loading')}</div>
+      <div class="list-skeleton" role="status">
+        <span class="visually-hidden">{$t('streakList.loading')}</span>
+        {#each [0, 1, 2, 3, 4] as i (i)}
+          <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
+          <div class="streak-skeleton-row m-skeleton" aria-hidden="true"></div>
+        {/each}
+      </div>
     {:else if filteredStreaks.length === 0}
       <EmptyState
         message={$t('streakList.emptyMessage')}
@@ -215,5 +221,16 @@
   .streak-slot {
     flex-shrink: 0;
     min-width: 0;
+  }
+  .list-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* Gradient sweep + border-radius come from the shared `m-skeleton`
+     utility (app.css); this class only keeps the geometry. */
+  .streak-skeleton-row {
+    height: 54px;
+    flex-shrink: 0;
   }
 </style>
