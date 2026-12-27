@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import stat
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -171,13 +172,22 @@ def _write_vault_data_json(plugin_id: str, serialized: str) -> bool:
     data_path = plugin_dir / "data.json"
     tmp_path: Path | None = None
     try:
-        # Also verify data_path itself is not a symlink escaping plugin_dir.
+        # Resolve symlinks confined inside plugin_dir so atomic replace updates
+        # the target without severing an in-folder symlink.
+        target_path = data_path
         if data_path.is_symlink():
-            data_path.resolve().relative_to(plugin_dir)
+            target_path = data_path.resolve()
+            target_path.relative_to(plugin_dir)
+
+        try:
+            file_mode = stat.S_IMODE(target_path.stat().st_mode)
+        except OSError:
+            file_mode = 0o644
+
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
-            dir=plugin_dir,
+            dir=target_path.parent,
             prefix=".data.json.",
             suffix=".tmp",
             delete=False,
@@ -185,7 +195,8 @@ def _write_vault_data_json(plugin_id: str, serialized: str) -> bool:
             tmp_path = Path(tmp_file.name)
             tmp_file.write(serialized)
             tmp_file.flush()
-        os.replace(tmp_path, data_path)
+        os.chmod(tmp_path, file_mode)
+        os.replace(tmp_path, target_path)
         return True
     except (OSError, ValueError) as exc:
         if tmp_path is not None:
