@@ -29,10 +29,13 @@ make migrate         # Alembic upgrade head (in api container)
 make db-backup       # pg_dump -Fc to data/backups/ (= `joidy backup`)
 make db-restore FILE=<dump> [FORCE=1]  # pg_restore a dump (= `joidy restore`)
 make backup-verify   # Round-trip: dump → restore to throwaway joidy_test_restore → health check
-make test            # test-api + test-ai + test-frontend
+make check           # Pre-PR gate: lint + test + version-check + icon-check
+make test            # test-api + test-ai + test-worker + test-cli + test-frontend[-check]
 make test-api        # PYTHONPATH=/app python -m unittest discover -s tests
 make test-ai         # ai-service pytest suite (tests/)
-make test-frontend   # cd frontend && npx playwright test
+make test-worker     # worker coverage run -m unittest discover -s tests (floor 60, = worker-tests.yml)
+make test-cli        # cli/tests pytest in isolated .venv-cli (= cli-tests CI job)
+make test-frontend   # frontend vitest suite in Docker (npm run test:run)
 make lint            # CI-parity lint on host (no Docker): compileall + ruff + ruff format --check
                      # + mypy per service + bandit + frontend svelte-check — scripts/lint.sh
 make lint-api        # Docker fallback: compileall syntax check only
