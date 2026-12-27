@@ -15,21 +15,22 @@ export type WidgetId =
 
 export interface WidgetMeta {
   id:    WidgetId;
-  label: string;
+  /** i18n key of the widget label. */
+  labelKey: string;
   panel: 'left' | 'right'; // default panel
 }
 
 export const WIDGET_REGISTRY: Record<WidgetId, WidgetMeta> = {
-  'plant-carousel':    { id: 'plant-carousel',    label: 'Módulo visual',          panel: 'left'  },
-  'stats-xp':          { id: 'stats-xp',          label: 'Estadísticas y XP',      panel: 'left'  },
-  'time-widget':       { id: 'time-widget',       label: 'Reloj',                  panel: 'left'  },
-  'weather-widget': { id: 'weather-widget', label: 'Clima',         panel: 'left'  },
-  'pomodoro':       { id: 'pomodoro',        label: 'Pomodoro',     panel: 'left'  },
-  'quick-capture':  { id: 'quick-capture',   label: 'Captura rápida', panel: 'left' },
-  'mood-tracker':   { id: 'mood-tracker',    label: 'Mood',         panel: 'left'  },
-  'recent-notes':   { id: 'recent-notes',    label: 'Notas',        panel: 'right' },
-  'github-issues':  { id: 'github-issues',   label: 'GitHub',       panel: 'right' },
-  'spotify-now-playing': { id: 'spotify-now-playing', label: 'Spotify', panel: 'right' },
+  'plant-carousel':    { id: 'plant-carousel',    labelKey: 'widgets.registry.visualModule',          panel: 'left'  },
+  'stats-xp':          { id: 'stats-xp',          labelKey: 'widgets.registry.statsXp',      panel: 'left'  },
+  'time-widget':       { id: 'time-widget',       labelKey: 'widgets.registry.clock',                  panel: 'left'  },
+  'weather-widget': { id: 'weather-widget', labelKey: 'widgets.registry.weather',         panel: 'left'  },
+  'pomodoro':       { id: 'pomodoro',        labelKey: 'widgets.registry.pomodoro',     panel: 'left'  },
+  'quick-capture':  { id: 'quick-capture',   labelKey: 'widgets.registry.quickCapture', panel: 'left' },
+  'mood-tracker':   { id: 'mood-tracker',    labelKey: 'widgets.registry.mood',         panel: 'left'  },
+  'recent-notes':   { id: 'recent-notes',    labelKey: 'widgets.registry.notes',        panel: 'right' },
+  'github-issues':  { id: 'github-issues',   labelKey: 'widgets.registry.github',       panel: 'right' },
+  'spotify-now-playing': { id: 'spotify-now-playing', labelKey: 'widgets.registry.spotify', panel: 'right' },
 };
 
 // ── Layout: two ordered columns (static, no reordering) ───────────────────────

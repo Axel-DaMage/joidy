@@ -304,7 +304,7 @@ def _pomodoro_minutes(db: Session) -> int:
     return DEFAULT_POMODORO_MINUTES
 
 
-def _to_local(dt: datetime, tz) -> datetime:
+def _to_local(dt: datetime, tz: Any) -> datetime:
     """Normalize a stored datetime: naive values are UTC (storage convention)."""
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)

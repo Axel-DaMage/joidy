@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { Download } from '$lib/icons';
   import type { Note } from '$lib/api';
   import { downloadMarkdown, downloadHTML, copyNoteAsMarkdown } from '$lib/utils/export';
@@ -20,13 +21,13 @@
     class:active={showExportMenu}
     style="position: relative; z-index: var(--z-overlay);"
     onclick={() => (showExportMenu = !showExportMenu)}
-    title="Exportar nota"
+    title={$t('noteExport.title')}
     aria-haspopup="menu"
     aria-expanded={showExportMenu}
     aria-controls="note-export-menu"
   >
     <Download size={14} />
-    <span>Exportar</span>
+    <span>{$t('noteExport.export')}</span>
   </button>
 
   {#if showExportMenu}
@@ -42,7 +43,7 @@
       id="note-export-menu"
       class="export-dropdown-menu"
       role="menu"
-      aria-label="Exportar nota"
+      aria-label={$t('noteExport.title')}
       tabindex="-1"
       use:menuNav={{ onClose: () => (showExportMenu = false) }}
     >
@@ -56,7 +57,7 @@
         }}
       >
         <span class="dropdown-icon">⬡</span>
-        <span>Descargar Markdown</span>
+        <span>{$t('noteExport.downloadMarkdown')}</span>
       </button>
       <button
         class="dropdown-item"
@@ -68,7 +69,7 @@
         }}
       >
         <span class="dropdown-icon">◆</span>
-        <span>Descargar HTML</span>
+        <span>{$t('noteExport.downloadHtml')}</span>
       </button>
       <button
         class="dropdown-item"
@@ -77,13 +78,13 @@
         onclick={async () => {
           if (note) {
             const ok = await copyNoteAsMarkdown(note);
-            if (ok) showNotification('¡Nota copiada al portapapeles!', 'success');
+            if (ok) showNotification($t('noteExport.copied'), 'success');
           }
           showExportMenu = false;
         }}
       >
         <span class="dropdown-icon">⚡</span>
-        <span>Copiar Markdown</span>
+        <span>{$t('noteExport.copyMarkdown')}</span>
       </button>
     </div>
   {/if}

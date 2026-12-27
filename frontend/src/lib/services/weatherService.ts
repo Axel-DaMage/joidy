@@ -1,3 +1,5 @@
+import { get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { browser } from '$app/env';
 import { logger } from '$lib/utils/logger';
 
@@ -86,7 +88,7 @@ export async function fetchWeather(): Promise<WeatherData | null> {
       temp: Math.round(data.current.temperature_2m),
       code: data.current.weather_code,
       isDay: data.current.is_day === 1,
-      location: data.timezone || 'Mi ubicación',
+      location: data.timezone || get(t)('widgets.myLocation'),
     };
 
     setCache(WEATHER_CACHE_KEY, weather);

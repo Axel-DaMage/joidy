@@ -1,7 +1,8 @@
+from datetime import date, datetime
+
 from database import Base
 from sqlalchemy import (
     Boolean,
-    Column,
     Date,
     DateTime,
     ForeignKey,
@@ -11,36 +12,44 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 
 class PersonalStreak(Base):
     __tablename__ = "personal_streaks"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String, nullable=False)
-    emoji = Column(String, default="🔥")
-    icon = Column(String, default="")  # Lucide icon name (alternative to emoji)
-    description = Column(String, default="")
-    color = Column(String, default="")
-    theme = Column(String, default="solid")  # 'solid' | 'gradient' | 'glow' | 'minimal'
-    category = Column(String, default="general")  # general, salud, estudio, fitness, creatividad, habito, trabajo
-    start_date = Column(Date, nullable=True)
-    target_date = Column(Date, nullable=True)  # Optional goal date
-    offset = Column(Integer, default=0)  # For migrating streaks from other apps
-    frequency = Column(String, default="daily")  # 'daily' | 'every_n'
-    frequency_days = Column(Integer, default=1)  # Every N days (1 = daily)
-    snowball_mode = Column(Boolean, default=False)  # True = streak never fails/resets on missed days
-    is_system = Column(Boolean, default=False)  # System-managed (e.g. daily_ritual): router guards apply
-    system_key = Column(String, nullable=True)  # Unique identity for system streaks ('daily_ritual', ...)
-    is_archived = Column(Boolean, default=False)
-    best_streak = Column(Integer, default=0)  # Historical record
-    total_checkins = Column(Integer, default=0)  # Accumulated check-in count
-    freeze_count = Column(Integer, default=0)  # Available shields
-    freeze_used = Column(Integer, default=0)  # Shields used
-    created_at = Column(DateTime, default=func.now())
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    emoji: Mapped[str | None] = mapped_column(String, default="🔥")
+    icon: Mapped[str | None] = mapped_column(String, default="")  # Lucide icon name (alternative to emoji)
+    description: Mapped[str | None] = mapped_column(String, default="")
+    color: Mapped[str | None] = mapped_column(String, default="")
+    theme: Mapped[str | None] = mapped_column(String, default="solid")  # 'solid' | 'gradient' | 'glow' | 'minimal'
+    category: Mapped[str | None] = mapped_column(
+        String, default="general"
+    )  # general, salud, estudio, fitness, creatividad, habito, trabajo
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # Optional goal date
+    offset: Mapped[int] = mapped_column(Integer, default=0)  # For migrating streaks from other apps
+    frequency: Mapped[str] = mapped_column(String, default="daily")  # 'daily' | 'every_n'
+    frequency_days: Mapped[int] = mapped_column(Integer, default=1)  # Every N days (1 = daily)
+    snowball_mode: Mapped[bool] = mapped_column(
+        Boolean, default=False
+    )  # True = streak never fails/resets on missed days
+    is_system: Mapped[bool] = mapped_column(
+        Boolean, default=False
+    )  # System-managed (e.g. daily_ritual): router guards apply
+    system_key: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )  # Unique identity for system streaks ('daily_ritual', ...)
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    best_streak: Mapped[int] = mapped_column(Integer, default=0)  # Historical record
+    total_checkins: Mapped[int] = mapped_column(Integer, default=0)  # Accumulated check-in count
+    freeze_count: Mapped[int] = mapped_column(Integer, default=0)  # Available shields
+    freeze_used: Mapped[int] = mapped_column(Integer, default=0)  # Shields used
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=func.now())
 
-    checkins = relationship(
+    checkins: Mapped[list["StreakCheckIn"]] = relationship(
         "StreakCheckIn",
         back_populates="streak",
         cascade="all, delete-orphan",
@@ -60,18 +69,20 @@ class PersonalStreak(Base):
 class StreakCheckIn(Base):
     __tablename__ = "streak_checkins"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    streak_id = Column(Integer, ForeignKey("personal_streaks.id", ondelete="CASCADE"), nullable=False)
-    check_date = Column(Date, nullable=False)
-    note = Column(String, default="")
-    mood = Column(Integer, nullable=True)  # 1-5
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    streak_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("personal_streaks.id", ondelete="CASCADE"), nullable=False
+    )
+    check_date: Mapped[date] = mapped_column(Date, nullable=False)
+    note: Mapped[str | None] = mapped_column(String, default="")
+    mood: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1-5
     # Manual per-day miss (#1901): the day was explicitly marked as failed —
     # it is NOT a check-in (excluded from streak math and check-in counts) but
     # it resolves the day's pending check-in so reminders stop nagging.
-    failed = Column(Boolean, default=False, nullable=False)
-    created_at = Column(DateTime, default=func.now())
+    failed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=func.now())
 
-    streak = relationship("PersonalStreak", back_populates="checkins")
+    streak: Mapped["PersonalStreak"] = relationship("PersonalStreak", back_populates="checkins")
 
     __table_args__ = (
         UniqueConstraint("streak_id", "check_date", name="uq_streak_checkin_date"),
