@@ -421,7 +421,13 @@ class GamificationResult:
 
 
 def _get_or_create_stats(db: Session) -> UserStats:
-    return UserStatsRepository(db).get_or_create()
+    # Row lock (#2138): every mutation of the shared UserStats row goes
+    # through this read, so concurrent process_event / consume_streak_freeze
+    # calls serialize on SELECT ... FOR UPDATE instead of silently losing
+    # each other's deltas. All ledger writes (total_xp, streak fields,
+    # freeze counters, StreakRecord rows) commit inside the same
+    # transaction while the lock is held, so they are covered transitively.
+    return UserStatsRepository(db).get_or_create(for_update=True)
 
 
 def level_snapshot(total_xp: int, db: Session | None = None) -> tuple[int, int | None, float]:

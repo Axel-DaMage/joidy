@@ -364,10 +364,14 @@ def award_single_activity(db: Session, activity: dict[str, Any]) -> dict[str, An
 
 
 def webhook_owner_matches(stored_account_id: str | None, event_owner_id: Any) -> bool:
-    """True when the webhook event's ``owner_id`` matches the connected
-    athlete — forged events for other athletes' activities are ignored."""
+    """True only when the webhook event's ``owner_id`` matches the connected
+    athlete — forged events for other athletes' activities are ignored.
+
+    Fails closed (#2143): with no ``account_id`` stored there is nothing to
+    verify ownership against, so the event cannot be trusted — and athlete
+    ids are public anyway, making this strictly defense-in-depth behind the
+    callback ``?token=`` secret.
+    """
     if stored_account_id is None:
-        # Nothing stored to compare against: accept (single-user app, the
-        # event still has to reference a real activity id to award XP).
-        return True
+        return False
     return str(event_owner_id) == str(stored_account_id)

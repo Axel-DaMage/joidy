@@ -134,6 +134,9 @@ Three concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debou
 - Never hardcode radius values (`6px`, `10px`) on bordered elements; use `var(--r)`.
   Enforced for `.svelte` files (`<style>` and literal `style=""`) by the ESLint rule `joidy/no-hardcoded-border-radius`
   (`frontend/eslint-rules/`, #2046). Pills (`999px`/`var(--r-full)`), hairlines (≤3px), `%` and `em` radii are allowed.
+  The companion rule `joidy/no-hardcoded-design-values` (#2118, warn + eslint-baseline ratchet) additionally flags
+  px radii on unbordered elements, hex color literals outside token definitions, and sub-40px tap targets on
+  interactive elements.
 - Outer view spacing standard: the view body uses `padding: var(--s3)` and nothing else — no margins, and inner layout containers must not add their own horizontal padding (analytics `.ad-body` is the reference).
 - Flat divider lines (`border-right`/`border-bottom` on one edge) are only for the app shell chrome; interior panels are always boxed.
 - Page tabs belong in the global app header via `$lib/stores/appHeader.ts` (tabs + trailing controls), not in in-page header bars.
@@ -184,6 +187,7 @@ When working as an autonomous coding agent on this codebase:
 ## Testing Quirks
 - Uses `pytest` for API tests (`pytest` discover under `api/tests/`), with `unittest` style fixtures in `conftest.py`
 - Single test: `docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api pytest tests/test_file.py`
+- `make e2e-local` reproduces the CI e2e stack on the host (compose dev stack + `docker-compose.e2e-ci.yml` + the same env/health gating as `boot-joidy-stack`, Playwright run host-side with the CI env vars). `SHARD=n/M` replays one CI shard leg, `KEEP_UP=1` leaves the stack up for iteration, `ARGS="..."` passes extra playwright flags. Runs under its own `joidy-e2e-local` compose project, so teardown never touches a `make dev` database (#2135).
 - Ruff config exists in `pyproject.toml` + `.pre-commit-config.yaml`. CI checks `compileall`, `ruff check` + `ruff format --check`, `mypy` (per service), `bandit`, `pytest`, `npm run check`, `npm run lint` (eslint), `npm run build`, and Docker build — `make lint` reproduces the cheap ones on the host.
 - Frontend lint gate is **eslint only** (`npm run lint` runs in the `frontend-check` CI job). Prettier was removed (#1257): the tree was never prettier-clean and the config/deps were never executed — do not re-add it without a full-tree format plan.
 

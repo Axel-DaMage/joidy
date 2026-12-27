@@ -16,9 +16,14 @@ the Telegram ``sendMessage`` API when ``TELEGRAM_BOT_TOKEN`` is set.
 
 Configuration (all via Pydantic ``Settings`` / ``.env``):
 - ``TELEGRAM_BOT_TOKEN`` — required; without it the webhook answers 503.
-- ``TELEGRAM_ALLOWED_USER_ID`` — optional; restricts the bot to one user.
-- ``TELEGRAM_WEBHOOK_SECRET`` — optional; verified against Telegram's
+- ``TELEGRAM_ALLOWED_USER_ID`` — restricts the bot to one user.
+- ``TELEGRAM_WEBHOOK_SECRET`` — verified against Telegram's
   ``X-Telegram-Bot-Api-Secret-Token`` header when set.
+
+At least ONE of the two guards must be configured (#2143): with neither set
+the webhook is an unauthenticated write path into notes/goals/moods plus the
+billable ``/ask`` LLM call, so the router refuses every delivery with 503
+instead of failing open.
 """
 
 import asyncio
@@ -104,11 +109,49 @@ def verify_webhook_secret(header_value: str | None) -> bool:
 
     Only enforced when ``TELEGRAM_WEBHOOK_SECRET`` is configured — the same
     value must be passed as ``secret_token`` to Telegram's ``setWebhook``.
+    Callers must check :func:`webhook_guards_configured` first: a deployment
+    with no guards at all is refused upstream, never let through by this
+    permissive path (#2143).
     """
     expected = settings.telegram_webhook_secret
     if not expected:
         return True
     return hmac.compare_digest(header_value or "", expected)
+
+
+def webhook_guards_configured() -> bool:
+    """True when at least one webhook guard is configured (#2143).
+
+    ``TELEGRAM_WEBHOOK_SECRET`` authenticates the delivery itself;
+    ``TELEGRAM_ALLOWED_USER_ID`` restricts which sender the bot answers.
+    With neither set, ``POST /telegram/webhook`` is an open unauthenticated
+    write path and must be refused, not served.
+    """
+    return bool(settings.telegram_webhook_secret) or _allowed_user_id() is not None
+
+
+def warn_if_webhook_unguarded() -> None:
+    """Loud startup warning for the Telegram webhook guard posture (#2143).
+
+    Mirrors ``warn_if_plaintext_auth_password``: an insecure-by-default
+    state that still runs (here: only the sender allowlist) gets flagged so
+    an operator never runs an unauthenticated webhook unnoticed.
+    """
+    if not is_configured():
+        return
+    if not webhook_guards_configured():
+        logger.warning(
+            "TELEGRAM_BOT_TOKEN is set but neither TELEGRAM_WEBHOOK_SECRET nor "
+            "TELEGRAM_ALLOWED_USER_ID is configured — POST /telegram/webhook "
+            "refuses every delivery (503) until at least one guard is set."
+        )
+    elif not settings.telegram_webhook_secret:
+        logger.warning(
+            "TELEGRAM_WEBHOOK_SECRET is not set — webhook deliveries are gated "
+            "only by the TELEGRAM_ALLOWED_USER_ID allowlist, which cannot "
+            "authenticate the caller (a forged update can claim any user id). "
+            "Register the webhook with a secret_token so Telegram signs each call."
+        )
 
 
 def parse_command(text: str) -> tuple[str, str] | None:

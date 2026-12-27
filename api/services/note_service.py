@@ -17,7 +17,7 @@ from services.tag_graph import (
     rebuild_tag_cooccurrences,
     sync_tag_cooccurrences_for_tags,
 )
-from services.vault_paths import normalize_source_path, resolve_confined_source_path
+from services.vault_paths import normalize_source_path, open_confined_vault_file, resolve_confined_source_path
 from sqlalchemy import func, insert
 from sqlalchemy.orm import Session, selectinload
 
@@ -109,7 +109,9 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
             revoke += int(metadata.get("granted") or 0)
     if not revoke:
         return 0
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    # Row lock (#2138): the freeze counters are read-modify-write — serialize
+    # against concurrent process_event awards on the shared stats row.
+    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
     if stats:
         stats.streak_freezes = max(0, (stats.streak_freezes or 0) - revoke)
         stats.streak_freezes_earned = max(0, (stats.streak_freezes_earned or 0) - revoke)
@@ -157,17 +159,14 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
         full_path = resolve_confined_source_path(note.source_path)
         if full_path is None:
             return False
-        if os.path.exists(full_path):
-            try:
-                current = open(full_path, encoding="utf-8").read()
-            except Exception:
-                current = None
-            if current is not None and current == note.content:
-                return True
-        parent = os.path.dirname(full_path)
-        if parent and not os.path.isdir(parent):
-            os.makedirs(parent, exist_ok=True)
-        with open(full_path, "w", encoding="utf-8") as f:
+        try:
+            with open_confined_vault_file(full_path, "r") as f:
+                current: str | None = f.read()
+        except (FileNotFoundError, UnicodeDecodeError):
+            current = None
+        if current is not None and current == note.content:
+            return True
+        with open_confined_vault_file(full_path, "w", create_parents=True) as f:
             f.write(note.content)
         return True
     except Exception:
@@ -448,7 +447,9 @@ def delete_note(db: Session, note_id: int) -> bool:
     # flat guess — so create→edit→delete cycles net zero too.
     from models.gamification import UserStats, XPEvent
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    # Row lock (#2138): the XP revert is read-modify-write on the shared
+    # stats row — serialize against concurrent process_event awards.
+    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
     if stats:
         xp_to_revert = _note_xp_awards_by_note(db, {note_id}).get(note_id, 0)
         if xp_to_revert:
@@ -596,7 +597,9 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
     # (equivalent to the sequential per-note ``max(0, total - xp)`` updates).
     from models.gamification import UserStats, XPEvent
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    # Row lock (#2138): same read-modify-write hazard as delete_note — the
+    # aggregated revert must serialize against concurrent awards.
+    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
     if stats:
         awards = _note_xp_awards_by_note(db, set(deleted_ids))
         total_revert = sum(awards.values())
