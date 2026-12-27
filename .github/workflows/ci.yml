@@ -133,10 +133,12 @@ jobs:
               - 'scripts/check_postgres_image_sync.sh'
               - '.github/workflows/ci.yml'
 
-  # Split into three parallel legs (#2010): lint, typecheck and the
-  # postgres-backed suite used to run serially in one job. The `python`
-  # filter covers every tree the lint/typecheck steps touch (they span
-  # api + ai-service + worker + cli); `api` gates the suite itself.
+  # Split into parallel legs (#2010, fast-fail ordering tightened in #2126):
+  # lint, typecheck and the postgres-backed suites used to run serially in
+  # one job — a 5-second ruff failure surfaced only after ~20 min of setup
+  # and test work. The `python` filter covers every tree the lint/typecheck
+  # steps touch (they span api + ai-service + worker + cli); `api` gates the
+  # suite itself.
   # NOTE: `name:` must stay "API Lint & Typecheck" verbatim — it is a
   # required status check context in the branch-protection rulesets;
   # the typecheck moved to api-mypy but the check name is the contract.
@@ -163,14 +165,18 @@ jobs:
           key: ${{ runner.os }}-pip-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
           restore-keys: ${{ runner.os }}-pip-
 
-      - name: Install dependencies
-        working-directory: api
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
-
+      # Zero-dependency gate first (#2126): compileall runs on bare Python,
+      # so a syntax error fails in seconds — before any pip install.
       - name: Check Python syntax
         run: python -m compileall api ai-service worker cli
+
+      # Lint toolchain only (#2126): install JUST the pinned ruff before the
+      # full requirements-dev.txt set (which pulls the api runtime deps via
+      # `-r requirements.txt`), so a ruff failure reports in well under a
+      # minute even on a cold pip cache.
+      - name: Install ruff (pinned)
+        working-directory: api
+        run: pip install "$(grep -E '^ruff==' requirements-dev.txt)"
 
       # Real lint gate (#994): ruff (pinned via requirements-dev.txt) fails on
       # violations; baseline exceptions live in pyproject.toml [tool.ruff.lint].
@@ -178,6 +184,12 @@ jobs:
         run: |
           ruff check api ai-service worker cli
           ruff format --check api ai-service worker cli
+
+      - name: Install dependencies
+        working-directory: api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
 
       # The ruff-pre-commit rev must stay pinned to the same ruff version as
       # requirements-dev.txt so local pre-commit hooks and this gate agree
