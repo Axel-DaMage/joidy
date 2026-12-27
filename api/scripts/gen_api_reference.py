@@ -40,7 +40,7 @@ def load_schema() -> dict[str, Any]:
 
 
 def _cell(text: str) -> str:
-    return " ".join(text.split()).replace("``", "`").replace("|", "\\|")
+    return " ".join(text.split()).replace("``", "`")
 
 
 def _schema_name(schema: dict[str, Any] | None) -> str:
@@ -121,7 +121,9 @@ def render(schema: dict[str, Any]) -> str:
                 _body(op),
                 _response(op),
             ]
-            grouped.setdefault(_group(path, op), []).append("| " + " | ".join(row) + " |")
+            # GFM splits table cells on "|" even inside code spans (e.g. `Model | None`).
+            cells = [cell.replace("|", "\\|") for cell in row]
+            grouped.setdefault(_group(path, op), []).append("| " + " | ".join(cells) + " |")
 
     total = sum(len(rows) for rows in grouped.values())
     out = [

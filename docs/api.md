@@ -129,7 +129,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PATCH | `/calendar/tasks/{task_id}` | JWT | Update Task | — | `CalendarTaskUpdate` | `CalendarTaskOut` |
 | DELETE | `/calendar/tasks/{task_id}` | JWT | Delete Task | — | — | (204) |
 | POST | `/calendar/tasks/{task_id}/done` | JWT | Toggle Done | — | — | `CalendarTaskOut` |
-| POST | `/calendar/tasks/{task_id}/duplicate` | JWT | Clone a task into a fresh JOIDY row (#1658). | — | `CalendarTaskDuplicateIn | None` | `CalendarTaskOut` (201) |
+| POST | `/calendar/tasks/{task_id}/duplicate` | JWT | Clone a task into a fresh JOIDY row (#1658). | — | `CalendarTaskDuplicateIn \| None` | `CalendarTaskOut` (201) |
 | GET | `/calendar/day-metrics` | JWT | Aggregate per-day Joidy metrics over `[start, end]` (#1658). | `start`, `end` | — | `list[DayMetrics]` |
 
 ### config
@@ -262,7 +262,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/github/oauth/device/polling` | JWT | Hace polling del device_code para obtener el token de acceso. Usuario debe autorizar en otro dispositivo first. | — | `DevicePollRequest` | — |
 | GET | `/integrations/github/oauth/web/start` | JWT | Inicia el Web Flow de OAuth para GitHub. Redirige al usuario a la página de autorización de GitHub. Tras autorizar, GitHub redirige a la URL configurada (github_oauth_web_url). | — | — | — |
 | GET | `/integrations/github/oauth/callback` | JWT | Callback endpoint para el Web Flow de GitHub OAuth. GitHub redirige aquí tras la autorización del usuario. Intercambia el código por un access_token. | `code`, `state`, `error` | — | — |
-| POST | `/integrations/github/oauth/revoke` | JWT | Revoca el token de acceso GitHub configurado. | — | `RevokeTokenRequest | None` | — |
+| POST | `/integrations/github/oauth/revoke` | JWT | Revoca el token de acceso GitHub configurado. | — | `RevokeTokenRequest \| None` | — |
 | GET | `/integrations/github/oauth/scopes` | JWT | Lista los scopes disponibles para OAuth. | — | — | — |
 
 ### integrations/gmail
@@ -324,7 +324,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/spotify/top-tracks` | JWT | Top tracks for `time_range` (backward-compatible with the scaffold: `limit` only still works, `time_range` defaults to `medium_term`). | `time_range`, `limit` | — | — |
 | GET | `/integrations/spotify/playlists` | JWT | The user's playlists (`limit` ≤ 50, `offset` for paging). | `limit`, `offset` | — | — |
 | GET | `/integrations/spotify/playlists/{playlist_id}` | JWT | Single playlist detail + its first page of tracks. | — | — | — |
-| PUT | `/integrations/spotify/play` | JWT | Resume/start playback — empty body plays on the active device. | — | `SpotifyPlayRequest | None` | `SpotifyPlaybackControlResponse` |
+| PUT | `/integrations/spotify/play` | JWT | Resume/start playback — empty body plays on the active device. | — | `SpotifyPlayRequest \| None` | `SpotifyPlaybackControlResponse` |
 | PUT | `/integrations/spotify/pause` | JWT | Pause playback on `device_id` (or the active device). | `device_id` | — | `SpotifyPlaybackControlResponse` |
 | POST | `/integrations/spotify/next` | JWT | Skip to the next track. | `device_id` | — | `SpotifyPlaybackControlResponse` |
 | POST | `/integrations/spotify/previous` | JWT | Go back to the previous track. | `device_id` | — | `SpotifyPlaybackControlResponse` |
@@ -433,7 +433,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/ritual/startup/step` | JWT | Persist step progress so a reload or a second device resumes in place. `data` (optional) stores the step's payload — e.g. the check-in energy. | — | `StartupStepPayload` | — |
 | POST | `/ritual/startup/complete` | JWT | Complete today's Startup. Idempotent; the plan is validated server-side (primary goal required, all goals must be plannable). | — | `CompletePayload` | — |
 | POST | `/ritual/startup/skip` | JWT | Skip today — unlocks the app; the Startup can still be completed later the same ritual day. | — | — | — |
-| POST | `/ritual/close` | JWT | Close a ritual day. Today's close is `close_mode=manual`; passing a past `day` resolves that still-open session with `close_mode=auto` (the Startup step-0 path). Idempotent. | — | `ClosePayload | None` | — |
+| POST | `/ritual/close` | JWT | Close a ritual day. Today's close is `close_mode=manual`; passing a past `day` resolves that still-open session with `close_mode=auto` (the Startup step-0 path). Idempotent. | — | `ClosePayload \| None` | — |
 | GET | `/ritual/shortlist` | JWT | Ranked shortlist for the current ritual day. | `context` | — | — |
 
 ### skills
