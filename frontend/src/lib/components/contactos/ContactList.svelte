@@ -30,11 +30,10 @@
 
 <div class="contacts-list" role="group" aria-label={$t('contacts.title')}>
   {#each contacts as contact, i (contact.resource_name ?? `contact-${i}`)}
-    {@const name = contactDisplayName(contact)}
-    {@const active = activeResourceName === contact.resource_name}
+    {const name = $derived(contactDisplayName(contact))}
+    {const active = $derived(activeResourceName === contact.resource_name)}
     <button
-      class="contact-row"
-      class:active
+      class={['contact-row', { active }]}
       aria-current={active ? 'true' : undefined}
       onclick={() => contact.resource_name && onSelect(contact.resource_name)}
     >

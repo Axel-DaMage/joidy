@@ -26,7 +26,7 @@
 
   <div class="sp-body">
     <div class="sp-hero">
-      <div class="sp-flame" class:lit={current > 0}><Flame size={24} /></div>
+      <div class={['sp-flame', { lit: current > 0 }]}><Flame size={24} /></div>
       <div class="sp-hero-text">
         <span class="sp-big"><CountUp value={current} /></span>
         <span class="sp-label">{$t('analyticsPage.streakPanel.current')}</span>

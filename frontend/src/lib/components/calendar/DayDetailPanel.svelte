@@ -216,13 +216,11 @@
             </div>
           {:else}
             <div
-              class="event-item task-item"
-              class:done={item.task.done}
+              class={['event-item task-item', { done: item.task.done }]}
               style={colorChipStyle(item.task.color)}
             >
               <button
-                class="done-btn"
-                class:checked={item.task.done}
+                class={['done-btn', { checked: item.task.done }]}
                 onclick={() => onToggleDone(item.task)}
                 aria-label={$t('calendar.toggleDone')}
               >
@@ -237,20 +235,22 @@
               >
                 {item.task.priority.slice(0, 1)}
               </button>
-              <button
-                class="event-summary event-open"
-                title={taskChipTitle(item.task)}
-                onclick={() => onOpenItem(item)}
-              >
-                {#if item.task.recurrence !== 'NONE'}<Repeat size={10} class="recur-icon" />{/if}
-                {item.task.title}
-                {#if item.task.note_id}<NotebookPen size={10} class="lock-icon" />{/if}
-              </button>
-              {#if item.task.goal_title}
-                <span class="goal-tag" title={item.task.goal_title}
-                  ><Target size={9} />{item.task.goal_title}</span
+              <span class="task-main">
+                <button
+                  class="event-summary event-open"
+                  title={taskChipTitle(item.task)}
+                  onclick={() => onOpenItem(item)}
                 >
-              {/if}
+                  {#if item.task.recurrence !== 'NONE'}<Repeat size={10} class="recur-icon" />{/if}
+                  {item.task.title}
+                  {#if item.task.note_id}<NotebookPen size={10} class="lock-icon" />{/if}
+                </button>
+                {#if item.task.goal_title && item.task.goal_title !== item.task.title}
+                  <span class="goal-tag" title={item.task.goal_title}
+                    ><Target size={9} />{item.task.goal_title}</span
+                >
+                {/if}
+              </span>
               <button
                 class="btn btn-ghost icon-btn"
                 onclick={() => onRemoveTask(item.task)}
@@ -450,13 +450,27 @@
     gap: 3px;
   }
 
+  /* Task title owns the first line; the goal link sits under it (#1787). */
+  .task-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .task-main .event-open {
+    flex: none;
+    width: 100%;
+  }
+
   .goal-tag {
     display: inline-flex;
     align-items: center;
     gap: 3px;
     flex-shrink: 1;
     min-width: 0;
-    max-width: 40%;
+    max-width: 100%;
     color: var(--link);
     font-size: 10px;
     font-weight: 400;
@@ -496,7 +510,7 @@
   .done-btn.checked {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .prio-btn {
@@ -512,16 +526,16 @@
   }
 
   .prio-low {
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--text-muted) 60%, var(--text-primary));
   }
   .prio-medium {
-    color: var(--accent);
+    color: color-mix(in srgb, var(--xp-text) 60%, var(--text-primary));
   }
   .prio-high {
-    color: #e08c3a;
+    color: color-mix(in srgb, var(--warning) 60%, var(--text-primary));
   }
   .prio-urgent {
-    color: #d9534f;
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
   }
 
   .quick-add {

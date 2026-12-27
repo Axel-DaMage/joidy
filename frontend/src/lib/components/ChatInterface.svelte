@@ -409,7 +409,7 @@
     align-items: center;
     gap: var(--s1, 4px);
     background: var(--xp, #c8a96e);
-    color: #1a1a1a;
+    color: var(--xp-contrast-text, var(--bg));
     border: none;
     border-radius: var(--r, 4px);
     padding: var(--s1, 4px) var(--s2, 8px);
