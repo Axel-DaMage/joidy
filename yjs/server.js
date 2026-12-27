@@ -286,7 +286,14 @@ export function createYjsServer(options = {}) {
   }
 
   const httpServer = http.createServer(async (req, res) => {
-    const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    let urlObj;
+    try {
+      urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ detail: 'Malformed request URL' }));
+      return;
+    }
     const pathname = urlObj.pathname;
 
     if (req.method === 'GET' && pathname === '/health') {
@@ -349,7 +356,14 @@ export function createYjsServer(options = {}) {
   });
 
   httpServer.on('upgrade', async (req, socket, head) => {
-    const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    let urlObj;
+    try {
+      urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    } catch {
+      socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     const noteId = parseNoteIdFromPath(urlObj.pathname);
     if (!noteId) {
       socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
