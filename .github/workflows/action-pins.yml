@@ -1,0 +1,34 @@
+# GitHub Action pinning gate (#2131).
+#
+# #2035 fixed a floating actions/checkout@vN + persist-credentials in
+# dco.yml; this is the standing guard so the pattern cannot be reintroduced
+# in any workflow or composite action. scripts/check_action_pins.py asserts
+# every remote `uses:` is a full-length commit SHA with a '# vX.Y.Z'
+# version comment, every workflow declares a permissions block, and
+# `write-all` never appears. Dependabot already updates SHA+comment pairs;
+# the gate only rejects hand-edited drift.
+name: Action Pinning
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+    branches: [main, development]
+
+permissions:
+  contents: read
+
+jobs:
+  pin-check:
+    name: Action pinning
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Stdlib-only script — no setup-python needed, the runner's python3
+      # is enough and keeps this gate under ~30 seconds end to end.
+      - name: Assert all uses: refs are SHA-pinned + commented
+        run: python3 scripts/check_action_pins.py
