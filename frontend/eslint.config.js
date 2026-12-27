@@ -3,6 +3,7 @@ import tseslint from 'typescript-eslint';
 import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
 import noHardcodedBorderRadius from './eslint-rules/no-hardcoded-border-radius.js';
+import noHardcodedDesignValues from './eslint-rules/no-hardcoded-design-values.js';
 
 export default tseslint.config(
 	// Global ignores
@@ -149,8 +150,22 @@ export default tseslint.config(
 	// Panel Border Standard gate (#2046)
 	{
 		files: ['**/*.svelte'],
-		plugins: { joidy: { rules: { 'no-hardcoded-border-radius': noHardcodedBorderRadius } } },
-		rules: { 'joidy/no-hardcoded-border-radius': 'error' }
+		plugins: {
+			joidy: {
+				rules: {
+					'no-hardcoded-border-radius': noHardcodedBorderRadius,
+					'no-hardcoded-design-values': noHardcodedDesignValues
+				}
+			}
+		},
+		rules: {
+			'joidy/no-hardcoded-border-radius': 'error',
+			// Design token gate (#2118): px radii on unbordered elements, hex
+			// colors outside token definitions, sub-40px tap targets. 'warn' +
+			// the eslint-baseline.txt ratchet pins existing debt — any NEW
+			// violation pushes the warning count over the ceiling and fails CI.
+			'joidy/no-hardcoded-design-values': 'warn'
+		}
 	},
 
 	// UTC day-key guard (#1306, #2150): `toISOString()` is UTC, so
