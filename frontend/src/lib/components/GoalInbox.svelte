@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { Inbox, Sun, Moon, Zap, Trash2, ListPlus } from '$lib/icons';
             import { t } from 'svelte-i18n';
@@ -14,6 +15,7 @@
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
   import EmptyState from './EmptyState.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
 
   interface Props {
     goals: Goal[];
@@ -50,7 +52,8 @@
   // values — state is only written from event handlers, never during render.
   let triage = $state<Record<number, { context: GoalContext; priority: InboxPriority }>>({});
   let busyIds = $state<Set<number>>(new Set());
-  let discardConfirmId = $state<number | null>(null);
+  let discardTarget = $state<Goal | null>(null);
+  let inboxSectionEl = $state<HTMLDivElement | null>(null);
 
   function triageFor(goal: Goal) {
     return (
@@ -93,20 +96,21 @@
     }
   }
 
-  async function discardGoal(goal: Goal) {
-    // Two-step inline confirm, same pattern as GoalEditor's delete button.
-    if (discardConfirmId !== goal.id) {
-      discardConfirmId = goal.id;
-      setTimeout(() => {
-        if (discardConfirmId === goal.id) discardConfirmId = null;
-      }, 3000);
-      return;
-    }
-    discardConfirmId = null;
+  async function confirmDiscardGoal(goal: Goal) {
+    const prevIndex = items.findIndex((g) => g.id === goal.id);
     setBusy(goal.id, true);
     try {
       await api.goals.delete(goal.id);
       goals = goals.filter((g) => g.id !== goal.id);
+      await tick();
+      const remainingTitles =
+        inboxSectionEl?.querySelectorAll<HTMLButtonElement>('.inbox-card-title');
+      if (remainingTitles && remainingTitles.length > 0) {
+        const nextIndex = Math.min(Math.max(prevIndex, 0), remainingTitles.length - 1);
+        remainingTitles[nextIndex].focus();
+      } else {
+        inboxSectionEl?.focus();
+      }
     } catch (e) {
       logger.error('[GoalInbox] discard failed:', e);
       showNotification($t('goalsPage.inboxDiscardError'), 'error');
@@ -116,7 +120,7 @@
   }
 </script>
 
-<div class="inbox-section" aria-busy={loading && items.length === 0}>
+<div class="inbox-section" tabindex="-1" bind:this={inboxSectionEl} aria-busy={loading && items.length === 0}>
   <div class="inbox-topbar">
     <div class="inbox-heading">
       <div class="inbox-icon">
@@ -228,16 +232,12 @@
             <button
               type="button"
               class="discard-btn"
-              class:confirming={discardConfirmId === goal.id}
-              onclick={() => discardGoal(goal)}
+              onclick={() => (discardTarget = goal)}
               disabled={busyIds.has(goal.id)}
               title={$t('goalsPage.discard')}
               aria-label={$t('goalsPage.discard')}
             >
               <Trash2 size={13} />
-              {#if discardConfirmId === goal.id}
-                <span>{$t('goalsPage.discardConfirm')}</span>
-              {/if}
             </button>
           </div>
         </div>
@@ -245,6 +245,19 @@
     </div>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={discardTarget !== null}
+  title={$t('goalsPage.discard')}
+  message={$t('goalsPage.discardConfirmMessage', { values: { title: discardTarget?.title ?? '' } })}
+  confirmLabel={$t('goalsPage.discard')}
+  danger
+  onConfirm={() => {
+    const target = discardTarget;
+    if (target) void confirmDiscardGoal(target);
+  }}
+  onClose={() => (discardTarget = null)}
+/>
 
 <style>
   .inbox-section {
@@ -584,15 +597,6 @@
     color: var(--error, #ef4444);
     border-color: color-mix(in srgb, var(--error, #ef4444) 55%, transparent);
     background: color-mix(in srgb, var(--error, #ef4444) 8%, transparent);
-  }
-
-  .discard-btn.confirming {
-    width: auto;
-    padding: 0 8px;
-    background: var(--error, #ef4444);
-    border-color: var(--error, #ef4444);
-    color: var(--surface);
-    font-weight: 650;
   }
 
   @media (max-width: 1180px) {
