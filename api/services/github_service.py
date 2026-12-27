@@ -273,7 +273,8 @@ async def create_repo(
             except Exception:
                 pass
             raise HTTPException(status_code=422, detail=msg)
-        check_response(r)
+        if r.status_code >= 400:
+            check_response(r)
         return dict(r.json())
 
 
