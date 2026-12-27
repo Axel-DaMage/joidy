@@ -76,8 +76,7 @@
 
 <!-- GEAR / TOGGLE PANEL FLOATING BUTTON -->
 <button
-  class="settings-toggle-btn"
-  class:panel-open={showSettingsPanel}
+  class={['settings-toggle-btn', { 'panel-open': showSettingsPanel }]}
   title={$t('knowledgeGraphForce.settingsTitle')}
   aria-label={$t('knowledgeGraphForce.settingsTitle')}
   aria-expanded={showSettingsPanel}
@@ -100,7 +99,7 @@
 
 <!-- OBSIDIAN STYLE COLLAPSIBLE FLOATING SIDEBAR PANEL -->
 {#if showSettingsPanel}
-  <div class="settings-sidebar" class:open={showSettingsPanel}>
+  <div class={['settings-sidebar', { open: showSettingsPanel }]}>
     <div class="sidebar-header">
       <h4>{$t('knowledgeGraphForce.settingsTitle')}</h4>
       <button
@@ -112,14 +111,14 @@
 
     <div class="sidebar-scroll">
       <!-- 1. FILTROS -->
-      <div class="accordion-item" class:active={activeSection === 'filters'}>
+      <div class={['accordion-item', { active: activeSection === 'filters' }]}>
         <button
           type="button"
           class="accordion-header"
           onclick={() => toggleSection('filters')}
           aria-expanded={activeSection === 'filters'}
         >
-          <span class="chevron" class:expanded={activeSection === 'filters'}>›</span>
+          <span class={['chevron', { expanded: activeSection === 'filters' }]}>›</span>
           <h5>{$t('knowledgeGraphForce.filters')}</h5>
         </button>
         {#if activeSection === 'filters'}
@@ -197,14 +196,14 @@
       </div>
 
       <!-- 2. GRUPOS DE COLOR -->
-      <div class="accordion-item" class:active={activeSection === 'groups'}>
+      <div class={['accordion-item', { active: activeSection === 'groups' }]}>
         <button
           type="button"
           class="accordion-header"
           onclick={() => toggleSection('groups')}
           aria-expanded={activeSection === 'groups'}
         >
-          <span class="chevron" class:expanded={activeSection === 'groups'}>›</span>
+          <span class={['chevron', { expanded: activeSection === 'groups' }]}>›</span>
           <h5>{$t('knowledgeGraphForce.colorGroups')}</h5>
         </button>
         {#if activeSection === 'groups'}
@@ -249,14 +248,14 @@
       </div>
 
       <!-- 3. VISUALIZACIÓN -->
-      <div class="accordion-item" class:active={activeSection === 'display'}>
+      <div class={['accordion-item', { active: activeSection === 'display' }]}>
         <button
           type="button"
           class="accordion-header"
           onclick={() => toggleSection('display')}
           aria-expanded={activeSection === 'display'}
         >
-          <span class="chevron" class:expanded={activeSection === 'display'}>›</span>
+          <span class={['chevron', { expanded: activeSection === 'display' }]}>›</span>
           <h5>{$t('knowledgeGraphForce.visualization')}</h5>
         </button>
         {#if activeSection === 'display'}
@@ -353,14 +352,14 @@
       </div>
 
       <!-- 4. FUERZAS FÍSICAS -->
-      <div class="accordion-item" class:active={activeSection === 'forces'}>
+      <div class={['accordion-item', { active: activeSection === 'forces' }]}>
         <button
           type="button"
           class="accordion-header"
           onclick={() => toggleSection('forces')}
           aria-expanded={activeSection === 'forces'}
         >
-          <span class="chevron" class:expanded={activeSection === 'forces'}>›</span>
+          <span class={['chevron', { expanded: activeSection === 'forces' }]}>›</span>
           <h5>{$t('knowledgeGraphForce.forces')}</h5>
         </button>
         {#if activeSection === 'forces'}

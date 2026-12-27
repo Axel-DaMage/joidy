@@ -288,7 +288,7 @@
     </div>
   {:else}
     {#if sectionNotice}
-      <div class="sp-notice" class:premium={sectionNotice === 'premium'} role="status">
+      <div class={['sp-notice', { premium: sectionNotice === 'premium' }]} role="status">
         {#if sectionNotice === 'premium'}
           <Crown size={14} />
           <span>{$t('spotify.premiumRequired')}</span>

@@ -69,7 +69,7 @@
         <span class="go-col-title">{$t('analyticsPage.goals.funnelTitle')}</span>
         <div class="go-rows">
           {#each funnel as stage, i (stage.stage)}
-            {@const share = shareOf(i)}
+            {const share = $derived(shareOf(i))}
             <div class="go-row" style:--i={i}>
               <span class="go-name">{stageLabel(stage.stage)}</span>
               <div class="go-track">
@@ -95,7 +95,7 @@
         <span class="go-col-title">{$t('analyticsPage.goals.temporalityTitle')}</span>
         <div class="go-rows">
           {#each temporality as temp, i (temp.temporality)}
-            {@const decided = temp.completed + temp.failed}
+            {const decided = $derived(temp.completed + temp.failed)}
             <div class="go-row" style:--i={i}>
               <span class="go-name">{temporalityLabel(temp.temporality)}</span>
               <div class="go-track go-track-split">

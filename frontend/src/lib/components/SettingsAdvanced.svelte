@@ -24,9 +24,9 @@
       <span>{$t('settings.view.metadata')}</span>
     </div>
     <button class="toggle" onclick={() => showFrontmatter.toggle()}>
-      <span class:active={!$showFrontmatter}>{$t('settings.view.hidden')}</span>
+      <span class={{ active: !$showFrontmatter }}>{$t('settings.view.hidden')}</span>
       <span class="sep">/</span>
-      <span class:active={$showFrontmatter}>{$t('settings.view.visible')}</span>
+      <span class={{ active: $showFrontmatter }}>{$t('settings.view.visible')}</span>
     </button>
   </div>
 
@@ -36,9 +36,9 @@
       <span>{$t('settings.view.hiddenFolders')}</span>
     </div>
     <button class="toggle" onclick={() => showHiddenFiles.toggle()}>
-      <span class:active={!$showHiddenFiles}>{$t('settings.view.hidden')}</span>
+      <span class={{ active: !$showHiddenFiles }}>{$t('settings.view.hidden')}</span>
       <span class="sep">/</span>
-      <span class:active={$showHiddenFiles}>{$t('settings.view.visible')}</span>
+      <span class={{ active: $showHiddenFiles }}>{$t('settings.view.visible')}</span>
     </button>
   </div>
 
@@ -48,9 +48,9 @@
       <span>{$t('settings.view.trash')}</span>
     </div>
     <button class="toggle" onclick={() => showTrash.toggle()}>
-      <span class:active={!$showTrash}>{$t('settings.view.hidden')}</span>
+      <span class={{ active: !$showTrash }}>{$t('settings.view.hidden')}</span>
       <span class="sep">/</span>
-      <span class:active={$showTrash}>{$t('settings.view.visible')}</span>
+      <span class={{ active: $showTrash }}>{$t('settings.view.visible')}</span>
     </button>
   </div>
 
@@ -60,9 +60,9 @@
       <span>{$t('settings.view.tagsLine')}</span>
     </div>
     <button class="toggle" onclick={() => hideTagsLine.toggle()}>
-      <span class:active={$hideTagsLine}>{$t('settings.view.hiddenFem')}</span>
+      <span class={{ active: $hideTagsLine }}>{$t('settings.view.hiddenFem')}</span>
       <span class="sep">/</span>
-      <span class:active={!$hideTagsLine}>{$t('settings.view.visible')}</span>
+      <span class={{ active: !$hideTagsLine }}>{$t('settings.view.visible')}</span>
     </button>
   </div>
 </div>
