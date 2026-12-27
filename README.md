@@ -7,6 +7,9 @@
     <img src="https://img.shields.io/github/actions/workflow/status/Axel-DaMage/joidy/ci.yml?style=flat&labelColor=000000&color=10b981" alt="CI">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/releases">
+    <img src="https://img.shields.io/badge/JOIDY-v2.2.1-blue?style=flat&labelColor=000000" alt="JOIDY v2.2.1">
+  </a>
+  <a href="https://github.com/Axel-DaMage/joidy/releases">
     <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?include_prereleases&sort=semver&style=flat&labelColor=000000&color=10b981" alt="Release">
   </a>
   <a href="LICENSE">
