@@ -14,7 +14,7 @@ goals, streaks, skills, the knowledge graph, and AI features. Runs on
 
 ## Prerequisites
 
-- Docker + Docker Compose (recommended), or Node.js 20+ with `npm`
+- Docker + Docker Compose (recommended), or Node.js >=22.19 with `npm`
 - The `api` service reachable at the URL in `VITE_API_URL`
 - `.env` configured from `.env.example` (`VITE_API_URL=http://localhost:8000`)
 
@@ -53,9 +53,10 @@ See root [`.env.example`](../.env.example) for service-wide variables.
 
 ```bash
 cd frontend
-npm run check     # svelte-check type checking
-npm run lint      # eslint
-npm run test      # vitest unit tests
+npm run check                # svelte-check type checking
+npm run lint                 # eslint with --max-warnings ratchet (eslint-baseline.txt)
+npm run lint:update-baseline # tighten eslint-baseline.txt after fixing warnings
+npm run test                 # vitest unit tests
 ```
 
 End-to-end tests (from repo root):

@@ -266,9 +266,18 @@
   .open-note,
   .collapse-btn {
     margin-left: auto;
-    width: 24px;
-    height: 24px;
+    width: 32px;
+    height: 32px;
     color: var(--text-muted);
+  }
+  @media (pointer: coarse) {
+    .open-note,
+    .collapse-btn {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
+    }
   }
   .collapse-btn + .open-note {
     margin-left: 0;
