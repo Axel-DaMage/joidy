@@ -146,7 +146,14 @@ def test_internal_link_returns_token(client: TestClient, worker_headers, db_sess
     resp = client.get("/vault/git/internal/link", headers=worker_headers)
     assert resp.status_code == 200
     body = resp.json()
-    assert body == {"linked": True, "repo_url": REPO_URL, "branch": "main", "token": "ghp_test"}
+    assert body == {
+        "linked": True,
+        "repo_url": REPO_URL,
+        "branch": "main",
+        "token": "ghp_test",
+        "conditions": None,
+        "explicit_fields": [],
+    }
 
 
 def test_internal_state_upsert_and_broadcast(client: TestClient, worker_headers, db_session):
@@ -160,7 +167,10 @@ def test_internal_state_upsert_and_broadcast(client: TestClient, worker_headers,
         "detail": "pull stopped on conflicts",
         "last_commit_at": "2026-12-30T10:00:00+00:00",
     }
-    with patch.object(vault_router.websocket, "broadcast_vault_git_status") as bcast:
+    with (
+        patch.object(vault_router.websocket, "broadcast_vault_git_status") as bcast,
+        patch.object(vault_router.websocket, "broadcast_git_conflict") as conflict_bcast,
+    ):
         resp = client.post("/vault/git/internal/state", json=report, headers=worker_headers)
     assert resp.status_code == 200
     st = db_session.query(VaultGitSyncState).filter(VaultGitSyncState.vault_id == "default").first()
@@ -168,20 +178,122 @@ def test_internal_state_upsert_and_broadcast(client: TestClient, worker_headers,
     assert st.commits_ahead == 3
     assert st.conflict_state == "conflict"
     bcast.assert_called_once()
+    conflict_bcast.assert_called_once()
     event = bcast.call_args[0][0]
     assert event["vault_id"] == "default"
     assert event["state"]["ahead"] == 3
+    conflict_event = conflict_bcast.call_args[0][0]
+    assert conflict_event["vault_id"] == "default"
+    assert "conflict" in conflict_event["detail"]
 
-    # Second report updates the same row (one state per vault).
+    # Second report updates the same row (one state per vault) and does not emit conflict.
     report["conflict_state"] = None
     report["detail"] = "resolved"
-    with patch.object(vault_router.websocket, "broadcast_vault_git_status"):
+    with (
+        patch.object(vault_router.websocket, "broadcast_vault_git_status"),
+        patch.object(vault_router.websocket, "broadcast_git_conflict") as conflict_bcast2,
+    ):
         resp = client.post("/vault/git/internal/state", json=report, headers=worker_headers)
     assert resp.status_code == 200
     assert db_session.query(VaultGitSyncState).count() == 1
     assert st.conflict_state is None
+    conflict_bcast2.assert_not_called()
 
 
 def test_internal_state_rejects_user_token(client: TestClient):
     resp = client.post("/vault/git/internal/state", json={})
     assert resp.status_code == 403
+
+
+# ── Git Sync Conditions (#772) ───────────────────────────────────────────
+
+
+def test_conditions_get_defaults_when_unlinked(client: TestClient):
+    resp = client.get("/vault/git/conditions")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["autoCommit"]["enabled"] is True
+    assert body["autoCommit"]["intervalMin"] == 15
+    assert body["autoCommit"]["onChanges"] == 5
+    assert body["autoPush"]["enabled"] is True
+    assert body["autoPush"]["intervalMin"] == 60
+    assert body["autoPull"]["onStartup"] is True
+    assert body["autoPull"]["beforePush"] is True
+    assert body["commitMessage"] == "vault sync: {{date}}"
+    assert body["ignoreObsidianGitConfig"] is False
+
+
+def test_conditions_put_persists_in_vault_git_link(client: TestClient, db_session, worker_headers):
+    db_session.add(VaultGitLink(vault_id="default", repo_url=REPO_URL, branch="main"))
+    db_session.commit()
+
+    with patch.object(vault_router, "_worker_git", new=AsyncMock(return_value={"ok": True})) as reload_mock:
+        resp = client.put(
+            "/vault/git/conditions",
+            json={
+                "autoCommit": {"enabled": True, "intervalMin": 10, "onChanges": 3},
+                "autoPush": {"enabled": False},
+                "commitMessage": "notes: {{date}}",
+            },
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["autoCommit"]["intervalMin"] == 10
+    assert body["autoCommit"]["onChanges"] == 3
+    assert body["autoPush"]["enabled"] is False
+    # Untouched nested field preserves default (60), disabled is enabled:false not 0.
+    assert body["autoPush"]["intervalMin"] == 60
+    assert body["commitMessage"] == "notes: {{date}}"
+    reload_mock.assert_awaited_once_with("/git/reload", payload={}, timeout=5.0)
+
+    # Persisted on vault_git_link.conditions and exposed to worker with explicit_fields.
+    link = db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "default").first()
+    assert link is not None and isinstance(link.conditions, dict)
+    assert link.conditions["autoCommit"]["intervalMin"] == 10
+    assert "_explicit" not in body
+
+    internal = client.get("/vault/git/internal/link", headers=worker_headers)
+    assert internal.status_code == 200
+    ibody = internal.json()
+    assert ibody["conditions"]["autoCommit"]["intervalMin"] == 10
+    assert "autoCommit.intervalMin" in ibody["explicit_fields"]
+    assert "autoPush.enabled" in ibody["explicit_fields"]
+    assert "autoPush.intervalMin" not in ibody["explicit_fields"]
+
+
+def test_conditions_put_unlinked_returns_200_and_migrates_on_link(client: TestClient, db_session):
+    with patch.object(vault_router, "_worker_git", new=AsyncMock(return_value={"ok": True})):
+        resp = client.put("/vault/git/conditions", json={"autoCommit": {"intervalMin": 7}})
+        assert resp.status_code == 200
+        assert resp.json()["autoCommit"]["intervalMin"] == 7
+
+        # GET returns the stored value even before linking.
+        assert client.get("/vault/git/conditions").json()["autoCommit"]["intervalMin"] == 7
+
+        # Linking migrates conditions onto vault_git_link.conditions.
+        link_resp = client.post("/vault/git/link", json={"repo_url": REPO_URL, "branch": "main"})
+        assert link_resp.status_code == 201
+
+    link = db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "default").first()
+    assert link is not None and link.conditions is not None
+    assert link.conditions["autoCommit"]["intervalMin"] == 7
+
+
+def test_conditions_rejects_zero_interval(client: TestClient):
+    resp = client.put("/vault/git/conditions", json={"autoCommit": {"intervalMin": 0}})
+    assert resp.status_code == 422
+
+
+def test_conditions_reset_restores_defaults(client: TestClient, db_session):
+    db_session.add(VaultGitLink(vault_id="default", repo_url=REPO_URL))
+    db_session.commit()
+    with patch.object(vault_router, "_worker_git", new=AsyncMock(return_value={"ok": True})):
+        client.put("/vault/git/conditions", json={"autoCommit": {"enabled": False}, "commitMessage": "custom"})
+        resp = client.post("/vault/git/conditions/reset")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["autoCommit"]["enabled"] is True
+    assert body["autoCommit"]["intervalMin"] == 15
+    assert body["commitMessage"] == "vault sync: {{date}}"
+    link = db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "default").first()
+    assert link is not None and link.conditions is None

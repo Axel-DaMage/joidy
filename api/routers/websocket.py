@@ -291,3 +291,13 @@ async def notify_vault_git_status(payload: dict):
 def broadcast_vault_git_status(payload: dict):
     """Synchronous trigger for the vault.git.status broadcast (#768)."""
     _schedule_broadcast(notify_vault_git_status(payload))
+
+
+async def notify_git_conflict(payload: dict):
+    """Broadcast a vault git merge/pull conflict notification (#772)."""
+    await manager.broadcast({"type": "notify_git_conflict", **payload})
+
+
+def broadcast_git_conflict(payload: dict):
+    """Synchronous trigger for the notify_git_conflict broadcast (#772)."""
+    _schedule_broadcast(notify_git_conflict(payload))

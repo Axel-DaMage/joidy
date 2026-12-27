@@ -1,0 +1,484 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { api, type GitSyncConditions, type VaultGitSchedule } from '$lib/api';
+
+  const DEFAULT_CONDITIONS: GitSyncConditions = {
+    autoCommit: {
+      enabled: true,
+      intervalMin: 15,
+      onChanges: 5,
+      onSave: false,
+      onIdleSec: null,
+    },
+    autoPush: {
+      enabled: true,
+      intervalMin: 60,
+      onCommit: false,
+      onCommits: null,
+    },
+    autoPull: {
+      enabled: true,
+      intervalMin: null,
+      onStartup: true,
+      beforePush: true,
+    },
+    commitMessage: 'vault sync: {{date}}',
+    ignoreObsidianGitConfig: false,
+  };
+
+  let conditions = $state<GitSyncConditions>(structuredClone(DEFAULT_CONDITIONS));
+  let schedule = $state<VaultGitSchedule | null>(null);
+  let obsidianGitDetected = $state(false);
+  let loading = $state(true);
+  let saving = $state(false);
+  let feedback = $state('');
+  let errorMsg = $state('');
+
+  function formatCountdown(sec: number | null, enabled: boolean, fallbackMin: number | null): string {
+    if (!enabled) return 'disabled';
+    const effectiveSec = sec !== null ? sec : fallbackMin !== null ? fallbackMin * 60 : null;
+    if (effectiveSec === null) return 'event-driven';
+    if (effectiveSec < 60) return '<1 min';
+    return `~${Math.max(1, Math.round(effectiveSec / 60))} min`;
+  }
+
+  const nextCommitText = $derived(
+    formatCountdown(
+      schedule?.next_commit_in_sec ?? null,
+      conditions.autoCommit.enabled,
+      conditions.autoCommit.intervalMin
+    )
+  );
+
+  const nextPushText = $derived(
+    formatCountdown(
+      schedule?.next_push_in_sec ?? null,
+      conditions.autoPush.enabled,
+      conditions.autoPush.intervalMin
+    )
+  );
+
+  function parseOptionalInt(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number.parseInt(trimmed, 10);
+    return Number.isFinite(n) && n >= 1 ? n : null;
+  }
+
+  async function loadAll() {
+    loading = true;
+    errorMsg = '';
+    try {
+      const [cond, status] = await Promise.all([
+        api.vaultGit.getConditions(),
+        api.vaultGit.getStatus().catch(() => null),
+      ]);
+      conditions = cond;
+      obsidianGitDetected = Boolean(status?.worker?.obsidian_git_detected);
+      schedule = status?.worker?.schedule ?? null;
+    } catch {
+      errorMsg = 'No se pudieron cargar las condiciones de Git Sync.';
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function saveConditions() {
+    saving = true;
+    feedback = '';
+    errorMsg = '';
+    try {
+      conditions = await api.vaultGit.updateConditions(conditions);
+      const status = await api.vaultGit.getStatus().catch(() => null);
+      schedule = status?.worker?.schedule ?? schedule;
+      feedback = 'Condiciones guardadas.';
+    } catch {
+      errorMsg = 'Error al guardar condiciones.';
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function resetConditions() {
+    saving = true;
+    feedback = '';
+    errorMsg = '';
+    try {
+      conditions = await api.vaultGit.resetConditions();
+      const status = await api.vaultGit.getStatus().catch(() => null);
+      schedule = status?.worker?.schedule ?? null;
+      feedback = 'Condiciones restablecidas a valores por defecto.';
+    } catch {
+      errorMsg = 'Error al restablecer condiciones.';
+    } finally {
+      saving = false;
+    }
+  }
+
+  onMount(() => {
+    void loadAll();
+  });
+</script>
+
+<div class="git-cond-card" data-testid="git-sync-conditions">
+  <div class="card-header">
+    <div>
+      <h4 class="card-title">Git Sync Conditions</h4>
+      <p class="card-sub">Automatiza cuándo el worker ejecuta commit, push y pull del vault.</p>
+    </div>
+    <div class="preview-pills" data-testid="git-sync-preview">
+      <span class="preview-pill">Next commit in {nextCommitText}</span>
+      <span class="preview-pill">Next push in {nextPushText}</span>
+    </div>
+  </div>
+
+  {#if loading}
+    <p class="hint">Cargando condiciones…</p>
+  {:else}
+    <!-- Auto-Commit -->
+    <div class="group">
+      <label class="toggle-row">
+        <span class="group-title">Auto-Commit</span>
+        <input
+          type="checkbox"
+          bind:checked={conditions.autoCommit.enabled}
+          aria-label="Enable auto-commit"
+        />
+      </label>
+      {#if conditions.autoCommit.enabled}
+        <div class="fields-grid">
+          <label class="field">
+            <span>Intervalo (min)</span>
+            <input
+              type="number"
+              min="1"
+              class="setting-input mono"
+              value={conditions.autoCommit.intervalMin ?? ''}
+              oninput={(e) => {
+                conditions.autoCommit.intervalMin = parseOptionalInt(
+                  (e.currentTarget as HTMLInputElement).value
+                );
+              }}
+            />
+          </label>
+          <label class="field">
+            <span>Cambios (archivos)</span>
+            <input
+              type="number"
+              min="1"
+              class="setting-input mono"
+              value={conditions.autoCommit.onChanges ?? ''}
+              oninput={(e) => {
+                conditions.autoCommit.onChanges = parseOptionalInt(
+                  (e.currentTarget as HTMLInputElement).value
+                );
+              }}
+            />
+          </label>
+          <label class="field">
+            <span>Inactividad (seg)</span>
+            <input
+              type="number"
+              min="1"
+              class="setting-input mono"
+              placeholder="opcional"
+              value={conditions.autoCommit.onIdleSec ?? ''}
+              oninput={(e) => {
+                conditions.autoCommit.onIdleSec = parseOptionalInt(
+                  (e.currentTarget as HTMLInputElement).value
+                );
+              }}
+            />
+          </label>
+        </div>
+        <label class="toggle-row sub-toggle">
+          <span>Commit al guardar (debounced)</span>
+          <input type="checkbox" bind:checked={conditions.autoCommit.onSave} />
+        </label>
+      {/if}
+    </div>
+
+    <!-- Auto-Push -->
+    <div class="group">
+      <label class="toggle-row">
+        <span class="group-title">Auto-Push</span>
+        <input
+          type="checkbox"
+          bind:checked={conditions.autoPush.enabled}
+          aria-label="Enable auto-push"
+        />
+      </label>
+      {#if conditions.autoPush.enabled}
+        <div class="fields-grid">
+          <label class="field">
+            <span>Intervalo (min)</span>
+            <input
+              type="number"
+              min="1"
+              class="setting-input mono"
+              value={conditions.autoPush.intervalMin ?? ''}
+              oninput={(e) => {
+                conditions.autoPush.intervalMin = parseOptionalInt(
+                  (e.currentTarget as HTMLInputElement).value
+                );
+              }}
+            />
+          </label>
+          <label class="field">
+            <span>Tras N commits</span>
+            <input
+              type="number"
+              min="1"
+              class="setting-input mono"
+              placeholder="opcional"
+              value={conditions.autoPush.onCommits ?? ''}
+              oninput={(e) => {
+                conditions.autoPush.onCommits = parseOptionalInt(
+                  (e.currentTarget as HTMLInputElement).value
+                );
+              }}
+            />
+          </label>
+        </div>
+        <label class="toggle-row sub-toggle">
+          <span>Push inmediatamente tras cada commit</span>
+          <input type="checkbox" bind:checked={conditions.autoPush.onCommit} />
+        </label>
+      {/if}
+    </div>
+
+    <!-- Auto-Pull -->
+    <div class="group">
+      <label class="toggle-row">
+        <span class="group-title">Auto-Pull</span>
+        <input
+          type="checkbox"
+          bind:checked={conditions.autoPull.enabled}
+          aria-label="Enable auto-pull"
+        />
+      </label>
+      {#if conditions.autoPull.enabled}
+        <div class="fields-grid">
+          <label class="field">
+            <span>Intervalo (min)</span>
+            <input
+              type="number"
+              min="1"
+              class="setting-input mono"
+              placeholder="desactivado"
+              value={conditions.autoPull.intervalMin ?? ''}
+              oninput={(e) => {
+                conditions.autoPull.intervalMin = parseOptionalInt(
+                  (e.currentTarget as HTMLInputElement).value
+                );
+              }}
+            />
+          </label>
+        </div>
+        <label class="toggle-row sub-toggle">
+          <span>Pull al iniciar el worker</span>
+          <input type="checkbox" bind:checked={conditions.autoPull.onStartup} />
+        </label>
+        <label class="toggle-row sub-toggle">
+          <span>Pull antes de hacer push</span>
+          <input type="checkbox" bind:checked={conditions.autoPull.beforePush} />
+        </label>
+      {/if}
+    </div>
+
+    <!-- Commit message & obsidian-git override -->
+    <div class="group">
+      <label class="field">
+        <span>Plantilla de mensaje de commit</span>
+        <input
+          type="text"
+          class="setting-input mono"
+          bind:value={conditions.commitMessage}
+          placeholder="vault sync: &#123;&#123;date&#125;&#125;"
+        />
+      </label>
+      {#if obsidianGitDetected}
+        <label class="toggle-row sub-toggle" data-testid="obsidian-git-toggle">
+          <span>Apply obsidian-git config (detectado)</span>
+          <input
+            type="checkbox"
+            checked={!conditions.ignoreObsidianGitConfig}
+            onchange={(e) => {
+              conditions.ignoreObsidianGitConfig = !(e.currentTarget as HTMLInputElement).checked;
+            }}
+          />
+        </label>
+      {/if}
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn-secondary" disabled={saving} onclick={resetConditions}>
+        Restablecer
+      </button>
+      <button type="button" class="btn-primary" disabled={saving} onclick={saveConditions}>
+        {saving ? 'Guardando…' : 'Guardar condiciones'}
+      </button>
+    </div>
+
+    {#if feedback}
+      <p class="feedback-ok">{feedback}</p>
+    {/if}
+    {#if errorMsg}
+      <p class="feedback-err">{errorMsg}</p>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .git-cond-card {
+    margin-top: 14px;
+    padding: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .card-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .card-sub {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .preview-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .preview-pill {
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-secondary);
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r-full);
+    padding: 2px 8px;
+  }
+
+  .group {
+    padding: 8px 10px;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .group-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .sub-toggle {
+    font-size: 11px;
+  }
+
+  .fields-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .setting-input {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 5px 8px;
+    font-size: 11px;
+    color: var(--text-primary);
+    outline: none;
+    width: 100%;
+  }
+
+  .setting-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    font-size: 11px;
+    padding: 6px 12px;
+    border-radius: var(--r);
+    cursor: pointer;
+    border: 1px solid var(--border);
+  }
+
+  .btn-primary {
+    background: var(--xp);
+    color: var(--bg);
+    border-color: transparent;
+    font-weight: 600;
+  }
+
+  .btn-secondary {
+    background: var(--elevated);
+    color: var(--text-secondary);
+  }
+
+  .hint {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .feedback-ok {
+    margin: 0;
+    font-size: 11px;
+    color: var(--success);
+  }
+
+  .feedback-err {
+    margin: 0;
+    font-size: 11px;
+    color: var(--danger);
+  }
+</style>

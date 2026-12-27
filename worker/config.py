@@ -41,13 +41,15 @@ class Settings(BaseSettings):
     git_sync_enabled: bool = False
     git_sync_auto_push: bool = False
     git_sync_pull_on_startup: bool = True
-    # Minimum seconds between auto-commits / between pushes.
-    git_sync_commit_interval: int = 30
-    git_sync_push_interval: int = 300
+    # Minimum seconds between auto-commits / between pushes (#772 defaults: 15m / 60m).
+    git_sync_commit_interval: int = 900
+    git_sync_push_interval: int = 3600
     # Periodic pull interval; 0 disables periodic pulls (pull still runs on
     # startup and on manual triggers). obsidian-git's autoPullInterval can
     # override this.
     git_sync_pull_interval: int = 0
+    # When true, ignore .obsidian/plugins/obsidian-git/data.json overrides (#772).
+    ignore_obsidian_git_config: bool = False
     # Branch to sync; empty = linked repo's default branch.
     git_sync_branch: str = ""
     # Pull strategy: merge | rebase.

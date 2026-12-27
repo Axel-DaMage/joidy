@@ -33,6 +33,7 @@ from pathlib import Path
 import auth as shared_auth
 import httpx
 from config import settings
+from services.git_conditions import GitConditionEngine, resolve_conditions
 from services.git_service import GitError, GitService
 from watchfiles import Change
 
@@ -67,6 +68,7 @@ _state: dict = {
 }
 _git: GitService | None = None
 _link: dict | None = None
+_engine: GitConditionEngine | None = None
 _pending_change_at: float | None = None
 _obsidian_cfg_mtime: float = -1.0
 _obsidian_cfg: dict = {}
@@ -86,7 +88,10 @@ def _on_vault_change(path: str, change_type: Change) -> None:
     parts = Path(path).parts
     if ".git" in parts:
         return
-    _pending_change_at = time.monotonic()
+    now = time.monotonic()
+    _pending_change_at = now
+    if _engine is not None:
+        _engine.record_file_change(path, now=now)
     if _wake is not None:
         _wake.set()
 
@@ -129,31 +134,51 @@ def _load_obsidian_git_config(vault_path: Path) -> dict:
     return _obsidian_cfg
 
 
-def _effective_settings(vault_path: Path) -> dict:
-    """Merge GIT_SYNC_* env defaults with obsidian-git plugin config."""
+def _effective_settings(
+    vault_path: Path,
+    *,
+    stored_conditions: dict | None = None,
+    explicit_fields: list[str] | None = None,
+) -> dict:
+    """Merge defaults, stored conditions, and obsidian-git plugin config (#768, #772)."""
     cfg = _load_obsidian_git_config(vault_path)
-    auto_save_min = int(cfg.get("autoSaveInterval") or 0)
-    auto_push_min = int(cfg.get("autoPushInterval") or 0)
-    auto_pull_min = int(cfg.get("autoPullInterval") or 0)
-    sync_method = str(cfg.get("syncMethod") or settings.git_sync_merge_strategy)
+    link_stored = stored_conditions if stored_conditions is not None else (_link or {}).get("conditions")
+    link_explicit = explicit_fields if explicit_fields is not None else (_link or {}).get("explicit_fields")
+    resolved = resolve_conditions(
+        stored=link_stored,
+        explicit_fields=link_explicit,
+        obsidian_cfg=cfg,
+        ignore_obsidian_env=settings.ignore_obsidian_git_config,
+        pull_on_startup_default=settings.git_sync_pull_on_startup,
+        merge_strategy_default=settings.git_sync_merge_strategy,
+    )
+    ac = resolved["autoCommit"]
+    ap = resolved["autoPush"]
+    apull = resolved["autoPull"]
+    commit_interval = (
+        ac["intervalMin"] * 60 if ac["enabled"] and ac["intervalMin"] else settings.git_sync_commit_interval
+    )
+    push_interval = ap["intervalMin"] * 60 if ap["enabled"] and ap["intervalMin"] else settings.git_sync_push_interval
+    pull_interval = (
+        apull["intervalMin"] * 60 if apull["enabled"] and apull["intervalMin"] else settings.git_sync_pull_interval
+    )
     return {
-        "commit_message": str(cfg.get("commitMessage") or "") or "vault sync: {{date}}",
-        "merge_strategy": "rebase" if sync_method == "rebase" else "merge",
-        "pull_on_startup": bool(cfg.get("pullUpdatesOnStartup", settings.git_sync_pull_on_startup)),
-        "commit_interval": auto_save_min * 60 if auto_save_min > 0 else settings.git_sync_commit_interval,
-        "push_interval": auto_push_min * 60 if auto_push_min > 0 else settings.git_sync_push_interval,
-        "pull_interval": auto_pull_min * 60 if auto_pull_min > 0 else settings.git_sync_pull_interval,
-        # obsidian-git pushes on a timer rather than after each commit; when
-        # autoPushInterval is set treat it as auto-push-on-commit equivalent
-        # only if the env flag was already on — plugin timers feed the
-        # interval path instead.
-        "auto_push": settings.git_sync_auto_push,
+        "commit_message": resolved["commitMessage"],
+        "merge_strategy": resolved["mergeStrategy"],
+        "pull_on_startup": bool(apull["enabled"] and apull["onStartup"]),
+        "pull_before_push": bool(apull["enabled"] and apull["beforePush"]),
+        "commit_interval": commit_interval,
+        "push_interval": push_interval,
+        "pull_interval": pull_interval,
+        "auto_push": bool(ap["enabled"] and ap["onCommit"]) or settings.git_sync_auto_push,
+        "obsidian_git_detected": bool(cfg),
+        "conditions": resolved,
     }
 
 
-def _render_commit_message(template: str) -> str:
+def _render_commit_message(template: str, num_files: int = 0) -> str:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    return template.replace("{{date}}", stamp).replace("{{numFiles}}", "0") or "vault sync"
+    return template.replace("{{date}}", stamp).replace("{{numFiles}}", str(num_files)) or "vault sync"
 
 
 async def _api_headers(client: httpx.AsyncClient, *, force: bool = False) -> dict[str, str]:
@@ -248,7 +273,15 @@ async def _ensure_repo(client: httpx.AsyncClient, link: dict) -> GitService | No
         return _git  # keep going — loop can recover once conflicts resolve
 
 
-async def _do_pull(client: httpx.AsyncClient, git: GitService, eff: dict) -> None:
+async def _do_pull(
+    client: httpx.AsyncClient,
+    git: GitService,
+    eff: dict,
+    *,
+    report_on_error: bool = True,
+) -> bool:
+    ok = False
+    conflict = False
     async with _op_lock:
         try:
             detail = await git.pull(branch=_state.get("branch"), strategy=eff["merge_strategy"])
@@ -256,17 +289,28 @@ async def _do_pull(client: httpx.AsyncClient, git: GitService, eff: dict) -> Non
             _state["detail"] = detail or "pulled"
             if _state.get("conflict_state"):
                 _state["conflict_state"] = None
+            ok = True
         except GitError as exc:
             _state["detail"] = exc.detail
             if exc.conflict:
+                conflict = True
                 _state["conflict_state"] = "conflict"
-                logger.warning("[git-sync] Pull stopped on conflicts — auto-commit paused until resolved")
+                logger.warning("[git-sync] Pull stopped on conflicts — auto-commit and push paused until resolved")
             else:
                 logger.warning("[git-sync] Pull failed: %s", exc.detail)
-    await _report_state(client, git)
+    if ok or conflict or report_on_error:
+        await _report_state(client, git)
+    return ok
 
 
-async def _do_commit(client: httpx.AsyncClient, git: GitService, eff: dict) -> bool:
+async def _do_commit(
+    client: httpx.AsyncClient,
+    git: GitService,
+    eff: dict,
+    *,
+    report_on_error: bool = True,
+    num_files: int = 0,
+) -> bool:
     global _pending_change_at
     async with _op_lock:
         if await git.has_conflicts():
@@ -274,7 +318,7 @@ async def _do_commit(client: httpx.AsyncClient, git: GitService, eff: dict) -> b
             _pending_change_at = None
             return False
         try:
-            sha = await git.commit(_render_commit_message(eff["commit_message"]))
+            sha = await git.commit(_render_commit_message(eff["commit_message"], num_files=num_files))
             _pending_change_at = None
             if sha is None:
                 return False
@@ -284,12 +328,19 @@ async def _do_commit(client: httpx.AsyncClient, git: GitService, eff: dict) -> b
         except GitError as exc:
             _state["detail"] = exc.detail
             logger.warning("[git-sync] Commit failed: %s", exc.detail)
+            if report_on_error:
+                await _report_state(client, git)
             return False
     await _report_state(client, git)
     return True
 
 
-async def _do_push(client: httpx.AsyncClient, git: GitService) -> bool:
+async def _do_push(
+    client: httpx.AsyncClient,
+    git: GitService,
+    *,
+    report_on_error: bool = True,
+) -> bool:
     async with _op_lock:
         try:
             detail = await git.push(branch=_state.get("branch"))
@@ -299,69 +350,116 @@ async def _do_push(client: httpx.AsyncClient, git: GitService) -> bool:
         except GitError as exc:
             _state["detail"] = exc.detail
             logger.warning("[git-sync] Push failed: %s", exc.detail)
-            await _report_state(client, git)
+            if report_on_error:
+                await _report_state(client, git)
             return False
     await _report_state(client, git)
     return True
 
 
+async def _run_engine_tick(
+    client: httpx.AsyncClient,
+    git: GitService,
+    engine: GitConditionEngine,
+    eff: dict,
+    *,
+    now: float | None = None,
+) -> None:
+    """Evaluate ``engine`` once and execute any due operations (#772)."""
+    ts = time.monotonic() if now is None else now
+    conflict_open = _state.get("conflict_state") == "conflict"
+    if conflict_open:
+        async with _op_lock:
+            resolved = not await git.has_conflicts()
+        if resolved:
+            _state["conflict_state"] = None
+            _state["detail"] = "conflict resolved"
+            logger.info("[git-sync] Conflict resolved — auto-commit resumed")
+            await _report_state(client, git)
+            conflict_open = False
+
+    ops = engine.evaluate(ts, conflict_open=conflict_open)
+
+    if "commit" in ops and engine.mark_started("commit"):
+        num_files = engine.pending_changes_count
+        prev_detail = _state.get("detail")
+        _state["detail"] = ""
+        committed = await _do_commit(client, git, eff, report_on_error=False, num_files=num_files)
+        if committed:
+            engine.mark_succeeded("commit", committed=True)
+            # Re-evaluate push immediately so onCommit / onCommits fire without waiting.
+            if "push" not in ops and "push" in engine.evaluate(conflict_open=False):
+                ops.append("push")
+        elif _state.get("conflict_state") == "conflict":
+            engine.in_flight.discard("commit")
+            await _report_state(client, git)
+        elif _state.get("detail"):
+            # Commit raised GitError — retry once in 60s, then surface via WS.
+            if engine.mark_failed("commit"):
+                await _report_state(client, git)
+        else:
+            # Working tree was clean — no error, reset commit timer.
+            _state["detail"] = prev_detail or ""
+            engine.mark_succeeded("commit", committed=False)
+
+    if "pull" in ops and engine.mark_started("pull"):
+        pulled = await _do_pull(client, git, eff, report_on_error=False)
+        if pulled:
+            engine.mark_succeeded("pull")
+        elif _state.get("conflict_state") == "conflict":
+            engine.in_flight.discard("pull")
+        elif engine.mark_failed("pull"):
+            await _report_state(client, git)
+
+    if "push" in ops and _state.get("conflict_state") != "conflict" and engine.mark_started("push"):
+        try:
+            st = await git.status(upstream=_upstream_ref())
+        except GitError as exc:
+            st = None
+            logger.debug("[git-sync] status() failed: %s", exc.detail)
+        if st and st["ahead"] > 0 and not st["conflict"]:
+            pull_ok = True
+            if engine.should_pull_before_push():
+                pull_ok = await _do_pull(client, git, eff, report_on_error=False)
+                if pull_ok:
+                    engine.mark_succeeded("pull")
+            if not pull_ok:
+                if _state.get("conflict_state") == "conflict":
+                    # Conflict already surfaced via vault.git.status + notify_git_conflict; do not push.
+                    engine.in_flight.discard("push")
+                elif engine.mark_failed("push"):
+                    await _report_state(client, git)
+            else:
+                pushed = await _do_push(client, git, report_on_error=False)
+                if pushed:
+                    engine.mark_succeeded("push")
+                elif engine.mark_failed("push"):
+                    await _report_state(client, git)
+        else:
+            engine.mark_succeeded("push")
+
+
 async def _sync_loop(client: httpx.AsyncClient, git: GitService) -> None:
-    """Main loop: debounced commits, interval pushes/pulls, conflict pause."""
-    global _pending_change_at
+    """Main loop: condition-driven commits, pulls, pushes, conflict pause (#772)."""
+    global _engine
     vault = Path(settings.vault_path)
-    last_commit = last_push = last_pull = time.monotonic()
+    eff = _effective_settings(vault)
+    _engine = GitConditionEngine(conditions=eff["conditions"], settle_debounce_sec=SETTLE_DEBOUNCE)
+    if _pending_change_at is not None:
+        _engine.last_change_at = _pending_change_at
+
     while not vault_watcher.shutdown_event.is_set():
         if _reload_event is not None and _reload_event.is_set():
             _reload_event.clear()
-            return  # outer loop re-fetches the link
+            return  # outer loop re-fetches the link + stored conditions
         eff = _effective_settings(vault)
+        _engine.update_conditions(eff["conditions"])
         now = time.monotonic()
 
-        conflict_open = _state.get("conflict_state") == "conflict"
-        if conflict_open:
-            async with _op_lock:
-                resolved = not await git.has_conflicts()
-            if resolved:
-                _state["conflict_state"] = None
-                _state["detail"] = "conflict resolved"
-                logger.info("[git-sync] Conflict resolved — auto-commit resumed")
-                await _report_state(client, git)
-        elif (
-            _pending_change_at is not None
-            and now - last_commit >= eff["commit_interval"]
-            and now - _pending_change_at >= SETTLE_DEBOUNCE
-        ):
-            if await _do_commit(client, git, eff):
-                last_commit = time.monotonic()
-                if eff["auto_push"]:
-                    if await _do_push(client, git):
-                        last_push = time.monotonic()
+        await _run_engine_tick(client, git, _engine, eff, now=now)
 
-        if eff["pull_interval"] > 0 and now - last_pull >= eff["pull_interval"]:
-            await _do_pull(client, git, eff)
-            last_pull = time.monotonic()
-
-        if now - last_push >= eff["push_interval"]:
-            try:
-                st = await git.status(upstream=_upstream_ref())
-            except GitError as exc:
-                st = None
-                logger.debug("[git-sync] status() failed: %s", exc.detail)
-            if st and st["ahead"] > 0 and not st["conflict"]:
-                if await _do_push(client, git):
-                    last_push = time.monotonic()
-            else:
-                last_push = now  # re-check on the next interval
-
-        # Sleep until the next plausible deadline; the change listener and
-        # the reload event wake us early.
-        deadlines = [now + 1.0]
-        if _pending_change_at is not None:
-            deadlines.append(max(last_commit + eff["commit_interval"], _pending_change_at + SETTLE_DEBOUNCE))
-        if eff["pull_interval"] > 0:
-            deadlines.append(last_pull + eff["pull_interval"])
-        deadlines.append(last_push + eff["push_interval"])
-        delay = max(0.5, min(deadlines) - time.monotonic())
+        deadline = _engine.next_deadline(time.monotonic())
+        delay = max(0.5, deadline - time.monotonic())
         try:
             if _wake is not None:
                 _wake.clear()
@@ -418,8 +516,22 @@ async def watch_git_sync() -> None:
 
 async def status_snapshot() -> dict:
     """Current sync state for ``GET /git/status``; enriches with a live
-    ``git status`` when a repo is present."""
+    ``git status`` and next-scheduled-op preview when a repo is present."""
     snapshot = dict(_state)
+    vault = Path(settings.vault_path)
+    eff = _effective_settings(vault)
+    snapshot["obsidian_git_detected"] = eff["obsidian_git_detected"]
+    if _engine is not None:
+        snapshot["schedule"] = _engine.next_schedule()
+    else:
+        ac = eff["conditions"]["autoCommit"]
+        ap = eff["conditions"]["autoPush"]
+        snapshot["schedule"] = {
+            "next_commit_in_sec": ac["intervalMin"] * 60 if ac["enabled"] and ac["intervalMin"] else None,
+            "next_push_in_sec": ap["intervalMin"] * 60 if ap["enabled"] and ap["intervalMin"] else None,
+            "pending_changes": 0,
+            "pending_commits": 0,
+        }
     git = _git or GitService(settings.vault_path, token=(_link or {}).get("token"))
     if await git.is_repo():
         try:
@@ -439,7 +551,7 @@ async def status_snapshot() -> dict:
 
 
 async def _manual_op(op: str, message: str | None = None) -> dict:
-    """Shared path for the manual pull/push/commit HTTP endpoints."""
+    """Shared path for the manual pull/push/commit HTTP endpoints (bypasses conditions)."""
     global _pending_change_at
     if not settings.git_sync_enabled:
         return {"ok": False, "detail": "git sync disabled (GIT_SYNC_ENABLED=false)", "lastSync": _state}
@@ -452,12 +564,18 @@ async def _manual_op(op: str, message: str | None = None) -> dict:
             return {"ok": False, "detail": "vault is not a git repo", "lastSync": _state}
         eff = _effective_settings(Path(settings.vault_path))
         if op == "pull":
-            await _do_pull(client, git, eff)
+            if await _do_pull(client, git, eff) and _engine is not None:
+                _engine.mark_succeeded("pull")
         elif op == "push":
-            await _do_push(client, git)
+            if await _do_push(client, git) and _engine is not None:
+                _engine.mark_succeeded("push")
         elif op == "commit":
             _pending_change_at = time.monotonic()
-            await _do_commit(client, git, {**eff, "commit_message": message or eff["commit_message"]})
+            if (
+                await _do_commit(client, git, {**eff, "commit_message": message or eff["commit_message"]})
+                and _engine is not None
+            ):
+                _engine.mark_succeeded("commit")
     return {"ok": _state.get("conflict_state") is None, "detail": _state.get("detail") or "", "lastSync": dict(_state)}
 
 

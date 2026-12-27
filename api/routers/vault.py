@@ -1,5 +1,6 @@
 """Endpoints for triggering generated vault file writes and vault git sync (#768)."""
 
+import json
 import logging
 from datetime import datetime
 from urllib.parse import urlparse
@@ -8,8 +9,9 @@ import httpx
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from models.config import SystemConfig
 from models.vault_git import VaultGitLink, VaultGitSyncState
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from services.auth_service import verify_internal_token
 from services.joidy_vault_writer import restore_goals_from_vault, write_daily, write_objectives, write_skills
 from services.timezone_utils import get_logical_today
@@ -67,6 +69,134 @@ class VaultGitLinkRequest(BaseModel):
 class VaultGitCommitRequest(BaseModel):
     message: str | None = Field(default=None, max_length=500)
     vault_id: str = Field(default=DEFAULT_VAULT_ID, max_length=100)
+
+
+class AutoCommitConditions(BaseModel):
+    """Commit trigger settings (#772). Disabled = enabled: false (never 0)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = True
+    intervalMin: int | None = Field(default=15, ge=1)
+    onChanges: int | None = Field(default=5, ge=1)
+    onSave: bool = False
+    onIdleSec: int | None = Field(default=None, ge=1)
+
+
+class AutoPushConditions(BaseModel):
+    """Push trigger settings (#772). Disabled = enabled: false (never 0)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = True
+    intervalMin: int | None = Field(default=60, ge=1)
+    onCommit: bool = False
+    onCommits: int | None = Field(default=None, ge=1)
+
+
+class AutoPullConditions(BaseModel):
+    """Pull trigger settings (#772). Disabled = enabled: false (never 0)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = True
+    intervalMin: int | None = Field(default=None, ge=1)
+    onStartup: bool = True
+    beforePush: bool = True
+
+
+class GitSyncConditions(BaseModel):
+    """Per-vault automated commit/push/pull trigger conditions (#772).
+
+    Defaults: commit on 5 changes or 15min idle/interval, push hourly (60min).
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    autoCommit: AutoCommitConditions = Field(default_factory=AutoCommitConditions)
+    autoPush: AutoPushConditions = Field(default_factory=AutoPushConditions)
+    autoPull: AutoPullConditions = Field(default_factory=AutoPullConditions)
+    commitMessage: str = Field(default="vault sync: {{date}}", min_length=1, max_length=500)
+    ignoreObsidianGitConfig: bool = False
+
+
+_UNLINKED_CONDITIONS_PREFIX = "vault_git_conditions:"
+
+
+def _unlinked_conditions_key(vault_id: str) -> str:
+    return f"{_UNLINKED_CONDITIONS_PREFIX}{vault_id}"
+
+
+def _read_raw_conditions(db: Session, vault_id: str) -> dict | None:
+    """Read raw stored conditions dict (may include private ``_explicit`` key)."""
+    link = _get_link(db, vault_id)
+    if link is not None and isinstance(link.conditions, dict):
+        return dict(link.conditions)
+    row = db.query(SystemConfig).filter(SystemConfig.key == _unlinked_conditions_key(vault_id)).first()
+    if row is not None and row.value:
+        try:
+            parsed = json.loads(str(row.value))
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            logger.debug("Unreadable fallback conditions for vault %s", vault_id)
+    return None
+
+
+def _parse_conditions(raw: dict | None) -> tuple[GitSyncConditions, set[str]]:
+    """Split a raw stored dict into a validated ``GitSyncConditions`` + explicit field set."""
+    if not raw:
+        return GitSyncConditions(), set()
+    explicit = set(raw.get("_explicit") or [])
+    clean = {k: v for k, v in raw.items() if k != "_explicit"}
+    return GitSyncConditions.model_validate(clean), explicit
+
+
+def _merge_conditions(
+    existing: GitSyncConditions,
+    existing_explicit: set[str],
+    incoming: GitSyncConditions,
+) -> tuple[GitSyncConditions, set[str]]:
+    """Merge fields explicitly present in ``incoming`` onto ``existing`` and
+    record their dotted paths as user-explicit so they beat obsidian-git."""
+    merged = existing.model_dump()
+    explicit = set(existing_explicit)
+
+    for section in ("autoCommit", "autoPush", "autoPull"):
+        if section in incoming.model_fields_set:
+            sub = getattr(incoming, section)
+            sub_dump = sub.model_dump()
+            for field in sub.model_fields_set:
+                merged[section][field] = sub_dump[field]
+                explicit.add(f"{section}.{field}")
+
+    for top_field in ("commitMessage", "ignoreObsidianGitConfig"):
+        if top_field in incoming.model_fields_set:
+            merged[top_field] = getattr(incoming, top_field)
+            explicit.add(top_field)
+
+    return GitSyncConditions.model_validate(merged), explicit
+
+
+def _write_raw_conditions(db: Session, vault_id: str, conditions: GitSyncConditions, explicit: set[str]) -> None:
+    """Persist conditions in ``vault_git_link.conditions`` (or SystemConfig fallback if unlinked)."""
+    stored = conditions.model_dump()
+    stored["_explicit"] = sorted(explicit)
+    link = _get_link(db, vault_id)
+    if link is not None:
+        link.conditions = stored
+        fallback = db.query(SystemConfig).filter(SystemConfig.key == _unlinked_conditions_key(vault_id)).first()
+        if fallback is not None:
+            db.delete(fallback)
+    else:
+        key = _unlinked_conditions_key(vault_id)
+        row = db.query(SystemConfig).filter(SystemConfig.key == key).first()
+        serialized = json.dumps(stored)
+        if row is None:
+            db.add(SystemConfig(key=key, value=serialized))
+        else:
+            row.value = serialized  # type: ignore[assignment]
+    db.commit()
 
 
 class VaultGitStateReport(BaseModel):
@@ -186,6 +316,16 @@ async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(ge
     link = _get_link(db, payload.vault_id)
     if link is None:
         link = VaultGitLink(vault_id=payload.vault_id, repo_url=repo_url)
+        # Migrate any conditions configured before the repo was linked (#772).
+        fallback = db.query(SystemConfig).filter(SystemConfig.key == _unlinked_conditions_key(payload.vault_id)).first()
+        if fallback is not None and fallback.value:
+            try:
+                parsed = json.loads(str(fallback.value))
+                if isinstance(parsed, dict):
+                    link.conditions = parsed
+            except Exception:
+                logger.debug("Ignoring unreadable fallback conditions for vault %s", payload.vault_id)
+            db.delete(fallback)
         db.add(link)
     else:
         link.repo_url = repo_url
@@ -258,24 +398,62 @@ async def vault_git_commit(payload: VaultGitCommitRequest | None = None):
     return await _proxy_git_op("/git/commit", {"message": payload.message if payload else None})
 
 
+@router.get("/git/conditions", response_model=GitSyncConditions)
+def get_vault_git_conditions(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+    """Return per-vault git-sync trigger conditions; always 200 (#772)."""
+    conditions, _ = _parse_conditions(_read_raw_conditions(db, vault_id))
+    return conditions
+
+
+@router.put("/git/conditions", response_model=GitSyncConditions)
+async def update_vault_git_conditions(
+    payload: GitSyncConditions,
+    vault_id: str = DEFAULT_VAULT_ID,
+    db: Session = Depends(get_db),
+):
+    """Update per-vault git-sync trigger conditions; always 200 (#772)."""
+    existing, existing_explicit = _parse_conditions(_read_raw_conditions(db, vault_id))
+    merged, explicit = _merge_conditions(existing, existing_explicit, payload)
+    _write_raw_conditions(db, vault_id, merged, explicit)
+    await _notify_worker_reload()
+    return merged
+
+
+@router.post("/git/conditions/reset", response_model=GitSyncConditions)
+async def reset_vault_git_conditions(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+    """Reset per-vault git-sync trigger conditions to defaults; always 200 (#772)."""
+    link = _get_link(db, vault_id)
+    if link is not None:
+        link.conditions = None
+    fallback = db.query(SystemConfig).filter(SystemConfig.key == _unlinked_conditions_key(vault_id)).first()
+    if fallback is not None:
+        db.delete(fallback)
+    db.commit()
+    await _notify_worker_reload()
+    return GitSyncConditions()
+
+
 @router.get("/git/internal/link", dependencies=[Depends(_require_internal)])
 def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
-    """Worker-facing link lookup: repo coordinates + resolved auth token."""
+    """Worker-facing link lookup: repo coordinates, resolved auth token, and conditions."""
     link = _get_link(db, vault_id)
     if link is None:
         return {"linked": False}
+    conditions, explicit = _parse_conditions(link.conditions if isinstance(link.conditions, dict) else None)
     return {
         "linked": True,
         "repo_url": link.repo_url,
         "branch": link.branch,
         "token": _resolve_git_token(link),
+        "conditions": conditions.model_dump() if link.conditions is not None else None,
+        "explicit_fields": sorted(explicit),
     }
 
 
 @router.post("/git/internal/state", dependencies=[Depends(_require_internal)])
 def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends(get_db)):
     """Worker-facing sync-state report: persisted + broadcast as
-    ``vault.git.status`` over WebSocket (#768)."""
+    ``vault.git.status`` (and ``notify_git_conflict`` on conflicts) over WebSocket (#768, #772)."""
     st = _get_state(db, payload.vault_id)
     if st is None:
         st = VaultGitSyncState(vault_id=payload.vault_id)
@@ -290,5 +468,14 @@ def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends
     st.last_push_at = payload.last_push_at
     st.last_pull_at = payload.last_pull_at
     db.commit()
-    websocket.broadcast_vault_git_status({"vault_id": payload.vault_id, "state": _state_payload(None, st)["lastSync"]})
+    last_sync = _state_payload(None, st)["lastSync"]
+    websocket.broadcast_vault_git_status({"vault_id": payload.vault_id, "state": last_sync})
+    if payload.conflict_state == "conflict":
+        websocket.broadcast_git_conflict(
+            {
+                "vault_id": payload.vault_id,
+                "detail": payload.detail or "git pull conflict detected",
+                "state": last_sync,
+            }
+        )
     return {"ok": True}

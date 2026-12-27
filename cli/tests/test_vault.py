@@ -76,3 +76,64 @@ def test_vault_op_error_propagates(invoke, api):
     api.respond["fn"] = lambda req: httpx.Response(503, json={"detail": "worker unreachable"})
     result = invoke("vault", "pull")
     assert result.exit_code != 0
+
+
+CONDITIONS_RESP = {
+    "autoCommit": {"enabled": True, "intervalMin": 15, "onChanges": 5, "onSave": False, "onIdleSec": None},
+    "autoPush": {"enabled": True, "intervalMin": 60, "onCommit": False, "onCommits": None},
+    "autoPull": {"enabled": True, "intervalMin": None, "onStartup": True, "beforePush": True},
+    "commitMessage": "vault sync: {{date}}",
+    "ignoreObsidianGitConfig": False,
+}
+
+
+def test_vault_conditions_get(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=CONDITIONS_RESP)
+    result = invoke("vault", "conditions", "get")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "GET"
+    assert req.url.path == "/vault/git/conditions"
+    assert output_json(result)["autoCommit"]["intervalMin"] == 15
+
+
+def test_vault_conditions_set(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=CONDITIONS_RESP)
+    result = invoke(
+        "vault",
+        "conditions",
+        "set",
+        "--commit-interval-min",
+        "10",
+        "--commit-on-changes",
+        "3",
+        "--no-auto-push",
+        "--commit-message",
+        "backup: {{date}}",
+        "--ignore-obsidian-git",
+    )
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "PUT"
+    assert req.url.path == "/vault/git/conditions"
+    body = last_body(api)
+    assert body == {
+        "autoCommit": {"intervalMin": 10, "onChanges": 3},
+        "autoPush": {"enabled": False},
+        "commitMessage": "backup: {{date}}",
+        "ignoreObsidianGitConfig": True,
+    }
+
+
+def test_vault_conditions_set_requires_option(invoke):
+    result = invoke("vault", "conditions", "set")
+    assert result.exit_code == 2
+
+
+def test_vault_conditions_reset(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=CONDITIONS_RESP)
+    result = invoke("vault", "conditions", "reset", "--yes")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "POST"
+    assert req.url.path == "/vault/git/conditions/reset"

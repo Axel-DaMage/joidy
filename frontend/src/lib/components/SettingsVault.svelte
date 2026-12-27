@@ -1,6 +1,7 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
+  import SettingsVaultGitConditions from './SettingsVaultGitConditions.svelte';
 
   interface Props {
     systemConfig: SystemConfig;
@@ -125,6 +126,7 @@
   <p class="hint">
     Joidy escribe sus archivos generados en las carpetas configuradas arriba. Las notas de usuario nunca se sobrescriben.
   </p>
+  <SettingsVaultGitConditions />
 </div>
 
 <style>
