@@ -278,7 +278,7 @@ def _validated_source_path(
 def list_notes(
     response: Response,
     skip: int = Query(0, ge=0),
-    limit: int = Query(1000, ge=1, le=1000),
+    limit: int = Query(100, ge=1, le=1000),
     tag: str | None = None,
     source_path: str | None = None,
     db: Session = Depends(get_db),
