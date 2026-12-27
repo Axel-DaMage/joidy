@@ -404,3 +404,96 @@ def test_webhook_jwt_fallback_rejects_invalid_token(client, db_session):
         headers={"Authorization": "Bearer invalid-token"},
     )
     assert resp.status_code == 401
+
+
+# ── Payload validation & OpenAPI contract tests (#2047) ────────────────────────
+
+
+@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.auth_password", "")
+def test_legacy_webhook_rejects_malformed_payloads_with_422(client, db_session):
+    """#2047: malformed legacy webhook bodies return 422, never 500."""
+    bad_payloads = [
+        {},
+        {"note_id": None},
+        {"note_id": 0},
+        {"note_id": -5},
+        {"note_id": "not-an-int"},
+        {"note_id": 1, "remote_mtime": "not-a-timestamp"},
+        {"note_id": 1, "remote_mtime": {"nested": 123}},
+        {"note_id": 1, "remote_mtime": -1},
+        {"note_id": 1, "remote_mtime": 10**20},
+        {"note_id": 1, "path": "a" * 4097},
+        "not-a-json-object",
+        [1, 2, 3],
+    ]
+    for bad in bad_payloads:
+        resp = client.post("/webhook/obsidian/legacy", json=bad)
+        assert resp.status_code == 422, f"expected 422 for {bad!r}, got {resp.status_code}: {resp.text}"
+        assert resp.json().get("detail")
+
+
+@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.auth_password", "")
+def test_legacy_webhook_accepts_float_and_missing_remote_mtime(client, db_session):
+    """#2047: valid float remote_mtime and omitted remote_mtime succeed."""
+    note = _create_auto_note(db_session)
+
+    resp = client.post(
+        "/webhook/obsidian/legacy",
+        json={"note_id": note.id, "path": "/vault/float.md", "remote_mtime": 1_700_000_000.5},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok", "note_id": note.id, "conflict": False}
+
+    resp_none = client.post("/webhook/obsidian/legacy", json={"note_id": note.id})
+    assert resp_none.status_code == 200
+    assert resp_none.json() == {"status": "ok", "note_id": note.id, "conflict": False}
+
+
+@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.auth_password", "")
+def test_webhook_rejects_malformed_payloads_with_422(client, db_session):
+    """#2047: bounded Pydantic fields on POST /webhook/obsidian reject bad input with 422."""
+    bad_payloads = [
+        {"event": "create", "path": "", "content": "x"},
+        {"event": "create", "path": "a" * 4097, "content": "x"},
+        {"event": "create", "path": "/vault/n.md", "content": "x", "mtime": "not-an-int"},
+        {"event": "create", "path": "/vault/n.md", "content": "x", "mtime": -1},
+        {"event": "create", "path": "/vault/n.md", "content": "x", "mtime": 10**20},
+        "not-an-object",
+    ]
+    for bad in bad_payloads:
+        resp = client.post("/webhook/obsidian", json=bad)
+        assert resp.status_code == 422, f"expected 422 for {bad!r}, got {resp.status_code}: {resp.text}"
+        assert resp.json().get("detail")
+
+
+def test_obsidian_webhook_openapi_contracts(client):
+    """#2047: OpenAPI documents typed request & response models for both webhook endpoints."""
+    schema = client.app.openapi()
+    paths = schema["paths"]
+    components = schema["components"]["schemas"]
+
+    legacy_post = paths["/webhook/obsidian/legacy"]["post"]
+    legacy_req_ref = legacy_post["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+    assert legacy_req_ref == "#/components/schemas/ObsidianLegacyWebhookIn"
+    legacy_resp_ref = legacy_post["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    assert legacy_resp_ref == "#/components/schemas/ObsidianLegacyWebhookOut"
+
+    legacy_props = components["ObsidianLegacyWebhookIn"]["properties"]
+    assert legacy_props["note_id"]["minimum"] == 1
+    assert "remote_mtime" in legacy_props
+    assert "path" in legacy_props
+
+    modern_post = paths["/webhook/obsidian"]["post"]
+    assert (
+        modern_post["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+        == "#/components/schemas/ObsidianWebhookIn"
+    )
+    assert (
+        modern_post["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+        == "#/components/schemas/ObsidianWebhookOut"
+    )
+    modern_props = components["ObsidianWebhookIn"]["properties"]
+    assert modern_props["path"]["maxLength"] == 4096
