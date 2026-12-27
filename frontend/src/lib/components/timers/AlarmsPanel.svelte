@@ -13,6 +13,7 @@
     toggleAlarm,
     type Alarm,
   } from '$lib/stores/timers';
+  import Switch from '$lib/components/Switch.svelte';
 
   // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
   const { onEdit }: { onEdit: (alarm: Alarm) => void } = $props();
@@ -68,7 +69,7 @@
   {:else}
     {#if $alarmGroups.upcoming.length > 0}
       <div class="group">
-        <span class="group-label muted">{$t('timers.alarm.upcoming')}</span>
+        <span class="label">{$t('timers.alarm.upcoming')}</span>
         <ul class="alarm-list">
           {#each $alarmGroups.upcoming as entry (entry.alarm.id)}
             {@const a = entry.alarm}
@@ -92,15 +93,12 @@
                 <span class="next-fire mono">{nextFireLabel(entry.at)}</span>
               </button>
               <div class="alarm-actions">
-                <label class="switch" title={$t('timers.alarm.toggle')}>
-                  <input
-                    type="checkbox"
-                    checked={a.enabled}
-                    onchange={(e) => toggleAlarm(a.id, e.currentTarget.checked)}
-                    aria-label={$t('timers.alarm.toggle')}
-                  />
-                  <span class="slider"></span>
-                </label>
+                <Switch
+                  checked={a.enabled}
+                  title={$t('timers.alarm.toggle')}
+                  ariaLabel={$t('timers.alarm.toggle')}
+                  onchange={(enabled) => toggleAlarm(a.id, enabled)}
+                />
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon"
@@ -122,7 +120,7 @@
 
     {#if $alarmGroups.inactive.length > 0}
       <div class="group">
-        <span class="group-label muted">{$t('timers.alarm.inactive')}</span>
+        <span class="label">{$t('timers.alarm.inactive')}</span>
         <ul class="alarm-list">
           {#each $alarmGroups.inactive as a (a.id)}
             <li class="alarm-row off">
@@ -139,15 +137,12 @@
                 </span>
               </button>
               <div class="alarm-actions">
-                <label class="switch" title={$t('timers.alarm.toggle')}>
-                  <input
-                    type="checkbox"
-                    checked={a.enabled}
-                    onchange={(e) => toggleAlarm(a.id, e.currentTarget.checked)}
-                    aria-label={$t('timers.alarm.toggle')}
-                  />
-                  <span class="slider"></span>
-                </label>
+                <Switch
+                  checked={a.enabled}
+                  title={$t('timers.alarm.toggle')}
+                  ariaLabel={$t('timers.alarm.toggle')}
+                  onchange={(enabled) => toggleAlarm(a.id, enabled)}
+                />
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon"
@@ -188,12 +183,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--s1_5);
-  }
-  .group-label {
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
   }
   .alarm-list {
     list-style: none;
@@ -271,56 +260,8 @@
   .btn-icon.danger:hover {
     color: var(--error);
   }
-
-  /* Toggle switch */
-  .switch {
-    position: relative;
-    display: inline-block;
-    width: 36px;
-    height: 20px;
-    margin-right: var(--s1);
-    flex-shrink: 0;
-  }
-  .switch input {
-    opacity: 0;
-    width: 0;
-    height: 0;
-    position: absolute;
-  }
-  .slider {
-    position: absolute;
-    inset: 0;
-    border-radius: var(--r-full);
-    background: var(--border);
-    transition: background var(--t-fast);
-    cursor: pointer;
-  }
-  .slider::before {
-    content: '';
-    position: absolute;
-    width: 14px;
-    height: 14px;
-    left: 3px;
-    top: 3px;
-    border-radius: 50%;
-    background: var(--text-primary);
-    transition: transform var(--t-fast);
-  }
-  .switch input:checked + .slider {
-    background: var(--xp);
-  }
-  .switch input:checked + .slider::before {
-    transform: translateX(16px);
-    background: var(--xp-contrast-text, var(--bg));
-  }
-  .switch input:focus-visible + .slider {
-    outline: 2px solid var(--xp-2);
-    outline-offset: 2px;
-  }
   @media (prefers-reduced-motion: reduce) {
-    .alarm-row,
-    .slider,
-    .slider::before {
+    .alarm-row {
       transition: none;
     }
   }

@@ -11,7 +11,7 @@
     "gmail": "Gmail",
     "calendar": "Calendario",
     "analytics": "Analítica",
-    "timers": "Reloj",
+    "timers": "Tiempo",
     "focus": "Enfoque",
     "strava": "Strava",
     "contacts": "Contactos",
@@ -2112,8 +2112,8 @@
     "topPages": "Páginas más visitadas"
   },
   "timers": {
-    "title": "Reloj",
-    "pageTitle": "Reloj — Joidy",
+    "title": "Tiempo",
+    "pageTitle": "Tiempo — Joidy",
     "tabs": {
       "alarms": "Alarmas",
       "timers": "Temporizadores",
@@ -2233,7 +2233,7 @@
       "restart": "Reiniciar"
     },
     "statusbar": {
-      "open": "Abrir Reloj",
+      "open": "Abrir Tiempo",
       "moreActive": "{count} activos"
     }
   },

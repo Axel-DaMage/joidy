@@ -11,7 +11,7 @@
     "gmail": "Gmail",
     "calendar": "Calendar",
     "analytics": "Analytics",
-    "timers": "Clock",
+    "timers": "Time",
     "focus": "Focus",
     "strava": "Strava",
     "contacts": "Contacts",
@@ -2112,8 +2112,8 @@
     "topPages": "Top pages"
   },
   "timers": {
-    "title": "Clock",
-    "pageTitle": "Clock — Joidy",
+    "title": "Time",
+    "pageTitle": "Time — Joidy",
     "tabs": {
       "alarms": "Alarms",
       "timers": "Timers",
@@ -2233,7 +2233,7 @@
       "restart": "Restart"
     },
     "statusbar": {
-      "open": "Open Clock",
+      "open": "Open Time",
       "moreActive": "{count} active"
     }
   },

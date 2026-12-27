@@ -22,8 +22,19 @@
     stopwatch,
     stopwatchElapsed,
   } from '$lib/stores/timers';
+  import { rise } from '$lib/utils/motion';
+  import ProgressRing from './ProgressRing.svelte';
 
   type HeroKind = 'alarm' | 'timer' | 'stopwatch' | 'clock';
+  type TimeHubSection = 'timers' | 'stopwatch' | 'alarms';
+
+  /** Jumps to a Time Hub tab — the page owns the tab strip. */
+  const {
+    onNavigate = undefined,
+  }: {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onNavigate?: (section: TimeHubSection) => void;
+  } = $props();
 
   /** Pick the most imminent thing on the dashboard: soonest of next alarm vs
    *  running timers; fall back to an active stopwatch, then the wall clock. */
@@ -60,12 +71,6 @@
     return Math.max(0, Math.min(1, ($nextTimer?.remainingMs ?? 0) / tm.totalMs));
   });
 
-  function scrollToSection(id: string) {
-    document
-      .getElementById(id)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
   // Quick actions honor the user's pomodoro prefs (store defaults 25/5 apply
   // until hydration) — read at click time, no new persistence (#1890).
   function startPomodoro() {
@@ -74,28 +79,17 @@
   function startBreak() {
     addTimer($t('timers.timer.shortBreak'), get(breakMins) * 60_000);
   }
-
-  // SVG ring geometry (shared size with the timer cards).
-  const R = 34;
-  const CIRC = 2 * Math.PI * R;
 </script>
 
-<div class="hero card">
+<div class="hero card" in:rise>
   <div class="hero-main">
     {#if kind === 'timer' && $nextTimer}
-      <div class="hero-ring" aria-hidden="true">
-        <svg viewBox="0 0 80 80">
-          <circle cx="40" cy="40" r={R} class="ring-bg" />
-          <circle
-            cx="40"
-            cy="40"
-            r={R}
-            class="ring-fg"
-            style:stroke={$nextTimer.timer.color || null}
-            stroke-dasharray={CIRC}
-            stroke-dashoffset={CIRC * (1 - timerProgress)}
-          />
-        </svg>
+      <div class="hero-ring">
+        <ProgressRing
+          size={64}
+          progress={timerProgress}
+          color={$nextTimer.timer.color || null}
+        />
       </div>
     {:else}
       <div class="hero-icon" aria-hidden="true">
@@ -110,7 +104,7 @@
     {/if}
 
     <div class="hero-text">
-      <span class="eyebrow">
+      <span class="label">
         {#if kind === 'alarm'}
           {$t('timers.hero.nextAlarm')} · {alarmTime}
         {:else if kind === 'timer'}
@@ -184,7 +178,7 @@
       <button
         type="button"
         class="btn"
-        onclick={() => scrollToSection('timers-section-alarms')}
+        onclick={() => onNavigate?.('alarms')}
       >
         <ArrowDownToLine size={14} />
         {$t('timers.sections.alarms')}
@@ -245,39 +239,13 @@
     background: color-mix(in srgb, var(--xp) 8%, transparent);
   }
   .hero-ring {
-    width: 64px;
-    height: 64px;
     flex-shrink: 0;
-  }
-  .hero-ring svg {
-    width: 100%;
-    height: 100%;
-    transform: rotate(-90deg);
-  }
-  .ring-bg {
-    fill: none;
-    stroke: var(--border);
-    stroke-width: 5;
-  }
-  .ring-fg {
-    fill: none;
-    stroke: var(--xp);
-    stroke-width: 5;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.25s linear;
   }
   .hero-text {
     display: flex;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
-  }
-  .eyebrow {
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    color: var(--text-muted);
   }
   .hero-time {
     font-size: clamp(30px, 5vw, 42px);
@@ -297,10 +265,5 @@
     align-items: center;
     gap: var(--s2);
     flex-wrap: wrap;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ring-fg {
-      transition: none;
-    }
   }
 </style>

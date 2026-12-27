@@ -121,10 +121,10 @@
       <table>
         <thead>
           <tr>
-            <th>{$t('timers.stopwatch.lapCol')}</th>
-            <th>{$t('timers.stopwatch.delta')}</th>
-            <th>{$t('timers.stopwatch.lapTime')}</th>
-            <th>{$t('timers.stopwatch.total')}</th>
+            <th class="label">{$t('timers.stopwatch.lapCol')}</th>
+            <th class="label">{$t('timers.stopwatch.delta')}</th>
+            <th class="label">{$t('timers.stopwatch.lapTime')}</th>
+            <th class="label">{$t('timers.stopwatch.total')}</th>
           </tr>
         </thead>
         <tbody>
@@ -132,7 +132,7 @@
             <tr class="current">
               <td class="mono">
                 {laps.length + 1}
-                <span class="tag live">{$t('timers.stopwatch.currentLap')}</span>
+                <span class="tag-chip live">{$t('timers.stopwatch.currentLap')}</span>
               </td>
               <td class="mono">—</td>
               <td class="mono">{formatStopwatch(currentLapMs)}</td>
@@ -145,10 +145,10 @@
               <td class="mono">
                 {lap.n}
                 {#if lap.n === bestWorst.fastest}
-                  <span class="tag fast">{$t('timers.stopwatch.fastest')}</span>
+                  <span class="tag-chip fast">{$t('timers.stopwatch.fastest')}</span>
                 {/if}
                 {#if lap.n === bestWorst.slowest}
-                  <span class="tag slow">{$t('timers.stopwatch.slowest')}</span>
+                  <span class="tag-chip slow">{$t('timers.stopwatch.slowest')}</span>
                 {/if}
               </td>
               <td class="mono delta" class:pos={d !== null && d > 0} class:neg={d !== null && d < 0}>
@@ -203,11 +203,6 @@
   }
   th {
     text-align: left;
-    font-weight: 600;
-    color: var(--text-muted);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
     padding: var(--s1_5) var(--s3);
     border-bottom: 1px solid var(--border);
   }
@@ -234,22 +229,29 @@
   .delta.neg {
     color: var(--success);
   }
-  .tag {
+  /* Lap status chips — global .tag-chip base + semantic tint modifiers
+     (replaces the bespoke tinted .tag system, #2092). */
+  .tag-chip {
+    cursor: default;
+    margin-left: var(--s1_5);
     font-size: 9px;
     font-weight: 700;
     text-transform: uppercase;
-    margin-left: var(--s1_5);
     padding: 1px var(--s1_5);
-    border-radius: var(--r);
   }
-  .tag.fast {
+  .tag-chip.fast {
     background: color-mix(in srgb, var(--success) 15%, transparent);
+    color: var(--success);
+    border-color: transparent;
   }
-  .tag.slow {
+  .tag-chip.slow {
     background: color-mix(in srgb, var(--error) 15%, transparent);
+    color: var(--error);
+    border-color: transparent;
   }
-  .tag.live {
+  .tag-chip.live {
     background: color-mix(in srgb, var(--xp) 15%, transparent);
     color: var(--xp-2);
+    border-color: transparent;
   }
 </style>

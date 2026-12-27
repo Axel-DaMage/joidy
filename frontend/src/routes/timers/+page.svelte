@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { AlarmClock, Timer, Hourglass, Plus } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import AlarmsPanel from '$lib/components/timers/AlarmsPanel.svelte';
@@ -8,7 +8,12 @@
   import NextUpHero from '$lib/components/timers/NextUpHero.svelte';
   import AlarmEditorModal from '$lib/components/timers/AlarmEditorModal.svelte';
   import { initTimersEngine, saveAlarm, type Alarm } from '$lib/stores/timers';
+  import { appHeaderTabs } from '$lib/stores/appHeader';
+  import { rise } from '$lib/utils/motion';
 
+  type TimeHubTab = 'timers' | 'stopwatch' | 'alarms';
+
+  let tab = $state<TimeHubTab>('timers');
   let editorOpen = $state(false);
   let editing = $state<Alarm | null>(null);
 
@@ -26,6 +31,26 @@
     editing = null;
   }
 
+  // Page identity + tool tabs live in the global app header; cleared on
+  // unmount so the next route owns the strip.
+  $effect(() => {
+    appHeaderTabs.set({
+      label: $t('timers.title'),
+      activeId: tab,
+      onSelect: (id) => {
+        if (id === 'timers' || id === 'stopwatch' || id === 'alarms') {
+          tab = id;
+        }
+      },
+      tabs: [
+        { id: 'timers', label: $t('timers.tabs.timers'), icon: Timer },
+        { id: 'stopwatch', label: $t('timers.tabs.stopwatch'), icon: Hourglass },
+        { id: 'alarms', label: $t('timers.tabs.alarms'), icon: AlarmClock },
+      ],
+    });
+  });
+  onDestroy(() => appHeaderTabs.set(null));
+
   onMount(() => {
     initTimersEngine();
   });
@@ -36,13 +61,15 @@
 </svelte:head>
 
 <div class="timers-page">
-  <NextUpHero />
+  <!-- "What's next" stays visible across tabs — it summarizes all three
+       tools and its alarm shortcut switches to the Alarms tab. -->
+  <NextUpHero onNavigate={(id) => (tab = id)} />
 
-  <div class="dash-grid">
+  {#if tab === 'timers'}
     <section
       class="panel card"
-      id="timers-section-timers"
       aria-label={$t('timers.sections.timers')}
+      in:rise
     >
       <header class="panel-head">
         <Timer size={15} strokeWidth={1.8} />
@@ -50,37 +77,35 @@
       </header>
       <TimersPanel />
     </section>
-
-    <div class="side-col">
-      <section
-        class="panel card"
-        id="timers-section-alarms"
-        aria-label={$t('timers.sections.alarms')}
-      >
-        <header class="panel-head">
-          <AlarmClock size={15} strokeWidth={1.8} />
-          <h2>{$t('timers.sections.alarms')}</h2>
-          <button type="button" class="btn btn-ghost head-action" onclick={openNewAlarm}>
-            <Plus size={14} />
-            {$t('timers.alarm.new')}
-          </button>
-        </header>
-        <AlarmsPanel onEdit={openEditAlarm} />
-      </section>
-
-      <section
-        class="panel card"
-        id="timers-section-stopwatch"
-        aria-label={$t('timers.sections.stopwatch')}
-      >
-        <header class="panel-head">
-          <Hourglass size={15} strokeWidth={1.8} />
-          <h2>{$t('timers.sections.stopwatch')}</h2>
-        </header>
-        <StopwatchPanel />
-      </section>
-    </div>
-  </div>
+  {:else if tab === 'stopwatch'}
+    <section
+      class="panel card"
+      aria-label={$t('timers.sections.stopwatch')}
+      in:rise
+    >
+      <header class="panel-head">
+        <Hourglass size={15} strokeWidth={1.8} />
+        <h2>{$t('timers.sections.stopwatch')}</h2>
+      </header>
+      <StopwatchPanel />
+    </section>
+  {:else}
+    <section
+      class="panel card"
+      aria-label={$t('timers.sections.alarms')}
+      in:rise
+    >
+      <header class="panel-head">
+        <AlarmClock size={15} strokeWidth={1.8} />
+        <h2>{$t('timers.sections.alarms')}</h2>
+        <button type="button" class="btn btn-ghost head-action" onclick={openNewAlarm}>
+          <Plus size={14} />
+          {$t('timers.alarm.new')}
+        </button>
+      </header>
+      <AlarmsPanel onEdit={openEditAlarm} />
+    </section>
+  {/if}
 </div>
 
 {#if editorOpen}
@@ -107,30 +132,13 @@
     height: 100%;
     overflow-y: auto;
   }
-  .dash-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: var(--s3);
-    align-items: stretch;
-    flex: 1;
-  }
-  .side-col {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s3);
-    min-width: 0;
-  }
-  /* The alarms panel absorbs the column's leftover height so the grid reads
-     as one filled block instead of trailing empty space. */
-  .side-col > .panel:first-child {
-    flex: 1;
-  }
   .panel {
     padding: var(--s3);
     display: flex;
     flex-direction: column;
     gap: var(--s3);
     min-width: 0;
+    flex: 1;
   }
   .panel-head {
     display: flex;
@@ -149,10 +157,5 @@
     margin-left: auto;
     padding: var(--s1) var(--s2);
     font-size: 12px;
-  }
-  @media (max-width: 980px) {
-    .dash-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 </style>
