@@ -187,14 +187,14 @@ async def _api_get(url: str, params: dict | None = None) -> Any:
         return r.json()
 
 
-async def get_orgs() -> list[dict]:
+async def get_orgs() -> list[dict[str, Any]]:
     """Organizations the authenticated user belongs to (``GET /user/orgs``)."""
-    return await _api_get("/user/orgs", {"per_page": 100})
+    return list(await _api_get("/user/orgs", {"per_page": 100}))
 
 
-async def get_org(org: str) -> dict:
+async def get_org(org: str) -> dict[str, Any]:
     """Organization details (``GET /orgs/{org}``)."""
-    return await _api_get(f"/orgs/{org}")
+    return dict(await _api_get(f"/orgs/{org}"))
 
 
 async def get_org_repos(
@@ -204,11 +204,13 @@ async def get_org_repos(
     per_page: int = 30,
     type_: str = "all",
     sort: str = "updated",
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Organization repos (``GET /orgs/{org}/repos``), pass-through pagination."""
-    return await _api_get(
-        f"/orgs/{org}/repos",
-        {"page": page, "per_page": per_page, "type": type_, "sort": sort},
+    return list(
+        await _api_get(
+            f"/orgs/{org}/repos",
+            {"page": page, "per_page": per_page, "type": type_, "sort": sort},
+        )
     )
 
 
@@ -218,11 +220,13 @@ async def get_org_repo_branches(
     *,
     page: int = 1,
     per_page: int = 30,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Branch list for an org repo (``GET /repos/{org}/{repo}/branches``)."""
-    return await _api_get(
-        f"/repos/{org}/{repo}/branches",
-        {"page": page, "per_page": per_page},
+    return list(
+        await _api_get(
+            f"/repos/{org}/{repo}/branches",
+            {"page": page, "per_page": per_page},
+        )
     )
 
 

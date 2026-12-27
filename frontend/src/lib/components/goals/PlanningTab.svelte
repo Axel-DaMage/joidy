@@ -65,11 +65,11 @@
   import { localDayKey } from '$lib/utils/date';
   import { showNotification } from '$lib/stores/notifications';
   import {
-    TEMPORALITY_LABELS,
     getGoalColor,
     getGoalStatusOnDate,
     isAssignedOnDate,
     isListGoal,
+    temporalityLabels,
     type GoalsPoolFilter,
   } from '$lib/utils/goalsDerived';
   import { logger } from '$lib/utils/logger';
@@ -488,7 +488,7 @@
               : getGoalColor(g),
         done: status === 'COMPLETED',
         removable: true,
-        meta: TEMPORALITY_LABELS[g.temporality] || g.temporality,
+        meta: temporalityLabels($t)[g.temporality] || g.temporality,
         title: g.title,
         payload: g,
       });
@@ -678,7 +678,7 @@
             </span>
             {#if goal.temporality !== 'ONEOFF'}
               <span class="pln-item-temp" style="color: {getGoalColor(goal)}"
-                >{TEMPORALITY_LABELS[goal.temporality] || goal.temporality}</span
+                >{temporalityLabels($t)[goal.temporality] || goal.temporality}</span
               >
             {/if}
             {#if goal.note_id}
@@ -744,14 +744,14 @@
         {#if filteredGoals.length > 0}
           <div class="planning-section-header">
             {temp === 'DAILY'
-              ? 'Día'
+              ? $t('goalsPage.periodDay')
               : temp === 'WEEKLY'
-                ? 'Semana'
+                ? $t('goalsPage.viewWeek')
                 : temp === 'MONTHLY'
-                  ? 'Mes'
+                  ? $t('goalsPage.viewMonth')
                   : temp === 'ANNUAL'
-                    ? 'Año'
-                    : 'Único'}
+                    ? $t('goalsPage.periodYear')
+                    : $t('goalsPage.temporality.ONEOFF')}
           </div>
           {#each filteredGoals as g (g.id)}
             {@const status = getGoalStatusOnDate(g, selDay)}

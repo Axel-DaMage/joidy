@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -15,6 +16,8 @@ from models.note import Note, NoteTag
 from repositories import ConfigRepository, GoalRepository
 from services.timezone_utils import get_local_now, get_local_today
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 
 def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None) -> None:
@@ -137,7 +140,7 @@ def _is_joidy_goal_file(content: str) -> bool:
     return m is not None and bool(_JOIDY_MANAGED_FRONTMATTER.search(m.group(1)))
 
 
-def sync_goals_from_note(db: Session, note_id: int, content: str):
+def sync_goals_from_note(db: Session, note_id: int, content: str) -> None:
     """
     Syncs the parsed goals into the database for a specific note.
     - Creates new ones if not found.
@@ -251,7 +254,7 @@ def get_bulk_goal_progress(goals: list[Goal], db: Session) -> dict[int, float]:
     return result
 
 
-def evaluate_active_goals(db: Session):
+def evaluate_active_goals(db: Session) -> None:
     """Apply time-based goal state transitions for every active goal.
 
     Side effects: marks expired goals COMPLETED/FAILED, rolls ROLLOVER
@@ -315,7 +318,7 @@ def run_goal_evaluation_pass() -> None:
         evaluate_active_goals(db)
 
 
-def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: float | None = None):
+def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: float | None = None) -> None:
     if progress is None:
         progress = get_goal_progress(goal, db)
 
@@ -374,10 +377,8 @@ def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: floa
             write_goal_file(db, goal, obj_dir)
             if new_goal:
                 write_goal_file(db, new_goal, obj_dir)
-    except Exception as e:
-        import logging
-
-        logging.getLogger(__name__).warning("Failed to write updated goal file: %s", e)
+    except Exception:
+        logger.exception("Failed to write updated goal file")
 
 
 def get_goal_streak(db: Session) -> dict:

@@ -29,14 +29,13 @@ from typing import Any
 
 import httpx
 from config import settings
-from middleware.correlation_id import get_correlation_id
 from models.gamification import UserStats
 from models.goal import Goal, GoalMeasurement, GoalState, GoalTemporality
 from models.telegram_event import TelegramEvent
 from services.ai_status import ai_module_available
 from services.gamification_engine import get_plant_stages
 from services.goal_service import get_bulk_goal_progress
-from services.http_client import http_client
+from services.http_client import http_client, internal_headers
 from services.mood_service import create_or_update_mood, get_today_mood
 from services.sanitizer import sanitize_title
 from services.timezone_utils import get_local_now
@@ -279,15 +278,12 @@ async def _cmd_ask(db: Session, args: str) -> str:
         return _usage("/ask <question>")
     if not await ai_module_available():
         return "AI features are disabled (no AI provider configured or reachable)."
-    headers = {"X-Request-ID": get_correlation_id()}
-    if settings.internal_secret:
-        headers["X-Internal-Secret"] = settings.internal_secret
     try:
         async with http_client(timeout=60.0) as client:
             r = await client.post(
                 f"{settings.ai_service_url}/rag",
                 json={"question": args[:1000], "top_k": 5},
-                headers=headers,
+                headers=internal_headers(),
             )
             r.raise_for_status()
             data = r.json()

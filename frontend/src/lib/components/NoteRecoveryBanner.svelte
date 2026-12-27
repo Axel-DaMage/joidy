@@ -14,7 +14,7 @@
 {#if show}
   <div class="recovery-banner">
     <RotateCcw size={12} />
-    <span>¿Recuperar borrador no guardado?</span>
+    <span>{$t('noteEditor.recoverPrompt')}</span>
     <button class="recovery-btn" onclick={onApply}>{$t('noteEditor.recover')}</button>
     <button class="recovery-btn secondary" onclick={onDismiss}>{$t('noteEditor.discard')}</button>
   </div>

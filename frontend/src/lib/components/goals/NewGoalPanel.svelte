@@ -497,8 +497,8 @@
                     aria-pressed={newGoalColor === c.hex}
                     style="background: {c.hex};"
                     onclick={() => (newGoalColor = c.hex)}
-                    title={c.name}
-                    aria-label={c.name}
+                    title={$t(c.nameKey)}
+                    aria-label={$t(c.nameKey)}
                   ></button>
                 {/each}
               </div>
