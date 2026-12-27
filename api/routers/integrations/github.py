@@ -132,28 +132,28 @@ async def _fetch(url: str, params: dict | None = None, optional_auth: bool = Fal
             headers=_headers(optional=optional_auth),
             params=params or {},
         )
-        r.raise_for_status()
+        gh_svc.check_response(r)
         return r.json()
 
 
 async def _post(url: str, data: dict | None = None) -> dict:
     async with http_client(timeout=30.0) as client:
         r = await client.post(f"{GITHUB_API}{url}", headers=_headers(), json=data)
-        r.raise_for_status()
+        gh_svc.check_response(r)
         return r.json()
 
 
 async def _patch(url: str, data: dict) -> dict:
     async with http_client(timeout=30.0) as client:
         r = await client.patch(f"{GITHUB_API}{url}", headers=_headers(), json=data)
-        r.raise_for_status()
+        gh_svc.check_response(r)
         return r.json()
 
 
 async def _delete(url: str) -> None:
     async with http_client(timeout=30.0) as client:
         r = await client.delete(f"{GITHUB_API}{url}", headers=_headers())
-        r.raise_for_status()
+        gh_svc.check_response(r)
 
 
 # ── Upstream response cache (#1512) ──────────────────────────────────────
@@ -242,7 +242,9 @@ async def github_status():
         try:
             user = await _cached_fetch("user", "/user", ttl=60.0)
             return {"connected": True, "username": user.get("login")}
-        except Exception:
+        except Exception as e:
+            if isinstance(e, HTTPException) and e.status_code == 428:
+                raise  # missing read:org → surface the re-auth signal (#766)
             return {"connected": False, "username": None}
 
     if settings.github_username:
@@ -254,7 +256,9 @@ async def github_status():
                 optional_auth=True,
             )
             return {"connected": True, "username": user.get("login") or settings.github_username}
-        except Exception:
+        except Exception as e:
+            if isinstance(e, HTTPException) and e.status_code == 428:
+                raise  # missing read:org → surface the re-auth signal (#766)
             return {"connected": False, "username": None}
 
     return {"connected": False, "username": None}
@@ -348,6 +352,8 @@ async def add_repo_to_db(
 
     try:
         gh_repo = await _fetch(f"/repos/{owner}/{name}")
+    except HTTPException:
+        raise  # upstream-mapped errors (428/403/404/429) keep their envelope
     except Exception:
         raise HTTPException(status_code=404, detail="Repo not found") from None
 
@@ -384,6 +390,8 @@ def list_repos_in_db(
                 "name": r.name,
                 "full_name": r.full_name,
                 "status": r.status.value,
+                "org_id": r.org_id,
+                "removed": r.removed,
                 "last_synced_at": r.last_synced_at.isoformat() if r.last_synced_at else None,
             }
             for r in repos
@@ -406,6 +414,123 @@ def remove_repo_from_db(repo_id: int, db: Session = Depends(get_db)):
     db.commit()
 
     return {"status": "deleted", "repo_id": repo_id}
+
+
+# ── Organizations (#766) ────────────────────────────────────────────────
+# Org browsing needs the read:org scope; tokens minted before #766 get a
+# 428 + reauth_required signal from the X-OAuth-Scopes check inside
+# github_service instead of a silent downgrade.
+
+
+def _org_shape(o: dict) -> dict:
+    """Map a ``/user/orgs`` or ``/orgs/{org}`` payload to the org shape."""
+    avatar = o.get("avatar_url")
+    return {
+        "login": o["login"],
+        "id": o["id"],
+        # Both spellings: avatar_url keeps the snake_case convention of the
+        # sibling endpoints; avatarUrl matches the #766 contract verbatim.
+        "avatar_url": avatar,
+        "avatarUrl": avatar,
+        "name": o.get("name"),
+        "description": o.get("description"),
+        "url": o.get("html_url") or o.get("url"),
+    }
+
+
+@router.get("/orgs")
+async def list_orgs(db: Session = Depends(get_db)):
+    """List the organizations the authenticated GitHub user belongs to."""
+    orgs = await gh_svc.get_orgs()
+    try:
+        gh_svc.sync_orgs_to_db(db, orgs)
+    except Exception:
+        logger.warning("github_orgs sync failed", exc_info=True)
+    return {"orgs": [_org_shape(o) for o in orgs]}
+
+
+@router.get("/orgs/{org}")
+async def get_org_details(org: str, db: Session = Depends(get_db)):
+    """Details for a single organization."""
+    org = _repo_part(org)
+    data = await gh_svc.get_org(org)
+    try:
+        gh_svc.upsert_org(db, data)
+        db.commit()
+    except Exception:
+        logger.warning("github_orgs upsert failed", exc_info=True)
+    org_shape = _org_shape(data)
+    org_shape.update(
+        {
+            "html_url": data.get("html_url"),
+            "blog": data.get("blog"),
+            "location": data.get("location"),
+            "email": data.get("email"),
+            "public_repos": data.get("public_repos"),
+            "created_at": data.get("created_at"),
+            "updated_at": data.get("updated_at"),
+        }
+    )
+    return {"org": org_shape}
+
+
+@router.get("/orgs/{org}/repos")
+async def list_org_repos(
+    org: str,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(30, ge=1, le=100),
+    type: str = Query("all", pattern="^(all|public|private|forks|sources|member)$"),
+    sort: str = Query("updated", pattern="^(created|updated|pushed|full_name)$"),
+    is_dark: bool = Query(True, description="Usar colores claros para tema oscuro"),
+    db: Session = Depends(get_db),
+):
+    """Repos of an org — same repo shape as ``GET /repos``, pass-through pagination."""
+    org = _repo_part(org)
+    repos = await gh_svc.get_org_repos(org, page=page, per_page=per_page, type_=type, sort=sort)
+    try:
+        # Stale-flagging is only safe once the org's entire repo set has been
+        # seen: a short first page means no later pages exist.
+        gh_svc.sync_repos_to_db(db, repos, org_login=org, complete=(page == 1 and len(repos) < per_page))
+    except Exception:
+        logger.warning("github_repos sync failed for org %s", org, exc_info=True)
+    return {
+        "repos": [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "full_name": r["full_name"],
+                "description": r.get("description"),
+                "private": r.get("private", False),
+                "url": r["html_url"],
+                "default_branch": r.get("default_branch", "main"),
+                "updated_at": r["updated_at"],
+                "color": get_repo_color(r["full_name"], is_dark),
+            }
+            for r in repos
+        ]
+    }
+
+
+@router.get("/orgs/{org}/repos/{repo}/branches")
+async def list_org_repo_branches(
+    org: str,
+    repo: str,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(30, ge=1, le=100),
+):
+    """Branch list for an org repo."""
+    org, repo = _repo_part(org), _repo_part(repo)
+    branches = await gh_svc.get_org_repo_branches(org, repo, page=page, per_page=per_page)
+    return {
+        "branches": [
+            {
+                "name": b["name"],
+                "protected": b.get("protected", False),
+                "commit_sha": b.get("commit", {}).get("sha"),
+            }
+            for b in branches
+        ]
+    }
 
 
 async def _run_item_searches(
@@ -471,6 +596,8 @@ async def get_my_issues(
             "filter": filter,
         }
     except Exception as e:
+        if isinstance(e, HTTPException) and e.status_code == 428:
+            raise  # missing read:org → surface the re-auth signal (#766)
         logger.warning("Error in get_my_issues: %s", type(e).__name__)
         return empty
 
@@ -522,6 +649,8 @@ async def get_my_pulls(
             "filter": filter,
         }
     except Exception as e:
+        if isinstance(e, HTTPException) and e.status_code == 428:
+            raise  # missing read:org → surface the re-auth signal (#766)
         logger.warning("Error in get_my_pulls: %s", type(e).__name__)
         return empty
 
@@ -891,6 +1020,8 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
 
     try:
         gh_issues = await _fetch(f"/repos/{owner}/{name}/issues", {"state": "all", "per_page": 100})
+    except HTTPException:
+        raise  # upstream-mapped errors (428/403/404/429) keep their envelope
     except Exception:
         raise HTTPException(status_code=502, detail="GitHub API error") from None
 
@@ -943,11 +1074,24 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
 # control of private repositories AND GitHub Actions — far beyond what this
 # integration needs. Private repos remain reachable via a manually
 # configured GITHUB_TOKEN PAT with the scopes the user chooses.
+# ``read:org`` (#766) is read-only: it lists the user's organization
+# memberships and lets the integration browse org repositories. Tokens minted
+# before #766 lack it — the X-OAuth-Scopes check in github_service answers
+# 428 + reauth_required on the next call so the user re-authorizes.
 GITHUB_OAUTH_SCOPES = [
     "public_repo",
     "read:user",
     "user:email",
+    "read:org",
 ]
+
+# Human-readable docs surfaced by GET /oauth/scopes.
+_GITHUB_SCOPE_DESCRIPTIONS = {
+    "public_repo": "Read/write access to public repositories",
+    "read:user": "Read the authenticated user's profile",
+    "user:email": "Read the authenticated user's email addresses",
+    "read:org": "Read organization membership and organization repositories",
+}
 
 # GitHub device codes expire ~15 min after issuance; the sealed poll token
 # minted alongside them shares that bound.
@@ -1224,6 +1368,9 @@ async def revoke_token(payload: RevokeTokenRequest | None = None):
 @router.get("/oauth/scopes")
 def list_oauth_scopes():
     """
-    Lista los scopes disponibles para OAuth.
+    Lista los scopes solicitados durante OAuth (incluye read:org, #766).
     """
-    return {"scopes": GITHUB_OAUTH_SCOPES}
+    return {
+        "scopes": GITHUB_OAUTH_SCOPES,
+        "descriptions": {s: _GITHUB_SCOPE_DESCRIPTIONS[s] for s in GITHUB_OAUTH_SCOPES},
+    }

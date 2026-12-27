@@ -1,11 +1,18 @@
 import logging
+from datetime import UTC, datetime
+from typing import Any
 
+import httpx
+from config import settings
+from fastapi import HTTPException
 from models.github import (
     GitHubEvent,
     GitHubEventType,
     GitHubItemType,
+    GitHubOrg,
     GitHubRepo,
 )
+from services.http_client import http_client
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -78,3 +85,266 @@ def process_webhook_event(
         item_external_id,
     )
     return event
+
+
+# ── GitHub REST client — organization access (#766) ─────────────────────
+GITHUB_API = "https://api.github.com"
+
+# Scopes the current deployment requires on the stored GitHub token. Tokens
+# minted before #766 lack ``read:org``; GitHub echoes granted scopes in the
+# ``X-OAuth-Scopes`` response header on every authenticated call, which lets
+# us detect the gap and signal re-auth instead of failing org endpoints with
+# a bare 403/404 (no silent downgrade).
+REQUIRED_OAUTH_SCOPES = frozenset({"read:org"})
+
+
+class ReauthRequired(HTTPException):
+    """HTTP 428 — the stored GitHub token is missing a required scope (#766).
+
+    The structured ``detail`` carries ``reauth_required: true`` so the
+    frontend can route the user through the OAuth flow again.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=428,
+            detail={
+                "reauth_required": True,
+                "required_scope": "read:org",
+                "message": (
+                    "GitHub re-authorization required — the stored token "
+                    "lacks the read:org scope. Reconnect the integration."
+                ),
+            },
+        )
+
+
+def enforce_required_scopes(response: httpx.Response) -> None:
+    """Raise :class:`ReauthRequired` when the configured token lags (#766).
+
+    ``X-OAuth-Scopes`` is sent for OAuth tokens and classic PATs. Fine-grained
+    PATs and GitHub App tokens omit the header — the granted scopes cannot be
+    determined there, so the check is skipped rather than guessing.
+    """
+    if not settings.github_token:
+        return
+    granted = response.headers.get("x-oauth-scopes")
+    if not isinstance(granted, str):
+        return
+    scopes = {s.strip() for s in granted.split(",") if s.strip()}
+    if not REQUIRED_OAUTH_SCOPES.issubset(scopes):
+        raise ReauthRequired()
+
+
+def map_upstream_error(exc: httpx.HTTPStatusError) -> HTTPException:
+    """Translate a GitHub API error to the standard envelope (#766).
+
+    401 → 428 reauth signal; 403 → forbidden; 404 → org or repo not found;
+    429 → rate limited (+ Retry-After when GitHub sends one); anything else →
+    502 bad gateway.
+    """
+    status = exc.response.status_code if exc.response is not None else 502
+    if status == 401:
+        return ReauthRequired()
+    if status == 403:
+        return HTTPException(status_code=403, detail="forbidden")
+    if status == 404:
+        return HTTPException(status_code=404, detail="org or repo not found")
+    if status == 429:
+        retry_after = exc.response.headers.get("retry-after") if exc.response is not None else None
+        return HTTPException(
+            status_code=429,
+            detail="rate limited",
+            headers={"Retry-After": retry_after} if retry_after else None,
+        )
+    return HTTPException(status_code=502, detail="GitHub API error")
+
+
+def check_response(response: httpx.Response) -> None:
+    """Map a failed GitHub response, then enforce required token scopes."""
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise map_upstream_error(exc) from exc
+    enforce_required_scopes(response)
+
+
+def _api_headers() -> dict[str, str]:
+    if not settings.github_token:
+        raise HTTPException(status_code=400, detail="GitHub token not configured")
+    return {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "Joidy-App",
+        "Authorization": f"Bearer {settings.github_token}",
+    }
+
+
+async def _api_get(url: str, params: dict | None = None) -> Any:
+    async with http_client(timeout=30.0) as client:
+        r = await client.get(f"{GITHUB_API}{url}", headers=_api_headers(), params=params or {})
+        check_response(r)
+        return r.json()
+
+
+async def get_orgs() -> list[dict]:
+    """Organizations the authenticated user belongs to (``GET /user/orgs``)."""
+    return await _api_get("/user/orgs", {"per_page": 100})
+
+
+async def get_org(org: str) -> dict:
+    """Organization details (``GET /orgs/{org}``)."""
+    return await _api_get(f"/orgs/{org}")
+
+
+async def get_org_repos(
+    org: str,
+    *,
+    page: int = 1,
+    per_page: int = 30,
+    type_: str = "all",
+    sort: str = "updated",
+) -> list[dict]:
+    """Organization repos (``GET /orgs/{org}/repos``), pass-through pagination."""
+    return await _api_get(
+        f"/orgs/{org}/repos",
+        {"page": page, "per_page": per_page, "type": type_, "sort": sort},
+    )
+
+
+async def get_org_repo_branches(
+    org: str,
+    repo: str,
+    *,
+    page: int = 1,
+    per_page: int = 30,
+) -> list[dict]:
+    """Branch list for an org repo (``GET /repos/{org}/{repo}/branches``)."""
+    return await _api_get(
+        f"/repos/{org}/{repo}/branches",
+        {"page": page, "per_page": per_page},
+    )
+
+
+# ── DB sync (#766) ───────────────────────────────────────────────────────
+
+
+def upsert_org(db: Session, data: dict) -> GitHubOrg:
+    """Insert or refresh a ``github_orgs`` row from a GitHub org payload.
+
+    Accepts both the ``/user/orgs`` and ``/orgs/{org}`` shapes and the
+    ``owner`` object embedded in repo payloads (which carries ``id``,
+    ``login`` and ``avatar_url`` but no ``name``/``description``).
+    """
+    external_id = data.get("id")
+    login = data.get("login") or ""
+
+    row = None
+    if external_id is not None:
+        row = db.execute(select(GitHubOrg).where(GitHubOrg.external_id == external_id)).scalar_one_or_none()
+    if row is None and login:
+        row = db.execute(select(GitHubOrg).where(GitHubOrg.login == login)).scalar_one_or_none()
+    if row is None:
+        row = GitHubOrg(external_id=external_id or 0, login=login)
+        db.add(row)
+
+    if login:
+        row.login = login
+    if data.get("name") is not None:
+        row.name = data["name"]
+    if data.get("avatar_url") is not None:
+        row.avatar_url = data["avatar_url"]
+    if data.get("description") is not None:
+        row.description = data["description"]
+    db.flush()
+    return row
+
+
+def sync_orgs_to_db(db: Session, orgs: list[dict]) -> int:
+    """Upsert the ``/user/orgs`` listing so ``github_orgs`` stays fresh."""
+    for data in orgs:
+        if isinstance(data, dict) and data.get("login"):
+            upsert_org(db, data)
+    db.commit()
+    return len(orgs)
+
+
+def sync_repos_to_db(
+    db: Session,
+    repos: list[dict],
+    *,
+    org_login: str | None = None,
+    complete: bool = False,
+) -> dict:
+    """Upsert a fetched page of org repos; flag stale rows, never delete (#766).
+
+    The owning org is upserted from the ``owner`` object embedded in each
+    repo payload (falling back to an existing ``github_orgs`` row matching
+    ``org_login``), and synced repos get ``org_id`` linked to it.
+
+    Rows flagged ``removed=True`` are those owned by the org but absent from
+    ``repos`` — only meaningful when ``complete`` is true, i.e. the caller
+    fetched the org's *entire* repo set (single short page). Marking stale on
+    a partial page would false-flag repos living on later pages.
+    """
+    org_row: GitHubOrg | None = None
+    owner = next((r.get("owner") for r in repos if isinstance(r, dict) and r.get("owner")), None)
+    if isinstance(owner, dict) and owner.get("type") == "Organization":
+        org_row = upsert_org(db, owner)
+    elif org_login:
+        org_row = db.execute(select(GitHubOrg).where(GitHubOrg.login == org_login)).scalar_one_or_none()
+
+    seen: set[str] = set()
+    created = updated = 0
+    now = datetime.now(UTC)
+    for r in repos:
+        full_name = r.get("full_name")
+        if not full_name:
+            continue
+        seen.add(full_name)
+        row = db.execute(select(GitHubRepo).where(GitHubRepo.full_name == full_name)).scalar_one_or_none()
+        if row is None:
+            row = GitHubRepo(
+                name=r.get("name") or full_name.split("/")[-1],
+                full_name=full_name,
+                url=r.get("html_url") or "",
+            )
+            db.add(row)
+            created += 1
+        else:
+            updated += 1
+
+        row.description = r.get("description")
+        row.default_branch = r.get("default_branch") or "main"
+        row.is_private = bool(r.get("private", False))
+        if r.get("html_url"):
+            row.url = r["html_url"]
+        if org_row is not None:
+            row.org_id = org_row.id
+        row.removed = False
+        row.last_synced_at = now
+
+    removed = 0
+    if org_row is not None and complete:
+        stale_rows = (
+            db.execute(
+                select(GitHubRepo).where(
+                    GitHubRepo.org_id == org_row.id,
+                    GitHubRepo.removed.is_(False),
+                    GitHubRepo.full_name.notin_(seen),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for row in stale_rows:
+            row.removed = True
+            removed += 1
+
+    db.commit()
+    return {
+        "org_id": org_row.id if org_row else None,
+        "created": created,
+        "updated": updated,
+        "removed": removed,
+    }
