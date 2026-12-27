@@ -454,7 +454,7 @@ class GitService:
                 await self._checked("init")
                 await self._checked("symbolic-ref", "HEAD", f"refs/heads/{branch}")
             else:
-                if await self.has_conflicts():
+                if await self.has_conflicts() or await self.merge_in_progress():
                     raise GitError(
                         "vault has unresolved merge conflicts — resolve them before initializing",
                         conflict=True,
@@ -494,11 +494,6 @@ class GitService:
             gitignore_created = await self.ensure_gitignore()
 
             step = "commit"
-            if await self.has_conflicts():
-                raise GitError(
-                    "vault has unresolved merge conflicts — resolve them before initializing",
-                    conflict=True,
-                )
             commit_sha = await self.commit(commit_message)
             if commit_sha is None:
                 rc_head, out_head, _ = await self._run("rev-parse", "HEAD")
