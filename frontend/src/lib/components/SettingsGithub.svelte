@@ -140,7 +140,7 @@
     try {
       const result = await api.github.pollDeviceCode(githubPollToken);
       if (result.status === 'authorized') {
-        await api.config.update({ github_token: result.access_token, github_username: '' });
+        // Backend persists GITHUB_TOKEN server-side during the OAuth exchange (#2144 / #2189).
         await checkGithubStatus();
         clearGithubAuth();
         showNotification($t('settings.github.connected'), 'success');

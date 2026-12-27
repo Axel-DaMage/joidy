@@ -2089,7 +2089,7 @@ export const api = {
       }>('GET', '/integrations/github/oauth/device/start'),
     pollDeviceCode: (pollToken: string) =>
       req<
-        | { status: 'authorized'; access_token: string; token_type: string; scope: string }
+        | { status: 'authorized'; token_type: string; scope: string }
         | { status: 'pending' | 'slowdown' | 'expired' | 'denied'; message: string }
       >('POST', '/integrations/github/oauth/device/polling', { poll_token: pollToken }),
     startWebFlow: () =>
@@ -2098,7 +2098,7 @@ export const api = {
         '/integrations/github/oauth/web/start'
       ),
     oauthCallback: (code: string, state?: string) =>
-      req<{ status: string; access_token: string; token_type: string; scope: string }>(
+      req<{ status: string; token_type: string; scope: string }>(
         'GET',
         `/integrations/github/oauth/callback?code=${encodeURIComponent(code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`
       ),
