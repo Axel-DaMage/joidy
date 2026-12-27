@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { _ } from 'svelte-i18n';
   import {
     api,
     type GitSyncConditions,
@@ -108,7 +109,7 @@
       obsidianGitDetected = Boolean(status?.worker?.obsidian_git_detected);
       schedule = status?.worker?.schedule ?? null;
     } catch {
-      errorMsg = 'No se pudieron cargar las condiciones de Git Sync.';
+      errorMsg = $_('settings.vault.gitConditions.loadError');
     } finally {
       loading = false;
     }
@@ -121,7 +122,7 @@
     try {
       const patch = buildPatch(savedConditions, conditions);
       if (Object.keys(patch).length === 0) {
-        feedback = 'Sin cambios pendientes.';
+        feedback = $_('settings.vault.gitConditions.noChanges');
         return;
       }
       const updated = await api.vaultGit.updateConditions(patch);
@@ -129,9 +130,9 @@
       savedConditions = structuredClone(updated);
       const status = await api.vaultGit.getStatus().catch(() => null);
       schedule = status?.worker?.schedule ?? schedule;
-      feedback = 'Condiciones guardadas.';
+      feedback = $_('settings.vault.gitConditions.saved');
     } catch {
-      errorMsg = 'Error al guardar condiciones.';
+      errorMsg = $_('settings.vault.gitConditions.saveError');
     } finally {
       saving = false;
     }
@@ -147,9 +148,9 @@
       savedConditions = structuredClone(reset);
       const status = await api.vaultGit.getStatus().catch(() => null);
       schedule = status?.worker?.schedule ?? null;
-      feedback = 'Condiciones restablecidas a valores por defecto.';
+      feedback = $_('settings.vault.gitConditions.resetDone');
     } catch {
-      errorMsg = 'Error al restablecer condiciones.';
+      errorMsg = $_('settings.vault.gitConditions.resetError');
     } finally {
       saving = false;
     }
@@ -163,8 +164,8 @@
 <div class="git-cond-card" data-testid="git-sync-conditions">
   <div class="card-header">
     <div>
-      <h4 class="card-title">Git Sync Conditions</h4>
-      <p class="card-sub">Automatiza cuándo el worker ejecuta commit, push y pull del vault.</p>
+      <h4 class="card-title">{$_('settings.vault.gitConditions.title')}</h4>
+      <p class="card-sub">{$_('settings.vault.gitConditions.subtitle')}</p>
     </div>
     <div class="preview-pills" data-testid="git-sync-preview">
       <span class="preview-pill">Next commit in {nextCommitText}</span>
@@ -173,7 +174,7 @@
   </div>
 
   {#if loading}
-    <p class="hint">Cargando condiciones…</p>
+    <p class="hint">{$_('settings.vault.gitConditions.loading')}</p>
   {:else}
     <!-- Auto-Commit -->
     <div class="group">
@@ -188,7 +189,7 @@
       {#if conditions.autoCommit.enabled}
         <div class="fields-grid">
           <label class="field">
-            <span>Intervalo (min)</span>
+            <span>{$_('settings.vault.gitConditions.intervalMin')}</span>
             <input
               type="number"
               min="1"
@@ -202,7 +203,7 @@
             />
           </label>
           <label class="field">
-            <span>Cambios (archivos)</span>
+            <span>{$_('settings.vault.gitConditions.onChanges')}</span>
             <input
               type="number"
               min="1"
@@ -216,12 +217,12 @@
             />
           </label>
           <label class="field">
-            <span>Inactividad (seg)</span>
+            <span>{$_('settings.vault.gitConditions.onIdleSec')}</span>
             <input
               type="number"
               min="1"
               class="setting-input mono"
-              placeholder="opcional"
+              placeholder={$_('settings.vault.gitConditions.optional')}
               value={conditions.autoCommit.onIdleSec ?? ''}
               oninput={(e) => {
                 conditions.autoCommit.onIdleSec = parseOptionalInt(
@@ -232,7 +233,7 @@
           </label>
         </div>
         <label class="toggle-row sub-toggle">
-          <span>Commit al guardar (debounced)</span>
+          <span>{$_('settings.vault.gitConditions.onSave')}</span>
           <input type="checkbox" bind:checked={conditions.autoCommit.onSave} />
         </label>
       {/if}
@@ -251,7 +252,7 @@
       {#if conditions.autoPush.enabled}
         <div class="fields-grid">
           <label class="field">
-            <span>Intervalo (min)</span>
+            <span>{$_('settings.vault.gitConditions.intervalMin')}</span>
             <input
               type="number"
               min="1"
@@ -265,12 +266,12 @@
             />
           </label>
           <label class="field">
-            <span>Tras N commits</span>
+            <span>{$_('settings.vault.gitConditions.onCommits')}</span>
             <input
               type="number"
               min="1"
               class="setting-input mono"
-              placeholder="opcional"
+              placeholder={$_('settings.vault.gitConditions.optional')}
               value={conditions.autoPush.onCommits ?? ''}
               oninput={(e) => {
                 conditions.autoPush.onCommits = parseOptionalInt(
@@ -281,7 +282,7 @@
           </label>
         </div>
         <label class="toggle-row sub-toggle">
-          <span>Push inmediatamente tras cada commit</span>
+          <span>{$_('settings.vault.gitConditions.onCommit')}</span>
           <input type="checkbox" bind:checked={conditions.autoPush.onCommit} />
         </label>
       {/if}
@@ -300,12 +301,12 @@
       {#if conditions.autoPull.enabled}
         <div class="fields-grid">
           <label class="field">
-            <span>Intervalo (min)</span>
+            <span>{$_('settings.vault.gitConditions.intervalMin')}</span>
             <input
               type="number"
               min="1"
               class="setting-input mono"
-              placeholder="desactivado"
+              placeholder={$_('settings.vault.gitConditions.disabled')}
               value={conditions.autoPull.intervalMin ?? ''}
               oninput={(e) => {
                 conditions.autoPull.intervalMin = parseOptionalInt(
@@ -316,11 +317,11 @@
           </label>
         </div>
         <label class="toggle-row sub-toggle">
-          <span>Pull al iniciar el worker</span>
+          <span>{$_('settings.vault.gitConditions.onStartup')}</span>
           <input type="checkbox" bind:checked={conditions.autoPull.onStartup} />
         </label>
         <label class="toggle-row sub-toggle">
-          <span>Pull antes de hacer push</span>
+          <span>{$_('settings.vault.gitConditions.beforePush')}</span>
           <input type="checkbox" bind:checked={conditions.autoPull.beforePush} />
         </label>
       {/if}
@@ -329,7 +330,7 @@
     <!-- Commit message & obsidian-git override -->
     <div class="group">
       <label class="field">
-        <span>Plantilla de mensaje de commit</span>
+        <span>{$_('settings.vault.gitConditions.commitMessage')}</span>
         <input
           type="text"
           class="setting-input mono"
@@ -339,7 +340,7 @@
       </label>
       {#if obsidianGitDetected}
         <label class="toggle-row sub-toggle" data-testid="obsidian-git-toggle">
-          <span>Apply obsidian-git config (detectado)</span>
+          <span>{$_('settings.vault.gitConditions.applyObsidianGit')}</span>
           <input
             type="checkbox"
             checked={!conditions.ignoreObsidianGitConfig}
@@ -353,10 +354,12 @@
 
     <div class="actions">
       <button type="button" class="btn-secondary" disabled={saving} onclick={resetConditions}>
-        Restablecer
+        {$_('settings.vault.gitConditions.reset')}
       </button>
       <button type="button" class="btn-primary" disabled={saving} onclick={saveConditions}>
-        {saving ? 'Guardando…' : 'Guardar condiciones'}
+        {saving
+          ? $_('settings.vault.gitConditions.saving')
+          : $_('settings.vault.gitConditions.save')}
       </button>
     </div>
 
