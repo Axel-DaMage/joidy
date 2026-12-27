@@ -543,3 +543,117 @@ def test_fail_day_system_streak_forbidden(client: TestClient, db_session):
     streak = ensure_system_streak(db_session, DAILY_RITUAL_SYSTEM_KEY)
     response = client.post(f"/personal-streaks/{streak.id}/fail-day", json={})
     assert response.status_code == 403
+
+
+# ── GET /personal-streaks/ projection performance (#2017) ─────────────────────
+
+
+def test_list_streaks_does_not_hydrate_checkin_orm_objects(client: TestClient, db_session):
+    """GET /personal-streaks/ must project check-ins instead of hydrating ORM rows (#2017)."""
+    from sqlalchemy import event, insert
+
+    today = get_logical_today()
+
+    r1 = client.post("/personal-streaks/", json={"name": "Long Streak", "category": "salud"})
+    assert r1.status_code == 201
+    s1_id = r1.json()["id"]
+
+    r2 = client.post("/personal-streaks/", json={"name": "Empty Streak", "category": "salud"})
+    assert r2.status_code == 201
+    s2_id = r2.json()["id"]
+
+    # Seed 450 days of check-ins (> default 365-day window), including notes,
+    # moods, and failed days both inside and outside the requested 30-day window.
+    rows = []
+    for offset in range(450):
+        d = today - timedelta(days=offset)
+        is_failed = offset in (2, 200)
+        rows.append(
+            {
+                "streak_id": s1_id,
+                "check_date": d,
+                "note": "" if is_failed else f"note-{offset}",
+                "mood": None if is_failed else ((offset % 5) + 1),
+                "failed": is_failed,
+            }
+        )
+    db_session.execute(insert(StreakCheckIn), rows)
+    db_session.commit()
+    db_session.expunge_all()
+
+    hydrated_checkins = 0
+
+    def _on_checkin_load(_target, _context):
+        nonlocal hydrated_checkins
+        hydrated_checkins += 1
+
+    event.listen(StreakCheckIn, "load", _on_checkin_load)
+    try:
+        resp_with_history = client.get("/personal-streaks/?days_history=30")
+        assert resp_with_history.status_code == 200
+        assert hydrated_checkins == 0
+
+        resp_no_history = client.get("/personal-streaks/?include_history=false")
+        assert resp_no_history.status_code == 200
+        assert hydrated_checkins == 0
+    finally:
+        event.remove(StreakCheckIn, "load", _on_checkin_load)
+
+    by_id = {item["id"]: item for item in resp_with_history.json()}
+    s1 = by_id[s1_id]
+    # 450 rows minus 2 failed days = 448 real check-ins across all time.
+    assert s1["total_checkins"] == 448
+    # Consecutive run ending today breaks at offset=2 (failed) -> 2 days (0, 1).
+    assert s1["current_streak"] == 2
+    # Longest run is days 201..449 (249 days) vs days 3..199 (197 days).
+    assert s1["longest_streak"] == 249
+    assert s1["today_checked"] is True
+    assert len(s1["history"]) == 30
+
+    history_by_date = {entry["date"]: entry for entry in s1["history"]}
+    assert history_by_date[today.isoformat()]["checked"] is True
+    assert history_by_date[today.isoformat()]["note"] == "note-0"
+    assert history_by_date[today.isoformat()]["mood"] == 1
+    failed_day = (today - timedelta(days=2)).isoformat()
+    assert history_by_date[failed_day]["checked"] is False
+    assert history_by_date[failed_day]["failed"] is True
+
+    # Empty streak must not trigger lazy-load and returns clean zeroed metrics.
+    s2 = by_id[s2_id]
+    assert s2["total_checkins"] == 0
+    assert s2["current_streak"] == 0
+    assert s2["longest_streak"] == 0
+    assert s2["today_checked"] is False
+    assert len(s2["history"]) == 30
+
+    # include_history=false keeps streak math identical and returns empty history.
+    by_id_no_hist = {item["id"]: item for item in resp_no_history.json()}
+    assert by_id_no_hist[s1_id]["total_checkins"] == 448
+    assert by_id_no_hist[s1_id]["current_streak"] == 2
+    assert by_id_no_hist[s1_id]["longest_streak"] == 249
+    assert by_id_no_hist[s1_id]["today_checked"] is True
+    assert by_id_no_hist[s1_id]["history"] == []
+
+
+def test_list_streaks_failed_today_resolves_without_history(client: TestClient):
+    """A failed day for today still marks today_checked=True when include_history=false (#2017)."""
+    create = client.post("/personal-streaks/", json={"name": "Failed Today"})
+    assert create.status_code == 201
+    streak_id = create.json()["id"]
+
+    fail = client.post(f"/personal-streaks/{streak_id}/fail-day", json={})
+    assert fail.status_code == 200
+
+    resp = client.get("/personal-streaks/?include_history=false")
+    assert resp.status_code == 200
+    item = next(s for s in resp.json() if s["id"] == streak_id)
+    assert item["today_checked"] is True
+    assert item["total_checkins"] == 0
+    assert item["history"] == []
+
+
+def test_list_streaks_empty_filter_returns_empty_list(client: TestClient):
+    """Filtering to a category with no matches returns [] cleanly (#2017)."""
+    resp = client.get("/personal-streaks/?category=creatividad")
+    assert resp.status_code == 200
+    assert resp.json() == []

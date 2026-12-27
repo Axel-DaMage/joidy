@@ -1,4 +1,6 @@
+from collections.abc import Sequence
 from datetime import date, timedelta
+from typing import Any
 
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -11,7 +13,8 @@ from services.personal_streak_service import (
     compute_system_streak,
 )
 from services.timezone_utils import get_logical_today
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import case, or_
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/personal-streaks", tags=["personal-streaks"])
 
@@ -127,14 +130,27 @@ def _assert_system_fields_unchanged(streak: PersonalStreak, data: "StreakUpdate"
             )
 
 
-def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
+def _streak_to_dict(
+    streak: PersonalStreak,
+    days_history: int = 365,
+    checkins: Sequence[Any] | None = None,
+) -> dict:
     today = get_logical_today()
     # Rows flagged ``failed`` (#1901) are explicit manual misses: they are NOT
     # check-ins (excluded from streak math, check-in counts and history
     # "checked" flags) but they resolve their day's pending check-in.
-    checkin_dates = [c.check_date for c in streak.checkins if not getattr(c, "failed", False)]
-    checkin_map = {c.check_date: c for c in streak.checkins if not getattr(c, "failed", False)}
-    failed_map = {c.check_date: c for c in streak.checkins if getattr(c, "failed", False)}
+    rows = streak.checkins if checkins is None else checkins
+    history_min_date = today - timedelta(days=days_history) if days_history > 0 else None
+    checkin_dates: list[date] = []
+    checkin_map: dict[date, tuple[str, int | None]] = {}
+    failed_dates: set[date] = set()
+    for c in rows:
+        if getattr(c, "failed", False):
+            failed_dates.add(c.check_date)
+        else:
+            checkin_dates.append(c.check_date)
+            if history_min_date is not None and c.check_date >= history_min_date:
+                checkin_map[c.check_date] = (c.note or "", c.mood)
     if _is_system(streak):
         # Strict semantics: a day passing without a check-in resets the
         # counter to 0 — the lenient "most recent check-in" fallback in
@@ -175,16 +191,14 @@ def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
         for i in range(days_history - 1, -1, -1):
             d = effective_today - timedelta(days=i)
             checkin = checkin_map.get(d)
-            failed_row = failed_map.get(d)
             entry = {
                 "date": d.isoformat(),
                 "checked": d in dates_set,
             }
-            if failed_row is not None:
+            if d in failed_dates:
                 entry["failed"] = True
-            if checkin:
-                entry["note"] = checkin.note or ""
-                entry["mood"] = checkin.mood
+            if checkin is not None:
+                entry["note"], entry["mood"] = checkin
             history.append(entry)
 
     # Days remaining to target
@@ -230,7 +244,7 @@ def _streak_to_dict(streak: PersonalStreak, days_history: int = 365) -> dict:
         "completion_pct": completion_pct,
         # A manually failed day counts as resolved: it is no longer a pending
         # check-in, which is what stops the reminders (#1901).
-        "today_checked": effective_today in dates_set or effective_today in failed_map,
+        "today_checked": effective_today in dates_set or effective_today in failed_dates,
         "history": history,
         "created_at": streak.created_at.isoformat(),
     }
@@ -439,7 +453,15 @@ def list_streaks(
     db: Session = Depends(get_db),
     response: Response = None,
 ):
-    q = db.query(PersonalStreak).options(selectinload(PersonalStreak.checkins))
+    """List personal streaks without hydrating ``StreakCheckIn`` ORM rows (#2017).
+
+    Uses a single column-projected check-in query for the current page's streak
+    IDs instead of ``selectinload(PersonalStreak.checkins)``, matching the
+    ``/stats`` pattern (#1523). Note/mood values outside the requested history
+    window are omitted in SQL, and ``failed`` rows older than the window are
+    excluded at the database layer.
+    """
+    q = db.query(PersonalStreak)
     if not include_archived:
         q = q.filter(PersonalStreak.is_archived == False)  # noqa: E712 -- SQLAlchemy column comparison; `not` would produce wrong SQL
     if category and category != "all":
@@ -448,7 +470,61 @@ def list_streaks(
     # System streaks (e.g. daily_ritual) pin to the top of the list (#1815).
     streaks = q.order_by(PersonalStreak.is_system.desc(), PersonalStreak.created_at).offset(offset).limit(limit).all()
     add_pagination_headers(response, total=total, limit=limit, offset=offset)
-    return [_streak_to_dict(s, days_history=days_history if include_history else 0) for s in streaks]
+
+    effective_days_history = days_history if include_history else 0
+    checkins_by_streak: dict[int, list[Any]] = {}
+    if streaks:
+        streak_ids = [s.id for s in streaks]
+        today = get_logical_today()
+        if effective_days_history > 0:
+            # +1 day margin accounts for the +/-1 day timezone shift on
+            # effective_today (#864).
+            history_cutoff = today - timedelta(days=effective_days_history + 1)
+            checkin_rows = (
+                db.query(
+                    StreakCheckIn.streak_id,
+                    StreakCheckIn.check_date,
+                    case((StreakCheckIn.check_date >= history_cutoff, StreakCheckIn.note), else_=None).label("note"),
+                    case((StreakCheckIn.check_date >= history_cutoff, StreakCheckIn.mood), else_=None).label("mood"),
+                    StreakCheckIn.failed,
+                )
+                .filter(
+                    StreakCheckIn.streak_id.in_(streak_ids),
+                    or_(
+                        StreakCheckIn.failed == False,  # noqa: E712 -- SQLAlchemy column comparison; `not` would produce wrong SQL
+                        StreakCheckIn.check_date >= history_cutoff,
+                    ),
+                )
+                .all()
+            )
+        else:
+            failed_cutoff = today - timedelta(days=1)
+            checkin_rows = (
+                db.query(
+                    StreakCheckIn.streak_id,
+                    StreakCheckIn.check_date,
+                    StreakCheckIn.failed,
+                )
+                .filter(
+                    StreakCheckIn.streak_id.in_(streak_ids),
+                    or_(
+                        StreakCheckIn.failed == False,  # noqa: E712 -- SQLAlchemy column comparison; `not` would produce wrong SQL
+                        StreakCheckIn.check_date >= failed_cutoff,
+                    ),
+                )
+                .all()
+            )
+        for row in checkin_rows:
+            checkins_by_streak.setdefault(row.streak_id, []).append(row)
+
+    return [
+        _streak_to_dict(
+            s,
+            days_history=effective_days_history,
+            checkins=checkins_by_streak.get(s.id, []),
+        )
+        for s in streaks
+    ]
 
 
 @router.post("/", status_code=201)
