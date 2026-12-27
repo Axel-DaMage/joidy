@@ -33,7 +33,7 @@
   </p>
 
   <div class="close-options" role="radiogroup" aria-label={$t('ritual.steps.close_yesterday.title')}>
-    <label class="close-option" class:selected={carryOver} in:rise={{ duration: 260 }}>
+    <label class={['close-option', { selected: carryOver }]} in:rise={{ duration: 260 }}>
       <input type="radio" name="ritual-carry" bind:group={carryOver} value={true} />
       <span class="close-option-icon"><RotateCcw size={16} /></span>
       <span class="close-option-text">
@@ -43,8 +43,7 @@
       <span class="close-option-dot" aria-hidden="true"></span>
     </label>
     <label
-      class="close-option"
-      class:selected={!carryOver}
+      class={['close-option', { selected: !carryOver }]}
       in:rise={{ duration: 260, delay: staggerDelay(1, { step: 50 }) }}
     >
       <input type="radio" name="ritual-carry" bind:group={carryOver} value={false} />

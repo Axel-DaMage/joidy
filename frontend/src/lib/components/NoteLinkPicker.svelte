@@ -148,8 +148,7 @@
             id="{uid}-opt-{i}"
             role="option"
             aria-selected={value === note.id}
-            class="nlp-option"
-            class:active={i === highlight}
+            class={['nlp-option', { active: i === highlight }]}
             onpointerdown={() => pick(note)}
             onclick={() => pick(note)}
             onkeydown={(e) => {
@@ -173,8 +172,7 @@
             id="{uid}-create"
             role="option"
             aria-selected="false"
-            class="nlp-option nlp-create"
-            class:active={highlight >= results.length}
+            class={['nlp-option nlp-create', { active: highlight >= results.length }]}
             onpointerdown={create}
             onclick={create}
             onkeydown={(e) => {

@@ -87,8 +87,7 @@
           {#each HOURS as h (h)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
-              class="sm-cell lv{level(grid[d][h])}"
-              class:peak={peak && peak.d === d && peak.h === h}
+              class={['sm-cell', `lv${level(grid[d][h])}`, { peak: peak && peak.d === d && peak.h === h }]}
               style:--delay="{(h + d * 2) * 9}ms"
               onmouseenter={(e) => onCell(e, d, h)}
               onmouseleave={() => (tip = null)}

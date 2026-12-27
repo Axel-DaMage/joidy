@@ -29,9 +29,12 @@ make migrate         # Alembic upgrade head (in api container)
 make db-backup       # pg_dump -Fc to data/backups/ (= `joidy backup`)
 make db-restore FILE=<dump> [FORCE=1]  # pg_restore a dump (= `joidy restore`)
 make backup-verify   # Round-trip: dump → restore to throwaway joidy_test_restore → health check
-make test            # test-api + test-ai + test-frontend + test-frontend-check
+make check           # Pre-PR gate: lint + test + version-check + icon-check
+make test            # test-api + test-ai + test-worker + test-cli + test-frontend[-check]
 make test-api        # api pytest in Docker: pytest -n auto --durations=20 --cov (xdist-parallel, per-worker DB, #996)
 make test-ai         # ai-service pytest suite (tests/, -n auto)
+make test-worker     # worker coverage run -m unittest discover -s tests (floor 60, = worker-tests.yml)
+make test-cli        # cli/tests pytest in isolated .venv-cli (= cli-tests CI job)
 make test-frontend   # frontend vitest unit tests in Docker (npm run test:run)
 make test-frontend-e2e  # frontend Playwright E2E in Docker (requires `make dev` running)
 make lint            # CI-parity lint on host (no Docker): compileall + ruff + ruff format --check
