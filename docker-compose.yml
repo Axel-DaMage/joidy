@@ -8,13 +8,24 @@ services:
   postgres:
     # Tag + multi-arch index digest pin (#1555): 0.8.7-pg16 is the release the
     # floating `pg16` tag resolved to when pinned — reproducible pulls with no
-    # content change. Bump tag + digest together; the `pg16` floating tag can
+    # content change. Canonical pin: bump tag + digest together here, in the
+    # `backup` service below, and in .github/workflows/ci.yml (enforced by
+    # scripts/check_postgres_image_sync.sh, #2034). The `pg16` floating tag can
     # still be selected via POSTGRES_IMAGE in .env.
     image: ${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-joidy}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in .env}
       POSTGRES_DB: ${POSTGRES_DB:-joidy}
+      # libpq defaults for in-container clients (#2122): any bare `psql` /
+      # `pg_isready` exec'd into this container without -U (ad-hoc docker
+      # exec, third-party healthchecks, agent sessions) defaults to the OS
+      # user "root" and spams the log with
+      #   FATAL: role "root" does not exist
+      # on every probe. Exporting PGUSER/PGDATABASE pins the correct role
+      # and database as the default for every libpq client in the container.
+      PGUSER: ${POSTGRES_USER:-joidy}
+      PGDATABASE: ${POSTGRES_DB:-joidy}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

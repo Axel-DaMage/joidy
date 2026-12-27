@@ -7,13 +7,14 @@ import logging
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
+from typing import Any
 
 import jwt
 from config import settings
 from fastapi import Request
 from services import auth_service
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.responses import JSONResponse, Response
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +171,7 @@ class UserRateLimiter:
         # 2. Fallback to IP address
         return f"ip:{self._client_ip(request)}", self.requests_per_minute
 
-    def _clean_old_requests(self, user_limit: UserLimit, now: float):
+    def _clean_old_requests(self, user_limit: UserLimit, now: float) -> None:
         """Remove requests outside the current window."""
         cutoff = now - user_limit.window_size
         user_limit.requests = [ts for ts in user_limit.requests if ts > cutoff]
@@ -317,11 +318,11 @@ def get_rate_limiter() -> UserRateLimiter:
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    def __init__(self, app, limiter: UserRateLimiter | None = None):
+    def __init__(self, app: Any, limiter: UserRateLimiter | None = None) -> None:
         super().__init__(app)
         self.limiter = limiter or _default_limiter
 
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         locked_for = self.limiter.login_lock_remaining(request)
         if locked_for > 0:
             return JSONResponse(

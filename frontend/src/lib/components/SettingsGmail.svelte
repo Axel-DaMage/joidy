@@ -214,7 +214,7 @@
     <div class="row-label">
       <Mail size={12} />
       <span>{$t('gmail.settings.title')}</span>
-      <span class="intg-status" class:on={connected} class:off={!connected}>
+      <span class={['intg-status', { on: connected, off: !connected }]}>
         <span class="dot"></span>{connected
           ? $t('settings.status.connected')
           : $t('settings.status.disconnected')}
@@ -222,13 +222,13 @@
     </div>
     {#if connected}
       <div class="cap-row">
-        <span class="cap" class:cap-ok={status?.gmail_read === true} class:cap-miss={status?.gmail_read === false}>
+        <span class={['cap', { 'cap-ok': status?.gmail_read === true, 'cap-miss': status?.gmail_read === false }]}>
           {$t('gmail.settings.capRead')} · {capLabel(status?.gmail_read)}
         </span>
-        <span class="cap" class:cap-ok={status?.gmail_modify === true} class:cap-miss={status?.gmail_modify === false}>
+        <span class={['cap', { 'cap-ok': status?.gmail_modify === true, 'cap-miss': status?.gmail_modify === false }]}>
           {$t('gmail.settings.capModify')} · {capLabel(status?.gmail_modify)}
         </span>
-        <span class="cap" class:cap-ok={status?.gmail_send === true} class:cap-miss={status?.gmail_send === false}>
+        <span class={['cap', { 'cap-ok': status?.gmail_send === true, 'cap-miss': status?.gmail_send === false }]}>
           {$t('gmail.settings.capSend')} · {capLabel(status?.gmail_send)}
         </span>
       </div>
@@ -261,10 +261,10 @@
           <div class="account-row">
             <span class="account-id">
               <Mail size={11} />
-              <span class="account-name" class:inactive={!account.is_active}>{accountLabel(account)}</span>
+              <span class={['account-name', { inactive: !account.is_active }]}>{accountLabel(account)}</span>
             </span>
             <span class="account-side">
-              <span class="intg-status" class:on={account.is_active} class:off={!account.is_active}>
+              <span class={['intg-status', { on: account.is_active, off: !account.is_active }]}>
                 <span class="dot"></span>{account.is_active
                   ? $t('gmail.accounts.active')
                   : $t('gmail.accounts.inactive')}
@@ -294,7 +294,7 @@
               <input
                 type="text"
                 class="setting-input mono"
-                placeholder="projects/<proyecto>/topics/<topic>"
+                placeholder="projects/<project>/topics/<topic>"
                 aria-label={$t('gmail.settings.watchTopicLabel')}
                 autocomplete="off"
                 bind:value={topicDraft}

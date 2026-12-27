@@ -1,6 +1,7 @@
 # Base image pinned by multi-arch index digest (#1391). Dependabot (docker
-# ecosystem) bumps tag + digest together.
-FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS base
+# ecosystem) bumps tag + digest together; major/minor bumps are ignored so
+# production stays aligned with CI's Node 22 LTS pin (#2036).
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS base
 WORKDIR /app
 
 FROM base AS deps

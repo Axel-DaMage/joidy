@@ -8,7 +8,7 @@ from database import SessionLocal
 from models.note import EmbeddingFailure, Note
 from services.ai_status import ai_service_health
 from services.embedding_retry import compute_retry_delay_seconds
-from services.http_client import http_client
+from services.http_client import http_client, internal_headers
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -39,13 +39,10 @@ async def trigger_embedding(note_id: int, content: str, db: Session | None = Non
     async with _embedding_semaphore:
         try:
             async with http_client(timeout=30.0) as client:
-                headers = {}
-                if settings.internal_secret:
-                    headers["X-Internal-Secret"] = settings.internal_secret
                 response = await client.post(
                     f"{settings.ai_service_url}/embed",
                     json={"note_id": note_id, "content": content},
-                    headers=headers,
+                    headers=internal_headers(),
                 )
                 response.raise_for_status()
             await asyncio.to_thread(_clear_embedding_failure_sync, note_id, db)

@@ -1,5 +1,6 @@
 import logging
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from alembic import command
@@ -7,7 +8,7 @@ from alembic.config import Config
 from alembic.util.exc import CommandError
 from config import settings
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ class Base(DeclarativeBase):
     pass
 
 
-def get_db():
+def get_db() -> Iterator[Session]:
     db = SessionLocal()
     try:
         yield db
@@ -36,7 +37,7 @@ def get_db():
         db.close()
 
 
-def init_db():
+def init_db() -> None:
     # The project is PostgreSQL-only (16 + pgvector) since #273. The previous
     # SQLite branch created a stale joidy.db and silently skipped migrations
     # and the vector extension, causing schema drift and broken AI features.

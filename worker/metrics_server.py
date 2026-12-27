@@ -24,7 +24,9 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Coroutine
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Any
 
 import task_status
 from config import settings
@@ -69,7 +71,7 @@ class _MetricsHandler(BaseHTTPRequestHandler):
     def _unauthorized(self) -> None:
         self._json(401, {"ok": False, "detail": "missing or invalid X-Internal-Secret"})
 
-    def _dispatch_git(self, coro) -> None:
+    def _dispatch_git(self, coro: Coroutine[Any, Any, dict[str, Any]]) -> None:
         """Run a git-sync coroutine on the main asyncio loop and reply."""
         if _main_loop is None or not _main_loop.is_running():
             self._json(503, {"ok": False, "detail": "worker event loop unavailable"})
@@ -83,7 +85,7 @@ class _MetricsHandler(BaseHTTPRequestHandler):
             # Type name only — str(exc) can embed repo URLs or paths (#1299).
             self._json(500, {"ok": False, "detail": f"git operation failed: {type(exc).__name__}"})
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         if self.path == "/metrics":
             body = generate_latest()
             self.send_response(200)
@@ -116,7 +118,7 @@ class _MetricsHandler(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         if self.path not in ("/git/pull", "/git/push", "/git/commit", "/git/reload"):
             self.send_response(404)
             self.end_headers()
@@ -144,7 +146,7 @@ class _MetricsHandler(BaseHTTPRequestHandler):
         else:
             self._dispatch_git(git_sync_watcher.manual_commit(message))
 
-    def log_message(self, *_args):
+    def log_message(self, format: str, *args: Any) -> None:
         pass  # Suppress default access logging
 
 
@@ -163,5 +165,5 @@ def start_metrics_server(port: int | None = None) -> None:
             settings.worker_bind_addr,
             port,
         )
-    except Exception as exc:
-        logger.warning("[worker] Failed to start metrics server: %s", exc)
+    except Exception:
+        logger.exception("[worker] Failed to start metrics server")

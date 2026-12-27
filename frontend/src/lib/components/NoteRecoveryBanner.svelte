@@ -14,7 +14,7 @@
 {#if show}
   <div class="recovery-banner">
     <RotateCcw size={12} />
-    <span>¿Recuperar borrador no guardado?</span>
+    <span>{$t('noteEditor.recoverPrompt')}</span>
     <button class="recovery-btn" onclick={onApply}>{$t('noteEditor.recover')}</button>
     <button class="recovery-btn secondary" onclick={onDismiss}>{$t('noteEditor.discard')}</button>
   </div>
@@ -27,8 +27,8 @@
     align-items: center;
     gap: 8px;
     padding: 8px 14px;
-    background: color-mix(in srgb, #fbbf24 12%, var(--surface));
-    border-bottom: 1px solid color-mix(in srgb, #fbbf24 30%, var(--border));
+    background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+    border-bottom: 1px solid color-mix(in srgb, var(--warning) 30%, var(--border));
     font-size: 12px;
     color: var(--text-primary);
   }

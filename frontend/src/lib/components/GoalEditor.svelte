@@ -270,7 +270,7 @@
 
 <svelte:window onkeydown={onKeydown} onbeforeunload={handleBeforeUnload} />
 
-<div class="editor-shell" class:zen-mode={goalEditor.zenMode}>
+<div class={['editor-shell', { 'zen-mode': goalEditor.zenMode }]}>
   <NoteRecoveryBanner
     bind:show={showRecoveryPrompt}
     onApply={applyDraft}
@@ -289,8 +289,7 @@
           >
             {#each CONTEXT_OPTIONS as ctx (ctx)}
               <button
-                class="context-chip"
-                class:active={goalContext === ctx}
+                class={['context-chip', { active: goalContext === ctx }]}
                 role="radio"
                 aria-checked={goalContext === ctx}
                 disabled={goalEditor.contextSaving}
@@ -308,12 +307,11 @@
       </div>
 
       <div class="toolbar-right">
-        <span class="stat">{wordCount} palabras</span>
-        <span class="stat">{charCount} caracteres</span>
+        <span class="stat">{$t('editorStatus.words', { values: { count: wordCount } })}</span>
+        <span class="stat">{$t('editorStatus.characters', { values: { count: charCount } })}</span>
 
         <button
-          class="toolbar-btn icon-only"
-          class:active={goalEditor.zenMode}
+          class={['toolbar-btn icon-only', { active: goalEditor.zenMode }]}
           aria-pressed={goalEditor.zenMode}
           onclick={() => (goalEditor.zenMode = !goalEditor.zenMode)}
           title={$t('goalEditor.zenMode')}
@@ -323,24 +321,23 @@
         </button>
 
         <button
-          class="toolbar-btn complete-btn"
-          class:completed={goal?.is_completed}
+          class={['toolbar-btn complete-btn', { completed: goal?.is_completed }]}
           onclick={() => onComplete?.()}
-          title={goal?.is_completed ? 'Marcar como pendiente' : 'Completar objetivo'}
+          title={goal?.is_completed ? $t('goalEditor.markPending') : $t('goalsPage.completeGoal')}
         >
           <CheckCircle2 size={14} />
-          <span>{goal?.is_completed ? 'Completado' : 'Completar'}</span>
+          <span>{goal?.is_completed ? $t('goalsPage.completed') : $t('goalsPage.complete')}</span>
         </button>
 
         <!-- Autosave status — saving is automatic (2s debounce, Ctrl+S forces
              an immediate flush); the button it replaces was a redundant manual
              affordance. Same states as the note editor toolbar. -->
         {#if goalEditor.saving}
-          <span class="save-state" class:saving={goalEditor.saving} title="Guardando…">Guardando…</span>
+          <span class={['save-state', { saving: goalEditor.saving }]} title={$t('editorStatus.saving')}>{$t('editorStatus.saving')}</span>
         {:else if goalEditor.saved}
-          <span class="save-state saved" title="Cambios guardados">✓ Guardado</span>
+          <span class="save-state saved" title={$t('editorStatus.savedHint')}>{$t('editorStatus.saved')}</span>
         {:else if goalEditor.hasUnsavedChanges}
-          <span class="unsaved-indicator" title="Cambios sin guardar — se guardan automáticamente">·</span>
+          <span class="unsaved-indicator" title={$t('editorStatus.unsavedHint')}>·</span>
         {/if}
 
         <button
@@ -398,8 +395,7 @@
       type="button"
       role="tab"
       id="goal-tab-editor"
-      class="pane-tab"
-      class:active={goalEditor.mobilePane === 'editor'}
+      class={['pane-tab', { active: goalEditor.mobilePane === 'editor' }]}
       aria-selected={goalEditor.mobilePane === 'editor'}
       aria-controls="goal-pane-editor"
       tabindex={goalEditor.mobilePane === 'editor' ? 0 : -1}
@@ -412,8 +408,7 @@
       type="button"
       role="tab"
       id="goal-tab-properties"
-      class="pane-tab"
-      class:active={goalEditor.mobilePane === 'properties'}
+      class={['pane-tab', { active: goalEditor.mobilePane === 'properties' }]}
       aria-selected={goalEditor.mobilePane === 'properties'}
       aria-controls="goal-pane-properties"
       tabindex={goalEditor.mobilePane === 'properties' ? 0 : -1}
@@ -588,29 +583,31 @@
   }
 
   .complete-btn {
-    border-color: var(--success, #22c55e);
-    color: var(--success, #22c55e);
+    border-color: var(--success);
+    color: var(--success);
   }
   .complete-btn:hover {
-    background: color-mix(in srgb, var(--success, #22c55e) 15%, transparent);
+    background: color-mix(in srgb, var(--success) 15%, transparent);
+    color: color-mix(in srgb, var(--success) 60%, var(--text-primary));
   }
   .complete-btn.completed {
-    background: var(--success, #22c55e);
-    color: #ffffff;
+    background: var(--success);
+    color: var(--surface);
   }
 
   .delete-btn {
-    border-color: color-mix(in srgb, #ef4444 50%, var(--border));
-    color: #ef4444;
+    border-color: color-mix(in srgb, var(--error) 50%, var(--border));
+    color: var(--error);
   }
   .delete-btn:hover {
-    background: color-mix(in srgb, #ef4444 15%, transparent);
-    border-color: #ef4444;
+    background: color-mix(in srgb, var(--error) 15%, transparent);
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
+    border-color: var(--error);
   }
 
   /* Unsaved-changes dot — same pulse as the note editor toolbar. */
   .unsaved-indicator {
-    color: #fbbf24;
+    color: var(--warning);
     font-size: 18px;
     font-weight: 700;
     line-height: 1;

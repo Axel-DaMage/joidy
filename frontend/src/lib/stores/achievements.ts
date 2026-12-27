@@ -6,8 +6,8 @@ import { logger } from '$lib/utils/logger';
 
 export interface Achievement {
   id: string;
-  title: string;
-  description: string;
+  titleKey: string;
+  descriptionKey: string;
   icon: string;
   unlocked: boolean;
   unlockedAt?: string;
@@ -16,33 +16,33 @@ export interface Achievement {
 const ACHIEVEMENTS_CONFIG: Omit<Achievement, 'unlocked' | 'unlockedAt'>[] = [
   {
     id: 'first_note',
-    title: 'Primera Nota',
-    description: 'Crea tu primera nota',
+    titleKey: 'achievements.first_note.title',
+    descriptionKey: 'achievements.first_note.description',
     icon: 'FileText',
   },
-  { id: 'ten_notes', title: 'Coleccionista', description: 'Crea 10 notas', icon: 'Files' },
-  { id: 'fifty_notes', title: 'Bibliotecario', description: 'Crea 50 notas', icon: 'Library' },
-  { id: 'first_goal', title: 'Objetivo', description: 'Crea tu primera meta', icon: 'Target' },
+  { id: 'ten_notes', titleKey: 'achievements.ten_notes.title', descriptionKey: 'achievements.ten_notes.description', icon: 'Files' },
+  { id: 'fifty_notes', titleKey: 'achievements.fifty_notes.title', descriptionKey: 'achievements.fifty_notes.description', icon: 'Library' },
+  { id: 'first_goal', titleKey: 'achievements.first_goal.title', descriptionKey: 'achievements.first_goal.description', icon: 'Target' },
   {
     id: 'goal_completed',
-    title: 'Exitoso',
-    description: 'Completa una meta',
+    titleKey: 'achievements.goal_completed.title',
+    descriptionKey: 'achievements.goal_completed.description',
     icon: 'CircleCheckBig',
   },
-  { id: 'week_streak', title: 'Consistente', description: '7 días de racha', icon: 'Flame' },
-  { id: 'month_streak', title: 'Dedicado', description: '30 días de racha', icon: 'Trophy' },
-  { id: 'first_tag', title: 'Organizador', description: 'Crea tu primera etiqueta', icon: 'Tag' },
-  { id: 'ten_skills', title: 'Aprendiz', description: 'Desbloquea 10 habilidades', icon: 'Zap' },
+  { id: 'week_streak', titleKey: 'achievements.week_streak.title', descriptionKey: 'achievements.week_streak.description', icon: 'Flame' },
+  { id: 'month_streak', titleKey: 'achievements.month_streak.title', descriptionKey: 'achievements.month_streak.description', icon: 'Trophy' },
+  { id: 'first_tag', titleKey: 'achievements.first_tag.title', descriptionKey: 'achievements.first_tag.description', icon: 'Tag' },
+  { id: 'ten_skills', titleKey: 'achievements.ten_skills.title', descriptionKey: 'achievements.ten_skills.description', icon: 'Zap' },
   {
     id: 'plant_sprout',
-    title: 'Germinación',
-    description: 'Tu planta reacha la etapa de brote',
+    titleKey: 'achievements.plant_sprout.title',
+    descriptionKey: 'achievements.plant_sprout.description',
     icon: 'Sprout',
   },
   {
     id: 'plant_tree',
-    title: 'Árbol',
-    description: 'Tu planta reacha la etapa de árbol',
+    titleKey: 'achievements.plant_tree.title',
+    descriptionKey: 'achievements.plant_tree.description',
     icon: 'TreeDeciduous',
   },
 ];

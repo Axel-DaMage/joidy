@@ -70,7 +70,7 @@ warn_unused_configs = true
 # Flag stale ``# type: ignore`` comments so the 40+ scattered ignores burn
 # down together with the module-level baseline (#1264).
 warn_unused_ignores = true
-disallow_untyped_defs = false
+disallow_untyped_defs = true
 ignore_missing_imports = true
 # CI runs one invocation per service so cwd-relative module names stay unique:
 #   cd api         && MYPYPATH=. mypy --explicit-package-bases --config-file ../pyproject.toml .
@@ -78,32 +78,16 @@ ignore_missing_imports = true
 #   cd worker      && MYPYPATH=. mypy --explicit-package-bases --config-file ../pyproject.toml .
 explicit_package_bases = true
 
-# Baseline (#994, ratcheted in #1264): these modules still carry pre-existing
-# typing debt (107 errors total, verified against development @ ae30ffc).
-# They are temporarily unchecked so CI fails on NEW errors everywhere else.
-#
-# RATCHET — this list can only shrink:
-#   * scripts/mypy_baseline.txt pins this exact module list; CI fails if the
-#     list drifts from it in either direction (grow = new debt sneaked in,
-#     shrink = baseline file needs regenerating).
-#   * After fixing a module, delete its entry here and regenerate the
-#     baseline with `python scripts/check_quality_baselines.py --update`.
-# Remaining debt: routers.personal_streaks and the integration services need
-# SQLAlchemy Column-vs-value rework (legacy Column() declarations type
-# attribute access as Column[T], not T) — tracked per module in #1264.
+# Baseline (#994, ratcheted in #1264, burned down to 0 in #2045):
+# scripts/mypy_baseline.txt stays checked in as the 0-module ratchet so no
+# new ``ignore_errors = true`` override can sneak back in.
+
+# Test functions (pytest tests/fixtures) do not require boilerplate ``-> None``
+# annotations; production code across api/, ai-service/, and worker/ enforces
+# ``disallow_untyped_defs = true``.
 [[tool.mypy.overrides]]
-module = [
-    "repositories",
-    "routers.integrations.github",
-    "routers.personal_streaks",
-    "routers.system",
-    "services.github_service",
-    "services.google_service",
-    "tests.test_google_token_service",
-    "tests.test_joidy_vault_writer",
-    "tests.test_webhook_sync",
-]
-ignore_errors = true
+module = ["tests.*"]
+disallow_untyped_defs = false
 
 [tool.pytest.ini_options]
 minversion = "7.0"

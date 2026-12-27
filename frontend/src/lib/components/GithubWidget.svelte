@@ -182,8 +182,7 @@
       <div class="gh-seg" role="group" aria-label={$t('widgets.tabGithub')}>
         <button
           type="button"
-          class="gh-seg-btn"
-          class:active={activeTab === 'github'}
+          class={['gh-seg-btn', { active: activeTab === 'github' }]}
           aria-pressed={activeTab === 'github'}
           onclick={() => handleTabClick('github')}
         >
@@ -196,8 +195,7 @@
         </button>
         <button
           type="button"
-          class="gh-seg-btn"
-          class:active={activeTab === 'recent-notes'}
+          class={['gh-seg-btn', { active: activeTab === 'recent-notes' }]}
           aria-pressed={activeTab === 'recent-notes'}
           onclick={() => handleTabClick('recent-notes')}
         >
@@ -226,8 +224,7 @@
         >
           <button
             type="button"
-            class="gh-icon-btn gh-filter-toggle"
-            class:active={filtersOpen}
+            class={['gh-icon-btn gh-filter-toggle', { active: filtersOpen }]}
             style="z-index: {filtersOpen ? 'var(--z-overlay)' : 'auto'};"
             bind:this={filterToggleEl}
             onclick={toggleFilters}
@@ -262,25 +259,25 @@
                 <div class="gh-filter-group">
                   <span class="gh-filter-label">{$t('widgets.ghGroupType')}</span>
                   <div class="gh-filters">
-                    <button type="button" class="filter-btn" class:active={ghType === 'all'} aria-pressed={ghType === 'all'} onclick={() => onSetType('all')}>{$t('widgets.ghAll')}</button>
-                    <button type="button" class="filter-btn" class:active={ghType === 'issues'} aria-pressed={ghType === 'issues'} onclick={() => onSetType('issues')}>{$t('widgets.ghIssues')}</button>
-                    <button type="button" class="filter-btn" class:active={ghType === 'prs'} aria-pressed={ghType === 'prs'} onclick={() => onSetType('prs')}>PRs</button>
+                    <button type="button" class={['filter-btn', { active: ghType === 'all' }]} aria-pressed={ghType === 'all'} onclick={() => onSetType('all')}>{$t('widgets.ghAll')}</button>
+                    <button type="button" class={['filter-btn', { active: ghType === 'issues' }]} aria-pressed={ghType === 'issues'} onclick={() => onSetType('issues')}>{$t('widgets.ghIssues')}</button>
+                    <button type="button" class={['filter-btn', { active: ghType === 'prs' }]} aria-pressed={ghType === 'prs'} onclick={() => onSetType('prs')}>PRs</button>
                   </div>
                 </div>
                 <div class="gh-filter-group">
                   <span class="gh-filter-label">{$t('widgets.ghGroupScope')}</span>
                   <div class="gh-filters">
-                    <button type="button" class="filter-btn" class:active={ghFilter === 'created'} aria-pressed={ghFilter === 'created'} onclick={() => onSetFilter('created')}>{$t('widgets.ghCreated')}</button>
-                    <button type="button" class="filter-btn" class:active={ghFilter === 'assigned'} aria-pressed={ghFilter === 'assigned'} onclick={() => onSetFilter('assigned')}>{$t('widgets.ghAssigned')}</button>
+                    <button type="button" class={['filter-btn', { active: ghFilter === 'created' }]} aria-pressed={ghFilter === 'created'} onclick={() => onSetFilter('created')}>{$t('widgets.ghCreated')}</button>
+                    <button type="button" class={['filter-btn', { active: ghFilter === 'assigned' }]} aria-pressed={ghFilter === 'assigned'} onclick={() => onSetFilter('assigned')}>{$t('widgets.ghAssigned')}</button>
                   </div>
                 </div>
                 <div class="gh-filter-group">
                   <span class="gh-filter-label">{$t('widgets.ghGroupState')}</span>
                   <div class="gh-filters">
-                    <button type="button" class="filter-btn" class:active={ghState === 'all'} aria-pressed={ghState === 'all'} onclick={() => (ghState = 'all')}>{$t('widgets.ghStateAll')}</button>
-                    <button type="button" class="filter-btn" class:active={ghState === 'open'} aria-pressed={ghState === 'open'} onclick={() => (ghState = 'open')}>{$t('widgets.ghStateOpen')}</button>
-                    <button type="button" class="filter-btn" class:active={ghState === 'closed'} aria-pressed={ghState === 'closed'} onclick={() => (ghState = 'closed')}>{$t('widgets.ghStateClosed')}</button>
-                    <button type="button" class="filter-btn" class:active={ghState === 'merged'} aria-pressed={ghState === 'merged'} onclick={() => (ghState = 'merged')}>{$t('widgets.ghStateMerged')}</button>
+                    <button type="button" class={['filter-btn', { active: ghState === 'all' }]} aria-pressed={ghState === 'all'} onclick={() => (ghState = 'all')}>{$t('widgets.ghStateAll')}</button>
+                    <button type="button" class={['filter-btn', { active: ghState === 'open' }]} aria-pressed={ghState === 'open'} onclick={() => (ghState = 'open')}>{$t('widgets.ghStateOpen')}</button>
+                    <button type="button" class={['filter-btn', { active: ghState === 'closed' }]} aria-pressed={ghState === 'closed'} onclick={() => (ghState = 'closed')}>{$t('widgets.ghStateClosed')}</button>
+                    <button type="button" class={['filter-btn', { active: ghState === 'merged' }]} aria-pressed={ghState === 'merged'} onclick={() => (ghState = 'merged')}>{$t('widgets.ghStateMerged')}</button>
                   </div>
                 </div>
               </div>
@@ -309,7 +306,7 @@
         <div class="github-list">
           {#if ghType === 'all' || ghType === 'prs'}
             {#each visiblePRs as pr (pr.id)}
-              {@const prInfo = getPrBadgeInfo(pr)}
+              {const prInfo = $derived(getPrBadgeInfo(pr))}
               <a href={pr.url} target="_blank" rel="noopener noreferrer external" class="gh-item" style="--repo-color: {repoColors[pr.repo] || accentColor}" title="{pr.repo} #{pr.number} — {pr.title}">
                 <span class="gh-badge-icon"><DynamicIcon name={prInfo.icon} size={14} color={prInfo.color} /></span>
                 <span class="gh-meta mono">{pr.repo} #{pr.number}</span>
@@ -321,7 +318,7 @@
           {/if}
           {#if ghType === 'all' || ghType === 'issues'}
             {#each visibleIssues as issue (issue.id)}
-              {@const issueInfo = getIssueInfo(issue)}
+              {const issueInfo = $derived(getIssueInfo(issue))}
               <a href={issue.url} target="_blank" rel="noopener noreferrer external" class="gh-item" style="--repo-color: {repoColors[issue.repo] || accentColor}" title="{issue.repo} #{issue.number} — {issue.title}">
                 <span class="gh-badge-icon"><DynamicIcon name={issueInfo.icon} size={14} color={issueInfo.color} /></span>
                 <span class="gh-meta mono">{issue.repo} #{issue.number}</span>
@@ -349,7 +346,7 @@
       {#if recentNotes.length > 0}
         <div class="recent-notes-list">
           {#each recentNotes.slice(0, recentNotesLimit) as note (note.id)}
-            {@const meta = noteMeta(note)}
+            {const meta = $derived(noteMeta(note))}
             <button
               type="button"
               class="rn-item"
@@ -712,7 +709,7 @@
   .stat-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; }
   .stat-divider { width: 1px; height: 30px; background: var(--border-light); }
   .empty-state { padding: var(--s6) var(--s5); color: var(--text-muted); text-align: center; }
-  .empty-state.success { color: #238636; text-align: center; padding: 12px; }
+  .empty-state.success { color: var(--success); text-align: center; padding: 12px; }
 
   .github-skeleton {
     display: flex; flex-direction: column; gap: 10px;
