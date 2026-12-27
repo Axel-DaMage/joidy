@@ -10,6 +10,7 @@ from database import SessionLocal, get_db
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from middleware.correlation_id import get_correlation_id
+from middleware.metrics import ai_service_failures_total
 from models.calendar_task import CalendarTask
 from models.chat_session import ChatSession
 from models.gamification import UserStats
@@ -39,6 +40,43 @@ def _ai_disabled_response(endpoint: str) -> dict:
     return {"status": "disabled", "ai_enabled": False, "endpoint": endpoint}
 
 
+def _record_ai_service_failure(
+    endpoint: str,
+    exc: BaseException | None = None,
+    *,
+    status_code: int | None = None,
+    detail: str | None = None,
+) -> None:
+    """Emit a WARNING log with correlation ID and bump the failure counter (#2048)."""
+    cid = get_correlation_id() or "-"
+    error_type = type(exc).__name__ if exc is not None else "HTTPStatusError"
+    ai_service_failures_total.labels(endpoint=endpoint, error_type=error_type).inc()
+    if exc is not None:
+        if detail:
+            logger.warning(
+                "ai-service /%s request failed [correlation_id=%s]: %s (upstream detail: %s)",
+                endpoint,
+                cid,
+                exc,
+                detail,
+            )
+        else:
+            logger.warning(
+                "ai-service /%s request failed [correlation_id=%s]: %s",
+                endpoint,
+                cid,
+                exc,
+            )
+    else:
+        logger.warning(
+            "ai-service /%s returned HTTP %s [correlation_id=%s] (upstream detail: %s)",
+            endpoint,
+            status_code,
+            cid,
+            detail,
+        )
+
+
 class ClassifyRequest(BaseModel):
     note_id: int
     content: str = Field(max_length=10_000)
@@ -61,7 +99,8 @@ async def classify(req: ClassifyRequest):
             )
             r.raise_for_status()
             return r.json()
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
+            _record_ai_service_failure("classify", exc)
             return {"status": "unavailable", "note_id": req.note_id, "suggestions": []}
 
 
@@ -118,6 +157,7 @@ async def usage():
             r.raise_for_status()
             data = r.json()
         except httpx.HTTPError as exc:
+            _record_ai_service_failure("usage", exc)
             return {
                 "ai_enabled": False,
                 "estimated_cost_usd": 0,
@@ -132,6 +172,7 @@ async def usage():
             hr.raise_for_status()
             ai_status, ai_status_detail = _derive_ai_status(hr.json())
         except httpx.HTTPError as exc:
+            _record_ai_service_failure("health", exc)
             ai_status, ai_status_detail = "unavailable", f"ai-service /health unreachable ({type(exc).__name__})"
         data["ai_status"] = ai_status
         data["ai_status_detail"] = ai_status_detail
@@ -159,7 +200,8 @@ async def cluster_notes(
             )
             r.raise_for_status()
             return r.json()
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
+            _record_ai_service_failure("cluster", exc)
             return {"clusters": [], "total_notes": 0, "error": "AI service unreachable"}
 
 
@@ -232,7 +274,8 @@ async def daily_recap(
             )
             r.raise_for_status()
             return r.json()
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
+            _record_ai_service_failure("daily-recap", exc)
             return {
                 "status": "unavailable",
                 "recap": "No se pudo generar el resumen diario. El servicio de IA no está disponible.",
@@ -506,7 +549,7 @@ async def chat(
             # #1460: persist an error-marked assistant reply so the user turn
             # doesn't dangle — history visibly shows the exchange failed.
             upstream_detail = _upstream_error_detail(exc)
-            logger.warning("ai-service /chat request failed: %s (upstream detail: %s)", exc, upstream_detail)
+            _record_ai_service_failure("chat", exc, detail=upstream_detail)
             _append_message(
                 db,
                 session,
@@ -598,13 +641,19 @@ async def chat_stream(
                         # Structured error frame (#1460): forward the upstream
                         # error detail (provider/error class) when present so
                         # the UI and logs can diagnose the failure.
+                        upstream_detail = await _read_upstream_detail(r)
+                        _record_ai_service_failure(
+                            "chat/stream",
+                            status_code=r.status_code,
+                            detail=upstream_detail,
+                        )
                         yield _sse(
                             "error",
                             {
                                 "message": "El servicio de IA no está disponible.",
                                 "status": "unavailable",
                                 "error_class": f"HTTP {r.status_code}",
-                                "detail": await _read_upstream_detail(r),
+                                "detail": upstream_detail,
                             },
                         )
                     else:
@@ -628,14 +677,15 @@ async def chat_stream(
                             yield line + "\n"
         except httpx.HTTPError as exc:
             failed = True
-            logger.warning("ai-service /chat stream request failed: %s", exc)
+            upstream_detail = _upstream_error_detail(exc)
+            _record_ai_service_failure("chat/stream", exc, detail=upstream_detail)
             yield _sse(
                 "error",
                 {
                     "message": "El asistente no está disponible en este momento.",
                     "status": "unavailable",
                     "error_class": type(exc).__name__,
-                    "detail": _upstream_error_detail(exc),
+                    "detail": upstream_detail,
                 },
             )
 
@@ -828,5 +878,6 @@ async def plan_suggest(
             )
             r.raise_for_status()
             return r.json()
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
+            _record_ai_service_failure("plan-suggest", exc)
             return {"suggestions": [], "available": False, "reason": "unavailable"}

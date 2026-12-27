@@ -205,7 +205,7 @@
     padding: 8px 12px;
     background: var(--surface-hover);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     color: var(--text-muted);
   }
   .nlp-input-row:focus-within {
@@ -234,7 +234,7 @@
     overflow-y: auto;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   }
   .nlp-option {

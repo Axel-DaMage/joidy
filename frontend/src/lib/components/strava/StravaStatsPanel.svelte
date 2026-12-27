@@ -177,7 +177,7 @@
     gap: 4px;
     padding: 12px 14px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--surface);
   }
 
@@ -213,7 +213,7 @@
     gap: 6px;
     padding: 10px 14px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--surface);
   }
 

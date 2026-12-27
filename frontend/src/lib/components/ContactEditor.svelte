@@ -463,7 +463,7 @@
     flex-shrink: 0;
     background: transparent;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
   }

@@ -4,8 +4,6 @@
   //   ≥1200px    editor | properties
   //   768–1199px editor stacked over the properties panel
   //   <768px     single column with a tab bar to switch panes
-  // The dedicated live-preview pane was removed — the editor surface itself
-  // is the editing view (the preview lagged typing and duplicated the pane).
   // Panes (GoalEditorContent / GoalPropertiesPanel) read and write the store
   // directly — no prop drilling past one level.
   import { onDestroy, onMount } from 'svelte';
@@ -20,6 +18,7 @@
   import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
   import GoalEditorContent from './GoalEditorContent.svelte';
   import GoalPropertiesPanel from './GoalPropertiesPanel.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
 
   const timers = createTimerRegistry();
 
@@ -192,12 +191,7 @@
   }
 
   function handleDeleteClick() {
-    if (!goalEditor.deleteConfirm) {
-      goalEditor.deleteConfirm = true;
-      timers.timeout(() => (goalEditor.deleteConfirm = false), 3000);
-      return;
-    }
-    onDelete?.();
+    goalEditor.deleteConfirm = true;
   }
 
   // ── Zen mode (#270): sync with body class to hide layout chrome ────────────
@@ -262,6 +256,7 @@
       handleSave();
     }
     if (e.key === 'Escape') {
+      if (goalEditor.deleteConfirm) return;
       e.preventDefault();
       e.stopPropagation();
       if (goalEditor.zenMode) {
@@ -358,13 +353,14 @@
         </button>
 
         <button
+          type="button"
           class="toolbar-btn delete-btn"
-          class:confirming={goalEditor.deleteConfirm}
           onclick={handleDeleteClick}
-          title={goalEditor.deleteConfirm ? 'Haz clic de nuevo para eliminar' : 'Eliminar objetivo'}
+          title={$t('goalCard.delete')}
+          aria-label={$t('goalCard.delete')}
         >
           <Trash2 size={14} />
-          <span>{goalEditor.deleteConfirm ? '¿Eliminar?' : 'Eliminar'}</span>
+          <span>{$t('common.delete')}</span>
         </button>
 
         <button
@@ -452,6 +448,18 @@
   </div>
 </div>
 
+<ConfirmDialog
+  open={goalEditor.deleteConfirm}
+  title={$t('goalCard.delete')}
+  message={$t('goalEditor.deleteConfirmMessage', {
+    values: { title: goalEditor.title || goal?.title || '' },
+  })}
+  confirmLabel={$t('common.delete')}
+  danger
+  onConfirm={() => onDelete?.()}
+  onClose={() => (goalEditor.deleteConfirm = false)}
+/>
+
 <style>
   .editor-shell {
     display: flex;
@@ -502,7 +510,7 @@
     gap: 3px;
     padding: 3px;
     background: var(--surface-hover);
-    border-radius: 8px;
+    border-radius: var(--r);
     border: 1px solid var(--border);
   }
 
@@ -512,7 +520,7 @@
     gap: 4px;
     padding: 3px 9px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--r);
     background: transparent;
     color: var(--text-muted);
     font-size: 11px;
@@ -598,12 +606,6 @@
   .delete-btn:hover {
     background: color-mix(in srgb, #ef4444 15%, transparent);
     border-color: #ef4444;
-  }
-  .delete-btn.confirming {
-    background: #ef4444;
-    color: #ffffff;
-    border-color: #ef4444;
-    font-weight: 600;
   }
 
   /* Unsaved-changes dot — same pulse as the note editor toolbar. */
@@ -698,9 +700,7 @@
   }
 
   /* ── Responsive pane grid ──
-     ≥1200px (default): two columns — editor | properties. The dedicated
-     live-preview pane was removed (it lagged typing and duplicated the
-     editing surface). */
+     ≥1200px (default): two columns — editor | properties. */
   .panes {
     flex: 1;
     min-height: 0;

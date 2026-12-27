@@ -539,7 +539,7 @@
     gap: 14px;
     padding: 14px 16px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--r);
     background: var(--surface);
   }
 

@@ -427,7 +427,7 @@
     left: 16px;
     width: 36px;
     height: 36px;
-    border-radius: 8px;
+    border-radius: var(--r);
     background: color-mix(in srgb, var(--elevated) 85%, transparent);
     border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
     color: var(--text-secondary);
@@ -481,7 +481,7 @@
     left: -336px; /* hide left initially */
     bottom: 16px;
     width: 320px;
-    border-radius: 12px;
+    border-radius: var(--r);
     background: rgba(20, 20, 20, 0.76);
     border: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
@@ -541,7 +541,7 @@
 
   /* ACCORDION MODULES */
   .accordion-item {
-    border-radius: 8px;
+    border-radius: var(--r);
     background: rgba(255, 255, 255, 0.02);
     border: 1px solid rgba(255, 255, 255, 0.04);
     overflow: hidden;
@@ -627,7 +627,7 @@
     background: rgba(0, 0, 0, 0.35);
     color: #ffffff;
     border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 6px;
+    border-radius: var(--r);
     outline: none;
     transition: border-color 0.15s ease;
   }
@@ -697,7 +697,7 @@
     bottom: 0;
     background-color: rgba(255, 255, 255, 0.12);
     transition: 0.2s;
-    border-radius: 16px;
+    border-radius: var(--r-full);
     border: 1.5px solid rgba(255, 255, 255, 0.08);
   }
 
@@ -744,7 +744,7 @@
     gap: 6px;
     background: rgba(0, 0, 0, 0.2);
     padding: 4px 6px;
-    border-radius: 6px;
+    border-radius: var(--r);
     border: 1px solid rgba(255, 255, 255, 0.03);
   }
 
@@ -816,7 +816,7 @@
     text-align: center;
     border: 1px dashed rgba(255, 255, 255, 0.12);
     color: rgba(255, 255, 255, 0.6);
-    border-radius: 6px;
+    border-radius: var(--r);
     transition: all 0.15s ease;
   }
 
@@ -863,7 +863,7 @@
     font-size: 10px;
     padding: 8px;
     border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: 6px;
+    border-radius: var(--r);
     color: rgba(255, 255, 255, 0.5);
     cursor: pointer;
     transition: all 0.15s ease;

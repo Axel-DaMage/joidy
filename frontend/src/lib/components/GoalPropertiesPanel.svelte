@@ -403,7 +403,7 @@
   .progress-track {
     position: relative;
     height: 8px;
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--surface-hover);
     border: 1px solid var(--border);
     overflow: visible;

@@ -92,5 +92,92 @@ class TriggerCalendarSyncTest(unittest.TestCase):
                 _run(calendar_sync.trigger_calendar_sync())
 
 
+class CalendarSyncRetryTest(unittest.TestCase):
+    """Tests for bounded exponential-backoff retry in _run_sync_with_retry (#2048)."""
+
+    def test_retries_transient_network_errors_with_exponential_backoff(self):
+        trigger = AsyncMock(
+            side_effect=[
+                httpx.ConnectError("api restarting"),
+                httpx.ReadTimeout("slow api"),
+                True,
+            ]
+        )
+        sleep = AsyncMock()
+        with (
+            patch.object(calendar_sync, "trigger_calendar_sync", new=trigger),
+            patch.object(calendar_sync.asyncio, "sleep", new=sleep),
+            self.assertLogs("tasks.calendar_sync", level="WARNING") as logs,
+        ):
+            result = _run(calendar_sync._run_sync_with_retry(max_attempts=3, initial_backoff=2.0))
+
+        self.assertTrue(result)
+        self.assertEqual(trigger.await_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [2.0, 4.0])
+        self.assertTrue(any("attempt 1/3" in msg for msg in logs.output))
+        self.assertTrue(any("attempt 2/3" in msg for msg in logs.output))
+
+    def test_exhausted_retries_returns_false_and_logs_error(self):
+        trigger = AsyncMock(side_effect=httpx.ConnectError("still down"))
+        sleep = AsyncMock()
+        with (
+            patch.object(calendar_sync, "trigger_calendar_sync", new=trigger),
+            patch.object(calendar_sync.asyncio, "sleep", new=sleep),
+            self.assertLogs("tasks.calendar_sync", level="ERROR") as logs,
+        ):
+            result = _run(calendar_sync._run_sync_with_retry(max_attempts=3, initial_backoff=1.0))
+
+        self.assertFalse(result)
+        self.assertEqual(trigger.await_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [1.0, 2.0])
+        self.assertTrue(any("failed after 3 attempts" in msg for msg in logs.output))
+
+    def test_retries_5xx_and_429_http_status_errors(self):
+        req = httpx.Request("POST", "http://api:8000/integrations/google/calendar/sync")
+        err_503 = httpx.HTTPStatusError("unavailable", request=req, response=httpx.Response(503, request=req))
+        err_429 = httpx.HTTPStatusError("rate limited", request=req, response=httpx.Response(429, request=req))
+        trigger = AsyncMock(side_effect=[err_503, err_429, True])
+        sleep = AsyncMock()
+        with (
+            patch.object(calendar_sync, "trigger_calendar_sync", new=trigger),
+            patch.object(calendar_sync.asyncio, "sleep", new=sleep),
+        ):
+            result = _run(calendar_sync._run_sync_with_retry(max_attempts=3, initial_backoff=2.0))
+
+        self.assertTrue(result)
+        self.assertEqual(trigger.await_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [2.0, 4.0])
+
+    def test_does_not_retry_non_transient_4xx(self):
+        req = httpx.Request("POST", "http://api:8000/integrations/google/calendar/sync")
+        err_400 = httpx.HTTPStatusError("bad request", request=req, response=httpx.Response(400, request=req))
+        trigger = AsyncMock(side_effect=err_400)
+        sleep = AsyncMock()
+        with (
+            patch.object(calendar_sync, "trigger_calendar_sync", new=trigger),
+            patch.object(calendar_sync.asyncio, "sleep", new=sleep),
+            self.assertLogs("tasks.calendar_sync", level="ERROR") as logs,
+        ):
+            result = _run(calendar_sync._run_sync_with_retry(max_attempts=3, initial_backoff=2.0))
+
+        self.assertFalse(result)
+        self.assertEqual(trigger.await_count, 1)
+        sleep.assert_not_awaited()
+        self.assertTrue(any("non-retryable" in msg for msg in logs.output))
+
+    def test_does_not_retry_when_google_not_connected(self):
+        trigger = AsyncMock(return_value=False)
+        sleep = AsyncMock()
+        with (
+            patch.object(calendar_sync, "trigger_calendar_sync", new=trigger),
+            patch.object(calendar_sync.asyncio, "sleep", new=sleep),
+        ):
+            result = _run(calendar_sync._run_sync_with_retry(max_attempts=3, initial_backoff=2.0))
+
+        self.assertFalse(result)
+        self.assertEqual(trigger.await_count, 1)
+        sleep.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()

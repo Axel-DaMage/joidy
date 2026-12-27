@@ -63,7 +63,7 @@ export function safeExternalUrl(url: string | null | undefined): string | null {
 
 // Applies a format action to a WysiwygEditor instance. `wysiwygRef` is the
 // component instance (typed loosely — exposes toggle* helpers). `linkUrl` is
-// the URL collected by the caller's dialog (window.prompt() was removed for
+// the URL collected by the caller's dialog (avoids window.prompt() for
 // a11y, #1308); the 'link' action is a no-op without it.
 export function applyWysiwygFormat(wysiwygRef: WysiwygEditor, type: string, linkUrl?: string) {
   switch (type) {

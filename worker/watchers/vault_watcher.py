@@ -14,6 +14,7 @@ import logging
 import re
 import sqlite3
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,6 +73,30 @@ _fingerprints: dict[str, _Fingerprint] = {}
 # Set by the worker's signal handler to trigger a graceful two-phase shutdown:
 # stop accepting new filesystem events, then let in-flight writes finish (#371).
 shutdown_event: asyncio.Event = asyncio.Event()
+
+# Optional listeners notified of every raw vault change (including non-.md
+# paths) — the git sync watcher uses this to trigger debounced commits (#768).
+# Listener exceptions are swallowed so a bad listener can never break the
+# watch loop or its crash-recovery guarantees.
+_vault_event_listeners: list[Callable[[str, Change], None]] = []
+
+
+def register_vault_event_listener(listener: Callable[[str, Change], None]) -> None:
+    """Register ``listener(path, change_type)`` for every raw vault event.
+
+    Idempotent: supervised task restarts re-register the same listener, so
+    duplicates are skipped instead of multiplying notifications.
+    """
+    if listener not in _vault_event_listeners:
+        _vault_event_listeners.append(listener)
+
+
+def _notify_vault_event_listeners(path: str, change_type: Change) -> None:
+    for listener in _vault_event_listeners:
+        try:
+            listener(path, change_type)
+        except Exception:
+            logger.warning("[vault] Vault event listener raised on %s", _log_name(path), exc_info=False)
 
 
 async def _get_file_lock(path: str) -> asyncio.Lock:
@@ -1260,6 +1285,7 @@ async def watch_vault():
                             break
                         retry_delay = 1.0
                         for change_type, path in changes:
+                            _notify_vault_event_listeners(path, change_type)
                             if not _is_valid_vault_path(path, change_type, vault_path):
                                 continue
                             event_log.add(path, change_type)

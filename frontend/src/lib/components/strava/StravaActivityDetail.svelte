@@ -387,7 +387,7 @@
     gap: 2px;
     padding: 8px 10px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r);
     background: var(--bg);
   }
 
@@ -430,7 +430,7 @@
   .route-svg {
     width: 100%;
     height: 180px;
-    border-radius: 10px;
+    border-radius: var(--r);
     border: 1px solid var(--border);
     background: var(--bg);
   }
@@ -438,7 +438,7 @@
   .chart-svg {
     width: 100%;
     height: 140px;
-    border-radius: 10px;
+    border-radius: var(--r);
     border: 1px solid var(--border);
     background: var(--bg);
   }
@@ -452,7 +452,7 @@
     max-height: 260px;
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r);
   }
 
   .splits-table {

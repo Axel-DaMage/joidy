@@ -36,6 +36,7 @@
   const MIRROR_DEBOUNCE_MS = 150;
   let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
   let mirrorPending = false;
+  let lastMirroredMd: string | null = null;
 
   function flushMirror() {
     if (mirrorTimer !== null) {
@@ -45,6 +46,7 @@
     if (!mirrorPending || !editor) return;
     mirrorPending = false;
     const md = htmlToMarkdown(editor.getHTML());
+    lastMirroredMd = md;
     // Mirror unchanged (e.g. typed-and-undone within the window): nothing is
     // dispatched, so the self-flag below must not be set — otherwise a later
     // external change would be skipped as "self-inflicted" and never applied.
@@ -137,11 +139,13 @@
         },
       },
     });
+    lastMirroredMd = content;
   });
 
-  // Sync external content changes (e.g. note switch). The compare runs a full
-  // HTML→markdown conversion, so skip it entirely for updates this component
-  // dispatched itself — one conversion per keystroke instead of two (#1311).
+  // Sync external content changes (e.g. note switch). Compare against the
+  // cached last mirrored markdown first and only run the full Turndown
+  // HTML→markdown conversion when they differ or a local mirror is pending
+  // (#1311, #2024).
   let syncFromEditor = false;
   $effect(() => {
     if (editor && content !== undefined) {
@@ -152,15 +156,20 @@
       // External change (note switch, draft recovery): drop any pending
       // mirror conversion so a stale markdown snapshot can't clobber the
       // incoming content when its debounce window fires.
+      const hadPendingMirror = mirrorPending;
       mirrorPending = false;
       if (mirrorTimer !== null) {
         clearTimeout(mirrorTimer);
         mirrorTimer = null;
       }
+      if (!hadPendingMirror && lastMirroredMd !== null && content === lastMirroredMd) {
+        return;
+      }
       const currentMd = htmlToMarkdown(editor.getHTML());
       if (currentMd !== content) {
         editor.commands.setContent(markdownToHtml(content), { emitUpdate: false });
       }
+      lastMirroredMd = content;
     }
   });
 
@@ -170,6 +179,7 @@
     flushMirror();
     editor?.destroy();
     editor = null;
+    lastMirroredMd = null;
   });
 
   // Toolbar actions

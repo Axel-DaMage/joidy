@@ -478,7 +478,7 @@
   .done-btn {
     background: transparent;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     width: 18px;
     height: 18px;
     display: flex;

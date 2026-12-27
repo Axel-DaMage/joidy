@@ -136,10 +136,10 @@ export const scrollReady = writable(false);
 export const virtualScrollTop = writable(0);
 
 // The scrollable list container is DOM state owned by NotesListBody — not app
-// state — so it no longer lives in a writable anyone can set (#1271).
+// state — so it is exposed only as a read-only store (#1271).
 // NotesListBody registers the element via the `use:registerListScrollEl`
 // action; `listScrollEl` below is the read-only handle for consumers
-// (`$listScrollEl` reads and `get(listScrollEl)` keep working as before).
+// (`$listScrollEl` reads and `get(listScrollEl)`).
 const _listScrollEl = writable<HTMLDivElement | null>(null);
 
 /** Read-only view of the scrollable list container owned by NotesListBody. */
