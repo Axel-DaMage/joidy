@@ -101,8 +101,7 @@
     </div>
 
     <button
-      class="btn btn-ghost nav-btn"
-      class:toggled={heatmap}
+      class={['btn btn-ghost nav-btn', { toggled: heatmap }]}
       onclick={onToggleHeatmap}
       title={$t('calendar.heatmapHint')}
       aria-pressed={heatmap}
@@ -111,8 +110,7 @@
       <Flame size={14} />
     </button>
     <button
-      class="btn btn-ghost nav-btn"
-      class:toggled={!showMetrics}
+      class={['btn btn-ghost nav-btn', { toggled: !showMetrics }]}
       onclick={onToggleMetrics}
       title={$t('calendar.metricsToggleHint')}
       aria-pressed={showMetrics}

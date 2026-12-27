@@ -182,8 +182,7 @@
           {#each ENERGY_LEVELS as level (level)}
             <button
               type="button"
-              class="energy-btn mono"
-              class:selected={ctx.energy === level}
+              class={['energy-btn mono', { selected: ctx.energy === level }]}
               aria-pressed={ctx.energy === level}
               onclick={() => (ctx.energy = level)}
             >
@@ -196,21 +195,18 @@
   </div>
 
   <div
-    class="choose-list"
-    class:needs-primary={ctx.primaryGoalId === null}
+    class={['choose-list', { 'needs-primary': ctx.primaryGoalId === null }]}
     role="listbox"
     aria-label={$t('ritual.steps.choose.title')}
     aria-multiselectable="true"
   >
     {#each candidates as cand, i (cand.goal.id)}
-      {@const isPrimary = ctx.primaryGoalId === cand.goal.id}
-      {@const isSecondary = ctx.secondaryGoalIds.includes(cand.goal.id)}
-      {@const secondaryFull =
-        !isSecondary && ctx.secondaryGoalIds.length >= ctx.secondaryLimit}
+      {const isPrimary = $derived(ctx.primaryGoalId === cand.goal.id)}
+      {const isSecondary = $derived(ctx.secondaryGoalIds.includes(cand.goal.id))}
+      {const secondaryFull =
+        $derived(!isSecondary && ctx.secondaryGoalIds.length >= ctx.secondaryLimit)}
       <div
-        class="choose-item"
-        class:primary={isPrimary}
-        class:secondary={isSecondary}
+        class={['choose-item', { primary: isPrimary, secondary: isSecondary }]}
         style="--goal-color: {goalColor(cand.goal)}"
         in:popIn={{ delay: staggerDelay(i) }}
       >

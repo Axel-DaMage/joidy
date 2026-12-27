@@ -13,6 +13,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.venv-cli/
 venv/
 dist/
 build/

@@ -12,6 +12,7 @@
    * the same step.
    */
   import { onMount, tick } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
 
   import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
@@ -483,7 +484,7 @@
   aria-modal="true"
   aria-label={$t('ritual.title')}
   tabindex="-1"
-  use:focusTrap={{ initialFocus: '[data-ritual-autofocus]', restoreFocus: false }}
+  {@attach fromAction(focusTrap, () => ({ initialFocus: '[data-ritual-autofocus]', restoreFocus: false }))}
   onkeydown={onOverlayKeydown}
   in:backdropIn
 >
@@ -519,9 +520,7 @@
       <ol class="ritual-progress" aria-label={$t('ritual.progress')}>
         {#each steps as step, i (step.id)}
           <li
-            class="ritual-seg"
-            class:done={i < stepIdx}
-            class:active={i === stepIdx}
+            class={['ritual-seg', { done: i < stepIdx, active: i === stepIdx }]}
             aria-current={i === stepIdx ? 'step' : undefined}
           >
             <span class="ritual-seg-bar"></span>
@@ -544,9 +543,7 @@
           <!-- tabindex=-1 is a programmatic focus target for the step-change
                hand-off only — it never enters the tab cycle. -->
           <div
-            class="ritual-step"
-            class:calendar-step={currentStep.id === 'schedule' && ctx.calendarAvailable}
-            class:fill-step={currentStep.id === 'choose' || currentStep.id === 'launch'}
+            class={['ritual-step', { 'calendar-step': currentStep.id === 'schedule' && ctx.calendarAvailable, 'fill-step': currentStep.id === 'choose' || currentStep.id === 'launch' }]}
             tabindex="-1"
             bind:this={stepEl}
             in:rise={{ duration: 280 }}

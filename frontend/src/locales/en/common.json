@@ -437,9 +437,10 @@
     "installPrompt": "Install Joidy for quick access",
     "closeInstallNotice": "Close install notice",
     "installed": "Joidy installed! You can now access it from your desktop.",
-    "updateAvailable": "A new version of Joidy is available",
+    "updateAvailable": "New version available",
     "update": "Update",
-    "closeUpdateNotice": "Close update notice"
+    "closeUpdateNotice": "Close update notice",
+    "staleChunk": "This tab is outdated"
   },
   "onboarding": {
     "skipTour": "Skip welcome tour",
@@ -797,7 +798,8 @@
     "syncedManyFromVault": "Synced {count} notes from vault",
     "syncingVault": "Syncing vault...",
     "syncedVault": "Vault synced",
-    "totalSynced": "{count} notes synced"
+    "totalSynced": "{count} notes synced",
+    "offlineQueueError": "Could not save the change for offline sync — it may be lost"
   },
   "goalsPage": {
     "dayGoals": "Today's Goals",

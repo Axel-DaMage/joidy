@@ -1,5 +1,6 @@
 <script lang="ts" generics="T">
-  import { onMount, tick } from 'svelte';
+  import { fromAction } from 'svelte/attachments';
+  import { onMount, tick, type Snippet } from 'svelte';
 
   interface Props {
     items?: T[];
@@ -18,6 +19,7 @@
         virtualized notes tree, #1269). Left undefined by default. */
     role?: string | undefined;
     ariaLabel?: string | undefined;
+    children?: Snippet<[T, number]>;
   }
 
   /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
@@ -32,6 +34,7 @@
     bottomThreshold = 300,
     role = undefined,
     ariaLabel = undefined,
+    children,
   }: Props = $props();
   /* eslint-enable prefer-const */
 
@@ -206,12 +209,8 @@
            items.get(key) misses (the 'e' TypeError). The window-local `i` is
            deterministic — and unused anyway, since getKey resolves id/path. -->
       {#each visibleItems as item, i (getKey(item, i))}
-        <div use:observeItem={startIndex + i} role="presentation">
-          <!-- Keep <slot> (not {@render children}) while callers still use
-               `let:item`/`let:index` — a Snippet prop loses slot typing for
-               legacy `let:` usage. Remove when callers pass {#snippet} (#1271). -->
-          <!-- svelte-ignore slot_element_deprecated -->
-          <slot {item} index={startIndex + i} />
+        <div {@attach fromAction(observeItem, () => startIndex + i)} role="presentation">
+          {@render children?.(item, startIndex + i)}
         </div>
       {/each}
     </div>

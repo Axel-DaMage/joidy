@@ -94,9 +94,7 @@
 </script>
 
 <div
-  class="note-card"
-  class:active
-  class:bulk-selected={selected}
+  class={['note-card', { active, 'bulk-selected': selected }]}
   role="button"
   tabindex="0"
   aria-label={note.title}

@@ -95,13 +95,12 @@
 </script>
 
 {#snippet messageRow(message: GmailMessageSummary)}
-  {@const unread = isUnread(message)}
-  {@const starred = hasLabel(message, 'STARRED')}
-  {@const title = titleFor(message)}
-  {@const sender = senderFor(message)}
+  {const unread = $derived(isUnread(message))}
+  {const starred = $derived(hasLabel(message, 'STARRED'))}
+  {const title = $derived(titleFor(message))}
+  {const sender = $derived(senderFor(message))}
   <div
-    class="gmail-item"
-    class:unread
+    class={['gmail-item', { unread }]}
     role="button"
     tabindex="0"
     onclick={() => onOpen(message)}
@@ -114,10 +113,10 @@
   >
     <div class="gmail-main">
       <div class="gmail-top">
-        <span class="sender" class:unread-text={unread}>{sender}</span>
+        <span class={['sender', { 'unread-text': unread }]}>{sender}</span>
         <span class="when">{formatEmailDate(message.internal_date)}</span>
       </div>
-      <div class="subject" class:unread-text={unread}>
+      <div class={['subject', { 'unread-text': unread }]}>
         {#if starred}<span class="star"><Star size={11} /></span>{/if}
         {title}
       </div>
@@ -178,7 +177,7 @@
   </div>
 {/snippet}
 
-<div class="gmail-list" class:virtual={useVirtual}>
+<div class={['gmail-list', { virtual: useVirtual }]}>
   {#if useVirtual}
     <VirtualList
       items={messages}
@@ -186,9 +185,10 @@
       getKey={messageKey}
       bind:scrollTop={virtualScrollTop}
       {onNearBottom}
-      let:item
     >
-      {@render messageRow(item)}
+      {#snippet children(item)}
+        {@render messageRow(item)}
+      {/snippet}
     </VirtualList>
   {:else}
     {#each messages as message, i (messageKey(message, i))}

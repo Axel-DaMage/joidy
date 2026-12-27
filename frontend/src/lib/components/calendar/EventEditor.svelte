@@ -374,8 +374,7 @@
           {#each COLOR_SWATCHES as swatch (swatch.label)}
             <button
               type="button"
-              class="swatch"
-              class:selected={color === swatch.value}
+              class={['swatch', { selected: color === swatch.value }]}
               style={swatch.value ? `background: ${swatch.value};` : ''}
               title={swatch.label}
               aria-label={swatch.label}

@@ -693,6 +693,10 @@ if (browser) {
 }
 
 // ── Developer Mode ───────────────────────────────────────────────────────────
+// SECURITY: devMode is purely client-side cosmetic gating — anyone can flip
+// `joidy-dev-mode` in localStorage and reach dev-gated pages. It must NEVER
+// be treated as an authorization boundary: real access control belongs on
+// the API (#2152).
 const DEV_MODE_KEY = 'joidy-dev-mode';
 
 function loadDevMode(): boolean {
