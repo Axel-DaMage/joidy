@@ -31,7 +31,7 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | # | Documento | Descripción |
 |---|-----------|-------------|
 | 1 | [Arquitectura](architecture.md) | Visión general del sistema, servicios, base de datos y comunicación |
-| 2 | [API Reference](api.md) | Endpoints completos, modelos de datos, códigos de respuesta |
+| 2 | [API Reference](api.md) | Autenticación, índice de endpoints generado desde OpenAPI, códigos de respuesta |
 | 3 | [Base de Datos](database.md) | Esquema de tablas, modelos ORM, migraciones, índices |
 | 4 | [Frontend](frontend.md) | Rutas, componentes, stores, API client, estilos |
 | 5 | [Worker](worker.md) | Vault watcher, daily writer, tareas asíncronas |
