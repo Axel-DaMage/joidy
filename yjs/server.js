@@ -255,7 +255,12 @@ export function createYjsServer(options = {}) {
         awarenessProtocol.encodeAwarenessUpdate(awareness, changedClients)
       );
       const buff = encoding.toUint8Array(encoder);
-      for (const conn of room.conns.keys()) {
+      const now = Date.now();
+      for (const [conn, connMeta] of room.conns.entries()) {
+        if (connMeta.expiresAtMs && now >= connMeta.expiresAtMs) {
+          conn.close(4003, 'Share expired');
+          continue;
+        }
         sendBinary(conn, buff);
       }
     });
