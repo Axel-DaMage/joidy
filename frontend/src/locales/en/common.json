@@ -879,6 +879,7 @@
     "editorEmptyTitle": "No goals yet",
     "editorEmptyHint": "Create your first goal to start tracking.",
     "editorNoMatches": "No goals match the current filters.",
+    "loading": "Loading goals…",
     "editorRail": {
       "title": "Goal summary",
       "active": "Active goals",

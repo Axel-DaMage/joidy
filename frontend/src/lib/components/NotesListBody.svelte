@@ -101,7 +101,22 @@
   onscroll={onListScroll}
 >
   {#if $notesLoading}
-    <div class="empty-msg">{$t('notesPage.loading')}</div>
+    <div
+      class="notes-skeleton"
+      role="status"
+      aria-busy="true"
+      aria-label={$t('notesPage.loading')}
+    >
+      <span class="visually-hidden">{$t('notesPage.loading')}</span>
+      {#each [0, 1, 2, 3, 4, 5] as i (i)}
+        <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
+        <div
+          class="notes-skeleton-row m-skeleton"
+          class:tree={$viewMode === 'tree'}
+          aria-hidden="true"
+        ></div>
+      {/each}
+    </div>
   {:else if $viewMode === 'tree'}
     {#if $flatNodes.length === 0}
       <div class="empty-msg">
@@ -314,7 +329,7 @@
   {/if}
 
   {#if $loadingMore}
-    <div class="loading-more-indicator">{$t('notesPage.loading')}</div>
+    <div class="loading-more-indicator" role="status" aria-busy="true">{$t('notesPage.loading')}</div>
   {/if}
 </div>
 
@@ -337,6 +352,22 @@
     text-align: center;
     color: var(--text-muted);
     font-size: 12px;
+  }
+
+  .notes-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+  }
+  /* Gradient sweep + border-radius come from the shared `m-skeleton`
+     utility (app.css); this class only keeps the geometry. */
+  .notes-skeleton-row {
+    height: 44px;
+    flex-shrink: 0;
+  }
+  .notes-skeleton-row.tree {
+    height: 24px;
   }
 
   .loading-more-indicator {

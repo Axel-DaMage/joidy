@@ -879,6 +879,7 @@
     "editorEmptyTitle": "Sin objetivos todavía",
     "editorEmptyHint": "Crea tu primer objetivo para empezar a hacer seguimiento.",
     "editorNoMatches": "No hay objetivos que coincidan con los filtros.",
+    "loading": "Cargando objetivos…",
     "editorRail": {
       "title": "Resumen de objetivos",
       "active": "Objetivos activos",
