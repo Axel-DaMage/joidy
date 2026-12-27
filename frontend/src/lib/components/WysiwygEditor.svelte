@@ -202,8 +202,10 @@
         }
       };
 
+      let initFailed = false;
       const fallbackOnInitFailure = () => {
-        if (hasSynced) return;
+        if (hasSynced || initFailed) return;
+        initFailed = true;
         // Yjs server unreachable or handshake rejected on open: stop the
         // reconnect loop so a later reconnect cannot duplicate nodes against
         // local REST saves, and seed the editor with the existing Markdown (#771).
