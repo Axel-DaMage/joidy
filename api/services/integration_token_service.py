@@ -17,6 +17,7 @@ through ``services.oauth_tokens`` (#1530); this module keeps only the
 ``IntegrationToken``-specific lifecycle.
 """
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -30,6 +31,7 @@ from services.oauth_tokens import (
     has_usable_refresh_token,
     resolve_expiry,
 )
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,20 @@ PROVIDER_SPOTIFY = "spotify"
 #         "account_id": str | None,     # provider-side user id, if known
 #     }
 Refresher = Callable[[str], Awaitable[dict[str, Any]]]
+
+# Per-provider locks serialize check → refresh → persist inside a worker
+# (#2143): providers that rotate refresh tokens (Strava rotates on EVERY
+# refresh) break when two concurrent requests refresh the same expired
+# token — the loser either gets an invalid-token error (false "reconnect
+# required") or, worse interleavings, commits a superseded refresh_token
+# last and permanently breaks refresh. Holding the lock across the whole
+# sequence makes the second caller observe the fresh row and skip the
+# refresh entirely.
+_provider_locks: dict[str, asyncio.Lock] = {}
+
+
+def _provider_lock(provider: str) -> asyncio.Lock:
+    return _provider_locks.setdefault(provider, asyncio.Lock())
 
 
 def store_tokens(
@@ -108,44 +124,58 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
     ``strava_service.refresh_tokens``). Returns ``None`` when the provider
     is not connected or the refresh fails — the caller should surface a
     reconnect error.
+
+    The check → refresh → persist sequence runs under a per-provider lock
+    (#2143) so concurrent callers never race a rotating refresh token.
     """
-    row = get_stored_token(db, provider)
-    if not row or not row.refresh_token_encrypted:
-        return None
+    async with _provider_lock(provider):
+        row = get_stored_token(db, provider)
+        if not row or not row.refresh_token_encrypted:
+            return None
 
-    # Still-valid access token (with buffer) — no refresh needed.
-    if access_token_fresh(row.access_token, row.expires_at):
-        return row.access_token
+        # Still-valid access token (with buffer) — no refresh needed.
+        if access_token_fresh(row.access_token, row.expires_at):
+            return row.access_token
 
-    refresh_token = decrypt_token(row.refresh_token_encrypted)
-    if not refresh_token:
-        return None
+        refresh_token = decrypt_token(row.refresh_token_encrypted)
+        if not refresh_token:
+            return None
 
-    try:
-        data = await refresher(refresh_token)
-    except Exception:  # noqa: BLE001 — any provider/transport failure means "not connected"
-        logger.warning("[%s] Token refresh failed", provider, exc_info=True)
-        return None
+        try:
+            data = await refresher(refresh_token)
+        except Exception:  # noqa: BLE001 — any provider/transport failure means "not connected"
+            logger.warning("[%s] Token refresh failed", provider, exc_info=True)
+            # A sibling worker may have rotated + persisted the token
+            # meanwhile — rotating providers (Strava) invalidate the losing
+            # refresh, which is exactly the failure we just saw. Re-read the
+            # row before declaring "reconnect required" (#2143).
+            try:
+                db.refresh(row)
+            except SQLAlchemyError:
+                return None
+            if row.access_token and access_token_fresh(row.access_token, row.expires_at):
+                return row.access_token
+            return None
 
-    new_access = data.get("access_token")
-    if not isinstance(new_access, str) or not new_access:
-        logger.warning("[%s] Token refresh returned no access_token", provider)
-        return None
+        new_access = data.get("access_token")
+        if not isinstance(new_access, str) or not new_access:
+            logger.warning("[%s] Token refresh returned no access_token", provider)
+            return None
 
-    # Persist everything the provider returned — including a rotated
-    # refresh_token (Strava invalidates the old one on every refresh).
-    row.access_token = new_access
-    if data.get("refresh_token"):
-        row.refresh_token_encrypted = encrypt_token(str(data["refresh_token"]))
-    row.expires_at = resolve_expiry(
-        data.get("expires_in") if isinstance(data.get("expires_in"), int) else None,
-        data.get("expires_at") if isinstance(data.get("expires_at"), datetime) else None,
-    )
-    if data.get("scope"):
-        row.scope = str(data["scope"])
-    if data.get("account_id") is not None:
-        row.account_id = str(data["account_id"])
-    db.commit()
-    db.refresh(row)
+        # Persist everything the provider returned — including a rotated
+        # refresh_token (Strava invalidates the old one on every refresh).
+        row.access_token = new_access
+        if data.get("refresh_token"):
+            row.refresh_token_encrypted = encrypt_token(str(data["refresh_token"]))
+        row.expires_at = resolve_expiry(
+            data.get("expires_in") if isinstance(data.get("expires_in"), int) else None,
+            data.get("expires_at") if isinstance(data.get("expires_at"), datetime) else None,
+        )
+        if data.get("scope"):
+            row.scope = str(data["scope"])
+        if data.get("account_id") is not None:
+            row.account_id = str(data["account_id"])
+        db.commit()
+        db.refresh(row)
 
-    return new_access
+        return new_access
