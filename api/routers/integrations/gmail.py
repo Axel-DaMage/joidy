@@ -154,6 +154,12 @@ class GmailHistoryOut(BaseModel):
     records: list[GmailHistoryRecord] = Field(default_factory=list)
 
 
+class GmailCapabilitiesOut(BaseModel):
+    read: bool | None = None
+    modify: bool | None = None
+    send: bool | None = None
+
+
 class GmailWatchStateOut(BaseModel):
     topic_name: str | None = None
     history_id: str | None = None
@@ -163,22 +169,15 @@ class GmailWatchStateOut(BaseModel):
 
 class GmailWatchStatusOut(BaseModel):
     configured: bool
-    state: dict | None = None
+    state: GmailWatchStateOut | None = None
 
 
 class GmailWatchOut(GmailWatchStateOut):
     pass
 
 
-class GmailStatusOut(BaseModel):
-    connected: bool
-    # None = unknown (legacy token row without a stored scope string).
-    gmail_read: bool | None = None
-    gmail_modify: bool | None = None
-    gmail_send: bool | None = None
-    watch: GmailWatchStatusOut
-    # Connected per-account mailboxes (#1659) — serialized email_accounts rows.
-    accounts: list[dict] = Field(default_factory=list)
+class GmailWatchStopOut(BaseModel):
+    status: str
 
 
 class EmailAccountOut(BaseModel):
@@ -193,8 +192,19 @@ class EmailAccountOut(BaseModel):
     last_sync_at: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
-    capabilities: dict | None = None
-    watch: dict | None = None
+    capabilities: GmailCapabilitiesOut | None = None
+    watch: GmailWatchStatusOut | None = None
+
+
+class GmailStatusOut(BaseModel):
+    connected: bool
+    # None = unknown (legacy token row without a stored scope string).
+    gmail_read: bool | None = None
+    gmail_modify: bool | None = None
+    gmail_send: bool | None = None
+    watch: GmailWatchStatusOut
+    # Connected per-account mailboxes (#1659) — serialized email_accounts rows.
+    accounts: list[EmailAccountOut] = Field(default_factory=list)
 
 
 class EmailAccountPatchIn(BaseModel):
@@ -779,7 +789,7 @@ async def gmail_watch_status(
     return {"configured": gms.watch_configured(), "state": gms.get_watch_state(db, account)}
 
 
-@router.delete("/watch")
+@router.delete("/watch", response_model=GmailWatchStopOut)
 async def stop_gmail_watch(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
