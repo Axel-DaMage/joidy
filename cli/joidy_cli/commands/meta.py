@@ -130,6 +130,30 @@ COMMAND_TREE: list[dict[str, Any]] = [
         "options": [],
     },
     {
+        "path": "integrations plugins list",
+        "summary": "list installed Obsidian plugins discovered from the vault",
+        "mutating": False,
+        "options": [],
+    },
+    {
+        "path": "integrations plugins get <plugin_id>",
+        "summary": "show metadata and stored config for an Obsidian plugin",
+        "mutating": False,
+        "options": [],
+    },
+    {
+        "path": "integrations plugins config <plugin_id>",
+        "summary": "show raw data.json configuration for an Obsidian plugin",
+        "mutating": False,
+        "options": [],
+    },
+    {
+        "path": "integrations plugins set-config <plugin_id>",
+        "summary": "update data.json configuration for an Obsidian plugin",
+        "mutating": True,
+        "options": ["--data", "--file"],
+    },
+    {
         "path": "system up|update|down|restart|sleep|wake|status|logs|pull",
         "summary": "manage the Docker stack (delegated to scripts/joidy.sh)",
         "mutating": True,

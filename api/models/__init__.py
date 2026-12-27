@@ -16,6 +16,7 @@ from .mood_entry import *
 from .note import *
 from .personal_streaks import *
 from .planning import *
+from .plugin_config import *
 from .push_subscription import *
 from .refresh_token import *
 from .skill import *
