@@ -148,7 +148,7 @@
         height={H}
         role="img"
         aria-label={$t('analyticsPage.slides.github')}
-        class:ghost={showGhost}
+        class={{ ghost: showGhost }}
       >
         {#each yTicks as tv (tv)}
           <line x1={M.left} x2={W - M.right} y1={y(tv)} y2={y(tv)} class="grid-line" />
@@ -157,10 +157,10 @@
         <line x1={M.left} x2={W - M.right} y1={H - M.bottom} y2={H - M.bottom} class="axis" />
 
         {#each series as s (s.key)}
-          {@const key = s.key as (typeof KEYS)[number]}
+          {const key = $derived(s.key as (typeof KEYS)[number])}
           {#each s as seg (seg.data.week_start)}
-            {@const i = weeks.indexOf(seg.data)}
-            {@const p = seg as SeriesPoint<WeekRow>}
+            {const i = $derived(weeks.indexOf(seg.data))}
+            {const p = $derived(seg as SeriesPoint<WeekRow>)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <rect
               x={x(i)}

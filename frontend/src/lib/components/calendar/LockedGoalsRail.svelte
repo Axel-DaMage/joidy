@@ -53,10 +53,9 @@
 <div class="rail-section locked-goals">
   <span class="rail-title caption">{$t('ritual.schedule.placeTitle')}</span>
   {#each goals as goal (goal.id)}
-    {@const block = lockedTaskForGoal(goal.id)}
+    {const block = $derived(lockedTaskForGoal(goal.id))}
     <div
-      class="locked-goal"
-      class:scheduled={block !== null}
+      class={['locked-goal', { scheduled: block !== null }]}
       draggable={block === null}
       role="button"
       tabindex="0"

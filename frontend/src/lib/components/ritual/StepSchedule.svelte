@@ -101,8 +101,7 @@
       <ol class="order-list" aria-label={$t('ritual.steps.schedule.orderList')}>
         {#each orderedGoals as goal, i (goal.id)}
           <li
-            class="order-item"
-            class:dragging={dragId === goal.id}
+            class={['order-item', { dragging: dragId === goal.id }]}
             draggable="true"
             ondragstart={(e) => onDragStart(e, goal.id)}
             ondragover={onDragOver}

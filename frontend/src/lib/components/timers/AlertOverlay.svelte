@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { scale, fade } from 'svelte/transition';
   import { AlarmClock, BellRing, ClockPlus, RotateCcw, Timer, Plus } from '$lib/icons';
   import { t } from 'svelte-i18n';
@@ -40,9 +41,9 @@
       aria-labelledby="clock-alert-title"
       tabindex="-1"
       transition:scale={{ duration: 160, start: 0.94 }}
-      use:focusTrap={{ onEscape: dismissAlert }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: dismissAlert }))}
     >
-      <div class="alert-icon" class:alarm={alert.kind === 'alarm'}>
+      <div class={['alert-icon', { alarm: alert.kind === 'alarm' }]}>
         {#if alert.kind === 'alarm'}
           <AlarmClock size={30} strokeWidth={1.6} />
         {:else}

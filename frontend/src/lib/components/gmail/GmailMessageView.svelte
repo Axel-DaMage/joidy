@@ -166,7 +166,7 @@
           </div>
           <ul>
             {#each message.attachments as att (att.attachment_id ?? att.filename ?? att.part_id)}
-              {@const key = att.attachment_id || att.filename || ''}
+              {const key = $derived(att.attachment_id || att.filename || '')}
               <li class="attachment-item">
                 <span class="attachment-name" title={att.filename || ''}>
                   {att.filename || $t('gmail.noSubject')}

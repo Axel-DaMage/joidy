@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { Search, X, List, FolderTree, FolderPlus, ChevronsUpDown, ArrowUpDown, SquareCheckBig, FilePen } from '$lib/icons';
   import {
     notes,
@@ -101,20 +102,18 @@
           role="menu"
           aria-label={$t('notesPage.changeOrder')}
           tabindex="-1"
-          use:menuNav={{ onClose: () => (showSortMenu = false) }}
+          {@attach fromAction(menuNav, () => ({ onClose: () => (showSortMenu = false) }))}
           onclick={(e) => e.stopPropagation()}
         >
           <button
-            class="sort-btn"
-            class:active={$sortMode === 'az'}
+            class={['sort-btn', { active: $sortMode === 'az' }]}
             role="menuitemradio"
             aria-checked={$sortMode === 'az'}
             tabindex="-1"
             onclick={() => onSetSort('az')}>{$t('notesPage.sortAz')}</button
           >
           <button
-            class="sort-btn"
-            class:active={$sortMode === 'za'}
+            class={['sort-btn', { active: $sortMode === 'za' }]}
             role="menuitemradio"
             aria-checked={$sortMode === 'za'}
             tabindex="-1"
@@ -122,8 +121,7 @@
           >
           <div class="sort-divider" role="separator"></div>
           <button
-            class="sort-btn"
-            class:active={$sortMode === 'edit-new'}
+            class={['sort-btn', { active: $sortMode === 'edit-new' }]}
             role="menuitemradio"
             aria-checked={$sortMode === 'edit-new'}
             tabindex="-1"
@@ -132,8 +130,7 @@
             {#if $sortMode === 'edit-new'}✓{/if}</button
           >
           <button
-            class="sort-btn"
-            class:active={$sortMode === 'edit-old'}
+            class={['sort-btn', { active: $sortMode === 'edit-old' }]}
             role="menuitemradio"
             aria-checked={$sortMode === 'edit-old'}
             tabindex="-1"
@@ -143,8 +140,7 @@
           >
           <div class="sort-divider" role="separator"></div>
           <button
-            class="sort-btn"
-            class:active={$sortMode === 'create-new'}
+            class={['sort-btn', { active: $sortMode === 'create-new' }]}
             role="menuitemradio"
             aria-checked={$sortMode === 'create-new'}
             tabindex="-1"
@@ -153,8 +149,7 @@
             {#if $sortMode === 'create-new'}✓{/if}</button
           >
           <button
-            class="sort-btn"
-            class:active={$sortMode === 'create-old'}
+            class={['sort-btn', { active: $sortMode === 'create-old' }]}
             role="menuitemradio"
             aria-checked={$sortMode === 'create-old'}
             tabindex="-1"
@@ -177,8 +172,7 @@
 
   <div class="actions-right">
     <button
-      class="icon-btn"
-      class:active={$viewMode === 'tree'}
+      class={['icon-btn', { active: $viewMode === 'tree' }]}
       title={$t('notesPage.folderView')}
       aria-label={$t('notesPage.folderView')}
       aria-pressed={$viewMode === 'tree'}
@@ -190,8 +184,7 @@
       <FolderTree size={13} />
     </button>
     <button
-      class="icon-btn"
-      class:active={$viewMode === 'list'}
+      class={['icon-btn', { active: $viewMode === 'list' }]}
       title={$t('notesPage.listView')}
       aria-label={$t('notesPage.listView')}
       aria-pressed={$viewMode === 'list'}
@@ -226,8 +219,7 @@
     {/if}
   </div>
   <button
-    class="toolbar-btn bulk-toggle"
-    class:active={$bulkMode}
+    class={['toolbar-btn bulk-toggle', { active: $bulkMode }]}
     aria-label={$t('notesPage.bulkMode')}
     aria-pressed={$bulkMode}
     onclick={() => {

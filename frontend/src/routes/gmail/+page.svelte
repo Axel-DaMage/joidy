@@ -543,8 +543,7 @@
       <div class="account-chips">
         {#each accounts as account (account.id)}
           <button
-            class="filter-chip"
-            class:active={selectedAccountId === account.id}
+            class={['filter-chip', { active: selectedAccountId === account.id }]}
             onclick={() => pickAccount(account.id)}
           >
             {accountChipLabel(account)}
@@ -571,8 +570,7 @@
       <div class="label-chips">
         {#each LABEL_FILTERS as label (label.id)}
           <button
-            class="filter-chip"
-            class:active={labelFilter === label.id}
+            class={['filter-chip', { active: labelFilter === label.id }]}
             onclick={() => pickLabel(label.id)}
           >
             {$t(`gmail.labels.${label.key}`)}

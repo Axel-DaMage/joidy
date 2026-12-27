@@ -216,13 +216,11 @@
             </div>
           {:else}
             <div
-              class="event-item task-item"
-              class:done={item.task.done}
+              class={['event-item task-item', { done: item.task.done }]}
               style={colorChipStyle(item.task.color)}
             >
               <button
-                class="done-btn"
-                class:checked={item.task.done}
+                class={['done-btn', { checked: item.task.done }]}
                 onclick={() => onToggleDone(item.task)}
                 aria-label={$t('calendar.toggleDone')}
               >

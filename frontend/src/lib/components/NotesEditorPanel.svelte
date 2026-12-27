@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { Search, FilePen, Plus, Box, Calculator, Calendar, History, PenTool } from '$lib/icons';
                 import DynamicIcon from './DynamicIcon.svelte';
   import QuickCaptureWidget from './QuickCaptureWidget.svelte';
@@ -41,8 +42,8 @@
   {#if $showEditor}
     {#key $editingNew ? ($isMomentary ? 'momentary' : 'new') : $selectedNote?.id}
       {#if $NoteEditorComp}
-        <svelte:component
-          this={$NoteEditorComp}
+        {const NoteEditor = $derived($NoteEditorComp)}
+        <NoteEditor
           note={$editorNote}
           momentary={$isMomentary}
           initialTitle={$dailyInitialTitle}
@@ -113,7 +114,7 @@
           <div class="dash-widget-title"><History size={13} /> {$t('notesPage.recent')}</div>
           <div class="recent-list">
             {#each $notes.slice(0, 3) as note (note.id)}
-              {@const vis = getNoteVisual(note)}
+              {const vis = $derived(getNoteVisual(note))}
               <button class="recent-item" onclick={() => openNote(note)}>
                 <DynamicIcon
                   name={vis.icon}
@@ -121,7 +122,7 @@
                   color={vis.color || 'var(--text-muted)'}
                   pack={vis.pack}
                 />
-                <span class="recent-name" use:autoScrollTitle={note.title}>
+                <span class="recent-name" {@attach fromAction(autoScrollTitle, () => note.title)}>
                   <span class="recent-name-text">{note.title}</span>
                 </span>
                 <span class="recent-time">{new Date(note.updated_at).toLocaleDateString($locale)}</span>
