@@ -382,7 +382,16 @@ async def _run_engine_tick(
             await _report_state(client, git)
             conflict_open = False
 
-    ops = engine.evaluate(ts, conflict_open=conflict_open)
+    commits_ahead = 0
+    ap_cfg = engine.conditions.get("autoPush") or {}
+    if not conflict_open and ap_cfg.get("enabled", True) and ap_cfg.get("onCommits") is not None:
+        try:
+            pre_st = await git.status(upstream=_upstream_ref())
+            commits_ahead = int(pre_st.get("ahead") or 0)
+        except GitError as exc:
+            logger.debug("[git-sync] pre-evaluate status() failed: %s", exc.detail)
+
+    ops = engine.evaluate(ts, conflict_open=conflict_open, commits_ahead=commits_ahead)
 
     if "commit" in ops and engine.mark_started("commit"):
         num_files = engine.pending_changes_count
