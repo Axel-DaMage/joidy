@@ -637,7 +637,7 @@ Usuario ──► Componente Svelte ──► Store ──► api.ts ──► B
   datos: `<DynamicIcon name={iconName} />` o `<StreakIcon name={streak.icon} />`
   (fallback emoji). Nunca `DynamicIcon` con un literal estático.
   `lucideSet.gen.ts`/`phosphorSet.gen.ts`/`wrappers/` son **generados**: tras
-  añadir un icono nuevo, `python3 scripts/generate_icon_sets.py`.
+  añadir un icono nuevo, `python3 frontend/scripts/generate_icon_sets.py`.
 - **Estilos**: variables CSS de `app.css`; `<style scoped>` por componente;
   respetar el estándar de bordes (7.3) y el motion system (7.4).
 - **Errores/logging**: `logger` (`$lib/utils/logger`) para consola;
