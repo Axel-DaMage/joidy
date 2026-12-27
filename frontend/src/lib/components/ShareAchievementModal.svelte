@@ -194,8 +194,8 @@
   }
 
   .share-btn.primary:hover:not(:disabled) {
-    background: var(--xp-dark);
-    border-color: var(--xp-dark);
+    background: var(--xp);
+    border-color: var(--text-primary);
     color: var(--xp-contrast-text, var(--bg));
   }
 
