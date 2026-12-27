@@ -97,7 +97,7 @@ def _created_repo(name="my-vault", owner="alice", owner_type="User", private=Tru
             "id": 7,
             "login": owner,
             "type": owner_type,
-            "avatar_url": f"https://avatars.githubusercontent.com/u/7",
+            "avatar_url": "https://avatars.githubusercontent.com/u/7",
         },
     }
 

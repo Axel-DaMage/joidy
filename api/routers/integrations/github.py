@@ -627,6 +627,7 @@ async def init_vault_repo_endpoint(
 
     try:
         from models.vault_git import VaultGitLink
+
         from routers.vault import DEFAULT_VAULT_ID, _notify_worker_reload
 
         link = db.query(VaultGitLink).filter(VaultGitLink.vault_id == DEFAULT_VAULT_ID).first()

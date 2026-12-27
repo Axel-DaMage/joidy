@@ -270,8 +270,8 @@ async def create_repo(
                     msg = str(body["message"])
             except HTTPException:
                 raise
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Could not parse 422 response from GitHub create_repo: %s", type(exc).__name__)
             raise HTTPException(status_code=422, detail=msg)
         if r.status_code >= 400:
             check_response(r)
@@ -331,8 +331,8 @@ async def init_vault_repo(
             err_body = exc.response.json()
             if isinstance(err_body, dict) and err_body.get("detail"):
                 detail = str(err_body["detail"])
-        except Exception:
-            pass
+        except Exception as parse_exc:
+            logger.debug("Could not parse worker error response: %s", type(parse_exc).__name__)
         return {
             "ok": False,
             "branch": branch,
