@@ -193,8 +193,8 @@
     {:else}
       <ul class="sacred-list">
         {#each todayEvents as ev (ev.google_id)}
-          {@const live = isInProgress(ev)}
-          <li class="sacred-event" class:live>
+          {const live = $derived(isInProgress(ev))}
+          <li class={['sacred-event', { live }]}>
             <span class="sacred-time mono">{eventTimeLabel(ev)}</span>
             <span class="sacred-name" title={ev.summary ?? ''}>
               {ev.summary?.trim() || '—'}

@@ -42,7 +42,7 @@
       <span>{$t('settings.theme')}</span>
     </div>
     <div class="theme-mode-options">
-      <label class="theme-mode-option" class:active={$themeMode === 'light'}>
+      <label class={['theme-mode-option', { active: $themeMode === 'light' }]}>
         <input
           type="radio"
           name="theme-mode"
@@ -53,7 +53,7 @@
         <Sun size={14} />
         <span>{$t('settings.themeLight')}</span>
       </label>
-      <label class="theme-mode-option" class:active={$themeMode === 'dark'}>
+      <label class={['theme-mode-option', { active: $themeMode === 'dark' }]}>
         <input
           type="radio"
           name="theme-mode"
@@ -79,9 +79,9 @@
       aria-label={$t('settings.timeFormat')}
       onclick={() => use24HourClock.toggle()}
     >
-      <span class:active={$use24HourClock}>24h</span>
+      <span class={{ active: $use24HourClock }}>24h</span>
       <span class="sep">/</span>
-      <span class:active={!$use24HourClock}>12h</span>
+      <span class={{ active: !$use24HourClock }}>12h</span>
     </button>
   </div>
 

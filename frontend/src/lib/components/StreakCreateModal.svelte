@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { fromAction } from 'svelte/attachments';
   export interface StreakSavePayload {
     name: string; emoji: string; icon: string; description: string;
     color: string; theme: string; category: string;
@@ -17,6 +18,7 @@
   import { suggestEmoji, suggestIcon, suggestIconKey } from '$lib/utils/iconSuggest';
   import { liquidGlass } from '$lib/actions/liquidGlass';
   import { focusTrap } from '$lib/actions/focusTrap';
+  import { localDayKey } from '$lib/utils/date';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -44,7 +46,7 @@
   let color = $state('#c8a96e');
   let theme = $state('solid');
   let category = $state('general');
-  let startDate = $state(new Date().toISOString().split('T')[0]);
+  let startDate = $state(localDayKey(new Date()));
   let targetDate = $state('');
   let offset = $state(0);
   let frequency = $state('daily');
@@ -96,7 +98,7 @@
 
   $effect(() => {
     if (startDate && !editStreak) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDayKey(new Date());
       offset = calculateDaysBetween(startDate, today);
     }
   });
@@ -126,7 +128,7 @@
       color = editStreak.color || '#c8a96e';
       theme = editStreak.theme || 'solid';
       category = editStreak.category || 'general';
-      startDate = editStreak.start_date || new Date().toISOString().split('T')[0];
+      startDate = editStreak.start_date || localDayKey(new Date());
       targetDate = editStreak.target_date || '';
       offset = editStreak.offset;
       frequency = editStreak.frequency || 'daily';
@@ -144,7 +146,7 @@
     name = ''; emoji = '🔥'; icon = ''; useIcon = false;
     emojiManual = false; iconManual = false;
     description = ''; color = '#c8a96e'; theme = 'solid';
-    category = 'general'; startDate = new Date().toISOString().split('T')[0];
+    category = 'general'; startDate = localDayKey(new Date());
     targetDate = ''; offset = 0; frequency = 'daily';
     frequencyDays = 1; snowballMode = false; freezeCount = 0;
   }
@@ -228,7 +230,7 @@
       tabindex="-1"
       aria-modal="true"
       aria-labelledby="streak-modal-title"
-      use:focusTrap={{ initialFocus: '#streak-modal-name', onEscape: close }}
+      {@attach fromAction(focusTrap, () => ({ initialFocus: '#streak-modal-name', onEscape: close }))}
       onclick={(e) => e.stopPropagation()}
     >
       <div class="modal-header">
@@ -260,10 +262,10 @@
             <div class="field">
               <span class="field-label">{$t('streakCreateModal.frequency')}</span>
               <div class="freq-row">
-                <button class="freq-btn" class:selected={frequency === 'daily'} aria-pressed={frequency === 'daily'} disabled={isSystem} onclick={() => { frequency = 'daily'; frequencyDays = 1; }}>{$t('streakCreateModal.daily')}</button>
-                <button class="freq-btn" class:selected={frequency === 'weekly'} aria-pressed={frequency === 'weekly'} disabled={isSystem} onclick={() => { frequency = 'weekly'; frequencyDays = 1; }}>{$t('streakCreateModal.weekly')}</button>
-                <button class="freq-btn" class:selected={frequency === 'monthly'} aria-pressed={frequency === 'monthly'} disabled={isSystem} onclick={() => { frequency = 'monthly'; frequencyDays = 1; }}>{$t('streakCreateModal.monthly')}</button>
-                <button class="freq-btn" class:selected={frequency === 'every_n'} aria-pressed={frequency === 'every_n'} disabled={isSystem} onclick={() => { frequency = 'every_n'; }}>{$t('streakCreateModal.everyN')}</button>
+                <button class={['freq-btn', { selected: frequency === 'daily' }]} aria-pressed={frequency === 'daily'} disabled={isSystem} onclick={() => { frequency = 'daily'; frequencyDays = 1; }}>{$t('streakCreateModal.daily')}</button>
+                <button class={['freq-btn', { selected: frequency === 'weekly' }]} aria-pressed={frequency === 'weekly'} disabled={isSystem} onclick={() => { frequency = 'weekly'; frequencyDays = 1; }}>{$t('streakCreateModal.weekly')}</button>
+                <button class={['freq-btn', { selected: frequency === 'monthly' }]} aria-pressed={frequency === 'monthly'} disabled={isSystem} onclick={() => { frequency = 'monthly'; frequencyDays = 1; }}>{$t('streakCreateModal.monthly')}</button>
+                <button class={['freq-btn', { selected: frequency === 'every_n' }]} aria-pressed={frequency === 'every_n'} disabled={isSystem} onclick={() => { frequency = 'every_n'; }}>{$t('streakCreateModal.everyN')}</button>
               </div>
             </div>
 
@@ -309,7 +311,7 @@
               <span class="field-label">{$t('streakCreateModal.visualTheme')}</span>
               <div class="theme-grid">
                 {#each THEMES as themeOpt (themeOpt.id)}
-                  <button class="theme-btn" class:selected={theme === themeOpt.id} aria-pressed={theme === themeOpt.id} onclick={() => theme = themeOpt.id}>
+                  <button class={['theme-btn', { selected: theme === themeOpt.id }]} aria-pressed={theme === themeOpt.id} onclick={() => theme = themeOpt.id}>
                     {$t(themeOpt.labelKey)}
                   </button>
                 {/each}
@@ -320,17 +322,9 @@
           <!-- Right column: preview + customization -->
           <div class="modal-col modal-col-preview">
             <div
-              class="preview-card"
-              class:theme-solid={theme === 'solid'}
-              class:theme-gradient={theme === 'gradient'}
-              class:theme-glow={theme === 'glow'}
-              class:theme-minimal={theme === 'minimal'}
-              class:theme-lcd={theme === 'lcd'}
-              class:theme-neon={theme === 'neon'}
-              class:theme-glass={theme === 'glass'}
-              class:theme-sketch={theme === 'sketch'}
+              class={['preview-card', { 'theme-solid': theme === 'solid', 'theme-gradient': theme === 'gradient', 'theme-glow': theme === 'glow', 'theme-minimal': theme === 'minimal', 'theme-lcd': theme === 'lcd', 'theme-neon': theme === 'neon', 'theme-glass': theme === 'glass', 'theme-sketch': theme === 'sketch' }]}
               style={previewStyle}
-              use:liquidGlass={{ enabled: theme === 'glass' }}
+              {@attach fromAction(liquidGlass, () => ({ enabled: theme === 'glass' }))}
             >
               <div class="preview-icon">
                 {#if useIcon && icon}
@@ -351,8 +345,8 @@
                 <button type="button" class="icon-suggest-btn" onclick={useSuggested}>{$t('goalsPage.useSuggestion')}</button>
               {/if}
               <div class="icon-toggle-row">
-                <button class="icon-type-btn" class:selected={!useIcon} onclick={() => useIcon = false}>{$t('streakCreateModal.emoji')}</button>
-                <button class="icon-type-btn" class:selected={useIcon} onclick={() => { useIcon = true; if (!icon) icon = 'Flame'; }}>{$t('streakCreateModal.icon')}</button>
+                <button class={['icon-type-btn', { selected: !useIcon }]} onclick={() => useIcon = false}>{$t('streakCreateModal.emoji')}</button>
+                <button class={['icon-type-btn', { selected: useIcon }]} onclick={() => { useIcon = true; if (!icon) icon = 'Flame'; }}>{$t('streakCreateModal.icon')}</button>
               </div>
             </div>
 
@@ -360,7 +354,7 @@
               <div class="field icon-picker-field">
                 <div class="emoji-grid">
                   {#each EMOJIS as e (e)}
-                    <button class="emoji-btn" class:selected={emoji === e} aria-pressed={emoji === e} onclick={() => { emoji = e; emojiManual = true; }}>{e}</button>
+                    <button class={['emoji-btn', { selected: emoji === e }]} aria-pressed={emoji === e} onclick={() => { emoji = e; emojiManual = true; }}>{e}</button>
                   {/each}
                 </div>
               </div>
@@ -375,8 +369,7 @@
               <div class="color-grid">
                 {#each COLOR_PRESETS as c (c.hex)}
                   <button
-                    class="color-btn"
-                    class:selected={color === c.hex}
+                    class={['color-btn', { selected: color === c.hex }]}
                     style="--btn-color: {c.hex}; background: {c.hex};"
                     onclick={() => color = c.hex}
                     title={$t(c.nameKey)}
@@ -408,7 +401,7 @@
         </div>
       </div>
 
-      <div class="modal-footer" class:theme-sketch={theme === 'sketch'} class:theme-glow={theme === 'glow'} class:theme-gradient={theme === 'gradient'} class:theme-neon={theme === 'neon'}>
+      <div class={['modal-footer', { 'theme-sketch': theme === 'sketch', 'theme-glow': theme === 'glow', 'theme-gradient': theme === 'gradient', 'theme-neon': theme === 'neon' }]}>
         {#if isEdit && !isSystem}
           <button class="btn-archive" onclick={archive} title={editStreak?.is_archived ? $t('streakCreateModal.unarchiveStreak') : $t('streakCreateModal.archiveStreak')}>
             <Archive size={14} />
