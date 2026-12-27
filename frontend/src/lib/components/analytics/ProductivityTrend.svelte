@@ -1,15 +1,7 @@
 <script lang="ts">
-  import {
-    scaleTime,
-    scaleLinear,
-    line,
-    area,
-    extent,
-    max,
-    min,
-    bisector,
-    curveMonotoneX,
-  } from 'd3';
+  import { extent, max, min, bisector } from 'd3-array';
+  import { scaleTime, scaleLinear } from 'd3-scale';
+  import { line, area, curveMonotoneX } from 'd3-shape';
   import { ChartLine } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
