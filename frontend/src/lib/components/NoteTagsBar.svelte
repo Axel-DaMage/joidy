@@ -13,12 +13,14 @@
     onTagsChange?: () => void;
   }
 
+  /* eslint-disable prefer-const */
   let {
     tags = $bindable(),
     content = $bindable(),
     previousContentTags = $bindable(),
     onTagsChange,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let tagInput = $state('');
 
