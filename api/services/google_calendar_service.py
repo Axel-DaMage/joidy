@@ -229,7 +229,7 @@ async def sync_calendar(
             if state:
                 state.sync_token = None
                 db.commit()
-            return await sync_calendar(db, token, calendar_id)
+            return await sync_calendar(db, token, calendar_id, calendar_color=calendar_color)
         raise
 
     # Batch-load the calendar's cached rows once (#1521): a full sync returns
