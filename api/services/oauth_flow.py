@@ -14,6 +14,7 @@ Contacts via ``google_token_service``; Strava and Spotify via
 ``integration_token_service``).
 """
 
+import asyncio
 import html as html_module
 import json
 from collections.abc import Awaitable, Callable
@@ -159,5 +160,6 @@ async def resolve_access_token(
     if not token:
         raise HTTPException(status_code=401, detail=not_connected_detail)
     if check_capability is not None:
-        check_capability(db)
+        # Sync DB work (e.g. a scope lookup) must not block the event loop.
+        await asyncio.to_thread(check_capability, db)
     return token

@@ -28,8 +28,7 @@
 <div class="layer-toggles" role="group" aria-label={$t('calendar.layers')}>
   {#each layers as layer (layer)}
     <button
-      class="layer-toggle"
-      class:active={$calendarLayers[layer]}
+      class={['layer-toggle', { active: $calendarLayers[layer] }]}
       aria-pressed={$calendarLayers[layer]}
       title={$t(`calendar.layerHint.${layer}`)}
       onclick={() => toggleCalendarLayer(layer)}
@@ -48,8 +47,7 @@
       <ListFilter size={11} />
       {#each CHIP_DENSITY_ORDER as level (level)}
         <button
-          class="density-btn"
-          class:active={$chipDensity === level}
+          class={['density-btn', { active: $chipDensity === level }]}
           aria-pressed={$chipDensity === level}
           title={$t(`calendar.densityLevels.${level}`)}
           onclick={() => setChipDensity(level)}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { Send, Sparkles, Trash2, LoaderCircle, RotateCcw } from '$lib/icons';
           import { Marked } from 'marked';
   import DOMPurify from 'dompurify';
@@ -13,6 +13,7 @@
     sendMessage,
     retryLast,
     clearChat,
+    abortChatStream,
     loadHistory,
   } from '$lib/stores/chat';
   import { t } from 'svelte-i18n';
@@ -21,6 +22,12 @@
   // Restore the persisted conversation from the backend (#1131).
   onMount(() => {
     loadHistory();
+  });
+
+  // Navigating away cancels the in-flight stream — otherwise tokens keep
+  // streaming into the store and sessionStorage writes continue (#2149).
+  onDestroy(() => {
+    abortChatStream();
   });
 
   // Instance-scoped parser — `marked.use()` on the global singleton would
@@ -409,7 +416,7 @@
     align-items: center;
     gap: var(--s1, 4px);
     background: var(--xp, #c8a96e);
-    color: #1a1a1a;
+    color: var(--xp-contrast-text, var(--bg));
     border: none;
     border-radius: var(--r, 4px);
     padding: var(--s1, 4px) var(--s2, 8px);

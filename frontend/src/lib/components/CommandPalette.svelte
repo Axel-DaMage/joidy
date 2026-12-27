@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { onMount, onDestroy } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { goto } from '$app/navigation';
@@ -421,7 +422,7 @@
     <div
       class="cp-modal"
       transition:enter={{ y: -20, duration: 150 }}
-      use:focusTrap
+      {@attach fromAction(focusTrap)}
     >
       <div class="cp-header">
         <Search size={16} />
@@ -465,8 +466,7 @@
               <div class="cp-group-title mono" role="presentation">{item.type}</div>
             {/if}
             <button
-              class="cp-item"
-              class:is-selected={index === selectedIndex}
+              class={['cp-item', { 'is-selected': index === selectedIndex }]}
               role="option"
               id="cp-option-{index}"
               aria-selected={index === selectedIndex}

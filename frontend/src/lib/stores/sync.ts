@@ -81,6 +81,13 @@ function createSyncStore() {
     resolution: ConflictResolution,
     mergedContent?: string
   ): Promise<boolean> {
+    // 'merge' without content posts a malformed request — refuse it
+    // client-side (#2151). The modal already gates its resolve button the
+    // same way; this is the store-level backstop.
+    if (resolution === 'merge' && !mergedContent?.trim()) {
+      showNotification(get(t)('conflict.resolveError'), 'error');
+      return false;
+    }
     try {
       await api.sync.resolve(noteId, resolution, mergedContent);
       update(s => ({

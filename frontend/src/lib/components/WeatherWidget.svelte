@@ -3,9 +3,9 @@
   import { fetchWeather, type WeatherData } from '$lib/services/weatherService';
   import { t } from 'svelte-i18n';
 
-  let weather: WeatherData | null = null;
-  let loading = true;
-  let error = '';
+  let weather: WeatherData | null = $state(null);
+  let loading = $state(true);
+  let error = $state('');
 
   const WEATHER_CODES: Record<number, string> = {
     0: '☀️',   1: '🌤',   2: '⛅',   3: '☁️',

@@ -329,8 +329,7 @@
         </div>
       {/if}
       <textarea
-        class="content-textarea"
-        class:vim-normal={vimActive && $vimEditorMode === 'normal'}
+        class={['content-textarea', { 'vim-normal': vimActive && $vimEditorMode === 'normal' }]}
         bind:this={textareaEl}
         value={visibleEditorContent}
         oninput={updateVisibleContent}
@@ -465,7 +464,7 @@
 
   .vim-caret-layer :global(.vim-block) {
     background: var(--xp, var(--accent));
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     border-radius: 1px;
   }
 
