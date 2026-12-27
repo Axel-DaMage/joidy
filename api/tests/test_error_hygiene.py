@@ -104,7 +104,18 @@ def test_config_update_redacts_validation_and_write_env_exceptions(client: TestC
     assert resp.status_code == 400
     assert resp.json()["detail"] == "Invalid value for 'telegram_allowed_user_id'"
     assert sentinel not in resp.text
+    assert sentinel not in caplog.text
     assert "TELEGRAM_ALLOWED_USER_ID" not in resp.text
+
+    secret_sentinel = "sk-super-secret-value-with-bad-char!"
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="routers.config"):
+        resp_secret = client.post("/config", json={"gemini_api_key": secret_sentinel})
+
+    assert resp_secret.status_code == 400
+    assert resp_secret.json()["detail"] == "Invalid value for 'gemini_api_key'"
+    assert secret_sentinel not in resp_secret.text
+    assert secret_sentinel not in caplog.text
 
     leaked_env = "SECRET_KEY: poisoned value 'leaked-secret'"
     with (

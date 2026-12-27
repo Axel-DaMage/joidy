@@ -250,7 +250,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
                 try:
                     env_vars[env_key] = validate_env_value(env_key, value)
                 except ValueError as exc:
-                    logger.warning("Invalid config value for '%s': %s", short_key, exc)
+                    logger.warning("Invalid config value rejected for '%s'", short_key)
                     raise HTTPException(status_code=400, detail=f"Invalid value for '{short_key}'") from exc
                 # Keep the in-memory update below in sync with the persisted
                 # (possibly normalized) value.
@@ -542,7 +542,7 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
         try:
             vault_path = validate_env_value("OBSIDIAN_VAULT_PATH", req.obsidian_vault_path)
         except ValueError as exc:
-            logger.warning("Invalid obsidian_vault_path during setup: %s", exc)
+            logger.warning("Invalid obsidian_vault_path rejected during setup")
             raise HTTPException(status_code=400, detail="Invalid obsidian_vault_path") from exc
 
     env_vars["AUTH_PASSWORD"] = hash_password(req.auth_password)
