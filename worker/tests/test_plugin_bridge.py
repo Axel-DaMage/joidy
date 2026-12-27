@@ -322,7 +322,7 @@ class TestPluginWatcher(unittest.TestCase):
         )
         plugins_dir = self.vault / ".obsidian" / "plugins"
         mock_client = AsyncMock()
-        outcomes = [([], False), ([], True)]
+        outcomes: list[tuple[list[DiscoveredPlugin], bool]] = [([], False), ([], True)]
 
         with (
             patch.object(plugin_watcher, "STARTUP_RETRY_INITIAL_SECONDS", 0.01),
