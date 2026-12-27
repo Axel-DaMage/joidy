@@ -174,7 +174,7 @@
     <div class="checkin-strip">
       <div class="strip-group">
         <span class="label strip-label">{$t('ritual.steps.checkin.mood')}</span>
-        <MoodPicker large />
+        <MoodPicker compact />
       </div>
       <div class="strip-group">
         <span class="label strip-label">{$t('ritual.steps.checkin.energy')}</span>
@@ -211,7 +211,7 @@
         class="choose-item"
         class:primary={isPrimary}
         class:secondary={isSecondary}
-        style="--goal-color: {goalColor(cand.goal)}; --pulse-delay: {i * 140}ms"
+        style="--goal-color: {goalColor(cand.goal)}"
         in:popIn={{ delay: staggerDelay(i) }}
       >
         <button
@@ -363,12 +363,13 @@
   }
 
   /* Compact check-in strip: two tight rows (mood, then energy), hairline
-     frame only — quiet enough to read as a secondary control. */
+     frame only — quiet enough to read as a secondary micro-control
+     (#2086 owner review round 3: shrunk further). */
   .checkin-strip {
     display: flex;
     flex-direction: column;
-    gap: var(--s1);
-    padding: var(--s1_5) var(--s2);
+    gap: var(--s0_5);
+    padding: var(--s1) var(--s1_5);
     border: 1px solid var(--border-light);
     border-radius: var(--r);
     flex-shrink: 0;
@@ -378,7 +379,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--s2);
+    gap: var(--s1_5);
   }
 
   .strip-label {
@@ -387,18 +388,19 @@
 
   .strip-energy {
     display: flex;
-    gap: var(--s1_5);
+    gap: var(--s0_5);
   }
 
-  /* ≥40px targets (#2055), selection on --xp-tint + --accent-border. */
+  /* 28px micro-targets — owner sign-off for this compact placement overrides
+     the usual ≥40px floor (#2055); selection on --xp-tint + --accent-border. */
   .energy-btn {
-    width: 40px;
-    height: 40px;
+    width: 28px;
+    height: 28px;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--bg);
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: 11px;
     cursor: pointer;
     transition:
       border-color var(--t-fast),
@@ -522,28 +524,30 @@
     color: var(--xp);
   }
 
-  /* Required-pick affordance (#2086 owner review): while no primary is
-     selected the star radios breathe a soft --xp ring with a slight lift —
-     a calm staggered pulse (--pulse-delay per row) that stops the moment a
-     primary is chosen. The global prefers-reduced-motion block in app.css
-     collapses the animation; the explicit gate below matches the
-     .ritual-spinner precedent. */
+  /* Required-pick affordance (#2086 owner review round 3): while no primary
+     is selected the star radios carry a constant --info tint plus a calm
+     breathing halo — continuous motion, never fully at rest, uniform across
+     rows. --info (cyan) is used instead of --xp/--accent (both gold in this
+     palette) so the affordance reads as a contrasting "press me" against
+     the dark surface. It stops the moment a primary is chosen; the global
+     prefers-reduced-motion block in app.css collapses the animation and the
+     explicit gate below matches the .ritual-spinner precedent. */
   .choose-list.needs-primary .choose-primary-btn {
-    animation: star-nudge 2.4s var(--ease-out) infinite;
-    animation-delay: var(--pulse-delay, 0ms);
+    color: var(--info);
+    animation: star-beacon 3s ease-in-out infinite;
   }
 
-  @keyframes star-nudge {
+  @keyframes star-beacon {
     0%,
     100% {
-      transform: scale(1);
-      color: var(--text-muted);
-      box-shadow: 0 0 0 0 transparent;
+      box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--info) 22%, transparent),
+        0 0 6px color-mix(in srgb, var(--info) 10%, transparent);
     }
     50% {
-      transform: scale(1.06);
-      color: var(--xp);
-      box-shadow: 0 0 0 5px color-mix(in srgb, var(--xp) 20%, transparent);
+      box-shadow:
+        0 0 0 1.5px color-mix(in srgb, var(--info) 48%, transparent),
+        0 0 12px color-mix(in srgb, var(--info) 24%, transparent);
     }
   }
 
