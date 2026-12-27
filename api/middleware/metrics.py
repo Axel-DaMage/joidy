@@ -22,6 +22,12 @@ http_request_duration = Histogram(
     ["method", "path"],
 )
 
+ai_service_failures_total = Counter(
+    "ai_service_failures_total",
+    "Total AI-service request failures handled via graceful degradation",
+    ["endpoint", "error_type"],
+)
+
 
 # Methods we keep as distinct label values; anything else folds into OTHER so
 # a request spray cannot mint unbounded metric series (#1323).
