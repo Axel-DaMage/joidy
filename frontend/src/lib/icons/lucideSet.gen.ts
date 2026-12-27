@@ -61,7 +61,6 @@ import CodeXml from 'lucide-svelte/icons/code-xml';
 import Coffee from 'lucide-svelte/icons/coffee';
 import Copy from 'lucide-svelte/icons/copy';
 import CornerDownLeft from 'lucide-svelte/icons/corner-down-left';
-import Crosshair from 'lucide-svelte/icons/crosshair';
 import Crown from 'lucide-svelte/icons/crown';
 import Database from 'lucide-svelte/icons/database';
 import Download from 'lucide-svelte/icons/download';
@@ -147,7 +146,6 @@ import Network from 'lucide-svelte/icons/network';
 import NotebookPen from 'lucide-svelte/icons/notebook-pen';
 import Package from 'lucide-svelte/icons/package';
 import Palette from 'lucide-svelte/icons/palette';
-import PanelsTopLeft from 'lucide-svelte/icons/panels-top-left';
 import Paperclip from 'lucide-svelte/icons/paperclip';
 import PartyPopper from 'lucide-svelte/icons/party-popper';
 import Pause from 'lucide-svelte/icons/pause';
@@ -190,11 +188,9 @@ import Smile from 'lucide-svelte/icons/smile';
 import Snowflake from 'lucide-svelte/icons/snowflake';
 import Sparkles from 'lucide-svelte/icons/sparkles';
 import Sprout from 'lucide-svelte/icons/sprout';
-import Square from 'lucide-svelte/icons/square';
 import SquareCheckBig from 'lucide-svelte/icons/square-check-big';
 import SquarePen from 'lucide-svelte/icons/square-pen';
 import Star from 'lucide-svelte/icons/star';
-import StickyNote from 'lucide-svelte/icons/sticky-note';
 import Strikethrough from 'lucide-svelte/icons/strikethrough';
 import Sun from 'lucide-svelte/icons/sun';
 import SunMoon from 'lucide-svelte/icons/sun-moon';
@@ -284,7 +280,6 @@ export const LUCIDE_SET: Record<string, any> = {
   Coffee,
   Copy,
   CornerDownLeft,
-  Crosshair,
   Crown,
   Database,
   Download,
@@ -370,7 +365,6 @@ export const LUCIDE_SET: Record<string, any> = {
   NotebookPen,
   Package,
   Palette,
-  PanelsTopLeft,
   Paperclip,
   PartyPopper,
   Pause,
@@ -413,11 +407,9 @@ export const LUCIDE_SET: Record<string, any> = {
   Snowflake,
   Sparkles,
   Sprout,
-  Square,
   SquareCheckBig,
   SquarePen,
   Star,
-  StickyNote,
   Strikethrough,
   Sun,
   SunMoon,
