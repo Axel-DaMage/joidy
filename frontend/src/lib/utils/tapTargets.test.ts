@@ -57,6 +57,13 @@ describe('a11y tap targets (#2055)', () => {
     expect(coarseNavW).toBeGreaterThanOrEqual(44);
     expect(coarseNavH).toBeGreaterThanOrEqual(44);
     expect(coarseRailW).toBeGreaterThanOrEqual((coarseNavW ?? 44) + 8);
+
+    const landscapeBlock = extractMediaBlock(
+      appCss,
+      '@media (max-height: 500px) and (orientation: landscape)'
+    );
+    expect(landscapeBlock).not.toContain('overflow-y: auto');
+    expect(appCss).toContain('@media (pointer: coarse) and (min-width: 769px)');
   });
 
   it('enlarges .btn-icon to >=36px desktop and >=44px on coarse pointers', () => {

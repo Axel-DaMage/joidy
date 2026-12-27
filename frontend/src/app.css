@@ -1264,7 +1264,6 @@ textarea.input {
   .app-sidebar {
     flex-direction: column;
     border-top: none;
-    overflow-y: auto;
   }
   /* Landscape phones keep the left rail, so bottom pinning applies (#1665). */
   .nav-separator {
@@ -1289,6 +1288,7 @@ textarea.input {
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+    flex-shrink: 0;
   }
 
   .btn-icon {
@@ -1296,6 +1296,16 @@ textarea.input {
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+/* On coarse pointers where the sidebar is a vertical left rail (tablets or
+   landscape phones), allow vertical scrolling so 44px items never clip when
+   Dev Mode adds extra routes — without affecting fine-pointer tooltip overflow. */
+@media (pointer: coarse) and (min-width: 769px),
+  (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  .app-sidebar {
+    overflow-y: auto;
   }
 }
 
