@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { scaleLinear, max } from 'd3';
+  import { max } from 'd3-array';
+  import { scaleLinear } from 'd3-scale';
   import { Smile } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';

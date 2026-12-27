@@ -19,7 +19,7 @@ export default defineConfig({
 		conditions: ['browser']
 	},
 	test: {
-		include: ['src/**/*.{test,spec}.{js,ts}'],
+		include: ['src/**/*.{test,spec}.{js,ts}', 'eslint-rules/**/*.test.js'],
 		environment: 'jsdom',
 		environmentOptions: {
 			jsdom: {

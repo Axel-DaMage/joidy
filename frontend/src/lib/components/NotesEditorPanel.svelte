@@ -350,7 +350,7 @@
     padding: 8px 12px;
     background: var(--bg);
     border: 1px solid var(--border-light);
-    border-radius: 6px;
+    border-radius: var(--r);
     cursor: pointer;
     transition: all var(--t-fast);
     text-align: left;

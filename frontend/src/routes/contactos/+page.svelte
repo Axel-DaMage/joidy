@@ -572,7 +572,7 @@
     gap: 8px;
     padding: 8px 12px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r);
     background: var(--surface);
     color: var(--text-secondary);
     font-size: 12px;

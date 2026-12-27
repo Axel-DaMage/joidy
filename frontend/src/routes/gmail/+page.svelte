@@ -811,7 +811,7 @@
     gap: 8px;
     padding: 10px 14px;
     border: 1px solid var(--xp, #c8a96e);
-    border-radius: var(--r-lg);
+    border-radius: var(--r);
     background: color-mix(in srgb, var(--xp, #c8a96e) 10%, transparent);
     color: var(--text-primary);
     font-size: 12px;

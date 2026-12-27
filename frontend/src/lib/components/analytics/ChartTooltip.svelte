@@ -38,7 +38,7 @@
     z-index: 20;
     background: var(--elevated);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     padding: 6px 10px;
     font-size: 11px;
     font-family: var(--font-mono);

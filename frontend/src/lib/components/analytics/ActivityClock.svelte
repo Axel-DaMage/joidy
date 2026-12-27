@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { scaleQuantize } from 'd3';
+  import { scaleQuantize } from 'd3-scale';
   import { Clock } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';

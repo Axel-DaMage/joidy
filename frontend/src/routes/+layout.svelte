@@ -619,7 +619,7 @@
           </span>
         </span>
         <span
-          style="font-size:11px; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;"
+          style="font-size:11px; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: var(--r);"
           >{$t('common.level')} {$globalLevel}</span
         >
         {#if showShareLevelCta}
@@ -669,7 +669,7 @@
             {#if status === 'dev'}
               <span class="nav-dev-dot" title={$t('status.requiresDevMode')}></span>
             {:else if status === 'placeholder'}
-              <!-- Pronto badge removed -->
+              <!-- No status badge for placeholder routes. -->
             {/if}
             <span class="tooltip">{label}</span>
           </a>

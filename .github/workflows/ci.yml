@@ -488,6 +488,27 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
+      # Guard against prettier silently returning via merge resolution (#1996).
+      # Re-introducing prettier requires a full-tree format plan first (see AGENTS.md).
+      - name: Verify prettier is not re-introduced
+        working-directory: frontend
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
+            const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+            const badDeps = Object.keys(deps).filter((d) => d === "prettier" || d.startsWith("prettier-"));
+            const badScripts = Object.entries(pkg.scripts || {})
+              .filter(([k, v]) => k === "format" || k === "format:check" || /\bprettier\b/.test(v))
+              .map(([k]) => k);
+            if (badDeps.length || badScripts.length) {
+              console.error("Prettier was removed (#1257/#1996); do not re-add without a full-tree format plan.");
+              if (badDeps.length) console.error("Disallowed deps:", badDeps.join(", "));
+              if (badScripts.length) console.error("Disallowed scripts:", badScripts.join(", "));
+              process.exit(1);
+            }
+          '
+
       - name: Production build
         working-directory: frontend
         run: npm run build
@@ -1042,3 +1063,27 @@ jobs:
 
       - name: Assert all version strings match VERSION
         run: bash scripts/release_bump.sh --check "$(cat VERSION)"
+
+  # Docs-drift prevention (#2000): mechanically checks docs/**/*.md + AGENTS.md
+  # for broken relative links and non-existent code paths, diffs .env.example
+  # against docs/configuration.md (ratcheted via scripts/docs_baseline.txt),
+  # enforces en/es locale key parity, and warns on undocumented DB tables.
+  # Pure Python stdlib — no Docker or pip install needed.
+  docs-check:
+    name: Docs Drift Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Run docs-check unit tests
+        run: python -m unittest discover -s scripts/tests -v
+
+      - name: Check documentation drift
+        run: python scripts/check_docs.py

@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
+import noHardcodedBorderRadius from './eslint-rules/no-hardcoded-border-radius.js';
 
 export default tseslint.config(
 	// Global ignores
@@ -140,6 +141,13 @@ export default tseslint.config(
 			// fails only on NEW error-severity findings — fix and tighten.
 			'svelte/no-navigation-without-resolve': 'warn'
 		}
+	},
+
+	// Panel Border Standard gate (#2046)
+	{
+		files: ['**/*.svelte'],
+		plugins: { joidy: { rules: { 'no-hardcoded-border-radius': noHardcodedBorderRadius } } },
+		rules: { 'joidy/no-hardcoded-border-radius': 'error' }
 	},
 
 	// Svelte-specific relaxations

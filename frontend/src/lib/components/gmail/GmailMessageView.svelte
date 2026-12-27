@@ -389,7 +389,7 @@
     gap: 10px;
     padding: 6px 8px;
     border: 1px solid var(--border);
-    border-radius: var(--r-lg);
+    border-radius: var(--r);
     background: var(--elevated, transparent);
   }
 

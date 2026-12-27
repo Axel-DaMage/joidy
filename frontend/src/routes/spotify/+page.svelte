@@ -444,7 +444,7 @@
     gap: 10px;
     padding: 36px 20px;
     border: 1px dashed var(--border);
-    border-radius: var(--r-lg, 12px);
+    border-radius: var(--r);
     color: var(--text-muted);
     text-align: center;
   }
@@ -517,7 +517,7 @@
 
   .sp-card-skel {
     height: 220px;
-    border-radius: var(--r-lg, 12px);
+    border-radius: var(--r);
     background: var(--elevated);
     animation: sp-pulse 1.2s ease-in-out infinite;
   }

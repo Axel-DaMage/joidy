@@ -64,7 +64,7 @@
   .achievement-card {
     position: relative;
     width: 320px;
-    border-radius: var(--r-xl);
+    border-radius: var(--r);
     overflow: hidden;
     background: linear-gradient(
       135deg,

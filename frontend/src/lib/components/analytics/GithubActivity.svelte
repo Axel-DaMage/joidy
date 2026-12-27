@@ -1,6 +1,8 @@
 <script lang="ts">
   import { SvelteDate } from 'svelte/reactivity';
-  import { scaleBand, scaleLinear, stack, max, type SeriesPoint } from 'd3';
+  import { max } from 'd3-array';
+  import { scaleBand, scaleLinear } from 'd3-scale';
+  import { stack, type SeriesPoint } from 'd3-shape';
   import { GitPullRequest } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';

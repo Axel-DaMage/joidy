@@ -137,7 +137,7 @@
   .input {
     padding: 6px 10px;
     border: 1px solid var(--border, #ddd);
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--bg, #fff);
     color: var(--text-primary, #222);
     font-size: 0.85rem;
@@ -153,14 +153,14 @@
     color: var(--accent-contrast-text, #fff);
     border: 1px solid var(--accent, #e0e0e0);
     padding: 6px 16px;
-    border-radius: 4px;
+    border-radius: var(--r);
     cursor: pointer;
     font-size: 0.85rem;
   }
   button:not(.primary) {
     padding: 6px 16px;
     border: 1px solid var(--border, #ddd);
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--bg, #fff);
     cursor: pointer;
     font-size: 0.85rem;

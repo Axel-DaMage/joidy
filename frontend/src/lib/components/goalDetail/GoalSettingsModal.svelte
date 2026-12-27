@@ -335,7 +335,7 @@
     height: calc(100vh - 40px);
     max-height: calc(100vh - 40px);
     width: min(720px, 100%);
-    border-radius: 16px;
+    border-radius: var(--r);
     overflow: hidden;
   }
 
@@ -365,7 +365,7 @@
     align-items: center;
     justify-content: center;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
@@ -389,7 +389,7 @@
     height: 32px;
     background: var(--hover);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -511,7 +511,7 @@
     gap: 12px;
     padding: 12px;
     background: var(--surface-hover);
-    border-radius: 8px;
+    border-radius: var(--r);
     border: 1px solid var(--border);
   }
 
@@ -519,13 +519,13 @@
   .icon-type-btn {
     flex: 1; padding: 4px 12px; font-size: 11px; font-family: var(--font-mono);
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; color: var(--text-muted); cursor: pointer;
+    border-radius: var(--r); color: var(--text-muted); cursor: pointer;
     transition: all 0.15s;
   }
   .icon-type-btn.selected { border-color: var(--text-primary); color: var(--text-primary); }
   .icon-suggest-btn {
     padding: 4px 10px; font-size: 10px; font-family: var(--font-mono);
-    background: transparent; border: 1px solid var(--border); border-radius: 4px;
+    background: transparent; border: 1px solid var(--border); border-radius: var(--r);
     color: var(--text-muted); cursor: pointer; transition: all 0.15s;
   }
   .icon-suggest-btn:hover { color: var(--text-primary); border-color: var(--text-primary); }
@@ -551,7 +551,7 @@
     font-size: 16px;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: var(--r);
     cursor: pointer;
     transition: all 0.2s;
   }
@@ -583,7 +583,7 @@
   .color-custom {
     width: 24px;
     height: 24px;
-    border-radius: 4px;
+    border-radius: var(--r);
     overflow: hidden;
     border: 1px solid var(--border);
     position: relative;
