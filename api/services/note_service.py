@@ -17,8 +17,8 @@ from services.tag_graph import (
     rebuild_tag_cooccurrences,
     sync_tag_cooccurrences_for_tags,
 )
-from services.vault_paths import normalize_source_path, resolve_confined_source_path
-from sqlalchemy import insert
+from services.vault_paths import normalize_source_path, open_confined_vault_file, resolve_confined_source_path
+from sqlalchemy import func, insert
 from sqlalchemy.orm import Session, selectinload
 
 # Provenance reserved for ingested (pre-existing) content — the notes router
@@ -54,33 +54,28 @@ def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
 
     Deletion reversal must reconcile with the ledger rather than assume flat
     values: imported notes (zero award) revert zero, and notes awarded under a
-    different XP table revert what they were really granted. Rows without
-    ``note_id`` in ``metadata_json`` (e.g. ``tag_added`` events written before
-    #1828) cannot be attributed and are not reverted.
+    different XP table revert what they were really granted. Attribution goes
+    through the indexed ``XPEvent.note_id`` column (#2016) — populated on
+    insert from ``metadata_json.note_id`` and backfilled for historical
+    rows — so this is a grouped index lookup, not a LIKE scan. Rows without
+    attribution (e.g. ``tag_added`` events written before #1828) cannot be
+    reconciled and are not reverted.
     """
     from models.gamification import XPEvent
 
-    awarded: dict[int, int] = {}
     if not note_ids:
-        return awarded
+        return {}
     rows = (
-        db.query(XPEvent.xp, XPEvent.metadata_json)
+        db.query(XPEvent.note_id, func.sum(XPEvent.xp))
         .filter(
+            XPEvent.note_id.in_(note_ids),
             (XPEvent.event_type.in_(_REVERSIBLE_XP_EVENT_TYPES)) | XPEvent.event_type.like("streak_milestone_%"),
             XPEvent.xp > 0,
-            XPEvent.metadata_json.like('%"note_id":%'),
         )
+        .group_by(XPEvent.note_id)
         .all()
     )
-    for xp, metadata_json in rows:
-        try:
-            metadata = json.loads(metadata_json)
-        except (TypeError, ValueError):
-            continue
-        note_id = metadata.get("note_id") if isinstance(metadata, dict) else None
-        if note_id in note_ids:
-            awarded[note_id] = awarded.get(note_id, 0) + xp
-    return awarded
+    return {note_id: int(total or 0) for note_id, total in rows if note_id is not None}
 
 
 def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
@@ -88,7 +83,9 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
 
     ``streak_freeze_earned`` rows are note-attributed like the milestone XP
     they accompany — a churned milestone must not leave its shield behind.
-    Returns the number of shields revoked.
+    Attribution uses the indexed ``note_id`` column (#2016); only the
+    ``granted`` count still comes out of ``metadata_json``. Returns the
+    number of shields revoked.
     """
     from models.gamification import UserStats, XPEvent
 
@@ -98,7 +95,7 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
         db.query(XPEvent.metadata_json)
         .filter(
             XPEvent.event_type == "streak_freeze_earned",
-            XPEvent.metadata_json.like('%"note_id":%'),
+            XPEvent.note_id.in_(note_ids),
         )
         .all()
     )
@@ -108,7 +105,7 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
             metadata = json.loads(metadata_json)
         except (TypeError, ValueError):
             continue
-        if isinstance(metadata, dict) and metadata.get("note_id") in note_ids:
+        if isinstance(metadata, dict):
             revoke += int(metadata.get("granted") or 0)
     if not revoke:
         return 0
@@ -162,17 +159,14 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
         full_path = resolve_confined_source_path(note.source_path)
         if full_path is None:
             return False
-        if os.path.exists(full_path):
-            try:
-                current = open(full_path, encoding="utf-8").read()
-            except Exception:
-                current = None
-            if current is not None and current == note.content:
-                return True
-        parent = os.path.dirname(full_path)
-        if parent and not os.path.isdir(parent):
-            os.makedirs(parent, exist_ok=True)
-        with open(full_path, "w", encoding="utf-8") as f:
+        try:
+            with open_confined_vault_file(full_path, "r") as f:
+                current: str | None = f.read()
+        except (FileNotFoundError, UnicodeDecodeError):
+            current = None
+        if current is not None and current == note.content:
+            return True
+        with open_confined_vault_file(full_path, "w", create_parents=True) as f:
             f.write(note.content)
         return True
     except Exception:

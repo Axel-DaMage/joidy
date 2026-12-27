@@ -622,19 +622,20 @@ async def embed(req: EmbedRequest) -> dict[str, Any]:
     await get_limiter(settings.max_requests_per_minute, name="embed").acquire()
 
     # Cache: identical content + model always yields the same vector, so skip
-    # the provider call entirely when we have a hit.
+    # the provider call entirely on hit and coalesce concurrent misses (#2146).
     key = cache_key("embed", settings.embedding_model, req.content)
-    cached = get_cache().get(key)
+    provider_name = settings.embedding_model.split(":", 1)[0]
 
     try:
-        if cached is not None:
-            vector = cached
-            provider_name = settings.embedding_model.split(":", 1)[0]
-        else:
+
+        async def _compute_embedding() -> Any:
+            nonlocal provider_name
             client = get_embedding_client()
-            vector = await emb_circuit_breaker.call(client.embed, req.content)
+            result = await emb_circuit_breaker.call(client.embed, req.content)
             provider_name = client.provider_name
-            get_cache().set(key, vector)
+            return result
+
+        vector = await get_cache().get_or_compute_async(key, _compute_embedding)
 
         # Save vector embedding to shared PostgreSQL database — only when the
         # caller asked for it (persist=true, the default). Query-embedding
@@ -676,19 +677,18 @@ async def classify(req: ClassifyRequest) -> dict[str, Any]:
     # Tags go in as separate key parts (length-prefixed inside cache_key) so
     # lists like ["a,b","c"] and ["a","b,c"] can't collide (#1330).
     key = cache_key("classify", settings.llm_model, req.content, *sorted(req.existing_tags))
-    cached = get_cache().get(key)
+    provider_name = settings.llm_model.split(":", 1)[0]
 
     try:
-        if cached is not None:
-            suggestions = cached
-            provider_name = settings.llm_model.split(":", 1)[0]
-        else:
+
+        async def _compute_classification() -> Any:
+            nonlocal provider_name
             client = get_llm_client()
-            suggestions = await llm_circuit_breaker.call(
-                client.classify, req.content, req.existing_tags, CLASSIFY_PROMPT
-            )
+            result = await llm_circuit_breaker.call(client.classify, req.content, req.existing_tags, CLASSIFY_PROMPT)
             provider_name = client.provider_name
-            get_cache().set(key, suggestions)
+            return result
+
+        suggestions = await get_cache().get_or_compute_async(key, _compute_classification)
 
         await asyncio.to_thread(record_usage, "classify", input_tokens=_estimate_tokens(req.content))
 

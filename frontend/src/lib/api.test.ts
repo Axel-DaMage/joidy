@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { get } from 'svelte/store';
 
 vi.mock('$app/env', () => ({ browser: true, dev: false }));
 vi.mock('./stores/notifications', () => ({ showNotification: vi.fn() }));
@@ -7,6 +8,7 @@ vi.mock('$lib/utils/indexedDB', () => ({ clearUserData: vi.fn() }));
 
 import { api } from './api';
 import { session } from './stores/session';
+import { showNotification } from './stores/notifications';
 
 const SESSION = {
   id: 'u1',
@@ -110,5 +112,77 @@ describe('guarded success-body parse (#2151)', () => {
   it('parses a 204 that still carries a JSON body', async () => {
     fetchMock.mockResolvedValue(resStub({ ok: true }, 204));
     await expect(api.sync.status()).resolves.toEqual({ ok: true });
+  });
+});
+
+describe('chatStream 401 → refresh → retry (#2149)', () => {
+  it('refreshes an expired access token and retries the stream once', async () => {
+    fetchMock
+      .mockResolvedValueOnce(resStub('', 401))
+      .mockResolvedValueOnce(resStub({ access_token: 'jwt-new', refresh_token: 'rt-new' }))
+      .mockResolvedValueOnce(resStub({ status: 'success', response: 'hola' }));
+
+    const result = await api.ai.chatStream([{ role: 'user', content: 'q' }], null, {});
+
+    expect(result.status).toBe('success');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Second call is the refresh POST; third is the retried stream.
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/auth/refresh');
+    expect(String(fetchMock.mock.calls[2][0])).toContain('/ai/chat/stream');
+    const retryInit = fetchMock.mock.calls[2][1] as { headers: Record<string, string> };
+    expect(retryInit.headers.Authorization).toBe('Bearer jwt-new');
+    // No logout: the session survives with the renewed token.
+    expect(get(session)?.token).toBe('jwt-new');
+    expect(get(session)?.refreshToken).toBe('rt-new');
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+
+  it('streams SSE tokens after a mid-request token refresh', async () => {
+    const sse = new TextEncoder().encode(
+      'event: token\ndata: {"text":"Hel"}\n\n' +
+        'event: token\ndata: {"text":"lo"}\n\n' +
+        'event: done\ndata: {}\n\n'
+    );
+    const streamRes = {
+      ...resStub(''),
+      headers: {
+        get: (k: string) => (k.toLowerCase() === 'content-type' ? 'text/event-stream' : null),
+      },
+      body: new ReadableStream({
+        start(c) {
+          c.enqueue(sse);
+          c.close();
+        },
+      }),
+    } as unknown as Response;
+    fetchMock
+      .mockResolvedValueOnce(resStub('', 401))
+      .mockResolvedValueOnce(resStub({ access_token: 'jwt-new', refresh_token: 'rt-new' }))
+      .mockResolvedValueOnce(streamRes);
+
+    const tokens: string[] = [];
+    let doneData: unknown;
+    const result = await api.ai.chatStream([{ role: 'user', content: 'q' }], null, {
+      onToken: (text) => tokens.push(text),
+      onDone: (d) => (doneData = d),
+    });
+
+    expect(result.status).toBe('streamed');
+    expect(tokens.join('')).toBe('Hello');
+    expect(doneData).toEqual({});
+    expect(get(session)?.token).toBe('jwt-new');
+  });
+
+  it('logs out only when the silent refresh also fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce(resStub('', 401))
+      .mockResolvedValueOnce(resStub('', 401));
+
+    await expect(
+      api.ai.chatStream([{ role: 'user', content: 'q' }], null, {})
+    ).rejects.toThrow('401');
+
+    expect(get(session)).toBeNull();
+    expect(showNotification).toHaveBeenCalledWith(expect.any(String), 'error');
   });
 });

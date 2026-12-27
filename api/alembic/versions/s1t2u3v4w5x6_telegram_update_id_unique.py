@@ -1,7 +1,7 @@
 """unique partial index on telegram_events.update_id
 
-Revision ID: q9r0s1t2u3v4
-Revises: p8q9r0s1t2u3
+Revision ID: s1t2u3v4w5x6
+Revises: r0s1t2u3v4w5
 Create Date: 2026-12-27 12:00:00.000000
 
 Issue #2139 — check-then-insert unique races. ``handle_update`` used to
@@ -20,8 +20,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "q9r0s1t2u3v4"
-down_revision: str | None = "p8q9r0s1t2u3"
+revision: str = "s1t2u3v4w5x6"
+down_revision: str | None = "r0s1t2u3v4w5"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
