@@ -1,0 +1,60 @@
+# PR issue-linkage gate (#2120).
+#
+# Repo policy requires every PR to reference the issue it resolves so the
+# Projects board stays accurate — merges without a linked issue leave board
+# items stuck in Todo and lose traceability. This check fails a non-draft
+# PR whose title/body carries no GitHub auto-close reference
+# (Closes/Fixes/Resolves #N) unless it deliberately opts out with the
+# `no-issue` label.
+name: PR Issue Linkage
+
+on:
+  pull_request:
+    branches: [main, development]
+    # edited: re-check when the body/title changes. labeled/unlabeled: the
+    # `no-issue` escape hatch toggles the gate. ready_for_review: drafts
+    # become enforceable when undrafted.
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  issue-link:
+    name: Issue Linkage
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Drafts are work in progress — the gate only bites once the PR is
+    # ready for review, so an early draft never goes red.
+    if: github.event.pull_request.draft == false
+    steps:
+      # No checkout or API call needed: the title/body/labels all live in
+      # the event payload, so the check works identically for fork PRs.
+      - name: Require an issue reference or the no-issue label
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels) }}
+        run: |
+          set -euo pipefail
+
+          # Escape hatch: an explicit `no-issue` label means the author
+          # deliberately chose not to link an issue (infra tweaks,
+          # maintainer chores). Undocumented one-offs stay red.
+          if grep -qiE '"name"\s*:\s*"no-issue"' <<< "$PR_LABELS"; then
+            echo "no-issue label present — linkage gate satisfied (deliberate opt-out)"
+            exit 0
+          fi
+
+          # GitHub auto-close keywords: close/closes/closed, fix/fixes/fixed,
+          # resolve/resolves/resolved — optionally followed by "issue(s)",
+          # then a #N reference. Owner/repo#N forms match too (#N still
+          # appears literally).
+          if printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | grep -qiE \
+              '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b[^.\n#]{0,30}#\d+'; then
+            echo "Issue linkage found — gate satisfied"
+            exit 0
+          fi
+
+          echo "::error title=No linked issue::Every PR must reference the issue it resolves — add 'Closes #N' (or Fixes/Resolves) to the title or body. For PRs that intentionally fix no issue, apply the 'no-issue' label (#2120)."
+          exit 1
