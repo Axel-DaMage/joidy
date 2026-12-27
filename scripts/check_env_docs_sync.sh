@@ -44,17 +44,17 @@ TOTAL=0
 MISSING=()
 while IFS= read -r key; do
     TOTAL=$((TOTAL + 1))
-    if ! grep -Fq "\`${key}\`" "$DOC_FILE"; then
+    if ! grep -Eq "^\|[[:space:]]*\`${key}\`[[:space:]]*\|" "$DOC_FILE"; then
         MISSING+=("$key")
     fi
 done <<< "$ENV_KEYS"
 
 if [ "${#MISSING[@]}" -gt 0 ]; then
-    echo "ERROR: ${#MISSING[@]} variable(s) from $ENV_FILE are not documented in $DOC_FILE:" >&2
+    echo "ERROR: ${#MISSING[@]} variable(s) from $ENV_FILE are missing a reference table row in $DOC_FILE:" >&2
     for key in "${MISSING[@]}"; do
         echo "  - $key" >&2
     done
-    echo "Document each variable (with \`KEY\` backticks, purpose, default, and security notes) in $DOC_FILE." >&2
+    echo "Add a Markdown table row (\`| \`KEY\` | ... |\`) documenting purpose, default, and security notes in $DOC_FILE." >&2
     exit 1
 fi
 
