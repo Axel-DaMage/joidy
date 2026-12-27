@@ -16,6 +16,7 @@
     loadHistory,
   } from '$lib/stores/chat';
   import { t } from 'svelte-i18n';
+  import ConfirmDialog from './ConfirmDialog.svelte';
 
   // Restore the persisted conversation from the backend (#1131).
   onMount(() => {
@@ -28,6 +29,7 @@
 
   let input = $state('');
   let scrollContainer: HTMLDivElement | null = $state(null);
+  let confirmClearOpen = $state(false);
 
   const defaultSuggestions = [
     '¿Qué debería aprender esta semana?',
@@ -93,7 +95,7 @@
     {#if !isEmpty}
       <button
         class="clear-btn"
-        onclick={clearChat}
+        onclick={() => (confirmClearOpen = true)}
         title={$t('chat.clearConversation')}
         aria-label={$t('chat.clearConversation')}
       >
@@ -204,6 +206,16 @@
     </button>
   </div>
 </div>
+
+<ConfirmDialog
+  open={confirmClearOpen}
+  title={$t('chat.clearConfirmTitle')}
+  message={$t('chat.clearConfirmMessage')}
+  confirmLabel={$t('chat.clearConversation')}
+  danger
+  onConfirm={() => void clearChat()}
+  onClose={() => (confirmClearOpen = false)}
+/>
 
 <style>
   .chat {

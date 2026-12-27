@@ -1594,6 +1594,8 @@
   "chat": {
     "assistantName": "Asistente Joidy",
     "clearConversation": "Limpiar conversación",
+    "clearConfirmTitle": "¿Limpiar conversación?",
+    "clearConfirmMessage": "Se eliminarán permanentemente todos los mensajes de esta conversación. Esta acción no se puede deshacer.",
     "welcomeTitle": "Conversa con tu asistente",
     "thinking": "Pensando…",
     "inputPlaceholder": "Escribe un mensaje… (Enter para enviar, Shift+Enter para salto de línea)",
@@ -1985,6 +1987,8 @@
     "empty": "Aún no hay notificaciones",
     "markAllRead": "Marcar todas como leídas",
     "clearHistory": "Borrar historial",
+    "clearHistoryConfirmTitle": "¿Borrar historial de notificaciones?",
+    "clearHistoryConfirmMessage": "Se eliminarán permanentemente todas las notificaciones de tu historial ({count}). Esta acción no se puede deshacer.",
     "justNow": "ahora",
     "minutesAgo": "hace {count} min",
     "hoursAgo": "hace {count} h",
@@ -2206,7 +2210,12 @@
       "repeatHint": "Se reinicia automáticamente cada vez que suena",
       "restart": "Reiniciar",
       "running": "En marcha",
-      "paused": "En pausa"
+      "paused": "En pausa",
+      "deleteConfirmTitle": "¿Eliminar temporizador?",
+      "deleteConfirmMessageNamed": "¿Eliminar el temporizador «{label}» ({remaining} restantes)? Se perderá el tiempo restante y su progreso.",
+      "deleteConfirmMessageUnnamed": "¿Eliminar este temporizador ({remaining} restantes)? Se perderá el tiempo restante y su progreso.",
+      "deleteConfirmMessageDoneNamed": "¿Eliminar el temporizador finalizado «{label}»?",
+      "deleteConfirmMessageDoneUnnamed": "¿Eliminar este temporizador finalizado?"
     },
     "stopwatch": {
       "start": "Iniciar",

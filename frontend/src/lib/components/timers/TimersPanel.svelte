@@ -16,6 +16,7 @@
     workMins as pomodoroWorkMins,
   } from '$lib/stores/pomodoro';
   import { logger } from '$lib/utils/logger';
+  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
   import {
     addMinuteToTimer,
@@ -92,6 +93,33 @@
 
   let goals = $state<Goal[]>([]);
   let notes = $state<Note[]>([]);
+  let deletingTimerId = $state<string | null>(null);
+
+  const deletingTimer = $derived(
+    deletingTimerId ? ($timers.find((tm) => tm.id === deletingTimerId) ?? null) : null
+  );
+  const deletingTimerMessage = $derived.by(() => {
+    if (!deletingTimer) return '';
+    const trimmedLabel = deletingTimer.label.trim();
+    if (deletingTimer.status === 'done') {
+      return trimmedLabel
+        ? $t('timers.timer.deleteConfirmMessageDoneNamed', { values: { label: trimmedLabel } })
+        : $t('timers.timer.deleteConfirmMessageDoneUnnamed');
+    }
+    const remaining = formatHMS($timersRemaining.get(deletingTimer.id) ?? deletingTimer.remainingMs);
+    return trimmedLabel
+      ? $t('timers.timer.deleteConfirmMessageNamed', {
+          values: { label: trimmedLabel, remaining },
+        })
+      : $t('timers.timer.deleteConfirmMessageUnnamed', { values: { remaining } });
+  });
+
+  function confirmDeleteTimer() {
+    if (deletingTimerId) {
+      removeTimer(deletingTimerId);
+    }
+    deletingTimerId = null;
+  }
 
   onMount(() => {
     // Linked-entity pickers are best-effort: offline/API errors just leave
@@ -379,7 +407,7 @@
             type="button"
             class="close"
             aria-label={$t('common.delete')}
-            onclick={() => removeTimer(tm.id)}><X size={13} /></button
+            onclick={() => (deletingTimerId = tm.id)}><X size={13} /></button
           >
           <div class="ring-wrap">
             <svg viewBox="0 0 80 80" class="ring" aria-hidden="true">
@@ -474,6 +502,16 @@
     </div>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={deletingTimer !== null}
+  title={$t('timers.timer.deleteConfirmTitle')}
+  message={deletingTimerMessage}
+  confirmLabel={$t('common.delete')}
+  danger
+  onConfirm={confirmDeleteTimer}
+  onClose={() => (deletingTimerId = null)}
+/>
 
 <style>
   .timers-panel {
