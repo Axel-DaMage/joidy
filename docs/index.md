@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/joidy-mark.svg" alt="Joidy" width="72">
+</p>
+
 # Joidy - Documentación Completa
 
 ## Metadata
