@@ -41,7 +41,7 @@ def _storage_key(key: str) -> str:
 
 
 @router.get("/{key}")
-def get_user_setting(key: str, db: Session = Depends(get_db)):
+def get_user_setting(key: str, db: Session = Depends(get_db)) -> Any:
     """Return the stored JSON value for ``key``, or ``null`` if unset."""
     raw = ConfigRepository(db).get(_storage_key(key))
     value = None
@@ -58,7 +58,7 @@ def put_user_setting(
     key: str,
     payload: UserSettingPayload,
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Store ``value`` (any JSON) under ``key``. Overwrites existing value."""
     skey = _storage_key(key)
     raw = json.dumps(payload.value)

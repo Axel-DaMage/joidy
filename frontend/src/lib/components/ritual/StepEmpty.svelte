@@ -3,10 +3,16 @@
    * Step 2 — Empty (#1809 + #1811): brain dump at the top (each line becomes
    * an inbox capture for a later triage round), then the unified triage list.
    * Untouched items stay for tomorrow — the step never hard-blocks.
+   *
+   * #2086 redesign: flat on the takeover stage (round 2 owner review dropped
+   * the inner .card box); the dump input is a small composer surface
+   * (textarea + action row, like the notes editor chrome) and each inbox
+   * item is a clean row whose four triage actions are compact icon+label
+   * buttons.
    */
   import { t } from 'svelte-i18n';
   import type { RitualInboxItem } from '$lib/api';
-  import { popIn, staggerDelay } from '$lib/utils/motion';
+  import { rise, staggerDelay } from '$lib/utils/motion';
   import { Inbox, CalendarClock, Target, NotebookPen, Trash2, FileText, Goal } from '$lib/icons';
 
   const {
@@ -40,7 +46,10 @@
   }
 </script>
 
-<div class="step-empty">
+<div class="step-card">
+  <header class="step-card-head">
+    <span class="label">{$t('ritual.steps.empty.label')}</span>
+  </header>
   <h2 class="step-title">{$t('ritual.steps.empty.title')}</h2>
   <p class="step-hint">{$t('ritual.steps.empty.hint')}</p>
 
@@ -51,32 +60,39 @@
       void submitDump();
     }}
   >
-    <textarea
-      class="input dump-input"
-      bind:value={dumpText}
-      placeholder={$t('ritual.empty.dumpPlaceholder')}
-      aria-label={$t('ritual.empty.dumpPlaceholder')}
-      rows="3"
-      disabled={dumping}
-      onkeydown={(e) => {
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-          e.preventDefault();
-          void submitDump();
-        }
-      }}
-    ></textarea>
-    <button
-      type="submit"
-      class="btn btn-ghost dump-btn"
-      disabled={dumping || !dumpText.trim()}
-    >
-      {$t('ritual.empty.dumpBtn')}
-    </button>
+    <label class="label dump-label" for="ritual-dump-input">
+      {$t('ritual.empty.dumpLabel')}
+    </label>
+    <div class="dump-editor">
+      <textarea
+        id="ritual-dump-input"
+        class="input dump-input"
+        bind:value={dumpText}
+        placeholder={$t('ritual.empty.dumpPlaceholder')}
+        rows="3"
+        disabled={dumping}
+        onkeydown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            void submitDump();
+          }
+        }}
+      ></textarea>
+      <div class="dump-foot">
+        <button
+          type="submit"
+          class="btn dump-btn"
+          disabled={dumping || !dumpText.trim()}
+        >
+          {$t('ritual.empty.dumpBtn')}
+        </button>
+      </div>
+    </div>
   </form>
 
   <div class="triage-list" role="list" aria-label={$t('ritual.steps.empty.title')}>
     {#each items as item, i (`${item.kind}:${item.id}`)}
-      <div class="triage-item" role="listitem" in:popIn={{ delay: staggerDelay(i) }}>
+      <div class="triage-item" role="listitem" in:rise={{ duration: 240, delay: staggerDelay(i) }}>
         <span class="triage-icon">
           {#if item.kind === 'goal'}
             <Goal size={14} />
@@ -101,6 +117,7 @@
             onclick={() => onTriage(item, 'today')}
           >
             <CalendarClock size={13} />
+            <span class="triage-btn-label" aria-hidden="true">{$t('ritual.empty.toToday')}</span>
           </button>
           <button
             type="button"
@@ -110,6 +127,7 @@
             onclick={() => onTriage(item, 'goal')}
           >
             <Target size={13} />
+            <span class="triage-btn-label" aria-hidden="true">{$t('ritual.empty.toGoal')}</span>
           </button>
           {#if item.kind === 'note'}
             <button
@@ -120,6 +138,7 @@
               onclick={() => onTriage(item, 'keep')}
             >
               <NotebookPen size={13} />
+              <span class="triage-btn-label" aria-hidden="true">{$t('ritual.empty.keepNote')}</span>
             </button>
             <button
               type="button"
@@ -129,6 +148,7 @@
               onclick={() => onTriage(item, 'delete')}
             >
               <Trash2 size={13} />
+              <span class="triage-btn-label" aria-hidden="true">{$t('ritual.empty.delete')}</span>
             </button>
           {:else if item.kind === 'goal'}
             <button
@@ -139,6 +159,7 @@
               onclick={() => onTriage(item, 'delete')}
             >
               <Trash2 size={13} />
+              <span class="triage-btn-label" aria-hidden="true">{$t('ritual.empty.delete')}</span>
             </button>
           {/if}
         </span>
@@ -150,14 +171,22 @@
 </div>
 
 <style>
-  .step-empty {
+  /* Flat on the takeover stage — no inner boxed surface (#2086 round 2). */
+  .step-card {
     display: flex;
     flex-direction: column;
-    align-items: center;
     gap: var(--s3);
-    min-height: 0;
+    width: min(680px, 100%);
+    padding: var(--s2) 0;
     text-align: center;
-    width: 100%;
+    max-height: 100%;
+  }
+
+  .step-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
   }
 
   .step-title {
@@ -171,44 +200,89 @@
     font-size: 13px;
     color: var(--text-secondary);
     max-width: 60ch;
+    line-height: 1.55;
+    align-self: center;
   }
 
+  /* Brain-dump composer — one bordered surface like the notes editor chrome:
+     the textarea merges into a footer action row instead of floating next
+     to a detached button. */
   .dump-box {
     display: flex;
-    gap: var(--s2);
-    align-items: flex-end;
-    width: min(640px, 100%);
+    flex-direction: column;
+    gap: var(--s1_5);
+    width: 100%;
+    text-align: left;
+  }
+
+  .dump-label {
+    display: block;
+  }
+
+  .dump-editor {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    overflow: hidden;
+    transition: border-color var(--t-normal);
+  }
+
+  .dump-editor:focus-within {
+    border-color: var(--xp-2);
   }
 
   .dump-input {
-    flex: 1;
-    resize: vertical;
-    min-height: 60px;
-    font-size: 13px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    min-height: 72px;
+    padding: var(--s3);
+  }
+
+  .dump-input:focus {
+    box-shadow: none;
+  }
+
+  .dump-foot {
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--s1_5) var(--s2);
+    border-top: 1px solid var(--border-light);
   }
 
   .dump-btn {
-    flex-shrink: 0;
+    min-height: 40px;
     font-size: 12px;
   }
 
+  /* Triage rows — clean boxed rows; the four actions are compact
+     icon+label buttons at a ≥40px touch target (#2055). */
   .triage-list {
     display: flex;
     flex-direction: column;
-    gap: var(--s2);
+    gap: var(--s1_5);
     overflow-y: auto;
     width: 100%;
     text-align: left;
+    min-height: 0;
   }
 
   .triage-item {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: var(--s2);
     padding: var(--s2) var(--s3);
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
+    transition: border-color var(--t-fast);
+  }
+
+  .triage-item:hover {
+    border-color: var(--accent-border);
   }
 
   .triage-icon {
@@ -240,20 +314,39 @@
 
   .triage-actions {
     display: flex;
-    gap: 2px;
+    flex-wrap: wrap;
+    gap: var(--s0_5);
     flex-shrink: 0;
   }
 
   .triage-btn {
-    padding: 5px;
+    min-height: 40px;
+    padding: var(--s1) var(--s2);
+    gap: var(--s1);
+    font-size: 11px;
   }
 
   .triage-btn.danger:hover {
     color: var(--error);
+    border-color: color-mix(in srgb, var(--error) 45%, var(--border));
   }
 
   .triage-empty {
     margin: 0;
     font-style: italic;
+    text-align: center;
+    padding: var(--s4);
+  }
+
+  /* Narrow rows: the label text collapses to icon-only so the four actions
+     stay on one line — the titles remain in aria via the button content. */
+  @media (max-width: 720px) {
+    .triage-btn-label {
+      display: none;
+    }
+    .triage-btn {
+      min-width: 40px;
+      justify-content: center;
+    }
   }
 </style>

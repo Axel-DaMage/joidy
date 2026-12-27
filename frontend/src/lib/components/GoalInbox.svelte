@@ -162,10 +162,9 @@
         <span></span>
       </div>
       {#each items as goal (goal.id)}
-        {@const sel = triageFor(goal)}
+        {const sel = $derived(triageFor(goal))}
         <div
-          class="inbox-card"
-          class:busy={busyIds.has(goal.id)}
+          class={['inbox-card', { busy: busyIds.has(goal.id) }]}
           style="--goal-color: {getGoalColor(goal)}"
         >
           <div class="inbox-card-main">
@@ -188,11 +187,10 @@
             <span class="control-label">{$t('goalsPage.contextLabel')}</span>
             <div class="triage-group" role="group" aria-label={$t('goalsPage.contextLabel')}>
               {#each GOAL_CONTEXTS as ctx (ctx)}
-                {@const CtxIcon = CONTEXT_ICONS[ctx]}
+                {const CtxIcon = $derived(CONTEXT_ICONS[ctx])}
                 <button
                   type="button"
-                  class="triage-chip"
-                  class:active={sel.context === ctx}
+                  class={['triage-chip', { active: sel.context === ctx }]}
                   onclick={() => setContext(goal, ctx)}
                   title={$t(`goalsPage.${CONTEXT_HINTS[ctx]}`)}
                   aria-pressed={sel.context === ctx}
@@ -210,8 +208,7 @@
               {#each INBOX_PRIORITIES as p (p)}
                 <button
                   type="button"
-                  class="triage-chip prio-chip"
-                  class:active={sel.priority === p}
+                  class={['triage-chip prio-chip', { active: sel.priority === p }]}
                   onclick={() => setPriority(goal, p)}
                   aria-pressed={sel.priority === p}>{p}</button
                 >

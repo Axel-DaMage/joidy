@@ -9,7 +9,7 @@
 # ordering for no real size or cache win.
 
 # ── deps: build stage with compilers, kept out of the final image ────────────
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS deps
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS deps
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -25,21 +25,25 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt requirements-dev.txt ./
+COPY requirements.txt ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --prefix=/install -r requirements.txt
 
 # Dev/test tooling is opt-in: production builds (the default) ship runtime
 # deps only, while docker-compose.dev.yml passes INSTALL_DEV=true so dev
 # containers can run pytest/ruff/mypy in-container (#999).
+# Copied after runtime install so dev-tool bumps don't bust the runtime
+# pip install layer cache (#2037).
 ARG INSTALL_DEV=false
+COPY requirements-dev.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
     if [ "$INSTALL_DEV" = "true" ]; then \
+        PYTHONPATH=/install/lib/python3.12/site-packages \
         pip install --prefix=/install -r requirements-dev.txt; \
-    else \
-        pip install --prefix=/install -r requirements.txt; \
     fi
 
 # ── runtime: slim final image ────────────────────────────────────────────────
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1

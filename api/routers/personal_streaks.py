@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from typing import Any
 
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -246,7 +247,7 @@ def _streak_to_dict(
         # check-in, which is what stops the reminders (#1901).
         "today_checked": effective_today in dates_set or effective_today in failed_map,
         "history": history,
-        "created_at": streak.created_at.isoformat(),
+        "created_at": streak.created_at.isoformat() if streak.created_at else None,
     }
 
 
@@ -277,12 +278,18 @@ class StreakCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def name_not_blank(cls, v: str) -> str:
-        return _require_nonblank_name(v)
+        res = _require_nonblank_name(v)
+        if res is None:
+            raise ValueError("name cannot be empty")
+        return res
 
     @field_validator("frequency")
     @classmethod
     def frequency_allowed(cls, v: str) -> str:
-        return _normalize_frequency(v)
+        res = _normalize_frequency(v)
+        if res is None:
+            raise ValueError("frequency cannot be empty")
+        return res
 
     @field_validator("start_date")
     @classmethod
@@ -361,12 +368,12 @@ class FailDayData(BaseModel):
 
 
 @router.get("/categories")
-def list_categories():
+def list_categories() -> Any:
     return CATEGORIES
 
 
 @router.get("/stats")
-def global_stats(db: Session = Depends(get_db)):
+def global_stats(db: Session = Depends(get_db)) -> Any:
     """Global streak statistics.
 
     Uses column projections instead of hydrating every ``PersonalStreak`` ORM
@@ -444,6 +451,7 @@ def global_stats(db: Session = Depends(get_db)):
 
 @router.get("/")
 def list_streaks(
+    response: Response,
     include_archived: bool = Query(False),
     category: str | None = Query(None),
     include_history: bool = Query(True),
@@ -451,8 +459,7 @@ def list_streaks(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    response: Response = None,
-):
+) -> Any:
     q = db.query(PersonalStreak)
     if not include_archived:
         q = q.filter(PersonalStreak.is_archived == False)  # noqa: E712 -- SQLAlchemy column comparison; `not` would produce wrong SQL
@@ -512,7 +519,7 @@ def list_streaks(
 
 
 @router.post("/", status_code=201)
-def create_streak(data: StreakCreate, db: Session = Depends(get_db)):
+def create_streak(data: StreakCreate, db: Session = Depends(get_db)) -> Any:
     streak = PersonalStreak(
         name=data.name.strip(),
         emoji=data.emoji,
@@ -541,7 +548,7 @@ def create_streak(data: StreakCreate, db: Session = Depends(get_db)):
 
 
 @router.put("/{streak_id}")
-def update_streak(streak_id: int, data: StreakUpdate, db: Session = Depends(get_db)):
+def update_streak(streak_id: int, data: StreakUpdate, db: Session = Depends(get_db)) -> Any:
     streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
@@ -592,7 +599,7 @@ def update_streak(streak_id: int, data: StreakUpdate, db: Session = Depends(get_
 
 
 @router.delete("/{streak_id}", status_code=204)
-def delete_streak(streak_id: int, db: Session = Depends(get_db)):
+def delete_streak(streak_id: int, db: Session = Depends(get_db)) -> None:
     streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
@@ -602,7 +609,7 @@ def delete_streak(streak_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{streak_id}/checkin")
-def checkin(streak_id: int, data: CheckInData = None, db: Session = Depends(get_db)):
+def checkin(streak_id: int, data: CheckInData | None = None, db: Session = Depends(get_db)) -> Any:
     if data is None:
         data = CheckInData()
 
@@ -663,7 +670,7 @@ def checkin(streak_id: int, data: CheckInData = None, db: Session = Depends(get_
 
 
 @router.delete("/{streak_id}/checkin", status_code=200)
-def undo_checkin(streak_id: int, db: Session = Depends(get_db)):
+def undo_checkin(streak_id: int, db: Session = Depends(get_db)) -> Any:
     streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
@@ -691,7 +698,7 @@ def undo_checkin(streak_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{streak_id}/freeze")
-def use_freeze(streak_id: int, db: Session = Depends(get_db)):
+def use_freeze(streak_id: int, db: Session = Depends(get_db)) -> Any:
     """Use a freeze to protect the streak for today."""
     streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
     if not streak:
@@ -735,7 +742,7 @@ def use_freeze(streak_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{streak_id}/fail-day")
-def fail_day(streak_id: int, data: FailDayData = None, db: Session = Depends(get_db)):
+def fail_day(streak_id: int, data: FailDayData | None = None, db: Session = Depends(get_db)) -> Any:
     """Mark a day as intentionally missed ("rejected") for a streak (#1901).
 
     The failure is stored in the existing per-day table as a ``failed`` row:
@@ -790,7 +797,7 @@ def get_history(
     streak_id: int,
     days: int = Query(90, ge=7, le=365),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Get detailed check-in history for a streak."""
     streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
     if not streak:

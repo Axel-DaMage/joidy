@@ -32,16 +32,16 @@
     utc: 'UTC',
   };
 
-  const TZ_PRESETS = [
-    ['🇨🇱 Chile', 'America/Santiago'],
-    ['🇪🇸 España', 'Europe/Madrid'],
-    ['🇲🇽 México', 'America/Mexico_City'],
-    ['🇦🇷 Argentina', 'America/Argentina/Buenos_Aires'],
-    ['🇨🇴 Colombia', 'America/Bogota'],
-    ['🇵🇪 Perú', 'America/Lima'],
-    ['🇧🇷 Brasil', 'America/Sao_Paulo'],
+  const TZ_PRESETS = $derived([
+    [$t('widgets.countries.chile'), 'America/Santiago'],
+    [$t('widgets.countries.spain'), 'Europe/Madrid'],
+    [$t('widgets.countries.mexico'), 'America/Mexico_City'],
+    [$t('widgets.countries.argentina'), 'America/Argentina/Buenos_Aires'],
+    [$t('widgets.countries.colombia'), 'America/Bogota'],
+    [$t('widgets.countries.peru'), 'America/Lima'],
+    [$t('widgets.countries.brazil'), 'America/Sao_Paulo'],
     ['🌐 UTC', 'UTC'],
-  ] as const;
+  ] as const);
 
   const uid = $props.id();
   const tzErrorId = `${uid}-tz-error`;
@@ -81,7 +81,7 @@
       tzError = '';
       updateClock();
     } catch {
-      tzError = 'Timezone inválido';
+      tzError = $t('widgets.invalidTimezone');
     }
   }
 

@@ -307,7 +307,10 @@ cd frontend && npm run test:run  # vitest (tests unitarios)
 ### Todos los tests
 
 ```bash
-make test
+make test          # api + ai-service + worker + cli + frontend (todas las suites que CI exige)
+make test-worker   # solo la suite del worker (coverage, igual que worker-tests.yml)
+make test-cli      # solo la suite del CLI (venv aislado .venv-cli, igual que el job cli-tests)
+make check         # puerta pre-PR única: lint + todos los tests + version-check + icon-check
 ```
 
 **Directrices:**
@@ -320,10 +323,14 @@ make test
 ### Antes de Abrir
 
 1. Asegúrate de que tu fork está actualizado con `development`
-2. Ejecuta los tests y verifica que pasen: `make test`
-3. Verifica lint: `make lint`
-4. Verifica que todos tus commits llevan `Signed-off-by:` (ver [DCO](#certificado-de-origen-del-desarrollador-dco))
-5. Si tu cambio afecta la UI, incluye capturas (opcional pero útil)
+2. Ejecuta la puerta pre-PR: `make check` (equivale a `make lint` + `make test`
+   + verificación de versiones + frescura de iconos — cubre **todas** las
+   suites que CI exige, incluidas worker y CLI)
+3. Verifica que todos tus commits llevan `Signed-off-by:` (ver [DCO](#certificado-de-origen-del-desarrollador-dco))
+4. Si tu cambio afecta la UI, incluye capturas (opcional pero útil). Súbelas al
+   cuerpo del PR o guárdalas en una ubicación temporal/ignorada — **nunca** las
+   dejes sueltas en la raíz del repo (`/*.png` está ignorado precisamente para
+   evitar ese ruido)
 
 ### Proceso
 
@@ -388,6 +395,13 @@ Las plantillas de issue piden prioridad y urgencia al reportar. Los formularios 
 3. **No incluyas API keys, tokens o secrets** en ningún archivo del repo
 4. **Valida tipos** — ejecuta `npm run check` y `make test-api`
 5. **Prueba localmente** — verifica que los servicios inicien antes del PR
+6. **Mantén la raíz limpia** — capturas de verificación, artefactos de test y
+   worktrees van fuera del árbol o en rutas ignoradas (`.worktrees/`,
+   `.devin-worktrees/`, `.playwright-mcp/`). Si usas `git worktree`, elimínalos
+   al terminar con `git worktree remove <ruta>` (o `git worktree prune` para
+   limpiar registros obsoletos) y derriba sus stacks de prueba con
+   `docker compose -p <proyecto> down -v` — nombra siempre los stacks de test con
+   `-p`/`--project-name` para poder barrerlos después
 
 ## Ayuda
 

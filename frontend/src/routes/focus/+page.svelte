@@ -272,7 +272,7 @@
   {:else}
     <div class="kpi-grid">
       {#each kpiDefs as kpi, i (kpi.label)}
-        {@const Icon = kpi.icon}
+        {const Icon = $derived(kpi.icon)}
         <div class="kpi-card" style={staggerStyle(i)}>
           <div class="kpi-icon"><Icon size={14} /></div>
           <span class="kpi-value mono">{kpi.value}</span>
@@ -298,7 +298,7 @@
         <div class="history-list" in:rise={{ duration: 240 }}>
           {#each history as s, i (s.id || i)}
             <div class="history-row" style={staggerStyle(i)}>
-              <span class="h-status" class:abandoned={s.status === 'abandoned'}>
+              <span class={['h-status', { abandoned: s.status === 'abandoned' }]}>
                 {s.status === 'abandoned' ? $t('focusPage.statusAbandoned') : $t('focusPage.statusCompleted')}
               </span>
               <div class="h-main">
@@ -354,7 +354,7 @@
         <!-- Presets -->
         <div class="preset-row" role="group" aria-label={$t('focusPage.presetsTitle')}>
           {#each presets as preset (preset.id)}
-            {@const plabel = $t(preset.labelKey)}
+            {const plabel = $derived($t(preset.labelKey))}
             <button type="button" class="preset-btn" onclick={() => applyPreset(preset)}>
               {plabel === preset.labelKey ? preset.id : plabel}
             </button>
@@ -367,8 +367,7 @@
           {#each ['blocklist', 'allowlist'] as mode (mode)}
             <button
               type="button"
-              class="mode-btn"
-              class:active={ruleset.mode === mode}
+              class={['mode-btn', { active: ruleset.mode === mode }]}
               role="radio"
               aria-checked={ruleset.mode === mode}
               onclick={() => setMode(mode as FocusFilterMode)}
@@ -390,7 +389,7 @@
         </p>
 
         <!-- Unified rule list — {pattern, type} pairs, direction comes from mode -->
-        <div class="rule-list" class:dimmed={!ruleset.enabled}>
+        <div class={['rule-list', { dimmed: !ruleset.enabled }]}>
           <div class="rule-list-head">
             <span class="rule-list-title">{$t('focusPage.rulesListTitle')}</span>
             <span class="rule-count mono">{ruleset.rules.length}</span>

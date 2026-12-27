@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { writable, get } from 'svelte/store';
 import { browser } from '$app/env';
 import { clearUserData } from '$lib/utils/indexedDB';
 
@@ -27,14 +27,18 @@ export interface UserSession {
 // `HttpOnly; SameSite=Strict` cookie so credentials are not script-readable.
 const SESSION_KEY = 'joidy_session';
 
-function loadSession(): UserSession | null {
-  if (!browser) return null;
+function readStoredSession(): UserSession | null {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
-    return raw ? JSON.parse(raw) : null;
+    return raw ? (JSON.parse(raw) as UserSession) : null;
   } catch {
     return null;
   }
+}
+
+function loadSession(): UserSession | null {
+  if (!browser) return null;
+  return readStoredSession();
 }
 
 function saveSession(session: UserSession | null) {
@@ -123,28 +127,24 @@ export const isAuthenticated = {
   },
 };
 
+// The in-memory session store already holds the parsed blob — read from it
+// instead of re-parsing localStorage on every call (the "localStorage
+// JSON.parse per access" antipattern ran once per req(), per WS connect, per
+// pomodoro write, #2151). The localStorage read survives only as a cold-start
+// fallback for a blob stored before this module evaluated (or written
+// directly without going through session.login).
 export function getToken(): string | null {
   if (!browser) return null;
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const s = JSON.parse(raw) as UserSession;
-    return s.token ?? null;
-  } catch {
-    return null;
-  }
+  const s = get(session);
+  if (s) return s.token ?? null;
+  return readStoredSession()?.token ?? null;
 }
 
 export function getRefreshToken(): string | null {
   if (!browser) return null;
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const s = JSON.parse(raw) as UserSession;
-    return s.refreshToken ?? null;
-  } catch {
-    return null;
-  }
+  const s = get(session);
+  if (s) return s.refreshToken ?? null;
+  return readStoredSession()?.refreshToken ?? null;
 }
 
 /**

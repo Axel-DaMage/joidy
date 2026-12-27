@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { backdropIn, dialogIn } from '$lib/utils/motion';
   import { X } from '$lib/icons';
   import { focusTrap } from '$lib/actions/focusTrap';
@@ -10,6 +11,7 @@
     size = 'md',
     footerAlign = 'end',
     titleAlign = 'left',
+    portal = false,
     onClose,
     children,
     footer,
@@ -19,6 +21,7 @@
     size?: 'sm' | 'md' | 'lg';
     footerAlign?: 'start' | 'center' | 'end';
     titleAlign?: 'left' | 'center';
+    portal?: boolean;
     onClose?: () => void;
     children?: import('svelte').Snippet;
     footer?: import('svelte').Snippet;
@@ -26,12 +29,33 @@
 
   const uid = $props.id();
   const titleId = `${uid}-modal-title`;
+
+  // Optional document.body portal so modals opened inside an ancestor stacking
+  // context (e.g. .app-header's z-index: var(--z-sticky) vs .graph-container)
+  // paint above page content.
+  function maybePortal(node: HTMLElement, enabled: boolean) {
+    if (!enabled) return {};
+    // Child actions (focusTrap) may have already focused an element inside the
+    // dialog; moving `node` via appendChild blurs it in browsers, so restore it.
+    const focused =
+      document.activeElement instanceof HTMLElement && node.contains(document.activeElement)
+        ? document.activeElement
+        : null;
+    document.body.appendChild(node);
+    focused?.focus();
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
 </script>
 
 {#if open}
   <div
     class="modal-overlay"
     role="presentation"
+    {@attach fromAction(maybePortal, () => portal)}
     transition:backdropIn={{ duration: 150 }}
     onclick={(e) => e.target === e.currentTarget && onClose?.()}
   >
@@ -42,7 +66,7 @@
       aria-labelledby={titleId}
       tabindex="-1"
       transition:dialogIn={{ duration: 200 }}
-      use:focusTrap={{ onEscape: () => onClose?.() }}
+      {@attach fromAction(focusTrap, () => ({ onEscape: () => onClose?.() }))}
     >
       <div class="modal-header">
         <h3 id={titleId} class="modal-title" style:text-align={titleAlign}>{title}</h3>
@@ -54,7 +78,7 @@
         {@render children?.()}
       </div>
       {#if footer}
-        <div class="modal-footer" class:modal-footer-center={footerAlign === 'center'} class:modal-footer-start={footerAlign === 'start'}>
+        <div class={['modal-footer', { 'modal-footer-center': footerAlign === 'center', 'modal-footer-start': footerAlign === 'start' }]}>
           {@render footer()}
         </div>
       {/if}

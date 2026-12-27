@@ -19,7 +19,7 @@
     try {
       failures = await api.embeddings.deadLetters();
     } catch {
-      error = 'No se pudieron cargar los embeddings fallidos.';
+      error = $t('deadLetter.loadError');
       failures = [];
     } finally {
       loading = false;
@@ -52,19 +52,19 @@
     const d = new Date(iso);
     const now = new Date();
     const diff = now.getTime() - d.getTime();
-    if (diff < 60000) return 'hace momentos';
-    if (diff < 3600000) return `hace ${Math.floor(diff / 60000)} min`;
-    if (diff < 86400000) return `hace ${Math.floor(diff / 3600000)} h`;
+    if (diff < 60000) return $t('relativeTime.moments');
+    if (diff < 3600000) return $t('notifications.minutesAgo', { values: { count: Math.floor(diff / 60000) } });
+    if (diff < 86400000) return $t('notifications.hoursAgo', { values: { count: Math.floor(diff / 3600000) } });
     return d.toLocaleDateString(getLocale());
   }
 </script>
 
 <Card padding="md">
   <div class="dlq-header">
-    <h3><TriangleAlert size={18} /> Embeddings fallidos</h3>
+    <h3><TriangleAlert size={18} /> {$t('deadLetter.title')}</h3>
     {#if failures.length > 0}
       <button class="btn-sm btn-danger" onclick={purgeAll} disabled={purging}>
-        {purging ? 'Purgando...' : 'Purgar todos'}
+        {purging ? $t('deadLetter.purging') : $t('deadLetter.purgeAll')}
       </button>
     {/if}
   </div>
@@ -80,15 +80,15 @@
       {#each failures as failure (failure.note_id)}
         <div class="dlq-item">
           <div class="dlq-info">
-            <span class="dlq-title">{failure.note_title || `Nota #${failure.note_id}`}</span>
+            <span class="dlq-title">{failure.note_title || $t('deadLetter.noteFallback', { values: { id: failure.note_id } })}</span>
             <span class="dlq-meta">
-              {failure.attempts} intentos · {formatDate(failure.updated_at)}
+              {$t('deadLetter.attempts', { values: { count: failure.attempts } })} · {formatDate(failure.updated_at)}
             </span>
             {#if failure.last_error}
               <span class="dlq-error">{failure.last_error}</span>
             {/if}
           </div>
-          <button class="btn-sm" onclick={() => reset(failure.note_id)}> Reintentar </button>
+          <button class="btn-sm" onclick={() => reset(failure.note_id)}>{$t('common.retry')}</button>
         </div>
       {/each}
     </div>

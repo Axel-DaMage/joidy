@@ -506,7 +506,7 @@
           <Send size={13} /> {$t('gmail.compose')}
         </button>
       {/if}
-      <button class="filter-chip refresh" onclick={() => void refreshList()} aria-label="refresh">
+      <button class="filter-chip refresh" onclick={() => void refreshList()} aria-label={$t('gmail.refresh')}>
         <RefreshCw size={13} />
       </button>
     </div>
@@ -543,8 +543,7 @@
       <div class="account-chips">
         {#each accounts as account (account.id)}
           <button
-            class="filter-chip"
-            class:active={selectedAccountId === account.id}
+            class={['filter-chip', { active: selectedAccountId === account.id }]}
             onclick={() => pickAccount(account.id)}
           >
             {accountChipLabel(account)}
@@ -571,8 +570,7 @@
       <div class="label-chips">
         {#each LABEL_FILTERS as label (label.id)}
           <button
-            class="filter-chip"
-            class:active={labelFilter === label.id}
+            class={['filter-chip', { active: labelFilter === label.id }]}
             onclick={() => pickLabel(label.id)}
           >
             {$t(`gmail.labels.${label.key}`)}
@@ -700,7 +698,7 @@
     border: none;
     border-radius: var(--r-full);
     background: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
@@ -745,7 +743,7 @@
 
   .unread-count {
     background: var(--xp, #c8a96e);
-    color: #1a1a1a;
+    color: var(--xp-contrast-text, var(--bg));
     border-radius: var(--r-full);
     font-size: 10px;
     font-weight: 700;

@@ -7,6 +7,7 @@ import zipfile
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from tempfile import SpooledTemporaryFile
+from typing import Any
 
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException
@@ -116,12 +117,12 @@ def note_to_html(note: Note) -> str:
 
 
 @router.get("/notes/markdown")
-def export_notes_markdown(db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def export_notes_markdown(db: Session = Depends(get_db), user: dict = Depends(get_current_user)) -> Any:
     """Export all notes as a single markdown file."""
     if db.query(Note).count() == 0:
         raise HTTPException(status_code=404, detail="No notes to export")
 
-    def generate():
+    def generate() -> Any:
         first = True
         for note in iter_notes_batched(db):
             if not first:
@@ -137,7 +138,7 @@ def export_notes_markdown(db: Session = Depends(get_db), user: dict = Depends(ge
 
 
 @router.get("/notes/html")
-def export_notes_html(db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def export_notes_html(db: Session = Depends(get_db), user: dict = Depends(get_current_user)) -> Any:
     """Export all notes as a single HTML file."""
     if db.query(Note).count() == 0:
         raise HTTPException(status_code=404, detail="No notes to export")
@@ -145,7 +146,7 @@ def export_notes_html(db: Session = Depends(get_db), user: dict = Depends(get_cu
     export_date = datetime.now(UTC).date()
     export_iso = datetime.now(UTC).isoformat()
 
-    def generate():
+    def generate() -> Any:
         yield f"""<!DOCTYPE html>
 <html>
 <head>
@@ -184,7 +185,7 @@ def _iter_file_chunks(
 
 
 @router.get("/notes/zip")
-def export_notes_zip(db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def export_notes_zip(db: Session = Depends(get_db), user: dict = Depends(get_current_user)) -> Any:
     """Export all notes as individual markdown files in a ZIP."""
     if db.query(Note).count() == 0:
         raise HTTPException(status_code=404, detail="No notes to export")

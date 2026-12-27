@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { Wrench, RotateCcw } from '$lib/icons';
   import { devMode } from '$lib/stores/settings';
   import { onboarding } from '$lib/stores/onboarding';
@@ -7,7 +8,7 @@
 <!-- Desarrollador — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
 <div class="section-content">
   <div class="row">
-    <div class="row-label"><span>Repositorio</span></div>
+    <div class="row-label"><span>{$t('settings.developer.repository')}</span></div>
     <a
       href="https://github.com/Axel-DaMage/joidy"
       target="_blank"
@@ -20,24 +21,24 @@
   <div class="row">
     <div class="row-label">
       <Wrench size={13} />
-      <span>Modo Desarrollo</span>
+      <span>{$t('settings.developer.devMode')}</span>
     </div>
     <button class="toggle" onclick={() => devMode.toggle()}>
-      <span class:active={!$devMode}>off</span>
+      <span class={{ active: !$devMode }}>{$t('settings.developer.off')}</span>
       <span class="sep">/</span>
-      <span class:active={$devMode}>on</span>
+      <span class={{ active: $devMode }}>{$t('settings.developer.on')}</span>
     </button>
   </div>
-  <p class="hint">Activa para mostrar contenido avanzado e integraciones experimentales.</p>
+  <p class="hint">{$t('settings.developer.devModeHint')}</p>
 
   <div class="row">
     <div class="row-label">
       <RotateCcw size={13} />
-      <span>Tour de bienvenida</span>
+      <span>{$t('settings.developer.tour')}</span>
     </div>
-    <button class="toggle" onclick={() => onboarding.startTour()}>Reiniciar</button>
+    <button class="toggle" onclick={() => onboarding.startTour()}>{$t('settings.developer.restartTour')}</button>
   </div>
-  <p class="hint">Vuelve a lanzar el tour de onboarding (spotlight + tarjetas) desde el paso 1.</p>
+  <p class="hint">{$t('settings.developer.tourHint')}</p>
 </div>
 
 <style>

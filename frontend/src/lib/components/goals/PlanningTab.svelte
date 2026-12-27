@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   // "Planificación" tab extracted from the /goals page (#1271 slice). The page
   // only mounts it while `currentTab === 'planning'`, so mount-gated effects
   // replace the old `currentTab === 'planning'` guards (same contract as
@@ -65,11 +66,11 @@
   import { localDayKey } from '$lib/utils/date';
   import { showNotification } from '$lib/stores/notifications';
   import {
-    TEMPORALITY_LABELS,
     getGoalColor,
     getGoalStatusOnDate,
     isAssignedOnDate,
     isListGoal,
+    temporalityLabels,
     type GoalsPoolFilter,
   } from '$lib/utils/goalsDerived';
   import { logger } from '$lib/utils/logger';
@@ -488,7 +489,7 @@
               : getGoalColor(g),
         done: status === 'COMPLETED',
         removable: true,
-        meta: TEMPORALITY_LABELS[g.temporality] || g.temporality,
+        meta: temporalityLabels($t)[g.temporality] || g.temporality,
         title: g.title,
         payload: g,
       });
@@ -560,8 +561,7 @@
 
 <div class="pln-toolbar">
   <button
-    class="pln-pool-toggle"
-    class:active={poolOpen}
+    class={['pln-pool-toggle', { active: poolOpen }]}
     onclick={() => (poolOpen = !poolOpen)}
     title={$t('goalsPage.togglePool')}
     aria-label={$t('goalsPage.togglePool')}
@@ -598,12 +598,12 @@
 
     <div class="pln-view-toggle" role="group" aria-label={$t('goalsPage.calendar')}>
       <button
-        class:active={plnView === 'month'}
+        class={{ active: plnView === 'month' }}
         aria-pressed={plnView === 'month'}
         onclick={() => setPlanningView('month')}>{$t('goalsPage.viewMonth')}</button
       >
       <button
-        class:active={plnView === 'week'}
+        class={{ active: plnView === 'week' }}
         aria-pressed={plnView === 'week'}
         onclick={() => setPlanningView('week')}>{$t('goalsPage.viewWeek')}</button
       >
@@ -626,22 +626,22 @@
       <div class="pln-pool-head">
         <div class="pln-pool-filter" role="group" aria-label={$t('goalsPage.sortBy')}>
           <button
-            class:active={poolFilter === 'recent'}
+            class={{ active: poolFilter === 'recent' }}
             aria-pressed={poolFilter === 'recent'}
             onclick={() => (poolFilter = 'recent')}>{$t('goalsPage.poolRecent')}</button
           >
           <button
-            class:active={poolFilter === 'active'}
+            class={{ active: poolFilter === 'active' }}
             aria-pressed={poolFilter === 'active'}
             onclick={() => (poolFilter = 'active')}>{$t('goalsPage.poolActive')}</button
           >
           <button
-            class:active={poolFilter === 'completed'}
+            class={{ active: poolFilter === 'completed' }}
             aria-pressed={poolFilter === 'completed'}
             onclick={() => (poolFilter = 'completed')}>{$t('goalsPage.poolCompleted')}</button
           >
           <button
-            class:active={poolFilter === 'failed'}
+            class={{ active: poolFilter === 'failed' }}
             aria-pressed={poolFilter === 'failed'}
             onclick={() => (poolFilter = 'failed')}>{$t('goalsPage.poolFailed')}</button
           >
@@ -670,7 +670,7 @@
                 <StreakIcon name={goal.fail_emoji} size={14} color={getGoalColor(goal)} />
               </span>
             {/if}
-            <span class="pln-item-title pln-mq" use:marquee>
+            <span class="pln-item-title pln-mq" {@attach fromAction(marquee)}>
               <span class="pln-mq-track">
                 <span class="pln-mq-text">{goal.title}</span>
                 <span class="pln-mq-text pln-mq-dup" aria-hidden="true">{goal.title}</span>
@@ -678,7 +678,7 @@
             </span>
             {#if goal.temporality !== 'ONEOFF'}
               <span class="pln-item-temp" style="color: {getGoalColor(goal)}"
-                >{TEMPORALITY_LABELS[goal.temporality] || goal.temporality}</span
+                >{temporalityLabels($t)[goal.temporality] || goal.temporality}</span
               >
             {/if}
             {#if goal.note_id}
@@ -735,32 +735,32 @@
 
     <div class="history-goal-list" style="width:100%">
       {#each PLAN_TEMPS as temp (temp)}
-        {@const normDate = getNormalizedDate(selDay, temp)}
-        {@const assignedIds = Array.from(new Set(assignments[normDate] || []))}
-        {@const filteredGoals = assignedIds
+        {const normDate = $derived(getNormalizedDate(selDay, temp))}
+        {const assignedIds = $derived(Array.from(new Set(assignments[normDate] || [])))}
+        {const filteredGoals = $derived(assignedIds
           .map((id) => goals.find((g) => g.id === id))
-          .filter((g): g is Goal => g !== undefined && Boolean(g) && g.temporality === temp)}
+          .filter((g): g is Goal => g !== undefined && Boolean(g) && g.temporality === temp))}
 
         {#if filteredGoals.length > 0}
           <div class="planning-section-header">
             {temp === 'DAILY'
-              ? 'Día'
+              ? $t('goalsPage.periodDay')
               : temp === 'WEEKLY'
-                ? 'Semana'
+                ? $t('goalsPage.viewWeek')
                 : temp === 'MONTHLY'
-                  ? 'Mes'
+                  ? $t('goalsPage.viewMonth')
                   : temp === 'ANNUAL'
-                    ? 'Año'
-                    : 'Único'}
+                    ? $t('goalsPage.periodYear')
+                    : $t('goalsPage.temporality.ONEOFF')}
           </div>
           {#each filteredGoals as g (g.id)}
-            {@const status = getGoalStatusOnDate(g, selDay)}
-            {@const rowColor =
-              status === 'FAILED'
+            {const status = $derived(getGoalStatusOnDate(g, selDay))}
+            {const rowColor =
+              $derived(status === 'FAILED'
                 ? 'var(--error)'
                 : status === 'COMPLETED'
                   ? 'var(--success)'
-                  : getGoalColor(g)}
+                  : getGoalColor(g))}
             <div class="pln-detail-item" style="border-left: 3px solid {rowColor}">
               <button
                 class="pln-day-unassign"
@@ -774,11 +774,10 @@
                 </span>
               {/if}
               <button
-                class="pln-day-name"
-                class:line-through={status === 'COMPLETED'}
+                class={['pln-day-name', { 'line-through': status === 'COMPLETED' }]}
                 onclick={() => onOpenGoal(g)}
               >
-                <span class="pln-mq" use:marquee>
+                <span class="pln-mq" {@attach fromAction(marquee)}>
                   <span class="pln-mq-track">
                     <span class="pln-mq-text">{g.title}</span>
                     <span class="pln-mq-text pln-mq-dup" aria-hidden="true">{g.title}</span>
@@ -898,10 +897,10 @@
 {/if}
 
 {#if agendaDetail}
-  {@const detail = agendaDetail}
-  {@const detailColor = detail.kind === 'event'
+  {const detail = $derived(agendaDetail)}
+  {const detailColor = $derived(detail.kind === 'event'
     ? (detail.event.color ?? 'var(--text-muted)')
-    : (detail.task.color ?? AGENDA_PRIORITY_COLORS[detail.task.priority] ?? 'var(--text-muted)')}
+    : (detail.task.color ?? AGENDA_PRIORITY_COLORS[detail.task.priority] ?? 'var(--text-muted)'))}
   <ModalDialog
     open={true}
     title={detail.kind === 'event'
@@ -918,7 +917,7 @@
     </p>
     <dl class="agenda-detail-list">
       {#if detail.kind === 'event'}
-        {@const ev = detail.event}
+        {const ev = $derived(detail.event)}
         <div class="agenda-detail-row">
           <dt>{$t('goalsPage.fieldDate')}</dt>
           <dd>{new Date(`${eventDayKey(ev)}T12:00:00`).toLocaleDateString($locale, { weekday: 'long', day: 'numeric', month: 'long' })}</dd>
@@ -940,7 +939,7 @@
           </div>
         {/if}
       {:else}
-        {@const task = detail.task}
+        {const task = $derived(detail.task)}
         <div class="agenda-detail-row">
           <dt>{$t('goalsPage.fieldDate')}</dt>
           <dd>{task.date

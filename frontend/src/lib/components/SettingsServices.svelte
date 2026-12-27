@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
+  import { splitInlineCode } from '$lib/utils/inlineCode';
   import { onMount } from 'svelte';
   import { LoaderCircle, Moon, Power, Sun, TriangleAlert } from '$lib/icons';
   import { api } from '$lib/api';
@@ -38,7 +40,7 @@
       powerStatus = await api.power.status();
     } catch (e) {
       powerStatus = null;
-      powerError = e instanceof Error ? e.message : 'No se pudo obtener el estado de los servicios';
+      powerError = e instanceof Error ? e.message : $t('settings.services.statusError');
     } finally {
       powerLoading = false;
     }
@@ -54,7 +56,7 @@
       showNotification(result.message, 'success');
       await loadPowerStatus();
     } catch (e) {
-      powerError = e instanceof Error ? e.message : 'Error al hibernar servicios';
+      powerError = e instanceof Error ? e.message : $t('settings.services.hibernateError');
       showNotification(powerError, 'error');
     } finally {
       powerActionLoading = null;
@@ -71,7 +73,7 @@
       showNotification(result.message, 'success');
       await loadPowerStatus();
     } catch (e) {
-      powerError = e instanceof Error ? e.message : 'Error al despertar servicios';
+      powerError = e instanceof Error ? e.message : $t('settings.services.wakeError');
       showNotification(powerError, 'error');
     } finally {
       powerActionLoading = null;
@@ -88,7 +90,7 @@
       showNotification(result.message, 'info');
       await loadPowerStatus();
     } catch (e) {
-      powerError = e instanceof Error ? e.message : 'Error al apagar servicios';
+      powerError = e instanceof Error ? e.message : $t('settings.services.shutdownError');
       showNotification(powerError, 'error');
     } finally {
       powerActionLoading = null;
@@ -100,11 +102,10 @@
 <!-- Servicios (Power Management) — el marco lo aporta SettingsSection (#1671). -->
 <div class="section-content">
   {#if powerLoading}
-    <p class="hint">Cargando estado de servicios…</p>
+    <p class="hint">{$t('settings.services.loading')}</p>
   {:else if !powerStatus || !powerStatus.docker_available}
     <p class="hint">
-      Docker no está disponible. Usa la CLI (<span class="mono">joidy down</span>) para detener
-      servicios.
+      {#each splitInlineCode($t('settings.services.dockerUnavailable')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
     </p>
   {:else}
     <!-- Service status list -->
@@ -113,18 +114,16 @@
         <div class="power-service-row">
           <span class="power-service-name">{SERVICE_LABELS[svc.name] || svc.name}</span>
           <span
-            class="power-service-badge"
-            class:running={svc.status === 'running'}
-            class:stopped={svc.status !== 'running'}
+            class={['power-service-badge', { running: svc.status === 'running', stopped: svc.status !== 'running' }]}
           >
             {#if svc.status === 'running'}
               {#if svc.healthy === false}
-                ⚠ unhealthy
+                {$t('settings.services.unhealthy')}
               {:else}
-                ● running
+                {$t('settings.services.running')}
               {/if}
             {:else}
-              ○ stopped
+              {$t('settings.services.stopped')}
             {/if}
           </span>
         </div>
@@ -147,9 +146,9 @@
           disabled={powerActionLoading !== null}
         >
           {#if powerActionLoading === 'wake'}
-            <LoaderCircle size={12} /> Despertando…
+            <LoaderCircle size={12} /> {$t('settings.services.waking')}
           {:else}
-            <Sun size={12} /> Despertar
+            <Sun size={12} /> {$t('settings.services.wake')}
           {/if}
         </button>
       {:else}
@@ -157,12 +156,12 @@
           class="power-btn sleep"
           onclick={hibernateServices}
           disabled={powerActionLoading !== null}
-          title="Detiene AI Service y Worker para ahorrar recursos"
+          title={$t('settings.services.hibernateTitle')}
         >
           {#if powerActionLoading === 'sleep'}
-            <LoaderCircle size={12} /> Hibernando…
+            <LoaderCircle size={12} /> {$t('settings.services.hibernating')}
           {:else}
-            <Moon size={12} /> Hibernar
+            <Moon size={12} /> {$t('settings.services.hibernate')}
           {/if}
         </button>
       {/if}
@@ -172,9 +171,9 @@
           class="power-btn shutdown"
           onclick={() => (shutdownConfirm = true)}
           disabled={powerActionLoading !== null}
-          title="Detiene todos los servicios excepto la API y la base de datos"
+          title={$t('settings.services.shutdownTitle')}
         >
-          <Power size={12} /> Apagar
+          <Power size={12} /> {$t('settings.services.shutdown')}
         </button>
       {:else}
         <button
@@ -183,9 +182,9 @@
           disabled={powerActionLoading !== null}
         >
           {#if powerActionLoading === 'shutdown'}
-            <LoaderCircle size={12} /> Apagando…
+            <LoaderCircle size={12} /> {$t('settings.services.shuttingDown')}
           {:else}
-            <TriangleAlert size={12} /> Confirmar apagado
+            <TriangleAlert size={12} /> {$t('settings.services.confirmShutdown')}
           {/if}
         </button>
         <button
@@ -193,15 +192,13 @@
           onclick={() => (shutdownConfirm = false)}
           disabled={powerActionLoading !== null}
         >
-          Cancelar
+          {$t('common.cancel')}
         </button>
       {/if}
     </div>
 
     <p class="hint">
-      <strong>Hibernar</strong> detiene AI Service y Worker (la API y la base de datos siguen
-      disponibles). <strong>Apagar</strong> detiene todo excepto la API y la base de datos — usa
-      <span class="mono">joidy up</span> para reiniciar.
+      {#each splitInlineCode($t('settings.services.hint')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
     </p>
   {/if}
 </div>
@@ -309,7 +306,7 @@
   .power-btn.shutdown-confirm {
     background: var(--error);
     border-color: var(--error);
-    color: white;
+    color: var(--surface);
     font-weight: 600;
   }
 
