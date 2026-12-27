@@ -277,3 +277,17 @@ def broadcast_vault_sync_started():
 def broadcast_vault_sync_complete(total_synced: int = 0):
     """Synchronous trigger to broadcast vault sync completion (#73)."""
     _schedule_broadcast(notify_vault_sync_complete(total_synced))
+
+
+async def notify_vault_git_status(payload: dict):
+    """Broadcast a vault git-sync state change to all clients (#768).
+
+    Sent whenever the worker reports a sync transition (commit, push, pull,
+    conflict opened/resolved) so the frontend can refresh git badges live.
+    """
+    await manager.broadcast({"type": "vault.git.status", **payload})
+
+
+def broadcast_vault_git_status(payload: dict):
+    """Synchronous trigger for the vault.git.status broadcast (#768)."""
+    _schedule_broadcast(notify_vault_git_status(payload))
