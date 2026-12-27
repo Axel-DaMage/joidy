@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { t } from 'svelte-i18n';
   import { globalProgress, globalLevel } from '$lib/stores/gamification';
   import { inView } from '$lib/actions/inView';
@@ -54,10 +55,9 @@
 </script>
 
 <div
-  class="galaxy-wrap"
-  class:paused={!onScreen}
+  class={['galaxy-wrap', { paused: !onScreen }]}
   style="width:{size}px; height:{size}px;"
-  use:inView={(v) => (onScreen = v)}
+  {@attach fromAction(inView, () => (v) => (onScreen = v))}
 >
   <!-- Decorative SVG; .stage-tag below provides the text alternative (#1309) -->
   <svg
@@ -83,7 +83,7 @@
 
     <!-- Spiral arms emerge once the cluster becomes a galaxy (stage >= 4);
          the whole disc rotates slowly at max level -->
-    <g class:spin={atMax}>
+    <g class={{ spin: atMax }}>
       {#if stageIdx >= 4}
         <path d="M50 60 C58 56 66 53 73 47 C79 42 82 37 83 31"
           stroke="var(--plant-secondary)" stroke-width="1.1" stroke-linecap="round" opacity="0.45"/>
@@ -103,7 +103,7 @@
           cx={s.x} cy={s.y} r={s.r}
           fill={i % 3 === 0 ? 'var(--plant)' : i % 3 === 1 ? 'var(--plant-secondary)' : 'var(--plant-tertiary)'}
           opacity={s.op}
-          class:twinkle={atMax && i % 4 === 0}
+          class={{ twinkle: atMax && i % 4 === 0 }}
           style="transition: opacity 600ms ease {i * 8}ms; animation-delay: {(i * 0.53) % 3.2}s"
         />
       {/each}

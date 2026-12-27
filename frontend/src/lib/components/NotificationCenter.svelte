@@ -85,8 +85,7 @@
 <div class="nc">
   <button
     type="button"
-    class="btn btn-ghost btn-icon nc-bell"
-    class:has-unread={$unreadNotificationCount > 0}
+    class={['btn btn-ghost btn-icon nc-bell', { 'has-unread': $unreadNotificationCount > 0 }]}
     bind:this={bellBtn}
     onclick={toggle}
     title={bellAriaLabel}
@@ -160,12 +159,11 @@
       {:else}
         <ul class="nc-list">
           {#each $notificationHistory as entry (entry.id)}
-            {@const cfg = TYPE_CONFIG[entry.type] ?? TYPE_CONFIG.info}
+            {const cfg = $derived(TYPE_CONFIG[entry.type] ?? TYPE_CONFIG.info)}
             <li>
               <button
                 type="button"
-                class="nc-item"
-                class:unread={!entry.read}
+                class={['nc-item', { unread: !entry.read }]}
                 onclick={() => openEntry(entry)}
               >
                 <DynamicIcon name={cfg.icon} size={14} color={cfg.color} />

@@ -152,7 +152,7 @@
 
   <div class="hero-actions">
     {#if kind === 'timer' && $nextTimer}
-      {@const tm = $nextTimer.timer}
+      {const tm = $derived($nextTimer.timer)}
       <button
         type="button"
         class="btn"

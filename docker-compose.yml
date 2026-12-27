@@ -17,6 +17,15 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-joidy}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in .env}
       POSTGRES_DB: ${POSTGRES_DB:-joidy}
+      # libpq defaults for in-container clients (#2122): any bare `psql` /
+      # `pg_isready` exec'd into this container without -U (ad-hoc docker
+      # exec, third-party healthchecks, agent sessions) defaults to the OS
+      # user "root" and spams the log with
+      #   FATAL: role "root" does not exist
+      # on every probe. Exporting PGUSER/PGDATABASE pins the correct role
+      # and database as the default for every libpq client in the container.
+      PGUSER: ${POSTGRES_USER:-joidy}
+      PGDATABASE: ${POSTGRES_DB:-joidy}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
