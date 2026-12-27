@@ -22,6 +22,7 @@ from models.github import (
 from pydantic import BaseModel, Field
 from services import github_service as gh_svc
 from services import oauth_state
+from services.env_file import validate_env_value, write_env
 from services.http_client import http_client
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -1121,6 +1122,30 @@ _GITHUB_SCOPE_DESCRIPTIONS = {
 DEVICE_CODE_TTL_SECONDS = 900
 
 
+def _persist_github_token(access_token: str | None) -> None:
+    """Persist an OAuth-minted token server-side (#2144).
+
+    The token lands in GITHUB_TOKEN through the same locked ``write_env``
+    path as POST /config (key-validated first, atomic rename on disk), and
+    the in-memory setting updates so services pick it up without a restart.
+    The raw token never leaves the backend — echoing it to the browser
+    parked a long-lived credential in localStorage, one DOM-XSS away from
+    exfiltration.
+    """
+    if not access_token:
+        raise HTTPException(status_code=502, detail="GitHub did not return an access token")
+    try:
+        stored = validate_env_value("GITHUB_TOKEN", access_token)
+        write_env({"GITHUB_TOKEN": stored})
+    except ValueError as exc:
+        logger.exception("Refusing to persist the GitHub OAuth token")
+        raise HTTPException(status_code=502, detail="Failed to store the GitHub token") from exc
+    settings.github_token = stored
+    # A new credential must not keep serving responses cached under the
+    # previous identity/scope.
+    clear_github_cache()
+
+
 @router.get("/oauth/device/start")
 async def start_device_flow() -> Any:
     """
@@ -1248,15 +1273,13 @@ async def poll_device_code(payload: DevicePollRequest) -> Any:
     elif error:
         return {"status": "error", "message": data.get("error_description") or error}
 
-    access_token = data.get("access_token")
-    token_type = data.get("token_type", "bearer")
-    scope = data.get("scope", "")
+    # #2144: persist server-side; only non-secret metadata goes to the browser.
+    _persist_github_token(data.get("access_token"))
 
     return {
         "status": "authorized",
-        "access_token": access_token,
-        "token_type": token_type,
-        "scope": scope,
+        "token_type": data.get("token_type", "bearer"),
+        "scope": data.get("scope", ""),
     }
 
 
@@ -1303,7 +1326,8 @@ async def oauth_callback(
     """
     Callback endpoint para el Web Flow de GitHub OAuth.
     GitHub redirige aquí tras la autorización del usuario.
-    Intercambia el código por un access_token.
+    Intercambia el código por un access_token, que se persiste en
+    GITHUB_TOKEN server-side — nunca se devuelve al navegador (#2144).
     """
     if error:
         raise HTTPException(status_code=400, detail=f"OAuth error: {error}")
@@ -1343,15 +1367,13 @@ async def oauth_callback(
             status_code=400, detail=f"Token exchange failed: {data.get('error_description', data['error'])}"
         )
 
-    access_token = data.get("access_token")
-    token_type = data.get("token_type", "bearer")
-    scope = data.get("scope", "")
+    # #2144: persist server-side; only non-secret metadata goes to the browser.
+    _persist_github_token(data.get("access_token"))
 
     return {
         "status": "authorized",
-        "access_token": access_token,
-        "token_type": token_type,
-        "scope": scope,
+        "token_type": data.get("token_type", "bearer"),
+        "scope": data.get("scope", ""),
     }
 
 

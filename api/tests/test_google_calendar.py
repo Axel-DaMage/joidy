@@ -184,6 +184,24 @@ class SyncCalendarTest(CalendarTestBase):
             self.assertEqual(state.sync_token, "SYNC-NEW")
             self.assertEqual(db.query(GoogleCalendarEvent).one().google_id, "ev-full")
 
+    def test_410_recovery_forwards_calendar_color(self) -> None:
+        with self.Session() as db:
+            self._run_sync(db)
+
+            async def side_effect(token, calendar_id, params):
+                if "syncToken" in params:
+                    raise _mk_http_status_error(410)
+                return {"items": [_event_item("ev-full")], "nextSyncToken": "SYNC-NEW"}
+
+            with patch.object(gcs.gs, "list_events_raw", new=AsyncMock(side_effect=side_effect)):
+                asyncio.new_event_loop().run_until_complete(
+                    gcs.sync_calendar(db, "tok", "primary", calendar_color="#ff5722")
+                )
+
+            state = db.query(GoogleCalendarSyncState).one()
+            self.assertEqual(state.sync_token, "SYNC-NEW")
+            self.assertEqual(state.background_color, "#ff5722")
+
     def test_event_without_start_is_skipped(self) -> None:
         with self.Session() as db:
             item = {"id": "ev-x", "status": "confirmed"}

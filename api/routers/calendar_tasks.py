@@ -126,7 +126,9 @@ def _adjust_goal_progress(db: Session, task: CalendarTask, delta: float) -> None
     """
     if task.goal_id is None:
         return
-    goal = db.get(Goal, task.goal_id)
+    # Row lock (#2138): current_value is read-modify-write — concurrent task
+    # toggles against the same goal must serialize on the goal row.
+    goal = db.query(Goal).filter(Goal.id == task.goal_id).with_for_update().first()
     if goal is None:
         return
     if goal.measurement_type != GoalMeasurement.COUNT or goal.tag_id is not None:

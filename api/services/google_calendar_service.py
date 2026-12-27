@@ -225,7 +225,7 @@ async def sync_calendar(
             logger.info("[google] Sync token for %s expired (410), full re-sync", calendar_id)
             if state:
                 await asyncio.to_thread(_clear_sync_token, db, state)
-            return await sync_calendar(db, token, calendar_id)
+            return await sync_calendar(db, token, calendar_id, calendar_color=calendar_color)
         raise
 
     return await asyncio.to_thread(
