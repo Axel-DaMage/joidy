@@ -106,8 +106,9 @@
       <div
         class={['detail-content', { completed: isStreakCompleted(selected) }]}
         style="--theme-ac: {selected.color || 'var(--xp)'};"
+        role="region"
+        aria-label={selected.name}
       >
-
         <!-- Metrics strip: check-in ring hero + analytics-style stat blocks
              (mono micro-label captions, larger value type). -->
         <section

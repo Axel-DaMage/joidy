@@ -23,14 +23,14 @@ test.describe('Streaks — selection and detail panel', () => {
     await userStreakMain(page).click();
     // Detail panel should appear
     await expect(page.locator('.detail-panel')).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('.counter-title')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('.detail-content')).toHaveAttribute('aria-label', /.+/);
     await expect(page.locator('.counter-ring')).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('.detail-stats')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('.metrics-strip')).toBeVisible({ timeout: 5000 });
     // Should show "Actual", "Mejor", "Check-ins"
     await expect(page.locator('text=Actual')).toBeVisible({ timeout: 3000 });
     await expect(page.locator('text=Mejor')).toBeVisible({ timeout: 3000 });
     await expect(page.locator('text=Check-ins')).toBeVisible({ timeout: 3000 });
-    const exitBtn = page.locator('.detail-exit-btn[aria-label="Volver al menú"]');
+    const exitBtn = page.locator('.detail-actions button[aria-label="Volver al menú"]');
     await expect(exitBtn).toBeVisible({ timeout: 5000 });
   });
 
@@ -39,11 +39,11 @@ test.describe('Streaks — selection and detail panel', () => {
     await expect(userStreakMain(page)).toBeVisible({ timeout: 15000 });
     await userStreakMain(page).click();
     await expect(page.locator('.detail-panel')).toBeVisible({ timeout: 5000 });
-    const exitBtn = page.locator('.detail-exit-btn[aria-label="Volver al menú"]');
+    const exitBtn = page.locator('.detail-actions button[aria-label="Volver al menú"]');
     await exitBtn.click();
     // The panel may hide via CSS or be removed from DOM
-    // Check that the counter-title (streak name) is no longer visible
-    await expect(page.locator('.counter-title')).not.toBeVisible({ timeout: 5000 });
+    // Check that the streak detail is no longer visible
+    await expect(page.locator('.detail-content')).not.toBeVisible({ timeout: 5000 });
   });
 });
 
