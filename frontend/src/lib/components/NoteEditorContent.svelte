@@ -71,9 +71,21 @@
   let lineGutterEl = $state<HTMLElement | undefined>();
   let vimCaretEl = $state<HTMLElement | undefined>();
   let isCollabLive = $state(false);
+  let hasCollabSynced = $state(false);
+
+  $effect(() => {
+    void noteId;
+    isCollabLive = false;
+    hasCollabSynced = false;
+  });
 
   function handleCollabStatusChange(status: CollabStatus) {
     isCollabLive = status === 'live';
+    if (status === 'live') {
+      hasCollabSynced = true;
+    } else if (status === 'disabled') {
+      hasCollabSynced = false;
+    }
     onCollabStatusChange?.(status);
   }
 
@@ -277,10 +289,11 @@
       tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',
       frontmatter: rawFrontmatter,
     });
-    // While live Yjs collaboration is active, the Yjs service persists CRDT +
-    // Markdown every 2s; firing the owner's full-snapshot REST autosave would
-    // push an external-update that clobbers concurrent guest edits (#771).
-    if (!isCollabLive) {
+    // Once Yjs collaboration has synced for this note, the Y.Doc owns content
+    // persistence (and buffers offline edits for CRDT merge on reconnect);
+    // firing REST content autosave would clear note.crdt_state and duplicate
+    // or clobber concurrent edits (#771).
+    if (!isCollabLive && !hasCollabSynced) {
       onContentChange();
     }
   }

@@ -72,13 +72,14 @@
   let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
   let mirrorPending = false;
   let lastMirroredMd: string | null = null;
+  let collabReady = true;
 
   function flushMirror() {
     if (mirrorTimer !== null) {
       clearTimeout(mirrorTimer);
       mirrorTimer = null;
     }
-    if (!mirrorPending || !editor) return;
+    if (!mirrorPending || !editor || !collabReady) return;
     mirrorPending = false;
     const md = htmlToMarkdown(editor.getHTML());
     lastMirroredMd = md;
@@ -187,6 +188,19 @@
 
       const currentProvider = provider;
       const currentYdoc = ydoc;
+      let hasSynced = false;
+      collabReady = false;
+
+      const seedLocalFallback = () => {
+        if (collabReady || !editor) return;
+        collabReady = true;
+        const fragment = currentYdoc.getXmlFragment('default');
+        if (fragment.length === 0 && content.trim()) {
+          editor.commands.setContent(markdownToHtml(content), { emitUpdate: false });
+        } else if (fragment.length > 0) {
+          scheduleMirror();
+        }
+      };
 
       currentProvider.on('status', (ev: { status: string }) => {
         if (ev.status === 'connected') {
@@ -194,8 +208,15 @@
         } else if (ev.status === 'connecting') {
           onCollabStatusChange?.('connecting');
         } else {
-          // Graceful degradation: Yjs server unreachable — local editing stays
-          // buffered in Y.Doc and reconciles automatically on reconnect (#771).
+          if (!hasSynced) {
+            // Yjs server unreachable on open: stop the reconnect loop so a
+            // later reconnect cannot duplicate nodes against local REST saves,
+            // and seed the editor with the existing Markdown body (#771).
+            currentProvider.disconnect();
+            currentProvider.destroy();
+            if (provider === currentProvider) provider = null;
+            seedLocalFallback();
+          }
           onCollabStatusChange?.('offline');
         }
       });
@@ -223,20 +244,10 @@
       // Seed empty Y.Doc from existing markdown ONLY after initial server sync
       // completes so offline/slow connections never create duplicate CRDT nodes
       // that collide with the persisted document on reconnect (#771).
-      let seeded = false;
-      const seedIfEmpty = () => {
-        if (seeded || !editor || !currentYdoc) return;
-        const fragment = currentYdoc.getXmlFragment('default');
-        if (fragment.length === 0 && content.trim()) {
-          seeded = true;
-          editor.commands.setContent(markdownToHtml(content), { emitUpdate: false });
-        } else if (fragment.length > 0) {
-          seeded = true;
-          scheduleMirror();
-        }
-      };
       currentProvider.on('sync', (isSynced: boolean) => {
-        if (isSynced) seedIfEmpty();
+        if (!isSynced) return;
+        hasSynced = true;
+        seedLocalFallback();
       });
 
       extensions.push(
@@ -251,6 +262,7 @@
         })
       );
     } else {
+      collabReady = true;
       onCollabStatusChange?.('disabled');
     }
 
