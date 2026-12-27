@@ -5,7 +5,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     api_url: str = "http://api:8000"
-    ai_service_url: str = "http://ai-service:8002"
     vault_path: str = "/vault"
     app_env: str = "development"
     log_dir: str = "/data/logs"
