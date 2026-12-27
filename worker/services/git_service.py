@@ -454,16 +454,26 @@ class GitService:
                 await self._checked("init")
                 await self._checked("symbolic-ref", "HEAD", f"refs/heads/{branch}")
             else:
-                # Existing repo: point unborn HEAD at branch, or switch
-                # non-destructively when HEAD is on a different branch.
+                if await self.has_conflicts():
+                    raise GitError(
+                        "vault has unresolved merge conflicts — resolve them before initializing",
+                        conflict=True,
+                    )
+                # Existing repo: point unborn HEAD at branch, or create branch
+                # from HEAD when it does not exist yet. Never switch to a
+                # different existing branch (would replace the open vault tree).
                 rc_head, _, _ = await self._run("rev-parse", "--verify", "HEAD")
                 if rc_head != 0:
                     await self._checked("symbolic-ref", "HEAD", f"refs/heads/{branch}")
-                elif await self.current_branch() != branch:
-                    rc_ref, _, _ = await self._run("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
-                    if rc_ref == 0:
-                        await self._checked("checkout", branch)
-                    else:
+                else:
+                    cur_branch = await self.current_branch()
+                    if cur_branch != branch:
+                        rc_ref, _, _ = await self._run("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+                        if rc_ref == 0:
+                            raise GitError(
+                                f"branch '{branch}' already exists while vault is on '{cur_branch or 'detached HEAD'}'; "
+                                f"switch branches manually or specify that branch"
+                            )
                         await self._checked("checkout", "-b", branch)
 
             step = "remote"

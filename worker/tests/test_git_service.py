@@ -472,9 +472,25 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
 
         res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
         assert res["ok"] is False
-        assert res["failedStep"] == "commit"
+        assert res["failedStep"] == "init"
         assert "conflict" in res["detail"].lower()
         assert res["pushed"] is False
+
+    async def test_init_vault_repo_refuses_switch_to_different_existing_branch(self):
+        """#770: never run git checkout onto a different existing branch."""
+        git = GitService(self.vault)
+        await git.init()
+        _git("symbolic-ref", "HEAD", "refs/heads/main", cwd=self.vault)
+        _commit_file(self.vault, "main-note.md", "from main\n")
+        _git("checkout", "-b", "feature", cwd=self.vault)
+        _commit_file(self.vault, "feature-note.md", "from feature\n")
+
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is False
+        assert res["failedStep"] == "init"
+        assert "already exists" in res["detail"]
+        assert await git.current_branch() == "feature"
+        assert (self.vault / "feature-note.md").exists()
 
     async def test_init_vault_repo_switches_existing_repo_to_requested_branch(self):
         """#770: existing repo on another branch switches non-destructively to requested branch."""
