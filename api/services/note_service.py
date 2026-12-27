@@ -75,7 +75,11 @@ def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
         .group_by(XPEvent.note_id)
         .all()
     )
-    return {note_id: int(total or 0) for note_id, total in rows}
+    return {
+        note_id: int(total or 0)
+        for note_id, total in rows
+        if note_id is not None
+    }
 
 
 def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
