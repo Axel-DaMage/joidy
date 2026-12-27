@@ -67,7 +67,7 @@ joidy down
 ```bash
 make dev        # levanta todo
 make logs       # ver logs en tiempo real
-make test       # ejecuta tests de api y frontend
+make test       # test-api + test-ai + test-frontend + svelte-check (frontend)
 make migrate    # aplica migraciones de base de datos
 ```
 
@@ -100,7 +100,8 @@ graph LR
 ├── ai-service/       # Servicio de embeddings/clasificación con Gemini
 ├── worker/           # Tareas en background: sync vault, daily writes
 ├── frontend/         # SvelteKit + Vite
-├── data/             # Base de datos y archivos de subida (no commitear)
+├── data/             # Datos de la app: uploads, logs, backups (no commitear).
+│                     # PostgreSQL vive en el volumen Docker `postgres_data`.
 ├── docker-compose.yml
 └── Makefile
 ```
@@ -117,7 +118,7 @@ graph LR
 
 Si prefieres correr sin Docker, necesitas:
 
-- Node 20+ en `frontend/`: `npm install && npm run dev`
+- Node >=22.19 en `frontend/` (ver `engines` en `frontend/package.json`): `npm install && npm run dev`
 - Python 3.12+ en `api/`: `pip install -r requirements-dev.txt && uvicorn main:app --reload --port 8000`
 - Python 3.12+ en `ai-service/`: `pip install -r requirements-dev.txt && uvicorn main:app --reload --port 8002`
 - Worker: `pip install -r requirements-dev.txt` y luego `python main.py` dentro de `worker/`
@@ -131,7 +132,7 @@ Recuerda que la base de datos PostgreSQL (con la extensión `pgvector`) se compa
 - Cada servicio tiene su propio `README.md`. La arquitectura general está en `docs/`.
 - El frontend usa Svelte stores en `frontend/src/lib/stores/`.
 - El backend separa `routers/` (HTTP), `services/` (lógica) y `models/` (SQLAlchemy).
-- `make lint` ejecuta `python -m compileall` en todos los servicios Python.
+- `make lint` reproduce los gates de CI en el host (sin Docker, vía `scripts/lint.sh`): `compileall` + `ruff check` + `ruff format --check` + `mypy` por servicio + `bandit` + `svelte-check` del frontend + chequeo de docs. El target solo-`compileall` en Docker es `make lint-api`.
 
 ## 9. Resolución de problemas comunes
 
