@@ -47,9 +47,7 @@
 <div class="agenda-view">
   {#each days as day (day.key)}
     <div
-      class="agenda-day-row"
-      class:today={day.key === todayKey}
-      class:selected={selectedDay === day.key}
+      class={['agenda-day-row', { today: day.key === todayKey, selected: selectedDay === day.key }]}
       role="button"
       tabindex="0"
       onclick={() => onSelectDay(day.key)}
@@ -78,8 +76,7 @@
         {:else}
           {#each day.items as item (item.id)}
             <button
-              class="agenda-item-pill {priorityClass(item)}"
-              class:done={item.kind === 'task' && item.task.done}
+              class={['agenda-item-pill', priorityClass(item), { done: item.kind === 'task' && item.task.done }]}
               title={item.location ? `${item.label} · ${item.location}` : item.label}
               onclick={(e) => {
                 e.stopPropagation();

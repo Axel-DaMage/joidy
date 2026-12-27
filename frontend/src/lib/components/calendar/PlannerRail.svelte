@@ -116,9 +116,7 @@
 {/if}
 
 <div
-  class="unscheduled-tray"
-  class:collapsed={trayCollapsed}
-  class:drop-target={trayDropActive}
+  class={['unscheduled-tray', { collapsed: trayCollapsed, 'drop-target': trayDropActive }]}
   role="region"
   aria-label={$t('calendar.unscheduled')}
   ondragover={onTrayDragOver}
@@ -145,9 +143,7 @@
       <div class="tray-items">
         {#each unscheduledTasks as task (task.id)}
           <div
-            class="tray-task"
-            class:done={task.done}
-            class:dragging={draggedTaskId === task.id}
+            class={['tray-task', { done: task.done, dragging: draggedTaskId === task.id }]}
             role="button"
             tabindex="-1"
             draggable="true"
@@ -155,8 +151,7 @@
             ondragend={onTaskDragEnd}
           >
             <button
-              class="done-btn"
-              class:checked={task.done}
+              class={['done-btn', { checked: task.done }]}
               onclick={() => onToggleDone(task)}
               aria-label={$t('calendar.toggleDone')}
             >

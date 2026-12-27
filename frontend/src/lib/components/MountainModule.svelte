@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { t } from 'svelte-i18n';
   import { globalProgress, globalLevel } from '$lib/stores/gamification';
   import { accentColors } from '$lib/stores/settings';
@@ -52,10 +53,9 @@
 </script>
 
 <div
-  class="mountain-wrap"
-  class:paused={!onScreen}
+  class={['mountain-wrap', { paused: !onScreen }]}
   style="width:{size}px; height:{size}px;"
-  use:inView={(v) => (onScreen = v)}
+  {@attach fromAction(inView, () => (v) => (onScreen = v))}
 >
   <!-- Decorative SVG; .alt-tag below provides the text alternative (#1309) -->
   <svg
@@ -104,8 +104,8 @@
 
     <!-- Progress tick marks along left face -->
     {#each [0.2, 0.4, 0.6, 0.8] as tick (tick)}
-      {@const tx = 12 + 38 * tick}
-      {@const ty = 102 - 84 * tick}
+      {const tx = $derived(12 + 38 * tick)}
+      {const ty = $derived(102 - 84 * tick)}
       {#if climb >= tick}
         <line
           x1={tx - 3} y1={ty}

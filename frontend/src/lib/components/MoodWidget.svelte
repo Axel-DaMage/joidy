@@ -29,7 +29,7 @@
   <div class="mw-week">
     {#each slots as s (s.date)}
       <span class="mw-day" title={s.date}>
-        <span class="mw-day-face" class:empty={s.score === null}>{moodEmoji(s.score)}</span>
+        <span class={['mw-day-face', { empty: s.score === null }]}>{moodEmoji(s.score)}</span>
         <span class="mw-day-letter">{weekdayFmt.format(parseLocalDate(s.date))}</span>
       </span>
     {/each}
