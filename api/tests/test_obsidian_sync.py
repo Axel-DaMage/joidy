@@ -452,6 +452,12 @@ def test_legacy_webhook_accepts_float_and_missing_remote_mtime(client, db_sessio
     assert resp_none.status_code == 200
     assert resp_none.json() == {"status": "ok", "note_id": note.id, "conflict": False}
 
+    resp_zero = client.post("/webhook/obsidian/legacy", json={"note_id": note.id, "remote_mtime": 0})
+    assert resp_zero.status_code == 200
+    assert resp_zero.json() == {"status": "ok", "note_id": note.id, "conflict": False}
+    sync = db_session.query(SyncState).filter_by(note_id=note.id).first()
+    assert sync is not None and sync.remote_mtime is None
+
 
 @patch("config.settings.obsidian_webhook_secret", "")
 @patch("config.settings.auth_password", "")

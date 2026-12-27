@@ -207,7 +207,7 @@ def obsidian_webhook_legacy(
         sync = SyncState(note_id=note_id)
         db.add(sync)
 
-    sync.remote_mtime = to_utc_naive(datetime.fromtimestamp(remote_mtime, tz=UTC)) if remote_mtime is not None else None
+    sync.remote_mtime = to_utc_naive(datetime.fromtimestamp(remote_mtime, tz=UTC)) if remote_mtime else None
     sync.last_synced_at = to_utc_naive(datetime.now(UTC))
 
     # Fail closed (#1314): the conflict flag may only be written when the
