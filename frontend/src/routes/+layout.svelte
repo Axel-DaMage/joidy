@@ -669,7 +669,7 @@
             {#if status === 'dev'}
               <span class="nav-dev-dot" title={$t('status.requiresDevMode')}></span>
             {:else if status === 'placeholder'}
-              <!-- Pronto badge removed -->
+              <!-- No status badge for placeholder routes. -->
             {/if}
             <span class="tooltip">{label}</span>
           </a>
