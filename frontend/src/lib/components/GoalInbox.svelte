@@ -17,6 +17,8 @@
 
   interface Props {
     goals: Goal[];
+    /** True while the initial cold-load goals fetch is in flight (#2054). */
+    loading?: boolean;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onOpen?: (goal: Goal) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
@@ -24,7 +26,7 @@
   }
 
   // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
-  let { goals = $bindable(), onOpen, getGoalColor = () => 'var(--accent)' }: Props = $props();
+  let { goals = $bindable(), loading = false, onOpen, getGoalColor = () => 'var(--accent)' }: Props = $props();
 
   const items = $derived(inboxGoals(goals));
 
@@ -114,7 +116,7 @@
   }
 </script>
 
-<div class="inbox-section">
+<div class="inbox-section" aria-busy={loading && items.length === 0}>
   <div class="inbox-topbar">
     <div class="inbox-heading">
       <div class="inbox-icon">
@@ -131,7 +133,15 @@
     </div>
   </div>
 
-  {#if items.length === 0}
+  {#if loading && items.length === 0}
+    <div class="inbox-skeleton" role="status">
+      <span class="visually-hidden">{$t('goalsPage.loading')}</span>
+      {#each [0, 1, 2, 3] as i (i)}
+        <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
+        <div class="inbox-skeleton-row m-skeleton" aria-hidden="true"></div>
+      {/each}
+    </div>
+  {:else if items.length === 0}
     <div class="inbox-empty-wrap">
       <EmptyState title={$t('goalsPage.inboxEmpty')} message={$t('goalsPage.inboxEmptyHint')}>
         {#snippet icon()}
@@ -658,5 +668,18 @@
     .queue-btn {
       flex: 1;
     }
+  }
+
+  .inbox-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    padding: 10px 12px;
+  }
+  /* Gradient sweep + border-radius come from the shared `m-skeleton`
+     utility (app.css); this class only keeps the geometry. */
+  .inbox-skeleton-row {
+    height: 60px;
+    flex-shrink: 0;
   }
 </style>
