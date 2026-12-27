@@ -14,7 +14,7 @@ from datetime import date as date_type
 from typing import Any, cast
 
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from models.calendar_task import (
     CalendarTask,
     CalendarTaskPriority,
@@ -342,6 +342,8 @@ def list_tasks(
     end: str | None = None,
     date: str | None = None,
     unscheduled: bool = False,
+    limit: int = Query(default=500, ge=1, le=2000),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ) -> Any:
     query = db.query(CalendarTask)
@@ -357,9 +359,12 @@ def list_tasks(
     if end:
         query = query.filter(CalendarTask.date <= _parse_date(end))
     query = query.order_by(CalendarTask.date.asc(), CalendarTask.start_time.asc().nullslast(), CalendarTask.id.asc())
+    # Bounded listing (#2019): the unfiltered query used to return every
+    # task ever created. ``offset`` lets callers page past the default cap.
+    items = query.options(joinedload(CalendarTask.goal)).offset(offset).limit(limit).all()
     # joinedload: _task_out reads task.goal.title for goal_title — avoids an
     # N+1 on range listings (#goal-planning-calendar).
-    return [_task_out(t) for t in query.options(joinedload(CalendarTask.goal)).all()]
+    return [_task_out(t) for t in items]
 
 
 @router.get("/tasks/execution-queue", response_model=list[CalendarTaskOut])

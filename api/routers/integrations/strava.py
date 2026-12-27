@@ -16,6 +16,7 @@ declares ``get_current_user`` itself; the router is included bare in
 ``main.py``.
 """
 
+import asyncio
 import hmac
 import logging
 from typing import Any
@@ -141,7 +142,8 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
     (#1530)."""
     athlete = tokens.get("athlete") or {}
     athlete_id = athlete.get("id")
-    its.store_tokens(
+    await asyncio.to_thread(
+        its.store_tokens,
         db,
         PROVIDER,
         access_token=tokens.get("access_token", ""),
@@ -164,7 +166,7 @@ async def strava_status(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Connection status: configured flag, stored tokens, athlete summary."""
-    connected = its.is_connected(db, PROVIDER)
+    connected = await asyncio.to_thread(its.is_connected, db, PROVIDER)
     athlete_summary: dict[str, Any] | None = None
     if connected:
         token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens)
@@ -189,13 +191,13 @@ async def strava_disconnect(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Disconnect Strava — deauthorizes at Strava (best-effort) and deletes tokens."""
-    row = its.get_stored_token(db, PROVIDER)
+    row = await asyncio.to_thread(its.get_stored_token, db, PROVIDER)
     if row and row.access_token:
         try:
             await ss.deauthorize(row.access_token)
         except Exception:  # noqa: BLE001 — local disconnect must succeed even if Strava is down
             logger.warning("[strava] deauthorize failed; clearing local tokens anyway", exc_info=True)
-    its.clear_tokens(db, PROVIDER)
+    await asyncio.to_thread(its.clear_tokens, db, PROVIDER)
     return {"status": "disconnected"}
 
 
@@ -286,7 +288,7 @@ async def get_strava_stats(
     """Get athlete stats: recent totals, year-to-date and all-time."""
     token = await _strava_token(db, strava_token)
     try:
-        stored = its.get_stored_token(db, PROVIDER)
+        stored = await asyncio.to_thread(its.get_stored_token, db, PROVIDER)
         return await ss.get_stats(token, athlete_id=stored.account_id if stored else None)
     except httpx.HTTPStatusError as exc:
         raise _map_strava_error(exc) from exc
@@ -405,7 +407,7 @@ async def strava_webhook_event(request: Request, db: Session = Depends(get_db)) 
     except (TypeError, ValueError):
         return {"status": "ignored", "reason": "invalid_object_id"}
 
-    stored = its.get_stored_token(db, PROVIDER)
+    stored = await asyncio.to_thread(its.get_stored_token, db, PROVIDER)
     if stored is None or not stored.refresh_token_encrypted:
         return {"status": "ignored", "reason": "not_connected"}
     if not ss.webhook_owner_matches(stored.account_id, event.get("owner_id")):
@@ -423,5 +425,5 @@ async def strava_webhook_event(request: Request, db: Session = Depends(get_db)) 
             return {"status": "ignored", "reason": "activity_unavailable"}
         raise
 
-    result = ss.award_single_activity(db, activity)
+    result = await asyncio.to_thread(ss.award_single_activity, db, activity)
     return {"status": "ok", **result}

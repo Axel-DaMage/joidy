@@ -51,12 +51,24 @@ export const suggestions = writable<string[]>([]);
 export const chatError = writable<string | null>(null);
 export const sessionId = writable<number | null>(null);
 
+// Module-level AbortController for the in-flight chat stream (#2149): a new
+// send, clearChat(), session reset or component unmount must be able to kill
+// the fetch so tokens stop streaming and sessionStorage writes stop.
+let streamAbort: AbortController | null = null;
+
+/** Abort the in-flight chat stream, if any. Idempotent. */
+export function abortChatStream(): void {
+  streamAbort?.abort();
+  streamAbort = null;
+}
+
 // Drop chat history on session reset (logout / 401) so the next user on the
 // same browser profile never sees the previous conversation (#1305). The
 // backend session id and any streaming/error state also point at the old
 // user — reset them too (#1325).
 if (browser) {
   window.addEventListener(SESSION_RESET_EVENT, () => {
+    abortChatStream();
     messages.set([]);
     isLoading.set(false);
     suggestions.set([]);
@@ -144,6 +156,11 @@ function dropTrailingAssistant() {
 export async function sendMessage(text: string, opts?: { reuseLast?: boolean }): Promise<void> {
   const content = text.trim();
   if (!content) return;
+  // In-flight guard (#2149): a second send during an active stream would
+  // start a parallel chatStream while the first stream's appendToken keeps
+  // mutating the trailing bubble — cross-contaminating both answers. The UI
+  // disables its inputs while $isLoading; this covers programmatic callers.
+  if (get(isLoading)) return;
 
   if (!opts?.reuseLast) {
     const userMsg: ChatMessage = { role: 'user', content, timestamp: Date.now() };
@@ -159,6 +176,14 @@ export async function sendMessage(text: string, opts?: { reuseLast?: boolean }):
   suggestions.set([]);
 
   const history = wireMessages();
+
+  // Fresh controller per send — a stale one left over from an aborted
+  // attempt is killed first (normally the isLoading guard already returned,
+  // so this only fires after an orphan). clearChat()/SESSION_RESET/unmount
+  // abort it via abortChatStream() (#2149).
+  abortChatStream();
+  const controller = new AbortController();
+  streamAbort = controller;
 
   let streamedText = '';
   let assistantStarted = false;
@@ -188,7 +213,7 @@ export async function sendMessage(text: string, opts?: { reuseLast?: boolean }):
       onDone: (d) => {
         if (d?.suggestions?.length) suggestions.set(d.suggestions);
       },
-    });
+    }, controller.signal);
 
     if (result.status === 'streamed') {
       if (assistantStarted) {
@@ -217,12 +242,17 @@ export async function sendMessage(text: string, opts?: { reuseLast?: boolean }):
       }
     }
   } catch (err) {
+    // Deliberate cancellation (clearChat / session reset / unmount) is not an
+    // error — no toast, no retry state (#2149). The partial assistant bubble
+    // stays so a navigation away and back keeps what already streamed.
+    if (controller.signal.aborted) return;
     logger.error('Chat request failed:', err);
     // Remove the half-streamed assistant bubble so the retry starts clean.
     if (assistantStarted) dropTrailingAssistant();
     chatError.set(content);
     showNotification(get(t)('chat.responseError'), 'error');
   } finally {
+    if (streamAbort === controller) streamAbort = null;
     isLoading.set(false);
     isStreaming.set(false);
   }
@@ -238,6 +268,7 @@ export async function retryLast(): Promise<void> {
 
 /** Clear all messages, suggestions, server-side history and the session id. */
 export function clearChat(): void {
+  abortChatStream();
   messages.set([]);
   suggestions.set([]);
   chatError.set(null);

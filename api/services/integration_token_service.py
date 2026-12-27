@@ -129,7 +129,7 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
     (#2143) so concurrent callers never race a rotating refresh token.
     """
     async with _provider_lock(provider):
-        row = get_stored_token(db, provider)
+        row = await asyncio.to_thread(get_stored_token, db, provider)
         if not row or not row.refresh_token_encrypted:
             return None
 
@@ -150,7 +150,7 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
             # refresh, which is exactly the failure we just saw. Re-read the
             # row before declaring "reconnect required" (#2143).
             try:
-                db.refresh(row)
+                await asyncio.to_thread(db.refresh, row)
             except SQLAlchemyError:
                 return None
             if row.access_token and access_token_fresh(row.access_token, row.expires_at):
@@ -162,20 +162,25 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
             logger.warning("[%s] Token refresh returned no access_token", provider)
             return None
 
-        # Persist everything the provider returned — including a rotated
-        # refresh_token (Strava invalidates the old one on every refresh).
-        row.access_token = new_access
-        if data.get("refresh_token"):
-            row.refresh_token_encrypted = encrypt_token(str(data["refresh_token"]))
-        row.expires_at = resolve_expiry(
-            data.get("expires_in") if isinstance(data.get("expires_in"), int) else None,
-            data.get("expires_at") if isinstance(data.get("expires_at"), datetime) else None,
-        )
-        if data.get("scope"):
-            row.scope = str(data["scope"])
-        if data.get("account_id") is not None:
-            row.account_id = str(data["account_id"])
-        db.commit()
-        db.refresh(row)
+        await asyncio.to_thread(_persist_refresh, db, row, data)
 
         return new_access
+
+
+def _persist_refresh(db: Session, row: IntegrationToken, data: dict[str, Any]) -> None:
+    """Persist everything the provider's refresh returned — including a
+    rotated ``refresh_token`` (Strava invalidates the old one on every
+    refresh). Runs off the event loop (``asyncio.to_thread``)."""
+    row.access_token = data["access_token"]
+    if data.get("refresh_token"):
+        row.refresh_token_encrypted = encrypt_token(str(data["refresh_token"]))
+    row.expires_at = resolve_expiry(
+        data.get("expires_in") if isinstance(data.get("expires_in"), int) else None,
+        data.get("expires_at") if isinstance(data.get("expires_at"), datetime) else None,
+    )
+    if data.get("scope"):
+        row.scope = str(data["scope"])
+    if data.get("account_id") is not None:
+        row.account_id = str(data["account_id"])
+    db.commit()
+    db.refresh(row)

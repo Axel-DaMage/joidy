@@ -123,7 +123,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| GET | `/calendar/tasks` | JWT | List Tasks | `start`, `end`, `date`, `unscheduled` | — | `list[CalendarTaskOut]` |
+| GET | `/calendar/tasks` | JWT | List Tasks | `start`, `end`, `date`, `unscheduled`, `limit`, `offset` | — | `list[CalendarTaskOut]` |
 | POST | `/calendar/tasks` | JWT | Create Task | — | `CalendarTaskCreate` | `CalendarTaskOut` (201) |
 | GET | `/calendar/tasks/execution-queue` | JWT | Open tasks for `date` (default: today) in execution order (#1234). | `date` | — | `list[CalendarTaskOut]` |
 | PATCH | `/calendar/tasks/{task_id}` | JWT | Update Task | — | `CalendarTaskUpdate` | `CalendarTaskOut` |

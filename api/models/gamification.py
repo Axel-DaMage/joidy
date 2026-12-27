@@ -35,6 +35,9 @@ class XPEvent(Base):
             postgresql_where=text("dedup_key IS NOT NULL"),
             sqlite_where=text("dedup_key IS NOT NULL"),
         ),
+        # Ledger queries filter on event_type and order/range on created_at
+        # (#2019) — the standalone created_at index cannot serve the filter.
+        Index("ix_xp_events_type_created", "event_type", "created_at"),
     )
 
 

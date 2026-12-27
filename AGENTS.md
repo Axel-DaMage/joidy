@@ -134,6 +134,9 @@ Three concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debou
 - Never hardcode radius values (`6px`, `10px`) on bordered elements; use `var(--r)`.
   Enforced for `.svelte` files (`<style>` and literal `style=""`) by the ESLint rule `joidy/no-hardcoded-border-radius`
   (`frontend/eslint-rules/`, #2046). Pills (`999px`/`var(--r-full)`), hairlines (≤3px), `%` and `em` radii are allowed.
+  The companion rule `joidy/no-hardcoded-design-values` (#2118, warn + eslint-baseline ratchet) additionally flags
+  px radii on unbordered elements, hex color literals outside token definitions, and sub-40px tap targets on
+  interactive elements.
 - Outer view spacing standard: the view body uses `padding: var(--s3)` and nothing else — no margins, and inner layout containers must not add their own horizontal padding (analytics `.ad-body` is the reference).
 - Flat divider lines (`border-right`/`border-bottom` on one edge) are only for the app shell chrome; interior panels are always boxed.
 - Page tabs belong in the global app header via `$lib/stores/appHeader.ts` (tabs + trailing controls), not in in-page header bars.
@@ -347,7 +350,7 @@ GitHub Actions CI runs automatically for **all** pull requests, including forks 
 
 ### Workflow audit (safe for fork PRs)
 
-The workflows that trigger on `pull_request` (`ci.yml`, `worker-tests.yml`, `dist-smoke.yml`) run in the **fork's context** — they have no access to repository secrets. This is the safe trigger for untrusted code. (The standalone `ai-service-tests.yml` was removed in #1254 — the ai-service suite runs once inside `ci.yml`.)
+The workflows that trigger on `pull_request` (`ci.yml`, `dist-smoke.yml`) run in the **fork's context** — they have no access to repository secrets. This is the safe trigger for untrusted code. (The standalone `ai-service-tests.yml` (#1254) and `worker-tests.yml` (#2032) workflows were folded into `ci.yml`.)
 
 `dist-smoke.yml` (#1253) smoke-tests the distribution channels on PRs that touch `scripts/` or `aur/`: `bash -n` + shellcheck on the shell scripts, `install.sh` in clean ubuntu/archlinux containers with a mocked `git clone` (asserts the `joidy` shim lands on PATH and `joidy --help` exits 0), pwsh parse + PSScriptAnalyzer + a real `install.ps1` run on `windows-latest`, `makepkg --printsrcinfo` diff against `aur/.SRCINFO`, and a dry-run of `release.yml`'s version-bump block.
 
