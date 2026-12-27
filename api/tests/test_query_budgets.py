@@ -1,0 +1,595 @@
+"""SQL query-count regression budgets for hot API endpoints (#2124).
+
+Covers every hot path optimized in #2016, #2017, #2018 (#2160), and #2019
+(#2162). Budgets are measured directly against PostgreSQL 16 (and verified
+against the SQLite fallback) — never guessed.
+
+For list and aggregate endpoints we also assert O(1) query scaling: growing
+the seeded dataset must not increase the number of SQL statements executed,
+which is what catches N+1 / eager-load regressions.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from models.calendar_task import CalendarTask, CalendarTaskPriority
+from models.focus import FOCUS_COMPLETED, FocusSession
+from models.gamification import UserStats, XPEvent
+from models.goal import Goal, GoalState, GoalTemporality
+from models.mood_entry import MoodEntry
+from models.note import Note, NoteLink, NoteTag, Tag
+from models.personal_streaks import PersonalStreak, StreakCheckIn
+from models.usage_event import UsageEvent
+from services.response_cache import clear_api_caches
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from tests.query_counter import QueryBudgetExceededError
+
+# Explicit, measured SQL statement budgets per endpoint (excluding
+# transaction-control SAVEPOINT/RELEASE statements from conftest.db_session).
+# Update a budget only when an intentional query change is justified in review.
+QUERY_BUDGETS: dict[str, int] = {
+    # #2017 — Personal streaks (projected check-in queries, no selectinload)
+    "GET /personal-streaks/": 4,
+    "GET /personal-streaks/stats": 2,
+    # #2016 — write_daily + callers + indexed xp_events.note_id deletion
+    "POST /vault/write-daily": 7,
+    "POST /gamification/pomodoro": 26,
+    "POST /calendar/tasks/{id}/done": 30,
+    "DELETE /notes/{id}": 17,
+    "POST /notes/bulk-delete": 19,
+    # #2018 (#2160) — Analytics (sync DB work offloaded via asyncio.to_thread)
+    "GET /analytics/dashboard": 18,
+    "GET /analytics/overview": 14,
+    "GET /analytics/github": 2,
+    # #2019 (#2162) — Query-pattern fixes (DISTINCT, SQL aggregates, bounded lists, graph, indexes)
+    "GET /goals/streak": 1,
+    "GET /focus/stats": 5,
+    "GET /calendar/tasks": 1,
+    "GET /notes/": 4,
+    "GET /tags/graph": 6,
+    "GET /sync/status": 3,
+}
+
+
+# ---------------------------------------------------------------------------
+# Seeding helpers
+# ---------------------------------------------------------------------------
+
+
+def _seed_streaks(db: Session, *, count: int, checkins_per_streak: int, offset: int = 0) -> None:
+    today = date.today()
+    for i in range(offset, offset + count):
+        streak = PersonalStreak(name=f"Budget Streak {i}", category="habito")
+        db.add(streak)
+        db.flush()
+        for day_idx in range(checkins_per_streak):
+            db.add(
+                StreakCheckIn(
+                    streak_id=streak.id,
+                    check_date=today - timedelta(days=day_idx),
+                    note=f"day {day_idx}",
+                    mood=4,
+                )
+            )
+    db.commit()
+
+
+def _seed_notes_with_tags_and_links(db: Session, *, count: int, prefix: str = "budget") -> list[Note]:
+    tags = [Tag(name=f"{prefix}-tag-{i}") for i in range(min(5, count))]
+    db.add_all(tags)
+    db.flush()
+    notes: list[Note] = []
+    for i in range(count):
+        note = Note(
+            title=f"{prefix}-note-{i}",
+            content=f"Substantial content for {prefix} note {i}. " * 10,
+            source="obsidian" if i % 2 == 0 else "joidy",
+        )
+        db.add(note)
+        db.flush()
+        notes.append(note)
+        db.add(NoteTag(note_id=note.id, tag_id=tags[i % len(tags)].id))
+    for i in range(len(notes) - 1):
+        db.add(NoteLink(source_note_id=notes[i].id, target_note_id=notes[i + 1].id))
+    db.commit()
+    return notes
+
+
+def _seed_completed_daily_goals(db: Session, *, count: int, day_offset: int = 0) -> None:
+    now = datetime.now(UTC)
+    for i in range(day_offset, day_offset + count):
+        db.add(
+            Goal(
+                title=f"Daily Goal {i}",
+                temporality=GoalTemporality.DAILY,
+                state=GoalState.COMPLETED,
+                completed_at=now - timedelta(days=i),
+            )
+        )
+    db.commit()
+
+
+def _seed_focus_sessions(db: Session, *, count: int, offset: int = 0) -> None:
+    now = datetime.now(UTC).replace(tzinfo=None)
+    for i in range(offset, offset + count):
+        db.add(
+            FocusSession(
+                user_id=1,
+                client_session_id=f"budget-focus-{i}",
+                started_at=now - timedelta(hours=i + 1),
+                ended_at=now - timedelta(hours=i),
+                planned_minutes=25,
+                elapsed_seconds=1500,
+                pomodoros_done=1,
+                status=FOCUS_COMPLETED,
+                distraction_count=i % 2,
+            )
+        )
+    db.commit()
+
+
+def _seed_calendar_tasks(db: Session, *, count: int, offset: int = 0) -> list[CalendarTask]:
+    today = date.today()
+    tasks: list[CalendarTask] = []
+    for i in range(offset, offset + count):
+        task = CalendarTask(
+            title=f"Budget Task {i}",
+            date=today,
+            priority=CalendarTaskPriority.MEDIUM,
+            done=False,
+        )
+        db.add(task)
+        tasks.append(task)
+    db.commit()
+    return tasks
+
+
+def _seed_analytics_rows(db: Session, *, count: int, offset: int = 0) -> None:
+    today = date.today()
+    now = datetime.now(UTC).replace(tzinfo=None)
+    _seed_notes_with_tags_and_links(db, count=count, prefix=f"analytics-{offset}")
+    for i in range(offset, offset + count):
+        db.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=(i % 5) + 1))
+        db.add(UsageEvent(user_id=1, event_type="page_view", created_at=now - timedelta(hours=i)))
+    db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Harness self-tests
+# ---------------------------------------------------------------------------
+
+
+class TestQueryCounterHarness:
+    """Verify the harness itself fails loudly and captures worker-thread SQL."""
+
+    def test_exceeding_budget_fails_with_readable_statement_listing(self, db_session, assert_num_queries):
+        with pytest.raises(QueryBudgetExceededError) as exc_info:
+            with assert_num_queries(2, label="GET /example-over-budget"):
+                db_session.execute(text("SELECT 1"))
+                db_session.execute(text("SELECT 2"))
+                db_session.execute(text("SELECT 3"))
+
+        msg = str(exc_info.value)
+        assert isinstance(exc_info.value, AssertionError)
+        assert "GET /example-over-budget" in msg
+        assert "executed 3 statement(s), budget is 2 (over by 1)" in msg
+        assert "1. SELECT 1" in msg
+        assert "2. SELECT 2" in msg
+        assert "3. SELECT 3" in msg
+
+    def test_captures_queries_executed_in_asyncio_to_thread_worker(self, _db_engine, assert_num_queries):
+        def _worker_queries() -> None:
+            with _db_engine.connect() as conn:
+                conn.execute(text("SELECT 101"))
+                conn.execute(text("SELECT 102"))
+
+        with assert_num_queries(2, label="asyncio.to_thread worker") as counter:
+            asyncio.run(asyncio.to_thread(_worker_queries))
+
+        assert counter.count == 2
+        assert len(counter.worker_thread_queries) == 2
+        assert any("SELECT 101" in s for s in counter.statements)
+        assert any("SELECT 102" in s for s in counter.statements)
+
+        with pytest.raises(QueryBudgetExceededError) as exc_info:
+            with assert_num_queries(1, label="asyncio.to_thread over budget"):
+                asyncio.run(asyncio.to_thread(_worker_queries))
+
+        msg = str(exc_info.value)
+        assert "executed 2 statement(s), budget is 1 (over by 1)" in msg
+        assert "[worker:" in msg
+        assert "SELECT 101" in msg
+        assert "SELECT 102" in msg
+
+    def test_savepoints_excluded_by_default_and_optional(self, db_session, query_counter):
+        with query_counter() as default_counter:
+            db_session.execute(text("SELECT 1"))
+            db_session.commit()
+
+        assert default_counter.count == 1
+
+        with query_counter(include_transaction_control=True) as raw_counter:
+            db_session.execute(text("SELECT 1"))
+            db_session.commit()
+
+        assert raw_counter.count > 1
+
+    def test_inner_exception_is_not_masked_by_budget_assertion(self, db_session, assert_num_queries):
+        with pytest.raises(RuntimeError, match="boom"):
+            with assert_num_queries(0, label="inner error"):
+                db_session.execute(text("SELECT 1"))
+                raise RuntimeError("boom")
+
+
+# ---------------------------------------------------------------------------
+# #2017 — Personal Streaks
+# ---------------------------------------------------------------------------
+
+
+class TestPersonalStreakQueryBudgets:
+    def test_list_personal_streaks_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /personal-streaks/"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_streaks(db_session, count=3, checkins_per_streak=5, offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/personal-streaks/")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 3
+
+        _seed_streaks(db_session, count=9, checkins_per_streak=20, offset=3)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/personal-streaks/")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 12
+        assert large.count == small.count, (
+            f"{label} query count grew with rows ({small.count} -> {large.count}):\n{large.format_statements()}"
+        )
+
+    def test_personal_streaks_stats_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /personal-streaks/stats"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_streaks(db_session, count=3, checkins_per_streak=5, offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/personal-streaks/stats")
+        assert resp.status_code == 200
+
+        _seed_streaks(db_session, count=9, checkins_per_streak=20, offset=3)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/personal-streaks/stats")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+
+# ---------------------------------------------------------------------------
+# #2016 — write_daily paths & note deletion
+# ---------------------------------------------------------------------------
+
+
+class TestWriteDailyAndNoteDeleteQueryBudgets:
+    def test_write_daily_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "POST /vault/write-daily"
+        budget = QUERY_BUDGETS[label]
+        now = datetime.now(UTC).replace(tzinfo=None)
+
+        for i in range(3):
+            db_session.add(
+                XPEvent(
+                    event_type="pomodoro_completed",
+                    xp=15,
+                    metadata_json=json.dumps({"duration_minutes": 25}),
+                    created_at=now - timedelta(days=i),
+                )
+            )
+        _seed_calendar_tasks(db_session, count=3, offset=0)
+
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.post("/vault/write-daily")
+        assert resp.status_code == 200
+
+        for i in range(3, 20):
+            db_session.add(
+                XPEvent(
+                    event_type="pomodoro_completed",
+                    xp=15,
+                    metadata_json=json.dumps({"duration_minutes": 25}),
+                    created_at=now - timedelta(days=i),
+                )
+            )
+        _seed_calendar_tasks(db_session, count=15, offset=3)
+
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.post("/vault/write-daily")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_pomodoro_complete_with_write_daily_budget(self, client, db_session, assert_num_queries):
+        label = "POST /gamification/pomodoro"
+        budget = QUERY_BUDGETS[label]
+        now = datetime.now(UTC).replace(tzinfo=None)
+
+        for i in range(10):
+            db_session.add(
+                XPEvent(
+                    event_type="pomodoro_completed",
+                    xp=15,
+                    metadata_json=json.dumps({"duration_minutes": 25}),
+                    created_at=now - timedelta(days=i + 1),
+                )
+            )
+        db_session.commit()
+
+        with assert_num_queries(budget, label=label):
+            resp = client.post(
+                "/gamification/pomodoro",
+                json={"pomodoro_id": "budget-pomo-1", "duration_minutes": 25},
+            )
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "awarded"
+
+    def test_calendar_task_done_toggle_with_write_daily_budget(self, client, db_session, assert_num_queries):
+        label = "POST /calendar/tasks/{id}/done"
+        budget = QUERY_BUDGETS[label]
+        tasks = _seed_calendar_tasks(db_session, count=5)
+        task_id = tasks[0].id
+
+        with assert_num_queries(budget, label=label):
+            resp = client.post(f"/calendar/tasks/{task_id}/done")
+        assert resp.status_code == 200
+        assert resp.json()["done"] is True
+
+    def test_delete_note_budget_and_constant_scaling_with_xp_history(self, client, db_session, assert_num_queries):
+        label = "DELETE /notes/{id}"
+        budget = QUERY_BUDGETS[label]
+
+        notes = _seed_notes_with_tags_and_links(db_session, count=4, prefix="del-single")
+        first_id, second_id = notes[0].id, notes[1].id
+        db_session.add(UserStats(id=1, total_xp=500, level=5))
+        for note_id in (first_id, second_id):
+            db_session.add(
+                XPEvent(
+                    event_type="note_created",
+                    xp=10,
+                    metadata_json=json.dumps({"note_id": note_id}),
+                )
+            )
+        for i in range(3):
+            db_session.add(
+                XPEvent(
+                    event_type="note_created",
+                    xp=10,
+                    metadata_json=json.dumps({"note_id": 90_000 + i}),
+                )
+            )
+        db_session.commit()
+
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.delete(f"/notes/{first_id}")
+        assert resp.status_code == 204
+
+        for i in range(3, 25):
+            db_session.add(
+                XPEvent(
+                    event_type="note_created",
+                    xp=10,
+                    metadata_json=json.dumps({"note_id": 90_000 + i}),
+                )
+            )
+        db_session.commit()
+
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.delete(f"/notes/{second_id}")
+        assert resp.status_code == 204
+        assert large.count == small.count
+
+    def test_bulk_delete_notes_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        from tests.conftest import _USE_POSTGRES
+
+        label = "POST /notes/bulk-delete"
+        budget = QUERY_BUDGETS[label]
+
+        db_session.add(UserStats(id=1, total_xp=1000, level=8))
+        batch_small = _seed_notes_with_tags_and_links(db_session, count=3, prefix="bulk-small")
+        small_ids = [n.id for n in batch_small]
+        for note_id in small_ids:
+            db_session.add(
+                XPEvent(
+                    event_type="note_created",
+                    xp=10,
+                    metadata_json=json.dumps({"note_id": note_id}),
+                )
+            )
+        db_session.commit()
+
+        # PostgreSQL batches the ``note_deleted`` XPEvent inserts via
+        # insertmanyvalues (1 statement regardless of batch size); SQLite
+        # emits one INSERT ... RETURNING per row.
+        small_budget = budget if _USE_POSTGRES else budget + len(small_ids) - 1
+        with assert_num_queries(small_budget, label=label) as small:
+            resp = client.post("/notes/bulk-delete", json={"ids": small_ids})
+        assert resp.status_code == 200
+        assert resp.json()["deleted"] == 3
+
+        batch_large = _seed_notes_with_tags_and_links(db_session, count=15, prefix="bulk-large")
+        large_ids = [n.id for n in batch_large]
+        for note_id in large_ids:
+            db_session.add(
+                XPEvent(
+                    event_type="note_created",
+                    xp=10,
+                    metadata_json=json.dumps({"note_id": note_id}),
+                )
+            )
+        db_session.commit()
+
+        large_budget = budget if _USE_POSTGRES else budget + len(large_ids) - 1
+        with assert_num_queries(large_budget, label=label) as large:
+            resp = client.post("/notes/bulk-delete", json={"ids": large_ids})
+        assert resp.status_code == 200
+        assert resp.json()["deleted"] == 15
+        if _USE_POSTGRES:
+            assert large.count == small.count
+
+
+# ---------------------------------------------------------------------------
+# #2018 (#2160) — Analytics (worker-thread asyncio.to_thread paths)
+# ---------------------------------------------------------------------------
+
+
+class TestAnalyticsQueryBudgets:
+    def test_analytics_dashboard_budget_worker_thread_and_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /analytics/dashboard"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_analytics_rows(db_session, count=3, offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/analytics/dashboard?days=30")
+        assert resp.status_code == 200
+        # All DB aggregations in /analytics/dashboard run inside asyncio.to_thread (#2160).
+        assert len(small.worker_thread_queries) == small.count
+
+        _seed_analytics_rows(db_session, count=12, offset=3)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/analytics/dashboard?days=30")
+        assert resp.status_code == 200
+        assert len(large.worker_thread_queries) == large.count
+        assert large.count == small.count
+
+    def test_analytics_overview_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /analytics/overview"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_analytics_rows(db_session, count=3, offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/analytics/overview?days=90")
+        assert resp.status_code == 200
+
+        _seed_analytics_rows(db_session, count=12, offset=3)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/analytics/overview?days=90")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_analytics_github_fallback_budget_and_worker_thread(self, client, assert_num_queries):
+        label = "GET /analytics/github"
+        budget = QUERY_BUDGETS[label]
+
+        with assert_num_queries(budget, label=label) as counter:
+            resp = client.get("/analytics/github")
+        assert resp.status_code == 200
+        assert len(counter.worker_thread_queries) == counter.count
+
+
+# ---------------------------------------------------------------------------
+# #2019 (#2162) — Goals streak, Focus stats, Calendar tasks, Notes list,
+#                 Tags graph, Sync status
+# ---------------------------------------------------------------------------
+
+
+class TestIssue2019QueryBudgets:
+    def test_goals_streak_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /goals/streak"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_completed_daily_goals(db_session, count=3, day_offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/goals/streak")
+        assert resp.status_code == 200
+
+        _seed_completed_daily_goals(db_session, count=17, day_offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/goals/streak")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_focus_stats_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /focus/stats"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_focus_sessions(db_session, count=3, offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/focus/stats")
+        assert resp.status_code == 200
+
+        _seed_focus_sessions(db_session, count=17, offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/focus/stats")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_calendar_tasks_list_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /calendar/tasks"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_calendar_tasks(db_session, count=3, offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/calendar/tasks")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 3
+
+        _seed_calendar_tasks(db_session, count=17, offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/calendar/tasks")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 20
+        assert large.count == small.count
+
+    def test_notes_list_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /notes/"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_notes_with_tags_and_links(db_session, count=3, prefix="list-small")
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/notes/")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 3
+
+        _seed_notes_with_tags_and_links(db_session, count=17, prefix="list-large")
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/notes/")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 20
+        assert large.count == small.count
+
+    def test_tags_graph_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /tags/graph"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_notes_with_tags_and_links(db_session, count=3, prefix="graph-small")
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/tags/graph")
+        assert resp.status_code == 200
+
+        _seed_notes_with_tags_and_links(db_session, count=12, prefix="graph-large")
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/tags/graph")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_sync_status_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /sync/status"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_notes_with_tags_and_links(db_session, count=3, prefix="sync-small")
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/sync/status")
+        assert resp.status_code == 200
+
+        _seed_notes_with_tags_and_links(db_session, count=17, prefix="sync-large")
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/sync/status")
+        assert resp.status_code == 200
+        assert large.count == small.count
