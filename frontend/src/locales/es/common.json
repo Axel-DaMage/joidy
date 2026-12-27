@@ -278,8 +278,6 @@
       "capMissing": "sin permiso",
       "missingCaps": "Faltan permisos de Gmail — reconecta Google para habilitar todas las funciones.",
       "watchTitle": "Notificaciones push",
-      "watchConfigured": "Push configurado",
-      "watchNotConfigured": "Push no configurado (falta GOOGLE_GMAIL_PUBSUB_TOPIC)",
       "watchActive": "Activa · expira {date}",
       "watchNone": "Sin registro activo",
       "watchRegister": "Registrar",
@@ -386,9 +384,6 @@
     "noteCreating": "Creando…",
     "noteCreated": "Nota vinculada al objetivo",
     "noteCreateError": "No se pudo crear la nota",
-    "noteSaveError": "No se pudo guardar la nota",
-    "noteDeleted": "Nota eliminada",
-    "noteDeleteError": "No se pudo eliminar la nota",
     "notesCollapse": "Contraer nota",
     "notesExpand": "Expandir nota",
     "openInNotes": "Abrir en Notas",
@@ -415,7 +410,6 @@
     "save": "Guardar",
     "cancel": "Cancelar",
     "delete": "Eliminar",
-    "search": "Buscar",
     "close": "Cerrar",
     "back": "Volver",
     "settings": "Ajustes",
@@ -434,8 +428,6 @@
     "loadFailed": "No se pudo cargar este módulo."
   },
   "status": {
-    "offline": "Sin conexión",
-    "online": "Conectado",
     "pendingStreaks": "Rachas pendientes",
     "requiresDevMode": "Requiere Dev Mode",
     "streakDays": "Racha: {days} días"
@@ -794,14 +786,9 @@
   "mood": {
     "title": "ÁNIMO",
     "scoreLabel": "Ánimo {score} de 5",
-    "notePlaceholder": "Nota (opcional)",
     "history": "Últimos 7 días",
-    "noHistory": "Sin registros aún",
-    "avg": "promedio",
-    "streak": "racha",
     "saved": "Ánimo guardado",
     "error": "Error al guardar el ánimo",
-    "hint": "¿Cómo te sientes hoy?",
     "loggedToday": "Registrado hoy — toca para cambiar"
   },
   "sync": {
@@ -809,8 +796,6 @@
     "syncedManyFromVault": "Se sincronizaron {count} notas desde la bóveda",
     "syncingVault": "Sincronizando bóveda...",
     "syncedVault": "Bóveda sincronizada",
-    "lastSync": "Última sincronización",
-    "neverSynced": "Nunca sincronizado",
     "totalSynced": "{count} notas sincronizadas"
   },
   "goalsPage": {
@@ -1066,7 +1051,6 @@
     "discardConfirmMessage": "¿Descartar «{title}» del Inbox? Esta acción no se puede deshacer."
   },
   "analyticsPage": {
-    "loading": "Cargando analíticas…",
     "loadError": "No se pudieron cargar las analíticas.",
     "empty": "Datos insuficientes — sigue usando Joidy para desbloquear las analíticas.",
     "statTotalXp": "XP total",
@@ -1074,7 +1058,6 @@
     "statActiveDays": "Días activos",
     "statAvgXp": "XP diario medio",
     "statBestDay": "Mejor día",
-    "statBestStreak": "Racha récord",
     "rangeLabel": "Ventana",
     "slides": {
       "consistency": "Consistencia",
@@ -1103,7 +1086,6 @@
       "empty": "Sin XP registrado en este periodo."
     },
     "seasonality": {
-      "peak": "Pico: {day} {hour}",
       "empty": "Sin actividad registrada aún."
     },
     "mood": {
@@ -1117,7 +1099,6 @@
     },
     "sources": {
       "empty": "Sin eventos de XP aún.",
-      "total": "{xp} XP en total",
       "other": "Otros"
     },
     "xpTypes": {
@@ -1137,15 +1118,7 @@
     "goals": {
       "funnelTitle": "Embudo de conversión",
       "temporalityTitle": "Efectividad por periodo",
-      "conversion": "{pct}%",
-      "avgProgress": "media {pct}%",
       "empty": "Sin objetivos aún.",
-      "stages": {
-        "created": "Creados",
-        "activated": "Activados",
-        "completed": "Completados",
-        "abandoned": "Abandonados"
-      },
       "temporalities": {
         "DAILY": "Diarios",
         "WEEKLY": "Semanales",
@@ -1154,18 +1127,6 @@
         "ONEOFF": "Puntuales"
       },
       "statesTitle": "Por estado",
-      "states": {
-        "ACTIVE": "Activos",
-        "INBOX": "Bandeja",
-        "COMPLETED": "Completados",
-        "FAILED": "Fallidos",
-        "PAUSED": "Pausados",
-        "CANCELLED": "Cancelados"
-      },
-      "habitsTitle": "Hábitos",
-      "checkinRate": "{pct}% check-ins (30d)",
-      "activeStreaks": "{count} activas",
-      "totalCheckins": "{count} check-ins",
       "totalGoals": "objetivos",
       "rateNote": "Porcentaje = completados ÷ decididos (completados + fallidos)."
     },
@@ -1181,12 +1142,6 @@
       "viaWebhook": "vía webhooks",
       "loading": "Cargando actividad de GitHub…",
       "truncated": "Sin token, GitHub devuelve como máximo 300 eventos recientes: las semanas más antiguas pueden estar subcontadas. Agrega un token para ver el historial completo.",
-      "errorTitle_rate_limited": "GitHub limitó las peticiones",
-      "errorBody_rate_limited": "Sin token, GitHub permite solo 60 peticiones por hora. Agrega un token en Ajustes para ver tu actividad de forma estable (y repos privados).",
-      "errorTitle_bad_credentials": "GitHub rechazó las credenciales",
-      "errorBody_bad_credentials": "El token configurado no es válido o expiró. Revísalo en Ajustes.",
-      "errorTitle_unavailable": "No se pudo consultar GitHub",
-      "errorBody_unavailable": "Hubo un problema al contactar la API de GitHub. Inténtalo de nuevo en unos minutos.",
       "reposTitle": "Repos activos",
       "langsTitle": "Lenguajes",
       "pulseTitle": "Actividad",
@@ -1376,7 +1331,6 @@
     },
     "pageTitle": "Analítica — Joidy",
     "description": "Consistencia, productividad, hábitos, ánimo y objetivos en un solo vistazo.",
-    "title": "Analítica",
     "tablistLabel": "Secciones de analítica",
     "refresh": "Actualizar datos"
   },
@@ -1412,7 +1366,6 @@
     "editorLoading": "Cargando editor...",
     "searchNotePlaceholder": "Buscar nota en tu baúl...",
     "configureDailyNote": "Configurar ruta de nota diaria",
-    "loadMore": "Cargar más",
     "addTagsTitle": "Añadir etiquetas",
     "removeTagsTitle": "Quitar etiquetas",
     "tagsPlaceholder": "etiqueta1, etiqueta2, ...",
@@ -1464,7 +1417,6 @@
     "appearance": "Apariencia",
     "advanced": "Avanzado",
     "goalTitle": "Título del objetivo",
-    "description": "Descripción",
     "frequency": "Frecuencia",
     "failIconEmoji": "Icono / Emoji de Fallo",
     "emoji": "Emoji",
@@ -1488,8 +1440,6 @@
     "snowball": "Acumulativo",
     "snowballDesc": "La deuda se acumula exponencialmente",
     "linkToProject": "Vincular a proyecto (nota)",
-    "noLinkedNote": "Sin nota vinculada",
-    "unlinkNote": "Quitar nota vinculada",
     "searchNote": "Buscar o crear una nota...",
     "tagSync": "Sincronización de tag",
     "manualUpdate": "Actualización manual",
@@ -1497,18 +1447,6 @@
     "cancel": "Cancelar",
     "loadError": "No se pudo cargar el objetivo",
     "saveChanges": "Guardar cambios"
-  },
-  "knowledgeGraph": {
-    "searchPlaceholder": "Buscar nodos...",
-    "clearSearch": "Limpiar busqueda",
-    "toggleLabels": "Alternar etiquetas",
-    "particles": "Partículas",
-    "fit": "Ajustar",
-    "resetView": "Restablecer vista",
-    "hideOrphans": "Ocultar huérfanos",
-    "all": "Todo",
-    "notes": "Notas",
-    "tags": "Tags"
   },
   "knowledgeGraphForce": {
     "loading": "Cargando grafo de conocimiento...",
@@ -1549,7 +1487,6 @@
     "queryLabel": "Consulta del grupo de color {index}"
   },
   "streakCreateModal": {
-    "createTitle": "Crear racha",
     "close": "Cerrar",
     "name": "Nombre",
     "namePlaceholder": "Ej: Meditación, Lectura, Ejercicio...",
@@ -1620,7 +1557,6 @@
     "fail": "Marcar como fallido",
     "unfail": "Reactivar objetivo",
     "delete": "Eliminar objetivo",
-    "deleteConfirm": "Haz clic de nuevo para eliminar",
     "archive": "Archivar objetivo",
     "unarchive": "Desarchivar objetivo"
   },
@@ -1648,10 +1584,7 @@
     "plantEvolved": "¡Tu planta evolucionó a {stage}!",
     "streakDays": "¡Racha de {days} días!",
     "xpToLevel": "+{xp} XP para NVL {level}",
-    "xpToNextLevel": "{xp} XP para el nivel {level}",
-    "levelProgressText": "Nivel {level}, {progress}% hasta el siguiente nivel",
     "maxLevel": "NIVEL MÁX",
-    "plantStage": "Planta: {stage}",
     "freezeAction": "Usar un congelador de racha",
     "freezeTitle": "Congelador de racha — protege tu racha si fallas un día",
     "freezeEmpty": "Aún no tienes congeladores de racha",
@@ -1663,8 +1596,7 @@
     "select": "Seleccionar nota {title}"
   },
   "modalDialog": {
-    "close": "Cerrar",
-    "dialog": "Diálogo"
+    "close": "Cerrar"
   },
   "iconPicker": {
     "title": "Iconos",
@@ -1732,10 +1664,8 @@
     "previewEmpty": "Escribe algo para ver el preview..."
   },
   "goalEditor": {
-    "previewPlaceholder": "Escribe algo para ver el preview...",
     "zenMode": "Modo Zen (Esc para salir)",
     "zenModeShort": "Modo Zen",
-    "togglePreview": "Alternar preview (Ctrl+P)",
     "save": "Guardar (Ctrl+S)",
     "settings": "Ajustes",
     "editGoalSettings": "Editar ajustes del objetivo",
@@ -1753,11 +1683,9 @@
     "linkedNotes": "Notas vinculadas",
     "autoTracking": "Auto-rastreo",
     "tabEditor": "Editor",
-    "tabPreview": "Vista previa",
     "tabProperties": "Propiedades",
     "paneSwitcher": "Paneles del editor",
     "editorPaneLabel": "Editor de markdown",
-    "previewPaneLabel": "Vista previa de markdown",
     "propertiesPaneLabel": "Propiedades del objetivo",
     "markPending": "Marcar como pendiente",
     "deleteConfirmMessage": "¿Eliminar el objetivo «{title}»? Esta acción no se puede deshacer."
@@ -1880,8 +1808,6 @@
     "setupSuccess": "¡Configuración completada!",
     "setupError": "Error al configurar el sistema",
     "alreadyComplete": "La configuración ya está completa — te llevamos a la pantalla de inicio de sesión.",
-    "errorMismatch": "Las contraseñas no coinciden",
-    "errorTooShort": "La contraseña debe tener al menos 4 caracteres",
     "passwordHint": "Mínimo {min} caracteres — una frase de paso es más fuerte que una palabra compleja.",
     "passwordTooShort": "La contraseña debe tener al menos {min} caracteres",
     "passwordMismatch": "Las contraseñas no coinciden",
@@ -1933,14 +1859,6 @@
     "cancel": "Cancelar",
     "moveHere": "Mover aquí",
     "root": "(Raíz)"
-  },
-  "offline": {
-    "syncing": "Sincronizando...",
-    "offline": "Offline — {pending} {change}",
-    "pendingChange": "cambio pendiente",
-    "pendingChanges": "cambios pendientes",
-    "forceSync": "Forzar sincronización",
-    "online": "En línea"
   },
   "login": {
     "subtitle": "Conocimiento Gamificado",
@@ -2172,7 +2090,6 @@
     "ghGroupScope": "Origen",
     "ghGroupState": "Estado",
     "ghNoResults": "Sin resultados con estos filtros",
-    "ghConnect": "Conecta GitHub",
     "ghNoPending": "✓ Sin pendientes",
     "tabGithub": "GitHub",
     "tabRecentNotes": "Notas recientes",
@@ -2218,8 +2135,6 @@
     "noResults": "Sin resultados para el filtro actual.",
     "pageTitle": "Grafo de Conocimiento — Joidy",
     "title": "Grafo de conocimiento",
-    "construction": "En Construcción",
-    "constructionHint": "Activa el Modo Desarrollo en Ajustes para acceder al Grafo de Conocimiento.",
     "clearSelection": "Limpiar selección",
     "timeline": "Línea de tiempo",
     "legendHierarchy": "jerarquía",
@@ -2241,8 +2156,6 @@
     "treeTitle": "Árbol de habilidades",
     "unlockedCount": "{count} habilidades desbloqueadas",
     "topSkill": "mejor habilidad",
-    "construction": "En Construcción",
-    "constructionHint": "Activa el Modo Desarrollo en Ajustes para acceder al Árbol de Habilidades.",
     "loadError": "No se pudieron cargar las habilidades.",
     "levels": {
       "locked": "Bloqueado",
@@ -2326,7 +2239,6 @@
     "failDayConfirm": "¿Marcar hoy como fallido para {name}? El check-in pendiente quedará resuelto y los recordatorios de ese día dejarán de aparecer.",
     "failDayConfirmBtn": "Marcar fallido",
     "finished": "FINALIZADO",
-    "days": "DÍAS",
     "shareMilestone": "Compartir hito de racha",
     "share": "Compartir",
     "shareStreak": "Compartir racha {name}",
@@ -2352,7 +2264,6 @@
     "frequencyDaily": "Diaria",
     "frequencyWeekly": "Semanal",
     "frequencyMonthly": "Mensual",
-    "frequencyEveryN": "Cada {n}d",
     "everyNDays": "cada {n}d",
     "unitDays": "DÍAS",
     "unitWeeks": "SEMANAS",
@@ -2377,9 +2288,6 @@
     "levelReached": "Nivel alcanzado",
     "focusMode": "Modo Enfoque",
     "startFocusMode": "Iniciar modo enfoque",
-    "recentNotes": "Notas recientes",
-    "seeAll": "ver todas →",
-    "noNotesYet": "No hay notas aún.",
     "moduleStage": "{stage} · niv {level}",
     "galaxyStages": {
       "darkNebula": "nebulosa oscura",
@@ -2403,42 +2311,11 @@
     "cityStage": "ciudad nivel {level}"
   },
   "analytics": {
-    "title": "ANALÍTICA",
-    "loading": "Cargando analítica...",
-    "error": "Error al cargar la analítica",
-    "noData": "Sin datos suficientes",
-    "lastDays": "Últimos {n}d",
-    "systemOverview": "Resumen del sistema",
-    "activityTitle": "Actividad",
-    "moodTitle": "Tendencias de ánimo",
-    "aiTitle": "Uso de IA",
-    "featureUsage": "Funciones más usadas",
-    "sessionStats": "Estadísticas de sesión",
-    "notes": "Notas",
-    "tags": "Etiquetas",
-    "goals": "Objetivos",
-    "skills": "Habilidades",
-    "totalXp": "XP total",
-    "streak": "Racha",
-    "notesCreated": "Notas creadas",
-    "moodAvg": "Ánimo medio",
-    "moodStreak": "Racha de ánimo",
-    "moodEntries": "Registros",
-    "aiCost": "Coste estimado",
-    "aiMonthly": "Coste mensual acumulado",
-    "aiUnavailable": "IA no disponible",
-    "sessions": "Sesiones",
-    "activeDays": "Días activos",
-    "avgSessionMin": "Sesión media (min)",
-    "totalEvents": "Eventos totales",
-    "topPages": "Páginas más visitadas"
+    "tags": "Etiquetas"
   },
   "timers": {
-    "title": "Reloj",
     "pageTitle": "Reloj — Joidy",
     "tabs": {
-      "alarms": "Alarmas",
-      "timers": "Temporizadores",
       "stopwatch": "Cronómetro"
     },
     "sections": {
@@ -2562,9 +2439,6 @@
   "a11y": {
     "graphSummary": "Grafo de conocimiento: {notes} notas, {tags} tags, {links} conexiones",
     "graphNodesList": "Lista de nodos del grafo",
-    "xpProgress": "Progreso de experiencia",
-    "dayActive": "día activo",
-    "dayInactive": "sin actividad",
     "pomodoroTime": "{phase}: quedan {time}"
   },
   "strava": {
@@ -2974,7 +2848,6 @@
       "addLight": "Añadir tarea ligera",
       "lightPlaceholder": "Nombre de la tarea ligera…",
       "noGoals": "No tienes metas activas.",
-      "noGoalsFallback": "Crea una meta primero y vuelve al ritual.",
       "createFirstHint": "Crea tu primera meta aquí, sin salir del ritual.",
       "createPlaceholder": "Nombre de tu meta principal…",
       "createAction": "Crear y elegir",
