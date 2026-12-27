@@ -131,7 +131,7 @@
         <span class="weeks-title caption">{$t('strava.stats.byWeek')}</span>
         <div class="weeks-bars">
           {#each recentWeeks as week (week.key)}
-            {@const pct = maxWeekDistance > 0 ? Math.max((week.totals.distance / maxWeekDistance) * 100, 2) : 0}
+            {const pct = $derived(maxWeekDistance > 0 ? Math.max((week.totals.distance / maxWeekDistance) * 100, 2) : 0)}
             <div class="week-col" title="{weekTitle(week.key)} — {formatDistance(week.totals.distance, $locale)}">
               <div class="week-bar" style="height: {pct}%"></div>
               <span class="week-label mono">{weekLabel(week.key)}</span>

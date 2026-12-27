@@ -13,7 +13,7 @@
 
 <div class="ng-freq-grid">
   {#each TEMPORALITIES as temp (temp)}
-    <button class="ng-freq-btn" class:active={value === temp} onclick={() => value = temp}>
+    <button class={['ng-freq-btn', { active: value === temp }]} onclick={() => value = temp}>
       {$t(`goalsPage.temporality.${temp}`)}
     </button>
   {/each}

@@ -875,9 +875,9 @@ async def register_watch(
             # The watch response carries the mailbox's current historyId —
             # it doubles as the incremental sync cursor.
             account.sync_cursor = str(history_id)
-        db.commit()
+        await asyncio.to_thread(db.commit)
     else:
-        _save_watch_state(db, state)
+        await asyncio.to_thread(_save_watch_state, db, state)
     return state
 
 
@@ -886,7 +886,7 @@ async def stop_watch(db: Session, token: str, account: EmailAccount | None = Non
     result = await request_stop_watch(token)
     if account is not None:
         account.watch_state = None
-        db.commit()
+        await asyncio.to_thread(db.commit)
     else:
-        _clear_watch_state(db)
+        await asyncio.to_thread(_clear_watch_state, db)
     return result

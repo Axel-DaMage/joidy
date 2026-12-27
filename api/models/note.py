@@ -28,7 +28,8 @@ class Note(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     content: Mapped[str] = mapped_column(Text, default="")
-    source: Mapped[str] = mapped_column(String(50), default="joidy")  # joidy | obsidian
+    # Indexed: sync/stats queries filter on source (joidy | obsidian) (#2019).
+    source: Mapped[str] = mapped_column(String(50), default="joidy", index=True)
     source_path: Mapped[str | None] = mapped_column(String(1000), nullable=True, index=True)
     crdt_state: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

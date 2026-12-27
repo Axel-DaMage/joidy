@@ -14,7 +14,9 @@ instance without touching the user's stored credentials.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -50,8 +52,28 @@ def save(cfg: dict[str, Any]) -> Path:
     directory = config_dir()
     directory.mkdir(parents=True, exist_ok=True)
     path = config_path()
-    path.write_text(_dump_toml(cfg), encoding="utf-8")
-    path.chmod(0o600)
+    # Follow an existing symlink so dotfile-managed configs are updated in place
+    # (e.g. ``joidy auth logout`` clears the token in the linked target instead
+    # of replacing the symlink and leaving the token behind).
+    target = path.resolve() if path.is_symlink() else path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = _dump_toml(cfg)
+    # Create a 0600 temp file in the same directory and atomically swap it into
+    # place so credentials are never briefly world-readable under a permissive
+    # umask and a mid-write crash cannot leave a truncated config.toml (#2148).
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=".config.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
     return path
 
 

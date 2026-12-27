@@ -123,7 +123,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| GET | `/calendar/tasks` | JWT | List Tasks | `start`, `end`, `date`, `unscheduled` | — | `list[CalendarTaskOut]` |
+| GET | `/calendar/tasks` | JWT | List Tasks | `start`, `end`, `date`, `unscheduled`, `limit`, `offset` | — | `list[CalendarTaskOut]` |
 | POST | `/calendar/tasks` | JWT | Create Task | — | `CalendarTaskCreate` | `CalendarTaskOut` (201) |
 | GET | `/calendar/tasks/execution-queue` | JWT | Open tasks for `date` (default: today) in execution order (#1234). | `date` | — | `list[CalendarTaskOut]` |
 | PATCH | `/calendar/tasks/{task_id}` | JWT | Update Task | — | `CalendarTaskUpdate` | `CalendarTaskOut` |
@@ -284,7 +284,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/github/oauth/device/start` | JWT | Inicia el Device Flow de OAuth para GitHub. Retorna el device_code y user_code para que el usuario autorice. | — | — | — |
 | POST | `/integrations/github/oauth/device/polling` | JWT | Hace polling del device_code para obtener el token de acceso. Usuario debe autorizar en otro dispositivo first. | — | `DevicePollRequest` | — |
 | GET | `/integrations/github/oauth/web/start` | JWT | Inicia el Web Flow de OAuth para GitHub. Redirige al usuario a la página de autorización de GitHub. Tras autorizar, GitHub redirige a la URL configurada (github_oauth_web_url). | — | — | — |
-| GET | `/integrations/github/oauth/callback` | JWT | Callback endpoint para el Web Flow de GitHub OAuth. GitHub redirige aquí tras la autorización del usuario. Intercambia el código por un access_token. | `code`, `state`, `error` | — | — |
+| GET | `/integrations/github/oauth/callback` | JWT | Callback endpoint para el Web Flow de GitHub OAuth. GitHub redirige aquí tras la autorización del usuario. Intercambia el código por un access_token, que se persiste en GITHUB_TOKEN server-side — nunca se devuelve al navegador (#2144). | `code`, `state`, `error` | — | — |
 | POST | `/integrations/github/oauth/revoke` | JWT | Revoca el token de acceso GitHub configurado. | — | `RevokeTokenRequest \| None` | — |
 | GET | `/integrations/github/oauth/scopes` | JWT | Lista los scopes solicitados durante OAuth (incluye read:org, #766). | — | — | — |
 

@@ -233,7 +233,7 @@
   }
   .calc-btn.equals {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-weight: 700;
   }
   .calc-btn.equals:hover {

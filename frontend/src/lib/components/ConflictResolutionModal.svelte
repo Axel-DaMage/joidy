@@ -83,8 +83,7 @@
 
     <div class="resolution-options">
       <button
-        class="resolution-btn"
-        class:active={resolution === 'keep_local'}
+        class={['resolution-btn', { active: resolution === 'keep_local' }]}
         aria-pressed={resolution === 'keep_local'}
         onclick={() => (resolution = 'keep_local')}
       >
@@ -96,8 +95,7 @@
       </button>
 
       <button
-        class="resolution-btn"
-        class:active={resolution === 'keep_remote'}
+        class={['resolution-btn', { active: resolution === 'keep_remote' }]}
         aria-pressed={resolution === 'keep_remote'}
         onclick={() => (resolution = 'keep_remote')}
       >
@@ -109,8 +107,7 @@
       </button>
 
       <button
-        class="resolution-btn"
-        class:active={resolution === 'merge'}
+        class={['resolution-btn', { active: resolution === 'merge' }]}
         aria-pressed={resolution === 'merge'}
         onclick={() => (resolution = 'merge')}
       >

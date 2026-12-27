@@ -52,6 +52,7 @@ from routers import (
     websocket,
 )
 from routers.integrations import contacts, github, gmail, google, spotify, strava
+from services import telegram_service
 from services.auth_service import (
     _effective_auth_password,
     get_current_user,
@@ -191,6 +192,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # the backward-compat path in verify_password — flag it so prod auth is
     # never running on a raw .env string unnoticed.
     warn_if_plaintext_auth_password()
+
+    # Startup warning (#2143): a configured Telegram bot with no webhook
+    # guards is an unauthenticated write path — the endpoint refuses all
+    # deliveries, and this log tells the operator why.
+    telegram_service.warn_if_webhook_unguarded()
 
     init_db()
     logger.info("Database initialization complete")

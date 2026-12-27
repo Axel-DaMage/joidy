@@ -55,7 +55,6 @@ import Clock3 from 'lucide-svelte/icons/clock-3';
 import ClockPlus from 'lucide-svelte/icons/clock-plus';
 import Cloud from 'lucide-svelte/icons/cloud';
 import CloudDownload from 'lucide-svelte/icons/cloud-download';
-import CloudOff from 'lucide-svelte/icons/cloud-off';
 import CloudRain from 'lucide-svelte/icons/cloud-rain';
 import Code from 'lucide-svelte/icons/code';
 import CodeXml from 'lucide-svelte/icons/code-xml';
@@ -108,7 +107,6 @@ import Heading2 from 'lucide-svelte/icons/heading-2';
 import Heading3 from 'lucide-svelte/icons/heading-3';
 import Heart from 'lucide-svelte/icons/heart';
 import HeartPulse from 'lucide-svelte/icons/heart-pulse';
-import Hexagon from 'lucide-svelte/icons/hexagon';
 import History from 'lucide-svelte/icons/history';
 import Hourglass from 'lucide-svelte/icons/hourglass';
 import House from 'lucide-svelte/icons/house';
@@ -130,7 +128,6 @@ import ListMusic from 'lucide-svelte/icons/list-music';
 import ListOrdered from 'lucide-svelte/icons/list-ordered';
 import ListPlus from 'lucide-svelte/icons/list-plus';
 import ListTodo from 'lucide-svelte/icons/list-todo';
-import Loader from 'lucide-svelte/icons/loader';
 import LoaderCircle from 'lucide-svelte/icons/loader-circle';
 import Lock from 'lucide-svelte/icons/lock';
 import LogOut from 'lucide-svelte/icons/log-out';
@@ -162,7 +159,6 @@ import Pencil from 'lucide-svelte/icons/pencil';
 import Percent from 'lucide-svelte/icons/percent';
 import Phone from 'lucide-svelte/icons/phone';
 import Pin from 'lucide-svelte/icons/pin';
-import PinOff from 'lucide-svelte/icons/pin-off';
 import Plane from 'lucide-svelte/icons/plane';
 import Play from 'lucide-svelte/icons/play';
 import Plug from 'lucide-svelte/icons/plug';
@@ -282,7 +278,6 @@ export const LUCIDE_SET: Record<string, any> = {
   ClockPlus,
   Cloud,
   CloudDownload,
-  CloudOff,
   CloudRain,
   Code,
   CodeXml,
@@ -335,7 +330,6 @@ export const LUCIDE_SET: Record<string, any> = {
   Heading3,
   Heart,
   HeartPulse,
-  Hexagon,
   History,
   Hourglass,
   House,
@@ -357,7 +351,6 @@ export const LUCIDE_SET: Record<string, any> = {
   ListOrdered,
   ListPlus,
   ListTodo,
-  Loader,
   LoaderCircle,
   Lock,
   LogOut,
@@ -389,7 +382,6 @@ export const LUCIDE_SET: Record<string, any> = {
   Percent,
   Phone,
   Pin,
-  PinOff,
   Plane,
   Play,
   Plug,
