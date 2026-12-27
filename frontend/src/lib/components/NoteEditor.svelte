@@ -172,11 +172,30 @@
     return () => clearTimeout(timer);
   });
 
+  let pendingTagSync = false;
+
+  function handleCollabStatusChange(status: CollabStatus) {
+    collabStatus = status;
+    if (status === 'live' && pendingTagSync && note && !momentary) {
+      pendingTagSync = false;
+      api.notes.update(note.id, { tags }).catch(() => {
+        pendingTagSync = true;
+      });
+    }
+  }
+
   function onTagsChange() {
     if (note && !momentary && collabStatus !== 'disabled') {
       // Persist metadata-only tag updates when collaboration is active or
       // temporarily offline so we never queue a stale full-body REST save (#771).
-      api.notes.update(note.id, { tags }).catch(() => {});
+      if (collabStatus === 'offline') {
+        pendingTagSync = true;
+        return;
+      }
+      pendingTagSync = false;
+      api.notes.update(note.id, { tags }).catch(() => {
+        pendingTagSync = true;
+      });
       return;
     }
     onContentChange();
@@ -332,6 +351,7 @@
   }
 
   function formatMarkdown(type: string) {
+    if (previewMode) return;
     if (wysiwygMode && wysiwygRef) {
       if (type === 'link') {
         linkDialogUrl = '';
@@ -431,7 +451,7 @@
     noteId={note?.id ?? null}
     collabEnabled={Boolean(note?.id) && !momentary}
     onCollaboratorsChange={(users) => (collaborators = users)}
-    onCollabStatusChange={(status) => (collabStatus = status)}
+    onCollabStatusChange={handleCollabStatusChange}
     bind:content
     bind:tags
     bind:previousContentTags
