@@ -1,13 +1,29 @@
-"""Endpoints for triggering generated vault file writes."""
+"""Endpoints for triggering generated vault file writes and vault git sync (#768)."""
 
+import logging
+from datetime import datetime
+
+import httpx
 from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from models.vault_git import VaultGitLink, VaultGitSyncState
+from pydantic import BaseModel, Field
+from services.auth_service import verify_internal_token
 from services.joidy_vault_writer import restore_goals_from_vault, write_daily, write_objectives, write_skills
 from services.timezone_utils import get_logical_today
+from services.url_security import URLValidationError, validate_public_https_url
 from sqlalchemy.orm import Session
 
+from routers import websocket
+
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/vault", tags=["vault"])
+
+DEFAULT_VAULT_ID = "default"
+# Slightly above the worker's own git-op timeout so its 504 surfaces first.
+_WORKER_GIT_TIMEOUT = 130.0
 
 
 @router.post("/write-daily")
@@ -36,3 +52,230 @@ def trigger_restore_goals(db: Session = Depends(get_db)):
         return restore_goals_from_vault(db)
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Vault not ready: {e}")
+
+
+# ── Vault Git Sync (#768) ────────────────────────────────────────────────
+
+
+class VaultGitLinkRequest(BaseModel):
+    repo_url: str = Field(max_length=500)
+    branch: str | None = Field(default=None, max_length=200)
+    vault_id: str = Field(default=DEFAULT_VAULT_ID, max_length=100)
+
+
+class VaultGitCommitRequest(BaseModel):
+    message: str | None = Field(default=None, max_length=500)
+    vault_id: str = Field(default=DEFAULT_VAULT_ID, max_length=100)
+
+
+class VaultGitStateReport(BaseModel):
+    """State the worker pushes after every git transition (#768)."""
+
+    vault_id: str = Field(default=DEFAULT_VAULT_ID, max_length=100)
+    enabled: bool | None = None
+    linked: bool | None = None
+    branch: str | None = Field(default=None, max_length=200)
+    ahead: int = 0
+    behind: int = 0
+    dirty: bool = False
+    conflict_state: str | None = Field(default=None, max_length=50)
+    detail: str | None = Field(default=None, max_length=2000)
+    last_commit_at: datetime | None = None
+    last_push_at: datetime | None = None
+    last_pull_at: datetime | None = None
+
+
+def _require_internal(request: Request) -> None:
+    """Gate internal-only endpoints to the worker's INTERNAL_API_TOKEN.
+
+    The router-level dependency already lets user JWTs through
+    (``get_current_user_or_internal``), so endpoints that resolve git
+    credentials or accept worker state must re-check the service token —
+    a user token must not read the GitHub PAT (#768).
+    """
+    auth = request.headers.get("authorization") or ""
+    scheme, _, token = auth.partition(" ")
+    if scheme.lower() != "bearer" or not verify_internal_token(token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Internal service token required")
+
+
+def _get_link(db: Session, vault_id: str) -> VaultGitLink | None:
+    return db.query(VaultGitLink).filter(VaultGitLink.vault_id == vault_id).first()
+
+
+def _get_state(db: Session, vault_id: str) -> VaultGitSyncState | None:
+    return db.query(VaultGitSyncState).filter(VaultGitSyncState.vault_id == vault_id).first()
+
+
+def _resolve_git_token(link: VaultGitLink) -> str | None:
+    """Resolve the credential referenced by ``link.auth_ref``.
+
+    Only ``env:GITHUB_TOKEN`` exists today; the column leaves room for
+    per-link credential sources later without a schema change.
+    """
+    if link.auth_ref == "env:GITHUB_TOKEN":
+        return settings.github_token or None
+    return None
+
+
+def _state_payload(link: VaultGitLink | None, st: VaultGitSyncState | None) -> dict:
+    """Shape the ``{ok, detail, lastSync}`` response required by #768."""
+    return {
+        "ok": True,
+        "linked": link is not None,
+        "repo_url": link.repo_url if link else None,
+        "detail": (st.detail if st and st.detail else "") or "",
+        "lastSync": {
+            "branch": st.branch if st else None,
+            "ahead": st.commits_ahead if st else 0,
+            "behind": st.commits_behind if st else 0,
+            "dirty": st.dirty if st else False,
+            "conflict_state": st.conflict_state if st else None,
+            "last_commit_at": st.last_commit_at.isoformat() if st and st.last_commit_at else None,
+            "last_push_at": st.last_push_at.isoformat() if st and st.last_push_at else None,
+            "last_pull_at": st.last_pull_at.isoformat() if st and st.last_pull_at else None,
+        },
+    }
+
+
+async def _worker_git(path: str, payload: dict | None = None, timeout: float = _WORKER_GIT_TIMEOUT) -> dict:
+    """Best-effort call into the worker's internal git control surface."""
+    headers = {}
+    if settings.internal_secret:
+        headers["X-Internal-Secret"] = settings.internal_secret
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        if payload is None:
+            r = await client.get(f"{settings.worker_url}{path}", headers=headers)
+        else:
+            r = await client.post(f"{settings.worker_url}{path}", json=payload, headers=headers)
+        r.raise_for_status()
+        return dict(r.json())
+
+
+async def _notify_worker_reload() -> None:
+    """Wake the worker's git-sync loop after link changes (best-effort)."""
+    try:
+        await _worker_git("/git/reload", payload={}, timeout=5.0)
+    except Exception as exc:
+        logger.debug("Worker git reload notify failed: %s", type(exc).__name__)
+
+
+@router.post("/git/link", status_code=status.HTTP_201_CREATED)
+async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(get_db)):
+    """Link a GitHub repo as the vault's git remote (#768).
+
+    One active link per vault — re-linking replaces the previous row.
+    """
+    try:
+        repo_url = validate_public_https_url(payload.repo_url.strip())
+    except URLValidationError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid repo_url: {exc}") from exc
+    link = _get_link(db, payload.vault_id)
+    if link is None:
+        link = VaultGitLink(vault_id=payload.vault_id, repo_url=repo_url)
+        db.add(link)
+    else:
+        link.repo_url = repo_url
+    link.branch = payload.branch or None
+    link.auth_ref = "env:GITHUB_TOKEN"
+    db.commit()
+    await _notify_worker_reload()
+    return {
+        "ok": True,
+        "detail": "linked",
+        "lastSync": _state_payload(link, _get_state(db, payload.vault_id))["lastSync"],
+    }
+
+
+@router.delete("/git/link")
+async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+    """Remove the vault's git link; the worker stops syncing on next check."""
+    link = _get_link(db, vault_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="no vault git link")
+    db.delete(link)
+    state = _get_state(db, vault_id)
+    if state is not None:
+        db.delete(state)
+    db.commit()
+    await _notify_worker_reload()
+    return {"ok": True, "detail": "unlinked", "lastSync": None}
+
+
+@router.get("/git/status")
+async def vault_git_status(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+    """Stored git-sync state (branch, ahead/behind, dirty, conflict)."""
+    payload = _state_payload(_get_link(db, vault_id), _get_state(db, vault_id))
+    try:
+        live = await _worker_git("/git/status", timeout=5.0)
+    except Exception:
+        live = None
+    if isinstance(live, dict):
+        payload["worker"] = live
+    return payload
+
+
+async def _proxy_git_op(path: str, payload: dict | None = None) -> dict:
+    try:
+        result = await _worker_git(path, payload=payload or {})
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=exc.response.status_code, detail="worker git operation failed") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"worker unreachable: {type(exc).__name__}") from exc
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=502, detail="unexpected worker response")
+    return {"ok": bool(result.get("ok")), "detail": result.get("detail") or "", "lastSync": result.get("lastSync")}
+
+
+@router.post("/git/pull")
+async def vault_git_pull():
+    """Manual pull trigger — proxied to the worker (#768)."""
+    return await _proxy_git_op("/git/pull")
+
+
+@router.post("/git/push")
+async def vault_git_push():
+    """Manual push trigger — proxied to the worker (#768)."""
+    return await _proxy_git_op("/git/push")
+
+
+@router.post("/git/commit")
+async def vault_git_commit(payload: VaultGitCommitRequest | None = None):
+    """Manual commit trigger — proxied to the worker (#768)."""
+    return await _proxy_git_op("/git/commit", {"message": payload.message if payload else None})
+
+
+@router.get("/git/internal/link", dependencies=[Depends(_require_internal)])
+def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)):
+    """Worker-facing link lookup: repo coordinates + resolved auth token."""
+    link = _get_link(db, vault_id)
+    if link is None:
+        return {"linked": False}
+    return {
+        "linked": True,
+        "repo_url": link.repo_url,
+        "branch": link.branch,
+        "token": _resolve_git_token(link),
+    }
+
+
+@router.post("/git/internal/state", dependencies=[Depends(_require_internal)])
+def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends(get_db)):
+    """Worker-facing sync-state report: persisted + broadcast as
+    ``vault.git.status`` over WebSocket (#768)."""
+    st = _get_state(db, payload.vault_id)
+    if st is None:
+        st = VaultGitSyncState(vault_id=payload.vault_id)
+        db.add(st)
+    st.branch = payload.branch
+    st.commits_ahead = payload.ahead
+    st.commits_behind = payload.behind
+    st.dirty = payload.dirty
+    st.conflict_state = payload.conflict_state
+    st.detail = payload.detail
+    st.last_commit_at = payload.last_commit_at
+    st.last_push_at = payload.last_push_at
+    st.last_pull_at = payload.last_pull_at
+    db.commit()
+    websocket.broadcast_vault_git_status({"vault_id": payload.vault_id, "state": _state_payload(None, st)["lastSync"]})
+    return {"ok": True}
