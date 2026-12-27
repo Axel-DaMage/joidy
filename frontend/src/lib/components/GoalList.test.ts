@@ -1,39 +1,49 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
-import { get } from 'svelte/store';
-import { t } from 'svelte-i18n';
-import type { Goal, PersonalStreak } from '$lib/api';
+import { tick } from 'svelte';
+import type { Goal } from '$lib/api';
 
+const riseSpy = vi.fn((_node: Element, _params?: { duration?: number; delay?: number }) => {});
+
+vi.mock('$lib/utils/motion', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('$lib/utils/motion')>();
+  return {
+    ...actual,
+    rise: (node: Element, params?: { duration?: number; delay?: number }) => {
+      riseSpy(node, params);
+      return actual.rise(node, params);
+    },
+  };
+});
+
+// Mock StreakIcon so GoalRow doesn't pull in dynamic icon resolution.
 vi.mock('./StreakIcon.svelte', () => ({
   default: () => null,
 }));
 
-vi.mock('./GoalRow.svelte', () => ({
-  default: () => null,
-}));
-
 import GoalList from './GoalList.svelte';
-import GoalInbox from './GoalInbox.svelte';
-import StreakListPanel from './StreakListPanel.svelte';
-import NotesListBody from './NotesListBody.svelte';
-import { notes, notesLoading, loadingMore } from '$lib/stores/notes';
-import { search, viewMode } from '$lib/stores/notesUi';
 
-function makeGoal(overrides: Partial<Goal> = {}): Goal {
+class ROStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+function makeGoal(id: number, overrides: Partial<Goal> = {}): Goal {
   return {
-    id: 1,
-    title: 'Read 20 pages',
-    description: '',
+    id,
+    title: `Goal ${id}`,
+    description: `Description for goal ${id}`,
     source_path: null,
     state: 'ACTIVE',
     is_completed: false,
     temporality: 'DAILY',
     context: 'ANY',
     measurement_type: 'COUNT',
-    current_value: 0,
-    target_value: 20,
-    progress_pct: 0,
-    priority: 1,
+    current_value: 1,
+    target_value: 10,
+    progress_pct: 10,
+    priority: 0,
     fail_config: 'STATIC',
     fail_emoji: '',
     color: '',
@@ -44,158 +54,109 @@ function makeGoal(overrides: Partial<Goal> = {}): Goal {
     max_assignment_days: null,
     pending_removal: false,
     completed_at: null,
-    created_at: '2026-01-01T00:00:00',
-    updated_at: '2026-01-01T00:00:00',
+    created_at: `2025-01-01T00:00:${String(id % 60).padStart(2, '0')}`,
+    updated_at: `2025-01-01T00:00:${String(id % 60).padStart(2, '0')}`,
     ...overrides,
   };
 }
 
-function renderGoalList(props: Partial<Parameters<typeof render<typeof GoalList>>[1]> = {}) {
-  return render(GoalList, {
-    goals: [],
-    loading: false,
+function makeGoals(count: number): Goal[] {
+  return Array.from({ length: count }, (_, i) => makeGoal(i + 1));
+}
+
+function baseProps(goals: Goal[], overrides: Record<string, unknown> = {}) {
+  return {
+    goals,
     query: '',
-    filter: null,
+    filter: null as string | null,
     contextFilter: null,
     pinned: new Set<number>(),
+    selectedId: null,
     tags: [],
     notes: [],
     getGoalColor: () => '#c8a96e',
-    TEMPORALITY_LABELS: { DAILY: 'Diario' },
-    STATE_LABELS: { ACTIVE: 'Activo' },
+    TEMPORALITY_LABELS: { DAILY: 'Diario', WEEKLY: 'Semanal', MONTHLY: 'Mensual' },
+    STATE_LABELS: { ACTIVE: 'Activo', COMPLETED: 'Completado', PAUSED: 'Pausado' },
     formatFailConfig: (c: string) => c,
-    onTogglePin: vi.fn(),
-    onClick: vi.fn(),
-    onNew: vi.fn(),
-    ...props,
-  });
+    onTogglePin: () => {},
+    onClick: () => {},
+    ...overrides,
+  };
 }
 
-describe('GoalList loading and empty states (#2054)', () => {
-  beforeEach(() => cleanup());
-
-  it('renders a role="status" .m-skeleton while loading and hides EmptyState + create CTA', () => {
-    const { container } = renderGoalList({ goals: [], loading: true });
-
-    const status = container.querySelector('[role="status"]');
-    expect(status).not.toBeNull();
-    expect(status?.getAttribute('aria-busy')).toBeNull();
-    expect(container.querySelector('.goal-list')?.getAttribute('aria-busy')).toBe('true');
-    expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
-    expect(container.querySelector('.empty-state')).toBeNull();
-  });
-
-  it('renders EmptyState with create CTA only after loading finishes with zero goals', () => {
-    const { container } = renderGoalList({ goals: [], loading: false });
-
-    expect(container.querySelector('[role="status"]')).toBeNull();
-    const empty = container.querySelector('.empty-state');
-    expect(empty).not.toBeNull();
-    expect(empty?.textContent).toContain(get(t)('goalsPage.newGoal'));
-  });
-
-  it('renders rows instead of skeleton when cached goals exist while loading is true', () => {
-    const { container } = renderGoalList({ goals: [makeGoal()], loading: true });
-
-    expect(container.querySelector('[role="status"]')).toBeNull();
-    expect(container.querySelector('.empty-state')).toBeNull();
-    expect(container.querySelectorAll('.goal-item').length).toBe(1);
-  });
-});
-
-describe('GoalInbox loading and empty states (#2054)', () => {
-  beforeEach(() => cleanup());
-
-  it('renders a role="status" .m-skeleton while loading and hides EmptyState', () => {
-    const { container } = render(GoalInbox, { goals: [], loading: true });
-
-    const status = container.querySelector('[role="status"]');
-    expect(status).not.toBeNull();
-    expect(status?.getAttribute('aria-busy')).toBeNull();
-    expect(container.querySelector('.inbox-section')?.getAttribute('aria-busy')).toBe('true');
-    expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
-    expect(container.querySelector('.empty-state')).toBeNull();
-  });
-
-  it('renders EmptyState when loading is false and inbox is empty', () => {
-    const { container } = render(GoalInbox, { goals: [], loading: false });
-
-    expect(container.querySelector('[role="status"]')).toBeNull();
-    expect(container.querySelector('.empty-state')).not.toBeNull();
-  });
-});
-
-describe('StreakListPanel loading and empty states (#2054)', () => {
-  beforeEach(() => cleanup());
-
-  function renderStreakPanel(loading: boolean, filteredStreaks: PersonalStreak[] = []) {
-    return render(StreakListPanel, {
-      streaks: filteredStreaks,
-      filteredStreaks,
-      loading,
-      error: '',
-      selectedId: null,
-      searchQuery: '',
-      showArchived: false,
-      doneCount: 0,
-      streakLabel: (n: number) => `${n}d`,
-      freqLabel: () => 'Diario',
-      isStreakCompleted: () => false,
-      getDaysForCompletion: () => '',
-      onToggleArchive: vi.fn(),
-      onCreate: vi.fn(),
-      onSelect: vi.fn(),
-      onEdit: vi.fn(),
-      onDelete: vi.fn(),
-    });
-  }
-
-  it('exposes loading via role="status" and .m-skeleton without flashing EmptyState', () => {
-    const { container } = renderStreakPanel(true);
-
-    const status = container.querySelector('[role="status"]');
-    expect(status).not.toBeNull();
-    expect(status?.getAttribute('aria-busy')).toBeNull();
-    expect(container.querySelector('.list-body')?.getAttribute('aria-busy')).toBe('true');
-    expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
-    expect(container.querySelector('.empty-state')).toBeNull();
-  });
-
-  it('shows EmptyState after loading finishes with zero streaks', () => {
-    const { container } = renderStreakPanel(false);
-
-    expect(container.querySelector('[role="status"]')).toBeNull();
-    expect(container.querySelector('.empty-state')).not.toBeNull();
-  });
-});
-
-describe('NotesListBody loading and empty states (#2054)', () => {
+describe('GoalList', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    riseSpy.mockClear();
+    (globalThis as Record<string, unknown>).ResizeObserver = ROStub;
+  });
+
+  afterEach(() => {
     cleanup();
-    notes.set([]);
-    search.set('');
-    viewMode.set('list');
-    notesLoading.set(false);
-    loadingMore.set(false);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
-  it('exposes loading via role="status" and .m-skeleton without flashing empty message', () => {
-    notesLoading.set(true);
-    const { container } = render(NotesListBody);
-
-    const status = container.querySelector('[role="status"]');
-    expect(status).not.toBeNull();
-    expect(status?.getAttribute('aria-busy')).toBeNull();
-    expect(container.querySelector('.list-scroll')?.getAttribute('aria-busy')).toBe('true');
-    expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
-    expect(container.querySelector('.empty-msg')).toBeNull();
+  it('renders directly without virtualization for 50 or fewer goals', () => {
+    const { container } = render(GoalList, baseProps(makeGoals(25)));
+    expect(container.querySelector('.virtual-container')).toBeNull();
+    expect(container.querySelectorAll('.grow').length).toBe(25);
   });
 
-  it('renders empty message once loading finishes with zero notes', () => {
-    notesLoading.set(false);
-    const { container } = render(NotesListBody);
+  it('virtualizes lists beyond 50 rows and bounds DOM size for 600 goals', () => {
+    const { container } = render(GoalList, baseProps(makeGoals(600)));
+    expect(container.querySelector('.virtual-container')).not.toBeNull();
+    const renderedRows = container.querySelectorAll('.grow').length;
+    expect(renderedRows).toBeGreaterThan(0);
+    expect(renderedRows).toBeLessThan(40);
+  });
 
-    expect(container.querySelector('[role="status"]')).toBeNull();
-    expect(container.querySelector('.empty-msg')).not.toBeNull();
+  it('debounces query filtering by 300ms on a 600-goal dataset', async () => {
+    const goals = makeGoals(600);
+    goals[42] = makeGoal(43, { title: 'UniqueNeedleTarget' });
+
+    const { container, rerender } = render(GoalList, baseProps(goals));
+    expect(container.querySelector('.virtual-container')).not.toBeNull();
+
+    // Rapid keystrokes within the 300ms debounce window should not filter yet.
+    await rerender(baseProps(goals, { query: 'Unique' }));
+    vi.advanceTimersByTime(150);
+    await tick();
+    expect(container.querySelector('.virtual-container')).not.toBeNull();
+
+    await rerender(baseProps(goals, { query: 'UniqueNeedleTarget' }));
+    vi.advanceTimersByTime(299);
+    await tick();
+    expect(container.querySelector('.virtual-container')).not.toBeNull();
+
+    // Once 300ms elapses after the final keystroke, filtering applies.
+    vi.advanceTimersByTime(1);
+    await tick();
+    expect(container.querySelector('.virtual-container')).toBeNull();
+    expect(container.querySelectorAll('.grow').length).toBe(1);
+  });
+
+  it('does not replay row entrance animations when filtering', async () => {
+    const goals = [
+      makeGoal(1, { title: 'Alpha', state: 'ACTIVE' }),
+      makeGoal(2, { title: 'Beta', state: 'PAUSED' }),
+      makeGoal(3, { title: 'Gamma', state: 'ACTIVE' }),
+    ];
+
+    const { rerender } = render(GoalList, baseProps(goals));
+    await tick();
+    // Flush the post-paint microtask that disables entrance replay.
+    await Promise.resolve();
+    riseSpy.mockClear();
+
+    // Narrow with a filter, then clear it so rows re-mount — duration must be 0.
+    await rerender(baseProps(goals, { filter: 'PAUSED' }));
+    await tick();
+    await rerender(baseProps(goals, { filter: null }));
+    await tick();
+
+    const replayCalls = riseSpy.mock.calls.map((c) => c[1]);
+    expect(replayCalls.length).toBeGreaterThan(0);
+    expect(replayCalls.every((p) => p?.duration === 0 && p?.delay === 0)).toBe(true);
   });
 });

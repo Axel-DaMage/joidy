@@ -23,9 +23,8 @@ TOKEN_TYPE_ACCESS = "access"  # noqa: S105 — JWT typ claim label, not a passwo
 TOKEN_TYPE_REFRESH = "refresh"  # noqa: S105 — JWT typ claim label, not a password
 
 security = HTTPBearer(auto_error=False)
-# bcrypt cost factor (default 12). Tests lower it via BCRYPT_ROUNDS (#996);
-# passlib was dropped for direct bcrypt use — passlib 1.7.4 is unmaintained
-# and breaks on bcrypt >= 4.1 (#1290).
+# bcrypt cost factor (default 12; tests lower it via BCRYPT_ROUNDS, #996).
+# Uses bcrypt directly rather than passlib (#1290).
 _BCRYPT_ROUNDS: int = settings.bcrypt_rounds or 12
 
 
