@@ -93,6 +93,21 @@ describe('NotificationCenter clear history confirmation (#2053)', () => {
     expect(getByRole('dialog', { name: 'Notificaciones' })).toBeTruthy();
   });
 
+  it('portals ConfirmDialog to document.body so ancestor stacking contexts cannot obscure it', async () => {
+    const { container, getByRole } = render(NotificationCenter);
+
+    await fireEvent.click(getByRole('button', { name: /Notificaciones/ }));
+    await tick();
+
+    await fireEvent.click(getByRole('button', { name: 'Borrar historial' }));
+    await tick();
+
+    const confirmOverlay = document.body.querySelector('.modal-overlay');
+    expect(confirmOverlay).toBeTruthy();
+    expect(confirmOverlay?.parentElement).toBe(document.body);
+    expect(container.contains(confirmOverlay)).toBe(false);
+  });
+
   it('clears notification history only after confirming in ConfirmDialog', async () => {
     const { getByRole, getAllByRole } = render(NotificationCenter);
 

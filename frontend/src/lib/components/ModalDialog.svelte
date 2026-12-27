@@ -10,6 +10,7 @@
     size = 'md',
     footerAlign = 'end',
     titleAlign = 'left',
+    portal = false,
     onClose,
     children,
     footer,
@@ -19,6 +20,7 @@
     size?: 'sm' | 'md' | 'lg';
     footerAlign?: 'start' | 'center' | 'end';
     titleAlign?: 'left' | 'center';
+    portal?: boolean;
     onClose?: () => void;
     children?: import('svelte').Snippet;
     footer?: import('svelte').Snippet;
@@ -26,12 +28,26 @@
 
   const uid = $props.id();
   const titleId = `${uid}-modal-title`;
+
+  // Optional document.body portal so modals opened inside an ancestor stacking
+  // context (e.g. .app-header's z-index: var(--z-sticky) vs .graph-container)
+  // paint above page content.
+  function maybePortal(node: HTMLElement, enabled: boolean) {
+    if (!enabled) return {};
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
 </script>
 
 {#if open}
   <div
     class="modal-overlay"
     role="presentation"
+    use:maybePortal={portal}
     transition:backdropIn={{ duration: 150 }}
     onclick={(e) => e.target === e.currentTarget && onClose?.()}
   >

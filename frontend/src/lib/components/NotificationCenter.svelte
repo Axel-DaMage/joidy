@@ -193,6 +193,7 @@
   })}
   confirmLabel={$t('notifications.clearHistory')}
   danger
+  portal
   onConfirm={clearNotificationHistory}
   onClose={() => (confirmClearOpen = false)}
 />
