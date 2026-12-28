@@ -380,10 +380,6 @@
 
 <style>
   .git-cond-card {
-    padding: 12px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
     display: flex;
     flex-direction: column;
     gap: 10px;
