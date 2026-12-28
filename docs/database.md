@@ -522,6 +522,7 @@ CREATE TABLE calendar_tasks (
     goal_id INTEGER REFERENCES goals(id) ON DELETE SET NULL,
     source calendar_task_source NOT NULL DEFAULT 'JOIDY',
     google_event_id VARCHAR(255),
+    google_sync_pending BOOLEAN NOT NULL DEFAULT false,
     color VARCHAR(20),
     recurrence calendar_task_recurrence NOT NULL DEFAULT 'NONE',
     reminder_minutes INTEGER,
@@ -550,6 +551,7 @@ CREATE INDEX ix_calendar_tasks_created_at ON calendar_tasks(created_at);
 | goal_id | INTEGER (nullable) | FK opcional a `goals.id` (`ON DELETE SET NULL`) |
 | note_id | INTEGER (nullable) | FK opcional a `notes.id` (`ON DELETE SET NULL`, backlink de captura rápida) |
 | source / google_event_id | Enum / VARCHAR(255) | `JOIDY` o `GOOGLE`; ID del evento espejo en Google Calendar |
+| google_sync_pending | BOOLEAN | `true` mientras Google no ha recibido el último estado de la tarea; se envía solo al reconectar y en cada sincronización periódica |
 | recurrence | Enum (`CalendarTaskRecurrence`) | `NONE`, `DAILY`, `WEEKLY`, `MONTHLY` (al completar genera la siguiente ocurrencia) |
 | reminder_minutes | INTEGER (nullable) | Minutos antes de `start_time` para recordatorio en frontend |
 | description / location / attendees | TEXT / VARCHAR(500) / TEXT | Campos de editor de evento; `attendees` son correos separados por coma |
@@ -627,6 +629,21 @@ CREATE TABLE google_calendar_sync_state (
 | background_color | VARCHAR(9) | Color `#rrggbb` de `CalendarList` usado como fallback para los eventos del calendario |
 
 **Retención / limpieza:** Cuando un calendario deja de existir o se desactiva en la lista sincronizada, se borra su fila de `google_calendar_sync_state` junto con sus filas en `google_calendar_events`.
+
+---
+
+#### google_event_deletions
+
+Eventos espejo que aún hay que borrar en Google: la tarea ya no existe en Joidy, pero Google no estaba disponible al eliminarla.
+
+```sql
+CREATE TABLE google_event_deletions (
+    google_event_id VARCHAR(255) PRIMARY KEY,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**Retención / limpieza:** La fila se borra en cuanto Google confirma la eliminación (o el evento ya no existe).
 
 ---
 
@@ -1800,6 +1817,7 @@ erDiagram
 | `goal.py` | `Goal` | `goals` |
 | `google_calendar_event.py` | `GoogleCalendarEvent` | `google_calendar_events` |
 | `google_calendar_sync.py` | `GoogleCalendarSyncState` | `google_calendar_sync_state` |
+| `google_event_deletion.py` | `GoogleEventDeletion` | `google_event_deletions` |
 | `google_token.py` | `GoogleToken` | `google_tokens` |
 | `integration_token.py` | `IntegrationToken` | `integration_tokens` |
 | `mood_entry.py` | `MoodEntry` | `mood_entries` |

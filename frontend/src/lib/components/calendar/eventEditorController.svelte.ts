@@ -66,12 +66,12 @@ export function createEventEditor(deps: EventEditorDeps) {
 
   // A chosen goal dropped onto the day column opens the editor prefilled so
   // the user picks the block's time (#1812).
-  function openForGoal(goal: Goal): void {
+  function openForGoal(goal: Goal, startTime: string | null = null): void {
     mode = 'create';
     task = null;
     googleEvent = null;
     initialDate = deps.getAnchorKey();
-    initialTime = null;
+    initialTime = startTime;
     initialGoalId = goal.id;
     initialTitle = goal.title;
     open = true;

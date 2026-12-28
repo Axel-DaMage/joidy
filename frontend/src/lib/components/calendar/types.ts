@@ -7,7 +7,6 @@ import type {
   CalendarEvent,
   CalendarTask,
   CalendarTaskPriority,
-  CalendarTaskRecurrence,
   PlanSuggestion,
 } from '$lib/api';
 import { localDayKey } from '$lib/utils/date';
@@ -306,22 +305,8 @@ export function moodGlyph(score: number | null | undefined): string {
   return ['', '😞', '😕', '😐', '🙂', '😄'][Math.max(1, Math.min(5, score))];
 }
 
-// ── Task option lists (shared by quick-add + priority cycling) ──────────────
+// ── Task option lists  ──────────────
 export const TASK_PRIORITIES: CalendarTaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
-export const RECURRENCE_OPTIONS: { value: CalendarTaskRecurrence; labelKey: string }[] = [
-  { value: 'NONE', labelKey: 'recurrenceNone' },
-  { value: 'DAILY', labelKey: 'recurrenceDaily' },
-  { value: 'WEEKLY', labelKey: 'recurrenceWeekly' },
-  { value: 'MONTHLY', labelKey: 'recurrenceMonthly' },
-];
-export const REMINDER_OPTIONS: { minutes: number | null; labelKey: string }[] = [
-  { minutes: null, labelKey: 'reminderNone' },
-  { minutes: 5, labelKey: 'reminderMin5' },
-  { minutes: 15, labelKey: 'reminderMin15' },
-  { minutes: 30, labelKey: 'reminderMin30' },
-  { minutes: 60, labelKey: 'reminderMin60' },
-];
-
 export function priorityClass(priority: CalendarTaskPriority): string {
   return `prio prio-${priority.toLowerCase()}`;
 }
@@ -338,6 +323,54 @@ export function colorChipStyle(color: string | null | undefined): string {
 // goals → planning → calendar chain is visible (#goal-planning-calendar).
 export function taskChipTitle(task: CalendarTask): string {
   return task.goal_title ? `${task.title} · ${task.goal_title}` : task.title;
+}
+
+const hhmm = (min: number): string => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+
+/** "HH:MM" or "HH:MM–HH:MM" in 24h; null for all-day items. */
+export function itemTimeRange(item: DayItem): string | null {
+  if (item.allDay || item.time === null) return null;
+  // item.time is locale-formatted for Google events; minutes keep both ends alike.
+  if (item.startMin === null) return item.time;
+  const end = item.endMin !== null && item.endMin > item.startMin ? `–${hhmm(item.endMin)}` : '';
+  return `${hhmm(item.startMin)}${end}`;
+}
+
+export const DAY_MINUTES = 24 * 60;
+const SNAP_MINUTES = 15;
+
+/** Where a drop lands in the day; null clears the time (all-day strip). */
+export type DropTime = { start: string; end: string | null } | null;
+
+/**
+ * Snap a raw drop position (minutes from midnight) to a 15-minute slot,
+ * keeping the task's duration and the whole block inside the day.
+ */
+export function dropTimeAt(
+  rawMin: number,
+  task: Pick<CalendarTask, 'start_time' | 'end_time'> | null
+): { start: string; end: string | null } {
+  const from = hhmmToMinutes(task?.start_time ?? null);
+  const to = hhmmToMinutes(task?.end_time ?? null);
+  const duration = from !== null && to !== null && to > from ? to - from : null;
+  const latest = DAY_MINUTES - Math.max(duration ?? 0, SNAP_MINUTES);
+  const snapped = Math.round(rawMin / SNAP_MINUTES) * SNAP_MINUTES;
+  const start = Math.max(0, Math.min(snapped, latest));
+  return {
+    start: hhmm(start),
+    // A time column has no 24:00.
+    end: duration === null ? null : hhmm(Math.min(start + duration, DAY_MINUTES - 1)),
+  };
+}
+
+/** "45m" / "1h30m" when the item has a real end. */
+export function itemDuration(item: DayItem): string | null {
+  if (item.allDay || item.startMin === null || item.endMin === null || item.endMin <= item.startMin)
+    return null;
+  const d = item.endMin - item.startMin;
+  const h = Math.floor(d / 60);
+  const m = d % 60;
+  return `${h ? `${h}h` : ''}${m ? `${m}m` : ''}`;
 }
 
 // ── Google write-back helpers ───────────────────────────────────────────────
