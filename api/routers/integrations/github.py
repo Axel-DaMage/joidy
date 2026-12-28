@@ -249,9 +249,7 @@ def _search_query(filter_: str, state: str, item_type: str, login: str) -> str:
     return q
 
 
-async def _search_issues(
-    query: str, per_page: int, sort: str = "created"
-) -> dict[str, Any]:
+async def _search_issues(query: str, per_page: int, sort: str = "created") -> dict[str, Any]:
     return dict(
         await _cached_fetch(
             f"search:{query}:{per_page}:{sort}",

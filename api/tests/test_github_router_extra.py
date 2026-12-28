@@ -478,12 +478,16 @@ def test_github_activity_searches_involves_closed_since(client, monkeypatch):
     queries: list[tuple[str, str]] = []
 
     pr_item = _search_item(
-        7, repo="octocat/R1", state="closed",
+        7,
+        repo="octocat/R1",
+        state="closed",
         closed_at="2026-12-28T10:00:00Z",
         pull_request={"merged_at": "2026-12-28T10:00:00Z"},
     )
     issue_item = _search_item(
-        3, repo="octocat/R2", state="closed",
+        3,
+        repo="octocat/R2",
+        state="closed",
         closed_at="2026-12-28T09:00:00Z",
     )
 
