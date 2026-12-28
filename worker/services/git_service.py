@@ -161,10 +161,13 @@ def _remote_identity(url: str) -> tuple[str, str, int | None, str]:
         return ("net", scp.group(1).lower(), None, clean_path(raw.split(":", 1)[1]).lower())
 
     normalized = ssh_to_https(raw)
-    parts = urlsplit(normalized)
+    try:
+        parts = urlsplit(normalized)
+        port = parts.port if parts.scheme in ("http", "https", "ssh") else None
+    except ValueError:
+        return ("raw", "", None, raw)
     if parts.scheme in ("http", "https", "ssh"):
         host = (parts.hostname or "").lower()
-        port = parts.port
         if (parts.scheme == "https" and port == 443) or (parts.scheme == "http" and port == 80):
             port = None
         return ("net", host, port, clean_path(parts.path.lstrip("/")).lower())

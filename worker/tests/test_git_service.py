@@ -460,6 +460,15 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
 
         assert await git.resolve_remote(str(self.remote), branch="main") == "joidy-origin"
 
+    async def test_resolve_remote_ignores_malformed_port_on_unrelated_origin(self):
+        """#770: an invalid port on an unused origin must not crash resolve_remote."""
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote("https://example.com:99999/old.git")
+        await git._run("remote", "add", "joidy-origin", str(self.remote))
+
+        assert await git.resolve_remote(str(self.remote), branch="main") == "joidy-origin"
+
     async def test_sync_operations_use_resolved_joidy_origin(self):
         """#770 regression: pull/status/push must operate on the remote chosen
         by init_vault_repo, not on the unrelated pre-existing origin."""
