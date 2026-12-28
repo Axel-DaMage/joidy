@@ -79,6 +79,8 @@ class Flags:
             eff_json or (eff_output is not None and eff_output.strip().lower() == "json") or eff_jq is not None
         )
         output.configure(json_errors=json_errors, no_color=eff_no_color)
+        # Validate --output eagerly before any API request or mutation runs.
+        output.resolve_format(json_mode=eff_json, output_format=eff_output)
         return cls(
             json=eff_json,
             output_format=eff_output,

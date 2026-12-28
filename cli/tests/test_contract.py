@@ -84,9 +84,16 @@ def test_output_modes_json_table_plain(invoke, api):
 
 
 def test_invalid_output_mode_exits_2(invoke, api):
-    api.respond["fn"] = lambda req: httpx.Response(200, json=[])
-    result = invoke("goals", "ls", "--output", "xml")
+    called: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        called.append(f"{req.method} {req.url.path}")
+        return httpx.Response(200, json=[])
+
+    api.respond["fn"] = handler
+    result = invoke("notes", "rm", "1", "--yes", "--output", "xml")
     assert result.exit_code == 2
+    assert called == []
 
 
 def test_structured_json_error_on_stderr(invoke, api):
