@@ -346,7 +346,7 @@
     <NoteEditorPreview {visibleEditorContent} {tags} {backlinks} {similarNotes} bind:previewMode />
   {/if}
   {#if wysiwygMode}
-    <div class="wysiwyg-host" class:hidden={previewMode}>
+    <div class={['wysiwyg-host', { hidden: previewMode }]}>
       <WysiwygEditor
         bind:this={wysiwygRef}
         {noteId}

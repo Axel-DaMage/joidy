@@ -37,10 +37,14 @@
 {#if status !== 'disabled'}
   <div class="collab-presence" data-testid="collab-presence" data-status={status}>
     <span
-      class="status-dot"
-      class:live={status === 'live'}
-      class:connecting={status === 'connecting'}
-      class:offline={status === 'offline'}
+      class={[
+        'status-dot',
+        {
+          live: status === 'live',
+          connecting: status === 'connecting',
+          offline: status === 'offline',
+        },
+      ]}
       data-testid="collab-status"
       data-status={status}
       title={statusTitle}
