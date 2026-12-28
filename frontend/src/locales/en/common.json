@@ -484,8 +484,7 @@
       "writeHint": "Joidy writes its generated files to the folders configured above. User notes are never overwritten.",
       "directoryHint": "Path to your vault from your `home`. E.g. `~/Documents/notes/my-vault`. After saving, `joidy up` expands `~` automatically.",
       "gitConditions": {
-        "title": "Git Sync Conditions",
-        "subtitle": "Automates when the worker runs git commit, push, and pull for the vault.",
+        "title": "Automation",
         "loading": "Loading conditions…",
         "loadError": "Could not load Git Sync conditions.",
         "noChanges": "No pending changes.",
@@ -493,8 +492,8 @@
         "saveError": "Error saving conditions.",
         "resetDone": "Conditions reset to defaults.",
         "resetError": "Error resetting conditions.",
-        "nextCommitIn": "Next commit in {time}",
-        "nextPushIn": "Next push in {time}",
+        "nextCommitIn": "Commit in {time}",
+        "nextPushIn": "Push in {time}",
         "autoCommit": "Auto-commit",
         "autoPush": "Auto-push",
         "autoPull": "Auto-pull",
@@ -2963,7 +2962,7 @@
     },
     "status": {
       "notLinkedTitle": "No repository linked",
-      "notLinkedDesc": "Link a GitHub repository to synchronize your Obsidian vault via Git.",
+      "notLinkedDesc": "Link a GitHub repo to sync your vault via Git.",
       "stateIdle": "Not linked",
       "stateSynced": "Synced",
       "stateSyncing": "Syncing…",
@@ -2993,11 +2992,9 @@
       "unlinkError": "Could not unlink repository"
     },
     "settings": {
-      "sectionTitle": "Vault Git Sync",
-      "panelSubtitle": "Link your vault to a GitHub repository and control automatic sync.",
+      "sectionTitle": "Repository",
       "linkRepoButton": "Link notes repo",
-      "enableLabel": "Enable automatic Git sync",
-      "enableHint": "Worker automatically commits and pushes vault changes on the schedule below.",
+      "enableLabel": "Automatic sync",
       "advancedToggle": "Advanced sync settings",
       "advancedHint": "Deployment-wide defaults — per-vault conditions below take precedence.",
       "commitIntervalLabel": "Commit interval (seconds)",

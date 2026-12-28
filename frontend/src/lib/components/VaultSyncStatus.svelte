@@ -542,7 +542,7 @@
 
   .vss-timestamps {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
     gap: 8px;
   }
 
@@ -677,9 +677,4 @@
     }
   }
 
-  @media (max-width: 640px) {
-    .vss-timestamps {
-      grid-template-columns: 1fr;
-    }
-  }
 </style>

@@ -215,7 +215,6 @@
   <div class="card-header">
     <div>
       <h4 class="card-title">{$_('settings.vault.gitConditions.title')}</h4>
-      <p class="card-sub">{$_('settings.vault.gitConditions.subtitle')}</p>
     </div>
     <div class="preview-pills" data-testid="git-sync-preview">
       <span class="preview-pill">
@@ -502,12 +501,6 @@
     font-size: 13px;
     font-weight: 600;
     color: var(--text-primary);
-  }
-
-  .card-sub {
-    margin: 2px 0 0;
-    font-size: 11px;
-    color: var(--text-muted);
   }
 
   .preview-pills {

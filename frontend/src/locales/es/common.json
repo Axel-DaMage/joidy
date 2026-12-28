@@ -484,8 +484,7 @@
       "writeHint": "Joidy escribe sus archivos generados en las carpetas configuradas arriba. Las notas de usuario nunca se sobrescriben.",
       "directoryHint": "Ruta a tu vault desde tu `home`. Ej: `~/Documentos/notas/mi-vault`. Al guardar, `joidy up` expande `~` automáticamente.",
       "gitConditions": {
-        "title": "Git Sync Conditions",
-        "subtitle": "Automatiza cuándo el worker ejecuta commit, push y pull del vault.",
+        "title": "Automatización",
         "loading": "Cargando condiciones…",
         "loadError": "No se pudieron cargar las condiciones de Git Sync.",
         "noChanges": "Sin cambios pendientes.",
@@ -493,8 +492,8 @@
         "saveError": "Error al guardar condiciones.",
         "resetDone": "Condiciones restablecidas a valores por defecto.",
         "resetError": "Error al restablecer condiciones.",
-        "nextCommitIn": "Próximo commit en {time}",
-        "nextPushIn": "Próximo push en {time}",
+        "nextCommitIn": "Commit en {time}",
+        "nextPushIn": "Push en {time}",
         "autoCommit": "Auto-commit",
         "autoPush": "Auto-push",
         "autoPull": "Auto-pull",
@@ -2963,7 +2962,7 @@
     },
     "status": {
       "notLinkedTitle": "Sin repositorio vinculado",
-      "notLinkedDesc": "Vincula un repositorio de GitHub para sincronizar tu vault de Obsidian mediante Git.",
+      "notLinkedDesc": "Vincula un repo de GitHub para sincronizar tu vault vía Git.",
       "stateIdle": "Sin vincular",
       "stateSynced": "Sincronizado",
       "stateSyncing": "Sincronizando…",
@@ -2993,11 +2992,9 @@
       "unlinkError": "No se pudo desvincular el repositorio"
     },
     "settings": {
-      "sectionTitle": "Vault Git Sync",
-      "panelSubtitle": "Vincula tu vault a un repositorio de GitHub y controla la sincronización automática.",
+      "sectionTitle": "Repositorio",
       "linkRepoButton": "Vincular repo de notas",
-      "enableLabel": "Activar sincronización Git automática",
-      "enableHint": "El worker hace commit y push automáticamente según los intervalos inferiores.",
+      "enableLabel": "Sincronización automática",
       "advancedToggle": "Configuración avanzada de sincronización",
       "advancedHint": "Valores por defecto globales — las condiciones por vault (abajo) tienen prioridad.",
       "commitIntervalLabel": "Intervalo de commit (segundos)",

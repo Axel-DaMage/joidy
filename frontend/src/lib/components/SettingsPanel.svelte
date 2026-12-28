@@ -320,8 +320,10 @@
           description={$t('settings.descriptions.git-sync')}
           icon="GitCommitHorizontal"
         >
-          <SettingsVaultGit />
-          <SettingsVaultGitConditions />
+          <div class="git-sync-stack">
+            <SettingsVaultGit />
+            <SettingsVaultGitConditions />
+          </div>
         </SettingsSection>
       {:else if section === 'integrations'}
         <SettingsSection
@@ -549,6 +551,12 @@
      sections share the same SystemConfig store, so there is no per-section
      save. Empty secrets are dropped before POST so they never wipe configured
      values (#1304). */
+  .git-sync-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+  }
+
   .settings-footer {
     display: flex;
     align-items: center;

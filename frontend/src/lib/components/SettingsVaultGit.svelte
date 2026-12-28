@@ -97,7 +97,6 @@
   <div class="card-header">
     <div>
       <h4 class="card-title">{$t('vaultGit.settings.sectionTitle')}</h4>
-      <p class="card-sub">{$t('vaultGit.settings.panelSubtitle')}</p>
     </div>
     <div class="enable-row">
       <span id="vsg-enabled-label" class="enable-label"
@@ -123,8 +122,6 @@
   {:else}
     <VaultSyncStatus onOpenPicker={() => (repoPickerOpen = true)} />
 
-    <p class="hint">{$t('vaultGit.settings.enableHint')}</p>
-
     <div>
       <button
         type="button"
@@ -138,52 +135,54 @@
     </div>
 
     {#if showAdvanced}
-      <div class="advanced-grid">
-        <div class="adv-field">
-          <label class="field-label" for="vsg-commit-interval">
-            {$t('vaultGit.settings.commitIntervalLabel')}
-          </label>
-          <input
-            id="vsg-commit-interval"
-            type="number"
-            min="1"
-            class="setting-input mono"
-            bind:value={commitInterval}
-          />
+      <div class="advanced-group">
+        <div class="advanced-grid">
+          <div class="adv-field">
+            <label class="field-label" for="vsg-commit-interval">
+              {$t('vaultGit.settings.commitIntervalLabel')}
+            </label>
+            <input
+              id="vsg-commit-interval"
+              type="number"
+              min="1"
+              class="setting-input mono"
+              bind:value={commitInterval}
+            />
+          </div>
+          <div class="adv-field">
+            <label class="field-label" for="vsg-push-interval">
+              {$t('vaultGit.settings.pushIntervalLabel')}
+            </label>
+            <input
+              id="vsg-push-interval"
+              type="number"
+              min="1"
+              class="setting-input mono"
+              bind:value={pushInterval}
+            />
+          </div>
+          <div class="adv-field">
+            <label class="field-label" for="vsg-merge-strategy">
+              {$t('vaultGit.settings.mergeStrategyLabel')}
+            </label>
+            <select id="vsg-merge-strategy" class="setting-input mono" bind:value={mergeStrategy}>
+              <option value="merge">{$t('vaultGit.settings.strategyMerge')}</option>
+              <option value="rebase">{$t('vaultGit.settings.strategyRebase')}</option>
+            </select>
+          </div>
         </div>
-        <div class="adv-field">
-          <label class="field-label" for="vsg-push-interval">
-            {$t('vaultGit.settings.pushIntervalLabel')}
-          </label>
-          <input
-            id="vsg-push-interval"
-            type="number"
-            min="1"
-            class="setting-input mono"
-            bind:value={pushInterval}
-          />
+        <div class="advanced-actions">
+          <button
+            type="button"
+            class="btn-secondary"
+            disabled={savingAdvanced}
+            onclick={saveAdvanced}
+          >
+            {savingAdvanced ? $t('vaultGit.settings.saving') : $t('vaultGit.settings.save')}
+          </button>
         </div>
-        <div class="adv-field">
-          <label class="field-label" for="vsg-merge-strategy">
-            {$t('vaultGit.settings.mergeStrategyLabel')}
-          </label>
-          <select id="vsg-merge-strategy" class="setting-input mono" bind:value={mergeStrategy}>
-            <option value="merge">{$t('vaultGit.settings.strategyMerge')}</option>
-            <option value="rebase">{$t('vaultGit.settings.strategyRebase')}</option>
-          </select>
-        </div>
+        <p class="hint">{$t('vaultGit.settings.advancedHint')}</p>
       </div>
-      <div class="advanced-actions">
-        <button
-          type="button"
-          class="btn-secondary"
-          disabled={savingAdvanced}
-          onclick={saveAdvanced}
-        >
-          {savingAdvanced ? $t('vaultGit.settings.saving') : $t('vaultGit.settings.save')}
-        </button>
-      </div>
-      <p class="hint">{$t('vaultGit.settings.advancedHint')}</p>
     {/if}
   {/if}
 </div>
@@ -216,12 +215,6 @@
     color: var(--text-primary);
   }
 
-  .card-sub {
-    margin: 2px 0 0;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
   .enable-row {
     display: flex;
     align-items: center;
@@ -229,7 +222,7 @@
   }
 
   .enable-label {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -269,6 +262,7 @@
   }
 
   .hint {
+    margin: 0;
     font-size: 11px;
     color: var(--text-muted);
     line-height: 1.6;
@@ -283,7 +277,7 @@
     border: 1px solid var(--border);
     border-radius: var(--r);
     color: var(--text-muted);
-    font-size: 10px;
+    font-size: 11px;
     font-family: var(--font-mono);
     cursor: pointer;
   }
@@ -292,16 +286,26 @@
     color: var(--text-primary);
   }
 
+  .advanced-group {
+    padding: 8px 10px;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
   .advanced-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
   }
 
   .adv-field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
   }
 
   .field-label {
@@ -310,10 +314,10 @@
   }
 
   .setting-input {
-    background: var(--elevated);
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r);
-    padding: 6px 10px;
+    padding: 5px 8px;
     font-size: 11px;
     color: var(--text-primary);
     outline: none;
