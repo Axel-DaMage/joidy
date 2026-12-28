@@ -36,7 +36,9 @@ class Note(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
     tags: Mapped[list["NoteTag"]] = relationship("NoteTag", back_populates="note", cascade="all, delete-orphan")
-    shares: Mapped[list["NoteShare"]] = relationship("NoteShare", back_populates="note", cascade="all, delete-orphan")
+    shares: Mapped[list["NoteShare"]] = relationship(
+        "NoteShare", back_populates="note", cascade="all, delete-orphan", passive_deletes=True
+    )
 
     __table_args__ = (
         # Notes are frequently listed/ordered by these timestamps (#403).
