@@ -6,12 +6,13 @@
  */
 import type { CalendarTask, Goal } from '$lib/api';
 import type { CalendarData } from './calendarData.svelte';
+import type { DropTime } from './types';
 
 export interface CalendarDndDeps {
   data: CalendarData;
   /** Locked mode: a goal dropped on a day opens the prefilled editor. */
   // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-  onLockedGoalDrop: (goal: Goal) => void;
+  onLockedGoalDrop: (goal: Goal, startTime: string | null) => void;
 }
 
 export function createCalendarDnd(deps: CalendarDndDeps) {
@@ -41,21 +42,25 @@ export function createCalendarDnd(deps: CalendarDndDeps) {
     if (targetKey === cellKey) targetKey = null;
   }
 
-  function cellDrop(event: DragEvent, cellKey: string): void {
+  /** `time` comes from the timed grids; omitted (month view) keeps the task's own. */
+  function cellDrop(event: DragEvent, cellKey: string, time?: DropTime): void {
     event.preventDefault();
     targetKey = null;
     if (lockedGoal) {
       // A chosen goal dropped onto the day column opens the editor prefilled
-      // so the user picks the block's time (#1812).
+      // at the dropped hour so the user confirms the block (#1812).
       const goal = lockedGoal;
       lockedGoal = null;
-      deps.onLockedGoalDrop(goal);
+      deps.onLockedGoalDrop(goal, time?.start ?? null);
       return;
     }
     const dropped = task;
     task = null;
-    if (!dropped || dropped.date === cellKey) return;
-    void deps.data.reschedule(dropped, cellKey);
+    if (!dropped) return;
+    const start = time === undefined ? dropped.start_time : time && `${time.start}:00`;
+    const end = time === undefined ? dropped.end_time : time?.end ? `${time.end}:00` : null;
+    if (dropped.date === cellKey && dropped.start_time === start && dropped.end_time === end) return;
+    void deps.data.reschedule(dropped, { date: cellKey, start_time: start, end_time: end });
   }
 
   // Tray drop: moving a scheduled task back to "sin planificar" (#1234).
@@ -75,6 +80,7 @@ export function createCalendarDnd(deps: CalendarDndDeps) {
 
   function lockedGoalDragEnd(): void {
     lockedGoal = null;
+    targetKey = null;
   }
 
   return {

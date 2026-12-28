@@ -56,7 +56,6 @@
     ],
     "pickDay": "Pick a day",
     "pickDayHint": "Click a day in the month to see its events",
-    "quickAddPlaceholder": "New task… (title + Enter)",
     "addTask": "Add task",
     "toggleDone": "Toggle done",
     "priority": "Priority",
@@ -85,6 +84,8 @@
     "prevWeek": "Previous week",
     "nextWeek": "Next week",
     "agendaDays": "days",
+    "thisWeek": "This week",
+    "yearEvents": "{count} events",
     "noEventsRange": "No events or tasks in this range",
     "unscheduled": "Unscheduled",
     "unscheduledEmpty": "No unscheduled tasks — drop a task here to park it",
@@ -178,7 +179,7 @@
       "tooltip": "Focus {focus} · {xp} XP · {notes} notes"
     },
     "editor": {
-      "googleDisconnected": "Google Calendar is disconnected: this block will only be saved in Joidy. Reconnect it in Settings.",
+      "googleDisconnected": "Google Calendar is disconnected: this is saved in Joidy and will upload on its own once you reconnect it in Settings.",
       "newEvent": "New event",
       "editEvent": "Edit event",
       "editGoogle": "Google event",
@@ -203,9 +204,10 @@
       "openInGoogle": "Open in Google",
       "noteCreated": "Note created and linked",
       "noteError": "Could not create the note",
-      "saving": "Saving…",
-      "openFull": "Full editor"
-    }
+      "saving": "Saving…"
+    },
+    "newItem": "New event or task",
+    "syncPending": "Waiting to sync to Google Calendar"
   },
   "gmail": {
     "loading": "Loading…",
@@ -332,7 +334,6 @@
       "active": "Active",
       "inactive": "Inactive"
     },
-    "refresh": "Refresh",
     "recipientPlaceholder": "recipient@example.com"
   },
   "google": {

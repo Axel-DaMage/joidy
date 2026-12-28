@@ -56,7 +56,6 @@
     ],
     "pickDay": "Selecciona un día",
     "pickDayHint": "Haz clic en un día del mes para ver sus eventos",
-    "quickAddPlaceholder": "Nueva tarea… (título + Enter)",
     "addTask": "Añadir tarea",
     "toggleDone": "Completar tarea",
     "priority": "Prioridad",
@@ -85,6 +84,8 @@
     "prevWeek": "Semana anterior",
     "nextWeek": "Semana siguiente",
     "agendaDays": "días",
+    "thisWeek": "Esta semana",
+    "yearEvents": "{count} eventos",
     "noEventsRange": "Sin eventos o tareas en este rango",
     "unscheduled": "Sin planificar",
     "unscheduledEmpty": "Sin tareas sin planificar — arrastra una tarea aquí para aparcarla",
@@ -178,7 +179,7 @@
       "tooltip": "Enfoque {focus} · {xp} XP · {notes} notas"
     },
     "editor": {
-      "googleDisconnected": "Google Calendar está desconectado: este bloque se guardará solo en Joidy. Vuelve a conectarlo en Ajustes.",
+      "googleDisconnected": "Google Calendar está desconectado: esto se guarda en Joidy y se subirá solo cuando lo reconectes en Ajustes.",
       "newEvent": "Nuevo evento",
       "editEvent": "Editar evento",
       "editGoogle": "Evento de Google",
@@ -203,9 +204,10 @@
       "openInGoogle": "Abrir en Google",
       "noteCreated": "Nota creada y vinculada",
       "noteError": "No se pudo crear la nota",
-      "saving": "Guardando…",
-      "openFull": "Editor completo"
-    }
+      "saving": "Guardando…"
+    },
+    "newItem": "Nuevo evento o tarea",
+    "syncPending": "Pendiente de subir a Google Calendar"
   },
   "gmail": {
     "loading": "Cargando…",
@@ -332,7 +334,6 @@
       "active": "Activo",
       "inactive": "Inactivo"
     },
-    "refresh": "Actualizar",
     "recipientPlaceholder": "destinatario@example.com"
   },
   "google": {

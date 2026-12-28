@@ -229,17 +229,20 @@ export function createCalendarData(deps: CalendarDataDeps) {
     void updateTask(task, { priority: next });
   }
 
-  async function reschedule(task: CalendarTask, newDate: string): Promise<void> {
-    const previousDate = task.date;
+  async function reschedule(
+    task: CalendarTask,
+    slot: Pick<CalendarTask, 'date' | 'start_time' | 'end_time'>
+  ): Promise<void> {
+    const { date, start_time, end_time } = task;
     // Optimistic update
-    tasks = tasks.map((t) => (t.id === task.id ? { ...t, date: newDate } : t));
+    tasks = tasks.map((t) => (t.id === task.id ? { ...t, ...slot } : t));
     try {
-      const updated = await api.calendarTasks.update(task.id, { date: newDate });
+      const updated = await api.calendarTasks.update(task.id, slot);
       applyTask(updated);
       showNotification(get(t)('calendar.taskRescheduled'), 'success');
     } catch (e) {
       logger.error(e);
-      tasks = tasks.map((t) => (t.id === task.id ? { ...t, date: previousDate } : t));
+      tasks = tasks.map((t) => (t.id === task.id ? { ...t, date, start_time, end_time } : t));
       showNotification(get(t)('calendar.taskUpdateError'), 'error');
       return;
     }
