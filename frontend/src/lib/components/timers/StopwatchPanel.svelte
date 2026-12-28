@@ -95,13 +95,13 @@
 
   <div class="display">
     <span class={['sw-time mono', { running: $stopwatch.running }]}>{formatStopwatch(displayMs)}</span>
-    {#if idle}<p class="muted">{$t('timers.stopwatch.hint')}</p>{/if}
+    <!-- Same three buttons in every state, so nothing shifts under the pointer. -->
     <div class="controls">
+      <button type="button" class="btn" disabled={!$stopwatch.running} onclick={lapStopwatch}>
+        <Flag size={14} />
+        {$t('timers.stopwatch.lap')}
+      </button>
       {#if $stopwatch.running}
-        <button type="button" class="btn" onclick={lapStopwatch}>
-          <Flag size={14} />
-          {$t('timers.stopwatch.lap')}
-        </button>
         <button type="button" class="btn" onclick={pauseStopwatch}>
           <Pause size={14} />
           {$t('timers.stopwatch.pause')}
@@ -112,22 +112,23 @@
           {idle ? $t('timers.stopwatch.start') : $t('timers.timer.resume')}
         </button>
       {/if}
-      {#if !idle}
-        <button
-          type="button"
-          class="btn btn-ghost btn-icon"
-          title={$t('timers.stopwatch.reset')}
-          aria-label={$t('timers.stopwatch.reset')}
-          onclick={resetStopwatch}
-        >
-          <RotateCcw size={15} />
-        </button>
-      {/if}
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon"
+        title={$t('timers.stopwatch.reset')}
+        aria-label={$t('timers.stopwatch.reset')}
+        disabled={idle}
+        onclick={resetStopwatch}
+      >
+        <RotateCcw size={15} />
+      </button>
     </div>
   </div>
 
-  {#if laps.length > 0}
-    <div class="laps">
+  <div class="laps">
+    {#if idle}
+      <p class="muted">{$t('timers.stopwatch.hint')}</p>
+    {:else}
       <table>
         <thead>
           <tr class="label">
@@ -138,14 +139,12 @@
           </tr>
         </thead>
         <tbody class="mono">
-          {#if $stopwatch.running}
-            <tr class="current" title={$t('timers.stopwatch.currentLap')}>
-              <td>{laps.length + 1}</td>
-              <td>{formatStopwatch(currentLapMs)}</td>
-              <td>—</td>
-              <td>{formatStopwatch(displayMs)}</td>
-            </tr>
-          {/if}
+          <tr class="current" title={$t('timers.stopwatch.currentLap')}>
+            <td>{laps.length + 1}</td>
+            <td>{formatStopwatch(currentLapMs)}</td>
+            <td>—</td>
+            <td>{formatStopwatch(displayMs)}</td>
+          </tr>
           {#each [...laps].reverse() as lap (lap.n)}
             {const d = $derived(delta(lap.n))}
             {const mark = $derived(
@@ -166,8 +165,8 @@
           {/each}
         </tbody>
       </table>
-    </div>
-  {/if}
+    {/if}
+  </div>
 </Panel>
 
 <style>
@@ -177,11 +176,6 @@
     align-items: center;
     gap: var(--s3);
     padding: var(--s2) 0;
-  }
-  .display p {
-    margin: 0;
-    font-size: 12px;
-    text-align: center;
   }
   .sw-time {
     font-size: 40px;
@@ -200,12 +194,31 @@
     gap: var(--s2);
   }
   .controls .btn {
+    justify-content: center;
+    min-width: 116px;
     min-height: 40px;
   }
+  .controls .btn-icon {
+    min-width: 40px;
+  }
+  /* Full size from the start: laps fill it and then scroll, so the panel
+     never grows into the alarms above. */
   .laps {
-    max-height: 210px;
+    height: 210px;
     margin-top: var(--s2);
     overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  .laps p {
+    height: 100%;
+    margin: 0;
+    display: grid;
+    place-content: center;
+    font-size: 12px;
+    text-align: center;
+    border: 1px dashed var(--border);
+    border-radius: var(--r);
+    box-sizing: border-box;
   }
   table {
     width: 100%;

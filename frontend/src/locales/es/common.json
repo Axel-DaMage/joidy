@@ -2375,11 +2375,6 @@
       "restart": "Reiniciar",
       "running": "En marcha",
       "paused": "En pausa",
-      "deleteConfirmTitle": "¿Eliminar temporizador?",
-      "deleteConfirmMessageNamed": "¿Eliminar el temporizador «{label}» ({remaining} restantes)? Se perderá el tiempo restante y su progreso.",
-      "deleteConfirmMessageUnnamed": "¿Eliminar este temporizador ({remaining} restantes)? Se perderá el tiempo restante y su progreso.",
-      "deleteConfirmMessageDoneNamed": "¿Eliminar el temporizador finalizado «{label}»?",
-      "deleteConfirmMessageDoneUnnamed": "¿Eliminar este temporizador finalizado?",
       "unnamed": "Temporizador",
       "skip": "Saltar"
     },

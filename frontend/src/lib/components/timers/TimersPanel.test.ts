@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
-import { tick } from 'svelte';
+import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import type { Writable } from 'svelte/store';
 import type { TimerItem } from '$lib/stores/timers';
 
@@ -66,84 +65,6 @@ function makeTimer(overrides: Partial<TimerItem> = {}): TimerItem {
   };
 }
 
-describe('TimersPanel delete timer confirmation (#2053)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    cleanup();
-    const tm = makeTimer();
-    (timers as Writable<TimerItem[]>).set([tm]);
-    (timersRemaining as unknown as Writable<Map<string, number>>).set(
-      new Map([[tm.id, tm.remainingMs]])
-    );
-  });
-
-  it('gates deleting a running timer behind ConfirmDialog with label and remaining time', async () => {
-    const { getByRole, getByText, queryByRole } = render(TimersPanel);
-
-    await fireEvent.click(getByRole('button', { name: 'Eliminar' }));
-    await tick();
-
-    expect(removeTimerMock).not.toHaveBeenCalled();
-    expect(getByRole('dialog')).toBeTruthy();
-    expect(getByText('¿Eliminar temporizador?')).toBeTruthy();
-    expect(
-      getByText(
-        '¿Eliminar el temporizador «Deep work» (12:30 restantes)? Se perderá el tiempo restante y su progreso.'
-      )
-    ).toBeTruthy();
-
-    await fireEvent.click(getByRole('button', { name: 'Cancelar' }));
-
-    expect(removeTimerMock).not.toHaveBeenCalled();
-    await waitFor(() => expect(queryByRole('dialog')).toBeNull());
-  });
-
-  it('removes the timer only after confirming in ConfirmDialog', async () => {
-    const { getByRole, getAllByRole } = render(TimersPanel);
-
-    await fireEvent.click(getByRole('button', { name: 'Eliminar' }));
-    await tick();
-
-    const deleteButtons = getAllByRole('button', { name: 'Eliminar' });
-    await fireEvent.click(deleteButtons[deleteButtons.length - 1]);
-    await tick();
-
-    expect(removeTimerMock).toHaveBeenCalledWith('timer-1');
-  });
-
-  it('uses unnamed active copy when timer has no label', async () => {
-    const tm = makeTimer({ id: 'timer-2', label: '', remainingMs: 5 * 60_000 });
-    (timers as Writable<TimerItem[]>).set([tm]);
-    (timersRemaining as unknown as Writable<Map<string, number>>).set(
-      new Map([[tm.id, tm.remainingMs]])
-    );
-
-    const { getByRole, getByText } = render(TimersPanel);
-
-    await fireEvent.click(getByRole('button', { name: 'Eliminar' }));
-    await tick();
-
-    expect(
-      getByText(
-        '¿Eliminar este temporizador (05:00 restantes)? Se perderá el tiempo restante y su progreso.'
-      )
-    ).toBeTruthy();
-  });
-
-  it('uses finished timer copy when timer is done', async () => {
-    const tm = makeTimer({ id: 'timer-3', label: 'Break', status: 'done', remainingMs: 0 });
-    (timers as Writable<TimerItem[]>).set([tm]);
-    (timersRemaining as unknown as Writable<Map<string, number>>).set(new Map([[tm.id, 0]]));
-
-    const { getByRole, getByText } = render(TimersPanel);
-
-    await fireEvent.click(getByRole('button', { name: 'Eliminar' }));
-    await tick();
-
-    expect(getByText('¿Eliminar el temporizador finalizado «Break»?')).toBeTruthy();
-  });
-});
-
 describe('TimersPanel stage', () => {
   function setTimers(...list: TimerItem[]) {
     (timers as Writable<TimerItem[]>).set(list);
@@ -198,5 +119,13 @@ describe('TimersPanel stage', () => {
     await fireEvent.click(getByRole('button', { name: /Sesión larga/ }));
     expect(addTimerMock).toHaveBeenCalledWith('Sesión larga', 3_600_000, expect.anything());
     expect(featured(container)).toBe('Sesión larga');
+  });
+
+  it('deletes the featured timer right away', async () => {
+    setTimers(makeTimer({ id: 'a' }));
+    const { getByRole, queryByRole } = render(TimersPanel);
+    await fireEvent.click(getByRole('button', { name: 'Eliminar' }));
+    expect(removeTimerMock).toHaveBeenCalledExactlyOnceWith('a');
+    expect(queryByRole('dialog')).toBeNull();
   });
 });

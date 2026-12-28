@@ -20,7 +20,6 @@
   } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { api, type Goal, type Note } from '$lib/api';
-  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import { locale } from '$lib/stores/locale';
   import {
     phase as pomodoroPhase,
@@ -70,7 +69,6 @@
   let goals = $state<Goal[]>([]);
   let notes = $state<Note[]>([]);
   let selectedKey = $state<string | null>(null);
-  let deletingTimerId = $state<string | null>(null);
 
   onMount(() => {
     // Linked-entity pickers are best-effort: offline/API errors just leave
@@ -120,8 +118,9 @@
   let viewportWidth = $state(0);
   const dialSize = $derived.by(() => {
     if (viewportWidth <= 1100) return 250;
-    const around = 170 + (others.length > 0 ? 72 : 0);
-    return Math.max(170, Math.min(320, stageHeight - around));
+    // Controls plus the strip of other timers, reserved even while empty so
+    // starting a second timer does not resize the dial.
+    return Math.max(170, Math.min(300, stageHeight - 242));
   });
 
   const progress = (c: Countdown): number =>
@@ -154,26 +153,6 @@
 
   const goalTitle = $derived(goals.find((g) => g.id === featured?.timer?.goalId)?.title);
   const noteTitle = $derived(notes.find((n) => n.id === featured?.timer?.noteId)?.title);
-
-  const deletingTimer = $derived($timers.find((tm) => tm.id === deletingTimerId) ?? null);
-  const deletingTimerMessage = $derived.by(() => {
-    if (!deletingTimer) return '';
-    const label = deletingTimer.label.trim();
-    if (deletingTimer.status === 'done') {
-      return label
-        ? $t('timers.timer.deleteConfirmMessageDoneNamed', { values: { label } })
-        : $t('timers.timer.deleteConfirmMessageDoneUnnamed');
-    }
-    const remaining = formatHMS($timersRemaining.get(deletingTimer.id) ?? deletingTimer.remainingMs);
-    return label
-      ? $t('timers.timer.deleteConfirmMessageNamed', { values: { label, remaining } })
-      : $t('timers.timer.deleteConfirmMessageUnnamed', { values: { remaining } });
-  });
-
-  function confirmDeleteTimer() {
-    if (deletingTimerId) removeTimer(deletingTimerId);
-    deletingTimerId = null;
-  }
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} />
@@ -261,7 +240,7 @@
                   class="btn btn-ghost btn-icon"
                   title={$t('common.delete')}
                   aria-label={$t('common.delete')}
-                  onclick={() => (deletingTimerId = featured.key)}
+                  onclick={() => removeTimer(featured.key)}
                 >
                   <Trash2 size={15} />
                 </button>
@@ -301,7 +280,7 @@
         </div>
       {/if}
 
-      {#if others.length > 0}
+      {#if featured}
         <ul class="others" aria-label={$t('timers.now.others')}>
           {#each others as c, i (c.key)}
             {const action = $derived(TOGGLE[c.status])}
@@ -339,16 +318,6 @@
 
   <TimerLauncher {goals} {notes} quiet={featured !== null} onStarted={(id) => (selectedKey = id)} />
 </div>
-
-<ConfirmDialog
-  open={deletingTimer !== null}
-  title={$t('timers.timer.deleteConfirmTitle')}
-  message={deletingTimerMessage}
-  confirmLabel={$t('common.delete')}
-  danger
-  onConfirm={confirmDeleteTimer}
-  onClose={() => (deletingTimerId = null)}
-/>
 
 <style>
   .timers-col {
@@ -436,6 +405,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
     gap: var(--s2);
+    min-height: 56px;
     margin: 0;
     padding: 0;
     list-style: none;
