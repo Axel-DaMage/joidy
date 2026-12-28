@@ -16,7 +16,7 @@ from time import monotonic
 from typing import Any
 
 from config import settings
-from models.gamification import StreakRecord, UserStats, XPEvent
+from models.gamification import UserStats, XPEvent
 from repositories import ConfigRepository, StreakRecordRepository, UserStatsRepository, XPEventRepository
 from services.response_cache import invalidate_cache_groups
 from services.timezone_utils import get_logical_today, get_ritual_cutoff_hour, get_user_tz
@@ -722,10 +722,12 @@ def process_event(
             trigger_note_id = metadata.get("note_id")
             attributed_meta = {"note_id": trigger_note_id} if trigger_note_id is not None else {}
             # Record activity for this day; the first-of-day daily bonus is
-            # the "first meaningful event" reward.
-            existing = StreakRecordRepository(db).get_today()
-            if not existing:
-                StreakRecordRepository(db).add(StreakRecord(activity_date=today, xp_earned=xp))
+            # the "first meaningful event" reward. get_or_create_today is
+            # race-safe (#2139): a concurrent insert under the unique
+            # activity_date constraint yields the winner's row and skips
+            # the bonus instead of raising IntegrityError.
+            _record, created_today = StreakRecordRepository(db).get_or_create_today(xp_earned=xp)
+            if created_today:
                 daily_xp = xp_for("daily_activity", db, 15)
                 stats.total_xp += daily_xp
                 xp += daily_xp
@@ -845,8 +847,8 @@ def consume_streak_freeze(db: Session) -> dict:
     stats.streak_freezes = stock - 1
     stats.streak_freezes_used = (stats.streak_freezes_used or 0) + 1
     stats.last_activity_date = today
-    if not StreakRecordRepository(db).get_today():
-        StreakRecordRepository(db).add(StreakRecord(activity_date=today, xp_earned=0))
+    # Race-safe under the activity_date unique constraint (#2139).
+    StreakRecordRepository(db).get_or_create_today(xp_earned=0)
     XPEventRepository(db).add(
         XPEvent(
             event_type="streak_freeze_consumed",
