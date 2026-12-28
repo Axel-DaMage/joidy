@@ -23,6 +23,7 @@ from services.git_service import (
     GitError,
     GitService,
     _authed_url,
+    _remote_identity,
     assert_remote_allowed,
     redact,
     remote_url_host,
@@ -65,6 +66,21 @@ class TestHelpers(unittest.TestCase):
     def test_redact_strips_credentials(self):
         assert "secret" not in redact("fatal: https://x-access-token:secret@github.com/o/r failed")
         assert "***@" in redact("https://user:pw@host/x")
+
+    def test_remote_identity_normalizes_equivalent_urls(self):
+        """#770 regression: matching a vault remote must ignore transport
+        spelling differences that still identify the same repository."""
+        target = _remote_identity("https://github.com/Owner/Repo.git")
+        for equivalent in (
+            "https://x-access-token:secret@github.com/Owner/Repo.git",
+            "https://github.com/Owner/Repo",
+            "https://github.com/Owner/Repo.git/",
+            "git@github.com:Owner/Repo.git",
+            "ssh://git@github.com/Owner/Repo.git",
+            "https://GITHUB.COM/Owner/Repo.git",
+        ):
+            assert _remote_identity(equivalent) == target, equivalent
+        assert _remote_identity("https://github.com/Owner/Other.git") != target
 
 
 @unittest.skipUnless(GIT, "git binary not available")
@@ -429,6 +445,56 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
         assert "existing.md" in tree_files
         assert "uncommitted.md" in tree_files
         assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == res["commitSha"]
+
+    async def test_resolve_remote_prefers_joidy_origin_matching_link(self):
+        """#770: when origin belongs elsewhere, the linked repo remote is
+        rediscovered as joidy-origin instead of silently syncing origin."""
+        other_remote = self.tmp / "other.git"
+        other_remote.mkdir()
+        _git("init", "--bare", cwd=other_remote)
+
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote(str(other_remote))
+        await git._run("remote", "add", "joidy-origin", str(self.remote))
+
+        assert await git.resolve_remote(str(self.remote), branch="main") == "joidy-origin"
+
+    async def test_sync_operations_use_resolved_joidy_origin(self):
+        """#770 regression: pull/status/push must operate on the remote chosen
+        by init_vault_repo, not on the unrelated pre-existing origin."""
+        other_remote = self.tmp / "other.git"
+        other_remote.mkdir()
+        _git("init", "--bare", cwd=other_remote)
+
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote(str(other_remote))
+        (self.vault / "note.md").write_text("v1\n")
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert res["remote"] == "joidy-origin"
+
+        remote_name = await git.resolve_remote(str(self.remote), branch="main")
+        assert remote_name == "joidy-origin"
+
+        self._remote_commit("upstream.md", "from linked remote")
+        rc, _, err = await git._run_remote_with_auth(["fetch", remote_name])
+        assert rc == 0, err
+        st = await git.status(remote=remote_name)
+        assert st["behind"] == 1
+
+        await git.pull(branch="main", remote=remote_name)
+        assert (self.vault / "upstream.md").read_text() == "from linked remote"
+        st = await git.status(remote=remote_name)
+        assert st["behind"] == 0
+
+        (self.vault / "note.md").write_text("v2\n")
+        sha = await git.commit("update note")
+        await git.push(branch="main", remote=remote_name)
+        assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == sha
+        # The unrelated pre-existing origin was never repointed or used.
+        assert _git("remote", "get-url", "origin", cwd=self.vault) == str(other_remote)
 
     async def test_init_vault_repo_push_failure_reports_step_and_commit_sha(self):
         """#770: push failure reports failedStep='push' while preserving commitSha."""

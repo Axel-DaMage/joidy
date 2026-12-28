@@ -2883,7 +2883,7 @@
     }
   },
   "createRepo": {
-    "button": "Crear nuevo repo",
+    "button": "Inicializar vault en GitHub",
     "title": "Crear repositorio de GitHub para el vault",
     "nameLabel": "Nombre del repositorio",
     "namePlaceholder": "mi-obsidian-vault",

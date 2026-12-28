@@ -138,6 +138,41 @@ def assert_remote_allowed(url: str, allowed: tuple[str, ...] | None = None) -> N
         raise GitError(f"remote host {host!r} is not in GIT_SYNC_ALLOWED_HOSTS")
 
 
+def _remote_identity(url: str) -> tuple[str, str, int | None, str]:
+    """Normalize a git remote URL for identity comparison.
+
+    The link stores the canonical HTTPS ``clone_url`` while a pre-existing
+    vault may have the same repository configured as SSH, without the ``.git``
+    suffix, or with embedded credentials. Identity therefore compares only
+    transport class, host/port, and path — never userinfo.
+    """
+    raw = url.strip()
+
+    def clean_path(path: str) -> str:
+        cleaned = path.strip().rstrip("/")
+        if cleaned.lower().endswith(".git"):
+            cleaned = cleaned[:-4]
+        return cleaned
+
+    scp = _SCP_STYLE_RE.match(raw)
+    if scp:
+        # user@host:owner/repo.git — the host is in group 1; the path is
+        # everything after the first colon.
+        return ("net", scp.group(1).lower(), None, clean_path(raw.split(":", 1)[1]).lower())
+
+    normalized = ssh_to_https(raw)
+    parts = urlsplit(normalized)
+    if parts.scheme in ("http", "https", "ssh"):
+        host = (parts.hostname or "").lower()
+        port = parts.port
+        if (parts.scheme == "https" and port == 443) or (parts.scheme == "http" and port == 80):
+            port = None
+        return ("net", host, port, clean_path(parts.path.lstrip("/")).lower())
+    if parts.scheme == "file":
+        return ("local", "", None, clean_path(os.path.normpath(parts.path)))
+    return ("local", "", None, clean_path(os.path.normpath(raw)))
+
+
 def _identity_args() -> list[str]:
     """``-c user.name=… -c user.email=…`` flags for any command that can
     create commits (commit, merge pull, rebase pull)."""
@@ -225,14 +260,14 @@ class GitService:
         branch = out.strip()
         return None if branch == "HEAD" else branch
 
-    async def remote_default_branch(self) -> str | None:
-        """Resolve ``origin/HEAD`` → default branch name, if known."""
-        rc, out, _ = await self._run("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    async def remote_default_branch(self, remote: str = "origin") -> str | None:
+        """Resolve ``<remote>/HEAD`` → default branch name, if known."""
+        rc, out, _ = await self._run("symbolic-ref", "--quiet", "--short", f"refs/remotes/{remote}/HEAD")
         if rc == 0 and out.strip():
-            return out.strip().removeprefix("origin/")
+            return out.strip().removeprefix(f"{remote}/")
         return None
 
-    async def status(self, upstream: str | None = None) -> dict:
+    async def status(self, upstream: str | None = None, *, remote: str = "origin") -> dict:
         """Working tree status: branch, ahead/behind vs upstream, dirty flag."""
         if not await self.is_repo():
             return {"is_repo": False, "branch": None, "ahead": 0, "behind": 0, "dirty": False, "conflict": False}
@@ -240,7 +275,7 @@ class GitService:
         rc, out, _ = await self._run("status", "--porcelain")
         dirty = bool(out.strip()) if rc == 0 else False
         ahead = behind = 0
-        ref = upstream or (await self._upstream_ref(branch))
+        ref = upstream or (await self._upstream_ref(branch, remote=remote))
         if ref:
             rc, out, _ = await self._run("rev-list", "--left-right", "--count", f"HEAD...{ref}")
             if rc == 0:
@@ -256,11 +291,37 @@ class GitService:
             "conflict": await self.has_conflicts(),
         }
 
-    async def _upstream_ref(self, branch: str | None) -> str | None:
+    async def _upstream_ref(self, branch: str | None, *, remote: str = "origin") -> str | None:
         if not branch:
             return None
-        rc, out, _ = await self._run("rev-parse", "--verify", "--quiet", f"origin/{branch}")
-        return f"origin/{branch}" if rc == 0 else None
+        ref = f"{remote}/{branch}"
+        rc, out, _ = await self._run("rev-parse", "--verify", "--quiet", ref)
+        return ref if rc == 0 else None
+
+    async def resolve_remote(self, repo_url: str | None, branch: str | None = None) -> str:
+        """Resolve which configured git remote serves ``repo_url``.
+
+        ``init_vault_repo`` can deliberately use ``joidy-origin`` when a
+        pre-existing ``origin`` belongs to another repository. The sync loop
+        must rediscover that name instead of assuming ``origin``. Matching by
+        normalized URL is authoritative; the branch upstream is only a
+        backwards-compatible fallback when the URL cannot be matched.
+        """
+        target = _remote_identity(repo_url) if repo_url else None
+        rc, out, _ = await self._run("remote")
+        names = [line.strip() for line in out.splitlines() if line.strip()] if rc == 0 else []
+        if target and names:
+            priority = {"origin": 0, "joidy-origin": 1}
+            ordered = sorted(names, key=lambda name: (priority.get(name, 2), names.index(name)))
+            for name in ordered:
+                rc_url, remote_url, _ = await self._run("remote", "get-url", name)
+                if rc_url == 0 and remote_url.strip() and _remote_identity(remote_url) == target:
+                    return name
+        if branch:
+            rc_cfg, upstream, _ = await self._run("config", "--get", f"branch.{branch}.remote")
+            if rc_cfg == 0 and upstream.strip():
+                return upstream.strip()
+        return "origin"
 
     # ── repo creation ───────────────────────────────────────────────────
 
@@ -332,15 +393,15 @@ class GitService:
 
     # ── sync operations ─────────────────────────────────────────────────
 
-    async def pull(self, branch: str | None = None, strategy: str = "merge") -> str:
-        """Pull from origin. Raises :class:`GitError` with ``conflict=True``
+    async def pull(self, branch: str | None = None, strategy: str = "merge", *, remote: str = "origin") -> str:
+        """Pull from ``remote``. Raises :class:`GitError` with ``conflict=True``
         when the merge/rebase stops on conflicts — the tree is left in its
         conflicted state for the user to resolve in Obsidian."""
-        await self._assert_origin_allowed()
+        await self._assert_remote_allowed(remote)
         # Identity flags are required here: a merge pull creates a merge
         # commit and a rebase rewrites commits — both die on 'empty ident
         # name' inside the container, which has no ~/.gitconfig (#768).
-        args = _identity_args() + ["pull", "--rebase" if strategy == "rebase" else "--no-rebase", "origin"]
+        args = _identity_args() + ["pull", "--rebase" if strategy == "rebase" else "--no-rebase", remote]
         if branch:
             args.append(branch)
         rc, out, err = await self._run_remote_with_auth(args)
@@ -358,25 +419,6 @@ class GitService:
             basic = base64.b64encode(f"x-access-token:{self._token}".encode()).decode()
             extra = ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
         return await self._run(*extra, *args, timeout=REMOTE_TIMEOUT)
-
-    async def _assert_origin_allowed(self, *, push: bool = False) -> None:
-        """Re-validate every configured ``origin`` URL before a remote call.
-
-        Link-time validation is not enough: a pre-existing clone's
-        ``.git/config`` may point anywhere, and the stored URL could also
-        have been edited since linking. Checking the resolved remote URL
-        keeps the credential bound to allowlisted hosts (#768 review).
-        """
-        args = ["remote", "get-url", "--all"]
-        if push:
-            args.append("--push")  # pushurl may differ from the fetch URL
-        args.append("origin")
-        rc, out, _ = await self._run(*args)
-        if rc != 0:
-            return  # no origin configured — git reports the real failure
-        for line in out.splitlines():
-            if line.strip():
-                assert_remote_allowed(line)
 
     async def commit(self, message: str, files: list[str] | None = None) -> str | None:
         """Stage ``files`` (default: everything per .gitignore) and commit.
