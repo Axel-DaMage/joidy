@@ -1,29 +1,91 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { Editor } from '@tiptap/core';
+  import { Editor, type AnyExtension } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
   import { TableKit } from '@tiptap/extension-table';
   import Link from '@tiptap/extension-link';
   import Placeholder from '@tiptap/extension-placeholder';
+  import Collaboration from '@tiptap/extension-collaboration';
+  import CollaborationCaret from '@tiptap/extension-collaboration-caret';
+  import * as Y from 'yjs';
+  import { WebsocketProvider } from 'y-websocket';
   import { marked } from 'marked';
   import TurndownService from 'turndown';
   import { gfm as turndownGfm } from 'turndown-plugin-gfm';
   import DOMPurify from 'dompurify';
+  import { PUBLIC_YJS_PORT, PUBLIC_YJS_URL } from '$app/env/public';
+  import { getToken } from '$lib/stores/session';
+  import {
+    buildLocalCollabUser,
+    resolveYjsWsUrl,
+    type CollabStatus,
+    type CollabUser,
+  } from '$lib/utils/collab';
   import { authorizeUploadUrls, stripUploadAuth } from '$lib/utils/markdown';
   import { isAllowedLinkUrl } from '$lib/utils/markdownFormat';
 
   interface Props {
     content: string;
     placeholder?: string;
+    noteId?: number | null;
+    collabEnabled?: boolean;
+    shareToken?: string | null;
+    /** Server-provided Yjs WS base URL for share-link guests (#771): takes
+     *  precedence over PUBLIC_YJS_URL/PUBLIC_YJS_PORT. Owner sessions leave
+     *  it unset and keep the env/port resolution. */
+    collabWsUrl?: string | null;
+    readOnly?: boolean;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onContentChange?: (markdown: string) => void;
     onSave?: () => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onCollaboratorsChange?: (users: CollabUser[]) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onCollabStatusChange?: (status: CollabStatus) => void;
   }
 
-  const { content = '', placeholder = '', onContentChange, onSave }: Props = $props();
+  const {
+    content = '',
+    placeholder = '',
+    noteId = null,
+    collabEnabled = false,
+    shareToken = null,
+    collabWsUrl = null,
+    readOnly = false,
+    onContentChange,
+    onSave,
+    onCollaboratorsChange,
+    onCollabStatusChange,
+  }: Props = $props();
 
   let editor: Editor | null = null;
   let editorElement: HTMLElement | null = null;
+  let ydoc: Y.Doc | null = null;
+  let provider: WebsocketProvider | null = null;
+  let activeCollabNoteId: number | null = null;
+  let mounted = false;
+  // Collab retry timers live at component scope so teardownEditor can cancel
+  // them when the editor is re-initialized (note switch) or unmounted (#771).
+  let collabGraceTimer: ReturnType<typeof setTimeout> | null = null;
+  let collabAuthRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // y-websocket retries dropped sockets with exponential backoff
+  // (2^n * 100ms). Cap it at ~10s so a dead server is polled cheaply while
+  // still recovering fast after a boot-time blip.
+  const COLLAB_MAX_BACKOFF_MS = 10_000;
+  // How long to keep retrying before the FIRST sync completes before falling
+  // back to local-only editing. Seeding markdown while a reconnect is still
+  // possible would merge the seeded paragraphs with the server's copy of the
+  // same text as disjoint CRDT items — duplicating the whole document — so
+  // the local seed only happens once reconnecting has stopped for good.
+  const COLLAB_PRE_SYNC_GRACE_MS = 10_000;
+  // After a terminal close (auth-class rejection) retry with freshly read
+  // credentials a few times before giving up for the session.
+  const COLLAB_AUTH_RETRY_MS = 10_000;
+  const COLLAB_MAX_AUTH_RETRIES = 3;
+  // Joidy's yjs server closes with 4003 when a share is revoked or expires —
+  // terminal like the 4400-4499 range y-websocket reserves for HTTP 4xx.
+  const YJS_CLOSE_SHARE_REVOKED = 4003;
 
   // ── Debounced markdown mirror ──────────────────────────────────────────────
   // Turndown walks the whole document HTML→markdown; running it on every
@@ -37,13 +99,14 @@
   let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
   let mirrorPending = false;
   let lastMirroredMd: string | null = null;
+  let collabReady = true;
 
   function flushMirror() {
     if (mirrorTimer !== null) {
       clearTimeout(mirrorTimer);
       mirrorTimer = null;
     }
-    if (!mirrorPending || !editor) return;
+    if (!mirrorPending || !editor || !collabReady) return;
     mirrorPending = false;
     const md = htmlToMarkdown(editor.getHTML());
     lastMirroredMd = md;
@@ -91,31 +154,250 @@
     return turndown.turndown(stripUploadAuth(html));
   }
 
-  onMount(() => {
+  function teardownEditor() {
+    flushMirror();
+    if (collabGraceTimer !== null) {
+      clearTimeout(collabGraceTimer);
+      collabGraceTimer = null;
+    }
+    if (collabAuthRetryTimer !== null) {
+      clearTimeout(collabAuthRetryTimer);
+      collabAuthRetryTimer = null;
+    }
+    if (provider) {
+      provider.destroy();
+      provider = null;
+    }
+    if (ydoc) {
+      ydoc.destroy();
+      ydoc = null;
+    }
+    if (editor) {
+      editor.destroy();
+      editor = null;
+    }
+    activeCollabNoteId = null;
+    lastMirroredMd = null;
+    onCollaboratorsChange?.([]);
+  }
+
+  function initEditor() {
     if (!editorElement) return;
+    teardownEditor();
+
+    const useCollab = Boolean(collabEnabled && noteId !== null && typeof WebSocket !== 'undefined');
+    const extensions: AnyExtension[] = [
+      // StarterKit keeps its default CodeBlock; disable built-in undoRedo when
+      // Yjs Collaboration provides CRDT-aware history.
+      useCollab ? StarterKit.configure({ undoRedo: false }) : StarterKit,
+      TableKit,
+      Link.configure({
+        openOnClick: false,
+        HTMLAttributes: { class: 'tiptap-link' },
+        isAllowedUri: (url, ctx) => ctx.defaultValidate(url) && isAllowedLinkUrl(url),
+      }),
+      Placeholder.configure({ placeholder }),
+    ];
+
+    if (useCollab && noteId !== null) {
+      activeCollabNoteId = noteId;
+      ydoc = new Y.Doc();
+      const localUser = buildLocalCollabUser(getToken(), shareToken);
+      const wsBase = resolveYjsWsUrl(
+        PUBLIC_YJS_URL,
+        PUBLIC_YJS_PORT,
+        typeof window !== 'undefined' ? window.location : { protocol: 'http:', hostname: 'localhost' },
+        collabWsUrl
+      );
+
+      // Auth params are rebuilt on every retry: y-websocket re-reads
+      // `provider.params` each time it opens a socket, so a rotated access
+      // token is picked up without rebuilding the provider (rebuilding would
+      // also detach the awareness instance CollaborationCaret is bound to).
+      const buildCollabParams = (): Record<string, string> => {
+        const params: Record<string, string> = {};
+        const jwt = getToken();
+        if (jwt) params.token = jwt;
+        if (shareToken) params.share_token = shareToken;
+        params.name = localUser.name;
+        return params;
+      };
+
+      // Terminal closes: the server deliberately rejected the connection in
+      // a way reconnecting with the same credentials cannot fix — Joidy's
+      // yjs closes 4003 when a share is revoked/expired, and 4400-4499 is the
+      // y-websocket convention for the HTTP 4xx class. Everything else (a
+      // failed 401 upgrade surfaces as 1006 in the browser, refused or
+      // dropped sockets) is transient and retried by the provider itself.
+      const collabShouldReconnect = (event: CloseEvent) =>
+        event.code !== YJS_CLOSE_SHARE_REVOKED && !(event.code >= 4400 && event.code < 4500);
+
+      onCollabStatusChange?.('connecting');
+      provider = new WebsocketProvider(wsBase, String(noteId), ydoc, {
+        params: buildCollabParams(),
+        connect: true,
+        resyncInterval: 5000,
+        maxBackoffTime: COLLAB_MAX_BACKOFF_MS,
+        shouldReconnect: collabShouldReconnect,
+      });
+
+      const currentProvider = provider;
+      const currentYdoc = ydoc;
+      let hasSynced = false;
+      // Set once local markdown is seeded while offline. Reconnecting
+      // afterwards would merge the seeded paragraphs with the server's copy
+      // of the same text as disjoint CRDT items — the duplicate-node hazard
+      // the old provider.destroy() prevented. Offline seeding therefore
+      // permanently stops the provider for this editor session instead.
+      let seededOffline = false;
+      let authRetries = 0;
+      collabReady = false;
+
+      const seedLocalFallback = () => {
+        if (collabReady || !editor) return;
+        collabReady = true;
+        const fragment = currentYdoc.getXmlFragment('default');
+        if (fragment.length === 0 && content.trim()) {
+          editor.commands.setContent(markdownToHtml(content), { emitUpdate: false });
+        } else if (fragment.length > 0) {
+          scheduleMirror();
+        }
+      };
+
+      // Give up live collaboration for this editor session: stop the
+      // provider (so no reconnect can collide with a local seed), seed from
+      // markdown if the first sync never arrived, and stay visibly offline.
+      const goOffline = () => {
+        if (collabAuthRetryTimer !== null) {
+          clearTimeout(collabAuthRetryTimer);
+          collabAuthRetryTimer = null;
+        }
+        currentProvider.disconnect();
+        if (!hasSynced) {
+          seededOffline = true;
+          seedLocalFallback();
+        }
+        onCollabStatusChange?.('offline');
+      };
+
+      // Transient failures (yjs container still booting, network blip, API
+      // restart) must NOT destroy the provider: y-websocket already retries
+      // with exponential backoff. The old code destroyed it on the first
+      // failure, permanently disabling live sync and collaborator presence
+      // until the note was re-opened (#771). Here we only refresh the auth
+      // params so the next attempt carries a fresh JWT.
+      const onTransientFailure = () => {
+        currentProvider.params = buildCollabParams();
+        onCollabStatusChange?.('offline');
+      };
+      currentProvider.on('connection-error', onTransientFailure);
+      currentProvider.on('connection-close', onTransientFailure);
+
+      // Terminal close (see collabShouldReconnect): retrying with the same
+      // credentials is pointless, but the session store may have rotated the
+      // JWT — schedule a bounded set of reconnect attempts that each re-read
+      // the params. Pinning `shouldReconnect` to `false` makes every later
+      // close emit `closed` too, so each retry is counted exactly once; a
+      // successful sync restores the predicate.
+      currentProvider.on('closed', () => {
+        currentProvider.shouldReconnect = () => false;
+        onCollabStatusChange?.('offline');
+        if (authRetries >= COLLAB_MAX_AUTH_RETRIES || seededOffline) {
+          goOffline();
+          return;
+        }
+        authRetries += 1;
+        collabAuthRetryTimer = setTimeout(() => {
+          collabAuthRetryTimer = null;
+          if (seededOffline) return;
+          currentProvider.params = buildCollabParams();
+          currentProvider.connect();
+        }, COLLAB_AUTH_RETRY_MS);
+      });
+
+      // If the first sync has not arrived after the grace window, drop to
+      // local-only editing for this session (see COLLAB_PRE_SYNC_GRACE_MS).
+      collabGraceTimer = setTimeout(() => {
+        collabGraceTimer = null;
+        if (hasSynced || seededOffline) return;
+        goOffline();
+      }, COLLAB_PRE_SYNC_GRACE_MS);
+
+      currentProvider.on('status', (ev: { status: string }) => {
+        if (ev.status === 'connected') {
+          onCollabStatusChange?.('live');
+        } else if (ev.status === 'connecting') {
+          onCollabStatusChange?.(seededOffline ? 'offline' : 'connecting');
+        } else {
+          onCollabStatusChange?.('offline');
+        }
+      });
+
+      const emitAwareness = () => {
+        const states = currentProvider.awareness.getStates();
+        const remoteUsers: CollabUser[] = [];
+        states.forEach((state, clientId) => {
+          if (clientId === currentProvider.awareness.clientID) return;
+          const u = state?.user as Partial<CollabUser> | undefined;
+          if (u?.name) {
+            remoteUsers.push({
+              id: u.id || String(clientId),
+              name: u.name,
+              color: u.color || '#2f81f7',
+              role: u.role,
+              clientId,
+            });
+          }
+        });
+        onCollaboratorsChange?.(remoteUsers);
+      };
+      currentProvider.awareness.on('change', emitAwareness);
+
+      // Seed empty Y.Doc from existing markdown ONLY after initial server sync
+      // completes so offline/slow connections never create duplicate CRDT nodes
+      // that collide with the persisted document on reconnect (#771). This also
+      // fires on every resync after an offline period: the merge is safe then
+      // because both sides share CRDT history — no reseeding happens.
+      currentProvider.on('sync', (isSynced: boolean) => {
+        if (!isSynced) return;
+        hasSynced = true;
+        authRetries = 0;
+        // A healthy sync proves the credentials work — restore the
+        // terminal-close classification so transient drops auto-reconnect
+        // again, and cancel the now-unneeded retry/grace timers.
+        currentProvider.shouldReconnect = collabShouldReconnect;
+        if (collabAuthRetryTimer !== null) {
+          clearTimeout(collabAuthRetryTimer);
+          collabAuthRetryTimer = null;
+        }
+        if (collabGraceTimer !== null) {
+          clearTimeout(collabGraceTimer);
+          collabGraceTimer = null;
+        }
+        seedLocalFallback();
+      });
+
+      extensions.push(
+        Collaboration.configure({ document: currentYdoc }),
+        CollaborationCaret.configure({
+          provider: currentProvider,
+          user: {
+            id: localUser.id,
+            name: localUser.name,
+            color: localUser.color,
+          },
+        })
+      );
+    } else {
+      collabReady = true;
+      onCollabStatusChange?.('disabled');
+    }
 
     editor = new Editor({
       element: editorElement,
-      extensions: [
-        // StarterKit keeps its default CodeBlock: fenced code blocks must
-        // render in Visual mode and survive the mirror round-trip (the
-        // turndown `codeBlockStyle: 'fenced'` above serializes them back).
-        StarterKit,
-        // GFM tables (Table/Row/Cell/Header) — marked renders `| … |` to
-        // <table>, TableKit parses it, and the gfm turndown rules write it
-        // back, so tables round-trip instead of being flattened on edit.
-        TableKit,
-        Link.configure({
-          openOnClick: false,
-          HTMLAttributes: { class: 'tiptap-link' },
-          // Scheme allowlist (#1331): enforced on setLink/toggleLink, paste,
-          // autolink, and parseHTML — so javascript:/data: hrefs never enter
-          // the editor DOM, while http(s)/mailto/relative links still work.
-          isAllowedUri: (url, ctx) => ctx.defaultValidate(url) && isAllowedLinkUrl(url),
-        }),
-        Placeholder.configure({ placeholder }),
-      ],
-      content: markdownToHtml(content),
+      editable: !readOnly,
+      extensions,
+      content: useCollab ? undefined : markdownToHtml(content),
       onUpdate: () => {
         // The markdown mirror trails typing by ≤150ms instead of converting
         // the whole document on every keystroke (see flushMirror above).
@@ -140,12 +422,33 @@
       },
     });
     lastMirroredMd = content;
+  }
+
+  onMount(() => {
+    mounted = true;
+    initEditor();
   });
 
-  // Sync external content changes (e.g. note switch). Compare against the
-  // cached last mirrored markdown first and only run the full Turndown
-  // HTML→markdown conversion when they differ or a local mirror is pending
-  // (#1311, #2024).
+  // Re-initialize collaboration provider when switching notes or toggling collab.
+  $effect(() => {
+    const targetNoteId = collabEnabled ? noteId : null;
+    if (mounted && targetNoteId !== activeCollabNoteId) {
+      initEditor();
+    }
+  });
+
+  // Keep readOnly editable state in sync without firing an artificial update.
+  $effect(() => {
+    if (editor && editor.isEditable !== !readOnly) {
+      editor.setEditable(!readOnly, false);
+    }
+  });
+
+  // Sync external content changes (e.g. note switch in non-collab mode).
+  // Compare against the cached last mirrored markdown first and only run the
+  // full Turndown HTML→markdown conversion when they differ or a local mirror
+  // is pending (#1311, #2024). In active collaboration mode, Yjs is the source
+  // of truth so external prop updates do not clobber CRDT state.
   let syncFromEditor = false;
   $effect(() => {
     if (editor && content !== undefined) {
@@ -153,9 +456,9 @@
         syncFromEditor = false;
         return;
       }
-      // External change (note switch, draft recovery): drop any pending
-      // mirror conversion so a stale markdown snapshot can't clobber the
-      // incoming content when its debounce window fires.
+      if (activeCollabNoteId !== null) {
+        return;
+      }
       const hadPendingMirror = mirrorPending;
       mirrorPending = false;
       if (mirrorTimer !== null) {
@@ -174,12 +477,8 @@
   });
 
   onDestroy(() => {
-    // Best-effort: mirror any edits made in the last debounce window so the
-    // parent's draft/autosave (which reads `content`) sees them.
-    flushMirror();
-    editor?.destroy();
-    editor = null;
-    lastMirroredMd = null;
+    mounted = false;
+    teardownEditor();
   });
 
   // Toolbar actions
@@ -249,6 +548,34 @@
     pointer-events: none;
     float: left;
     height: 0;
+  }
+
+  /* Collaborative cursor carets & user labels (#771) */
+  :global(.wysiwyg-editor .collaboration-carets__caret),
+  :global(.wysiwyg-editor .collaboration-cursor__caret) {
+    border-left: 2px solid currentColor;
+    border-right: none;
+    margin-left: -1px;
+    margin-right: -1px;
+    pointer-events: none;
+    position: relative;
+    word-break: normal;
+  }
+
+  :global(.wysiwyg-editor .collaboration-carets__label),
+  :global(.wysiwyg-editor .collaboration-cursor__label) {
+    border-radius: var(--r-xs) var(--r-xs) var(--r-xs) 0;
+    color: var(--xp-contrast-text, var(--bg));
+    font-size: 11px;
+    font-style: normal;
+    font-weight: 600;
+    left: -1px;
+    line-height: 1.2;
+    padding: 1px 5px;
+    position: absolute;
+    top: -1.4em;
+    user-select: none;
+    white-space: nowrap;
   }
 
   :global(.wysiwyg-editor .tiptap-prose h1) {

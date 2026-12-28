@@ -267,6 +267,7 @@
   // Level-milestone share CTA (#1513): dashboard-only, driven by the
   // hasUnsharedMilestone store from levelShare.
   const showShareLevelCta = $derived(page.url.pathname === '/' && $hasUnsharedMilestone);
+  const isSharedNoteRoute = $derived(page.url.pathname.startsWith('/shared/'));
 
   let mounted = $state(false);
 
@@ -394,6 +395,9 @@
     <span class="boot-text">{$t('layout.setupCheckFailed')}</span>
     <button class="btn btn-primary" onclick={checkSetupStatus}>{$t('common.retry')}</button>
   </div>
+{:else if isSharedNoteRoute}
+  {@render children?.()}
+  <Toast />
 {:else if $needsSetup}
   <SetupWizard />
   <Toast />

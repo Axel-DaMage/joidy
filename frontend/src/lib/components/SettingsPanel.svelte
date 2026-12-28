@@ -95,6 +95,7 @@
     obsidian_vault_path: '',
     daily_notes_folder: '',
     vault_inbox_folder: '',
+    public_url: '',
     vault_objectives_folder: '',
     vault_skills_folder: '',
     github_token: '',
@@ -165,6 +166,7 @@
         obsidian_vault_path: config.obsidian_vault_path || '',
         daily_notes_folder: config.daily_notes_folder || '',
         vault_inbox_folder: config.vault_inbox_folder || '',
+        public_url: config.public_url || '',
         vault_objectives_folder: config.vault_objectives_folder || '',
         vault_skills_folder: config.vault_skills_folder || '',
         github_token: '',
@@ -293,7 +295,7 @@
           description={$t('settings.descriptions.advanced')}
           icon="Settings"
         >
-          <SettingsAdvanced />
+          <SettingsAdvanced bind:systemConfig />
         </SettingsSection>
       {:else if section === 'editor'}
         <SettingsSection

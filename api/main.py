@@ -23,6 +23,7 @@ from routers import (
     analytics,
     auth,
     calendar_tasks,
+    collaboration,
     config,
     export,
     focus,
@@ -412,6 +413,9 @@ app.add_middleware(RequestIdMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(notes.router, dependencies=[Depends(get_current_user_or_internal)])
+app.include_router(collaboration.shared_router)
+app.include_router(collaboration.router, dependencies=[Depends(get_current_user)])
+app.include_router(collaboration.internal_router)
 app.include_router(config.router)
 app.include_router(metrics.router, dependencies=[Depends(get_current_user)])
 app.include_router(mood.router, dependencies=[Depends(get_current_user)])

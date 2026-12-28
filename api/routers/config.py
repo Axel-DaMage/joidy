@@ -8,7 +8,7 @@ from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from services import inbox_service
+from services import collab_service, inbox_service
 from services.auth_service import get_current_user, hash_password
 from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
     ENV_FILE,
@@ -70,11 +70,14 @@ CONFIG_KEYS = {
 # "field left blank" for them — they must stay non-clearable.
 # ``vault_inbox_folder`` is not an .env key — it lives in ``system_config``
 # (#1811); "" resets it to the default managed inbox folder.
+# ``public_url`` is also DB-backed (``system_config``, #771); "" un-configures
+# the public base URL used for share links and guest collab WebSockets.
 CLEARABLE_KEYS = {
     "github_token",
     "github_username",
     "daily_notes_folder",
     "vault_inbox_folder",
+    "public_url",
     # Public (non-secret) value, so "" is an unambiguous "clear the topic"
     # request — the Gmail push-watch settings row uses it to un-configure
     # Pub/Sub without editing .env (#1897).
@@ -147,6 +150,7 @@ class ConfigResponse(BaseModel):
     app_env: str | None = None
     ritual_day_cutoff_hour: str | None = None
     vault_inbox_folder: str | None = None
+    public_url: str | None = None
     git_sync_enabled: str | None = None
     git_sync_commit_interval: str | None = None
     git_sync_push_interval: str | None = None
@@ -161,6 +165,7 @@ class ConfigUpdate(BaseModel):
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
     vault_inbox_folder: str | None = None
+    public_url: str | None = None
     github_token: str | None = None
     github_username: str | None = None
     github_client_id: str | None = None
@@ -212,6 +217,13 @@ def get_config(db: Session = Depends(get_db)) -> Any:
     response_data["vault_inbox_folder"] = inbox_service.get_inbox_folder(db)
     if stored_inbox is not None and stored_inbox.strip():
         configured.append("vault_inbox_folder")
+
+    # Public base URL (#771): DB-backed setting used to build absolute share
+    # links and the guest collab WebSocket URL. Absent by default — share
+    # links then fall back to the browser's own origin.
+    response_data["public_url"] = collab_service.get_public_url(db)
+    if response_data["public_url"]:
+        configured.append("public_url")
 
     return ConfigResponse(**response_data, configured_keys=configured)
 
@@ -273,6 +285,15 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except InboxConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # Public base URL for share links / guest collab (#771): DB-backed like
+    # vault_inbox_folder — changing it must not require a container restart.
+    if "public_url" in update_data:
+        raw_public_url = update_data.pop("public_url")
+        try:
+            collab_service.set_public_url(db, raw_public_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Detect vault path change — Docker bind mounts are immutable, so changing
     # OBSIDIAN_VAULT_PATH requires recreating the worker/api containers for the

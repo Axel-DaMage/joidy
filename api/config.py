@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     ai_service_url: str = "http://ai-service:8002"
     ai_service_enabled: bool = True  # Set to false in production to skip AI calls
     worker_url: str = "http://worker:8001"
+    yjs_url: str = "http://yjs:8003"
     secret_key: str = ""
     internal_secret: str = ""  # Shared secret for API → ai-service auth
     internal_api_token: str = ""  # Dedicated service token for worker → API auth (#1275)

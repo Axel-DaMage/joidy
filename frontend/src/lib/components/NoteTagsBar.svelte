@@ -10,13 +10,17 @@
     tags: string[];
     content: string;
     previousContentTags: string[];
+    onTagsChange?: () => void;
   }
 
+  /* eslint-disable prefer-const */
   let {
     tags = $bindable(),
     content = $bindable(),
     previousContentTags = $bindable(),
+    onTagsChange,
   }: Props = $props();
+  /* eslint-enable prefer-const */
 
   let tagInput = $state('');
 
@@ -35,6 +39,7 @@
         }
         previousContentTags.push(clean);
       }
+      onTagsChange?.();
     }
     tagInput = '';
   }
@@ -65,14 +70,17 @@
       .join('\n');
 
     previousContentTags = previousContentTags.filter((x) => x !== t);
+    onTagsChange?.();
   }
 
   function onTagKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault();
       addTag(tagInput);
-    } else if (e.key === 'Backspace' && tagInput === '' && tags.length > 0)
+    } else if (e.key === 'Backspace' && tagInput === '' && tags.length > 0) {
       tags = tags.slice(0, -1);
+      onTagsChange?.();
+    }
   }
 
   function acceptSuggestion(tag: string) {

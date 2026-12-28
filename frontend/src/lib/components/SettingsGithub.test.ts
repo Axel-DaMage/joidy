@@ -43,6 +43,7 @@ function makeConfig(): SystemConfig {
     obsidian_vault_path: '',
     daily_notes_folder: '',
     vault_inbox_folder: '',
+    public_url: '',
     vault_objectives_folder: '',
     vault_skills_folder: '',
     github_token: '',

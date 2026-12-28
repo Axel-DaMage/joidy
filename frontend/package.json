@@ -55,6 +55,8 @@
     "@tauri-apps/plugin-updater": "^2.14.1",
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-code-block-lowlight": "^3.35.3",
+    "@tiptap/extension-collaboration": "^3.35.3",
+    "@tiptap/extension-collaboration-caret": "^3.35.3",
     "@tiptap/extension-image": "^3.35.3",
     "@tiptap/extension-link": "^3.30.2",
     "@tiptap/extension-placeholder": "^3.35.3",
@@ -82,7 +84,9 @@
     "svelte": "^5.63.0",
     "svelte-i18n": "^4.0.1",
     "turndown": "^7.2.5",
-    "turndown-plugin-gfm": "^1.0.2"
+    "turndown-plugin-gfm": "^1.0.2",
+    "y-websocket": "^3.1.0",
+    "yjs": "^13.6.33"
   },
   "overrides": {
     "esbuild": ">=0.25.0",

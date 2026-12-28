@@ -1,0 +1,293 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+"""Unit and router tests for real-time collaboration (#771):
+- Yjs CRDT binary state persistence (notes.crdt_state + derived markdown)
+- NoteShare CRUD and token resolution (viewer / editor / expiry)
+- Yjs WebSocket connection authorization (JWT, share token, dev loopback)
+- Online collaborators endpoint + graceful degradation when yjs is down
+- Vault-watcher / non-collaborative update propagation to Yjs
+"""
+
+from __future__ import annotations
+
+import base64
+from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock, patch
+
+from models.note import Note
+from services.auth_service import create_access_token
+from services.collab_service import (
+    authorize_collab_connection,
+    create_share,
+    derive_collab_ws_url,
+    deterministic_user_color,
+    get_crdt_state,
+    persist_crdt_state,
+    resolve_share_token,
+    serialize_share,
+    set_public_url,
+)
+from services.note_service import create_note, update_note
+
+
+def _make_note(db_session, title: str = "Collab Note", content: str = "# Hello\n\nInitial body") -> Note:
+    note, _ = create_note(
+        db_session,
+        title=title,
+        content=content,
+        tags=["collab"],
+        source="joidy",
+        source_path=None,
+    )
+    assert isinstance(note, Note)
+    return note
+
+
+class TestCrdtPersistence:
+    def test_get_and_persist_crdt_state_roundtrip(self, db_session):
+        note = _make_note(db_session)
+        initial = get_crdt_state(db_session, note.id)
+        assert initial is not None
+        assert initial["crdt_state_b64"] is None
+        assert initial["content"] == "# Hello\n\nInitial body"
+
+        raw_update = b"\x01\x02\x03yjs-binary-state\x00\xff"
+        b64_update = base64.b64encode(raw_update).decode("ascii")
+
+        updated = persist_crdt_state(
+            db_session,
+            note.id,
+            crdt_state_b64=b64_update,
+            content="# Hello\n\nEdited collaboratively",
+        )
+        assert updated is not None
+        assert updated.crdt_state == raw_update
+        assert updated.content == "# Hello\n\nEdited collaboratively"
+
+        # Reload from DB to verify durability (survives server restart)
+        db_session.expire_all()
+        reloaded = get_crdt_state(db_session, note.id)
+        assert reloaded is not None
+        assert reloaded["crdt_state_b64"] == b64_update
+        assert base64.b64decode(reloaded["crdt_state_b64"]) == raw_update
+        assert reloaded["content"] == "# Hello\n\nEdited collaboratively"
+
+    def test_persist_crdt_invalid_base64_raises(self, db_session):
+        note = _make_note(db_session)
+        try:
+            persist_crdt_state(db_session, note.id, crdt_state_b64="!!!not-base64!!!")
+            raise AssertionError("Expected ValueError for invalid base64")
+        except ValueError as exc:
+            assert "base64" in str(exc).lower()
+
+    def test_internal_crdt_endpoints(self, client, db_session):
+        note = _make_note(db_session)
+        raw = b"\x00\x01yjs-state"
+        b64 = base64.b64encode(raw).decode("ascii")
+
+        put_res = client.put(
+            f"/internal/collab/notes/{note.id}/crdt",
+            json={"crdt_state_b64": b64, "content": "Derived markdown"},
+        )
+        assert put_res.status_code == 200
+        assert put_res.json()["status"] == "persisted"
+
+        get_res = client.get(f"/internal/collab/notes/{note.id}/crdt")
+        assert get_res.status_code == 200
+        body = get_res.json()
+        assert body["crdt_state_b64"] == b64
+        assert body["content"] == "Derived markdown"
+
+
+class TestNoteSharesAndPermissions:
+    def test_share_crud_endpoints(self, client, db_session):
+        note = _make_note(db_session)
+
+        # Create share
+        create_res = client.post(
+            f"/notes/{note.id}/shares",
+            json={"role": "editor", "label": "Alice"},
+        )
+        assert create_res.status_code == 201
+        share = create_res.json()
+        assert share["role"] == "editor"
+        assert share["label"] == "Alice"
+        assert len(share["share_token"]) >= 24
+
+        # List shares
+        list_res = client.get(f"/notes/{note.id}/shares")
+        assert list_res.status_code == 200
+        assert len(list_res.json()["shares"]) == 1
+
+        # Resolve share token publicly
+        shared_res = client.get(f"/notes/shared/{share['share_token']}")
+        assert shared_res.status_code == 200
+        assert shared_res.json()["note"]["id"] == note.id
+        assert shared_res.json()["role"] == "editor"
+
+        # Downgrade role to viewer
+        patch_res = client.patch(
+            f"/notes/{note.id}/shares/{share['id']}",
+            json={"role": "viewer"},
+        )
+        assert patch_res.status_code == 200
+        assert patch_res.json()["role"] == "viewer"
+
+        # Revoke share
+        del_res = client.delete(f"/notes/{note.id}/shares/{share['id']}")
+        assert del_res.status_code == 200
+        assert client.get(f"/notes/shared/{share['share_token']}").status_code == 404
+
+    def test_expired_share_is_rejected(self, db_session):
+        note = _make_note(db_session)
+        past = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
+        share = create_share(db_session, note.id, role="editor", label="Expired", expires_at=past)
+        assert share is not None
+        assert resolve_share_token(db_session, share.share_token) is None
+
+        auth = authorize_collab_connection(db_session, note.id, share_token=share.share_token)
+        assert auth["allowed"] is False
+
+
+class TestCollabAuthorizationAndPresence:
+    def test_deterministic_user_color_is_stable(self):
+        c1 = deterministic_user_color("user-42")
+        c2 = deterministic_user_color("user-42")
+        assert c1 == c2
+        assert c1.startswith("#")
+
+    def test_authorize_with_jwt_returns_owner(self, db_session):
+        note = _make_note(db_session)
+        token = create_access_token(user_id=7, username="axel")
+        auth = authorize_collab_connection(db_session, note.id, jwt_token=token)
+        assert auth["allowed"] is True
+        assert auth["role"] == "owner"
+        assert auth["user"]["id"] == "7"
+        assert auth["user"]["name"] == "axel"
+        assert auth["user"]["color"] == deterministic_user_color("7")
+
+    def test_authorize_with_share_token_respects_role(self, db_session):
+        note = _make_note(db_session)
+        viewer_share = create_share(db_session, note.id, role="viewer", label="Bob")
+        assert viewer_share is not None
+        auth = authorize_collab_connection(db_session, note.id, share_token=viewer_share.share_token)
+        assert auth["allowed"] is True
+        assert auth["role"] == "viewer"
+        assert auth["user"]["name"] == "Bob"
+
+    def test_collaborators_endpoint_graceful_fallback_when_yjs_down(self, client, db_session):
+        note = _make_note(db_session)
+        res = client.get(f"/notes/{note.id}/collaborators")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["note_id"] == note.id
+        assert body["collaborators"] == []
+        assert body["yjs_available"] is False
+
+    def test_collaborators_endpoint_returns_active_users_from_yjs(self, client, db_session):
+        note = _make_note(db_session)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "collaborators": [
+                {"id": "1", "name": "axel", "color": "#2f81f7", "role": "owner"},
+                {"id": "share-2", "name": "Alice", "color": "#e05d44", "role": "editor"},
+            ]
+        }
+        with patch("services.collab_service.httpx.get", return_value=mock_resp):
+            res = client.get(f"/notes/{note.id}/collaborators")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["yjs_available"] is True
+        assert body["count"] == 2
+        assert body["collaborators"][1]["name"] == "Alice"
+
+
+class TestPublicUrlAndCollabWs:
+    """Remote-collaborator plumbing (#771): the DB-backed ``public_url``
+    setting feeds absolute share links (``share_url``) and the guest-facing
+    Yjs WebSocket URL (``collab_ws_url``).
+    """
+
+    def test_share_url_is_null_without_public_url(self, db_session):
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        data = serialize_share(share, public_url=None)
+        assert data["share_url"] is None
+
+    def test_share_url_is_absolute_with_public_url(self, db_session):
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        data = serialize_share(share, public_url="https://notes.example.com")
+        assert data["share_url"] == f"https://notes.example.com/shared/{share.share_token}"
+
+    def test_share_endpoints_emit_absolute_share_url(self, client, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        note = _make_note(db_session)
+        set_public_url(db_session, "https://notes.example.com")
+
+        create_res = client.post(f"/notes/{note.id}/shares", json={"role": "editor"})
+        assert create_res.status_code == 201
+        share = create_res.json()
+        assert share["share_url"] == f"https://notes.example.com/shared/{share['share_token']}"
+
+        list_res = client.get(f"/notes/{note.id}/shares")
+        assert list_res.json()["shares"][0]["share_url"] == share["share_url"]
+
+    def test_derive_collab_ws_url_none_when_unconfigured(self, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        assert derive_collab_ws_url(db_session) is None
+
+    def test_derive_collab_ws_url_https_public_url_defaults_yjs_port(self, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        set_public_url(db_session, "https://notes.example.com")
+        assert derive_collab_ws_url(db_session) == "wss://notes.example.com:8003/yjs"
+
+    def test_derive_collab_ws_url_http_public_url_keeps_explicit_port(self, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        set_public_url(db_session, "http://192.168.1.50:3000/")
+        assert derive_collab_ws_url(db_session) == "ws://192.168.1.50:3000/yjs"
+
+    def test_derive_collab_ws_url_uses_configured_yjs_port(self, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        monkeypatch.setenv("PUBLIC_YJS_PORT", "9001")
+        set_public_url(db_session, "https://notes.example.com")
+        assert derive_collab_ws_url(db_session) == "wss://notes.example.com:9001/yjs"
+
+    def test_derive_collab_ws_url_prefers_public_yjs_url(self, db_session, monkeypatch):
+        monkeypatch.setenv("PUBLIC_YJS_URL", "https://collab.example.com/yjs/")
+        set_public_url(db_session, "https://notes.example.com")
+        # Explicit override wins over the derived public_url address.
+        assert derive_collab_ws_url(db_session) == "wss://collab.example.com/yjs"
+
+    def test_shared_note_response_includes_collab_ws_url(self, client, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        set_public_url(db_session, "https://notes.example.com")
+
+        res = client.get(f"/notes/shared/{share.share_token}")
+        assert res.status_code == 200
+        assert res.json()["collab_ws_url"] == "wss://notes.example.com:8003/yjs"
+
+    def test_shared_note_response_collab_ws_url_null_when_unconfigured(self, client, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        res = client.get(f"/notes/shared/{share.share_token}")
+        assert res.status_code == 200
+        assert res.json()["collab_ws_url"] is None
+
+
+class TestVaultWatcherPropagation:
+    def test_update_note_from_vault_notifies_yjs(self, db_session):
+        note = _make_note(db_session)
+        with patch("services.collab_service.notify_yjs_external_update") as mock_notify:
+            update_note(
+                db_session,
+                note.id,
+                content="# Updated from Obsidian\n\nVault content",
+                from_vault=True,
+            )
+            mock_notify.assert_called_once_with(note.id, "# Updated from Obsidian\n\nVault content")

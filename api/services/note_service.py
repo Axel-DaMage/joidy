@@ -1,6 +1,6 @@
 import json
+import logging
 import os
-import re
 
 from config import settings
 from models.note import EmbeddingFailure, Note, NoteEmbedding, NoteLink, NoteTag, Tag
@@ -20,6 +20,8 @@ from services.tag_graph import (
 from services.vault_paths import normalize_source_path, open_confined_vault_file, resolve_confined_source_path
 from sqlalchemy import func, insert
 from sqlalchemy.orm import Session, selectinload
+
+logger = logging.getLogger(__name__)
 
 # Provenance reserved for ingested (pre-existing) content — the notes router
 # already clamps these to "joidy" for non-internal callers (#1332). Content
@@ -205,12 +207,40 @@ def get_or_create_tag(db: Session, name: str) -> Tag:
     return tag
 
 
+def _extract_wikilink_titles(content: str) -> list[str]:
+    """Extract unique WikiLink target titles from ``[[Title]]`` / ``[[Title|Alias]]`` in O(n) time."""
+    if not content or "[[" not in content:
+        return []
+    titles: set[str] = set()
+    pos = 0
+    length = len(content)
+    while pos < length:
+        start = content.find("[[", pos)
+        if start == -1:
+            break
+        close_bracket = content.find("]", start + 2)
+        if close_bracket == -1:
+            break
+        if close_bracket + 1 < length and content[close_bracket + 1] == "]":
+            inner = content[start + 2 : close_bracket]
+            if "|" in inner:
+                target_part, alias_part = inner.split("|", 1)
+                target = target_part.strip() if alias_part else ""
+            else:
+                target = inner.strip()
+            if target:
+                titles.add(target)
+            pos = close_bracket + 2
+        else:
+            pos = close_bracket + 1
+    return list(titles)
+
+
 def sync_note_links(db: Session, source_note_id: int, content: str) -> None:
     """Parse WikiLinks and update note_links table for a note."""
     db.query(NoteLink).filter(NoteLink.source_note_id == source_note_id).delete()
 
-    links = re.findall(r"\[\[\s*([^\]|]+?)\s*(?:\|[^\]]+)?\]\]", content)
-    unique_titles = list({title.strip() for title in links})
+    unique_titles = _extract_wikilink_titles(content)
     if not unique_titles:
         db.flush()
         return
@@ -393,6 +423,10 @@ def update_note(
             gami = no_award_result(db)
 
     if content is not None:
+        # Invalidate any persisted CRDT snapshot so the next collaborative
+        # session initializes from this newer Markdown if no live Yjs room is
+        # open (#771). Live rooms receive notify_yjs_external_update below.
+        note.crdt_state = None
         sync_note_links(db, note.id, content)
         sync_goals_from_note(db, note.id, content)
     if tags is not None:
@@ -409,6 +443,13 @@ def update_note(
 
         update_local_mtime(db, note.id)
         db.commit()
+    if content is not None:
+        try:
+            from services.collab_service import notify_yjs_external_update
+
+            notify_yjs_external_update(note.id, note.content)
+        except Exception as exc:
+            logger.debug("Best-effort Yjs external update failed for note %s: %s", note.id, exc)
     invalidate_cache_groups("notes")
 
     # Broadcast a vault_synced event when the update came from Obsidian so the

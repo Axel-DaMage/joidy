@@ -16,7 +16,7 @@ variable "RUNNER_GID" {
 }
 
 group "default" {
-  targets = ["api", "ai-service", "worker", "frontend"]
+  targets = ["api", "ai-service", "worker", "yjs", "frontend"]
 }
 
 target "api" {
@@ -38,6 +38,17 @@ target "worker" {
   tags       = ["d4mag3/joidy-worker:latest", "joidy-worker:dev"]
   cache-from = ["type=gha,scope=worker"]
   cache-to   = ["type=gha,mode=max,scope=worker"]
+}
+
+target "yjs" {
+  context    = "./yjs"
+  tags       = ["d4mag3/joidy-yjs:latest", "joidy-yjs:dev"]
+  cache-from = ["type=gha,scope=yjs"]
+  cache-to   = ["type=gha,mode=max,scope=yjs"]
+  args = {
+    UID = RUNNER_UID
+    GID = RUNNER_GID
+  }
 }
 
 target "frontend" {

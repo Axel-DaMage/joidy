@@ -98,6 +98,41 @@ Some other text here
         self.assertEqual(len(goals), 1)
         self.assertEqual(goals[0]["temporality"], GoalTemporality.ONEOFF)
 
+    def test_edge_cases_and_adversarial_redos(self) -> None:
+        import time
+
+        # Case-insensitive prefix, extra spaces, fail-mode without period, empty title
+        content = "\n".join(
+            [
+                "#   objetivo:   Escribir 4 páginas   %snowball",
+                "#Objetivo:   ",
+                "- # Objetivo: 2 sesiones @semanal %rollover",
+            ]
+        )
+        goals = parse_goals_from_content(content)
+        self.assertEqual(len(goals), 3)
+        self.assertEqual(goals[0]["title"], "Escribir 4 páginas")
+        self.assertEqual(goals[0]["fail_config"], GoalFailConfig.SNOWBALL)
+        self.assertFalse(goals[0]["has_explicit_temporality"])
+        self.assertEqual(goals[1]["title"], "Unnamed Goal")
+        self.assertEqual(goals[2]["title"], "2 sesiones")
+        self.assertEqual(goals[2]["temporality"], GoalTemporality.WEEKLY)
+        self.assertEqual(goals[2]["fail_config"], GoalFailConfig.ROLLOVER)
+
+        # Adversarial ReDoS payload that triggered polynomial backtracking on the old regex
+        adversarial = "#objetivo:" + " " * 100_000 + "!"
+        t0 = time.perf_counter()
+        parsed = parse_goals_from_content(adversarial)
+        elapsed = time.perf_counter() - t0
+        self.assertLess(elapsed, 0.5, f"Goal parser took too long ({elapsed:.3f}s)")
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["title"], "!")
+
+        # Trailing hard-break spaces preserve exact legacy title matching
+        hard_break = parse_goals_from_content("# Objetivo: Meditar @diario  ")
+        self.assertEqual(hard_break[0]["title"], "Meditar @diario")
+        self.assertFalse(hard_break[0]["has_explicit_temporality"])
+
 
 class TestSyncGoalsFromNote(GoalServiceTestBase):
     def test_creates_goals_from_note_content(self) -> None:
