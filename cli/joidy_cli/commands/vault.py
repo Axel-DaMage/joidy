@@ -456,6 +456,80 @@ def conditions_reset(
     )
 
 
+gitignore_app = typer.Typer(
+    help="Inspect or update the vault-root .gitignore used by git sync.",
+    no_args_is_help=True,
+)
+vault_app.add_typer(gitignore_app, name="gitignore")
+
+
+@gitignore_app.command("get")
+def gitignore_get(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Show the vault-root .gitignore content and whether it exists."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", "/vault/git/gitignore"))
+
+
+def _require_gitignore_content(content: str | None) -> str:
+    if content == "-":
+        return sys.stdin.read()
+    if content is not None:
+        return content
+    output.die(
+        "--content is required; pass --content - to read it from stdin",
+        output.EXIT_USAGE,
+    )
+    raise AssertionError("unreachable")
+
+
+@gitignore_app.command("set")
+def gitignore_set(
+    ctx: typer.Context,
+    content: Annotated[
+        str | None,
+        typer.Option("--content", "-c", help="New .gitignore content; '-' reads it from stdin."),
+    ] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Replace the vault-root .gitignore content."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    body = {"content": _require_gitignore_content(content)}
+    flags.emit(client_mod.call(flags.client(), "PUT", "/vault/git/gitignore", body=body))
+
+
 @vault_app.command("write-daily")
 def write_daily(
     ctx: typer.Context,

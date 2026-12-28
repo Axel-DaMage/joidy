@@ -4,6 +4,7 @@ The worker control surface itself is mocked (``routers.vault._worker_git``);
 the git execution lives in the worker and is covered by worker/tests.
 """
 
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import routers.vault as vault_router
@@ -310,3 +311,32 @@ def test_conditions_reset_restores_defaults(client: TestClient, db_session):
     assert body["commitMessage"] == "vault sync: {{date}}"
     link = db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "default").first()
     assert link is not None and link.conditions is None
+
+
+# ── Vault .gitignore quick editor (#772 review) ─────────────────────────
+
+
+def test_gitignore_roundtrip(client: TestClient):
+    resp = client.get("/vault/git/gitignore")
+    assert resp.status_code == 200
+    assert resp.json() == {"content": "", "exists": False}
+
+    content = ".obsidian/\n*.tmp\n"
+    put = client.put("/vault/git/gitignore", json={"content": content})
+    assert put.status_code == 200
+    assert put.json() == {"content": content, "exists": True}
+
+    vault = Path(vault_router.settings.obsidian_vault_path)
+    assert (vault / ".gitignore").read_text(encoding="utf-8") == content
+    assert client.get("/vault/git/gitignore").json() == {"content": content, "exists": True}
+
+
+def test_gitignore_rejects_symlinked_file(client: TestClient):
+    vault = Path(vault_router.settings.obsidian_vault_path)
+    outside = vault.parent / "outside-gitignore-target"
+    outside.write_text("outside\n", encoding="utf-8")
+    (vault / ".gitignore").symlink_to(outside)
+
+    assert client.get("/vault/git/gitignore").status_code == 503
+    assert client.put("/vault/git/gitignore", json={"content": "replacement\n"}).status_code == 503
+    assert outside.read_text(encoding="utf-8") == "outside\n"

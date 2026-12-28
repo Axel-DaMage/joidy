@@ -139,6 +139,34 @@ def test_vault_conditions_reset(invoke, api):
     assert req.url.path == "/vault/git/conditions/reset"
 
 
+GITIGNORE_RESP = {"content": ".obsidian/\n*.tmp\n", "exists": True}
+
+
+def test_vault_gitignore_get(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=GITIGNORE_RESP)
+    result = invoke("vault", "gitignore", "get")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "GET"
+    assert req.url.path == "/vault/git/gitignore"
+    assert output_json(result)["content"] == ".obsidian/\n*.tmp\n"
+
+
+def test_vault_gitignore_set_from_stdin(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=GITIGNORE_RESP)
+    result = invoke("vault", "gitignore", "set", "--content", "-", stdin=".obsidian/\n*.tmp\n")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "PUT"
+    assert req.url.path == "/vault/git/gitignore"
+    assert last_body(api) == {"content": ".obsidian/\n*.tmp\n"}
+
+
+def test_vault_gitignore_set_requires_content(invoke):
+    result = invoke("vault", "gitignore", "set", stdin="")
+    assert result.exit_code == 2
+
+
 def test_vault_init_repo(invoke, api):
     resp_payload = {
         "ok": True,

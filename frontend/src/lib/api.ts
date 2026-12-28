@@ -2842,6 +2842,10 @@ export const api = {
         undefined,
         { silent: true }
       ),
+    getGitignore: () =>
+      req<VaultGitignoreResponse>('GET', '/vault/git/gitignore', undefined, { silent: true }),
+    updateGitignore: (data: { content: string }) =>
+      req<VaultGitignoreResponse>('PUT', '/vault/git/gitignore', data),
   },
 };
 
@@ -2881,6 +2885,11 @@ export interface GitSyncConditionsPatch {
   autoPull?: Partial<AutoPullConditions>;
   commitMessage?: string;
   ignoreObsidianGitConfig?: boolean;
+}
+
+export interface VaultGitignoreResponse {
+  content: string;
+  exists: boolean;
 }
 
 export interface VaultGitSchedule {

@@ -1,14 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, cleanup, waitFor, fireEvent } from '@testing-library/svelte';
 
-const { getConditionsMock, updateConditionsMock, resetConditionsMock, getStatusMock } = vi.hoisted(
-  () => ({
-    getConditionsMock: vi.fn(),
-    updateConditionsMock: vi.fn(),
-    resetConditionsMock: vi.fn(),
-    getStatusMock: vi.fn(),
-  })
-);
+const {
+  getConditionsMock,
+  updateConditionsMock,
+  resetConditionsMock,
+  getStatusMock,
+  getGitignoreMock,
+  updateGitignoreMock,
+} = vi.hoisted(() => ({
+  getConditionsMock: vi.fn(),
+  updateConditionsMock: vi.fn(),
+  resetConditionsMock: vi.fn(),
+  getStatusMock: vi.fn(),
+  getGitignoreMock: vi.fn(),
+  updateGitignoreMock: vi.fn(),
+}));
 
 vi.mock('$lib/api', () => ({
   api: {
@@ -17,6 +24,8 @@ vi.mock('$lib/api', () => ({
       updateConditions: updateConditionsMock,
       resetConditions: resetConditionsMock,
       getStatus: getStatusMock,
+      getGitignore: getGitignoreMock,
+      updateGitignore: updateGitignoreMock,
     },
   },
 }));
@@ -44,6 +53,8 @@ describe('SettingsVaultGitConditions (#772)', () => {
       autoPull: { ...DEFAULT_COND.autoPull, ...(patch.autoPull ?? {}) },
     }));
     resetConditionsMock.mockResolvedValue(structuredClone(DEFAULT_COND));
+    getGitignoreMock.mockResolvedValue({ content: '.obsidian/\n', exists: true });
+    updateGitignoreMock.mockImplementation(async ({ content }) => ({ content, exists: true }));
     getStatusMock.mockResolvedValue({
       ok: true,
       linked: true,
@@ -94,5 +105,17 @@ describe('SettingsVaultGitConditions (#772)', () => {
 
     await fireEvent.click(getByText('Restablecer'));
     await waitFor(() => expect(resetConditionsMock).toHaveBeenCalledTimes(1));
+  });
+
+  it('edits and saves the vault .gitignore from the auto-commit section', async () => {
+    const { getByLabelText, getByText } = render(SettingsVaultGitConditions);
+    await waitFor(() => expect(getByText('Editar .gitignore')).toBeTruthy());
+
+    const editor = getByLabelText('Contenido de .gitignore') as HTMLTextAreaElement;
+    await fireEvent.input(editor, { target: { value: '.obsidian/\n*.tmp\n' } });
+    await fireEvent.click(getByText('Guardar .gitignore'));
+
+    await waitFor(() => expect(updateGitignoreMock).toHaveBeenCalledTimes(1));
+    expect(updateGitignoreMock.mock.calls[0][0]).toEqual({ content: '.obsidian/\n*.tmp\n' });
   });
 });

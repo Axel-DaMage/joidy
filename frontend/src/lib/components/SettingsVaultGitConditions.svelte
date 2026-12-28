@@ -36,6 +36,12 @@
   let savedConditions = $state<GitSyncConditions>(structuredClone(DEFAULT_CONDITIONS));
   let schedule = $state<VaultGitSchedule | null>(null);
   let obsidianGitDetected = $state(false);
+  let gitignoreContent = $state('');
+  let gitignoreExists = $state(false);
+  let gitignoreUnavailable = $state(false);
+  let gitignoreSaving = $state(false);
+  let gitignoreFeedback = $state('');
+  let gitignoreError = $state('');
   let loading = $state(true);
   let saving = $state(false);
   let feedback = $state('');
@@ -66,6 +72,11 @@
       conditions.autoPush.intervalMin
     )
   );
+
+  function selectAllOnFocus(event: FocusEvent) {
+    const input = event.currentTarget as HTMLInputElement;
+    setTimeout(() => input.select());
+  }
 
   function parseOptionalInt(raw: string): number | null {
     const trimmed = raw.trim();
@@ -102,14 +113,20 @@
     loading = true;
     errorMsg = '';
     try {
-      const [cond, status] = await Promise.all([
+      const [cond, status, gitignore] = await Promise.all([
         api.vaultGit.getConditions(),
         api.vaultGit.getStatus().catch(() => null),
+        api.vaultGit.getGitignore().catch(() => null),
       ]);
       conditions = cond;
       savedConditions = structuredClone(cond);
       obsidianGitDetected = Boolean(status?.worker?.obsidian_git_detected);
       schedule = status?.worker?.schedule ?? null;
+      gitignoreUnavailable = gitignore === null;
+      if (gitignore) {
+        gitignoreContent = gitignore.content;
+        gitignoreExists = gitignore.exists;
+      }
     } catch {
       errorMsg = $_('settings.vault.gitConditions.loadError');
     } finally {
@@ -137,6 +154,23 @@
       errorMsg = $_('settings.vault.gitConditions.saveError');
     } finally {
       saving = false;
+    }
+  }
+
+  async function saveGitignore() {
+    gitignoreSaving = true;
+    gitignoreFeedback = '';
+    gitignoreError = '';
+    try {
+      const updated = await api.vaultGit.updateGitignore({ content: gitignoreContent });
+      gitignoreContent = updated.content;
+      gitignoreExists = updated.exists;
+      gitignoreUnavailable = false;
+      gitignoreFeedback = $_('settings.vault.gitConditions.gitignoreSaved');
+    } catch {
+      gitignoreError = $_('settings.vault.gitConditions.gitignoreSaveError');
+    } finally {
+      gitignoreSaving = false;
     }
   }
 
@@ -197,10 +231,12 @@
           <label class="field">
             <span>{$_('settings.vault.gitConditions.intervalMin')}</span>
             <input
-              type="number"
-              min="1"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
               class="setting-input mono"
               value={conditions.autoCommit.intervalMin ?? ''}
+              onfocus={selectAllOnFocus}
               oninput={(e) => {
                 conditions.autoCommit.intervalMin = parseOptionalInt(
                   (e.currentTarget as HTMLInputElement).value
@@ -211,10 +247,12 @@
           <label class="field">
             <span>{$_('settings.vault.gitConditions.onChanges')}</span>
             <input
-              type="number"
-              min="1"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
               class="setting-input mono"
               value={conditions.autoCommit.onChanges ?? ''}
+              onfocus={selectAllOnFocus}
               oninput={(e) => {
                 conditions.autoCommit.onChanges = parseOptionalInt(
                   (e.currentTarget as HTMLInputElement).value
@@ -225,11 +263,13 @@
           <label class="field">
             <span>{$_('settings.vault.gitConditions.onIdleSec')}</span>
             <input
-              type="number"
-              min="1"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
               class="setting-input mono"
               placeholder={$_('settings.vault.gitConditions.optional')}
               value={conditions.autoCommit.onIdleSec ?? ''}
+              onfocus={selectAllOnFocus}
               oninput={(e) => {
                 conditions.autoCommit.onIdleSec = parseOptionalInt(
                   (e.currentTarget as HTMLInputElement).value
@@ -238,6 +278,44 @@
             />
           </label>
         </div>
+        <details class="gitignore-quick">
+          <summary>
+            <span>{$_('settings.vault.gitConditions.gitignoreQuick')}</span>
+            {#if !gitignoreExists && !gitignoreUnavailable}
+              <span class="gitignore-badge">{$_('settings.vault.gitConditions.gitignoreNew')}</span>
+            {/if}
+          </summary>
+          <p class="hint">{$_('settings.vault.gitConditions.gitignoreHelp')}</p>
+          {#if gitignoreUnavailable}
+            <p class="feedback-err">{$_('settings.vault.gitConditions.gitignoreLoadError')}</p>
+          {:else}
+            <textarea
+              class="setting-input mono gitignore-input"
+              rows="7"
+              bind:value={gitignoreContent}
+              aria-label={$_('settings.vault.gitConditions.gitignoreEditor')}
+              placeholder=".obsidian/&#10;*.tmp&#10;trash/"
+            ></textarea>
+            <div class="gitignore-actions">
+              <button
+                type="button"
+                class="btn-secondary"
+                disabled={gitignoreSaving}
+                onclick={saveGitignore}
+              >
+                {gitignoreSaving
+                  ? $_('settings.vault.gitConditions.saving')
+                  : $_('settings.vault.gitConditions.saveGitignore')}
+              </button>
+            </div>
+            {#if gitignoreFeedback}
+              <p class="feedback-ok">{gitignoreFeedback}</p>
+            {/if}
+            {#if gitignoreError}
+              <p class="feedback-err">{gitignoreError}</p>
+            {/if}
+          {/if}
+        </details>
         <label class="toggle-row sub-toggle">
           <span>{$_('settings.vault.gitConditions.onSave')}</span>
           <input type="checkbox" bind:checked={conditions.autoCommit.onSave} />
@@ -260,10 +338,12 @@
           <label class="field">
             <span>{$_('settings.vault.gitConditions.intervalMin')}</span>
             <input
-              type="number"
-              min="1"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
               class="setting-input mono"
               value={conditions.autoPush.intervalMin ?? ''}
+              onfocus={selectAllOnFocus}
               oninput={(e) => {
                 conditions.autoPush.intervalMin = parseOptionalInt(
                   (e.currentTarget as HTMLInputElement).value
@@ -274,11 +354,13 @@
           <label class="field">
             <span>{$_('settings.vault.gitConditions.onCommits')}</span>
             <input
-              type="number"
-              min="1"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
               class="setting-input mono"
               placeholder={$_('settings.vault.gitConditions.optional')}
               value={conditions.autoPush.onCommits ?? ''}
+              onfocus={selectAllOnFocus}
               oninput={(e) => {
                 conditions.autoPush.onCommits = parseOptionalInt(
                   (e.currentTarget as HTMLInputElement).value
@@ -309,11 +391,13 @@
           <label class="field">
             <span>{$_('settings.vault.gitConditions.intervalMin')}</span>
             <input
-              type="number"
-              min="1"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
               class="setting-input mono"
               placeholder={$_('settings.vault.gitConditions.disabled')}
               value={conditions.autoPull.intervalMin ?? ''}
+              onfocus={selectAllOnFocus}
               oninput={(e) => {
                 conditions.autoPull.intervalMin = parseOptionalInt(
                   (e.currentTarget as HTMLInputElement).value
@@ -456,6 +540,46 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
     gap: 8px;
+  }
+
+  .gitignore-quick {
+    border-top: 1px solid var(--border);
+    padding-top: 7px;
+  }
+
+  .gitignore-quick summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .gitignore-badge {
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-full);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 9px;
+    font-weight: 500;
+  }
+
+  .gitignore-input {
+    margin-top: 6px;
+    min-height: 110px;
+    resize: vertical;
+    line-height: 1.45;
+    white-space: pre;
+  }
+
+  .gitignore-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 6px;
   }
 
   .field {

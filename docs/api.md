@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-279 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
+281 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -525,6 +525,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/vault/git/conditions` | JWT | Return per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | — | `GitSyncConditions` |
 | PUT | `/vault/git/conditions` | JWT | Update per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | `GitSyncConditions` | `GitSyncConditions` |
 | POST | `/vault/git/conditions/reset` | JWT | Reset per-vault git-sync trigger conditions to defaults; always 200 (#772). | `vault_id` | — | `GitSyncConditions` |
+| GET | `/vault/git/gitignore` | JWT | Read the vault-root `.gitignore` for the Git Sync settings editor. | — | — | — |
+| PUT | `/vault/git/gitignore` | JWT | Write the vault-root `.gitignore` from the Git Sync settings editor. | — | `VaultGitignorePayload` | — |
 | GET | `/vault/git/internal/link` | JWT | Worker-facing link lookup: repo coordinates, resolved auth token, and conditions. | `vault_id` | — | — |
 | POST | `/vault/git/internal/state` | JWT | Worker-facing sync-state report: persisted + broadcast as `vault.git.status` (and `notify_git_conflict` on conflicts) over WebSocket (#768, #772). | — | `VaultGitStateReport` | — |
 

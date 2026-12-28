@@ -3,8 +3,10 @@
 import asyncio
 import json
 import logging
+import os
+import stat
 from datetime import datetime
-from typing import Any
+from typing import IO, Any, Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -124,6 +126,12 @@ class GitSyncConditions(BaseModel):
     ignoreObsidianGitConfig: bool = False
 
 
+class VaultGitignorePayload(BaseModel):
+    """Vault-root ``.gitignore`` content edited from Git Sync settings."""
+
+    content: str = Field(max_length=20000)
+
+
 _UNLINKED_CONDITIONS_PREFIX = "vault_git_conditions:"
 
 
@@ -201,6 +209,43 @@ def _write_raw_conditions(db: Session, vault_id: str, conditions: GitSyncConditi
         else:
             row.value = serialized
     db.commit()
+
+
+def _open_vault_gitignore(mode: Literal["r", "w"]) -> IO[str]:
+    """Open the vault-root ``.gitignore`` without following a leaf symlink."""
+    vault = settings.obsidian_vault_path
+    if not vault:
+        raise PermissionError("Vault path is not configured")
+    vault_real = os.path.realpath(vault)
+    if not os.path.isdir(vault_real):
+        raise PermissionError("Vault path is not a directory")
+
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    dir_fd = os.open(vault_real, dir_flags)
+    try:
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        if mode == "r":
+            file_flags = os.O_RDONLY | nofollow
+        elif mode == "w":
+            file_flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow
+        else:
+            raise ValueError(f"Unsupported mode: {mode}")
+        file_fd = os.open(".gitignore", file_flags, 0o666, dir_fd=dir_fd)
+    finally:
+        os.close(dir_fd)
+
+    try:
+        if not stat.S_ISREG(os.fstat(file_fd).st_mode):
+            raise PermissionError(".gitignore is not a regular file")
+        return os.fdopen(file_fd, mode, encoding="utf-8")
+    except BaseException:
+        os.close(file_fd)
+        raise
+
+
+def _vault_gitignore_unavailable(exc: Exception) -> HTTPException:
+    logger.warning("Vault .gitignore unavailable: %s", type(exc).__name__)
+    return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Vault not ready")
 
 
 class VaultGitStateReport(BaseModel):
@@ -453,6 +498,32 @@ async def reset_vault_git_conditions(
     db.commit()
     await _notify_worker_reload()
     return GitSyncConditions()
+
+
+@router.get("/git/gitignore")
+def get_vault_gitignore() -> Any:
+    """Read the vault-root ``.gitignore`` for the Git Sync settings editor."""
+    try:
+        with _open_vault_gitignore("r") as f:
+            content = f.read()
+    except FileNotFoundError:
+        return {"content": "", "exists": False}
+    except OSError as exc:
+        raise _vault_gitignore_unavailable(exc) from exc
+    return {"content": content, "exists": True}
+
+
+@router.put("/git/gitignore")
+def update_vault_gitignore(payload: VaultGitignorePayload) -> Any:
+    """Write the vault-root ``.gitignore`` from the Git Sync settings editor."""
+    if "\x00" in payload.content:
+        raise HTTPException(status_code=422, detail="Invalid .gitignore content")
+    try:
+        with _open_vault_gitignore("w") as f:
+            f.write(payload.content)
+    except OSError as exc:
+        raise _vault_gitignore_unavailable(exc) from exc
+    return {"content": payload.content, "exists": True}
 
 
 @router.get("/git/internal/link", dependencies=[Depends(_require_internal)])
