@@ -11,13 +11,17 @@
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
-  import { ArrowLeft, Archive, Trash2, ArchiveRestore, MailOpen, Reply, Paperclip, Download } from '$lib/icons';
+  import { ArrowLeft, Archive, Trash2, ArchiveRestore, MailOpen, Reply, ArrowRight, Star, Paperclip, Download } from '$lib/icons';
 
   interface Props {
     message: GmailMessage;
     canModify: boolean;
     canSend: boolean;
+    /** Star endpoint exists on this backend — interactive star control. */
+    canStar?: boolean;
     loading?: boolean;
+    /** Show the "back to list" button — mobile full-screen reader only (#2090). */
+    showBack?: boolean;
     onBack: () => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onArchive: (message: GmailMessage) => void;
@@ -28,24 +32,33 @@
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onToggleRead: (message: GmailMessage) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onToggleStar?: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onReply: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onForward?: (message: GmailMessage) => void;
   }
 
   const {
     message,
     canModify,
     canSend,
+    canStar = false,
     loading = false,
+    showBack = true,
     onBack,
     onArchive,
     onTrash,
     onUntrash,
     onToggleRead,
+    onToggleStar,
     onReply,
+    onForward,
   }: Props = $props();
 
   const inTrash = $derived((message.label_ids || []).includes('TRASH'));
   const isUnread = $derived((message.label_ids || []).includes('UNREAD'));
+  const isStarred = $derived((message.label_ids || []).includes('STARRED'));
 
   /**
    * body_html is RAW sender-controlled HTML — sanitize before {@html}.
@@ -81,11 +94,27 @@
 
 <div class="gmail-view">
   <div class="gmail-view-toolbar">
-    <button class="back-btn" onclick={onBack}>
-      <ArrowLeft size={15} /> {$t('gmail.back')}
-    </button>
-    {#if canModify}
+    {#if showBack}
+      <button class="back-btn" onclick={onBack}>
+        <ArrowLeft size={15} /> {$t('gmail.back')}
+      </button>
+    {:else}
+      <span class="toolbar-spacer" aria-hidden="true"></span>
+    {/if}
+    {#if canModify || canSend}
       <div class="gmail-view-actions">
+        {#if canModify && canStar && onToggleStar}
+          <button
+            class={['star-toggle', { starred: isStarred }]}
+            onclick={() => onToggleStar(message)}
+            title={isStarred ? $t('gmail.unstar') : $t('gmail.star')}
+            aria-label={isStarred ? $t('gmail.unstar') : $t('gmail.star')}
+            aria-pressed={isStarred}
+          >
+            <Star size={14} />
+          </button>
+        {/if}
+        {#if canModify}
         <button onclick={() => onToggleRead(message)} title={isUnread ? $t('gmail.markRead') : $t('gmail.markUnread')}>
           <MailOpen size={14} /> {isUnread ? $t('gmail.markRead') : $t('gmail.markUnread')}
         </button>
@@ -101,10 +130,16 @@
             <Trash2 size={14} /> {$t('gmail.trash')}
           </button>
         {/if}
+        {/if}
         {#if canSend}
           <button onclick={() => onReply(message)}>
             <Reply size={14} /> {$t('gmail.reply')}
           </button>
+          {#if onForward}
+            <button class="fwd-btn" onclick={() => onForward(message)}>
+              <ArrowRight size={14} /> {$t('gmail.forward')}
+            </button>
+          {/if}
         {/if}
       </div>
     {/if}
@@ -166,7 +201,7 @@
           </div>
           <ul>
             {#each message.attachments as att (att.attachment_id ?? att.filename ?? att.part_id)}
-              {@const key = att.attachment_id || att.filename || ''}
+              {const key = $derived(att.attachment_id || att.filename || '')}
               <li class="attachment-item">
                 <span class="attachment-name" title={att.filename || ''}>
                   {att.filename || $t('gmail.noSubject')}
@@ -247,6 +282,19 @@
   .gmail-view-actions button:hover {
     color: var(--text-primary);
     border-color: var(--accent);
+  }
+
+  .gmail-view-actions .star-toggle.starred {
+    color: var(--xp, #c8a96e);
+    border-color: var(--xp, #c8a96e);
+  }
+
+  .gmail-view-actions .star-toggle.starred :global(svg) {
+    fill: currentColor;
+  }
+
+  .toolbar-spacer {
+    flex: 0 0 auto;
   }
 
   .loading-state {

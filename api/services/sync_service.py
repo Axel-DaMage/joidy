@@ -20,7 +20,7 @@ from config import settings
 from models.note import Note
 from models.sync_state import SyncState
 from services.note_service import update_note
-from services.vault_paths import resolve_confined_source_path
+from services.vault_paths import open_confined_vault_file, resolve_confined_source_path
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ def resolve_conflict(
             return {"status": "error", "message": "Cannot read remote vault file"}
 
         try:
-            with open(full_path, encoding="utf-8") as f:
+            with open_confined_vault_file(full_path, "r") as f:
                 remote_content = f.read()
         except Exception:
             logger.warning("[sync] keep_remote: cannot read %s", full_path, exc_info=True)

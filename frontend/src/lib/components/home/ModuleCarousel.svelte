@@ -92,8 +92,7 @@
   <div class="module-dots">
     {#each MODULES as _, idx (idx)}
       <button
-        class="dot"
-        class:active={idx === moduleIdx}
+        class={['dot', { active: idx === moduleIdx }]}
         onclick={() => {
           slideDir = idx > moduleIdx ? 1 : -1;
           moduleIdx = idx;
@@ -108,8 +107,7 @@
       <span class="stage-preview-label mono">{$t('home.stagePreview')}</span>
       {#each [0, 1, 2, 3, 4, 5, 6] as s (s)}
         <button
-          class="stage-btn mono"
-          class:active={previewStage === s}
+          class={['stage-btn mono', { active: previewStage === s }]}
           onclick={() => (previewStage = previewStage === s ? null : s)}
           aria-label={$t('home.stagePreviewLabel', { values: { n: s } })}
           title={$t('home.stagePreviewLabel', { values: { n: s } })}

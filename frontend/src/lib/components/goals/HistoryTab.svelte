@@ -1,28 +1,46 @@
 <script lang="ts">
-  // "Historial" tab extracted from the /goals page (#1271 slice). The four
-  // filter states arrive as $bindable props — the page keeps owning their
+  // "Historial" tab extracted from the /goals page (#1271 slice). The filter
+  // states arrive as $bindable props — the page keeps owning their
   // persistence (onMount restore, savePref/patchUserSettings effects and the
   // syncToday midnight rollover); this component owns all render/interaction.
-  import { Calendar, Check, X, Ban, Flame, Percent, SlidersHorizontal, History as HistoryIcon } from '$lib/icons';
+  import {
+    Calendar,
+    Check,
+    X,
+    Ban,
+    Flame,
+    Percent,
+    Search,
+    ChartColumn,
+    History as HistoryIcon,
+  } from '$lib/icons';
   import type { Goal } from '$lib/api';
   import { SvelteMap } from 'svelte/reactivity';
   import StreakIcon from '$lib/components/StreakIcon.svelte';
   import {
     buildHistoryEvents,
+    buildHistoryTrend,
     computeHistoryStats,
     daysBeforeKey,
+    daysOpen,
     groupHistoryEvents,
+    groupHistoryMonths,
     HISTORY_DEFAULT_RANGE,
     HISTORY_RANGE_LABEL_KEYS,
     HISTORY_RANGE_OPTIONS,
     HISTORY_STATE_FILTERS,
     HISTORY_STATE_LABEL_KEYS,
+    type HistoryCounts,
     type HistoryEvent,
+    type HistoryEventKind,
     type HistoryStateFilter,
   } from '$lib/utils/goalsHistory';
+  import { goalPriorityLabel } from '$lib/utils/goalTriage';
+  import { parseLocalDate } from '$lib/utils/date';
   import { logger } from '$lib/utils/logger';
+  import { rise, staggerDelay } from '$lib/utils/motion';
   import { t } from 'svelte-i18n';
-  import { getLocale } from '$lib/stores/locale';
+  import { locale } from '$lib/stores/locale';
 
   interface Props {
     goals: Goal[];
@@ -34,8 +52,6 @@
     /** Persisted by the page in `goalsUi` (#1669). */
     historyStateFilter: HistoryStateFilter;
     /** Persisted by the page in `goalsUi` (#1669). */
-    historyGoalFilter: number | null;
-    /** Persisted by the page in `goalsUi` (#1669). */
     historyRangeDays: number;
     getGoalColor: (goal: Goal) => string;
     TEMPORALITY_LABELS: Record<string, string>;
@@ -43,17 +59,8 @@
     onOpen: (goal: Goal) => void;
   }
 
-  let {
-    goals,
-    todayIso,
-    selectedHistoryDate = $bindable(),
-    historyStateFilter = $bindable(),
-    historyGoalFilter = $bindable(),
-    historyRangeDays = $bindable(),
-    getGoalColor,
-    TEMPORALITY_LABELS,
-    onOpen,
-  }: Props = $props();
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
+  let { goals, todayIso, selectedHistoryDate = $bindable(), historyStateFilter = $bindable(), historyRangeDays = $bindable(), getGoalColor, TEMPORALITY_LABELS, onOpen }: Props = $props();
 
   // Lazy-load the StreakHeatmap (calendar family) so it is split into a
   // separate chunk and only downloaded when the history tab is active — the
@@ -120,783 +127,718 @@
   });
 
   // ── Feed model (#1669) ──
-  // Timeline/agenda model: each goal contributes at most one feed entry from
-  // its terminal state. The feed groups entries by local day (newest first)
-  // and the heatmap acts as a navigator that scrolls the feed to the day.
+  // Each goal contributes at most one feed entry from its terminal state. The
+  // heatmap acts as a navigator that scrolls the feed to the picked day.
   const historyEvents: HistoryEvent[] = $derived(buildHistoryEvents(goals));
 
-  const historyRangeStart = $derived.by(() =>
+  const historyRangeStart = $derived(
     historyRangeDays <= 0 ? null : daysBeforeKey(todayIso, historyRangeDays)
   );
 
-  // Events scoped by period + goal — the summary strip ignores the state
-  // filter so it always describes the whole selected period.
-  const historyScopedEvents = $derived(
-    historyEvents.filter(
+  let query = $state('');
+  const fold = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/\p{Diacritic}/gu, '')
+      .toLowerCase();
+
+  // Scoped by period + search. KPIs, trend and chip counts ignore the state
+  // filter so they always describe the whole selected period.
+  const scopedEvents = $derived.by(() => {
+    const q = fold(query.trim());
+    return historyEvents.filter(
       (e) =>
-        (historyGoalFilter === null || e.goal.id === historyGoalFilter) &&
-        (!historyRangeStart || e.date >= historyRangeStart)
-    )
+        (!historyRangeStart || e.date >= historyRangeStart) && (!q || fold(e.goal.title).includes(q))
+    );
+  });
+
+  const filteredEvents = $derived(
+    scopedEvents.filter((e) => historyStateFilter === 'ALL' || e.kind === historyStateFilter)
+  );
+  const months = $derived(groupHistoryMonths(groupHistoryEvents(filteredEvents)));
+  const stats = $derived(computeHistoryStats(scopedEvents));
+  const trend = $derived(buildHistoryTrend(scopedEvents, historyRangeDays, todayIso));
+  const trendMax = $derived(
+    Math.max(1, ...trend.buckets.map((b) => b.completed + b.failed + b.cancelled))
   );
 
-  const filteredHistoryEvents = $derived(
-    historyScopedEvents.filter(
-      (e) => historyStateFilter === 'ALL' || e.kind === historyStateFilter
-    )
+  const stateCounts: Record<HistoryStateFilter, number> = $derived({
+    ALL: scopedEvents.length,
+    COMPLETED: stats.completed,
+    FAILED: stats.failed,
+    CANCELLED: stats.cancelled,
+  });
+
+  const filtersActive = $derived(
+    historyStateFilter !== 'ALL' || query !== '' || historyRangeDays !== HISTORY_DEFAULT_RANGE
   );
 
-  // Chronological agenda groups for the feed column.
-  const historyGroups = $derived(groupHistoryEvents(filteredHistoryEvents));
-
-  // Goal filter only lists goals that actually produced history entries.
-  const historyGoalOptions = $derived(
-    [...new Map(historyEvents.map((e) => [e.goal.id, e.goal])).values()].sort((a, b) =>
-      a.title.localeCompare(b.title)
-    )
-  );
-
-  // Summary strip: per-period KPIs in the analytics card language.
-  const historyStats = $derived(computeHistoryStats(historyScopedEvents));
-
-  const historyFiltersActive = $derived(
-    historyStateFilter !== 'ALL' ||
-      historyGoalFilter !== null ||
-      historyRangeDays !== HISTORY_DEFAULT_RANGE
-  );
-
-  function clearHistoryFilters() {
+  function clearFilters() {
     historyStateFilter = 'ALL';
-    historyGoalFilter = null;
+    query = '';
     historyRangeDays = HISTORY_DEFAULT_RANGE;
+  }
+
+  // A day without outcomes has nothing to highlight; a solid fill on it would
+  // read as an outcome.
+  const highlightedDate = $derived(
+    historyEvents.some((e) => e.date === selectedHistoryDate) ? selectedHistoryDate : null
+  );
+
+  /** Picking a day whose events are filtered out widens the filters to show it. */
+  function pickDay(date: string) {
+    selectedHistoryDate = date;
+    if (filteredEvents.some((e) => e.date === date)) return;
+    if (!historyEvents.some((e) => e.date === date)) return;
+    historyStateFilter = 'ALL';
+    query = '';
+    if (historyRangeStart && date < historyRangeStart) historyRangeDays = 0;
   }
 
   let historyFeedEl = $state<HTMLElement | null>(null);
 
-  // Heatmap → feed navigation: picking a day scrolls its agenda group into
-  // view and marks it selected. Honors prefers-reduced-motion (#1657).
+  // Heatmap → feed navigation. Honors prefers-reduced-motion (#1657).
   $effect(() => {
     const el = historyFeedEl;
     const date = selectedHistoryDate;
-    const groups = historyGroups;
-    if (!el || !date || groups.length === 0) return;
+    if (!el || !date || months.length === 0) return;
     const group = el.querySelector(`[data-hist-date="${date}"]`);
     if (!(group instanceof HTMLElement)) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     group.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   });
 
-  function formatHistoryDate(iso: string | null): string {
-    if (!iso) return '';
-    const [y, m, d] = iso.split('-').map(Number);
-    const date = new Date(y, m - 1, d);
-    const label = date.toLocaleDateString(getLocale(), {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-    return label.charAt(0).toUpperCase() + label.slice(1);
+  function formatDay(iso: string, options: Intl.DateTimeFormatOptions): string {
+    return parseLocalDate(iso).toLocaleDateString($locale, options);
   }
+
+  const bucketLabel = (start: string) =>
+    formatDay(
+      start,
+      trend.unit === 'month' ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' }
+    );
+
+  const KIND_META = {
+    COMPLETED: { icon: Check, cls: 'completed', count: 'completed', label: 'goalsPage.completed' },
+    FAILED: { icon: X, cls: 'failed', count: 'failed', label: 'goalsPage.failed' },
+    CANCELLED: {
+      icon: Ban,
+      cls: 'cancelled',
+      count: 'cancelled',
+      label: 'goalsPage.history.cancelled',
+    },
+  } as const satisfies Record<
+    HistoryEventKind,
+    { icon: typeof Check; cls: string; count: keyof HistoryCounts; label: string }
+  >;
+  const KINDS = Object.values(KIND_META);
+
+  const TREND_UNIT_KEYS = {
+    day: 'goalsPage.history.trendDay',
+    week: 'goalsPage.history.trendWeek',
+    month: 'goalsPage.history.trendMonth',
+  };
+
+  const kpis = $derived([
+    {
+      cls: 'rate',
+      icon: Percent,
+      value: stats.effectiveness === null ? '—' : `${stats.effectiveness}%`,
+      label: $t('goalsPage.history.statRate'),
+    },
+    {
+      cls: 'completed',
+      icon: Check,
+      value: stats.completed,
+      label: $t('goalsPage.history.statCompleted'),
+    },
+    { cls: 'failed', icon: X, value: stats.failed, label: $t('goalsPage.history.statFailed') },
+    {
+      cls: 'cancelled',
+      icon: Ban,
+      value: stats.cancelled,
+      label: $t('goalsPage.history.statCancelled'),
+    },
+    {
+      cls: 'streak',
+      icon: Flame,
+      value: $t('goalsPage.history.streakDays', { values: { count: stats.bestStreak } }),
+      label: $t('goalsPage.history.statStreak'),
+    },
+  ]);
 </script>
 
-<!-- Navigator column: annual heatmap + filters -->
-<div class="history-nav-col">
-  <div class="hist-card hist-map-card">
-    <div class="hist-card-header">
-      <span class="hist-card-title">
-        <Calendar size={11} />
-        {$t('goalsPage.yearMap')}
-      </span>
+<div class="hist-kpis" role="group" aria-label={$t('goalsPage.history.statsLabel')}>
+  {#each kpis as k, i (k.cls)}
+    <div class={['hist-kpi', k.cls]} in:rise={{ delay: staggerDelay(i, { step: 30 }) }}>
+      <span class="hist-kpi-icon"><k.icon size={16} /></span>
+      <span class="hist-kpi-val">{k.value}</span>
+      <span class="label">{k.label}</span>
     </div>
-    {#if historyData.length === 0}
-      <div class="empty-state">{$t('goalsPage.noActivityYet')}</div>
-    {:else}
-      <div class="history-heatmap-wrap">
-        {#if StreakHeatmap}
-          <StreakHeatmap
-            history={historyData}
-            color="var(--success)"
-            selectedDate={selectedHistoryDate}
-            onSelect={(date) => (selectedHistoryDate = date)}
-          />
-        {:else if heatmapChunkError}
-          <div class="heatmap-chunk-error caption">
-            <span>{$t('common.loadFailed')}</span>
-            <button class="btn btn-ghost" onclick={loadStreakHeatmap}
-              >{$t('common.retry')}</button
-            >
-          </div>
-        {/if}
+  {/each}
+</div>
+
+<div class="hist-rail">
+  <section class="hist-card">
+    <header class="hist-card-head">
+      <Calendar size={12} />
+      <h3 class="label">{$t('goalsPage.history.calendar')}</h3>
+    </header>
+    {#if StreakHeatmap}
+      <StreakHeatmap
+        history={historyData}
+        color="var(--success)"
+        selectedDate={highlightedDate}
+        onSelect={pickDay}
+        hideTabs
+      />
+    {:else if heatmapChunkError}
+      <div class="heatmap-chunk-error caption">
+        <span>{$t('common.loadFailed')}</span>
+        <button class="btn btn-ghost" onclick={loadStreakHeatmap}>{$t('common.retry')}</button>
       </div>
     {/if}
-  </div>
+  </section>
 
-  <div class="hist-card hist-filters-card">
-    <div class="hist-card-header">
-      <span class="hist-card-title">
-        <SlidersHorizontal size={11} />
-        {$t('goalsPage.history.filters')}
-      </span>
-      {#if historyFiltersActive}
-        <button class="hist-clear-btn" onclick={clearHistoryFilters}>
-          {$t('goalsPage.history.clear')}
-        </button>
+  <section class="hist-card hist-trend">
+    <header class="hist-card-head">
+      <ChartColumn size={12} />
+      <h3 class="label">{$t('goalsPage.history.trend')}</h3>
+      <span class="hist-head-meta caption">{$t(TREND_UNIT_KEYS[trend.unit])}</span>
+    </header>
+    <ul class="hist-bars">
+      {#each trend.buckets as b (b.start)}
+        {const label = $derived(
+          $t('goalsPage.history.bucket', { values: { ...b, date: bucketLabel(b.start) } })
+        )}
+        <li class="hist-bar" title={label}>
+          <span class="visually-hidden">{label}</span>
+          {#each KINDS as k (k.cls)}
+            {#if b[k.count] > 0}
+              <span
+                class={['hist-bar-seg', k.cls]}
+                style:height="{(b[k.count] / trendMax) * 100}%"
+                aria-hidden="true"
+              ></span>
+            {/if}
+          {/each}
+        </li>
+      {/each}
+    </ul>
+    {#if trend.buckets.length > 1}
+      <div class="hist-axis caption" aria-hidden="true">
+        <span>{bucketLabel(trend.buckets[0].start)}</span>
+        <span>{bucketLabel(trend.buckets[trend.buckets.length - 1].start)}</span>
+      </div>
+    {/if}
+  </section>
+</div>
+
+<section class="hist-card hist-feed-card">
+  <div class="hist-toolbar">
+    <label class="hist-search">
+      <Search size={13} />
+      <input
+        type="text"
+        placeholder={$t('goalsPage.history.search')}
+        aria-label={$t('goalsPage.history.search')}
+        bind:value={query}
+      />
+      {#if query}
+        <button
+          type="button"
+          onclick={() => (query = '')}
+          aria-label={$t('goalsPage.history.clearSearch')}><X size={12} /></button
+        >
       {/if}
-    </div>
+    </label>
 
-    <div
-      class="hist-filter-group"
-      role="group"
-      aria-label={$t('goalsPage.history.stateLabel')}
-    >
+    <div class="hist-seg" role="group" aria-label={$t('goalsPage.history.stateLabel')}>
       {#each HISTORY_STATE_FILTERS as s (s)}
         <button
-          class="hist-chip"
-          class:active={historyStateFilter === s}
+          class={{ active: historyStateFilter === s }}
           aria-pressed={historyStateFilter === s}
-          title={$t(HISTORY_STATE_LABEL_KEYS[s])}
           onclick={() => (historyStateFilter = s)}
         >
           {$t(HISTORY_STATE_LABEL_KEYS[s])}
+          <span class="hist-seg-count">{stateCounts[s]}</span>
         </button>
       {/each}
     </div>
 
-    <label class="hist-field">
-      <span class="hist-field-label">{$t('goalsPage.history.goalLabel')}</span>
-      <select class="input" bind:value={historyGoalFilter}>
-        <option value={null}>{$t('goalsPage.history.allGoals')}</option>
-        {#each historyGoalOptions as g (g.id)}
-          <option value={g.id}>{g.title}</option>
-        {/each}
-      </select>
-    </label>
-
-    <div
-      class="hist-filter-group"
-      role="group"
-      aria-label={$t('goalsPage.history.rangeLabel')}
-    >
+    <div class="hist-seg" role="group" aria-label={$t('goalsPage.history.rangeLabel')}>
       {#each HISTORY_RANGE_OPTIONS as r (r)}
         <button
-          class="hist-chip"
-          class:active={historyRangeDays === r}
+          class={{ active: historyRangeDays === r }}
           aria-pressed={historyRangeDays === r}
-          title={$t(HISTORY_RANGE_LABEL_KEYS[r])}
           onclick={() => (historyRangeDays = r)}
         >
           {$t(HISTORY_RANGE_LABEL_KEYS[r])}
         </button>
       {/each}
     </div>
-  </div>
-</div>
 
-<!-- Main column: compact summary bar + chronological agenda feed -->
-<div class="history-main-col">
-  <div class="hist-card hist-feed-card">
-    <div class="hist-card-header">
-      <span class="hist-card-title">
-        <HistoryIcon size={11} />
-        {$t('goalsPage.history.timeline')}
-      </span>
-      <span class="hist-feed-count"
-        >{$t('goalsPage.history.events', {
-          values: { count: filteredHistoryEvents.length },
-        })}</span
-      >
-    </div>
-    <div class="hist-stats" aria-label={$t('goalsPage.history.statsLabel')}>
-      <span class="hist-stat success">
-        <span class="hist-stat-icon"><Check size={11} /></span>
-        <span class="hist-stat-val">{historyStats.completed}</span>
-        <span class="hist-stat-label">{$t('goalsPage.history.statCompleted')}</span>
-      </span>
-      <span class="hist-stat failed">
-        <span class="hist-stat-icon"><X size={11} /></span>
-        <span class="hist-stat-val">{historyStats.failed}</span>
-        <span class="hist-stat-label">{$t('goalsPage.history.statFailed')}</span>
-      </span>
-      <span class="hist-stat cancelled">
-        <span class="hist-stat-icon"><Ban size={11} /></span>
-        <span class="hist-stat-val">{historyStats.cancelled}</span>
-        <span class="hist-stat-label">{$t('goalsPage.history.statCancelled')}</span>
-      </span>
-      <span class="hist-stat rate">
-        <span class="hist-stat-icon"><Percent size={11} /></span>
-        <span class="hist-stat-val"
-          >{historyStats.effectiveness === null
-            ? '—'
-            : `${historyStats.effectiveness}%`}</span
-        >
-        <span class="hist-stat-label">{$t('goalsPage.history.statRate')}</span>
-      </span>
-      <span class="hist-stat streak">
-        <span class="hist-stat-icon"><Flame size={11} /></span>
-        <span class="hist-stat-val"
-          >{$t('goalsPage.history.streakDays', {
-            values: { count: historyStats.bestStreak },
-          })}</span
-        >
-        <span class="hist-stat-label">{$t('goalsPage.history.statStreak')}</span>
-      </span>
-    </div>
-    <div class="hist-feed" bind:this={historyFeedEl}>
-      {#each historyGroups as group (group.date)}
-        {@const doneCount = group.items.filter((e) => e.kind === 'COMPLETED').length}
-        {@const failedCount = group.items.filter((e) => e.kind === 'FAILED').length}
-        {@const cancelledCount = group.items.filter(
-          (e) => e.kind === 'CANCELLED'
-        ).length}
-        <div
-          class="hist-day"
-          data-hist-date={group.date}
-          class:selected={group.date === selectedHistoryDate}
-          class:today={group.date === todayIso}
-        >
-          <button
-            class="hist-day-head"
-            onclick={() => (selectedHistoryDate = group.date)}
-            aria-current={group.date === selectedHistoryDate ? 'date' : undefined}
-          >
-            <span class="hist-day-date">{formatHistoryDate(group.date)}</span>
-            <span class="hist-day-badges">
-              {#if doneCount > 0}
-                <span class="hist-mini success"><Check size={9} />{doneCount}</span>
-              {/if}
-              {#if failedCount > 0}
-                <span class="hist-mini failed"><X size={9} />{failedCount}</span>
-              {/if}
-              {#if cancelledCount > 0}
-                <span class="hist-mini cancelled"><Ban size={9} />{cancelledCount}</span>
-              {/if}
-            </span>
-          </button>
-          <div class="hist-day-items">
-            {#each group.items as ev (`${ev.goal.id}-${ev.kind}`)}
-              <div
-                class="hist-event"
-                class:completed={ev.kind === 'COMPLETED'}
-                class:failed={ev.kind === 'FAILED'}
-                class:cancelled={ev.kind === 'CANCELLED'}
-              >
-                {#if ev.goal.fail_emoji}
-                  <span class="hist-ev-emoji">
-                    <StreakIcon
-                      name={ev.goal.fail_emoji}
-                      size={13}
-                      color={getGoalColor(ev.goal)}
-                    />
-                  </span>
-                {/if}
-                <button
-                  class="hist-ev-title"
-                  onclick={() => onOpen(ev.goal)}
-                  title="{ev.goal.title} · {TEMPORALITY_LABELS[ev.goal.temporality] ||
-                    ev.goal.temporality}"
-                >
-                  {ev.goal.title}
-                </button>
-                {#if ev.time}<span class="hist-ev-time">{ev.time}</span>{/if}
-                <span
-                  class="hist-ev-status"
-                  class:success={ev.kind === 'COMPLETED'}
-                  class:error={ev.kind === 'FAILED'}
-                  class:warning={ev.kind === 'CANCELLED'}
-                >
-                  {#if ev.kind === 'COMPLETED'}
-                    <Check size={10} />{$t('goalsPage.completed')}
-                  {:else if ev.kind === 'FAILED'}
-                    <X size={10} />{$t('goalsPage.failed')}
-                  {:else}
-                    <Ban size={10} />{$t('goalsPage.history.cancelled')}
-                  {/if}
-                </span>
-              </div>
-            {/each}
-          </div>
-        </div>
-      {:else}
-        <div class="history-detail-empty">
-          <div class="history-detail-icon">
-            <HistoryIcon size={40} strokeWidth={1} />
-          </div>
-          <span class="history-detail-msg">{$t('goalsPage.history.empty')}</span>
-          <span class="history-detail-msg hist-empty-hint"
-            >{$t('goalsPage.history.emptyHint')}</span
-          >
-        </div>
-      {/each}
-    </div>
+    {#if filtersActive}
+      <button class="btn btn-ghost hist-clear" onclick={clearFilters}>
+        {$t('goalsPage.history.clear')}
+      </button>
+    {/if}
   </div>
-</div>
+
+  <div class="hist-feed" bind:this={historyFeedEl}>
+    {#each months as m (m.month)}
+      <section>
+        <header class="hist-month">
+          <h3>{formatDay(`${m.month}-01`, { month: 'long', year: 'numeric' })}</h3>
+          {#each KINDS as k (k.cls)}
+            {#if m[k.count] > 0}
+              <span class={['hist-mini', k.cls]}>
+                <k.icon size={11} />{m[k.count]}
+                <span class="visually-hidden">{$t(k.label)}</span>
+              </span>
+            {/if}
+          {/each}
+        </header>
+        {#each m.days as day (day.date)}
+          <div
+            class={[
+              'hist-day',
+              { selected: day.date === selectedHistoryDate, today: day.date === todayIso },
+            ]}
+            data-hist-date={day.date}
+          >
+            <time class="hist-date" datetime={day.date}>
+              <span class="hist-date-num">{parseLocalDate(day.date).getDate()}</span>
+              <span class="label">{formatDay(day.date, { weekday: 'short' })}</span>
+            </time>
+            <div class="hist-items">
+              {#each day.items as ev (ev.goal.id)}
+                {const kind = $derived(KIND_META[ev.kind])}
+                {const open = $derived(daysOpen(ev))}
+                <button
+                  class="hist-event"
+                  style:--goal-color={getGoalColor(ev.goal)}
+                  onclick={() => onOpen(ev.goal)}
+                >
+                  <span class="hist-ev-icon">
+                    {#if ev.goal.fail_emoji}
+                      <StreakIcon name={ev.goal.fail_emoji} size={16} color={getGoalColor(ev.goal)} />
+                    {/if}
+                  </span>
+                  <span class="hist-ev-text">
+                    <span class="hist-ev-title" title={ev.goal.title}>{ev.goal.title}</span>
+                    <span class="hist-ev-meta caption">
+                      {goalPriorityLabel(ev.goal.priority)} · {TEMPORALITY_LABELS[
+                        ev.goal.temporality
+                      ] || ev.goal.temporality}{#if open !== null}&nbsp;· {$t(
+                          'goalsPage.history.daysOpen',
+                          { values: { count: open } }
+                        )}{/if}
+                    </span>
+                  </span>
+                  {#if ev.time}<span class="hist-ev-time">{ev.time}</span>{/if}
+                  <span class={['hist-ev-status', kind.cls]}>
+                    <kind.icon size={12} />{$t(kind.label)}
+                  </span>
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/each}
+      </section>
+    {:else}
+      <div class="hist-empty">
+        <HistoryIcon size={36} strokeWidth={1} />
+        <span>{$t('goalsPage.history.empty')}</span>
+        <span class="caption">{$t('goalsPage.history.emptyHint')}</span>
+      </div>
+    {/each}
+  </div>
+</section>
 
 <style>
-  /* ── History Tab (#1669): navigator rail + summary strip + agenda feed ──
-     NOTE: the outer .history-layout wrapper is rendered by the page (so its
-     scoped selectors keep matching); this block styles everything inside it.
-     The .history-detail-* rules are shared with the planning tab — they also
-     live scoped in the page for that surface. */
-  .empty-state {
-    padding: 32px;
-    text-align: center;
-    color: var(--text-muted);
-    font-size: 14px;
-    background: var(--surface-hover);
+  /* History tab: KPI strip on top, calendar + pace rail, month timeline.
+     The outer .history-layout grid is rendered by the page. */
+  .completed {
+    --kind: var(--success);
+  }
+  .failed {
+    --kind: var(--error);
+  }
+  .cancelled {
+    --kind: var(--warning);
+  }
+  .rate {
+    --kind: var(--xp);
+  }
+  .streak {
+    --kind: var(--today);
+  }
+
+  /* ── KPI strip ── */
+  .hist-kpis {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--s3);
+  }
+  .hist-kpi {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--s3);
+    padding: var(--s3) var(--s4);
+    background: var(--surface);
+    border: 1px solid var(--border);
     border-radius: var(--r);
-    border: 1px dashed var(--border);
+  }
+  .hist-kpi-icon {
+    grid-row: span 2;
+    display: flex;
+    padding: var(--s2);
+    border-radius: var(--r);
+    color: var(--kind);
+    background: color-mix(in srgb, var(--kind) 12%, transparent);
+  }
+  .hist-kpi-val {
+    font-family: var(--font-mono);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--text-primary);
+  }
+  .hist-kpi .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ── Rail ── */
+  .hist-rail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .hist-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    flex-shrink: 0;
+    min-width: 0;
+    padding: var(--s3);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+  }
+  .hist-card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    color: var(--text-muted);
+  }
+  .hist-card-head h3 {
+    margin: 0;
+    font-weight: 700;
+  }
+  .hist-head-meta {
+    margin-left: auto;
   }
   .heatmap-chunk-error {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
-    padding: 24px;
+    gap: var(--s2);
+    padding: var(--s5);
+  }
+  .hist-trend {
+    flex: 1 0 150px;
+  }
+  .hist-bars {
+    flex: 1;
+    min-height: 80px;
+    display: flex;
+    align-items: stretch;
+    gap: 3px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .hist-bar {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 1px;
+    transition: background var(--t-fast);
+  }
+  .hist-bar:hover {
+    background: var(--hover);
+  }
+  .hist-bar-seg {
+    background: color-mix(in srgb, var(--kind) 75%, transparent);
+    border-radius: 1px;
+  }
+  .hist-axis {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* ── Toolbar ── */
+  .hist-feed-card {
+    flex-shrink: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .hist-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+  .hist-search {
+    flex: 1 1 180px;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    height: 32px;
+    padding: 0 var(--s2_5);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+  }
+  .hist-search:focus-within {
+    border-color: var(--accent-border);
+  }
+  .hist-search input {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-primary);
+    background: none;
+    border: none;
+    outline: none;
+  }
+  .hist-search button {
+    display: flex;
+    padding: var(--s1);
+    color: inherit;
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+  .hist-seg {
+    display: flex;
+    height: 32px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+  }
+  .hist-seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1_5);
+    padding: 0 var(--s2_5);
+    font-size: 12px;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    background: none;
+    border: none;
+    border-radius: var(--r);
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast);
+  }
+  .hist-seg button:hover {
+    background: var(--hover);
+  }
+  .hist-seg button.active {
+    color: var(--xp);
+    background: color-mix(in srgb, var(--xp) 14%, transparent);
+  }
+  .hist-seg-count {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    opacity: 0.7;
+  }
+  .hist-clear {
+    height: 32px;
+    font-size: 12px;
+  }
+
+  /* ── Timeline ── */
+  .hist-feed {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .hist-month {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    padding: var(--s2) var(--s2);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .hist-month h3 {
+    margin: 0 auto 0 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .hist-month h3::first-letter {
+    text-transform: uppercase;
+  }
+  .hist-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--kind);
+  }
+  .hist-day {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: var(--s2);
+    padding: var(--s1_5) 0;
+    /* keeps scrollIntoView clear of the sticky month header */
+    scroll-margin-top: 44px;
+    border-bottom: 1px solid var(--border-light);
+  }
+  .hist-day.selected {
+    background: color-mix(in srgb, var(--link) 7%, transparent);
+  }
+  .hist-date {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: var(--s1_5);
+  }
+  .hist-date-num {
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--text-primary);
+  }
+  .hist-day.today .hist-date-num {
+    color: var(--today);
+  }
+  .hist-items {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .hist-event {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    width: 100%;
+    padding: var(--s1_5) var(--s2);
+    text-align: left;
+    background: none;
+    border: none;
+    border-radius: var(--r);
+    cursor: pointer;
+    transition: background var(--t-fast);
+  }
+  .hist-event:hover {
+    background: var(--hover);
+  }
+  .hist-ev-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    font-size: 16px;
+    background: color-mix(in srgb, var(--goal-color) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--goal-color) 35%, transparent);
+    border-radius: var(--r);
+  }
+  .hist-ev-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .hist-ev-title,
+  .hist-ev-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hist-ev-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .hist-ev-time {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
     color: var(--text-muted);
   }
-.history-nav-col {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-  min-height: 0;
-  overflow-y: auto;
-}
-
-/* Card shell in the analytics .ac-card visual language. */
-.hist-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  padding: var(--s3) var(--s4);
-  min-height: 0;
-  transition:
-    border-color var(--t-normal),
-    background var(--t-normal);
-}
-.hist-card:hover {
-  border-color: var(--primary);
-}
-.hist-card-header {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  min-width: 0;
-  flex-shrink: 0;
-}
-.hist-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.hist-clear-btn {
-  margin-left: auto;
-  flex-shrink: 0;
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--link);
-  font-size: 10px;
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-}
-.hist-clear-btn:hover {
-  text-decoration: underline;
-}
-
-.hist-map-card {
-  flex: none;
-  padding: var(--s2) var(--s3);
-  gap: var(--s2);
-}
-.hist-filters-card {
-  padding: var(--s2) var(--s3);
-  gap: var(--s2);
-}
-.history-heatmap-wrap {
-  flex: 1;
-  display: flex;
-  align-items: stretch;
-  min-height: 0;
-}
-
-/* Filters */
-.hist-filter-group {
-  display: flex;
-  flex-wrap: nowrap;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.hist-chip {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 2px;
-  font-size: 10px;
-  font-family: var(--font-mono);
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-muted);
-  background: transparent;
-  border: none;
-  border-right: 1px solid var(--border);
-  border-radius: 0;
-  cursor: pointer;
-  transition:
-    color var(--t-fast),
-    background var(--t-fast);
-}
-.hist-chip:last-child {
-  border-right: none;
-}
-.hist-chip:hover {
-  color: var(--text-primary);
-  background: var(--hover);
-}
-.hist-chip.active {
-  color: var(--text-primary);
-  background: color-mix(in srgb, var(--xp) 12%, transparent);
-}
-.hist-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex-shrink: 0;
-}
-.hist-field-label {
-  font-size: 9px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-}
-.hist-field .input {
-  width: 100%;
-}
-
-.history-main-col {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-  min-height: 0;
-}
-
-/* Compact summary bar: five inline KPIs on a single hairline row inside
-   the feed card — same metrics, a fraction of the vertical cost. */
-.hist-stats {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  column-gap: var(--s4);
-  row-gap: 4px;
-  flex-shrink: 0;
-  padding-bottom: var(--s2);
-  border-bottom: 1px solid var(--border-light);
-  animation: hist-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-.hist-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  white-space: nowrap;
-}
-@keyframes hist-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.hist-stat-icon {
-  display: flex;
-  color: var(--text-muted);
-}
-.hist-stat.success .hist-stat-icon {
-  color: var(--success);
-}
-.hist-stat.failed .hist-stat-icon {
-  color: var(--error);
-}
-.hist-stat.cancelled .hist-stat-icon {
-  color: var(--warning);
-}
-.hist-stat.rate .hist-stat-icon {
-  color: var(--xp);
-}
-.hist-stat.streak .hist-stat-icon {
-  color: var(--today);
-}
-.hist-stat-val {
-  font-size: 12px;
-  font-weight: 700;
-  font-family: var(--font-mono);
-  line-height: 1.1;
-  color: var(--text-primary);
-  white-space: nowrap;
-}
-.hist-stat-label {
-  font-size: 9px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-/* Agenda feed */
-.hist-feed-card {
-  flex: 1;
-  overflow: hidden;
-}
-.hist-feed-count {
-  margin-left: auto;
-  flex-shrink: 0;
-  font-size: 10px;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  white-space: nowrap;
-}
-.hist-feed {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-}
-.hist-day {
-  flex-shrink: 0;
-  border-radius: var(--r);
-  transition: outline-color var(--t-fast);
-}
-.hist-day.selected {
-  outline: 1px solid color-mix(in srgb, var(--link) 60%, transparent);
-  outline-offset: -1px;
-}
-/* Slim sticky divider: the date row pins to the feed top while its events
-   scroll underneath, keeping the agenda context visible at all times. */
-.hist-day-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  width: 100%;
-  padding: 4px 10px;
-  background: var(--surface);
-  border: none;
-  border-bottom: 1px solid var(--border-light);
-  border-radius: var(--r) var(--r) 0 0;
-  cursor: pointer;
-  color: var(--text-primary);
-  transition: background var(--t-fast);
-}
-.hist-day-head:hover {
-  background: color-mix(in srgb, var(--text-primary) 4%, var(--surface));
-}
-.hist-day-date {
-  font-size: 10px;
-  font-weight: 700;
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.hist-day.today .hist-day-date {
-  color: var(--xp);
-}
-.hist-day.selected .hist-day-head {
-  background: color-mix(in srgb, var(--link) 8%, var(--surface));
-}
-.hist-day.selected .hist-day-date {
-  color: var(--link);
-}
-.hist-day-badges {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.hist-mini {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 10px;
-  font-family: var(--font-mono);
-}
-.hist-mini.success {
-  color: var(--success);
-}
-.hist-mini.failed {
-  color: var(--error);
-}
-.hist-mini.cancelled {
-  color: var(--warning);
-}
-.hist-day-items {
-  display: flex;
-  flex-direction: column;
-  padding: 2px 0;
-}
-/* Dense event row (~26px): status lives in the colored left edge + the
-   compact right-hand indicator; temporality moved to the title tooltip. */
-.hist-event {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  font-size: 12px;
-  border-left: 2px solid transparent;
-}
-.hist-event + .hist-event {
-  border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
-}
-.hist-event.completed {
-  border-left-color: var(--success);
-}
-.hist-event.failed {
-  border-left-color: var(--error);
-}
-.hist-event.cancelled {
-  border-left-color: var(--warning);
-}
-.hist-ev-emoji {
-  display: flex;
-  flex-shrink: 0;
-}
-.hist-ev-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.hist-ev-title:hover {
-  color: var(--link);
-}
-.hist-ev-time {
-  flex-shrink: 0;
-  font-size: 10px;
-  font-family: var(--font-mono);
-  color: var(--text-muted);
-}
-.hist-ev-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  font-size: 9px;
-  font-weight: 700;
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-}
-.hist-ev-status.success {
-  color: var(--success);
-}
-.hist-ev-status.error {
-  color: var(--error);
-}
-.hist-ev-status.warning {
-  color: var(--warning);
-}
-.hist-empty-hint {
-  max-width: none;
-  font-size: 11px;
-}
-
-@media (max-width: 900px) {
-  .history-nav-col,
-  .history-main-col {
-    /* column-flow items must not shrink below their content height */
+  .hist-ev-status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s1);
     flex-shrink: 0;
-    overflow: visible;
+    min-width: 104px;
+    padding: 3px var(--s2);
+    font-size: 11px;
+    color: var(--kind);
+    background: color-mix(in srgb, var(--kind) 10%, transparent);
+    border-radius: var(--r);
   }
-  .hist-map-card {
-    flex: none;
+  .hist-empty {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    padding: var(--s5);
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-muted);
   }
-  .hist-feed-card {
-    min-height: 320px;
-  }
-  .hist-feed {
-    /* keep the feed a scrollable region; without a cap it expands to
-       full content height (~1.6k px) inside the page-level scroller */
-    max-height: 60vh;
-  }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .hist-stats {
-    animation: none;
+  @media (max-width: 900px) {
+    .hist-kpis {
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      flex-shrink: 0;
+    }
+    .hist-rail {
+      flex-shrink: 0;
+      overflow: visible;
+    }
+    .hist-feed-card {
+      flex-shrink: 0;
+    }
+    .hist-feed {
+      min-height: 320px;
+      max-height: 70vh;
+    }
+    .hist-seg {
+      max-width: 100%;
+      overflow-x: auto;
+    }
+    .hist-ev-time {
+      display: none;
+    }
+    .hist-ev-status {
+      min-width: 0;
+    }
   }
-}
-
-.history-detail-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s3);
-  flex: 1;
-  height: 100%;
-  padding: var(--s5);
-  text-align: center;
-}
-
-.history-detail-icon {
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0.5;
-}
-
-.history-detail-msg {
-  font-size: 12px;
-  color: var(--text-muted);
-  line-height: 1.6;
-  max-width: 220px;
-}
 </style>

@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Orphaned locale keys (#2119) — the ratchet list.
+#
+# Catalog keys present in the locale JSONs but never referenced under
+# frontend/src/. Pre-existing debt pinned so CI fails on NEW orphans while
+# this burns down; a stale entry means the key is referenced again — retest
+# and tighten with `python3 scripts/check_i18n.py --update`.
+#
+# Format (one entry per line, sorted):
+#   orphan <dotted.key>
+orphan goalEditor.save
+orphan mood.history
+orphan ritual.launch.focusNote
+orphan ritual.launch.note

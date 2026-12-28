@@ -178,6 +178,7 @@
       "tooltip": "Enfoque {focus} · {xp} XP · {notes} notas"
     },
     "editor": {
+      "googleDisconnected": "Google Calendar está desconectado: este bloque se guardará solo en Joidy. Vuelve a conectarlo en Ajustes.",
       "newEvent": "Nuevo evento",
       "editEvent": "Editar evento",
       "editGoogle": "Evento de Google",
@@ -222,8 +223,35 @@
       "unread": "No leídos",
       "starred": "Destacados",
       "spam": "Spam",
-      "trash": "Papelera"
+      "trash": "Papelera",
+      "drafts": "Borradores",
+      "allMail": "Todos"
     },
+    "rail": {
+      "mailboxes": "Buzones",
+      "labels": "Etiquetas"
+    },
+    "openRail": "Abrir buzones",
+    "closeRail": "Cerrar buzones",
+    "resizeRail": "Redimensionar el panel de buzones",
+    "refresh": "Actualizar",
+    "bulk": {
+      "select": "Seleccionar",
+      "selectAll": "Seleccionar todo",
+      "selected": "{count} seleccionados",
+      "clear": "Quitar selección"
+    },
+    "reader": {
+      "title": "Panel de lectura",
+      "empty": "Selecciona un correo para leerlo"
+    },
+    "star": "Destacar",
+    "unstar": "Quitar destacado",
+    "forward": "Reenviar",
+    "forwardedHeader": "Mensaje reenviado",
+    "newMessage": "Mensaje nuevo",
+    "minimize": "Minimizar",
+    "expand": "Expandir",
     "noSubject": "(sin asunto)",
     "noBody": "(sin contenido)",
     "back": "Volver a la lista",
@@ -314,37 +342,7 @@
   },
   "executionPage": {
     "pageTitle": "Ejecución — Joidy",
-    "tabLabel": "Ejecutar",
-    "contextMorning": "Modo mañana",
-    "contextNight": "Modo noche",
-    "next": "Siguiente",
-    "kindGoal": "Objetivo",
-    "kindTask": "Tarea",
-    "complete": "Completar",
-    "pause": "Pausar",
-    "doNow": "Hazla ahora",
-    "startPomodoro": "Iniciar pomodoro",
-    "pausePomodoro": "Pausar pomodoro",
-    "startFocus": "Modo enfoque",
-    "stopFocus": "Salir del enfoque",
-    "toInbox": "→ Inbox",
-    "queueTitle": "Cola de ejecución",
     "loading": "Cargando…",
-    "loadError": "No se pudo cargar la cola de ejecución",
-    "emptyTitle": "Nada en la cola",
-    "emptyHint": "Todo despejado. Captura nuevas ideas o planifica el día desde Objetivos.",
-    "taskDone": "Tarea completada",
-    "completeError": "No se pudo completar",
-    "pauseError": "No se pudo pausar el objetivo",
-    "onboardingTitle": "Bienvenido al Modo Ejecución",
-    "onboardingHint": "Todavía no hay nada que ejecutar. El flujo es simple:",
-    "stepCapture": "Captura",
-    "stepCaptureHint": "Anota todo en el Inbox sin clasificar.",
-    "stepTriage": "Triaje",
-    "stepTriageHint": "Asigna contexto de energía (mañana/noche) y prioridad a cada captura.",
-    "stepExecute": "Ejecuta",
-    "stepExecuteHint": "Vuelve aquí y trabaja la cola de arriba hacia abajo.",
-    "goToInbox": "Ir al Inbox",
     "sacredTitle": "Calendario sagrado",
     "sacredHint": "Tus compromisos de hoy — solo lectura.",
     "allCalendars": "Todos los calendarios",
@@ -354,56 +352,10 @@
     "notConnected": "Google no está conectado",
     "notConnectedHint": "Conecta Google en Ajustes para ver tu calendario sagrado.",
     "goToSettings": "Ir a Ajustes",
-    "optionsTitle": "Opciones de ejecución",
-    "timerTitle": "Pomodoro",
     "phase": {
       "work": "Trabajo",
       "break": "Descanso",
       "longBreak": "Descanso largo"
-    },
-    "minutesShort": "min trabajo",
-    "breakShort": "min descanso",
-    "focusTitle": "Modo enfoque",
-    "focusStart": "Iniciar enfoque",
-    "focusStop": "Detener enfoque",
-    "focusOf": "de {minutes} min",
-    "focusXpHint": "XP estimada al detener: +{xp}",
-    "optPomodoro": "Pomodoro",
-    "optPomodoroHint": "Minutos de trabajo y descanso — se guardan igual que en Inicio.",
-    "optView": "Vista",
-    "optShowQueue": "Mostrar cola de ejecución",
-    "optShowCalendar": "Mostrar calendario sagrado",
-    "optShowNotes": "Mostrar notas del objetivo",
-    "optOn": "Sí",
-    "optOff": "No",
-    "notesTitle": "Notas del objetivo",
-    "notesLoading": "Cargando nota…",
-    "notesLoadError": "No se pudo cargar la nota vinculada",
-    "notesEmptyHint": "Las notas de seguimiento quedan vinculadas a este objetivo y cuentan para su progreso.",
-    "noteCreate": "Crear nota de seguimiento",
-    "noteCreating": "Creando…",
-    "noteCreated": "Nota vinculada al objetivo",
-    "noteCreateError": "No se pudo crear la nota",
-    "notesCollapse": "Contraer nota",
-    "notesExpand": "Expandir nota",
-    "openInNotes": "Abrir en Notas",
-    "measurement": {
-      "COUNT": "Conteo",
-      "BOOLEAN": "Sí/No",
-      "PERCENT": "Porcentaje"
-    },
-    "taskDetails": "Detalles de la tarea",
-    "taskDate": "Fecha",
-    "taskTime": "Horario",
-    "taskPriority": "Prioridad",
-    "taskReminder": "Recordatorio",
-    "taskReminderMin": "{minutes} min antes",
-    "taskSource": "Origen",
-    "prio": {
-      "urgent": "Urgente",
-      "high": "Alta",
-      "medium": "Media",
-      "low": "Baja"
     }
   },
   "common": {
@@ -436,9 +388,10 @@
     "installPrompt": "Instala Joidy para acceso rápido",
     "closeInstallNotice": "Cerrar aviso de instalación",
     "installed": "¡Joidy instalado! Ahora puedes acceder desde tu escritorio.",
-    "updateAvailable": "Hay una nueva versión de Joidy disponible",
+    "updateAvailable": "Nueva versión disponible",
     "update": "Actualizar",
-    "closeUpdateNotice": "Cerrar aviso de actualización"
+    "closeUpdateNotice": "Cerrar aviso de actualización",
+    "staleChunk": "Pestaña desactualizada"
   },
   "onboarding": {
     "skipTour": "Saltar tour de bienvenida",
@@ -796,7 +749,8 @@
     "syncedManyFromVault": "Se sincronizaron {count} notas desde la bóveda",
     "syncingVault": "Sincronizando bóveda...",
     "syncedVault": "Bóveda sincronizada",
-    "totalSynced": "{count} notas sincronizadas"
+    "totalSynced": "{count} notas sincronizadas",
+    "offlineQueueError": "No se pudo guardar el cambio para sincronizar sin conexión — puede perderse"
   },
   "goalsPage": {
     "dayGoals": "Objetivos del Día",
@@ -959,6 +913,17 @@
     "inboxHint": "Las capturas sin clasificar esperan aquí — clasifícalas o descártalas.",
     "inboxEmpty": "El Inbox está vacío",
     "inboxEmptyHint": "Usa Captura Rápida para soltar ideas aquí y clasificarlas luego.",
+    "inboxOnboardingTitle": "Tu inbox de capturas",
+    "inboxOnboardingHint": "Nada pendiente de clasificar. El flujo es simple:",
+    "inboxStepCapture": "Captura",
+    "inboxStepCaptureHint": "Suelta ideas y objetivos aquí — sin clasificar.",
+    "inboxStepTriage": "Clasifica",
+    "inboxStepTriageHint": "Dale a cada captura un contexto de energía y una prioridad.",
+    "inboxStepWork": "Ejecuta",
+    "inboxStepWorkHint": "Los objetivos clasificados pasan a tu lista activa — abre uno y quédate en él.",
+    "inboxCaptureAction": "Capturar una idea",
+    "saveToInbox": "Guardar en Inbox",
+    "saveToInboxHint": "Crea una captura sin clasificar — espera en el Inbox hasta que la clasifiques.",
     "inboxTriageError": "No se pudo enviar el objetivo a la cola",
     "inboxDiscardError": "No se pudo descartar el objetivo",
     "contextLabel": "Contexto de energía",
@@ -1000,15 +965,12 @@
       "nothingAhead": "Nada asignado esta semana"
     },
     "history": {
-      "filters": "Filtros",
       "clear": "Limpiar",
       "stateLabel": "Estado",
       "stateAll": "Todos",
       "stateCompleted": "Completados",
       "stateFailed": "Fallidos",
       "stateCancelled": "Cancelados",
-      "goalLabel": "Objetivo",
-      "allGoals": "Todos los objetivos",
       "rangeLabel": "Periodo",
       "range7d": "7d",
       "range30d": "30d",
@@ -1026,7 +988,16 @@
       "streakDays": "{count}d",
       "cancelled": "Cancelado",
       "empty": "Sin eventos en este periodo.",
-      "emptyHint": "Ajusta los filtros o completa objetivos para poblar el historial."
+      "emptyHint": "Ajusta los filtros o completa objetivos para poblar el historial.",
+      "calendar": "Calendario",
+      "trend": "Ritmo",
+      "trendDay": "Por día",
+      "trendWeek": "Por semana",
+      "trendMonth": "Por mes",
+      "search": "Buscar en el historial…",
+      "clearSearch": "Borrar búsqueda",
+      "daysOpen": "{count, plural, =0 {resuelto el mismo día} one {abierto # día} other {abierto # días}}",
+      "bucket": "{date}: {completed} completados, {failed} fallidos, {cancelled} cancelados"
     },
     "openNote": "Abrir nota",
     "temporalityOpenEnded": "Indefinido",
@@ -2244,11 +2215,11 @@
     "failDayConfirmBtn": "Marcar fallido",
     "finished": "FINALIZADO",
     "shareMilestone": "Compartir hito de racha",
-    "share": "Compartir",
     "shareStreak": "Compartir racha {name}",
     "current": "Actual",
     "best": "Mejor",
     "checkIns": "Check-ins",
+    "activity": "Actividad",
     "loadingCalendar": "Cargando calendario...",
     "startDate": "Inicio",
     "targetDate": "Objetivo",
@@ -2820,6 +2791,7 @@
         "label": "Check-in",
         "title": "¿Cómo llegas hoy?",
         "hint": "Un registro rápido de tu estado para ajustar las sugerencias del día.",
+        "mood": "Ánimo",
         "energy": "Energía"
       },
       "empty": {
@@ -2850,7 +2822,7 @@
     "choose": {
       "primary": "Meta principal",
       "makePrimary": "Hacer principal",
-      "secondary": "Metas secundarias",
+      "secondary": "Secundaria",
       "addSecondary": "Añadir secundaria",
       "removeSecondary": "Quitar",
       "lightTasks": "Tareas ligeras",
@@ -2864,7 +2836,9 @@
       "reasons": {
         "other": "Sugerida"
       },
+      "limitReached": "Ya elegiste el máximo de secundarias",
       "limitSource": {
+        "noFreeTime": "Sin tiempo libre hoy",
         "manual": "Límite manual",
         "base": "Límite base",
         "adaptive": "Límite adaptativo",
@@ -2882,6 +2856,7 @@
       "lockedNote": "Modo ritual: solo puedes agendar las metas elegidas."
     },
     "empty": {
+      "dumpLabel": "Vaciado rápido",
       "dumpBtn": "Descargar todo",
       "dumpPlaceholder": "Escribe rápido, clasifica después…",
       "toGoal": "A meta",
@@ -2903,7 +2878,8 @@
       "focusNote": "Nota de enfoque",
       "duration": "Tiempo del primer pomodoro",
       "minutesShort": "{count} min",
-      "launchBtn": "Entrar en modo foco"
+      "launchBtn": "Entrar en modo foco",
+      "note": "Nota"
     }
   },
   "createRepo": {

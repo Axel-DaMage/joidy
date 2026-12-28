@@ -594,7 +594,7 @@
   .node-list-btn:hover,
   .node-list-btn:focus-visible {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     outline: none;
   }
 </style>

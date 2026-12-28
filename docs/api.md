@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-273 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
+276 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -123,7 +123,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| GET | `/calendar/tasks` | JWT | List Tasks | `start`, `end`, `date`, `unscheduled` | — | `list[CalendarTaskOut]` |
+| GET | `/calendar/tasks` | JWT | List Tasks | `start`, `end`, `date`, `unscheduled`, `limit`, `offset` | — | `list[CalendarTaskOut]` |
 | POST | `/calendar/tasks` | JWT | Create Task | — | `CalendarTaskCreate` | `CalendarTaskOut` (201) |
 | GET | `/calendar/tasks/execution-queue` | JWT | Open tasks for `date` (default: today) in execution order (#1234). | `date` | — | `list[CalendarTaskOut]` |
 | PATCH | `/calendar/tasks/{task_id}` | JWT | Update Task | — | `CalendarTaskUpdate` | `CalendarTaskOut` |
@@ -266,7 +266,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/github/oauth/device/start` | JWT | Inicia el Device Flow de OAuth para GitHub. Retorna el device_code y user_code para que el usuario autorice. | — | — | — |
 | POST | `/integrations/github/oauth/device/polling` | JWT | Hace polling del device_code para obtener el token de acceso. Usuario debe autorizar en otro dispositivo first. | — | `DevicePollRequest` | — |
 | GET | `/integrations/github/oauth/web/start` | JWT | Inicia el Web Flow de OAuth para GitHub. Redirige al usuario a la página de autorización de GitHub. Tras autorizar, GitHub redirige a la URL configurada (github_oauth_web_url). | — | — | — |
-| GET | `/integrations/github/oauth/callback` | JWT | Callback endpoint para el Web Flow de GitHub OAuth. GitHub redirige aquí tras la autorización del usuario. Intercambia el código por un access_token. | `code`, `state`, `error` | — | — |
+| GET | `/integrations/github/oauth/callback` | JWT | Callback endpoint para el Web Flow de GitHub OAuth. GitHub redirige aquí tras la autorización del usuario. Intercambia el código por un access_token, que se persiste en GITHUB_TOKEN server-side — nunca se devuelve al navegador (#2144). | `code`, `state`, `error` | — | — |
 | POST | `/integrations/github/oauth/revoke` | JWT | Revoca el token de acceso GitHub configurado. | — | `RevokeTokenRequest \| None` | — |
 | GET | `/integrations/github/oauth/scopes` | JWT | Lista los scopes solicitados durante OAuth (incluye read:org, #766). | — | — | — |
 
@@ -281,6 +281,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PATCH | `/integrations/gmail/accounts/{account_id}` | JWT | Rename or activate/deactivate a connected mailbox. | — | `EmailAccountPatchIn` | `EmailAccountOut` |
 | DELETE | `/integrations/gmail/accounts/{account_id}` | JWT | Disconnect one mailbox: drops the account row and its credentials. | — | — | (204) |
 | GET | `/integrations/gmail/messages` | JWT | List message summaries. `q` accepts Gmail search operators; `since` is the polling-friendly incremental filter (maps to `after:<epoch>`). `account_id` scopes the call to one connected mailbox's credentials. | `q`, `since`, `label_ids`, `max_results`, `page_token`, `account_id` | — | `GmailMessageListOut` |
+| GET | `/integrations/gmail/labels` | JWT | Mailbox labels (system + user) with message/unread counters — the data source for the client's left mailbox rail (#2090). | `account_id` | — | `list[GmailLabelOut]` |
 | POST | `/integrations/gmail/messages/send` | JWT | Compose and send an email (RFC822 built server-side; optional base64 attachments up to the configured caps). `account_id` sends from that mailbox's own grant (#1659). | `account_id` | `GmailSendIn` | `GmailSendOut` |
 | GET | `/integrations/gmail/messages/{message_id}` | JWT | Full message detail: headers, text/html bodies, attachment metadata. | `account_id` | — | `GmailMessageOut` |
 | GET | `/integrations/gmail/messages/{message_id}/attachments/{attachment_id}` | JWT | Download one attachment as standard base64 (JSON). Pair `attachment_id` with the message's `attachments[]` metadata for filename/mime type. | `account_id` | — | `GmailAttachmentDownloadOut` |
@@ -289,6 +290,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/gmail/messages/{message_id}/untrash` | JWT | Restore from trash: remove TRASH, re-add INBOX. | `account_id` | — | `GmailMessageActionOut` |
 | POST | `/integrations/gmail/messages/{message_id}/read` | JWT | Mark as read: remove the UNREAD label. | `account_id` | — | `GmailMessageActionOut` |
 | POST | `/integrations/gmail/messages/{message_id}/unread` | JWT | Mark as unread: add the UNREAD label. | `account_id` | — | `GmailMessageActionOut` |
+| POST | `/integrations/gmail/messages/{message_id}/star` | JWT | Star: add the STARRED label. | `account_id` | — | `GmailMessageActionOut` |
+| POST | `/integrations/gmail/messages/{message_id}/unstar` | JWT | Unstar: remove the STARRED label. | `account_id` | — | `GmailMessageActionOut` |
 | GET | `/integrations/gmail/watch` | JWT | Whether push is configured plus the last watch registration (if any). | `account_id` | — | `GmailWatchStatusOut` |
 | POST | `/integrations/gmail/watch` | JWT | Register Gmail push notifications on the configured Pub/Sub topic — per account when `account_id` is given (#1659): the registration and its historyId cursor land on that row's `watch_state`/`sync_cursor`. | `label_ids`, `account_id` | — | `GmailWatchOut` |
 | DELETE | `/integrations/gmail/watch` | JWT | Stop push notifications (users.stop) and clear the stored state. | `account_id` | — | `GmailWatchStopOut` |

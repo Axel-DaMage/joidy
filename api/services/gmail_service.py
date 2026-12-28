@@ -65,6 +65,7 @@ _MIME_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 LABEL_INBOX = "INBOX"
 LABEL_TRASH = "TRASH"
 LABEL_UNREAD = "UNREAD"
+LABEL_STARRED = "STARRED"
 
 MAX_TOTAL_RECIPIENTS = 50
 MAX_ATTACHMENTS = 10
@@ -535,6 +536,32 @@ async def list_messages(
     }
 
 
+def normalize_label(label: dict[str, Any]) -> dict[str, Any]:
+    """Flatten a users.labels resource for the mailbox rail (#2090).
+
+    ``type`` is Gmail's own labelType (``system``/``user``); the message and
+    unread counters back the sidebar's per-mailbox badges.
+    """
+    return {
+        "id": label.get("id"),
+        "name": label.get("name"),
+        "type": label.get("type"),
+        "messages_total": label.get("messagesTotal"),
+        "messages_unread": label.get("messagesUnread"),
+        "threads_total": label.get("threadsTotal"),
+        "threads_unread": label.get("threadsUnread"),
+    }
+
+
+async def list_labels(token: str) -> list[dict[str, Any]]:
+    """All mailbox labels (system + user) with message/unread counters."""
+    try:
+        labels = await gs.list_gmail_labels(token)
+    except httpx.HTTPStatusError as exc:
+        _reconsent_if_needed(exc)
+    return [normalize_label(label) for label in labels if isinstance(label, dict)]
+
+
 async def get_message(token: str, message_id: str) -> dict[str, Any]:
     """Full message: headers, text/html bodies and attachment metadata."""
     message_id = validate_gmail_id(message_id)
@@ -875,9 +902,9 @@ async def register_watch(
             # The watch response carries the mailbox's current historyId —
             # it doubles as the incremental sync cursor.
             account.sync_cursor = str(history_id)
-        db.commit()
+        await asyncio.to_thread(db.commit)
     else:
-        _save_watch_state(db, state)
+        await asyncio.to_thread(_save_watch_state, db, state)
     return state
 
 
@@ -886,7 +913,7 @@ async def stop_watch(db: Session, token: str, account: EmailAccount | None = Non
     result = await request_stop_watch(token)
     if account is not None:
         account.watch_state = None
-        db.commit()
+        await asyncio.to_thread(db.commit)
     else:
-        _clear_watch_state(db)
+        await asyncio.to_thread(_clear_watch_state, db)
     return result

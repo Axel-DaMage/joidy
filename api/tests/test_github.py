@@ -6,8 +6,10 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from config import settings
 from models.github import GitHubEvent, GitHubRepo
 from services import oauth_state
+from services.env_file import read_env
 from sqlalchemy import delete
 
 
@@ -142,7 +144,11 @@ def test_github_device_flow_polling_authorized(client, monkeypatch):
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "authorized"
-        assert data["access_token"] == "gho_token123"
+        # #2144: the raw token is persisted server-side, never serialized out.
+        assert "access_token" not in data
+
+    assert read_env()["GITHUB_TOKEN"] == "gho_token123"
+    assert settings.github_token == "gho_token123"
 
 
 def test_github_device_flow_polling_rejects_query_secret(client, monkeypatch):
@@ -446,4 +452,47 @@ def test_github_oauth_callback_valid_state(client, monkeypatch):
         resp = client.get(f"/integrations/github/oauth/callback?code=abc123&state={state}")
 
     assert resp.status_code == 200
-    assert resp.json()["status"] == "authorized"
+    data = resp.json()
+    assert data["status"] == "authorized"
+    # #2144: the raw token is persisted server-side, never serialized out.
+    assert "access_token" not in data
+    assert data["token_type"] == "bearer"
+    assert read_env()["GITHUB_TOKEN"] == "gho_token123"
+    assert settings.github_token == "gho_token123"
+
+
+def test_github_oauth_callback_rejects_unpersistable_token(client, monkeypatch):
+    """#2144: a token that fails the .env value validator must not be stored."""
+    _configure_github_web_flow(monkeypatch)
+    state = oauth_state.generate_state("github")
+
+    fake_response = MagicMock()
+    fake_response.json.return_value = {
+        "access_token": "bad token with spaces",
+        "token_type": "bearer",
+        "scope": "repo",
+    }
+    fake_response.raise_for_status.return_value = None
+
+    with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=fake_response)):
+        resp = client.get(f"/integrations/github/oauth/callback?code=abc123&state={state}")
+
+    assert resp.status_code == 502
+    assert "GITHUB_TOKEN" not in read_env()
+
+
+def test_github_oauth_callback_missing_token_in_exchange(client, monkeypatch):
+    """#2144: a successful exchange without access_token is a 502, not a wipe."""
+    _configure_github_web_flow(monkeypatch)
+    monkeypatch.setattr("routers.integrations.github.settings.github_token", "existing-tok")
+    state = oauth_state.generate_state("github")
+
+    fake_response = MagicMock()
+    fake_response.json.return_value = {"token_type": "bearer", "scope": "repo"}
+    fake_response.raise_for_status.return_value = None
+
+    with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=fake_response)):
+        resp = client.get(f"/integrations/github/oauth/callback?code=abc123&state={state}")
+
+    assert resp.status_code == 502
+    assert "GITHUB_TOKEN" not in read_env()
