@@ -13,6 +13,7 @@ loser's keys silently dropped. These tests pin the new contract:
 * write-side artifacts never read back as config keys.
 """
 
+import errno
 import os
 import stat
 import threading
@@ -56,6 +57,44 @@ def test_write_env_crash_mid_write_keeps_old_file(persisted_env):
     assert not persisted_env.with_name("joidy.env.tmp").exists()
     # …and the rollback snapshot holds the pre-write contents.
     assert persisted_env.with_name("joidy.env.bak").read_text() == "SECRET_KEY=original\nFOO=old\n"
+
+
+def test_write_env_falls_back_to_in_place_write_on_busy_mount(persisted_env):
+    """A bind-mounted .env (docker-compose ``./.env:/app/.env``) makes
+    ``os.replace`` fail with EBUSY — rename(2) cannot replace a mount point.
+    The write must still land via an in-place rewrite instead of 500ing every
+    POST /config."""
+    persisted_env.write_text("FOO=old\nKEEP=me\n")
+
+    def busy_replace(src, dst):
+        raise OSError(errno.EBUSY, "Device or resource busy")
+
+    with patch.object(env_file_module.os, "replace", side_effect=busy_replace):
+        write_env({"FOO": "new"})
+
+    assert read_env()["FOO"] == "new"
+    assert read_env()["KEEP"] == "me"
+    assert persisted_env.read_text() == "FOO=new\nKEEP=me\n"
+    assert not persisted_env.with_name("joidy.env.tmp").exists()
+
+
+def test_write_env_non_ebusy_replace_error_still_raises(persisted_env):
+    """Only EBUSY gets the in-place fallback — other replace failures must
+    propagate so the caller can fail closed."""
+    persisted_env.write_text("FOO=old\n")
+
+    def denied_replace(src, dst):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    with patch.object(env_file_module.os, "replace", side_effect=denied_replace):
+        try:
+            write_env({"FOO": "new"})
+            raised = False
+        except OSError:
+            raised = True
+
+    assert raised
+    assert persisted_env.read_text() == "FOO=old\n"
 
 
 def test_write_env_failure_during_payload_write_keeps_old_file(persisted_env):
