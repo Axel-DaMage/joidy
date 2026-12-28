@@ -23,12 +23,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,11 @@ STALE_LABEL = "stale"
 STALE_LABEL_COLOR = "cfd3d7"
 STALE_LABEL_DESC = "No activity for >90 days — candidate for triage"
 STALE_COMMENT_MARKER = "<!-- issue-hygiene:stale -->"
+STALE_COMMENT_MARKER_PREFIX = "<!-- issue-hygiene:stale"
+STALE_ACTIVITY_RE = re.compile(r"<!--\s*issue-hygiene:stale\s+last_activity=([^\s>]+)\s*-->")
+BOT_LOGIN = "github-actions[bot]"
+TRUSTED_AUTHOR_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+EDIT_GRACE_SECONDS = 60
 TRACKER_MARKER = "<!-- issue-hygiene:tracker -->"
 TRACKER_TITLE = "chore(github): stale issue triage tracker"
 TRACKER_LABELS = ["infrastructure", "priority:P3"]
@@ -44,6 +50,14 @@ TRACKER_LABELS = ["infrastructure", "priority:P3"]
 DEFAULT_STALE_DAYS = 90
 DEFAULT_CLOSE_CANDIDATE_DAYS = 120
 DEFAULT_PROJECT_NUMBER = 5
+
+STALE_COMMENT_BODY_TEMPLATE = (
+    "<!-- issue-hygiene:stale last_activity={last_activity} -->\n"
+    "This issue has had no activity for over 90 days and has been marked `stale`.\n\n"
+    "- If it is still relevant, leave a comment to remove the `stale` label.\n"
+    "- Issues that remain stale for 30 more days (>120 days total) will be listed "
+    "in the weekly stale-triage tracker for manual review. Issues are never auto-closed."
+)
 
 STALE_COMMENT_BODY = (
     f"{STALE_COMMENT_MARKER}\n"
@@ -102,10 +116,43 @@ def has_label(issue: dict[str, Any], name: str) -> bool:
     return any(str(lbl.get("name", "")).lower() == name.lower() for lbl in issue.get("labels", []))
 
 
-def is_tracker_issue(issue: dict[str, Any]) -> bool:
+def format_iso8601(dt: datetime) -> str:
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def format_stale_comment(last_activity: datetime) -> str:
+    return STALE_COMMENT_BODY_TEMPLATE.format(last_activity=format_iso8601(last_activity))
+
+
+def _is_bot_stale_comment(comment: dict[str, Any]) -> bool:
+    login = str((comment.get("user") or {}).get("login", "")).lower()
+    if login != BOT_LOGIN:
+        return False
+    return STALE_COMMENT_MARKER_PREFIX in str(comment.get("body", ""))
+
+
+def _extract_recorded_activity(body: str) -> datetime | None:
+    match = STALE_ACTIVITY_RE.search(body)
+    if not match:
+        return None
+    try:
+        return parse_iso8601(match.group(1))
+    except ValueError:
+        return None
+
+
+def is_tracker_issue(issue: dict[str, Any], repo_owner: str = "") -> bool:
     title = str(issue.get("title", "")).strip()
     body = str(issue.get("body") or "")
-    return TRACKER_MARKER in body or title.lower() == TRACKER_TITLE.lower()
+    if TRACKER_MARKER not in body and title.lower() != TRACKER_TITLE.lower():
+        return False
+    login = str((issue.get("user") or {}).get("login", "")).lower()
+    association = str(issue.get("author_association", "")).upper()
+    if login == BOT_LOGIN:
+        return True
+    if repo_owner and login == repo_owner.lower():
+        return True
+    return association in TRUSTED_AUTHOR_ASSOCIATIONS
 
 
 def classify_issue(
@@ -141,21 +188,40 @@ def classify_issue(
             )
         return IssueDecision(**base, action="none", close_candidate=False)
 
-    # Issue already carries the `stale` label. Because our stale comment bumps
-    # GitHub's `updated_at`, inspect comments to tell revival apart from +30d aging.
-    stale_comments = [parse_iso8601(c["created_at"]) for c in comments if STALE_COMMENT_MARKER in str(c.get("body", ""))]
-    human_comments = [
-        parse_iso8601(c["created_at"]) for c in comments if STALE_COMMENT_MARKER not in str(c.get("body", ""))
-    ]
+    # Issue already carries the `stale` label. Only trust stale markers posted
+    # by github-actions[bot]; contributor comments (even quoting the marker)
+    # count as human activity.
+    bot_stale_comments = [c for c in comments if _is_bot_stale_comment(c)]
+    human_comments = [parse_iso8601(c["created_at"]) for c in comments if not _is_bot_stale_comment(c)]
 
-    latest_stale_at = max(stale_comments) if stale_comments else None
+    latest_bot = max(bot_stale_comments, key=lambda c: parse_iso8601(c["created_at"])) if bot_stale_comments else None
     latest_human_at = max(human_comments) if human_comments else None
 
-    if latest_stale_at is not None:
-        if latest_human_at is not None and latest_human_at > latest_stale_at:
-            if (now - latest_human_at).total_seconds() / 86400.0 <= stale_days:
+    if latest_bot is not None:
+        bot_at = parse_iso8601(latest_bot["created_at"])
+        commented_after_bot = latest_human_at is not None and latest_human_at > bot_at
+        edited_after_bot = updated_at > bot_at + timedelta(seconds=EDIT_GRACE_SECONDS)
+        if commented_after_bot or edited_after_bot:
+            activity_at = max(t for t in (updated_at, latest_human_at) if t is not None)
+            days_since_activity = (now - activity_at).total_seconds() / 86400.0
+            if days_since_activity <= stale_days:
                 return IssueDecision(**base, action="revive", close_candidate=False)
-        days_since_stale = (now - latest_stale_at).total_seconds() / 86400.0
+            return IssueDecision(
+                **{**base, "updated_at": activity_at, "days_inactive": max(0, int(days_since_activity))},
+                action="none",
+                close_candidate=days_since_activity > close_candidate_days,
+            )
+
+        recorded_activity = _extract_recorded_activity(str(latest_bot.get("body", "")))
+        if recorded_activity is not None:
+            total_elapsed = (now - recorded_activity).total_seconds() / 86400.0
+            return IssueDecision(
+                **{**base, "updated_at": recorded_activity, "days_inactive": max(0, int(total_elapsed))},
+                action="none",
+                close_candidate=total_elapsed > close_candidate_days,
+            )
+
+        days_since_stale = (now - bot_at).total_seconds() / 86400.0
         total_inactive_days = stale_days + max(0, int(days_since_stale))
         return IssueDecision(
             **{**base, "days_inactive": max(days_inactive, total_inactive_days)},
@@ -351,12 +417,14 @@ def run_stale_triage(
     raw_items = client.get_paginated(f"/repos/{repo}/issues?state=open&per_page=100")
     open_issues = [item for item in raw_items if "pull_request" not in item]
 
+    owner = repo.split("/", 1)[0]
     tracker_issue: dict[str, Any] | None = None
     decisions: list[IssueDecision] = []
 
     for issue in open_issues:
-        if is_tracker_issue(issue):
-            tracker_issue = issue
+        if is_tracker_issue(issue, repo_owner=owner):
+            if tracker_issue is None:
+                tracker_issue = issue
             continue
         comments: list[dict[str, Any]] = []
         if has_label(issue, STALE_LABEL):
@@ -384,9 +452,16 @@ def run_stale_triage(
                 existing_comments = client.get_paginated(
                     f"/repos/{repo}/issues/{item.number}/comments?per_page=100"
                 )
-                already_commented = any(STALE_COMMENT_MARKER in str(c.get("body", "")) for c in existing_comments)
-                if not already_commented:
-                    client.post(f"/repos/{repo}/issues/{item.number}/comments", {"body": STALE_COMMENT_BODY})
+                cycle_activity = format_iso8601(item.updated_at)
+                already_commented_this_cycle = any(
+                    _is_bot_stale_comment(c) and f"last_activity={cycle_activity}" in str(c.get("body", ""))
+                    for c in existing_comments
+                )
+                if not already_commented_this_cycle:
+                    client.post(
+                        f"/repos/{repo}/issues/{item.number}/comments",
+                        {"body": format_stale_comment(item.updated_at)},
+                    )
 
     for item in to_revive:
         print(f"[revive] #{item.number} (active again): {item.title}")
