@@ -128,6 +128,11 @@ Some other text here
         self.assertEqual(len(parsed), 1)
         self.assertEqual(parsed[0]["title"], "!")
 
+        # Trailing hard-break spaces preserve exact legacy title matching
+        hard_break = parse_goals_from_content("# Objetivo: Meditar @diario  ")
+        self.assertEqual(hard_break[0]["title"], "Meditar @diario")
+        self.assertFalse(hard_break[0]["has_explicit_temporality"])
+
 
 class TestSyncGoalsFromNote(GoalServiceTestBase):
     def test_creates_goals_from_note_content(self) -> None:

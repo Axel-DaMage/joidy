@@ -92,35 +92,37 @@ def _extract_goal_line_parts(line: str) -> tuple[str, str | None, str | None] | 
         while j < n and line[j] in (" ", "\t"):
             j += 1
         if line[j : j + 9].lower() == "objetivo:":
-            raw_rest = line[j + 9 :].rstrip(" \t")
+            raw_rest = line[j + 9 :]
             fail_mode: str | None = None
             period: str | None = None
 
-            parts = raw_rest.rsplit(None, 1)
-            if len(parts) == 2 and parts[1].startswith("%") and _is_word_token(parts[1][1:]):
-                fail_mode = parts[1][1:]
-                raw_rest = parts[0].rstrip(" \t")
-            elif (
-                len(parts) == 1
-                and raw_rest[:1] in (" ", "\t")
-                and parts[0].startswith("%")
-                and _is_word_token(parts[0][1:])
-            ):
-                fail_mode = parts[0][1:]
-                raw_rest = ""
+            if raw_rest and not raw_rest[-1].isspace():
+                parts = raw_rest.rsplit(None, 1)
+                if len(parts) == 2 and parts[1].startswith("%") and _is_word_token(parts[1][1:]):
+                    fail_mode = parts[1][1:]
+                    raw_rest = parts[0].rstrip(" \t")
+                elif (
+                    len(parts) == 1
+                    and raw_rest[:1] in (" ", "\t")
+                    and parts[0].startswith("%")
+                    and _is_word_token(parts[0][1:])
+                ):
+                    fail_mode = parts[0][1:]
+                    raw_rest = ""
 
-            parts = raw_rest.rsplit(None, 1)
-            if len(parts) == 2 and parts[1].startswith("@") and _is_word_token(parts[1][1:]):
-                period = parts[1][1:]
-                raw_rest = parts[0].rstrip(" \t")
-            elif (
-                len(parts) == 1
-                and raw_rest[:1] in (" ", "\t")
-                and parts[0].startswith("@")
-                and _is_word_token(parts[0][1:])
-            ):
-                period = parts[0][1:]
-                raw_rest = ""
+            if raw_rest and not raw_rest[-1].isspace():
+                parts = raw_rest.rsplit(None, 1)
+                if len(parts) == 2 and parts[1].startswith("@") and _is_word_token(parts[1][1:]):
+                    period = parts[1][1:]
+                    raw_rest = parts[0].rstrip(" \t")
+                elif (
+                    len(parts) == 1
+                    and raw_rest[:1] in (" ", "\t")
+                    and parts[0].startswith("@")
+                    and _is_word_token(parts[0][1:])
+                ):
+                    period = parts[0][1:]
+                    raw_rest = ""
 
             title = raw_rest.strip() or "Unnamed Goal"
             return title, period, fail_mode
