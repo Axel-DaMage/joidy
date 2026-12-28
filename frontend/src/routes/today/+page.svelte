@@ -435,6 +435,7 @@
   }
   .ritual-cta {
     align-self: center;
+    margin-top: auto;
     display: inline-flex;
     align-items: center;
     gap: 6px;
