@@ -2987,5 +2987,24 @@
     "unknown": "Unknown error",
     "unavailable": "The service is temporarily unavailable.",
     "network": "Network error. Could not connect to the server."
+  },
+  "collabPresence": {
+    "statusLive": "Real-time collaboration connected",
+    "statusConnecting": "Connecting to collaboration server…",
+    "statusOffline": "Collaboration offline — local editing active",
+    "onlineCollaborators": "Online collaborators",
+    "editingOne": "{name} is editing…",
+    "editingTwo": "{name1} and {name2} are editing…",
+    "editingMany": "{name} +{count} editing…",
+    "moreOnline": "{count} more online",
+    "roleTitle": "{name} ({role})"
+  },
+  "sharedNote": {
+    "loading": "Loading shared note…",
+    "notFound": "Shared note not found",
+    "missingToken": "Missing share token",
+    "loadError": "Unable to load shared note",
+    "canEdit": "Can edit",
+    "viewOnly": "View only"
   }
 }

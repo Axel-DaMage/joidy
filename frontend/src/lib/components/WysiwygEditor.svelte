@@ -59,6 +59,28 @@
   let provider: WebsocketProvider | null = null;
   let activeCollabNoteId: number | null = null;
   let mounted = false;
+  // Collab retry timers live at component scope so teardownEditor can cancel
+  // them when the editor is re-initialized (note switch) or unmounted (#771).
+  let collabGraceTimer: ReturnType<typeof setTimeout> | null = null;
+  let collabAuthRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // y-websocket retries dropped sockets with exponential backoff
+  // (2^n * 100ms). Cap it at ~10s so a dead server is polled cheaply while
+  // still recovering fast after a boot-time blip.
+  const COLLAB_MAX_BACKOFF_MS = 10_000;
+  // How long to keep retrying before the FIRST sync completes before falling
+  // back to local-only editing. Seeding markdown while a reconnect is still
+  // possible would merge the seeded paragraphs with the server's copy of the
+  // same text as disjoint CRDT items — duplicating the whole document — so
+  // the local seed only happens once reconnecting has stopped for good.
+  const COLLAB_PRE_SYNC_GRACE_MS = 10_000;
+  // After a terminal close (auth-class rejection) retry with freshly read
+  // credentials a few times before giving up for the session.
+  const COLLAB_AUTH_RETRY_MS = 10_000;
+  const COLLAB_MAX_AUTH_RETRIES = 3;
+  // Joidy's yjs server closes with 4003 when a share is revoked or expires —
+  // terminal like the 4400-4499 range y-websocket reserves for HTTP 4xx.
+  const YJS_CLOSE_SHARE_REVOKED = 4003;
 
   // ── Debounced markdown mirror ──────────────────────────────────────────────
   // Turndown walks the whole document HTML→markdown; running it on every
@@ -129,6 +151,14 @@
 
   function teardownEditor() {
     flushMirror();
+    if (collabGraceTimer !== null) {
+      clearTimeout(collabGraceTimer);
+      collabGraceTimer = null;
+    }
+    if (collabAuthRetryTimer !== null) {
+      clearTimeout(collabAuthRetryTimer);
+      collabAuthRetryTimer = null;
+    }
     if (provider) {
       provider.destroy();
       provider = null;
@@ -167,28 +197,54 @@
     if (useCollab && noteId !== null) {
       activeCollabNoteId = noteId;
       ydoc = new Y.Doc();
-      const jwt = getToken();
-      const localUser = buildLocalCollabUser(jwt, shareToken);
+      const localUser = buildLocalCollabUser(getToken(), shareToken);
       const wsBase = resolveYjsWsUrl(
         PUBLIC_YJS_URL,
         PUBLIC_YJS_PORT,
         typeof window !== 'undefined' ? window.location : { protocol: 'http:', hostname: 'localhost' }
       );
-      const params: Record<string, string> = {};
-      if (jwt) params.token = jwt;
-      if (shareToken) params.share_token = shareToken;
-      params.name = localUser.name;
+
+      // Auth params are rebuilt on every retry: y-websocket re-reads
+      // `provider.params` each time it opens a socket, so a rotated access
+      // token is picked up without rebuilding the provider (rebuilding would
+      // also detach the awareness instance CollaborationCaret is bound to).
+      const buildCollabParams = (): Record<string, string> => {
+        const params: Record<string, string> = {};
+        const jwt = getToken();
+        if (jwt) params.token = jwt;
+        if (shareToken) params.share_token = shareToken;
+        params.name = localUser.name;
+        return params;
+      };
+
+      // Terminal closes: the server deliberately rejected the connection in
+      // a way reconnecting with the same credentials cannot fix — Joidy's
+      // yjs closes 4003 when a share is revoked/expired, and 4400-4499 is the
+      // y-websocket convention for the HTTP 4xx class. Everything else (a
+      // failed 401 upgrade surfaces as 1006 in the browser, refused or
+      // dropped sockets) is transient and retried by the provider itself.
+      const collabShouldReconnect = (event: CloseEvent) =>
+        event.code !== YJS_CLOSE_SHARE_REVOKED && !(event.code >= 4400 && event.code < 4500);
 
       onCollabStatusChange?.('connecting');
       provider = new WebsocketProvider(wsBase, String(noteId), ydoc, {
-        params,
+        params: buildCollabParams(),
         connect: true,
         resyncInterval: 5000,
+        maxBackoffTime: COLLAB_MAX_BACKOFF_MS,
+        shouldReconnect: collabShouldReconnect,
       });
 
       const currentProvider = provider;
       const currentYdoc = ydoc;
       let hasSynced = false;
+      // Set once local markdown is seeded while offline. Reconnecting
+      // afterwards would merge the seeded paragraphs with the server's copy
+      // of the same text as disjoint CRDT items — the duplicate-node hazard
+      // the old provider.destroy() prevented. Offline seeding therefore
+      // permanently stops the provider for this editor session instead.
+      let seededOffline = false;
+      let authRetries = 0;
       collabReady = false;
 
       const seedLocalFallback = () => {
@@ -202,33 +258,71 @@
         }
       };
 
-      let initFailed = false;
-      const fallbackOnInitFailure = () => {
-        if (hasSynced || initFailed) return;
-        initFailed = true;
-        // Yjs server unreachable or handshake rejected on open: stop the
-        // reconnect loop so a later reconnect cannot duplicate nodes against
-        // local REST saves, and seed the editor with the existing Markdown (#771).
+      // Give up live collaboration for this editor session: stop the
+      // provider (so no reconnect can collide with a local seed), seed from
+      // markdown if the first sync never arrived, and stay visibly offline.
+      const goOffline = () => {
+        if (collabAuthRetryTimer !== null) {
+          clearTimeout(collabAuthRetryTimer);
+          collabAuthRetryTimer = null;
+        }
         currentProvider.disconnect();
-        currentProvider.destroy();
-        if (provider === currentProvider) provider = null;
-        seedLocalFallback();
+        if (!hasSynced) {
+          seededOffline = true;
+          seedLocalFallback();
+        }
         onCollabStatusChange?.('offline');
       };
 
-      currentProvider.on('connection-error', fallbackOnInitFailure);
-      currentProvider.on('connection-close', fallbackOnInitFailure);
+      // Transient failures (yjs container still booting, network blip, API
+      // restart) must NOT destroy the provider: y-websocket already retries
+      // with exponential backoff. The old code destroyed it on the first
+      // failure, permanently disabling live sync and collaborator presence
+      // until the note was re-opened (#771). Here we only refresh the auth
+      // params so the next attempt carries a fresh JWT.
+      const onTransientFailure = () => {
+        currentProvider.params = buildCollabParams();
+        onCollabStatusChange?.('offline');
+      };
+      currentProvider.on('connection-error', onTransientFailure);
+      currentProvider.on('connection-close', onTransientFailure);
+
+      // Terminal close (see collabShouldReconnect): retrying with the same
+      // credentials is pointless, but the session store may have rotated the
+      // JWT — schedule a bounded set of reconnect attempts that each re-read
+      // the params. Pinning `shouldReconnect` to `false` makes every later
+      // close emit `closed` too, so each retry is counted exactly once; a
+      // successful sync restores the predicate.
+      currentProvider.on('closed', () => {
+        currentProvider.shouldReconnect = () => false;
+        onCollabStatusChange?.('offline');
+        if (authRetries >= COLLAB_MAX_AUTH_RETRIES || seededOffline) {
+          goOffline();
+          return;
+        }
+        authRetries += 1;
+        collabAuthRetryTimer = setTimeout(() => {
+          collabAuthRetryTimer = null;
+          if (seededOffline) return;
+          currentProvider.params = buildCollabParams();
+          currentProvider.connect();
+        }, COLLAB_AUTH_RETRY_MS);
+      });
+
+      // If the first sync has not arrived after the grace window, drop to
+      // local-only editing for this session (see COLLAB_PRE_SYNC_GRACE_MS).
+      collabGraceTimer = setTimeout(() => {
+        collabGraceTimer = null;
+        if (hasSynced || seededOffline) return;
+        goOffline();
+      }, COLLAB_PRE_SYNC_GRACE_MS);
 
       currentProvider.on('status', (ev: { status: string }) => {
         if (ev.status === 'connected') {
           onCollabStatusChange?.('live');
         } else if (ev.status === 'connecting') {
-          onCollabStatusChange?.('connecting');
+          onCollabStatusChange?.(seededOffline ? 'offline' : 'connecting');
         } else {
-          if (!hasSynced) {
-            fallbackOnInitFailure();
-            return;
-          }
           onCollabStatusChange?.('offline');
         }
       });
@@ -255,10 +349,25 @@
 
       // Seed empty Y.Doc from existing markdown ONLY after initial server sync
       // completes so offline/slow connections never create duplicate CRDT nodes
-      // that collide with the persisted document on reconnect (#771).
+      // that collide with the persisted document on reconnect (#771). This also
+      // fires on every resync after an offline period: the merge is safe then
+      // because both sides share CRDT history — no reseeding happens.
       currentProvider.on('sync', (isSynced: boolean) => {
         if (!isSynced) return;
         hasSynced = true;
+        authRetries = 0;
+        // A healthy sync proves the credentials work — restore the
+        // terminal-close classification so transient drops auto-reconnect
+        // again, and cancel the now-unneeded retry/grace timers.
+        currentProvider.shouldReconnect = collabShouldReconnect;
+        if (collabAuthRetryTimer !== null) {
+          clearTimeout(collabAuthRetryTimer);
+          collabAuthRetryTimer = null;
+        }
+        if (collabGraceTimer !== null) {
+          clearTimeout(collabGraceTimer);
+          collabGraceTimer = null;
+        }
         seedLocalFallback();
       });
 
@@ -449,7 +558,7 @@
 
   :global(.wysiwyg-editor .collaboration-carets__label),
   :global(.wysiwyg-editor .collaboration-cursor__label) {
-    border-radius: 3px 3px 3px 0;
+    border-radius: var(--r-xs) var(--r-xs) var(--r-xs) 0;
     color: var(--xp-contrast-text, var(--bg));
     font-size: 11px;
     font-style: normal;

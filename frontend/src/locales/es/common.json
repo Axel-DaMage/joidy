@@ -2987,5 +2987,24 @@
     "unknown": "Error desconocido",
     "unavailable": "El servicio no está disponible temporalmente.",
     "network": "Error de red. No se pudo conectar con el servidor."
+  },
+  "collabPresence": {
+    "statusLive": "Colaboración en tiempo real conectada",
+    "statusConnecting": "Conectando al servidor de colaboración…",
+    "statusOffline": "Colaboración sin conexión — edición local activa",
+    "onlineCollaborators": "Colaboradores en línea",
+    "editingOne": "{name} está editando…",
+    "editingTwo": "{name1} y {name2} están editando…",
+    "editingMany": "{name} +{count} editando…",
+    "moreOnline": "{count} más en línea",
+    "roleTitle": "{name} ({role})"
+  },
+  "sharedNote": {
+    "loading": "Cargando nota compartida…",
+    "notFound": "No se encontró la nota compartida",
+    "missingToken": "Falta el token de la nota compartida",
+    "loadError": "No se pudo cargar la nota compartida",
+    "canEdit": "Puede editar",
+    "viewOnly": "Solo lectura"
   }
 }

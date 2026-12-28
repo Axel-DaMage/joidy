@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { getUserInitials, type CollabStatus, type CollabUser } from '$lib/utils/collab';
 
   interface Props {
@@ -16,20 +17,26 @@
 
   const editingLabel = $derived.by(() => {
     if (collaborators.length === 0) return '';
-    if (collaborators.length === 1) return `${collaborators[0].name} is editing…`;
-    if (collaborators.length === 2) {
-      return `${collaborators[0].name} and ${collaborators[1].name} are editing…`;
+    if (collaborators.length === 1) {
+      return $t('collabPresence.editingOne', { values: { name: collaborators[0].name } });
     }
-    return `${collaborators[0].name} +${collaborators.length - 1} editing…`;
+    if (collaborators.length === 2) {
+      return $t('collabPresence.editingTwo', {
+        values: { name1: collaborators[0].name, name2: collaborators[1].name },
+      });
+    }
+    return $t('collabPresence.editingMany', {
+      values: { name: collaborators[0].name, count: collaborators.length - 1 },
+    });
   });
 
   const statusTitle = $derived(
     status === 'live'
-      ? 'Real-time collaboration connected'
+      ? $t('collabPresence.statusLive')
       : status === 'connecting'
-        ? 'Connecting to collaboration server…'
+        ? $t('collabPresence.statusConnecting')
         : status === 'offline'
-          ? 'Collaboration offline — local editing active'
+          ? $t('collabPresence.statusOffline')
           : ''
   );
 </script>
@@ -52,18 +59,27 @@
     ></span>
 
     {#if collaborators.length > 0}
-      <div class="avatar-stack" data-testid="collab-avatars" aria-label="Online collaborators">
+      <div
+        class="avatar-stack"
+        data-testid="collab-avatars"
+        aria-label={$t('collabPresence.onlineCollaborators')}
+      >
         {#each visibleCollaborators as user (user.clientId ?? user.id)}
           <span
             class="avatar"
             style:background-color={user.color}
-            title={user.role ? `${user.name} (${user.role})` : user.name}
+            title={user.role
+              ? $t('collabPresence.roleTitle', { values: { name: user.name, role: user.role } })
+              : user.name}
           >
             {getUserInitials(user.name)}
           </span>
         {/each}
         {#if overflowCount > 0}
-          <span class="avatar overflow" title={`${overflowCount} more online`}>
+          <span
+            class="avatar overflow"
+            title={$t('collabPresence.moreOnline', { values: { count: overflowCount } })}
+          >
             +{overflowCount}
           </span>
         {/if}
@@ -77,16 +93,23 @@
   .collab-presence {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--s2);
+    padding: var(--s1) var(--s2);
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r-full);
     flex-shrink: 0;
   }
 
   .status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
+    width: var(--s2);
+    height: var(--s2);
+    border-radius: var(--r-full);
     background: var(--text-muted);
     flex-shrink: 0;
+    transition:
+      background-color var(--t-normal),
+      opacity var(--t-normal);
   }
 
   .status-dot.live {
@@ -111,15 +134,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 999px;
-    border: 2px solid var(--surface);
+    width: var(--s5);
+    height: var(--s5);
+    border-radius: var(--r-full);
+    border: 2px solid var(--elevated);
     color: var(--xp-contrast-text, var(--bg));
     font-size: 10px;
     font-weight: 600;
     line-height: 1;
-    margin-left: -6px;
+    margin-left: calc(-1 * var(--s1_5));
     user-select: none;
   }
 
@@ -128,8 +151,8 @@
   }
 
   .avatar.overflow {
-    background: var(--elevated);
-    color: var(--text-primary);
+    background: var(--surface);
+    color: var(--text-secondary);
   }
 
   .editing-indicator {
