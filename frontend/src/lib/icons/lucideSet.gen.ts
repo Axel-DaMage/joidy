@@ -7,7 +7,6 @@ import Apple from 'lucide-svelte/icons/apple';
 import Archive from 'lucide-svelte/icons/archive';
 import ArchiveRestore from 'lucide-svelte/icons/archive-restore';
 import ArrowDown from 'lucide-svelte/icons/arrow-down';
-import ArrowDownToLine from 'lucide-svelte/icons/arrow-down-to-line';
 import ArrowLeft from 'lucide-svelte/icons/arrow-left';
 import ArrowRight from 'lucide-svelte/icons/arrow-right';
 import ArrowUp from 'lucide-svelte/icons/arrow-up';
@@ -231,7 +230,6 @@ export const LUCIDE_SET: Record<string, any> = {
   Archive,
   ArchiveRestore,
   ArrowDown,
-  ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
   ArrowUp,

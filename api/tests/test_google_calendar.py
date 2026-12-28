@@ -532,9 +532,16 @@ class SyncAllTest(CalendarTestBase):
 
 
 class CachedEventsTest(CalendarTestBase):
-    def _add(self, db, google_id, start, calendar_id="primary", status="confirmed"):
+    def _add(self, db, google_id, start, end=None, calendar_id="primary", status="confirmed"):
         db.add(
-            GoogleCalendarEvent(user_id=1, calendar_id=calendar_id, google_id=google_id, status=status, start_at=start)
+            GoogleCalendarEvent(
+                user_id=1,
+                calendar_id=calendar_id,
+                google_id=google_id,
+                status=status,
+                start_at=start,
+                end_at=end,
+            )
         )
 
     def test_range_and_filters(self) -> None:
@@ -554,6 +561,38 @@ class CachedEventsTest(CalendarTestBase):
             # Ordered by start.
             events = gcs.get_cached_events(db)
             self.assertEqual(events[0].google_id, "e1")
+
+    def test_range_uses_overlap_for_multiday_events(self) -> None:
+        with self.Session() as db:
+            window_start = datetime(2026, 11, 5, tzinfo=UTC)
+            window_end = datetime(2026, 11, 7, tzinfo=UTC)
+            self._add(
+                db,
+                "started-before",
+                window_start - timedelta(days=2),
+                window_start + timedelta(days=1),
+            )
+            self._add(
+                db,
+                "ends-at-window-start",
+                window_start - timedelta(days=2),
+                window_start,
+            )
+            self._add(
+                db,
+                "no-end-before-window",
+                window_start - timedelta(days=1),
+            )
+            self._add(
+                db,
+                "continues-past-window",
+                window_start + timedelta(hours=12),
+                window_end + timedelta(days=2),
+            )
+            db.commit()
+
+            events = gcs.get_cached_events(db, start=window_start, end=window_end)
+            self.assertEqual([e.google_id for e in events], ["started-before", "continues-past-window"])
 
     def test_get_sync_status(self) -> None:
         with self.Session() as db:

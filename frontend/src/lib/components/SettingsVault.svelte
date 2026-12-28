@@ -9,7 +9,8 @@
     isConfigured: (key: string) => boolean;
   }
 
-  const { systemConfig = $bindable(), isConfigured }: Props = $props();
+  // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
+  let { systemConfig = $bindable(), isConfigured }: Props = $props();
 </script>
 
 <!-- Vault — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->

@@ -56,6 +56,10 @@ CONFIG_KEYS = {
     "app_env": "APP_ENV",
     "ai_service_enabled": "AI_SERVICE_ENABLED",
     "ritual_day_cutoff_hour": "RITUAL_DAY_CUTOFF_HOUR",
+    "git_sync_enabled": "GIT_SYNC_ENABLED",
+    "git_sync_commit_interval": "GIT_SYNC_COMMIT_INTERVAL",
+    "git_sync_push_interval": "GIT_SYNC_PUSH_INTERVAL",
+    "git_sync_merge_strategy": "GIT_SYNC_MERGE_STRATEGY",
 }
 
 # Keys where an empty string is a deliberate "clear" request (e.g. the GitHub
@@ -108,6 +112,10 @@ PUBLIC_KEYS = {
     "app_env": True,
     "ai_service_enabled": True,
     "ritual_day_cutoff_hour": True,
+    "git_sync_enabled": True,
+    "git_sync_commit_interval": True,
+    "git_sync_push_interval": True,
+    "git_sync_merge_strategy": True,
 }
 
 
@@ -143,6 +151,10 @@ class ConfigResponse(BaseModel):
     ritual_day_cutoff_hour: str | None = None
     vault_inbox_folder: str | None = None
     public_url: str | None = None
+    git_sync_enabled: str | None = None
+    git_sync_commit_interval: str | None = None
+    git_sync_push_interval: str | None = None
+    git_sync_merge_strategy: str | None = None
     configured_keys: list[str]
 
 
@@ -172,6 +184,10 @@ class ConfigUpdate(BaseModel):
     telegram_webhook_secret: str | None = None
     secret_key: str | None = None
     ritual_day_cutoff_hour: str | None = None
+    git_sync_enabled: str | None = None
+    git_sync_commit_interval: str | None = None
+    git_sync_push_interval: str | None = None
+    git_sync_merge_strategy: str | None = None
 
 
 @router.get("", response_model=ConfigResponse, dependencies=[Depends(get_current_user)])
@@ -223,6 +239,39 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     # setting (pydantic reads "" as set). Only CLEARABLE_KEYS accept "" as a
     # deliberate clear (#1304).
     update_data = {k: v for k, v in update_data.items() if k in CLEARABLE_KEYS or (v or "").strip()}
+
+    # Validate git_sync_* settings before any side-effecting updates (such as
+    # vault_inbox_folder rename) so invalid values fail the whole request cleanly.
+    truthy_bools = {"1", "true", "yes", "on", "t", "y"}
+    falsy_bools = {"0", "false", "no", "off", "f", "n"}
+    for interval_key in ("git_sync_commit_interval", "git_sync_push_interval"):
+        if interval_key in update_data:
+            stripped = update_data[interval_key].strip()
+            if not (stripped.isascii() and stripped.isdigit()) or int(stripped) < 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid value for '{interval_key}': must be a positive integer",
+                )
+            update_data[interval_key] = str(int(stripped))
+    if "git_sync_enabled" in update_data:
+        normalized = update_data["git_sync_enabled"].strip().strip("'\"").lower()
+        if normalized in truthy_bools:
+            update_data["git_sync_enabled"] = "true"
+        elif normalized in falsy_bools:
+            update_data["git_sync_enabled"] = "false"
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid value for 'git_sync_enabled': must be a boolean ('true' or 'false')",
+            )
+    if "git_sync_merge_strategy" in update_data:
+        normalized = update_data["git_sync_merge_strategy"].strip().strip("'\"").lower()
+        if normalized not in ("merge", "rebase"):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid value for 'git_sync_merge_strategy': must be 'merge' or 'rebase'",
+            )
+        update_data["git_sync_merge_strategy"] = normalized
 
     # Managed vault inbox folder (#1811): DB-backed (system_config), not .env.
     # Apply — incl. the disk rename/adopt/create matrix — BEFORE touching
@@ -336,6 +385,19 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
             "Cambios en la IA: reinicia el servicio de IA para aplicarlos "
             "(docker compose restart ai-service o el botón de Servicios)."
         )
+    git_sync_keys = {
+        "git_sync_enabled",
+        "git_sync_commit_interval",
+        "git_sync_push_interval",
+        "git_sync_merge_strategy",
+    }
+    if git_sync_keys & update_data.keys():
+        result["requires_restart"] = True
+        git_sync_notice = (
+            "Vault Git Sync settings updated: restart the worker service to apply them (docker compose restart worker)."
+        )
+        existing_reason = result.get("restart_reason")
+        result["restart_reason"] = f"{existing_reason} {git_sync_notice}" if existing_reason else git_sync_notice
     return result
 
 
@@ -373,6 +435,10 @@ def get_key_description(key: str) -> str:
         "secret_key": "Session signing secret key",
         "app_env": "Application environment (development/production)",
         "ritual_day_cutoff_hour": "Local hour (0-23) at which the ritual day rolls over (default 4)",
+        "git_sync_enabled": "Enable automated vault git sync in the worker (true/false)",
+        "git_sync_commit_interval": "Seconds between automatic vault git commits (default 30)",
+        "git_sync_push_interval": "Seconds between automatic vault git pushes (default 300)",
+        "git_sync_merge_strategy": "Git pull strategy for vault sync (merge or rebase)",
     }
     return descriptions.get(key, "")
 

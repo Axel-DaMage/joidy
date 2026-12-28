@@ -10,7 +10,6 @@ export { default as Apple } from './wrappers/Apple.svelte';
 export { default as Archive } from './wrappers/Archive.svelte';
 export { default as ArchiveRestore } from './wrappers/ArchiveRestore.svelte';
 export { default as ArrowDown } from './wrappers/ArrowDown.svelte';
-export { default as ArrowDownToLine } from './wrappers/ArrowDownToLine.svelte';
 export { default as ArrowLeft } from './wrappers/ArrowLeft.svelte';
 export { default as ArrowRight } from './wrappers/ArrowRight.svelte';
 export { default as ArrowUp } from './wrappers/ArrowUp.svelte';

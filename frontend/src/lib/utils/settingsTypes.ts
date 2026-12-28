@@ -21,4 +21,8 @@ export interface SystemConfig {
   embedding_model: string;
   telegram_bot_token: string;
   telegram_allowed_user_id: string;
+  git_sync_enabled: string;
+  git_sync_commit_interval: string;
+  git_sync_push_interval: string;
+  git_sync_merge_strategy: string;
 }

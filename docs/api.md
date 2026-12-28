@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-284 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
+290 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -265,6 +265,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/github/orgs/{org}` | JWT | Details for a single organization. | — | — | — |
 | GET | `/integrations/github/orgs/{org}/repos` | JWT | Repos of an org — same repo shape as `GET /repos`, pass-through pagination. | `page`, `per_page`, `type`, `sort`, `is_dark` | — | — |
 | GET | `/integrations/github/orgs/{org}/repos/{repo}/branches` | JWT | Branch list for an org repo. | `page`, `per_page` | — | — |
+| POST | `/integrations/github/vault/init-repo` | JWT | Create a GitHub repo, initialize git in the vault, commit, and push (#770). | — | `InitVaultRepoRequest` | — |
 | GET | `/integrations/github/issues` | JWT | Get My Issues | `state`, `per_page`, `filter` | — | — |
 | GET | `/integrations/github/pulls` | JWT | Get My Pulls | `state`, `per_page`, `filter` | — | — |
 | GET | `/integrations/github/repos/{owner}/{repo}/issues` | JWT | Get Repo Issues | `state`, `per_page` | — | — |
@@ -540,8 +541,13 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/vault/git/pull` | JWT | Manual pull trigger — proxied to the worker (#768). | — | — | — |
 | POST | `/vault/git/push` | JWT | Manual push trigger — proxied to the worker (#768). | — | — | — |
 | POST | `/vault/git/commit` | JWT | Manual commit trigger — proxied to the worker (#768). | — | `VaultGitCommitRequest \| None` | — |
-| GET | `/vault/git/internal/link` | JWT | Worker-facing link lookup: repo coordinates + resolved auth token. | `vault_id` | — | — |
-| POST | `/vault/git/internal/state` | JWT | Worker-facing sync-state report: persisted + broadcast as `vault.git.status` over WebSocket (#768). | — | `VaultGitStateReport` | — |
+| GET | `/vault/git/conditions` | JWT | Return per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | — | `GitSyncConditions` |
+| PUT | `/vault/git/conditions` | JWT | Update per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | `GitSyncConditions` | `GitSyncConditions` |
+| POST | `/vault/git/conditions/reset` | JWT | Reset per-vault git-sync trigger conditions to defaults; always 200 (#772). | `vault_id` | — | `GitSyncConditions` |
+| GET | `/vault/git/gitignore` | JWT | Read the vault-root `.gitignore` for the Git Sync settings editor. | — | — | — |
+| PUT | `/vault/git/gitignore` | JWT | Write the vault-root `.gitignore` from the Git Sync settings editor. | — | `VaultGitignorePayload` | — |
+| GET | `/vault/git/internal/link` | JWT | Worker-facing link lookup: repo coordinates, resolved auth token, and conditions. | `vault_id` | — | — |
+| POST | `/vault/git/internal/state` | JWT | Worker-facing sync-state report: persisted + broadcast as `vault.git.status` (and `notify_git_conflict` on conflicts) over WebSocket (#768, #772). | — | `VaultGitStateReport` | — |
 
 <!-- END GENERATED ENDPOINTS -->
 

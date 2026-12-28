@@ -9,6 +9,8 @@
   import SettingsAdvanced from './SettingsAdvanced.svelte';
   import SettingsEditor from './SettingsEditor.svelte';
   import SettingsVault from './SettingsVault.svelte';
+  import SettingsVaultGit from './SettingsVaultGit.svelte';
+  import SettingsVaultGitConditions from './SettingsVaultGitConditions.svelte';
   import SettingsIntegrations from './SettingsIntegrations.svelte';
   import SettingsAI from './SettingsAI.svelte';
   import SettingsApp from './SettingsApp.svelte';
@@ -50,6 +52,7 @@
     { id: 'advanced', icon: 'Settings' },
     { id: 'editor', icon: 'PencilLine' },
     { id: 'vault', icon: 'Database' },
+    { id: 'git-sync', icon: 'GitCommitHorizontal' },
     { id: 'integrations', icon: 'GitBranch' },
     { id: 'ai', icon: 'Zap', devOnly: true },
     { id: 'app', icon: 'CloudDownload', installOnly: true },
@@ -108,6 +111,10 @@
     embedding_model: '',
     telegram_bot_token: '',
     telegram_allowed_user_id: '',
+    git_sync_enabled: 'false',
+    git_sync_commit_interval: '900',
+    git_sync_push_interval: '3600',
+    git_sync_merge_strategy: 'merge',
   });
 
   // $state es OBLIGATORIO aquí: los hijos (SettingsGoogle, SettingsAI, ...)
@@ -124,7 +131,7 @@
     // window listener dies with the page. Keep guarding on configLoaded so a
     // Ctrl+S fired before GET /config resolves can't post secret fields that
     // are always '' client-side.
-    if (!configLoaded) return;
+    if (!configLoaded || section === 'git-sync') return;
     if ((e.ctrlKey || e.metaKey) && e.key === 's') {
       e.preventDefault();
       saveConfig();
@@ -175,6 +182,10 @@
         embedding_model: config.embedding_model || '',
         telegram_bot_token: '',
         telegram_allowed_user_id: '',
+        git_sync_enabled: (config.git_sync_enabled || 'false').trim().replace(/^['"]|['"]$/g, '').toLowerCase(),
+        git_sync_commit_interval: (config.git_sync_commit_interval || '900').trim().replace(/^['"]|['"]$/g, ''),
+        git_sync_push_interval: (config.git_sync_push_interval || '3600').trim().replace(/^['"]|['"]$/g, ''),
+        git_sync_merge_strategy: (config.git_sync_merge_strategy || 'merge').trim().replace(/^['"]|['"]$/g, ''),
       };
       configLoaded = true;
     } catch (e) {
@@ -206,6 +217,13 @@
       if (!configToSave.openai_api_key) delete configToSave.openai_api_key;
       if (!configToSave.telegram_bot_token) delete configToSave.telegram_bot_token;
       if (!configToSave.telegram_allowed_user_id) delete configToSave.telegram_allowed_user_id;
+      // git_sync_* are managed by the Git Sync tab itself (SettingsVaultGit
+      // self-saves via api.config.update) — the global footer must not write
+      // placeholder defaults over real .env values on unrelated saves (#769).
+      delete configToSave.git_sync_enabled;
+      delete configToSave.git_sync_commit_interval;
+      delete configToSave.git_sync_push_interval;
+      delete configToSave.git_sync_merge_strategy;
 
       const result = await api.config.update(configToSave);
       configuredKeys = Object.entries(systemConfig)
@@ -297,6 +315,18 @@
         >
           <SettingsVault bind:systemConfig {isConfigured} />
         </SettingsSection>
+      {:else if section === 'git-sync'}
+        <SettingsSection
+          id="git-sync"
+          title={$t('settings.nav.git-sync')}
+          description={$t('settings.descriptions.git-sync')}
+          icon="GitCommitHorizontal"
+        >
+          <div class="git-sync-stack">
+            <SettingsVaultGit />
+            <SettingsVaultGitConditions />
+          </div>
+        </SettingsSection>
       {:else if section === 'integrations'}
         <SettingsSection
           id="integrations"
@@ -370,25 +400,27 @@
       </div>
     {/if}
 
-    <div class="settings-footer">
-      <p class="settings-save-hint">{$t('settings.saveHint')}</p>
-      {#if configMessage}
-        <span class="config-message-footer error">{configMessage}</span>
-      {/if}
-      <button
-        class={['save-config-btn', { saved: configSaved }]}
-        onclick={saveConfig}
-        disabled={configSaving}
-      >
-        {#if configSaving}
-          {$t('common.saving')}
-        {:else if configSaved}
-          <CircleCheckBig size={12} /> {$t('common.saved')}
-        {:else}
-          <Save size={12} /> {$t('common.save')}
+    {#if section !== 'git-sync'}
+      <div class="settings-footer">
+        <p class="settings-save-hint">{$t('settings.saveHint')}</p>
+        {#if configMessage}
+          <span class="config-message-footer error">{configMessage}</span>
         {/if}
-      </button>
-    </div>
+        <button
+          class={['save-config-btn', { saved: configSaved }]}
+          onclick={saveConfig}
+          disabled={configSaving}
+        >
+          {#if configSaving}
+            {$t('common.saving')}
+          {:else if configSaved}
+            <CircleCheckBig size={12} /> {$t('common.saved')}
+          {:else}
+            <Save size={12} /> {$t('common.save')}
+          {/if}
+        </button>
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -521,6 +553,12 @@
      sections share the same SystemConfig store, so there is no per-section
      save. Empty secrets are dropped before POST so they never wipe configured
      values (#1304). */
+  .git-sync-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+  }
+
   .settings-footer {
     display: flex;
     align-items: center;

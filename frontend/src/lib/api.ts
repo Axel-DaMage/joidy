@@ -2117,13 +2117,26 @@ export const api = {
         undefined,
         opts
       ),
-    repos: (opts?: RequestOptions) =>
-      req<{ repos: { id: number; name: string; full_name: string; color: string }[] }>(
-        'GET',
-        '/integrations/github/repos',
-        undefined,
-        opts
-      ),
+    repos: (optsOrPage?: RequestOptions | number, perPage: number = 30, opts?: RequestOptions) => {
+      const isPage = typeof optsOrPage === 'number';
+      const page = isPage ? optsOrPage : 1;
+      const reqOpts = isPage ? opts : optsOrPage;
+      const query = isPage ? `?page=${page}&per_page=${perPage}` : '';
+      return req<{
+        repos: {
+          id: number;
+          name: string;
+          full_name: string;
+          description?: string | null;
+          private?: boolean;
+          url?: string;
+          default_branch?: string;
+          stargazers_count?: number;
+          updated_at?: string;
+          color: string;
+        }[];
+      }>('GET', `/integrations/github/repos${query}`, undefined, reqOpts);
+    },
     // GitHub Organizations (#766): org endpoints answer 428 with
     // {detail: {reauth_required: true}} when the stored token predates the
     // read:org scope — callers should route through the OAuth flow again.
@@ -2166,6 +2179,7 @@ export const api = {
           private: boolean;
           url: string;
           default_branch: string;
+          stargazers_count?: number;
           updated_at: string;
           color: string;
         }[];
@@ -2182,6 +2196,100 @@ export const api = {
         undefined,
         opts
       ),
+    // Vault Git Sync (#768 / #769): links a GitHub repo as the vault remote
+    // and exposes manual pull/push/commit triggers + status.
+    vault: {
+      link: (repoUrl: string, branch?: string | null, opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          } | null;
+        }>(
+          'POST',
+          '/vault/git/link',
+          { repo_url: repoUrl, branch: branch ?? null },
+          opts
+        ),
+      unlink: (opts?: RequestOptions) =>
+        req<{ ok: boolean; detail: string; lastSync: null }>(
+          'DELETE',
+          '/vault/git/link',
+          undefined,
+          opts
+        ),
+      status: (opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          linked: boolean;
+          repo_url: string | null;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          };
+          worker?: Record<string, unknown>;
+        }>('GET', '/vault/git/status', undefined, opts),
+      pull: (opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          } | null;
+        }>('POST', '/vault/git/pull', undefined, opts),
+      push: (opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          } | null;
+        }>('POST', '/vault/git/push', undefined, opts),
+      commit: (message?: string, opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          } | null;
+        }>('POST', '/vault/git/commit', message ? { message } : {}, opts),
+    },
     startDeviceAuth: () =>
       req<{
         poll_token: string;
@@ -2207,6 +2315,29 @@ export const api = {
         `/integrations/github/oauth/callback?code=${encodeURIComponent(code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`
       ),
     revoke: () => req<{ status: string }>('POST', '/integrations/github/oauth/revoke'),
+    initVaultRepo: (payload: {
+      name: string;
+      description?: string;
+      private?: boolean;
+      org?: string;
+      branch?: string;
+      commit_message?: string;
+      auto_push?: boolean;
+    }) =>
+      req<{
+        ok: boolean;
+        partial: boolean;
+        repoUrl: string;
+        cloneUrl: string;
+        fullName: string;
+        branch: string;
+        commitSha: string | null;
+        pushed: boolean;
+        remote: string;
+        gitignoreCreated: boolean;
+        failedStep: string | null;
+        detail: string;
+      }>('POST', '/integrations/github/vault/init-repo', payload),
   },
 
   google: {
@@ -2437,6 +2568,10 @@ export const api = {
         vault_inbox_folder: string | null;
         public_url: string | null;
         ritual_day_cutoff_hour: string | null;
+        git_sync_enabled: string | null;
+        git_sync_commit_interval: string | null;
+        git_sync_push_interval: string | null;
+        git_sync_merge_strategy: string | null;
         configured_keys: string[];
       }>('GET', '/config', undefined, opts),
     update: (data: {
@@ -2462,6 +2597,10 @@ export const api = {
       telegram_bot_token?: string;
       telegram_allowed_user_id?: string;
       ritual_day_cutoff_hour?: string;
+      git_sync_enabled?: string;
+      git_sync_commit_interval?: string;
+      git_sync_push_interval?: string;
+      git_sync_merge_strategy?: string;
     }) =>
       req<{
         status: string;
@@ -2858,4 +2997,108 @@ export const api = {
     exportRules: () => req<FocusRulesExportDto>('GET', '/focus/rules/export', undefined, { silent: true }),
     importRules: (payload: unknown) => req<FocusRuleSetDto>('POST', '/focus/rules/import', payload),
   },
+  vaultGit: {
+    getConditions: (vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'GET',
+        `/vault/git/conditions?vault_id=${encodeURIComponent(vaultId)}`,
+        undefined,
+        { silent: true }
+      ),
+    updateConditions: (data: GitSyncConditionsPatch, vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'PUT',
+        `/vault/git/conditions?vault_id=${encodeURIComponent(vaultId)}`,
+        data
+      ),
+    resetConditions: (vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'POST',
+        `/vault/git/conditions/reset?vault_id=${encodeURIComponent(vaultId)}`,
+        {}
+      ),
+    getStatus: (vaultId = 'default') =>
+      req<VaultGitStatusResponse>(
+        'GET',
+        `/vault/git/status?vault_id=${encodeURIComponent(vaultId)}`,
+        undefined,
+        { silent: true }
+      ),
+    getGitignore: () =>
+      req<VaultGitignoreResponse>('GET', '/vault/git/gitignore', undefined, { silent: true }),
+    updateGitignore: (data: { content: string }) =>
+      req<VaultGitignoreResponse>('PUT', '/vault/git/gitignore', data),
+  },
 };
+
+export interface AutoCommitConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onChanges: number | null;
+  onSave: boolean;
+  onIdleSec: number | null;
+}
+
+export interface AutoPushConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onCommit: boolean;
+  onCommits: number | null;
+}
+
+export interface AutoPullConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onStartup: boolean;
+  beforePush: boolean;
+}
+
+export interface GitSyncConditions {
+  autoCommit: AutoCommitConditions;
+  autoPush: AutoPushConditions;
+  autoPull: AutoPullConditions;
+  commitMessage: string;
+  ignoreObsidianGitConfig: boolean;
+}
+
+export interface GitSyncConditionsPatch {
+  autoCommit?: Partial<AutoCommitConditions>;
+  autoPush?: Partial<AutoPushConditions>;
+  autoPull?: Partial<AutoPullConditions>;
+  commitMessage?: string;
+  ignoreObsidianGitConfig?: boolean;
+}
+
+export interface VaultGitignoreResponse {
+  content: string;
+  exists: boolean;
+}
+
+export interface VaultGitSchedule {
+  next_commit_in_sec: number | null;
+  next_push_in_sec: number | null;
+  pending_changes: number;
+  pending_commits: number;
+}
+
+export interface VaultGitStatusResponse {
+  ok: boolean;
+  linked: boolean;
+  repo_url: string | null;
+  detail: string;
+  lastSync: {
+    branch: string | null;
+    ahead: number;
+    behind: number;
+    dirty: boolean;
+    conflict_state: string | null;
+    last_commit_at: string | null;
+    last_push_at: string | null;
+    last_pull_at: string | null;
+  };
+  worker?: {
+    enabled?: boolean;
+    obsidian_git_detected?: boolean;
+    schedule?: VaultGitSchedule;
+  };
+}
