@@ -9,6 +9,8 @@
     ariaLabel: string;
     stepUpLabel: string;
     stepDownLabel: string;
+    /** Show at least two digits, as on a clock face. */
+    pad?: boolean;
   }
 
   /* eslint-disable prefer-const -- destructure includes a $bindable prop
@@ -20,15 +22,26 @@
     ariaLabel,
     stepUpLabel,
     stepDownLabel,
+    pad = false,
   }: Props = $props();
 
   /** Clamp whatever was typed — same rules as the chevron steps. */
   function commit() {
     value = clampSpinValue(value, min, max);
+    showPadded();
   }
   function step(delta: number) {
     value = stepSpinValue(value, delta, min, max);
   }
+
+  let input: HTMLInputElement | undefined = $state();
+  function showPadded() {
+    if (pad && input) input.value = String(value).padStart(2, '0');
+  }
+  // Not while typing: rewriting the field would move the caret.
+  $effect(() => {
+    if (Number.isFinite(value) && document.activeElement !== input) showPadded();
+  });
 </script>
 
 <div class="tsb-box">
@@ -38,6 +51,7 @@
     {min}
     {max}
     bind:value
+    bind:this={input}
     onblur={commit}
     aria-label={ariaLabel}
   />

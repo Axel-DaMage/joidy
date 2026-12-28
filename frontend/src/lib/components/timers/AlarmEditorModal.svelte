@@ -112,6 +112,7 @@
         ariaLabel={$t('timers.alarm.hour')}
         stepUpLabel={$t('timers.timer.stepUp')}
         stepDownLabel={$t('timers.timer.stepDown')}
+        pad
       />
       <span class="time-sep mono">:</span>
       <TimeSpinBox
@@ -120,6 +121,7 @@
         ariaLabel={$t('timers.alarm.minute')}
         stepUpLabel={$t('timers.timer.stepUp')}
         stepDownLabel={$t('timers.timer.stepDown')}
+        pad
       />
     </div>
 
