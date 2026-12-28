@@ -274,8 +274,7 @@
         <input
           id="init-repo-name"
           type="text"
-          class="input mono"
-          class:invalid={showNameError}
+          class={['input', 'mono', { invalid: showNameError }]}
           placeholder={$t('createRepo.namePlaceholder')}
           autocomplete="off"
           disabled={submitting}
@@ -305,8 +304,7 @@
           <div class="segmented" role="radiogroup" aria-label={$t('createRepo.visibilityLabel')}>
             <button
               type="button"
-              class="seg-btn"
-              class:active={isPrivate}
+              class={['seg-btn', { active: isPrivate }]}
               disabled={submitting}
               onclick={() => (isPrivate = true)}
             >
@@ -315,8 +313,7 @@
             </button>
             <button
               type="button"
-              class="seg-btn"
-              class:active={!isPrivate}
+              class={['seg-btn', { active: !isPrivate }]}
               disabled={submitting}
               onclick={() => (isPrivate = false)}
             >
@@ -370,14 +367,24 @@
       {#if submitting || result?.partial || errorMsg}
         <ol class="steps-list" aria-label="Initialization progress">
           {#each visibleSteps as step (step)}
-            {@const st = stepStates[step]}
-            <li class="step-item" class:active={st === 'active'} class:done={st === 'done'} class:error={st === 'error'} data-step={step} data-state={st}>
+            <li
+              class={[
+                'step-item',
+                {
+                  active: stepStates[step] === 'active',
+                  done: stepStates[step] === 'done',
+                  error: stepStates[step] === 'error',
+                },
+              ]}
+              data-step={step}
+              data-state={stepStates[step]}
+            >
               <span class="step-icon">
-                {#if st === 'done'}
+                {#if stepStates[step] === 'done'}
                   <CheckCircle2 size={14} />
-                {:else if st === 'error'}
+                {:else if stepStates[step] === 'error'}
                   <XCircle size={14} />
-                {:else if st === 'active'}
+                {:else if stepStates[step] === 'active'}
                   <span class="spin"><LoaderCircle size={14} /></span>
                 {:else}
                   <span class="step-dot"></span>
