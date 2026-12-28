@@ -376,9 +376,7 @@ def _extract_attachments(payload: dict[str, Any]) -> list[dict[str, Any]]:
         if not attachment_id:
             continue
         filename = part.get("filename") or ""
-        content_id = (
-            _part_header_map(part).get("content-id", "").strip().strip("<>").strip() or None
-        )
+        content_id = _part_header_map(part).get("content-id", "").strip().strip("<>").strip() or None
         out.append(
             {
                 "attachment_id": attachment_id,
