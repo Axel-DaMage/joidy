@@ -53,13 +53,21 @@ def test_skills_commands(invoke, api):
 
 
 def test_ai_commands(invoke, api):
+    posted_bodies: list[dict] = []
+
     def handler(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/ai/chat" and req.method == "POST":
             body = json.loads(req.content)
-            assert body["messages"][0]["content"] == "hello"
+            posted_bodies.append(body)
             return httpx.Response(200, json={"reply": "hi", "session_id": 1})
         if req.url.path == "/ai/chat/history" and req.method == "GET":
-            return httpx.Response(200, json={"messages": []})
+            return httpx.Response(
+                200,
+                json={
+                    "session_id": 1,
+                    "messages": [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}],
+                },
+            )
         if req.url.path == "/ai/chat/history" and req.method == "DELETE":
             return httpx.Response(200, json={"cleared": True})
         if req.url.path == "/ai/classify":
@@ -74,7 +82,11 @@ def test_ai_commands(invoke, api):
 
     api.respond["fn"] = handler
     assert output_json(invoke("ai", "chat", "hello"))["reply"] == "hi"
-    assert output_json(invoke("ai", "history")) == {"messages": []}
+    assert posted_bodies[-1]["messages"] == [{"role": "user", "content": "hello"}]
+    assert output_json(invoke("ai", "chat", "follow-up", "--session-id", "1"))["reply"] == "hi"
+    assert [m["content"] for m in posted_bodies[-1]["messages"]] == ["hello", "hi", "follow-up"]
+    assert invoke("ai", "chat", "stale", "--session-id", "999").exit_code == 2
+    assert output_json(invoke("ai", "history"))["session_id"] == 1
     assert invoke("ai", "clear-history").exit_code == 2
     assert output_json(invoke("ai", "clear-history", "--yes"))["cleared"] is True
     assert output_json(invoke("ai", "classify", "--note-id", "1", "--content", "python code"))["tags"] == ["python"]

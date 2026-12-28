@@ -46,18 +46,30 @@ def chat(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
     text = _read_text(prompt, flag_name="prompt")
-    body: dict[str, Any] = {"messages": [{"role": "user", "content": text}]}
+    client = flags.client()
+    messages: list[dict[str, str]] = []
+    if session_id is not None:
+        prior = client_mod.call(client, "GET", "/ai/chat/history")
+        if not isinstance(prior, dict) or prior.get("session_id") != session_id:
+            output.die(
+                f"chat session {session_id} is not the latest session; prior turns cannot be loaded",
+                output.EXIT_USAGE,
+            )
+        for msg in prior.get("messages") or []:
+            if isinstance(msg, dict) and msg.get("role") in ("user", "assistant") and msg.get("content"):
+                messages.append({"role": str(msg["role"]), "content": str(msg["content"])})
+    messages.append({"role": "user", "content": text})
+    body: dict[str, Any] = {"messages": messages}
     if session_id is not None:
         body["session_id"] = session_id
     with output.spinner("Thinking..."):
-        data = client_mod.call(flags.client(), "POST", "/ai/chat", body=body)
+        data = client_mod.call(client, "POST", "/ai/chat", body=body)
     flags.emit(data)
 
 
 @ai_app.command("history")
 def history(
     ctx: typer.Context,
-    session_id: Annotated[int | None, typer.Option("--session-id", help="Chat session ID (default: latest).")] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -66,18 +78,16 @@ def history(
     api_url: ApiUrlOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Show persisted AI chat history."""
+    """Show the most recent persisted AI chat session."""
     flags = Flags.make(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
-    params = {"session_id": session_id} if session_id is not None else None
-    flags.emit(client_mod.call(flags.client(), "GET", "/ai/chat/history", params=params))
+    flags.emit(client_mod.call(flags.client(), "GET", "/ai/chat/history"))
 
 
 @ai_app.command("clear-history")
 def clear_history(
     ctx: typer.Context,
-    session_id: Annotated[int | None, typer.Option("--session-id", help="Chat session ID to clear.")] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -86,13 +96,12 @@ def clear_history(
     api_url: ApiUrlOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Clear persisted AI chat history (asks for confirmation unless --yes)."""
+    """Clear all persisted AI chat sessions (asks for confirmation unless --yes)."""
     flags = Flags.make(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
-    output.confirm("Clear AI chat history?", yes=flags.yes)
-    params = {"session_id": session_id} if session_id is not None else None
-    result = client_mod.call(flags.client(), "DELETE", "/ai/chat/history", params=params)
+    output.confirm("Clear ALL AI chat history?", yes=flags.yes)
+    result = client_mod.call(flags.client(), "DELETE", "/ai/chat/history")
     flags.emit(result if result is not None else {"status": "cleared"})
 
 
