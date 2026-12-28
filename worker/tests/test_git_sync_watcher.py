@@ -27,6 +27,7 @@ from watchfiles import Change
 def _reset_module_state():
     gsw._git = None
     gsw._link = None
+    gsw._remote_name = "origin"
     gsw._pending_change_at = None
     gsw._obsidian_cfg_mtime = -1.0
     gsw._obsidian_cfg = {}
@@ -148,6 +149,7 @@ class TestEnsureRepo(unittest.IsolatedAsyncioTestCase):
         git.is_repo = AsyncMock(return_value=is_repo)
         git.current_branch = AsyncMock(return_value="main")
         git.remote_default_branch = AsyncMock(return_value="main")
+        git.resolve_remote = AsyncMock(return_value="origin")
         git.status = AsyncMock(
             return_value={"is_repo": True, "branch": "main", "ahead": 0, "behind": 0, "dirty": False, "conflict": False}
         )
@@ -165,6 +167,22 @@ class TestEnsureRepo(unittest.IsolatedAsyncioTestCase):
         assert result is git
         git.pull.assert_awaited_once()
         assert gsw._state["last_pull_at"] is not None
+
+    async def test_existing_repo_uses_resolved_joidy_origin(self):
+        """#770 regression: a vault initialized with joidy-origin must keep
+        syncing that remote instead of the unrelated origin."""
+        git = self._git_mock(is_repo=True)
+        git.resolve_remote = AsyncMock(return_value="joidy-origin")
+        link = {"repo_url": "https://github.com/o/r.git", "branch": "main", "token": None}
+        with (
+            patch.object(gsw, "GitService", return_value=git),
+            patch.object(settings, "vault_path", str(self.tmp)),
+            patch.object(settings, "git_sync_pull_on_startup", True),
+        ):
+            await gsw._ensure_repo(self.client, link)
+        git.resolve_remote.assert_awaited_once_with("https://github.com/o/r.git", "main")
+        git.pull.assert_awaited_once_with(branch="main", strategy="merge", remote="joidy-origin")
+        assert gsw._upstream_ref() == "joidy-origin/main"
 
     async def test_existing_repo_skips_pull_when_disabled(self):
         git = self._git_mock(is_repo=True)
@@ -263,6 +281,13 @@ class TestCommitPushOps(unittest.IsolatedAsyncioTestCase):
         assert ok
         assert gsw._state["last_push_at"] is not None
 
+    async def test_push_uses_resolved_remote_name(self):
+        gsw._remote_name = "joidy-origin"
+        gsw._state["branch"] = "main"
+        ok = await gsw._do_push(self.client, self.git)
+        assert ok
+        self.git.push.assert_awaited_once_with(branch="main", remote="joidy-origin")
+
     async def test_push_failure_keeps_state(self):
         self.git.push = AsyncMock(side_effect=gsw.GitError("rejected"))
         assert await gsw._do_push(self.client, self.git) is False
@@ -274,6 +299,25 @@ class TestCommitPushOps(unittest.IsolatedAsyncioTestCase):
             res = await gsw._manual_op("push")
         assert res["ok"] is False
         assert "disabled" in res["detail"]
+
+    async def test_manual_init_repo_records_selected_remote(self):
+        """#770: the fallback remote returned by init must drive later syncs."""
+        git = AsyncMock()
+        git.init_vault_repo = AsyncMock(
+            return_value={
+                "ok": True,
+                "remote": "joidy-origin",
+                "branch": "main",
+                "commitSha": "abc1234",
+                "pushed": True,
+                "detail": "initialized",
+            }
+        )
+        with patch.object(gsw, "GitService", return_value=git), patch.object(settings, "vault_path", "/vault"):
+            res = await gsw.manual_init_repo("https://github.com/o/r.git", branch="main", token="t")
+        assert res["ok"] is True
+        assert gsw._remote_name == "joidy-origin"
+        assert gsw._upstream_ref() == "joidy-origin/main"
 
 
 class TestStatusSnapshot(unittest.IsolatedAsyncioTestCase):

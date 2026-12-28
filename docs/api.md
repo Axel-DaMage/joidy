@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-275 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
+276 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -246,6 +246,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/github/orgs/{org}` | JWT | Details for a single organization. | — | — | — |
 | GET | `/integrations/github/orgs/{org}/repos` | JWT | Repos of an org — same repo shape as `GET /repos`, pass-through pagination. | `page`, `per_page`, `type`, `sort`, `is_dark` | — | — |
 | GET | `/integrations/github/orgs/{org}/repos/{repo}/branches` | JWT | Branch list for an org repo. | `page`, `per_page` | — | — |
+| POST | `/integrations/github/vault/init-repo` | JWT | Create a GitHub repo, initialize git in the vault, commit, and push (#770). | — | `InitVaultRepoRequest` | — |
 | GET | `/integrations/github/issues` | JWT | Get My Issues | `state`, `per_page`, `filter` | — | — |
 | GET | `/integrations/github/pulls` | JWT | Get My Pulls | `state`, `per_page`, `filter` | — | — |
 | GET | `/integrations/github/repos/{owner}/{repo}/issues` | JWT | Get Repo Issues | `state`, `per_page` | — | — |

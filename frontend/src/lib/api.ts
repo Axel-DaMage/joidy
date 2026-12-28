@@ -2143,6 +2143,29 @@ export const api = {
         `/integrations/github/oauth/callback?code=${encodeURIComponent(code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`
       ),
     revoke: () => req<{ status: string }>('POST', '/integrations/github/oauth/revoke'),
+    initVaultRepo: (payload: {
+      name: string;
+      description?: string;
+      private?: boolean;
+      org?: string;
+      branch?: string;
+      commit_message?: string;
+      auto_push?: boolean;
+    }) =>
+      req<{
+        ok: boolean;
+        partial: boolean;
+        repoUrl: string;
+        cloneUrl: string;
+        fullName: string;
+        branch: string;
+        commitSha: string | null;
+        pushed: boolean;
+        remote: string;
+        gitignoreCreated: boolean;
+        failedStep: string | null;
+        detail: string;
+      }>('POST', '/integrations/github/vault/init-repo', payload),
   },
 
   google: {
