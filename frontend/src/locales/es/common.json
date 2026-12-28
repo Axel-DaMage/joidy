@@ -337,6 +337,10 @@
     "recipientPlaceholder": "destinatario@example.com"
   },
   "google": {
+    "sessionExpiredTitle": "Sesión de Google expirada",
+    "sessionExpiredHint": "Tu conexión con Google caducó. Reconéctala para seguir usando Calendar, Gmail y Contacts.",
+    "reconnect": "Reconectar",
+    "reconnecting": "Conectando…",
     "settings": {
       "authFailed": "La autorización con Google falló o fue cancelada."
     }

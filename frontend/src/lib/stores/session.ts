@@ -175,6 +175,9 @@ const USER_DATA_KEYS = [
   // other user content; also cleared via SESSION_RESET_EVENT in
   // notifications.ts.
   'joidy-notification-history',
+  // Google grant watch flags (#2237) — per-account connection state.
+  'joidy-google-was-connected',
+  'joidy-google-reconnect-dismissed',
 ] as const;
 
 const USER_DATA_PREFIXES = [

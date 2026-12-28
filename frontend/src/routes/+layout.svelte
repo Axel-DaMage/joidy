@@ -23,6 +23,8 @@
   import Login from '$lib/components/Login.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
   import NotificationCenter from '$lib/components/NotificationCenter.svelte';
+  import GoogleReconnectBanner from '$lib/components/GoogleReconnectBanner.svelte';
+  import { initGoogleSessionWatch } from '$lib/stores/googleSession';
   import { isAuthenticated } from '$lib/stores/session';
   import { appHeaderTabs } from '$lib/stores/appHeader';
   import {
@@ -296,6 +298,10 @@
     devMode.init();
     const cleanupConnection = initConnectionStore();
     const cleanupOfflineSync = initOfflineSync();
+    // Google grant watch (#2237): detects connected → disconnected (Testing
+    // consent refresh tokens die after ~7 days) and raises the reconnect
+    // banner consumed by <GoogleReconnectBanner />.
+    const cleanupGoogleSession = initGoogleSessionWatch();
     // Stale-chunk recovery (#1459): a deploy replaces hashed bundles while
     // open tabs still request the old ones — auto-reload once, then prompt.
     const cleanupChunkRecovery = initChunkErrorRecovery();
@@ -350,6 +356,7 @@
       cleanupFocusTracking();
       cleanupRitual();
       if (cleanupOfflineSync) cleanupOfflineSync();
+      cleanupGoogleSession();
       cleanupChunkRecovery();
       if (cleanupUsage) cleanupUsage();
       if ($isAuthenticated) {
@@ -627,6 +634,10 @@
         <DynamicIcon name="Settings" size={14} />
       </button>
     </header>
+
+    <!-- Google session-expired reconnect (#2237): self-hides unless the
+         grant watch saw a live connection drop. -->
+    <GoogleReconnectBanner />
 
     <!-- Sidebar -->
     <nav class="app-sidebar">

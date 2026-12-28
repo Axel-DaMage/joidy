@@ -337,6 +337,10 @@
     "recipientPlaceholder": "recipient@example.com"
   },
   "google": {
+    "sessionExpiredTitle": "Google session expired",
+    "sessionExpiredHint": "Your Google connection expired. Reconnect to keep using Calendar, Gmail and Contacts.",
+    "reconnect": "Reconnect",
+    "reconnecting": "Connecting…",
     "settings": {
       "authFailed": "Google authorization failed or was cancelled."
     }

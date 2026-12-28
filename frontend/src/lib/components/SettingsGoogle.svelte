@@ -8,6 +8,7 @@
   import { api } from '$lib/api';
   import { openExternal } from '$lib/utils/openExternal';
   import { showNotification } from '$lib/stores/notifications';
+  import { markGoogleIntentionallyDisconnected } from '$lib/stores/googleSession';
   import { t } from 'svelte-i18n';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
@@ -135,6 +136,9 @@
     try {
       await api.google.disconnect();
       googleConnected = false;
+      // Intentional disconnect is not an expiry — keep the reconnect
+      // banner (#2237) from treating it as a dropped grant.
+      markGoogleIntentionallyDisconnected();
       showNotification($t('settings.google.disconnected'), 'info');
     } catch (e) {
       googleError = e instanceof Error ? e.message : $t('settings.google.disconnectError');
