@@ -344,11 +344,12 @@ $CmdShim = Join-Path $LocalBin "joidy.cmd"
 if ($PythonCliInstalled) {
   $CmdContent = @(
     "@echo off"
-    "if exist `"$CliExe`" ("
-    "  `"$CliExe`" %*"
-    "  exit /b %ERRORLEVEL%"
-    ")"
+    "if not exist `"$CliExe`" goto :ps1"
+    "`"$CliExe`" %*"
+    "exit /b %ERRORLEVEL%"
+    ":ps1"
     "powershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0joidy.ps1`" %*"
+    "exit /b %ERRORLEVEL%"
   ) -join "`r`n"
 } else {
   $CmdContent = "@powershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0joidy.ps1`" %*"
