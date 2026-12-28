@@ -186,6 +186,7 @@ When working as an autonomous coding agent on this codebase:
 
 ## Testing Quirks
 - Uses `pytest` for API tests (`pytest` discover under `api/tests/`), with `unittest` style fixtures in `conftest.py`
+- Query-count regression budgets (#2124): `api/tests/query_counter.py` (fixtures `query_counter` / `assert_num_queries` in `api/tests/conftest.py`) enforces measured per-endpoint SQL budgets and O(1) scaling in `api/tests/test_query_budgets.py`, including `asyncio.to_thread` worker queries — see `api/tests/README.md` before changing a budget.
 - Single test: `docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api pytest tests/test_file.py`
 - `make e2e-local` reproduces the CI e2e stack on the host (compose dev stack + `docker-compose.e2e-ci.yml` + the same env/health gating as `boot-joidy-stack`, Playwright run host-side with the CI env vars). `SHARD=n/M` replays one CI shard leg, `KEEP_UP=1` leaves the stack up for iteration, `ARGS="..."` passes extra playwright flags. Runs under its own `joidy-e2e-local` compose project, so teardown never touches a `make dev` database (#2135).
 - Ruff config exists in `pyproject.toml` + `.pre-commit-config.yaml`. CI checks `compileall`, `ruff check` + `ruff format --check`, `mypy` (per service), `bandit`, `pytest`, `npm run check`, `npm run lint` (eslint), `npm run build`, and Docker build — `make lint` reproduces the cheap ones on the host.

@@ -1,8 +1,9 @@
 """Meta commands: ``joidy commands`` and ``joidy completion``.
 
-``joidy commands --json`` returns the full machine-readable command tree —
-the CLI equivalent of MCP tool discovery, so an agent can enumerate the
-capability surface without reading docs.
+``joidy commands --json`` (and ``joidy --commands-json``) dynamically
+introspects the live Typer/Click command tree and returns a machine-readable
+manifest — the CLI equivalent of MCP tool discovery, so an agent can enumerate
+every command, argument, option, default, and exit code without reading docs.
 """
 
 from __future__ import annotations
@@ -13,13 +14,15 @@ from typing import Annotated, Any
 import typer
 
 from .. import __version__, output
-from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, TokenOpt, YesOpt
+from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
 from ..output import EXIT_CODES
 
 GLOBAL_OPTIONS = {
-    "--json": "emit raw JSON output (default when stdout is not a TTY)",
+    "--json": "emit raw JSON output (shorthand for --output json; default when stdout is not a TTY)",
+    "--output / -o <json|table|plain>": "select output format",
     "--jq <expr>": "JMESPath filter applied to the output",
     "--yes / -y": "skip confirmation prompts (required for destructive ops when non-interactive)",
+    "--no-color": "disable ANSI colors (also honors NO_COLOR)",
     "--api-url <url>": "override the Joidy API base URL",
     "--token <jwt>": "override the bearer token",
 }
@@ -30,149 +33,161 @@ ENVIRONMENT = {
     "JOIDY_CONFIG_DIR": "override the config directory",
     "JOIDY_DIR": "project directory used for stack delegation",
     "JOIDY_STACK_CLI": "explicit path to the stack-management CLI",
+    "NO_COLOR": "when non-empty, disables ANSI colors in human output",
 }
 
-COMMAND_TREE: list[dict[str, Any]] = [
-    {
-        "path": "auth login",
-        "summary": "log in and store the JWT",
-        "mutating": True,
-        "options": ["--username", "--password|- (stdin)", "--save-url"],
-    },
-    {"path": "auth logout", "summary": "remove the stored token", "mutating": True, "options": []},
-    {"path": "auth status", "summary": "API URL, token source and auth state", "mutating": False, "options": []},
-    {
-        "path": "notes ls",
-        "summary": "list notes",
-        "mutating": False,
-        "options": ["--tag", "--source-path", "--limit", "--skip"],
-    },
-    {
-        "path": "notes new",
-        "summary": "create a note",
-        "mutating": True,
-        "options": ["--title", "--content|- (stdin)", "--tag*"],
-    },
-    {"path": "notes get <id>", "summary": "fetch one note", "mutating": False, "options": []},
-    {
-        "path": "notes edit <id>",
-        "summary": "update title/content/tags",
-        "mutating": True,
-        "options": ["--title", "--content|- (stdin)", "--tag*"],
-    },
-    {"path": "notes rm <id>", "summary": "delete a note", "mutating": True, "confirm": True, "options": []},
-    {
-        "path": "goals ls",
-        "summary": "list goals (ACTIVE rows are current period instances)",
-        "mutating": False,
-        "options": ["--state", "--context", "--limit", "--skip"],
-    },
-    {
-        "path": "goals new",
-        "summary": "create a goal / period instance",
-        "mutating": True,
-        "options": [
-            "--title",
-            "--description",
-            "--temporality",
-            "--context",
-            "--measurement",
-            "--target",
-            "--fail-config",
-            "--priority",
-            "--note-id",
-            "--tag-id",
-            "--parent-id",
-        ],
-    },
-    {"path": "goals get <id>", "summary": "fetch one goal", "mutating": False, "options": []},
-    {"path": "goals done <id>", "summary": "complete the current period instance", "mutating": True, "options": []},
-    {"path": "goals fail <id>", "summary": "fail the current period instance", "mutating": True, "options": []},
-    {"path": "goals rm <id>", "summary": "delete a goal", "mutating": True, "confirm": True, "options": []},
-    {
-        "path": "streaks ls",
-        "summary": "list streaks",
-        "mutating": False,
-        "options": ["--category", "--archived", "--limit"],
-    },
-    {
-        "path": "streaks new",
-        "summary": "create a streak",
-        "mutating": True,
-        "options": [
-            "--name",
-            "--emoji",
-            "--category",
-            "--frequency",
-            "--frequency-days",
-            "--description",
-            "--start-date",
-            "--target-date",
-            "--offset",
-            "--freeze-count",
-            "--snowball",
-        ],
-    },
-    {
-        "path": "streaks checkin <id>",
-        "summary": "check in today (or --date)",
-        "mutating": True,
-        "options": ["--note", "--mood", "--date"],
-    },
-    {"path": "streaks uncheckin <id>", "summary": "undo today's check-in", "mutating": True, "options": []},
-    {"path": "streaks freeze <id>", "summary": "spend a freeze for today", "mutating": True, "options": []},
-    {"path": "streaks history <id>", "summary": "check-in history", "mutating": False, "options": ["--days"]},
-    {"path": "streaks rm <id>", "summary": "delete a streak", "mutating": True, "confirm": True, "options": []},
-    {
-        "path": "integrations status",
-        "summary": "connection state of Google/Gmail/Calendar/Contacts integrations",
-        "mutating": False,
-        "options": [],
-    },
-    {
-        "path": "integrations plugins list",
-        "summary": "list installed Obsidian plugins discovered from the vault",
-        "mutating": False,
-        "options": [],
-    },
-    {
-        "path": "integrations plugins get <plugin_id>",
-        "summary": "show metadata and stored config for an Obsidian plugin",
-        "mutating": False,
-        "options": [],
-    },
-    {
-        "path": "integrations plugins config <plugin_id>",
-        "summary": "show raw data.json configuration for an Obsidian plugin",
-        "mutating": False,
-        "options": [],
-    },
-    {
-        "path": "integrations plugins set-config <plugin_id>",
-        "summary": "update data.json configuration for an Obsidian plugin",
-        "mutating": True,
-        "options": ["--data", "--file"],
-    },
-    {
-        "path": "system up|update|down|restart|sleep|wake|status|logs|pull",
-        "summary": "manage the Docker stack (delegated to scripts/joidy.sh)",
-        "mutating": True,
-        "options": ["<args forwarded>"],
-    },
-    {
-        "path": "up|update|down|restart|sleep|wake|status|logs|pull",
-        "summary": "stack shortcuts (same delegate as `system`)",
-        "mutating": True,
-        "options": ["<args forwarded>"],
-    },
-    {"path": "commands", "summary": "machine-readable command tree (this output)", "mutating": False, "options": []},
-    {
-        "path": "completion <shell>",
-        "summary": "print completion script for bash|zsh|fish",
-        "mutating": False,
-        "options": [],
-    },
-]
+_GLOBAL_OPT_NAMES = {
+    "--json",
+    "--output",
+    "-o",
+    "--jq",
+    "--yes",
+    "-y",
+    "--no-color",
+    "--api-url",
+    "--token",
+    "--help",
+    "-h",
+}
+
+_READ_ONLY_VERBS = {
+    "ls",
+    "list",
+    "get",
+    "status",
+    "history",
+    "stats",
+    "categories",
+    "search",
+    "backlinks",
+    "similar",
+    "tree",
+    "graph",
+    "usage",
+    "keys",
+    "gamification",
+    "conflicts",
+    "xp",
+    "achievements",
+    "today",
+    "shortlist",
+    "rules",
+    "queue",
+    "metrics",
+    "dashboard",
+    "overview",
+    "activity",
+    "notes",
+    "streak",
+    "token",
+    "commands",
+    "completion",
+    "logs",
+    "doctor",
+}
+
+_CONFIRM_VERBS = {"rm", "delete", "unlink", "disconnect", "clear-history"}
+
+
+def _arg_placeholder(name: str) -> str:
+    if name.endswith("_id"):
+        return "<id>"
+    return f"<{name.replace('_', '-')}>"
+
+
+def _is_mutating(cmd_name: str) -> bool:
+    return cmd_name not in _READ_ONLY_VERBS
+
+
+def _param_type_name(param: Any) -> str:
+    td = getattr(param, "type_descriptor", None)
+    if td is not None:
+        ann = getattr(td, "annotation", None)
+        if ann is not None:
+            return getattr(ann, "__name__", str(ann))
+    ptype = getattr(param, "type", None)
+    if ptype is not None:
+        return str(getattr(ptype, "name", "string"))
+    return "string"
+
+
+def _walk_command(cmd: Any, prefix: list[str], entries: list[dict[str, Any]]) -> None:
+    subcommands = getattr(cmd, "commands", None)
+    if isinstance(subcommands, dict):
+        for name, sub in sorted(subcommands.items()):
+            if sub is None or getattr(sub, "hidden", False):
+                continue
+            _walk_command(sub, [*prefix, name], entries)
+        return
+
+    args: list[dict[str, Any]] = []
+    options: list[str] = []
+    option_details: list[dict[str, Any]] = []
+    placeholders: list[str] = []
+
+    for param in getattr(cmd, "params", ()):
+        kind = getattr(param, "param_type_name", "")
+        if kind == "argument":
+            pname = param.name or "arg"
+            placeholders.append(_arg_placeholder(pname))
+            args.append(
+                {
+                    "name": pname,
+                    "type": _param_type_name(param),
+                    "required": bool(param.required),
+                }
+            )
+        elif kind == "option":
+            if getattr(param, "hidden", False):
+                continue
+            opts = list(getattr(param, "opts", ())) + list(getattr(param, "secondary_opts", ()))
+            if any(o in _GLOBAL_OPT_NAMES for o in opts):
+                continue
+            primary = opts[0] if opts else f"--{param.name}"
+            options.append(primary)
+            default_val = getattr(param, "default", None)
+            if callable(default_val):
+                default_val = None
+            option_details.append(
+                {
+                    "flags": opts,
+                    "type": _param_type_name(param),
+                    "required": bool(param.required),
+                    "default": default_val,
+                    "help": (getattr(param, "help", None) or "").strip(),
+                }
+            )
+
+    bare_cmd = " ".join(prefix)
+    display_path = " ".join([*prefix, *placeholders])
+    summary = ((getattr(cmd, "help", None) or getattr(cmd, "short_help", None) or "").strip().splitlines() or [""])[0]
+    leaf = prefix[-1] if prefix else ""
+
+    entry: dict[str, Any] = {
+        "path": display_path,
+        "command": bare_cmd,
+        "summary": summary,
+        "mutating": _is_mutating(leaf),
+        "arguments": args,
+        "options": options,
+        "option_details": option_details,
+    }
+    if leaf in _CONFIRM_VERBS:
+        entry["confirm"] = True
+    entries.append(entry)
+
+
+def _root_command() -> Any:
+    from ..main import app
+
+    return typer.main.get_command(app)
+
+
+def introspect_commands() -> list[dict[str, Any]]:
+    """Dynamically enumerate every visible command registered on the root app."""
+    entries: list[dict[str, Any]] = []
+    _walk_command(_root_command(), [], entries)
+    return entries
 
 
 def manifest() -> dict[str, Any]:
@@ -180,44 +195,62 @@ def manifest() -> dict[str, Any]:
         "name": "joidy",
         "version": __version__,
         "description": "Interactive terminal client and agent-native interface for the Joidy API.",
+        "schema_version": 2,
         "global_options": GLOBAL_OPTIONS,
         "environment": ENVIRONMENT,
         "exit_codes": EXIT_CODES,
-        "commands": COMMAND_TREE,
+        "commands": introspect_commands(),
     }
 
 
 def commands(
     ctx: typer.Context,
     json: JSONOpt = False,
+    output_format: OutputOpt = None,
     jq: JQOpt = None,
     yes: YesOpt = False,
+    no_color: NoColorOpt = False,
     api_url: ApiUrlOpt = None,
     token: TokenOpt = None,
 ) -> None:
     """Print the machine-readable command tree for agent discovery."""
-    flags = Flags.make(ctx, json=json, jq=jq, yes=yes, api_url=api_url, token=token)
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
     data = manifest()
-    if flags.jq is None and not flags.json and sys.stdout.isatty():
-        # Human rendering: one line per command path.
-        for entry in COMMAND_TREE:
-            typer.echo(f"{entry['path']:<44} {entry['summary']}")
+    if flags.jq is None and not flags.json and flags.output_format is None and sys.stdout.isatty():
+        for entry in data["commands"]:
+            typer.echo(f"{entry['path']:<40} {entry['summary']}")
         return
     flags.emit(data)
 
 
-# Static completion surface — kept in sync with the groups registered in
-# ``main.py``. Typer's vendored click has no completion machinery, so these
-# are plain scripts generated from the command tree.
-_TOP_LEVEL = "auth notes goals streaks system commands completion up update down restart sleep wake status logs pull"
-_SUBCOMMANDS = {
-    "auth": "login logout status",
-    "notes": "ls new get edit rm",
-    "goals": "ls new get done fail rm",
-    "streaks": "ls new checkin uncheckin freeze history rm",
-    "system": "up update down restart sleep wake status logs pull",
-}
-_GLOBAL_OPTS = "--json --jq --yes -y --api-url --token --help -h"
+def _completion_tree() -> tuple[list[str], dict[str, list[str]]]:
+    root = _root_command()
+    top: list[str] = []
+    subs: dict[str, list[str]] = {}
+    for name, sub in sorted(getattr(root, "commands", {}).items()):
+        if sub is None or getattr(sub, "hidden", False):
+            continue
+        top.append(name)
+        sub_cmds = getattr(sub, "commands", None)
+        if isinstance(sub_cmds, dict):
+            children = [
+                child for child, c in sorted(sub_cmds.items()) if c is not None and not getattr(c, "hidden", False)
+            ]
+            if children:
+                subs[name] = children
+    return top, subs
+
+
+_GLOBAL_OPTS = "--json --output -o --jq --yes -y --no-color --api-url --token --commands-json --help -h"
 
 _BASH_TEMPLATE = """\
 # joidy bash completion — generated by `joidy completion bash`
@@ -232,6 +265,7 @@ _joidy() {
 
     case "$prev" in
         --jq|--api-url|--token) return 0 ;;
+        --output|-o) COMPREPLY=( $(compgen -W "json table plain" -- "$cur") ); return 0 ;;
     esac
     case "$cur" in
         -*) COMPREPLY=( $(compgen -W "$opts" -- "$cur") ); return 0 ;;
@@ -273,22 +307,6 @@ _joidy() {
 _joidy "$@"
 """
 
-
-def _bash_subcases() -> str:
-    lines = []
-    for group, subs in _SUBCOMMANDS.items():
-        lines.append(f'            {group}) COMPREPLY=( $(compgen -W "{subs}" -- "$cur") ); return 0 ;;')
-    return "\n".join(lines)
-
-
-def _zsh_subcases() -> str:
-    lines = []
-    for group, subs in _SUBCOMMANDS.items():
-        words = " ".join(f"'{s}'" for s in subs.split())
-        lines.append(f"        {group}) _describe '{group} command' '({words})' ;;")
-    return "\n".join(lines)
-
-
 _FISH_TEMPLATE = """\
 # joidy fish completion — generated by `joidy completion fish`
 # Install: joidy completion fish > ~/.config/fish/completions/joidy.fish
@@ -297,48 +315,58 @@ complete -c joidy -f
 %SUB_LINES%
 complete -c joidy -s h -l help -d 'Show help'
 complete -c joidy -l json -d 'Emit raw JSON output'
+complete -c joidy -s o -l output -r -a 'json table plain' -d 'Output format'
 complete -c joidy -l jq -r -d 'JMESPath output filter'
 complete -c joidy -s y -l yes -d 'Skip confirmation prompts'
+complete -c joidy -l no-color -d 'Disable ANSI colors'
 complete -c joidy -l api-url -r -d 'Joidy API base URL'
 complete -c joidy -l token -r -d 'Bearer token'
+complete -c joidy -l commands-json -d 'Print machine-readable command tree'
 """
-
-
-def _fish_script() -> str:
-    top_lines = "\n".join(f"complete -c joidy -n '__fish_use_subcommand' -a '{cmd}'" for cmd in _TOP_LEVEL.split())
-    sub_lines = "\n".join(
-        f"complete -c joidy -n '__fish_seen_subcommand_from {group}' -a '{subs}'"
-        for group, subs in _SUBCOMMANDS.items()
-    )
-    return _FISH_TEMPLATE.replace("%TOP_LINES%", top_lines).replace("%SUB_LINES%", sub_lines)
-
 
 _SHELLS = ("bash", "zsh", "fish")
 
 
 def completion_script(shell: str) -> str:
+    top, subs = _completion_tree()
+    top_str = " ".join(top)
     if shell == "bash":
+        subcases = "\n".join(
+            f'            {group}) COMPREPLY=( $(compgen -W "{" ".join(children)}" -- "$cur") ); return 0 ;;'
+            for group, children in subs.items()
+        )
         return (
-            _BASH_TEMPLATE.replace("%GROUPS%", " ".join(_SUBCOMMANDS))
-            .replace("%TOP%", _TOP_LEVEL)
+            _BASH_TEMPLATE.replace("%GROUPS%", " ".join(subs))
+            .replace("%TOP%", top_str)
             .replace("%OPTS%", _GLOBAL_OPTS)
-            .replace("%SUBCASES%", _bash_subcases())
+            .replace("%SUBCASES%", subcases)
         )
     if shell == "zsh":
-        return (
-            _ZSH_TEMPLATE.replace("%TOP%", " ".join(f"'{c}'" for c in _TOP_LEVEL.split()))
-            .replace("%OPTS%", " ".join(f"'{o}'" for o in _GLOBAL_OPTS.split()))
-            .replace("%SUBCASES%", _zsh_subcases())
+        subcases = "\n".join(
+            f"        {group}) _describe '{group} command' '({' '.join(repr(s) for s in children)})' ;;"
+            for group, children in subs.items()
         )
-    return _fish_script()
+        return (
+            _ZSH_TEMPLATE.replace("%TOP%", " ".join(f"'{c}'" for c in top))
+            .replace("%OPTS%", " ".join(f"'{o}'" for o in _GLOBAL_OPTS.split()))
+            .replace("%SUBCASES%", subcases)
+        )
+    top_lines = "\n".join(f"complete -c joidy -n '__fish_use_subcommand' -a '{cmd}'" for cmd in top)
+    sub_lines = "\n".join(
+        f"complete -c joidy -n '__fish_seen_subcommand_from {group}' -a '{' '.join(children)}'"
+        for group, children in subs.items()
+    )
+    return _FISH_TEMPLATE.replace("%TOP_LINES%", top_lines).replace("%SUB_LINES%", sub_lines)
 
 
 def completion(
     ctx: typer.Context,
     shell: Annotated[str, typer.Argument(help="Target shell: bash, zsh or fish.")],
     json: JSONOpt = False,
+    output_format: OutputOpt = None,
     jq: JQOpt = None,
     yes: YesOpt = False,
+    no_color: NoColorOpt = False,
     api_url: ApiUrlOpt = None,
     token: TokenOpt = None,
 ) -> None:
@@ -346,8 +374,21 @@ def completion(
 
     Install example: ``joidy completion bash > ~/.local/share/bash-completion/completions/joidy``
     """
-    _ = Flags.make(ctx, json=json, jq=jq, yes=yes, api_url=api_url, token=token)
+    _ = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
     shell = shell.lower()
     if shell not in _SHELLS:
-        output.die(f"unsupported shell '{shell}' (allowed: {', '.join(_SHELLS)})", output.EXIT_USAGE)
+        output.die(
+            f"unsupported shell '{shell}' (allowed: {', '.join(_SHELLS)})",
+            output.EXIT_USAGE,
+            hint=f"Choose one of: {', '.join(_SHELLS)}.",
+        )
     typer.echo(completion_script(shell))

@@ -34,6 +34,10 @@ def _full_handler(request: httpx.Request) -> httpx.Response:
             "contacts_read": None,
             "contacts_write": None,
         },
+        "/integrations/github/status": {"connected": False},
+        "/telegram/status": {"configured": False},
+        "/integrations/strava/status": {"connected": False},
+        "/integrations/spotify/status": {"connected": False},
     }
     body = bodies.get(request.url.path)
     if body is None:
@@ -47,7 +51,7 @@ def test_status_aggregates_all_integrations(invoke, api):
     assert result.exit_code == 0, combined(result)
 
     data = output_json(result)
-    assert set(data) == {"google", "calendar", "gmail", "contacts"}
+    assert set(data) == {"google", "calendar", "gmail", "contacts", "github", "telegram", "strava", "spotify"}
     assert data["google"]["connected"] is False
     assert data["gmail"]["accounts"] == []
     assert data["contacts"]["contacts_read"] is None
@@ -58,7 +62,58 @@ def test_status_aggregates_all_integrations(invoke, api):
         "/integrations/google/calendar/status",
         "/integrations/gmail/status",
         "/integrations/contacts/status",
+        "/integrations/github/status",
+        "/telegram/status",
+        "/integrations/strava/status",
+        "/integrations/spotify/status",
     }
+
+
+def test_status_single_provider(invoke, api):
+    api.respond["fn"] = _full_handler
+    result = invoke("integrations", "status", "strava")
+    assert result.exit_code == 0, combined(result)
+    assert output_json(result) == {"connected": False}
+    assert [r.url.path for r in api.records] == ["/integrations/strava/status"]
+
+
+def test_list_integrations(invoke, api):
+    api.respond["fn"] = _full_handler
+    result = invoke("integrations", "list")
+    assert result.exit_code == 0, combined(result)
+    rows = output_json(result)
+    assert len(rows) == 8
+    assert {r["name"] for r in rows} == {
+        "google",
+        "calendar",
+        "gmail",
+        "contacts",
+        "github",
+        "telegram",
+        "strava",
+        "spotify",
+    }
+
+
+def test_connect_and_disconnect_provider(invoke, api):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/integrations/strava/auth":
+            return httpx.Response(200, json={"auth_url": "https://strava.example/oauth"})
+        if request.url.path == "/integrations/strava/disconnect" and request.method == "POST":
+            return httpx.Response(200, json={"disconnected": True})
+        return httpx.Response(404, json={"detail": "not found"})
+
+    api.respond["fn"] = handler
+    res = invoke("integrations", "connect", "strava")
+    assert res.exit_code == 0, combined(res)
+    assert output_json(res)["auth_url"] == "https://strava.example/oauth"
+
+    res_no_yes = invoke("integrations", "disconnect", "strava")
+    assert res_no_yes.exit_code == 2
+
+    res_disc = invoke("integrations", "disconnect", "strava", "--yes")
+    assert res_disc.exit_code == 0, combined(res_disc)
+    assert output_json(res_disc)["disconnected"] is True
 
 
 def test_status_tolerates_missing_endpoint(invoke, api):
@@ -101,12 +156,14 @@ def test_help_lists_integrations(invoke):
 def test_commands_tree_includes_integrations(invoke):
     result = invoke("commands", "--json")
     assert result.exit_code == 0
-    paths = [c["path"] for c in output_json(result)["commands"]]
-    assert "integrations status" in paths
-    assert "integrations plugins list" in paths
-    assert "integrations plugins get <plugin_id>" in paths
-    assert "integrations plugins config <plugin_id>" in paths
-    assert "integrations plugins set-config <plugin_id>" in paths
+    commands = [c["command"] for c in output_json(result)["commands"]]
+    assert "integrations status" in commands
+    assert "integrations list" in commands
+    assert "integrations connect" in commands
+    assert "integrations plugins list" in commands
+    assert "integrations plugins get" in commands
+    assert "integrations plugins config" in commands
+    assert "integrations plugins set-config" in commands
 
 
 def test_plugins_list_get_config_and_set_config(invoke, api, tmp_path):

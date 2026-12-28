@@ -18,10 +18,17 @@ from .output import EXIT_AUTH, EXIT_ERROR, EXIT_NOT_FOUND, EXIT_SERVER, EXIT_USA
 class ApiError(Exception):
     """An API call failed. ``exit_code`` follows the documented convention."""
 
-    def __init__(self, message: str, exit_code: int = EXIT_ERROR, status: int | None = None):
+    def __init__(
+        self,
+        message: str,
+        exit_code: int = EXIT_ERROR,
+        status: int | None = None,
+        hint: str | None = None,
+    ):
         super().__init__(message)
         self.exit_code = exit_code
         self.status = status
+        self.hint = hint
 
 
 _STATUS_EXIT = {
@@ -53,17 +60,28 @@ class ApiClient:
         *,
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
+        raw: bool = False,
     ) -> Any:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         try:
             response = self._http.request(method, path, params=params, json=body, headers=headers)
         except httpx.TimeoutException:
-            raise ApiError(f"request to {self.base_url} timed out", EXIT_SERVER) from None
+            raise ApiError(
+                f"request to {self.base_url} timed out",
+                EXIT_SERVER,
+                hint="Check that the Joidy API is responsive (`joidy status`) or retry.",
+            ) from None
         except httpx.HTTPError as exc:
-            raise ApiError(f"cannot reach Joidy API at {self.base_url}: {exc}", EXIT_SERVER) from None
+            raise ApiError(
+                f"cannot reach Joidy API at {self.base_url}: {exc}",
+                EXIT_SERVER,
+                hint="Start the stack with `joidy up` or verify --api-url / JOIDY_API_URL.",
+            ) from None
 
         if response.status_code >= 400:
             self._raise_for_status(response)
+        if raw:
+            return response.content
         if response.status_code == 204 or not response.content:
             return None
         try:
@@ -76,9 +94,15 @@ class ApiClient:
         status = response.status_code
         code = _STATUS_EXIT.get(status, EXIT_SERVER if status >= 500 else EXIT_ERROR)
         message = f"API {status} on {response.request.method} {response.request.url.path}: {detail}"
+        hint: str | None = None
         if code == EXIT_AUTH:
-            message += " — run `joidy auth login` or set JOIDY_TOKEN"
-        raise ApiError(message, code, status=status)
+            hint = "run `joidy auth login` or set JOIDY_TOKEN"
+            message += f" — {hint}"
+        elif code == EXIT_NOT_FOUND:
+            hint = "Verify the resource ID or path exists."
+        elif code == EXIT_SERVER:
+            hint = "Check API logs with `joidy logs api`."
+        raise ApiError(message, code, status=status, hint=hint)
 
 
 def _extract_detail(response: httpx.Response) -> str:
@@ -107,5 +131,5 @@ def call(client: ApiClient, method: str, path: str, **kwargs: Any) -> Any:
     try:
         return client.request(method, path, **kwargs)
     except ApiError as exc:
-        output.die(str(exc), exc.exit_code)
+        output.die(str(exc), exc.exit_code, hint=exc.hint, status=exc.status)
         raise  # unreachable; satisfies type-checkers
