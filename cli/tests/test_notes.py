@@ -142,3 +142,23 @@ def test_notes_share_update_and_unshare(invoke, api):
     assert api.records[-1].method == "DELETE"
     assert api.records[-1].url.path == "/notes/42/shares/5"
     assert output_json(result)["status"] == "deleted"
+
+
+def test_notes_collab_contract_flags_and_errors(invoke, api):
+    import json
+
+    bad_role = invoke("notes", "share", "42", "--role", "admin", "--json")
+    assert bad_role.exit_code == 2
+    err_stream = getattr(bad_role, "stderr", "") or bad_role.output
+    err_payload = json.loads(err_stream.strip().splitlines()[-1])
+    assert err_payload["error"]["exit_code"] == 2
+
+    api.respond["fn"] = lambda req: httpx.Response(404, json={"detail": "Note not found"})
+    not_found = invoke("notes", "shares", "999", "--json")
+    assert not_found.exit_code == 4
+
+    api.respond["fn"] = lambda req: httpx.Response(200, json=[SHARE])
+    plain = invoke("notes", "shares", "42", "--output", "plain", "--no-color")
+    assert plain.exit_code == 0
+    assert "tok123" in plain.output
+    assert "\x1b[" not in plain.output
