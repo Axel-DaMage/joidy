@@ -718,6 +718,7 @@ jobs:
         (github.event_name == 'push' && needs.changes.outputs.docs_only != 'true') ||
         needs.changes.result != 'success' ||
         needs.e2e-plan.result != 'success' ||
+        needs.changes.outputs.cli == 'true' ||
         (needs.e2e-plan.outputs.run == 'true' && needs.changes.outputs.e2e == 'false')
       )
     runs-on: ubuntu-latest
@@ -735,6 +736,28 @@ jobs:
 
       - name: Boot dev stack and verify API health
         uses: ./.github/actions/boot-joidy-stack
+        with:
+          extra-env: AUTH_PASSWORD=joidy-ci-smoke
+
+      - name: Set up Python for CLI live smoke test
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Cache pip (CLI)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-cli-${{ hashFiles('cli/pyproject.toml') }}
+          restore-keys: ${{ runner.os }}-pip-cli-
+
+      - name: Run CLI live smoke test against compose stack (#1825)
+        env:
+          JOIDY_SMOKE_API_URL: http://localhost:8000
+          JOIDY_SMOKE_PASSWORD: joidy-ci-smoke
+        run: |
+          pip install -q -e './cli[test]'
+          python -m pytest cli/tests/test_smoke.py -v
 
       - name: Stop containers
         if: always()
@@ -1297,9 +1320,8 @@ jobs:
   # regular commits instead of on release night. Pure bash/grep — no deps.
   # Deliberately not duplicated: dist-smoke.yml already asserts
   # aur/.SRCINFO matches `makepkg --printsrcinfo`.
-  # Legitimate exception: cli/pyproject.toml + joidy_cli.__version__ are the
-  # independently-versioned `joidy-cli` package — the release flow does not
-  # own them.
+  # Every versioned file — including cli/pyproject.toml and
+  # cli/joidy_cli/__init__.py (#1825) — must match root VERSION.
   version-consistency:
     name: Version Consistency
     runs-on: ubuntu-latest
