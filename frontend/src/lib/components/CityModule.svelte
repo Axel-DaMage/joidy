@@ -113,8 +113,8 @@
       {#each windowsFor(bx, bw, bh, cols, rows) as w, wi (wi)}
         <rect
           x={w.x} y={w.y}
-          width={(bw - 6) / cols * 0.55}
-          height={(bh - 8) / rows * 0.5}
+          width={Math.max(0, (bw - 6) / cols * 0.55)}
+          height={Math.max(0, (bh - 8) / rows * 0.5)}
           fill="var(--plant-tertiary)" opacity="0.4"
           class={{ lit: atMax && (bi * 7 + wi) % 4 === 0 }}
           style="animation-delay: {((bi * 7 + wi) % 5) * 0.9}s"

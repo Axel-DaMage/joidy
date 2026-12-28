@@ -337,6 +337,10 @@
     "recipientPlaceholder": "recipient@example.com"
   },
   "google": {
+    "sessionExpiredTitle": "Google session expired",
+    "sessionExpiredHint": "Your Google connection expired. Reconnect to keep using Calendar, Gmail and Contacts.",
+    "reconnect": "Reconnect",
+    "reconnecting": "Connecting…",
     "settings": {
       "authFailed": "Google authorization failed or was cancelled."
     }
@@ -1639,8 +1643,6 @@
     "retry": "Retry"
   },
   "noteEditor": {
-    "recover": "Recover",
-    "discard": "Discard",
     "prevNote": "Previous note (Alt + ←)",
     "nextNote": "Next note (Alt + →)",
     "prevNoteShort": "Previous note",
@@ -1690,10 +1692,6 @@
     "titlePlaceholder": "Note title...",
     "tagPlaceholder": "+ tag...",
     "dismissSuggestion": "Dismiss suggestion",
-    "recoverPrompt": "Recover unsaved draft?",
-    "draftRestored": "Draft restored",
-    "undoRestore": "Undo",
-    "dismissNotice": "Dismiss",
     "previewEmpty": "Write something to see the preview..."
   },
   "goalEditor": {

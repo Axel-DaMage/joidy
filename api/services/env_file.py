@@ -5,6 +5,7 @@ Lives in ``services/`` because both ``routers/config.py`` (settings UI) and
 router must never be imported from a service.
 """
 
+import errno
 import fcntl
 import json
 import logging
@@ -447,7 +448,21 @@ def write_env(env_vars: dict) -> None:
                 f.flush()
                 os.fsync(f.fileno())
             _secure_env_file(tmp_file)
-            os.replace(tmp_file, env_file)
+            try:
+                os.replace(tmp_file, env_file)
+            except OSError as exc:
+                if exc.errno != errno.EBUSY:
+                    raise
+                # env_file is a single-file bind mount (docker-compose
+                # `./.env:/app/.env`): rename(2) cannot replace a mount point
+                # and fails EBUSY, turning every POST /config into a 500.
+                # Fall back to an in-place write — still serialized by the
+                # flock above and fsynced; only atomicity is lost, which a
+                # mount point makes impossible by construction.
+                with open(env_file, "w") as f:
+                    f.write("\n".join(output).rstrip("\n") + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
         finally:
             tmp_file.unlink(missing_ok=True)
         _secure_env_file(env_file)

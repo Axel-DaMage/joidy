@@ -23,7 +23,7 @@ GOOGLE_PEOPLE_API = "https://people.googleapis.com/v1"
 # setup: testers only authorize against Joidy's consent screen. An explicit
 # GOOGLE_CLIENT_ID env var always wins (self-hosters can bring their own).
 # Empty until the shared client is provisioned; per-instance config unchanged.
-SHARED_GOOGLE_CLIENT_ID = "31408290149-2bcfj7ijm4a20tuodq8fq7tn7fu1o96m.apps.googleusercontent.com"
+SHARED_GOOGLE_CLIENT_ID = ""
 
 
 def effective_client_id() -> str:
@@ -50,30 +50,6 @@ GOOGLE_SCOPES = " ".join(
         "https://www.googleapis.com/auth/contacts",
     ]
 )
-
-# Scopes for the SHARED public client (#2235): an unverified published app
-# cannot serve RESTRICTED scopes (gmail.*) to regular users — Google
-# hard-blocks them. The shared client therefore requests only SENSITIVE
-# scopes (Calendar, Tasks, Contacts); Gmail keeps working for installs with
-# their own OAuth client. The capability checks in the Gmail router already
-# surface the missing scope as a reconnect/advanced prompt.
-PUBLIC_GOOGLE_SCOPES = " ".join(
-    [
-        "https://www.googleapis.com/auth/calendar.events",
-        "https://www.googleapis.com/auth/calendar.readonly",
-        "https://www.googleapis.com/auth/tasks.readonly",
-        "https://www.googleapis.com/auth/contacts",
-    ]
-)
-
-
-def _is_shared_client() -> bool:
-    """True when the effective client_id is the shipped public client."""
-    return bool(SHARED_GOOGLE_CLIENT_ID) and effective_client_id() == SHARED_GOOGLE_CLIENT_ID
-
-
-def _scopes_for_client() -> str:
-    return PUBLIC_GOOGLE_SCOPES if _is_shared_client() else GOOGLE_SCOPES
 
 
 def generate_pkce() -> tuple[str, str]:
@@ -139,7 +115,7 @@ def get_auth_url(
         "client_id": effective_client_id(),
         "redirect_uri": redirect_uri,
         "response_type": "code",
-        "scope": _scopes_for_client(),
+        "scope": GOOGLE_SCOPES,
         "access_type": "offline",
         "prompt": "consent",
     }

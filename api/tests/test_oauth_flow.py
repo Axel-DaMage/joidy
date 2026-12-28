@@ -405,41 +405,6 @@ class StateExtraTest(OAuthFlowTestBase):
         )
 
 
-class GoogleScopeSelectionTest(OAuthFlowTestBase):
-    """Shared public client must not request restricted gmail.* scopes
-    (#2235): an unverified published app gets hard-blocked on them."""
-
-    def _auth_url(self) -> str:
-        from services import google_service as gs
-
-        return gs.get_auth_url(state="s", redirect_uri="http://127.0.0.1:8000/cb")
-
-    def test_shared_client_gets_sensitive_scopes_only(self) -> None:
-        from services import google_service as gs
-
-        self.addCleanup(setattr, gs, "SHARED_GOOGLE_CLIENT_ID", gs.SHARED_GOOGLE_CLIENT_ID)
-        self.addCleanup(setattr, settings, "google_client_id", settings.google_client_id)
-        gs.SHARED_GOOGLE_CLIENT_ID = "shared-client-id"
-        settings.google_client_id = ""
-
-        url = self._auth_url()
-        self.assertIn("shared-client-id", url)
-        self.assertIn("calendar", url)
-        self.assertNotIn("gmail", url)
-
-    def test_configured_client_gets_full_scopes(self) -> None:
-        from services import google_service as gs
-
-        self.addCleanup(setattr, gs, "SHARED_GOOGLE_CLIENT_ID", gs.SHARED_GOOGLE_CLIENT_ID)
-        self.addCleanup(setattr, settings, "google_client_id", settings.google_client_id)
-        gs.SHARED_GOOGLE_CLIENT_ID = "shared-client-id"
-        settings.google_client_id = "own-client-id"
-
-        url = self._auth_url()
-        self.assertIn("own-client-id", url)
-        self.assertIn("gmail", url)
-
-
 class GooglePkceFlowParamsTest(OAuthFlowTestBase):
     """PKCE pair + sealed flow params for the public-client flow (#2235)."""
 

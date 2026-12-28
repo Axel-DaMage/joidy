@@ -1,0 +1,89 @@
+/**
+ * Google connection watch (#2237).
+ *
+ * Google OAuth grants issued while the consent screen is in "Testing"
+ * publishing status expire their refresh token after ~7 days, and users can
+ * also revoke access at myaccount.google.com — in both cases
+ * `GET /integrations/google/status` flips to `connected: false` with no
+ * user action. This store detects the connected → disconnected transition
+ * (a `joidy-google-was-connected` flag records that a live grant was seen)
+ * and raises `googleReconnectNeeded` so the layout can offer a one-click
+ * reconnect instead of letting Calendar/Gmail/Contacts fail silently.
+ *
+ * Never-connected installs stay quiet: the flag is only set after a
+ * `connected: true` observation, and an intentional Disconnect clears it
+ * (`markGoogleIntentionallyDisconnected`) so the banner never nags about a
+ * deliberate disconnect. Dismissal is sticky until the next successful
+ * connect — a fresh expiry is a new event and shows again.
+ */
+import { writable } from 'svelte/store';
+import { browser } from '$app/env';
+import { api } from '$lib/api';
+import { logger } from '$lib/utils/logger';
+
+const WAS_CONNECTED_KEY = 'joidy-google-was-connected';
+const DISMISSED_KEY = 'joidy-google-reconnect-dismissed';
+// The grant can die at any moment; a 5-minute cadence bounds detection
+// latency without polling the API meaningfully.
+const POLL_MS = 5 * 60 * 1000;
+
+export const googleReconnectNeeded = writable(false);
+
+let timer: ReturnType<typeof setInterval> | null = null;
+let inFlight = false;
+
+function wasConnected(): boolean {
+  return localStorage.getItem(WAS_CONNECTED_KEY) === '1';
+}
+
+function isDismissed(): boolean {
+  return localStorage.getItem(DISMISSED_KEY) === '1';
+}
+
+/** Re-check the Google grant and update the reconnect flag. Safe to call
+ * after a successful connect flow so the banner clears immediately. */
+export async function refreshGoogleSession(): Promise<void> {
+  if (!browser || inFlight) return;
+  inFlight = true;
+  try {
+    const { connected } = await api.google.status();
+    if (connected) {
+      localStorage.setItem(WAS_CONNECTED_KEY, '1');
+      localStorage.removeItem(DISMISSED_KEY);
+      googleReconnectNeeded.set(false);
+    } else if (wasConnected() && !isDismissed()) {
+      googleReconnectNeeded.set(true);
+    }
+  } catch (e) {
+    // API unreachable — keep the last known flag; the next tick retries.
+    logger.warn('[googleSession] status check failed:', e);
+  } finally {
+    inFlight = false;
+  }
+}
+
+/** User dismissed the banner — stays hidden until the next connect cycle. */
+export function dismissGoogleReconnect(): void {
+  localStorage.setItem(DISMISSED_KEY, '1');
+  googleReconnectNeeded.set(false);
+}
+
+/** Call after an intentional Disconnect so the watch does not treat it as
+ * an expiry and raise the reconnect banner. */
+export function markGoogleIntentionallyDisconnected(): void {
+  localStorage.removeItem(WAS_CONNECTED_KEY);
+  googleReconnectNeeded.set(false);
+}
+
+/** Mount-time watch: immediate check + interval. Returns the cleanup. */
+export function initGoogleSessionWatch(): () => void {
+  if (!browser) return () => {};
+  void refreshGoogleSession();
+  timer = setInterval(() => void refreshGoogleSession(), POLL_MS);
+  return () => {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+}

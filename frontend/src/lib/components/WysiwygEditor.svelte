@@ -188,8 +188,12 @@
     const useCollab = Boolean(collabEnabled && noteId !== null && typeof WebSocket !== 'undefined');
     const extensions: AnyExtension[] = [
       // StarterKit keeps its default CodeBlock; disable built-in undoRedo when
-      // Yjs Collaboration provides CRDT-aware history.
-      useCollab ? StarterKit.configure({ undoRedo: false }) : StarterKit,
+      // Yjs Collaboration provides CRDT-aware history. `link: false` in both
+      // branches: TipTap v3 StarterKit already registers Link, and the custom
+      // Link.configure() below would otherwise collide on the 'link' name.
+      useCollab
+        ? StarterKit.configure({ undoRedo: false, link: false })
+        : StarterKit.configure({ link: false }),
       TableKit,
       Link.configure({
         openOnClick: false,

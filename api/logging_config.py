@@ -60,7 +60,12 @@ class DevFormatter(logging.Formatter):
         timestamp = datetime.now(UTC).strftime("%H:%M:%S")
         cid = get_correlation_id()
         prefix = f" [{cid[:8]}]" if cid else ""
-        return f"{color}{timestamp} {record.levelname:8s}{reset}{prefix} [{record.name}] {record.getMessage()}"
+        msg = f"{color}{timestamp} {record.levelname:8s}{reset}{prefix} [{record.name}] {record.getMessage()}"
+        # logger.exception() tracebacks must reach the console too — without
+        # this every 500 in dev mode logged only the one-line message.
+        if record.exc_info:
+            msg += "\n" + self.formatException(record.exc_info)
+        return msg
 
 
 def setup_logging() -> None:
