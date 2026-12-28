@@ -22,8 +22,9 @@ import logging
 from typing import Any
 
 import httpx
+from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from models.email_account import PLACEHOLDER_EMAIL, PROVIDER_GMAIL, EmailAccount
 from pydantic import BaseModel, Field
@@ -407,7 +408,7 @@ async def list_gmail_accounts(
 
 
 @router.get("/accounts/auth", response_model=GmailAuthUrl, dependencies=[Depends(get_current_user)])
-def gmail_account_auth_url() -> Any:
+def gmail_account_auth_url(request: Request) -> Any:
     """OAuth consent URL for connecting an ADDITIONAL gmail mailbox.
 
     Same Google consent screen and same registered ``google_redirect_uri``
@@ -415,10 +416,17 @@ def gmail_account_auth_url() -> Any:
     the grant: ``/integrations/google/callback`` dispatches gmail-purpose
     states to ``handle_gmail_connect_callback``, where the tokens land on a
     new ``email_accounts`` row instead of the shared ``google_tokens`` row
-    (#1659)."""
+    (#1659). Public-client mode (#2235) mirrors the shared /auth endpoint:
+    derived loopback redirect_uri + PKCE params sealed in the state.
+    """
     try:
-        state = oauth_state.generate_state("gmail")
-        url = gs.get_auth_url(state=state)
+        redirect_uri = settings.google_redirect_uri or oauth_flow.derive_redirect_uri(
+            str(request.base_url), "/integrations/google/callback"
+        )
+        verifier, challenge = gs.generate_pkce()
+        extra = gs.seal_flow_params(verifier, redirect_uri)
+        state = oauth_state.generate_state("gmail", extra=extra)
+        url = gs.get_auth_url(state=state, redirect_uri=redirect_uri, code_challenge=challenge)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"url": url}
@@ -465,8 +473,16 @@ async def handle_gmail_connect_callback(code: str, error: str, state: str, db: S
             ok=False, message="Estado OAuth inválido o expirado", status_code=403, provider="gmail"
         )
 
+    # PKCE flow params (#2235) sealed in the state by the auth endpoint;
+    # absent/undecryptable extras fall back to the configured exchange.
+    verifier: str | None = None
+    redirect_uri: str | None = None
+    extra = oauth_state.get_state_extra(state, "gmail")
+    if extra:
+        verifier, redirect_uri = gs.open_flow_params(extra)
+
     try:
-        tokens = await gs.exchange_code(code)
+        tokens = await gs.exchange_code(code, redirect_uri=redirect_uri, code_verifier=verifier)
     except httpx.HTTPStatusError:
         return oauth_flow.callback_page(ok=False, message="Intercambio de token con Google falló", provider="gmail")
     except RuntimeError:
