@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from database import Base
-from sqlalchemy import BigInteger, DateTime, Index, Integer, String, Text, func
+from sqlalchemy import BigInteger, DateTime, Index, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -18,7 +18,7 @@ class TelegramEvent(Base):
     __tablename__ = "telegram_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    update_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    update_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     telegram_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     command: Mapped[str] = mapped_column(String(32), default="")
@@ -31,4 +31,17 @@ class TelegramEvent(Base):
     __table_args__ = (
         Index("ix_telegram_events_status_created", "status", "created_at"),
         Index("ix_telegram_events_command", "command"),
+        # Exactly-once claim (#2139): at most one non-'ignored' row per
+        # update_id — handle_update inserts status='received' as the claim
+        # before running any command, so parallel deliveries/retries lose
+        # the insert instead of duplicating side effects. 'ignored' rows
+        # are exempt so a deduplicated delivery can still be logged; NULL
+        # update_ids are never deduped.
+        Index(
+            "uq_telegram_events_update_id",
+            "update_id",
+            unique=True,
+            postgresql_where=text("status <> 'ignored'"),
+            sqlite_where=text("status <> 'ignored'"),
+        ),
     )

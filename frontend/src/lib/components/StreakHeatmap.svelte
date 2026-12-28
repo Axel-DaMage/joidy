@@ -28,7 +28,7 @@
     onSelect = () => {},
     /** allow navigating N months into the future (0 = only up to current month) */
     maxFutureMonths = 0,
-    /** If true, hide the view selection tabs */
+    /** If true, hide the view selection tabs and pin the navigable month view */
     hideTabs = false,
   }: {
     history?: StreakDay[];
@@ -45,6 +45,7 @@
   type ViewMode = 'week' | 'month' | 'year';
 
   function getInitialView(): ViewMode {
+    if (hideTabs) return 'year';
     // Device-level view pref (#1673); migrates the legacy `goals.historyView`
     // raw-string key on first read.
     return loadPref<ViewMode>('goals', 'historyView', 'year', {
@@ -56,7 +57,7 @@
   let view: ViewMode = $state(getInitialView());
 
   $effect(() => {
-    if (view) savePref('goals', 'historyView', view);
+    if (view && !hideTabs) savePref('goals', 'historyView', view);
   });
 
   const today = new Date();
