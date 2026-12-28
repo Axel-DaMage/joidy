@@ -34,12 +34,12 @@
   } from '$lib/utils/goalsHistory';
   import {
     ISO_DAY,
-    TEMPORALITY_LABELS,
     VALID_TABS,
     deduplicateGoals,
     getGoalColor,
     restoreGoalsUserSettings,
     restoreGoalsViewPrefs,
+    temporalityLabels,
     type GoalsPoolFilter,
     type GoalsTab,
   } from '$lib/utils/goalsDerived';
@@ -70,15 +70,15 @@
       },
       tabs: [
         { id: 'exec', label: $t('executionPage.tabLabel'), icon: Zap, href: resolve('/goals/ejecucion') },
-        { id: 'editor', label: 'Editor', icon: Pencil },
+        { id: 'editor', label: $t('goalEditor.tabEditor'), icon: Pencil },
         {
           id: 'inbox',
           label: $t('goalsPage.inboxTab'),
           icon: Inbox,
           badge: inboxBadgeCount,
         },
-        { id: 'planning', label: 'Planificación', icon: Clock },
-        { id: 'history', label: 'Historial', icon: Calendar },
+        { id: 'planning', label: $t('goalsPage.tabPlanning'), icon: Clock },
+        { id: 'history', label: $t('goalsPage.tabHistory'), icon: Calendar },
       ],
     });
   });
@@ -220,7 +220,7 @@
       setCachedData('tags', tags);
     } catch (e) {
       if (goals.length === 0) {
-        loadError = 'No se pudo cargar los objetivos.';
+        loadError = $t('goalsPage.loadError');
         logger.error('[goals] onMount failed:', e);
       }
     } finally {
@@ -473,11 +473,10 @@
 
 
   <div
-    class="goals-body framed"
-    class:full-width={currentTab === 'history' ||
+    class={['goals-body framed', { 'full-width': currentTab === 'history' ||
       currentTab === 'planning' ||
       currentTab === 'inbox' ||
-      currentTab === 'editor'}
+      currentTab === 'editor' }]}
   >
     {#if currentTab === 'inbox'}
       <div class="tab-content fade-in">
@@ -513,7 +512,7 @@
           bind:historyGoalFilter
           bind:historyRangeDays
           {getGoalColor}
-          {TEMPORALITY_LABELS}
+          TEMPORALITY_LABELS={temporalityLabels($t)}
           onOpen={openGoalEditor}
         />
       </div>

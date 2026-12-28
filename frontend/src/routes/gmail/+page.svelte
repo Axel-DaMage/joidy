@@ -815,7 +815,7 @@
   });
 </script>
 
-<div class="gmail-page" class:dragging style="--rail-w: {railWidth}px">
+<div class={['gmail-page', { dragging }]} style="--rail-w: {railWidth}px">
   {#if statusLoading}
     <div class="loading-state caption">{$t('gmail.loading')}</div>
   {:else if !connected}
@@ -841,7 +841,7 @@
         onclick={() => (railOpen = false)}
       ></button>
     {/if}
-    <div class="rail-wrap" class:open={railOpen}>
+    <div class={['rail-wrap', { open: railOpen }]}>
       <GmailSidebar
         {accounts}
         {selectedAccountId}
@@ -919,7 +919,7 @@
         {/if}
       </div>
 
-      <div class="gmail-body" class:reader-open={!!selected}>
+      <div class={['gmail-body', { 'reader-open': !!selected }]}>
         <section class="list-col" aria-label={$t('gmail.rail.labels')}>
           {#if canModify}
             <div class="list-head">
@@ -1222,7 +1222,7 @@
     border: none;
     border-radius: var(--r-full);
     background: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
@@ -1368,8 +1368,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
+    width: 40px;
+    height: 40px;
     background: transparent;
     border: 1px solid var(--border);
     border-radius: var(--r);

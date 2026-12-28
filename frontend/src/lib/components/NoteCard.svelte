@@ -58,9 +58,9 @@
     const now = new Date();
     const diffMs = now.getTime() - d.getTime();
     const diffDays = Math.floor(diffMs / 86400000);
-    if (diffDays <= 0) return 'hoy'; // ≤0 handles timezone-naive UTC strings
-    if (diffDays === 1) return 'ayer';
-    if (diffDays < 7) return `hace ${diffDays} días`;
+    if (diffDays <= 0) return $t('relativeTime.today'); // ≤0 handles timezone-naive UTC strings
+    if (diffDays === 1) return $t('relativeTime.yesterday');
+    if (diffDays < 7) return $t('relativeTime.daysLong', { values: { count: diffDays } });
     return d.toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' });
   }
 
@@ -94,9 +94,7 @@
 </script>
 
 <div
-  class="note-card"
-  class:active
-  class:bulk-selected={selected}
+  class={['note-card', { active, 'bulk-selected': selected }]}
   role="button"
   tabindex="0"
   aria-label={note.title}

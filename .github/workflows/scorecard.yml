@@ -57,6 +57,7 @@ jobs:
   analysis:
     name: Scorecard analysis
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Scorecard only supports the default branch (guards manual dispatches
     # from other branches).
     if: ${{ github.event.repository.default_branch == github.ref_name }}

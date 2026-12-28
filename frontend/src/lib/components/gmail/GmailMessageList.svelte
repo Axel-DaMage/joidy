@@ -112,17 +112,14 @@
 </script>
 
 {#snippet messageRow(message: GmailMessageSummary)}
-  {@const unread = isUnread(message)}
-  {@const starred = hasLabel(message, 'STARRED')}
-  {@const checked = message.id != null && (checkedIds?.has(message.id) ?? false)}
-  {@const detail = detailFor(message)}
-  {@const title = titleFor(message)}
-  {@const sender = senderFor(message)}
+  {const unread = $derived(isUnread(message))}
+  {const starred = $derived(hasLabel(message, 'STARRED'))}
+  {const checked = $derived(message.id != null && (checkedIds?.has(message.id) ?? false))}
+  {const detail = $derived(detailFor(message))}
+  {const title = $derived(titleFor(message))}
+  {const sender = $derived(senderFor(message))}
   <div
-    class="gmail-item"
-    class:unread
-    class:checked
-    class:open={selectedId != null && selectedId === message.id}
+    class={['gmail-item', { unread, checked, open: selectedId != null && selectedId === message.id }]}
     role="button"
     tabindex="0"
     onclick={() => onOpen(message)}
@@ -146,8 +143,7 @@
 
     {#if canModify && canStar && onToggleStar}
       <button
-        class="star-btn"
-        class:starred
+        class={['star-btn', { starred }]}
         onclick={(e) => {
           e.stopPropagation();
           onToggleStar(message);
@@ -165,13 +161,13 @@
     <div class="gmail-main">
       <div class="gmail-top">
         {#if detail}
-          <span class="sender" class:unread-text={unread}>{sender || '—'}</span>
+          <span class={['sender', { 'unread-text': unread }]}>{sender || '—'}</span>
         {:else}
           <span class="sender-skel m-skeleton" aria-hidden="true"></span>
         {/if}
         <span class="when">{formatEmailDate(message.internal_date)}</span>
       </div>
-      <div class="subject-line" class:unread-text={unread}>
+      <div class={['subject-line', { 'unread-text': unread }]}>
         <span class="subject-text">{title}</span>
         {#if message.snippet && title !== message.snippet}
           <span class="snippet caption">— {message.snippet}</span>
@@ -232,7 +228,7 @@
   </div>
 {/snippet}
 
-<div class="gmail-list" class:virtual={useVirtual}>
+<div class={['gmail-list', { virtual: useVirtual }]}>
   {#if useVirtual}
     <VirtualList
       items={messages}
@@ -240,9 +236,10 @@
       getKey={messageKey}
       bind:scrollTop={virtualScrollTop}
       {onNearBottom}
-      let:item
     >
-      {@render messageRow(item)}
+      {#snippet children(item)}
+        {@render messageRow(item)}
+      {/snippet}
     </VirtualList>
   {:else}
     {#each messages as message, i (messageKey(message, i))}

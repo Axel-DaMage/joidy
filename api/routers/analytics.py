@@ -7,17 +7,19 @@ records a lightweight usage event from the frontend (only while the app is in
 the foreground). ``GET /analytics/usage`` returns the aggregated usage summary.
 """
 
+import asyncio
+from typing import Any
+
 import httpx
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, Query
-from middleware.correlation_id import get_correlation_id
 from pydantic import BaseModel, field_validator
 from services.ai_status import ai_module_available
 from services.analytics_service import get_overview, webhook_github_activity
 from services.auth_service import get_current_user
 from services.github_activity import fetch_weekly_activity
-from services.http_client import http_client
+from services.http_client import http_client, internal_headers
 from services.mood_service import get_mood_history, get_mood_stats
 from services.stats_service import get_activity_stats, get_system_stats
 from services.usage_service import (
@@ -50,10 +52,7 @@ async def _ai_usage() -> dict:
         return {"ai_enabled": False, "estimated_cost_usd": 0, "status": "disabled"}
     async with http_client(timeout=5.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
-            r = await client.get(f"{settings.ai_service_url}/usage", headers=headers)
+            r = await client.get(f"{settings.ai_service_url}/usage", headers=internal_headers())
             r.raise_for_status()
             data: dict = r.json()
             return data
@@ -61,35 +60,47 @@ async def _ai_usage() -> dict:
             return {"ai_enabled": False, "estimated_cost_usd": 0, "error": "AI service unreachable"}
 
 
+def _dashboard_db_stats(db: Session, days: int, user_id: int) -> dict:
+    """All sync DB aggregations for ``/dashboard`` — runs off the event loop
+    (``asyncio.to_thread``) so the queries cannot starve other requests."""
+    return {
+        "system": get_system_stats(db),
+        "activity": get_activity_stats(db, days),
+        "mood_stats": get_mood_stats(db, user_id),
+        "mood_history": [
+            {
+                "entry_date": e.entry_date.isoformat(),
+                "score": e.score,
+            }
+            for e in get_mood_history(db, user_id, days)
+        ],
+        "usage": get_usage_summary(db, user_id, days),
+    }
+
+
 @router.get("/dashboard")
 async def get_dashboard(
     days: int = Query(30, ge=1, le=366),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Unified analytics dashboard: system + activity + mood + AI usage + usage summary."""
-    system = get_system_stats(db)
-    activity = get_activity_stats(db, days)
-    mood_stats = get_mood_stats(db, user_id)
-    mood_history = [
-        {
-            "entry_date": e.entry_date.isoformat(),
-            "score": e.score,
-        }
-        for e in get_mood_history(db, user_id, days)
-    ]
-    ai_usage = await _ai_usage()
-    usage = get_usage_summary(db, user_id, days)
+    # Sync DB aggregations run in a worker thread, concurrently with the
+    # ai-service /usage fetch.
+    db_stats, ai_usage = await asyncio.gather(
+        asyncio.to_thread(_dashboard_db_stats, db, days, user_id),
+        _ai_usage(),
+    )
 
     return {
-        "system": system,
-        "activity": activity,
+        "system": db_stats["system"],
+        "activity": db_stats["activity"],
         "mood": {
-            "stats": mood_stats,
-            "history": mood_history,
+            "stats": db_stats["mood_stats"],
+            "history": db_stats["mood_history"],
         },
         "ai_usage": ai_usage,
-        "usage": usage,
+        "usage": db_stats["usage"],
     }
 
 
@@ -98,7 +109,7 @@ def overview(
     days: int = Query(180, ge=1, le=366),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Holistic analytics overview for the last ``days`` days (#1499)."""
     return get_overview(db, user_id, days)
 
@@ -107,7 +118,7 @@ def overview(
 async def github_activity(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Weekly GitHub activity (last 12 ISO weeks) for the analytics page.
 
     Read from the GitHub Events API when an account is connected (token or
@@ -117,7 +128,7 @@ async def github_activity(
     live = await fetch_weekly_activity()
     if live is not None and live.get("available"):
         return live
-    fallback = webhook_github_activity(db)
+    fallback = await asyncio.to_thread(webhook_github_activity, db)
     if live is not None and live.get("error"):
         # Account configured but the API failed — tell the UI why.
         fallback["error"] = live["error"]
@@ -129,7 +140,7 @@ def track(
     data: TrackRequest,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Record a usage event from the frontend (foreground-only)."""
     event = track_event(db, user_id, data.event_type, data.event_data)
     return {"status": "ok", "id": event.id}
@@ -140,6 +151,6 @@ def usage(
     days: int = Query(30, ge=1, le=366),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Aggregated internal usage summary for the last ``days`` days."""
     return get_usage_summary(db, user_id, days)

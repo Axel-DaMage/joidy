@@ -1,5 +1,6 @@
 """Strava OAuth and API helpers."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -317,10 +318,10 @@ async def sync_recent_activities(db: Session, token: str, max_pages: int = SYNC_
             if week:
                 weeks.add(week)
 
-            if activity_already_awarded(db, activity_id):
+            if await asyncio.to_thread(activity_already_awarded, db, activity_id):
                 continue
             page_all_known = False
-            result = award_activity_xp(db, activity)
+            result = await asyncio.to_thread(award_activity_xp, db, activity)
             if result is not None:
                 new_count += 1
                 xp_awarded += result.xp_awarded
@@ -330,7 +331,7 @@ async def sync_recent_activities(db: Session, token: str, max_pages: int = SYNC_
 
     bonus_weeks: list[str] = []
     for week in sorted(weeks):
-        result = award_weekly_bonus(db, week)
+        result = await asyncio.to_thread(award_weekly_bonus, db, week)
         if result.xp_awarded > 0:
             bonus_weeks.append(week)
             xp_awarded += result.xp_awarded
@@ -363,10 +364,14 @@ def award_single_activity(db: Session, activity: dict[str, Any]) -> dict[str, An
 
 
 def webhook_owner_matches(stored_account_id: str | None, event_owner_id: Any) -> bool:
-    """True when the webhook event's ``owner_id`` matches the connected
-    athlete — forged events for other athletes' activities are ignored."""
+    """True only when the webhook event's ``owner_id`` matches the connected
+    athlete — forged events for other athletes' activities are ignored.
+
+    Fails closed (#2143): with no ``account_id`` stored there is nothing to
+    verify ownership against, so the event cannot be trusted — and athlete
+    ids are public anyway, making this strictly defense-in-depth behind the
+    callback ``?token=`` secret.
+    """
     if stored_account_id is None:
-        # Nothing stored to compare against: accept (single-user app, the
-        # event still has to reference a real activity id to award XP).
-        return True
+        return False
     return str(event_owner_id) == str(stored_account_id)

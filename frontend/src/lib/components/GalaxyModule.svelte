@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
+  import { t } from 'svelte-i18n';
   import { globalProgress, globalLevel } from '$lib/stores/gamification';
   import { inView } from '$lib/actions/inView';
 
@@ -22,9 +24,9 @@
     return { x, y, r: sr, op };
   });
 
-  const STAGE_LABELS = [
-    'nebulosa oscura', 'proto-estrella', 'estrella joven', 'sistema solar',
-    'cúmulo estelar', 'galaxia espiral', 'universo conocido',
+  const STAGE_KEYS = [
+    'darkNebula', 'protostar', 'youngStar', 'solarSystem',
+    'starCluster', 'spiralGalaxy', 'knownUniverse',
   ];
 
   // Dev preview maps stage s onto a representative progress so the disc
@@ -37,7 +39,7 @@
       ? Math.min(6, Math.max(0, previewStage))
       : Math.min(6, Math.floor(($globalLevel - 1) / (100 / 7)))
   );
-  const stageLabel   = $derived(STAGE_LABELS[stageIdx] ?? STAGE_LABELS[6]);
+  const stageLabel   = $derived($t(`home.galaxyStages.${STAGE_KEYS[stageIdx] ?? STAGE_KEYS[6]}`));
   const coreSize     = $derived(2 + stageIdx * 0.6);
   // Max level: full spiral galaxy — rotating arms, twinkling stars,
   // occasional shooting star (#1822).
@@ -53,10 +55,9 @@
 </script>
 
 <div
-  class="galaxy-wrap"
-  class:paused={!onScreen}
+  class={['galaxy-wrap', { paused: !onScreen }]}
   style="width:{size}px; height:{size}px;"
-  use:inView={(v) => (onScreen = v)}
+  {@attach fromAction(inView, () => (v) => (onScreen = v))}
 >
   <!-- Decorative SVG; .stage-tag below provides the text alternative (#1309) -->
   <svg
@@ -82,7 +83,7 @@
 
     <!-- Spiral arms emerge once the cluster becomes a galaxy (stage >= 4);
          the whole disc rotates slowly at max level -->
-    <g class:spin={atMax}>
+    <g class={{ spin: atMax }}>
       {#if stageIdx >= 4}
         <path d="M50 60 C58 56 66 53 73 47 C79 42 82 37 83 31"
           stroke="var(--plant-secondary)" stroke-width="1.1" stroke-linecap="round" opacity="0.45"/>
@@ -102,7 +103,7 @@
           cx={s.x} cy={s.y} r={s.r}
           fill={i % 3 === 0 ? 'var(--plant)' : i % 3 === 1 ? 'var(--plant-secondary)' : 'var(--plant-tertiary)'}
           opacity={s.op}
-          class:twinkle={atMax && i % 4 === 0}
+          class={{ twinkle: atMax && i % 4 === 0 }}
           style="transition: opacity 600ms ease {i * 8}ms; animation-delay: {(i * 0.53) % 3.2}s"
         />
       {/each}
@@ -126,7 +127,7 @@
     <circle cx="50" cy="60" r={coreSize} fill="var(--plant-secondary)" class="core-pulse" />
   </svg>
 
-  <div class="stage-tag mono">{stageLabel} · niv {$globalLevel}</div>
+  <div class="stage-tag mono">{$t('home.moduleStage', { values: { stage: stageLabel, level: $globalLevel } })}</div>
 </div>
 
 <style>
