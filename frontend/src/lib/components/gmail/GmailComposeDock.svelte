@@ -72,7 +72,7 @@
   .compose-dock {
     position: fixed;
     right: var(--s4);
-    bottom: 0;
+    bottom: var(--statusbar-h);
     width: min(420px, calc(100vw - 2 * var(--s3)));
     display: flex;
     flex-direction: column;

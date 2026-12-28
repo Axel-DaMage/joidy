@@ -261,6 +261,7 @@
   }
 
   .gmail-item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -411,19 +412,33 @@
   .gmail-ops {
     display: flex;
     gap: 4px;
+    /* Overlaid on hover so the resting row keeps its full width. */
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+    padding: 4px 10px;
+    background: var(--elevated);
     opacity: 0;
+    pointer-events: none;
     transition: opacity var(--t-fast);
   }
 
   .gmail-item:hover .gmail-ops,
   .gmail-item:focus-within .gmail-ops {
     opacity: 1;
+    pointer-events: auto;
   }
 
   /* Touch devices have no hover: keep the row actions reachable. */
   @media (hover: none) {
     .gmail-ops {
+      position: static;
+      transform: none;
+      padding: 0;
+      background: none;
       opacity: 1;
+      pointer-events: auto;
     }
   }
 

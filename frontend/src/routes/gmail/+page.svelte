@@ -1152,7 +1152,7 @@
     display: none;
   }
 
-  .menu-btn {
+  .tool-btn.menu-btn {
     display: none;
   }
 
@@ -1501,7 +1501,7 @@
       display: none;
     }
 
-    .menu-btn {
+    .tool-btn.menu-btn {
       display: inline-flex;
     }
 
