@@ -460,7 +460,13 @@ def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depe
     """Worker-facing link lookup: repo coordinates, resolved auth token, and conditions."""
     link = _get_link(db, vault_id)
     if link is None:
-        return {"linked": False}
+        raw = _read_raw_conditions(db, vault_id)
+        conditions, explicit = _parse_conditions(raw)
+        return {
+            "linked": False,
+            "conditions": conditions.model_dump() if raw is not None else None,
+            "explicit_fields": sorted(explicit),
+        }
     conditions, explicit = _parse_conditions(link.conditions if isinstance(link.conditions, dict) else None)
     return {
         "linked": True,

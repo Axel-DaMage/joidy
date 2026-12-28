@@ -136,7 +136,20 @@ def test_internal_link_requires_service_token(client: TestClient, db_session):
 def test_internal_link_unlinked(client: TestClient, worker_headers):
     resp = client.get("/vault/git/internal/link", headers=worker_headers)
     assert resp.status_code == 200
-    assert resp.json() == {"linked": False}
+    assert resp.json() == {"linked": False, "conditions": None, "explicit_fields": []}
+
+
+def test_internal_link_unlinked_includes_fallback_conditions(client: TestClient, worker_headers):
+    """#772: conditions configured before linking still drive the worker status preview."""
+    with patch.object(vault_router, "_worker_git", new=AsyncMock(return_value={"ok": True})):
+        put = client.put("/vault/git/conditions", json={"autoCommit": {"intervalMin": 7}})
+        assert put.status_code == 200
+    resp = client.get("/vault/git/internal/link", headers=worker_headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["linked"] is False
+    assert body["conditions"]["autoCommit"]["intervalMin"] == 7
+    assert "autoCommit.intervalMin" in body["explicit_fields"]
 
 
 def test_internal_link_returns_token(client: TestClient, worker_headers, db_session, monkeypatch):
