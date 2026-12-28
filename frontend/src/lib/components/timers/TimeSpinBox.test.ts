@@ -1,8 +1,10 @@
-import { fireEvent, render } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render } from '@testing-library/svelte';
+import { afterEach, describe, expect, it } from 'vitest';
 import TimeSpinBox from './TimeSpinBox.svelte';
 
 const props = { max: 59, ariaLabel: 'Minuto', stepUpLabel: 'Más', stepDownLabel: 'Menos' };
+
+afterEach(cleanup);
 
 describe('TimeSpinBox', () => {
   it('pads to two digits after loading, stepping and typing', async () => {
