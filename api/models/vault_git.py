@@ -15,7 +15,7 @@ WebSocket as ``vault.git.status``.
 from datetime import datetime
 
 from database import Base
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -31,6 +31,8 @@ class VaultGitLink(Base):
     # Which credential the worker resolves for HTTPS auth, e.g.
     # "env:GITHUB_TOKEN". Never stores the secret itself.
     auth_ref: Mapped[str] = mapped_column(String(100), nullable=False, default="env:GITHUB_TOKEN")
+    # Per-vault automated commit/push/pull trigger conditions (#772).
+    conditions: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 

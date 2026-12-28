@@ -271,6 +271,265 @@ def init_repo(
     )
 
 
+conditions_app = typer.Typer(
+    help="Inspect, update, or reset automated git-sync trigger conditions (#772).",
+    no_args_is_help=True,
+)
+vault_app.add_typer(conditions_app, name="conditions")
+
+
+@conditions_app.command("get")
+def conditions_get(
+    ctx: typer.Context,
+    vault_id: Annotated[str, typer.Option("--vault-id")] = "default",
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Show the current automated commit/push/pull trigger conditions."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", "/vault/git/conditions", params={"vault_id": vault_id}))
+
+
+@conditions_app.command("set")
+def conditions_set(
+    ctx: typer.Context,
+    vault_id: Annotated[str, typer.Option("--vault-id")] = "default",
+    auto_commit: Annotated[
+        bool | None, typer.Option("--auto-commit/--no-auto-commit", help="Enable or disable automated commits.")
+    ] = None,
+    commit_interval_min: Annotated[
+        int | None, typer.Option("--commit-interval-min", min=1, help="Auto-commit interval in minutes.")
+    ] = None,
+    commit_on_changes: Annotated[
+        int | None, typer.Option("--commit-on-changes", min=1, help="Commit when N files have changed.")
+    ] = None,
+    commit_on_save: Annotated[
+        bool | None,
+        typer.Option("--commit-on-save/--no-commit-on-save", help="Commit immediately on save (debounced)."),
+    ] = None,
+    commit_on_idle_sec: Annotated[
+        int | None, typer.Option("--commit-on-idle-sec", min=1, help="Commit after N seconds of idle.")
+    ] = None,
+    auto_push: Annotated[
+        bool | None, typer.Option("--auto-push/--no-auto-push", help="Enable or disable automated pushes.")
+    ] = None,
+    push_interval_min: Annotated[
+        int | None, typer.Option("--push-interval-min", min=1, help="Auto-push interval in minutes.")
+    ] = None,
+    push_on_commit: Annotated[
+        bool | None, typer.Option("--push-on-commit/--no-push-on-commit", help="Push immediately after each commit.")
+    ] = None,
+    push_on_commits: Annotated[
+        int | None, typer.Option("--push-on-commits", min=1, help="Push after N accumulated commits.")
+    ] = None,
+    auto_pull: Annotated[
+        bool | None, typer.Option("--auto-pull/--no-auto-pull", help="Enable or disable automated pulls.")
+    ] = None,
+    pull_interval_min: Annotated[
+        int | None, typer.Option("--pull-interval-min", min=1, help="Auto-pull interval in minutes.")
+    ] = None,
+    pull_on_startup: Annotated[
+        bool | None, typer.Option("--pull-on-startup/--no-pull-on-startup", help="Pull when the worker starts.")
+    ] = None,
+    pull_before_push: Annotated[
+        bool | None, typer.Option("--pull-before-push/--no-pull-before-push", help="Pull before pushing.")
+    ] = None,
+    commit_message: Annotated[
+        str | None, typer.Option("--commit-message", help="Commit message template (supports {{date}}, {{numFiles}}).")
+    ] = None,
+    ignore_obsidian_git: Annotated[
+        bool | None,
+        typer.Option("--ignore-obsidian-git/--no-ignore-obsidian-git", help="Ignore obsidian-git plugin data.json."),
+    ] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Update one or more automated git-sync trigger conditions."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    body: dict = {}
+
+    ac: dict = {}
+    if auto_commit is not None:
+        ac["enabled"] = auto_commit
+    if commit_interval_min is not None:
+        ac["intervalMin"] = commit_interval_min
+    if commit_on_changes is not None:
+        ac["onChanges"] = commit_on_changes
+    if commit_on_save is not None:
+        ac["onSave"] = commit_on_save
+    if commit_on_idle_sec is not None:
+        ac["onIdleSec"] = commit_on_idle_sec
+    if ac:
+        body["autoCommit"] = ac
+
+    ap: dict = {}
+    if auto_push is not None:
+        ap["enabled"] = auto_push
+    if push_interval_min is not None:
+        ap["intervalMin"] = push_interval_min
+    if push_on_commit is not None:
+        ap["onCommit"] = push_on_commit
+    if push_on_commits is not None:
+        ap["onCommits"] = push_on_commits
+    if ap:
+        body["autoPush"] = ap
+
+    apull: dict = {}
+    if auto_pull is not None:
+        apull["enabled"] = auto_pull
+    if pull_interval_min is not None:
+        apull["intervalMin"] = pull_interval_min
+    if pull_on_startup is not None:
+        apull["onStartup"] = pull_on_startup
+    if pull_before_push is not None:
+        apull["beforePush"] = pull_before_push
+    if apull:
+        body["autoPull"] = apull
+
+    if commit_message is not None:
+        body["commitMessage"] = commit_message
+    if ignore_obsidian_git is not None:
+        body["ignoreObsidianGitConfig"] = ignore_obsidian_git
+
+    if not body:
+        output.die("Pass at least one condition option to update", output.EXIT_USAGE)
+
+    flags.emit(
+        client_mod.call(flags.client(), "PUT", "/vault/git/conditions", params={"vault_id": vault_id}, body=body)
+    )
+
+
+@conditions_app.command("reset")
+def conditions_reset(
+    ctx: typer.Context,
+    vault_id: Annotated[str, typer.Option("--vault-id")] = "default",
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Reset automated git-sync trigger conditions to defaults."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    output.confirm(f"Reset git-sync conditions for vault '{vault_id}' to defaults?", yes=flags.yes)
+    flags.emit(
+        client_mod.call(flags.client(), "POST", "/vault/git/conditions/reset", params={"vault_id": vault_id}, body={})
+    )
+
+
+gitignore_app = typer.Typer(
+    help="Inspect or update the vault-root .gitignore used by git sync.",
+    no_args_is_help=True,
+)
+vault_app.add_typer(gitignore_app, name="gitignore")
+
+
+@gitignore_app.command("get")
+def gitignore_get(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Show the vault-root .gitignore content and whether it exists."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", "/vault/git/gitignore"))
+
+
+def _require_gitignore_content(content: str | None) -> str:
+    if content == "-":
+        return sys.stdin.read()
+    if content is not None:
+        return content
+    output.die(
+        "--content is required; pass --content - to read it from stdin",
+        output.EXIT_USAGE,
+    )
+    raise AssertionError("unreachable")
+
+
+@gitignore_app.command("set")
+def gitignore_set(
+    ctx: typer.Context,
+    content: Annotated[
+        str | None,
+        typer.Option("--content", "-c", help="New .gitignore content; '-' reads it from stdin."),
+    ] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Replace the vault-root .gitignore content."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    body = {"content": _require_gitignore_content(content)}
+    flags.emit(client_mod.call(flags.client(), "PUT", "/vault/git/gitignore", body=body))
+
+
 @vault_app.command("write-daily")
 def write_daily(
     ctx: typer.Context,

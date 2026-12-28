@@ -2815,4 +2815,108 @@ export const api = {
     exportRules: () => req<FocusRulesExportDto>('GET', '/focus/rules/export', undefined, { silent: true }),
     importRules: (payload: unknown) => req<FocusRuleSetDto>('POST', '/focus/rules/import', payload),
   },
+  vaultGit: {
+    getConditions: (vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'GET',
+        `/vault/git/conditions?vault_id=${encodeURIComponent(vaultId)}`,
+        undefined,
+        { silent: true }
+      ),
+    updateConditions: (data: GitSyncConditionsPatch, vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'PUT',
+        `/vault/git/conditions?vault_id=${encodeURIComponent(vaultId)}`,
+        data
+      ),
+    resetConditions: (vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'POST',
+        `/vault/git/conditions/reset?vault_id=${encodeURIComponent(vaultId)}`,
+        {}
+      ),
+    getStatus: (vaultId = 'default') =>
+      req<VaultGitStatusResponse>(
+        'GET',
+        `/vault/git/status?vault_id=${encodeURIComponent(vaultId)}`,
+        undefined,
+        { silent: true }
+      ),
+    getGitignore: () =>
+      req<VaultGitignoreResponse>('GET', '/vault/git/gitignore', undefined, { silent: true }),
+    updateGitignore: (data: { content: string }) =>
+      req<VaultGitignoreResponse>('PUT', '/vault/git/gitignore', data),
+  },
 };
+
+export interface AutoCommitConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onChanges: number | null;
+  onSave: boolean;
+  onIdleSec: number | null;
+}
+
+export interface AutoPushConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onCommit: boolean;
+  onCommits: number | null;
+}
+
+export interface AutoPullConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onStartup: boolean;
+  beforePush: boolean;
+}
+
+export interface GitSyncConditions {
+  autoCommit: AutoCommitConditions;
+  autoPush: AutoPushConditions;
+  autoPull: AutoPullConditions;
+  commitMessage: string;
+  ignoreObsidianGitConfig: boolean;
+}
+
+export interface GitSyncConditionsPatch {
+  autoCommit?: Partial<AutoCommitConditions>;
+  autoPush?: Partial<AutoPushConditions>;
+  autoPull?: Partial<AutoPullConditions>;
+  commitMessage?: string;
+  ignoreObsidianGitConfig?: boolean;
+}
+
+export interface VaultGitignoreResponse {
+  content: string;
+  exists: boolean;
+}
+
+export interface VaultGitSchedule {
+  next_commit_in_sec: number | null;
+  next_push_in_sec: number | null;
+  pending_changes: number;
+  pending_commits: number;
+}
+
+export interface VaultGitStatusResponse {
+  ok: boolean;
+  linked: boolean;
+  repo_url: string | null;
+  detail: string;
+  lastSync: {
+    branch: string | null;
+    ahead: number;
+    behind: number;
+    dirty: boolean;
+    conflict_state: string | null;
+    last_commit_at: string | null;
+    last_push_at: string | null;
+    last_pull_at: string | null;
+  };
+  worker?: {
+    enabled?: boolean;
+    obsidian_git_detected?: boolean;
+    schedule?: VaultGitSchedule;
+  };
+}

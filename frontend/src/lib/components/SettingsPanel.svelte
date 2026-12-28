@@ -9,6 +9,7 @@
   import SettingsAdvanced from './SettingsAdvanced.svelte';
   import SettingsEditor from './SettingsEditor.svelte';
   import SettingsVault from './SettingsVault.svelte';
+  import SettingsVaultGitConditions from './SettingsVaultGitConditions.svelte';
   import SettingsIntegrations from './SettingsIntegrations.svelte';
   import SettingsAI from './SettingsAI.svelte';
   import SettingsApp from './SettingsApp.svelte';
@@ -50,6 +51,7 @@
     { id: 'advanced', icon: 'Settings' },
     { id: 'editor', icon: 'PencilLine' },
     { id: 'vault', icon: 'Database' },
+    { id: 'git-sync', icon: 'GitCommitHorizontal' },
     { id: 'integrations', icon: 'GitBranch' },
     { id: 'ai', icon: 'Zap', devOnly: true },
     { id: 'app', icon: 'CloudDownload', installOnly: true },
@@ -123,7 +125,7 @@
     // window listener dies with the page. Keep guarding on configLoaded so a
     // Ctrl+S fired before GET /config resolves can't post secret fields that
     // are always '' client-side.
-    if (!configLoaded) return;
+    if (!configLoaded || section === 'git-sync') return;
     if ((e.ctrlKey || e.metaKey) && e.key === 's') {
       e.preventDefault();
       saveConfig();
@@ -295,6 +297,15 @@
         >
           <SettingsVault bind:systemConfig {isConfigured} />
         </SettingsSection>
+      {:else if section === 'git-sync'}
+        <SettingsSection
+          id="git-sync"
+          title={$t('settings.nav.git-sync')}
+          description={$t('settings.descriptions.git-sync')}
+          icon="GitCommitHorizontal"
+        >
+          <SettingsVaultGitConditions />
+        </SettingsSection>
       {:else if section === 'integrations'}
         <SettingsSection
           id="integrations"
@@ -368,25 +379,27 @@
       </div>
     {/if}
 
-    <div class="settings-footer">
-      <p class="settings-save-hint">{$t('settings.saveHint')}</p>
-      {#if configMessage}
-        <span class="config-message-footer error">{configMessage}</span>
-      {/if}
-      <button
-        class={['save-config-btn', { saved: configSaved }]}
-        onclick={saveConfig}
-        disabled={configSaving}
-      >
-        {#if configSaving}
-          {$t('common.saving')}
-        {:else if configSaved}
-          <CircleCheckBig size={12} /> {$t('common.saved')}
-        {:else}
-          <Save size={12} /> {$t('common.save')}
+    {#if section !== 'git-sync'}
+      <div class="settings-footer">
+        <p class="settings-save-hint">{$t('settings.saveHint')}</p>
+        {#if configMessage}
+          <span class="config-message-footer error">{configMessage}</span>
         {/if}
-      </button>
-    </div>
+        <button
+          class={['save-config-btn', { saved: configSaved }]}
+          onclick={saveConfig}
+          disabled={configSaving}
+        >
+          {#if configSaving}
+            {$t('common.saving')}
+          {:else if configSaved}
+            <CircleCheckBig size={12} /> {$t('common.saved')}
+          {:else}
+            <Save size={12} /> {$t('common.save')}
+          {/if}
+        </button>
+      </div>
+    {/if}
   </div>
 </div>
 

@@ -78,6 +78,95 @@ def test_vault_op_error_propagates(invoke, api):
     assert result.exit_code != 0
 
 
+CONDITIONS_RESP = {
+    "autoCommit": {"enabled": True, "intervalMin": 15, "onChanges": 5, "onSave": False, "onIdleSec": None},
+    "autoPush": {"enabled": True, "intervalMin": 60, "onCommit": False, "onCommits": None},
+    "autoPull": {"enabled": True, "intervalMin": None, "onStartup": True, "beforePush": True},
+    "commitMessage": "vault sync: {{date}}",
+    "ignoreObsidianGitConfig": False,
+}
+
+
+def test_vault_conditions_get(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=CONDITIONS_RESP)
+    result = invoke("vault", "conditions", "get")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "GET"
+    assert req.url.path == "/vault/git/conditions"
+    assert output_json(result)["autoCommit"]["intervalMin"] == 15
+
+
+def test_vault_conditions_set(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=CONDITIONS_RESP)
+    result = invoke(
+        "vault",
+        "conditions",
+        "set",
+        "--commit-interval-min",
+        "10",
+        "--commit-on-changes",
+        "3",
+        "--no-auto-push",
+        "--commit-message",
+        "backup: {{date}}",
+        "--ignore-obsidian-git",
+    )
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "PUT"
+    assert req.url.path == "/vault/git/conditions"
+    body = last_body(api)
+    assert body == {
+        "autoCommit": {"intervalMin": 10, "onChanges": 3},
+        "autoPush": {"enabled": False},
+        "commitMessage": "backup: {{date}}",
+        "ignoreObsidianGitConfig": True,
+    }
+
+
+def test_vault_conditions_set_requires_option(invoke):
+    result = invoke("vault", "conditions", "set")
+    assert result.exit_code == 2
+
+
+def test_vault_conditions_reset(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=CONDITIONS_RESP)
+    result = invoke("vault", "conditions", "reset", "--yes")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "POST"
+    assert req.url.path == "/vault/git/conditions/reset"
+
+
+GITIGNORE_RESP = {"content": ".obsidian/\n*.tmp\n", "exists": True}
+
+
+def test_vault_gitignore_get(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=GITIGNORE_RESP)
+    result = invoke("vault", "gitignore", "get")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "GET"
+    assert req.url.path == "/vault/git/gitignore"
+    assert output_json(result)["content"] == ".obsidian/\n*.tmp\n"
+
+
+def test_vault_gitignore_set_from_stdin(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=GITIGNORE_RESP)
+    result = invoke("vault", "gitignore", "set", "--content", "-", stdin=".obsidian/\n*.tmp\n")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "PUT"
+    assert req.url.path == "/vault/git/gitignore"
+    assert last_body(api) == {"content": ".obsidian/\n*.tmp\n"}
+
+
+def test_vault_gitignore_set_requires_content(invoke):
+    result = invoke("vault", "gitignore", "set", stdin="")
+    assert result.exit_code == 2
+
+
 def test_vault_init_repo(invoke, api):
     resp_payload = {
         "ok": True,

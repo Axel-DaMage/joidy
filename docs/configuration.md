@@ -217,9 +217,10 @@ Operaciones git del lado del worker sobre el vault (clonado/pull al arrancar, co
 | `GIT_SYNC_ENABLED` | No | `false` | Activa la tarea de sincronización git en el worker. Desactivada por defecto (el worker no ejecuta ninguna operación git). |
 | `GIT_SYNC_AUTO_PUSH` | No | `false` | Habilita el push automático periódico hacia el remoto configurado. |
 | `GIT_SYNC_PULL_ON_STARTUP` | No | `true` | Ejecuta `git pull` al arrancar el worker si el vault ya está enlazado. |
-| `GIT_SYNC_COMMIT_INTERVAL` | No | `30` | Intervalo mínimo en segundos entre commits automáticos (debounce de cambios en el vault). |
-| `GIT_SYNC_PUSH_INTERVAL` | No | `300` | Intervalo mínimo en segundos entre pushes automáticos cuando `GIT_SYNC_AUTO_PUSH=true`. |
+| `GIT_SYNC_COMMIT_INTERVAL` | No | `900` | Intervalo mínimo en segundos entre commits automáticos (15 min por defecto; configurable por vault vía `/vault/git/conditions`, #772). |
+| `GIT_SYNC_PUSH_INTERVAL` | No | `3600` | Intervalo mínimo en segundos entre pushes automáticos (60 min por defecto; configurable por vault vía `/vault/git/conditions`, #772). |
 | `GIT_SYNC_PULL_INTERVAL` | No | `0` | Intervalo en segundos para pulls periódicos (`0` los desactiva; el pull al arranque y los disparadores manuales siguen activos). |
+| `IGNORE_OBSIDIAN_GIT_CONFIG` | No | `false` | Si es `true`, ignora los valores de `.obsidian/plugins/obsidian-git/data.json` y usa solo las condiciones almacenadas y los valores por defecto (#772). |
 | `GIT_SYNC_BRANCH` | No | *(vacío)* | Rama a sincronizar; vacía usa la rama por defecto del repositorio enlazado. |
 | `GIT_SYNC_MERGE_STRATEGY` | No | `merge` | Estrategia al hacer pull (`merge` o `rebase`). |
 | `GIT_SYNC_ALLOWED_HOSTS` | No | `github.com` | Lista separada por comas de hosts remotos permitidos (una entrada base también coincide con sus subdominios). **Implicación de seguridad:** fijada a `github.com` por defecto y verificada tanto al enlazar como antes de cada `clone`/`pull`/`push` para impedir que una `repo_url` maliciosa filtre `GITHUB_TOKEN` o el contenido del vault hacia un host atacante. |
