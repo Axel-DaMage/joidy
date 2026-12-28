@@ -12,7 +12,6 @@
   import { showNotification } from '$lib/stores/notifications';
   import { appHeaderTabs } from '$lib/stores/appHeader';
   import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
-  import { requestNotificationPermission } from '$lib/utils/taskReminders';
   import {
     buildItemsByDay,
     loadCalendarPrefs,
@@ -33,9 +32,7 @@
   import CalendarToolbar from '$lib/components/calendar/CalendarToolbar.svelte';
   import PlannerRail from '$lib/components/calendar/PlannerRail.svelte';
   import LockedGoalsRail from '$lib/components/calendar/LockedGoalsRail.svelte';
-  import DayDetailPanel, {
-    type QuickAddPayload,
-  } from '$lib/components/calendar/DayDetailPanel.svelte';
+  import DayDetailPanel from '$lib/components/calendar/DayDetailPanel.svelte';
   import EventEditor from '$lib/components/calendar/EventEditor.svelte';
   import { CalendarDays, CalendarRange, CalendarClock, ListTodo, Calendar, RefreshCw, Settings } from '$lib/icons';
   import EmptyState from '$lib/components/EmptyState.svelte';
@@ -157,7 +154,7 @@
   });
   const dnd = createCalendarDnd({
     data,
-    onLockedGoalDrop: (goal) => editor.openForGoal(goal),
+    onLockedGoalDrop: (goal, startTime) => editor.openForGoal(goal, startTime),
   });
   const plan = createPlanSuggestions({
     data,
@@ -340,27 +337,7 @@
     persistPrefs();
   }
 
-  // ── Quick-add handlers (forms live in DayDetailPanel / PlannerRail) ────────
-  async function quickAddTask(payload: QuickAddPayload): Promise<boolean> {
-    if (!selectedDay) return false;
-    try {
-      await data.createTask({
-        title: payload.title,
-        date: selectedDay,
-        start_time: payload.time ? `${payload.time}:00` : null,
-        priority: payload.priority,
-        recurrence: payload.recurrence,
-        reminder_minutes: payload.reminder,
-      });
-      if (payload.reminder !== null) void requestNotificationPermission();
-      return true;
-    } catch (e) {
-      logger.error(e);
-      showNotification($t('calendar.taskAddError'), 'error');
-      return false;
-    }
-  }
-
+  // ── Quick-add handlers (the form lives in PlannerRail) ────────
   async function addUnscheduled(title: string): Promise<boolean> {
     try {
       await data.createTask({ title, date: null });
@@ -620,12 +597,14 @@
               key,
               label: `${$t(`calendar.weekDays.${(parseLocalDate(key).getDay() + 6) % 7}`)} ${parseLocalDate(key).getDate()}`,
             }))}
+            draggedTask={dnd.task}
             {...gridProps}
           />
         {:else if currentView === 'day'}
           <TimeGrid
             columns={[{ key: anchorKey, label: rangeLabel }]}
             showHeader={false}
+            draggedTask={dnd.task}
             {...gridProps}
           />
         {:else if currentView === 'agenda'}
@@ -647,6 +626,7 @@
             {todayKey}
             {selectedDay}
             metricsByDay={metricsMap}
+            {itemsByDay}
             onSelectDay={(key) => {
               selectedDay = key;
               jumpToMonth(parseLocalDate(key).getMonth(), key);
@@ -672,8 +652,7 @@
         onRemoveTask={(task) => void data.removeTask(task)}
         onRemoveGoogleEvent={(event) => void data.removeGoogleEvent(event)}
         onGoalFromEvent={(seed) => (goalFromEventSeed = seed)}
-        onQuickAdd={quickAddTask}
-        onOpenFullEditor={() => editor.openCreate()}
+        onCreate={() => editor.openCreate(selectedDay)}
       />
     </div>
 

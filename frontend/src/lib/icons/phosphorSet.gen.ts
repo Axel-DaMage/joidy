@@ -8,7 +8,6 @@ import P_Apple from 'phosphor-svelte/lib/Orange';
 import P_Archive from 'phosphor-svelte/lib/Archive';
 import P_ArchiveRestore from 'phosphor-svelte/lib/Archive';
 import P_ArrowDown from 'phosphor-svelte/lib/ArrowDown';
-import P_ArrowDownToLine from 'phosphor-svelte/lib/ArrowLineDown';
 import P_ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
 import P_ArrowRight from 'phosphor-svelte/lib/ArrowRight';
 import P_ArrowUp from 'phosphor-svelte/lib/ArrowUp';
@@ -56,6 +55,7 @@ import P_Clock3 from 'phosphor-svelte/lib/Clock';
 import P_ClockPlus from 'phosphor-svelte/lib/ClockCountdown';
 import P_Cloud from 'phosphor-svelte/lib/Cloud';
 import P_CloudDownload from 'phosphor-svelte/lib/CloudArrowDown';
+import P_CloudOff from 'phosphor-svelte/lib/CloudSlash';
 import P_CloudRain from 'phosphor-svelte/lib/CloudRain';
 import P_Code from 'phosphor-svelte/lib/Code';
 import P_CodeXml from 'phosphor-svelte/lib/Code';
@@ -225,7 +225,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Archive: P_Archive,
   ArchiveRestore: P_ArchiveRestore,
   ArrowDown: P_ArrowDown,
-  ArrowDownToLine: P_ArrowDownToLine,
   ArrowLeft: P_ArrowLeft,
   ArrowRight: P_ArrowRight,
   ArrowUp: P_ArrowUp,
@@ -273,6 +272,7 @@ export const PHOSPHOR_SET: Record<string, any> = {
   ClockPlus: P_ClockPlus,
   Cloud: P_Cloud,
   CloudDownload: P_CloudDownload,
+  CloudOff: P_CloudOff,
   CloudRain: P_CloudRain,
   Code: P_Code,
   CodeXml: P_CodeXml,

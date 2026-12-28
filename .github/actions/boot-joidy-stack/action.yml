@@ -81,13 +81,17 @@ runs:
     - name: Verify API health
       shell: bash
       run: |
-        for i in $(seq 1 60); do
+        # Poll every 0.5s with a 60s upper bound (120 x 0.5s): cuts polling
+        # tail latency without weakening the readiness timeout (#2136).
+        for i in $(seq 1 120); do
           if curl -fsS http://localhost:8000/health; then
-            echo "API is healthy"
+            echo "API is healthy (attempt $i/120)"
             exit 0
           fi
-          echo "Attempt $i/60: API not ready yet..."
-          sleep 1
+          if [ $((i % 4)) -eq 1 ]; then
+            echo "Attempt $i/120: API not ready yet..."
+          fi
+          sleep 0.5
         done
         echo "::error::API did not become healthy within 60 seconds"
         docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --tail=100 api

@@ -577,8 +577,7 @@
 
 
       <span
-        class="mono"
-        style="font-size:13px; color: var(--xp); display: flex; align-items: center; gap: 8px;"
+        class="mono header-xp"
       >
         <span>
           {$totalXP.toLocaleString()}

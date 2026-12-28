@@ -6,12 +6,12 @@
    * strip; timed items are absolutely positioned inside each column.
    */
   import type { CalendarDayMetrics, CalendarTask, PlanSuggestion } from '$lib/api';
-  import type { DayItem } from './types';
+  import type { DayItem, DropTime } from './types';
+  import { DAY_MINUTES, dropTimeAt, itemTimeRange, layoutTimedItems } from './types';
   import DayBadges from './DayBadges.svelte';
   import { Lock, Repeat, Sparkles } from '$lib/icons';
       import { t } from 'svelte-i18n';
 
-  const DAY_MINUTES = 24 * 60;
   const HOURS = Array.from({ length: 24 }, (_, i) => i);
   const HOUR_PX = 44;
 
@@ -24,6 +24,7 @@
     selectedDay,
     dropTargetKey,
     draggedTaskId,
+    draggedTask,
     showMetrics,
     compact = false,
     showHeader = true,
@@ -45,6 +46,8 @@
     selectedDay: string | null;
     dropTargetKey: string | null;
     draggedTaskId: number | null;
+    /** In-flight task; its duration sizes the drop preview. */
+    draggedTask: CalendarTask | null;
     showMetrics: boolean;
     compact?: boolean;
     /** Hide the day-label header row (single-column day view repeats the
@@ -62,7 +65,7 @@
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCellDragLeave: (dayKey: string) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-    onCellDrop: (e: DragEvent, dayKey: string) => void;
+    onCellDrop: (e: DragEvent, dayKey: string, time?: DropTime) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onAcceptSuggestion: (s: PlanSuggestion) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
@@ -76,13 +79,58 @@
     };
   }
 
-  function blockStyle(item: DayItem): string {
+  // Where inside the block it was grabbed, so its top edge (not the pointer)
+  // lands on the slot. Cards dragged from outside have no block: half a snap
+  // step makes them take the quarter-hour the pointer is in.
+  const OUTSIDE_GRAB_MIN = 7.5;
+  let grabMin = OUTSIDE_GRAB_MIN;
+  let preview = $state<{ start: string; end: string | null } | null>(null);
+
+  const minutesIn = (column: HTMLElement, y: number): number => {
+    const rect = column.getBoundingClientRect();
+    return ((y - rect.top) / rect.height) * DAY_MINUTES;
+  };
+
+  function blockDragStart(e: DragEvent & { currentTarget: HTMLElement }, item: DayItem): void {
+    if (item.kind !== 'task') return;
+    const column = e.currentTarget.closest<HTMLElement>('.tg-col');
+    if (column) {
+      grabMin = minutesIn(column, e.clientY) - minutesIn(column, e.currentTarget.getBoundingClientRect().top);
+    }
+    onTaskDragStart(e, item.task);
+  }
+
+  function blockDragEnd(): void {
+    grabMin = OUTSIDE_GRAB_MIN;
+    onTaskDragEnd();
+  }
+
+  const slotAt = (e: DragEvent & { currentTarget: HTMLElement }) =>
+    dropTimeAt(minutesIn(e.currentTarget, e.clientY) - grabMin, draggedTask);
+
+  /** dragleave also fires when crossing child blocks; only a real exit counts. */
+  function dragLeave(e: DragEvent & { currentTarget: HTMLElement }, key: string): void {
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+    preview = null;
+    onCellDragLeave(key);
+  }
+
+  const toMinutes = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+  function previewStyle(slot: { start: string; end: string | null }): string {
+    const start = toMinutes(slot.start);
+    const end = slot.end ? toMinutes(slot.end) : Math.min(start + 60, DAY_MINUTES);
+    return `top:${(start / DAY_MINUTES) * 100}%;height:${((end - start) / DAY_MINUTES) * 100}%;`;
+  }
+
+  function blockStyle(item: DayItem, lane: number, lanes: number): string {
     const start = Math.max(0, Math.min(DAY_MINUTES - 15, item.startMin ?? 0));
     const end = item.endMin !== null && item.endMin > start ? item.endMin : start + 60;
     const top = (start / DAY_MINUTES) * 100;
     const height = Math.max(((Math.min(end, DAY_MINUTES) - start) / DAY_MINUTES) * 100, 1.4);
+    const width = 100 / lanes;
     const color = item.color ? `border-left-color: ${item.color};` : '';
-    return `top:${top}%;height:${height}%;${color}`;
+    return `top:${top}%;height:${height}%;left:calc(${lane * width}% + 2px);width:calc(${width}% - 4px);right:auto;${color}`;
   }
 
   function priorityClass(item: DayItem): string {
@@ -114,11 +162,26 @@
     <span class="tg-gutter caption">{$t('calendar.allDay')}</span>
     {#each columns as col (col.key)}
       {const parts = $derived(split(itemsByDay.get(col.key) ?? []))}
-      <div class="tg-allday-cell">
+      <div
+        class={['tg-allday-cell', { 'drop-target': dropTargetKey === col.key && !preview }]}
+        role="group"
+        aria-label="{$t('calendar.allDay')} {col.key}"
+        ondragover={(e) => {
+          preview = null;
+          onCellDragOver(e, col.key);
+        }}
+        ondragleave={(e) => dragLeave(e, col.key)}
+        ondrop={(e) => onCellDrop(e, col.key, null)}
+      >
         {#each parts.allDay as item (item.id)}
           <button
             class={['tg-pill', { google: item.kind === 'google', done: item.kind === 'task' && item.task.done }]}
             title={item.label}
+            draggable={item.kind === 'task'}
+            ondragstart={(e) => {
+              if (item.kind === 'task') onTaskDragStart(e, item.task);
+            }}
+            ondragend={onTaskDragEnd}
             onclick={(e) => {
               e.stopPropagation();
               onOpenItem(item);
@@ -151,30 +214,37 @@
           class={['tg-col', { today: col.key === todayKey, 'drop-target': dropTargetKey === col.key }]}
           role="region"
           aria-label={col.key}
-          ondragover={(e) => onCellDragOver(e, col.key)}
-          ondragleave={() => onCellDragLeave(col.key)}
-          ondrop={(e) => onCellDrop(e, col.key)}
+          ondragover={(e) => {
+            onCellDragOver(e, col.key);
+            // Prevented = the controller accepts this drag.
+            if (e.defaultPrevented) preview = slotAt(e);
+          }}
+          ondragleave={(e) => dragLeave(e, col.key)}
+          ondrop={(e) => {
+            const slot = slotAt(e);
+            preview = null;
+            onCellDrop(e, col.key, slot);
+          }}
         >
           {#each HOURS as h (h)}
             <span class="tg-line" style="top: {h * HOUR_PX}px;"></span>
           {/each}
-          {#each parts.timed as item (item.id)}
+          {#each layoutTimedItems(parts.timed) as { item, lane, lanes } (item.id)}
             <button
               class={[
                 'tg-block',
                 priorityClass(item),
                 {
                   google: item.kind === 'google',
+                  overlap: lanes > 1,
                   done: item.kind === 'task' && item.task.done,
                   dragging: item.kind === 'task' && draggedTaskId === item.task.id,
                 },
               ]}
-              style={blockStyle(item)}
+              style={blockStyle(item, lane, lanes)}
               draggable={item.kind === 'task'}
-              ondragstart={(e) => {
-                if (item.kind === 'task') onTaskDragStart(e, item.task);
-              }}
-              ondragend={onTaskDragEnd}
+              ondragstart={(e) => blockDragStart(e, item)}
+              ondragend={blockDragEnd}
               onclick={(e) => {
                 e.stopPropagation();
                 onOpenItem(item);
@@ -183,9 +253,14 @@
             >
               {#if item.kind === 'google'}<Lock size={8} />{:else if item.task.recurrence !== 'NONE'}<Repeat size={8} />{/if}
               <span class="tg-block-label">{item.label}</span>
-              {#if item.time}<span class="tg-block-time">{item.time}</span>{/if}
+              {#if item.time}<span class="tg-block-time">{itemTimeRange(item)}</span>{/if}
             </button>
           {/each}
+          {#if preview && dropTargetKey === col.key}
+            <div class="tg-preview" style={previewStyle(preview)} aria-hidden="true">
+              {preview.start}{preview.end ? `–${preview.end}` : ''}
+            </div>
+          {/if}
           {#each planByDay.get(col.key) ?? [] as sugg (sugg.task_id)}
             {const start = $derived((parseInt(sugg.start_time.slice(0, 2), 10) * 60 +
               parseInt(sugg.start_time.slice(3, 5), 10)) |
@@ -351,7 +426,29 @@
   }
 
   .tg-col.drop-target {
+    background: color-mix(in srgb, var(--xp) 8%, transparent);
+  }
+
+  .tg-allday-cell.drop-target {
     background: color-mix(in srgb, var(--xp) 16%, transparent);
+  }
+
+  .tg-preview {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    z-index: 2;
+    box-sizing: border-box;
+    padding: 2px 6px;
+    overflow: hidden;
+    border: 1px dashed var(--xp);
+    border-radius: var(--r);
+    background: color-mix(in srgb, var(--xp) 24%, transparent);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    pointer-events: none;
   }
 
   .tg-line {
@@ -418,6 +515,16 @@
     font-size: 8px;
     opacity: 0.7;
     flex-shrink: 0;
+  }
+
+  /* In overlap lanes horizontal space is scarce: the time range must give
+     up space and ellipsize instead of forcing the title down to zero width. */
+  .tg-block.overlap .tg-block-time {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .tg-ghost {

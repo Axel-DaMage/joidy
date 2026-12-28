@@ -69,6 +69,9 @@ _state: dict = {
 _git: GitService | None = None
 _link: dict | None = None
 _engine: GitConditionEngine | None = None
+# Remote serving the linked repository. Usually ``origin``, but #770 can
+# deliberately create ``joidy-origin`` when origin already belongs elsewhere.
+_remote_name = "origin"
 _pending_change_at: float | None = None
 _obsidian_cfg_mtime: float = -1.0
 _obsidian_cfg: dict = {}
@@ -215,7 +218,7 @@ async def _report_state(client: httpx.AsyncClient, git: GitService | None = None
     """Push the current sync state to the API (persisted + WS broadcast)."""
     if git is not None:
         try:
-            st = await git.status(upstream=_upstream_ref())
+            st = await git.status(upstream=_upstream_ref(), remote=_remote_name)
             _state.update(
                 {
                     "branch": st["branch"],
@@ -238,20 +241,23 @@ async def _report_state(client: httpx.AsyncClient, git: GitService | None = None
 
 def _upstream_ref() -> str | None:
     branch = _state.get("branch")
-    return f"origin/{branch}" if branch else None
+    return f"{_remote_name}/{branch}" if branch else None
 
 
 async def _ensure_repo(client: httpx.AsyncClient, link: dict) -> GitService | None:
     """Make the vault a working repo for ``link``: pull if already a repo,
     clone into an empty vault, adopt a non-empty one (#768)."""
-    global _git
+    global _git, _remote_name
     git = GitService(settings.vault_path, token=link.get("token"))
     vault = Path(settings.vault_path)
     branch = link.get("branch") or settings.git_sync_branch or None
     try:
         if await git.is_repo():
             _git = git
-            _state["branch"] = branch or await git.current_branch() or await git.remote_default_branch()
+            _remote_name = await git.resolve_remote(link.get("repo_url"), branch)
+            _state["branch"] = (
+                branch or await git.current_branch() or await git.remote_default_branch(remote=_remote_name)
+            )
             eff = _effective_settings(vault)
             if eff["pull_on_startup"]:
                 await _do_pull(client, git, eff)
@@ -265,6 +271,7 @@ async def _ensure_repo(client: httpx.AsyncClient, link: dict) -> GitService | No
                 logger.info("[git-sync] Cloning linked repo into vault")
                 await git.clone(link["repo_url"], branch)
                 _state["branch"] = branch or await git.current_branch() or await git.remote_default_branch()
+            _remote_name = "origin"  # clone/adopt always create origin
             _git = git
             await git.ensure_gitignore()
         return _git
@@ -288,7 +295,7 @@ async def _do_pull(
     conflict = False
     async with _op_lock:
         try:
-            detail = await git.pull(branch=_state.get("branch"), strategy=eff["merge_strategy"])
+            detail = await git.pull(branch=_state.get("branch"), strategy=eff["merge_strategy"], remote=_remote_name)
             _state["last_pull_at"] = _now_iso()
             _state["detail"] = detail or "pulled"
             if _state.get("conflict_state"):
@@ -347,7 +354,7 @@ async def _do_push(
 ) -> bool:
     async with _op_lock:
         try:
-            detail = await git.push(branch=_state.get("branch"))
+            detail = await git.push(branch=_state.get("branch"), remote=_remote_name)
             _state["last_push_at"] = _now_iso()
             _state["detail"] = detail or "pushed"
             logger.info("[git-sync] Pushed")
@@ -386,7 +393,7 @@ async def _run_engine_tick(
     ap_cfg = engine.conditions.get("autoPush") or {}
     if not conflict_open and ap_cfg.get("enabled", True) and ap_cfg.get("onCommits") is not None:
         try:
-            pre_st = await git.status(upstream=_upstream_ref())
+            pre_st = await git.status(upstream=_upstream_ref(), remote=_remote_name)
             commits_ahead = int(pre_st.get("ahead") or 0)
         except GitError as exc:
             logger.debug("[git-sync] pre-evaluate status() failed: %s", exc.detail)
@@ -427,7 +434,7 @@ async def _run_engine_tick(
 
     if "push" in ops and _state.get("conflict_state") != "conflict" and engine.mark_started("push"):
         try:
-            st = await git.status(upstream=_upstream_ref())
+            st = await git.status(upstream=_upstream_ref(), remote=_remote_name)
         except GitError as exc:
             st = None
             logger.debug("[git-sync] status() failed: %s", exc.detail)
@@ -552,7 +559,7 @@ async def status_snapshot() -> dict:
     git = _git or GitService(settings.vault_path, token=(_link or {}).get("token"))
     if await git.is_repo():
         try:
-            st = await git.status(upstream=_upstream_ref())
+            st = await git.status(upstream=_upstream_ref(), remote=_remote_name)
             snapshot.update(
                 {
                     "branch": st["branch"],
@@ -569,7 +576,7 @@ async def status_snapshot() -> dict:
 
 async def _manual_op(op: str, message: str | None = None) -> dict:
     """Shared path for the manual pull/push/commit HTTP endpoints (bypasses conditions)."""
-    global _pending_change_at
+    global _pending_change_at, _remote_name
     if not settings.git_sync_enabled:
         return {"ok": False, "detail": "git sync disabled (GIT_SYNC_ENABLED=false)", "lastSync": _state}
     async with httpx.AsyncClient(timeout=LINK_FETCH_TIMEOUT) as client:
@@ -577,6 +584,7 @@ async def _manual_op(op: str, message: str | None = None) -> dict:
         if not link or not link.get("linked"):
             return {"ok": False, "detail": "no vault git link configured", "lastSync": _state}
         git = _git or GitService(settings.vault_path, token=link.get("token"))
+        _remote_name = await git.resolve_remote(link.get("repo_url"), link.get("branch"))
         if not await git.is_repo():
             return {"ok": False, "detail": "vault is not a git repo", "lastSync": _state}
         eff = _effective_settings(Path(settings.vault_path))
@@ -606,3 +614,39 @@ async def manual_push() -> dict:
 
 async def manual_commit(message: str | None = None) -> dict:
     return await _manual_op("commit", message)
+
+
+async def manual_init_repo(
+    repo_url: str,
+    branch: str = "main",
+    *,
+    commit_message: str = "Initial commit from Joidy",
+    auto_push: bool = True,
+    token: str | None = None,
+) -> dict:
+    """One-click vault repo initialization triggered by the API (#770).
+
+    Serialized behind ``_op_lock`` so it never interleaves with background
+    git sync. Works even if ``GIT_SYNC_ENABLED`` is off because this is an
+    explicit user-initiated action.
+    """
+    global _git, _remote_name
+    git = GitService(settings.vault_path, token=token)
+    async with _op_lock:
+        result = await git.init_vault_repo(
+            repo_url,
+            branch=branch,
+            commit_message=commit_message,
+            auto_push=auto_push,
+        )
+        if result.get("ok"):
+            _git = git
+            _remote_name = result.get("remote") or "origin"
+            _state["branch"] = result.get("branch") or branch
+            _state["detail"] = result.get("detail") or ""
+            now = _now_iso()
+            if result.get("commitSha"):
+                _state["last_commit_at"] = now
+            if result.get("pushed"):
+                _state["last_push_at"] = now
+    return result

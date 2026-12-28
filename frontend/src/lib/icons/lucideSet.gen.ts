@@ -2,11 +2,11 @@
 
 import Activity from 'lucide-svelte/icons/activity';
 import AlarmClock from 'lucide-svelte/icons/alarm-clock';
+import Annoyed from 'lucide-svelte/icons/annoyed';
 import Apple from 'lucide-svelte/icons/apple';
 import Archive from 'lucide-svelte/icons/archive';
 import ArchiveRestore from 'lucide-svelte/icons/archive-restore';
 import ArrowDown from 'lucide-svelte/icons/arrow-down';
-import ArrowDownToLine from 'lucide-svelte/icons/arrow-down-to-line';
 import ArrowLeft from 'lucide-svelte/icons/arrow-left';
 import ArrowRight from 'lucide-svelte/icons/arrow-right';
 import ArrowUp from 'lucide-svelte/icons/arrow-up';
@@ -55,6 +55,7 @@ import Clock3 from 'lucide-svelte/icons/clock-3';
 import ClockPlus from 'lucide-svelte/icons/clock-plus';
 import Cloud from 'lucide-svelte/icons/cloud';
 import CloudDownload from 'lucide-svelte/icons/cloud-download';
+import CloudOff from 'lucide-svelte/icons/cloud-off';
 import CloudRain from 'lucide-svelte/icons/cloud-rain';
 import Code from 'lucide-svelte/icons/code';
 import CodeXml from 'lucide-svelte/icons/code-xml';
@@ -89,6 +90,7 @@ import FolderRoot from 'lucide-svelte/icons/folder-root';
 import FolderTree from 'lucide-svelte/icons/folder-tree';
 import FolderX from 'lucide-svelte/icons/folder-x';
 import Footprints from 'lucide-svelte/icons/footprints';
+import Frown from 'lucide-svelte/icons/frown';
 import Gauge from 'lucide-svelte/icons/gauge';
 import GitBranch from 'lucide-svelte/icons/git-branch';
 import GitCommitHorizontal from 'lucide-svelte/icons/git-commit-horizontal';
@@ -114,6 +116,7 @@ import Inbox from 'lucide-svelte/icons/inbox';
 import Info from 'lucide-svelte/icons/info';
 import Italic from 'lucide-svelte/icons/italic';
 import Languages from 'lucide-svelte/icons/languages';
+import Laugh from 'lucide-svelte/icons/laugh';
 import Layers from 'lucide-svelte/icons/layers';
 import LayoutDashboard from 'lucide-svelte/icons/layout-dashboard';
 import LayoutGrid from 'lucide-svelte/icons/layout-grid';
@@ -136,6 +139,7 @@ import Map from 'lucide-svelte/icons/map';
 import MapPin from 'lucide-svelte/icons/map-pin';
 import Maximize from 'lucide-svelte/icons/maximize';
 import Medal from 'lucide-svelte/icons/medal';
+import Meh from 'lucide-svelte/icons/meh';
 import Minus from 'lucide-svelte/icons/minus';
 import Monitor from 'lucide-svelte/icons/monitor';
 import Moon from 'lucide-svelte/icons/moon';
@@ -221,11 +225,11 @@ import Zap from 'lucide-svelte/icons/zap';
 export const LUCIDE_SET: Record<string, any> = {
   Activity,
   AlarmClock,
+  Annoyed,
   Apple,
   Archive,
   ArchiveRestore,
   ArrowDown,
-  ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -274,6 +278,7 @@ export const LUCIDE_SET: Record<string, any> = {
   ClockPlus,
   Cloud,
   CloudDownload,
+  CloudOff,
   CloudRain,
   Code,
   CodeXml,
@@ -308,6 +313,7 @@ export const LUCIDE_SET: Record<string, any> = {
   FolderTree,
   FolderX,
   Footprints,
+  Frown,
   Gauge,
   GitBranch,
   GitCommitHorizontal,
@@ -333,6 +339,7 @@ export const LUCIDE_SET: Record<string, any> = {
   Info,
   Italic,
   Languages,
+  Laugh,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -355,6 +362,7 @@ export const LUCIDE_SET: Record<string, any> = {
   MapPin,
   Maximize,
   Medal,
+  Meh,
   Minus,
   Monitor,
   Moon,

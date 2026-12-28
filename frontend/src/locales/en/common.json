@@ -11,7 +11,7 @@
     "gmail": "Gmail",
     "calendar": "Calendar",
     "analytics": "Analytics",
-    "timers": "Clock",
+    "timers": "Time",
     "focus": "Focus",
     "strava": "Strava",
     "contacts": "Contacts",
@@ -56,7 +56,6 @@
     ],
     "pickDay": "Pick a day",
     "pickDayHint": "Click a day in the month to see its events",
-    "quickAddPlaceholder": "New task… (title + Enter)",
     "addTask": "Add task",
     "toggleDone": "Toggle done",
     "priority": "Priority",
@@ -85,6 +84,8 @@
     "prevWeek": "Previous week",
     "nextWeek": "Next week",
     "agendaDays": "days",
+    "thisWeek": "This week",
+    "yearEvents": "{count} events",
     "noEventsRange": "No events or tasks in this range",
     "unscheduled": "Unscheduled",
     "unscheduledEmpty": "No unscheduled tasks — drop a task here to park it",
@@ -178,7 +179,7 @@
       "tooltip": "Focus {focus} · {xp} XP · {notes} notes"
     },
     "editor": {
-      "googleDisconnected": "Google Calendar is disconnected: this block will only be saved in Joidy. Reconnect it in Settings.",
+      "googleDisconnected": "Google Calendar is disconnected: this is saved in Joidy and will upload on its own once you reconnect it in Settings.",
       "newEvent": "New event",
       "editEvent": "Edit event",
       "editGoogle": "Google event",
@@ -203,9 +204,10 @@
       "openInGoogle": "Open in Google",
       "noteCreated": "Note created and linked",
       "noteError": "Could not create the note",
-      "saving": "Saving…",
-      "openFull": "Full editor"
-    }
+      "saving": "Saving…"
+    },
+    "newItem": "New event or task",
+    "syncPending": "Waiting to sync to Google Calendar"
   },
   "gmail": {
     "loading": "Loading…",
@@ -332,7 +334,6 @@
       "active": "Active",
       "inactive": "Inactive"
     },
-    "refresh": "Refresh",
     "recipientPlaceholder": "recipient@example.com"
   },
   "google": {
@@ -2315,24 +2316,14 @@
     "tags": "Tags"
   },
   "timers": {
-    "pageTitle": "Clock — Joidy",
+    "title": "Time",
+    "pageTitle": "Time — Joidy",
     "tabs": {
       "stopwatch": "Stopwatch"
     },
     "sections": {
       "alarms": "Alarms",
-      "timers": "Timers",
       "stopwatch": "Stopwatch"
-    },
-    "hero": {
-      "nextAlarm": "Next alarm",
-      "nextTimer": "Timer finishing",
-      "stopwatchRunning": "Stopwatch running",
-      "clock": "Clock",
-      "nothingHint": "Nothing scheduled — start a focus timer or set an alarm below.",
-      "in": "in {time}",
-      "quickPomodoro": "Pomodoro 25",
-      "quickBreak": "Break 5"
     },
     "dow": {
       "sun": "Sun",
@@ -2357,8 +2348,6 @@
     "alarm": {
       "new": "New alarm",
       "edit": "Edit alarm",
-      "editorTitle": "Alarm editor",
-      "empty": "No alarms yet. Add one to get started.",
       "label": "Label",
       "labelPlaceholder": "e.g. Daily review",
       "repeat": "Repeat",
@@ -2368,20 +2357,25 @@
       "toggle": "Enable or disable alarm",
       "hour": "Hour",
       "minute": "Minute",
-      "upcoming": "Upcoming",
       "inactive": "Inactive",
-      "nextIn": "in {time}"
+      "nextIn": "in {time}",
+      "emptyHint": "An alarm goes off at a set time, once or on the days you pick. Start from one of these and adjust it:",
+      "suggestions": "Suggested alarms",
+      "suggest": {
+        "wake": "Wake up",
+        "lunch": "Lunch",
+        "sleep": "Go to bed"
+      },
+      "snoozed": "Snoozed",
+      "repeatDays": "Days of the week"
     },
     "timer": {
-      "empty": "No timers running. Start one above.",
       "start": "Start",
       "pause": "Pause",
       "resume": "Resume",
       "reset": "Reset",
       "plusOne": "+1 min",
       "done": "Done",
-      "labelPlaceholder": "Label (optional)",
-      "presetMins": "{minutes} min",
       "hours": "Hours",
       "minutes": "Minutes",
       "seconds": "Seconds",
@@ -2407,11 +2401,8 @@
       "restart": "Restart",
       "running": "Running",
       "paused": "Paused",
-      "deleteConfirmTitle": "Delete timer?",
-      "deleteConfirmMessageNamed": "Delete timer \"{label}\" ({remaining} remaining)? Its remaining time and progress will be lost.",
-      "deleteConfirmMessageUnnamed": "Delete this timer ({remaining} remaining)? Its remaining time and progress will be lost.",
-      "deleteConfirmMessageDoneNamed": "Delete finished timer \"{label}\"?",
-      "deleteConfirmMessageDoneUnnamed": "Delete this finished timer?"
+      "unnamed": "Timer",
+      "skip": "Skip"
     },
     "stopwatch": {
       "start": "Start",
@@ -2426,7 +2417,8 @@
       "delta": "Diff",
       "copy": "Copy laps",
       "copied": "Laps copied to clipboard",
-      "currentLap": "Now"
+      "currentLap": "Now",
+      "hint": "Time how long something takes and mark laps to compare."
     },
     "alert": {
       "alarmTitle": "Alarm",
@@ -2438,8 +2430,26 @@
       "restart": "Restart"
     },
     "statusbar": {
-      "open": "Open Clock",
+      "open": "Open Time",
       "moreActive": "{count} active"
+    },
+    "now": {
+      "title": "Now",
+      "idleTitle": "Nothing running",
+      "idleHint": "Pick a duration below and it starts counting right away.",
+      "nextAlarm": "Next alarm at {time}, in {in}",
+      "endsAt": "Ends at {time}",
+      "others": "Also active",
+      "feature": "Show large"
+    },
+    "launcher": {
+      "title": "New timer",
+      "options": "Options",
+      "custom": "Other duration",
+      "namePlaceholder": "What is it for? (optional)",
+      "oneMinute": "One minute",
+      "shortTask": "Short task",
+      "longSession": "Long session"
     }
   },
   "a11y": {
@@ -2907,6 +2917,38 @@
       "launchBtn": "Enter focus mode",
       "note": "Note"
     }
+  },
+  "createRepo": {
+    "button": "Initialize vault on GitHub",
+    "title": "Create GitHub repository for vault",
+    "nameLabel": "Repository name",
+    "namePlaceholder": "my-obsidian-vault",
+    "nameError": "Use lowercase letters, numbers, and hyphens (must start and end with a letter or number, at least 2 characters).",
+    "descriptionLabel": "Description (optional)",
+    "descriptionPlaceholder": "Personal Obsidian vault synced with Joidy",
+    "visibilityLabel": "Visibility",
+    "private": "Private",
+    "public": "Public",
+    "orgLabel": "Owner / Organization",
+    "personalAccount": "Personal account",
+    "branchLabel": "Branch name",
+    "commitMessageLabel": "Initial commit message",
+    "autoPushLabel": "Push initial commit to GitHub automatically",
+    "submitPush": "Create and push",
+    "submitCommit": "Create and commit",
+    "cancel": "Cancel",
+    "done": "Done",
+    "openOnGithub": "Open on GitHub",
+    "successTitle": "Repository initialized",
+    "successPushed": "Your vault has been committed and pushed to GitHub.",
+    "successCommitted": "Repository created and initial commit saved locally (push skipped).",
+    "partialTitle": "Repository created, but local sync failed",
+    "partialHint": "The GitHub repository was kept in place (not deleted). Resolve the issue below and sync again.",
+    "stepCreate": "Creating repository on GitHub",
+    "stepInit": "Initializing Git in vault",
+    "stepCommit": "Creating initial commit",
+    "stepPush": "Pushing to GitHub",
+    "errorGeneric": "Could not initialize repository."
   },
   "editorStatus": {
     "words": "{count, plural, one {# word} other {# words}}",

@@ -4,4 +4,4 @@
   const props: IconProps = $props();
 </script>
 
-<IconBase name="ArrowDownToLine" {...props} />
+<IconBase name="Meh" {...props} />

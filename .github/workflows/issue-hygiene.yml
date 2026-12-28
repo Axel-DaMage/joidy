@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Weekly issue-hygiene automation (#2134).
+#
+# 1. `stale-triage`: labels open issues with no activity for >90 days as
+#    `stale` with a single comment, revives issues that receive new activity,
+#    and lists issues stale >120 days in a summary comment on a dedicated
+#    tracking issue. Never auto-closes issues.
+# 2. `board-reconcile`: best-effort GitHub Projects v2 Status sync
+#    (closed issue -> Done; open issue in Todo with an open linked PR ->
+#    In progress). Skips cleanly when `GH_PROJECT_TOKEN` is unset because the
+#    default Actions `GITHUB_TOKEN` lacks `project` scope on user-owned repos.
+name: Issue Hygiene
+
+on:
+  schedule:
+    # Mondays 07:17 UTC — staggered from flake-report (06:23) and dependabot-alerts (06:00).
+    - cron: '17 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview changes without mutating labels, comments, or board items'
+        type: boolean
+        required: false
+        default: false
+
+# Fail closed: each job declares only the exact permissions it needs.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  stale-triage:
+    name: Stale issue triage (>90d label, >120d tracker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run stale-issue triage
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run == true && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          args=(stale)
+          if [ "$DRY_RUN" = "1" ]; then
+            args+=(--dry-run)
+          fi
+          python3 scripts/issue_hygiene.py "${args[@]}"
+
+  board-reconcile:
+    name: Reconcile Project v2 Status with issue/PR state
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Reconcile project board Status (skips if GH_PROJECT_TOKEN unset)
+        env:
+          GH_PROJECT_TOKEN: ${{ secrets.GH_PROJECT_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run == true && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          args=(reconcile-board --project-number 5)
+          if [ "$DRY_RUN" = "1" ]; then
+            args+=(--dry-run)
+          fi
+          python3 scripts/issue_hygiene.py "${args[@]}"
