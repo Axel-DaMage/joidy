@@ -6,6 +6,7 @@ import {
   dropTimeAt,
   itemDuration,
   itemTimeRange,
+  layoutTimedItems,
   type DayItem,
 } from './types';
 
@@ -51,6 +52,25 @@ describe('dropTimeAt', () => {
     expect(dropTimeAt(-40, task)).toEqual({ start: '00:00', end: '01:30' });
     expect(dropTimeAt(23 * 60 + 50, task)).toEqual({ start: '22:30', end: '23:59' });
     expect(dropTimeAt(2000, null)).toEqual({ start: '23:45', end: null });
+  });
+});
+
+describe('layoutTimedItems', () => {
+  it('places identical overlapping events in separate lanes', () => {
+    const laidOut = layoutTimedItems([
+      item({ id: 'a', startMin: 0, endMin: DAY_MINUTES }),
+      item({ id: 'b', startMin: 0, endMin: DAY_MINUTES }),
+    ]);
+    expect(laidOut.map((x) => x.lane)).toEqual([0, 1]);
+    expect(laidOut.every((x) => x.lanes === 2)).toBe(true);
+  });
+
+  it('keeps non-overlapping events in one lane', () => {
+    const laidOut = layoutTimedItems([
+      item({ id: 'a', startMin: 60, endMin: 120 }),
+      item({ id: 'b', startMin: 120, endMin: 180 }),
+    ]);
+    expect(laidOut.every((x) => x.lane === 0 && x.lanes === 1)).toBe(true);
   });
 });
 

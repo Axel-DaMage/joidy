@@ -7,7 +7,7 @@
    */
   import type { CalendarDayMetrics, CalendarTask, PlanSuggestion } from '$lib/api';
   import type { DayItem, DropTime } from './types';
-  import { DAY_MINUTES, dropTimeAt, itemTimeRange } from './types';
+  import { DAY_MINUTES, dropTimeAt, itemTimeRange, layoutTimedItems } from './types';
   import DayBadges from './DayBadges.svelte';
   import { Lock, Repeat, Sparkles } from '$lib/icons';
       import { t } from 'svelte-i18n';
@@ -123,13 +123,14 @@
     return `top:${(start / DAY_MINUTES) * 100}%;height:${((end - start) / DAY_MINUTES) * 100}%;`;
   }
 
-  function blockStyle(item: DayItem): string {
+  function blockStyle(item: DayItem, lane: number, lanes: number): string {
     const start = Math.max(0, Math.min(DAY_MINUTES - 15, item.startMin ?? 0));
     const end = item.endMin !== null && item.endMin > start ? item.endMin : start + 60;
     const top = (start / DAY_MINUTES) * 100;
     const height = Math.max(((Math.min(end, DAY_MINUTES) - start) / DAY_MINUTES) * 100, 1.4);
+    const width = 100 / lanes;
     const color = item.color ? `border-left-color: ${item.color};` : '';
-    return `top:${top}%;height:${height}%;${color}`;
+    return `top:${top}%;height:${height}%;left:calc(${lane * width}% + 2px);width:calc(${width}% - 4px);right:auto;${color}`;
   }
 
   function priorityClass(item: DayItem): string {
@@ -228,7 +229,7 @@
           {#each HOURS as h (h)}
             <span class="tg-line" style="top: {h * HOUR_PX}px;"></span>
           {/each}
-          {#each parts.timed as item (item.id)}
+          {#each layoutTimedItems(parts.timed) as { item, lane, lanes } (item.id)}
             <button
               class={[
                 'tg-block',
@@ -239,7 +240,7 @@
                   dragging: item.kind === 'task' && draggedTaskId === item.task.id,
                 },
               ]}
-              style={blockStyle(item)}
+              style={blockStyle(item, lane, lanes)}
               draggable={item.kind === 'task'}
               ondragstart={(e) => blockDragStart(e, item)}
               ondragend={blockDragEnd}

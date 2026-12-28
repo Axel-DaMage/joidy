@@ -272,6 +272,55 @@ export function buildItemsByDay(
   return byDay;
 }
 
+export interface TimedItemLayout {
+  item: DayItem;
+  lane: number;
+  lanes: number;
+}
+
+/**
+ * Assign overlapping timed items to side-by-side lanes. Items in one
+ * transitively overlapping cluster share the cluster's lane count, matching
+ * the stable columns used by calendar applications.
+ */
+export function layoutTimedItems(items: DayItem[]): TimedItemLayout[] {
+  const entries = items
+    .map((item) => {
+      const start = item.startMin ?? 0;
+      const end = item.endMin !== null && item.endMin > start ? item.endMin : start + 60;
+      return { item, start, end, lane: 0, lanes: 1 };
+    })
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const laidOut: TimedItemLayout[] = [];
+  let cluster: typeof entries = [];
+  let clusterEnd = -1;
+
+  const flush = () => {
+    if (cluster.length === 0) return;
+    const laneEnds: number[] = [];
+    for (const entry of cluster) {
+      let lane = laneEnds.findIndex((end) => end <= entry.start);
+      if (lane === -1) lane = laneEnds.length;
+      laneEnds[lane] = entry.end;
+      entry.lane = lane;
+    }
+    for (const entry of cluster) {
+      laidOut.push({ item: entry.item, lane: entry.lane, lanes: laneEnds.length });
+    }
+    cluster = [];
+    clusterEnd = -1;
+  };
+
+  for (const entry of entries) {
+    if (cluster.length > 0 && entry.start >= clusterEnd) flush();
+    cluster.push(entry);
+    clusterEnd = Math.max(clusterEnd, entry.end);
+  }
+  flush();
+  return laidOut;
+}
+
 /** Index a day-metrics array into a {dayKey: metrics} map. */
 export function metricsByDay(metrics: CalendarDayMetrics[]): Map<string, CalendarDayMetrics> {
   return new Map(metrics.map((m) => [m.date, m]));
