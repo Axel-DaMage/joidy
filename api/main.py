@@ -60,6 +60,20 @@ from services.auth_service import (
     warn_if_plaintext_auth_password,
 )
 from services.env_file import env_file_permissions, get_env_file, get_persisted
+from services.exceptions import (
+    AuthenticationError,
+    ConflictError,
+    DomainError,
+    ForbiddenError,
+    GoalNotFound,
+    GoalParentCycleError,
+    GoalParentNotFoundError,
+    GoalSelfParentError,
+    InvalidGoalParent,
+    ResourceNotFoundError,
+    UnprocessableDomainError,
+    ValidationError,
+)
 from services.http_client import aclose_http_clients, http_client
 from services.response_cache import get_cache_stats
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -325,6 +339,45 @@ app = FastAPI(
         {"name": "mood", "description": "Daily mood tracking and analytics"},
     ],
 )
+
+# Transport translation table for service-layer domain exceptions (#2049).
+# Resolved along ``type(exc).__mro__`` so specific domain errors win over
+# generic semantic bases while keeping ``services/exceptions.py`` HTTP-free.
+DOMAIN_EXCEPTION_STATUS_MAP: dict[type[DomainError], int] = {
+    # Goal domain (reference implementation, #2049)
+    GoalNotFound: 404,
+    GoalSelfParentError: 400,
+    GoalParentCycleError: 400,
+    GoalParentNotFoundError: 400,
+    InvalidGoalParent: 400,
+    # Reusable semantic bases for incremental service migrations
+    ResourceNotFoundError: 404,
+    ValidationError: 400,
+    ConflictError: 409,
+    UnprocessableDomainError: 422,
+    AuthenticationError: 401,
+    ForbiddenError: 403,
+}
+
+
+def resolve_domain_error_status(exc: DomainError) -> int:
+    """Map a ``DomainError`` instance to its HTTP status code via MRO lookup."""
+    for cls in type(exc).__mro__:
+        if issubclass(cls, DomainError) and cls in DOMAIN_EXCEPTION_STATUS_MAP:
+            return DOMAIN_EXCEPTION_STATUS_MAP[cls]
+    return 500
+
+
+@app.exception_handler(DomainError)
+async def domain_error_exception_handler(request: Request, exc: DomainError) -> Response:
+    """Translate transport-agnostic service ``DomainError``s into HTTP responses."""
+    status_code = resolve_domain_error_status(exc)
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": exc.detail},
+        headers=exc.headers,
+    )
+
 
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(RequestTimingMiddleware)

@@ -150,6 +150,27 @@ volumes:
 7. `RequestTimingMiddleware` — cabecera `X-Process-Time` y alerta de peticiones lentas (`>= 500ms`)
 8. `GZipMiddleware` — compresión para respuestas `>= 1024` bytes
 
+**Excepciones de dominio y traducción HTTP (`api/services/exceptions.py`, `api/main.py`, #2049):**
+
+La capa de servicios lanza excepciones de dominio agnósticas al transporte (subclases de `DomainError` en `api/services/exceptions.py`) en lugar de `fastapi.HTTPException`, permitiendo reutilizar la lógica de negocio fuera de FastAPI (worker, CLI, pruebas unitarias). `api/main.py` registra un manejador global (`domain_error_exception_handler`) que traduce cada `DomainError` a `JSONResponse({"detail": exc.detail}, status_code=..., headers=exc.headers)` consultando `DOMAIN_EXCEPTION_STATUS_MAP` a lo largo del MRO de la excepción, manteniendo intactos los routers y los contratos HTTP:
+
+| Excepción (`api/services/exceptions.py`) | Código HTTP | Uso / Semántica |
+|------------------------------------------|-------------|-----------------|
+| `GoalNotFound` | `404` | El objetivo referenciado no existe (`api/services/goal_service.py`) |
+| `GoalSelfParentError` | `400` | Un objetivo no puede ser su propio padre (`api/services/goal_service.py`) |
+| `GoalParentCycleError` | `400` | La asignación de padre introduciría un ciclo (`api/services/goal_service.py`) |
+| `GoalParentNotFoundError` | `400` | El objetivo padre indicado no existe (`api/services/goal_service.py`) |
+| `InvalidGoalParent` | `400` | Base para errores de jerarquía de objetivos |
+| `ResourceNotFoundError` | `404` | Base semántica reutilizable: recurso inexistente |
+| `ValidationError` | `400` | Base semántica reutilizable: invariante o entrada inválida |
+| `ConflictError` | `409` | Base semántica reutilizable: conflicto de estado |
+| `UnprocessableDomainError` | `422` | Base semántica reutilizable: operación de dominio no procesable |
+| `AuthenticationError` | `401` | Base semántica reutilizable: sin autenticación o credencial inválida |
+| `ForbiddenError` | `403` | Base semántica reutilizable: autenticado sin permisos |
+| `DomainError` (sin mapeo) | `500` | Fallback defensivo si una subclase no hereda de ninguna base mapeada |
+
+Migración incremental (#2049): `api/services/goal_service.py` es el módulo de referencia migrado; quedan pendientes para PRs de seguimiento `api/services/ritual_service.py`, `api/services/oauth_flow.py` y `api/services/auth_service.py`.
+
 **Inventario completo de routers registrados (`api/main.py`):**
 
 La API registra **37 módulos de routers** (31 en `api/routers/` + 6 en `api/routers/integrations/`), lo que equivale a **41 llamadas `app.include_router(...)` activas** en tiempo de ejecución (con bifurcación `system.router` / `system.disabled_router` según `POWER_MANAGEMENT_ENABLED`).

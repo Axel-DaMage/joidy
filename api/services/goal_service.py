@@ -4,7 +4,6 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from fastapi import HTTPException
 from models.goal import (
     Goal,
     GoalFailConfig,
@@ -14,6 +13,12 @@ from models.goal import (
 )
 from models.note import Note, NoteTag
 from repositories import ConfigRepository, GoalRepository
+from services.exceptions import (
+    GoalNotFound,
+    GoalParentCycleError,
+    GoalParentNotFoundError,
+    GoalSelfParentError,
+)
 from services.timezone_utils import get_local_now, get_local_today
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -32,7 +37,7 @@ def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None
     if parent_id is None:
         return
     if goal_id is not None and parent_id == goal_id:
-        raise HTTPException(status_code=400, detail="Un goal no puede ser su propio padre")
+        raise GoalSelfParentError()
 
     visited: set[int] = set()
     if goal_id is not None:
@@ -40,11 +45,11 @@ def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None
     current: int | None = parent_id
     while current is not None:
         if current in visited:
-            raise HTTPException(status_code=400, detail="Ciclo detectado en jerarquía de goals")
+            raise GoalParentCycleError()
         visited.add(current)
         parent = db.query(Goal).filter(Goal.id == current).first()
         if not parent:
-            raise HTTPException(status_code=400, detail="Parent goal no existe")
+            raise GoalParentNotFoundError()
         current = parent.parent_id
 
 
@@ -529,7 +534,7 @@ def record_goal_review_decision(db: Session, goal_id: int) -> dict[str, Any]:
     """Mark ``goal_id`` as decided in the current cycle (resumability)."""
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if goal is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
+        raise GoalNotFound()
 
     state = get_goal_review_state(db)
     scheduled = _scheduled_review_date(state["review_weekday"], get_local_today())
