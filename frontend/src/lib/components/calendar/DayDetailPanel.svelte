@@ -206,7 +206,6 @@
     /* above the card title's stretched hit area */
     position: relative;
     z-index: 1;
-    margin-top: 2px;
     background: transparent;
     border: 1px solid var(--text-muted);
     border-radius: var(--r);

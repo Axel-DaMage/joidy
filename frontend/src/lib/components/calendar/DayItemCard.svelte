@@ -65,7 +65,7 @@
     --edge: var(--item-color, var(--text-muted));
     position: relative;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--s2_5);
     padding: var(--s2_5) var(--s2) var(--s2_5) var(--s3);
     border: 1px solid var(--border);
