@@ -908,6 +908,7 @@ jobs:
             d4mag3/joidy-api:latest joidy-api:dev \
             d4mag3/joidy-ai-service:latest joidy-ai-service:dev \
             d4mag3/joidy-worker:latest joidy-worker:dev \
+            d4mag3/joidy-yjs:latest joidy-yjs:dev \
             d4mag3/joidy-frontend:latest joidy-frontend:dev \
             -o "$RUNNER_TEMP/e2e-stack-images.tar"
 
