@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   sanitizeEmailHtml,
   sanitizeEmailFrameHtml,
+  extractEmailFrameCss,
   buildEmailFrameDocument,
   resolveInlineImages,
   parseAddress,
@@ -93,6 +94,48 @@ describe('sanitizeEmailFrameHtml', () => {
   });
 });
 
+describe('extractEmailFrameCss', () => {
+  it('recovers <style> blocks that DOMPurify drops inside <head>', () => {
+    const raw =
+      '<html><head><style>td.header{color:#fff}</style></head>' +
+      '<body><table><tr><td class="header">x</td></tr></table></body></html>';
+    const css = extractEmailFrameCss(raw);
+    expect(css).toContain('td.header{color:#fff}');
+    // Sanity: the fragment pipeline indeed loses it — this is why the
+    // extractor exists.
+    expect(sanitizeEmailFrameHtml(raw)).not.toContain('<style');
+  });
+
+  it('escapes </ sequences so CSS text cannot form an end tag', () => {
+    const css = extractEmailFrameCss('<style>a::after{content:"</div>"}</style>');
+    expect(css).not.toContain('</');
+    expect(css).toContain('<\\/div');
+  });
+
+  it('truncates at an inner </style so breakout content never reaches the frame', () => {
+    const css = extractEmailFrameCss(
+      '<style>a{content:"</style><script>alert(1)</script>"}</style>',
+    );
+    expect(css).not.toContain('script');
+    expect(css).not.toContain('</style');
+  });
+
+  it('strips legacy active-content CSS functions', () => {
+    const css = extractEmailFrameCss(
+      '<style>a{width:expression(alert(1));background:url(javascript:x);-moz-binding:url(x);behavior:url(y)}</style>',
+    );
+    expect(css).not.toContain('expression(');
+    expect(css).not.toContain('javascript:');
+    expect(css).not.toContain('-moz-binding');
+    expect(css).not.toContain('behavior:');
+  });
+
+  it('returns empty string for missing or style-less input', () => {
+    expect(extractEmailFrameCss(null)).toBe('');
+    expect(extractEmailFrameCss('<p>no styles</p>')).toBe('');
+  });
+});
+
 describe('buildEmailFrameDocument', () => {
   it('wraps body HTML and forces safe link targets', () => {
     const doc = buildEmailFrameDocument(
@@ -107,6 +150,19 @@ describe('buildEmailFrameDocument', () => {
       expect(a).toContain('target="_blank"');
       expect(a).toContain('rel="noopener noreferrer"');
     }
+  });
+
+  it('injects sender CSS after the reset so sender rules win', () => {
+    const doc = buildEmailFrameDocument('<p class="x">hi</p>', '.x{color:red}');
+    const resetIdx = doc.indexOf('word-wrap:break-word');
+    const senderIdx = doc.indexOf('.x{color:red}');
+    expect(senderIdx).toBeGreaterThan(resetIdx);
+    expect(doc.indexOf('<style>', doc.indexOf('</style>'))).toBeGreaterThan(-1);
+  });
+
+  it('omits the extra style tag when no sender CSS exists', () => {
+    const doc = buildEmailFrameDocument('<p>hi</p>');
+    expect(doc.match(/<style>/g)).toHaveLength(1);
   });
 });
 
