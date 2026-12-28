@@ -30,6 +30,10 @@
     noteId?: number | null;
     collabEnabled?: boolean;
     shareToken?: string | null;
+    /** Server-provided Yjs WS base URL for share-link guests (#771): takes
+     *  precedence over PUBLIC_YJS_URL/PUBLIC_YJS_PORT. Owner sessions leave
+     *  it unset and keep the env/port resolution. */
+    collabWsUrl?: string | null;
     readOnly?: boolean;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onContentChange?: (markdown: string) => void;
@@ -46,6 +50,7 @@
     noteId = null,
     collabEnabled = false,
     shareToken = null,
+    collabWsUrl = null,
     readOnly = false,
     onContentChange,
     onSave,
@@ -201,7 +206,8 @@
       const wsBase = resolveYjsWsUrl(
         PUBLIC_YJS_URL,
         PUBLIC_YJS_PORT,
-        typeof window !== 'undefined' ? window.location : { protocol: 'http:', hostname: 'localhost' }
+        typeof window !== 'undefined' ? window.location : { protocol: 'http:', hostname: 'localhost' },
+        collabWsUrl
       );
 
       // Auth params are rebuilt on every retry: y-websocket re-reads

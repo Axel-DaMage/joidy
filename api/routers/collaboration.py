@@ -21,9 +21,11 @@ from services.collab_service import (
     authorize_collab_connection,
     create_share,
     delete_share,
+    derive_collab_ws_url,
     effective_internal_secret,
     fetch_yjs_collaborators,
     get_crdt_state,
+    get_public_url,
     list_shares,
     persist_crdt_state,
     resolve_share_token,
@@ -110,9 +112,10 @@ def get_note_shares(note_id: int, db: Session = Depends(get_db)) -> dict[str, An
     shares = list_shares(db, note_id)
     if shares is None:
         raise HTTPException(status_code=404, detail="Note not found")
+    public_url = get_public_url(db)
     return {
         "note_id": note_id,
-        "shares": [serialize_share(s) for s in shares],
+        "shares": [serialize_share(s, public_url=public_url) for s in shares],
     }
 
 
@@ -131,7 +134,7 @@ def create_note_share(note_id: int, payload: ShareCreateIn, db: Session = Depend
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if share is None:
         raise HTTPException(status_code=404, detail="Note not found")
-    return serialize_share(share)
+    return serialize_share(share, public_url=get_public_url(db))
 
 
 @router.patch("/{note_id}/shares/{share_id}")
@@ -156,7 +159,7 @@ def patch_note_share(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if share is None:
         raise HTTPException(status_code=404, detail="Share not found")
-    return serialize_share(share)
+    return serialize_share(share, public_url=get_public_url(db))
 
 
 @router.delete("/{note_id}/shares/{share_id}")
@@ -170,7 +173,12 @@ def revoke_note_share(note_id: int, share_id: int, db: Session = Depends(get_db)
 
 @shared_router.get("/{share_token}")
 def get_shared_note(share_token: str, db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Resolve a share token to its note and collaborator role."""
+    """Resolve a share token to its note and collaborator role.
+
+    ``collab_ws_url`` tells a remote guest's browser where the owner's Yjs
+    server lives (the guest cannot derive it from its own hostname); ``null``
+    when neither ``PUBLIC_YJS_URL`` nor ``public_url`` is configured.
+    """
     resolved = resolve_share_token(db, share_token)
     if resolved is None:
         raise HTTPException(status_code=404, detail="Share link not found or expired")
@@ -187,6 +195,7 @@ def get_shared_note(share_token: str, db: Session = Depends(get_db)) -> dict[str
         "role": share.role,
         "share_token": share.share_token,
         "label": share.label,
+        "collab_ws_url": derive_collab_ws_url(db),
     }
 
 

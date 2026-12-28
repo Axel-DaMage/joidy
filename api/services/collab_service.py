@@ -10,10 +10,12 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+import os
 import re
 import secrets
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 import yaml
@@ -24,7 +26,7 @@ from services.auth_service import (
     _is_loopback,
     verify_token,
 )
-from services.env_file import get_effective_secret
+from services.env_file import get_effective_secret, read_env
 from services.response_cache import invalidate_cache_groups
 from sqlalchemy.orm import Session
 
@@ -85,7 +87,125 @@ def _is_share_expired(share: NoteShare) -> bool:
     return exp < now
 
 
-def serialize_share(share: NoteShare) -> dict[str, Any]:
+# ── Public URL / remote share links (#771) ──────────────────────────────────
+#
+# ``public_url`` is stored in ``system_config`` (DB, not .env) so it can be
+# changed from Settings without restarting containers. It is the externally
+# reachable base URL of the Joidy frontend (e.g. ``https://notes.example.com``)
+# and drives two guest-facing values:
+#   * ``share_url`` — the absolute share link copied from the share modal.
+#   * ``collab_ws_url`` — the WebSocket base URL handed to share-link guests so
+#     their browser can reach the owner's Yjs server.
+PUBLIC_URL_CONFIG_KEY = "public_url"
+DEFAULT_YJS_PORT = 8003
+
+
+def get_public_url(db: Session) -> str | None:
+    """Return the configured public base URL (normalized), or ``None``."""
+    from repositories import ConfigRepository
+
+    raw = ConfigRepository(db).get(PUBLIC_URL_CONFIG_KEY)
+    if raw is None:
+        return None
+    cleaned = raw.strip().rstrip("/")
+    return cleaned or None
+
+
+def set_public_url(db: Session, raw_value: str | None) -> None:
+    """Validate and persist (or clear) the ``public_url`` system_config value.
+
+    Only absolute ``http(s)`` URLs with a hostname and no credentials are
+    accepted — anything else is rejected with ``ValueError`` so a typo can
+    never produce share links that send guests nowhere.
+    """
+    from repositories import ConfigRepository
+
+    cleaned = (raw_value or "").strip().rstrip("/")
+    if cleaned:
+        try:
+            parsed = urlparse(cleaned)
+            port = parsed.port  # raises ValueError on malformed ports
+        except ValueError as exc:
+            raise ValueError("public_url must be a valid absolute http(s) URL") from exc
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise ValueError("public_url must be an absolute http(s) URL, e.g. https://notes.example.com")
+        if port is not None and not 1 <= port <= 65535:
+            raise ValueError("public_url port must be between 1 and 65535")
+    ConfigRepository(db).set(PUBLIC_URL_CONFIG_KEY, cleaned)
+    db.commit()
+
+
+def _normalize_yjs_ws_url(url: str) -> str | None:
+    """Normalize a PUBLIC_YJS_URL-style value to ``ws(s)://host[:port][/path]``.
+
+    Mirrors the ``publicYjsUrl`` branch of the frontend
+    ``resolveYjsWsUrl`` (``frontend/src/lib/utils/collab.ts``): http→ws,
+    https/wss→wss, existing path kept (``/yjs`` when absent).
+    """
+    try:
+        parsed = urlparse(url.strip())
+    except ValueError:
+        return None
+    if not parsed.hostname:
+        return None
+    ws_scheme = "wss" if parsed.scheme in ("https", "wss") else "ws"
+    path = parsed.path.rstrip("/") or "/yjs"
+    return f"{ws_scheme}://{parsed.netloc}{path}"
+
+
+def _public_yjs_port() -> int:
+    """Published Yjs port on the host (``PUBLIC_YJS_PORT``/``YJS_PORT``, 8003).
+
+    ``PUBLIC_YJS_PORT`` is the frontend-container env; ``YJS_PORT`` is the
+    .env key compose maps it from — the API sees the file, not the derived
+    frontend env, so both are consulted.
+    """
+    raw = (
+        os.environ.get("PUBLIC_YJS_PORT") or read_env().get("PUBLIC_YJS_PORT") or read_env().get("YJS_PORT") or ""
+    ).strip()
+    try:
+        port = int(raw)
+    except ValueError:
+        return DEFAULT_YJS_PORT
+    return port if 1 <= port <= 65535 else DEFAULT_YJS_PORT
+
+
+def derive_collab_ws_url(db: Session) -> str | None:
+    """Best guest-facing Yjs WebSocket base URL for shared-note viewers.
+
+    Precedence:
+    1. ``PUBLIC_YJS_URL`` (container env or .env) — explicit split-host /
+       collab-domain override, normalized like the frontend resolver.
+    2. ``public_url`` setting — ``ws(s)://<public_url host>[:port]/yjs``.
+       An explicit port in ``public_url`` is kept; otherwise the published
+       Yjs port (default 8003) is appended.
+    3. ``None`` — the guest's browser falls back to its own hostname:8003.
+    """
+    explicit = (os.environ.get("PUBLIC_YJS_URL") or read_env().get("PUBLIC_YJS_URL") or "").strip()
+    if explicit:
+        return _normalize_yjs_ws_url(explicit)
+
+    public_url = get_public_url(db)
+    if public_url is None:
+        return None
+    try:
+        parsed = urlparse(public_url)
+        explicit_port = parsed.port  # raises ValueError on malformed ports
+    except ValueError:
+        return None
+    if not parsed.hostname:
+        return None
+    ws_scheme = "wss" if parsed.scheme == "https" else "ws"
+    host = parsed.netloc if explicit_port is not None else f"{parsed.netloc}:{_public_yjs_port()}"
+    return f"{ws_scheme}://{host}/yjs"
+
+
+def serialize_share(share: NoteShare, *, public_url: str | None = None) -> dict[str, Any]:
     return {
         "id": share.id,
         "note_id": share.note_id,
@@ -95,6 +215,9 @@ def serialize_share(share: NoteShare) -> dict[str, Any]:
         "created_at": share.created_at.isoformat() if share.created_at else None,
         "expires_at": share.expires_at.isoformat() if share.expires_at else None,
         "expired": _is_share_expired(share),
+        # Absolute link for remote collaborators; ``None`` when no public_url
+        # is configured — the share modal falls back to window.location.origin.
+        "share_url": f"{public_url}/shared/{share.share_token}" if public_url else None,
     }
 
 

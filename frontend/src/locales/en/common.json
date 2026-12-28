@@ -599,6 +599,11 @@
       "hiddenFem": "hidden",
       "visible": "visible"
     },
+    "publicUrl": {
+      "title": "Public URL",
+      "placeholder": "https://notes.example.com",
+      "hint": "Externally reachable base URL of this Joidy instance. Share links and live-collaboration WebSockets use it so remote guests can connect; leave empty for local-only installs."
+    },
     "app": {
       "hint": "Install Joidy on your device for quick, offline access.",
       "install": "Install Joidy"

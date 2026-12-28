@@ -59,6 +59,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         noteId={shared.note.id}
         collabEnabled={true}
         shareToken={token}
+        collabWsUrl={shared.collab_ws_url}
         readOnly={shared.role !== 'editor'}
         {content}
         onContentChange={(md) => (content = md)}

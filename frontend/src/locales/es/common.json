@@ -599,6 +599,11 @@
       "hiddenFem": "oculta",
       "visible": "visible"
     },
+    "publicUrl": {
+      "title": "URL pública",
+      "placeholder": "https://notes.example.com",
+      "hint": "URL base accesible desde fuera de esta instancia de Joidy. Los enlaces para compartir y los WebSocket de colaboración en vivo la usan para que los invitados remotos puedan conectarse; déjala vacía en instalaciones solo locales."
+    },
     "app": {
       "hint": "Instala Joidy en tu dispositivo para acceso rápido y sin conexión.",
       "install": "Instalar Joidy"

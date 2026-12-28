@@ -47,6 +47,41 @@ describe('collab utilities (#771)', () => {
     ).toBe('wss://joidy.local:8003/yjs');
   });
 
+  it('prefers the server-provided collab_ws_url for share-link guests (#771)', () => {
+    // A remote guest cannot know the owner's Yjs address — the API hands it
+    // over in the shared-note response and it wins over the local envs.
+    expect(
+      resolveYjsWsUrl('https://env-override.example.com', '9000', {
+        protocol: 'http:',
+        hostname: '192.168.1.5',
+      }, 'wss://notes.example.com:8003/yjs')
+    ).toBe('wss://notes.example.com:8003/yjs');
+
+    // http(s) values are normalized to ws(s) just like PUBLIC_YJS_URL.
+    expect(
+      resolveYjsWsUrl(undefined, undefined, {
+        protocol: 'http:',
+        hostname: '192.168.1.5',
+      }, 'https://notes.example.com')
+    ).toBe('wss://notes.example.com/yjs');
+
+    // null/empty still fall back to the regular env/port resolution.
+    expect(
+      resolveYjsWsUrl(undefined, '8005', {
+        protocol: 'http:',
+        hostname: '192.168.1.5',
+      }, null)
+    ).toBe('ws://192.168.1.5:8005/yjs');
+
+    // A malformed server URL falls back to PUBLIC_YJS_URL before ports.
+    expect(
+      resolveYjsWsUrl('https://env-override.example.com', '8005', {
+        protocol: 'http:',
+        hostname: '192.168.1.5',
+      }, 'not a url')
+    ).toBe('wss://env-override.example.com/yjs');
+  });
+
   it('extracts local collaborator identity from JWT payload', () => {
     const payload = btoa(JSON.stringify({ sub: '42', username: 'axel' }));
     const fakeJwt = `eyJhbGciOiJIUzI1NiJ9.${payload}.sig`;

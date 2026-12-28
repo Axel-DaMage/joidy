@@ -23,8 +23,12 @@
   let newLabel = $state('');
   let copiedId = $state<number | null>(null);
 
-  function shareUrlFor(token: string): string {
-    const encoded = encodeURIComponent(token);
+  function shareUrlFor(share: NoteShare): string {
+    // Prefer the server-computed absolute URL (built from the `public_url`
+    // setting) so links copied while browsing via localhost/LAN still work
+    // for remote collaborators; fall back to the current origin otherwise.
+    if (share.share_url) return share.share_url;
+    const encoded = encodeURIComponent(share.share_token);
     if (typeof window === 'undefined') return `/shared/${encoded}`;
     return `${window.location.origin}/shared/${encoded}`;
   }
@@ -88,7 +92,7 @@
   }
 
   async function copyLink(share: NoteShare) {
-    const url = shareUrlFor(share.share_token);
+    const url = shareUrlFor(share);
     try {
       await navigator.clipboard.writeText(url);
       copiedId = share.id;
@@ -164,7 +168,7 @@
             <div class="share-item">
               <div class="share-meta">
                 <span class="share-label">{share.label || 'Shared link'}</span>
-                <code class="share-url">{shareUrlFor(share.share_token)}</code>
+                <code class="share-url">{shareUrlFor(share)}</code>
               </div>
               <div class="share-actions">
                 <select

@@ -20,10 +20,13 @@ from services.auth_service import create_access_token
 from services.collab_service import (
     authorize_collab_connection,
     create_share,
+    derive_collab_ws_url,
     deterministic_user_color,
     get_crdt_state,
     persist_crdt_state,
     resolve_share_token,
+    serialize_share,
+    set_public_url,
 )
 from services.note_service import create_note, update_note
 
@@ -199,6 +202,82 @@ class TestCollabAuthorizationAndPresence:
         assert body["yjs_available"] is True
         assert body["count"] == 2
         assert body["collaborators"][1]["name"] == "Alice"
+
+
+class TestPublicUrlAndCollabWs:
+    """Remote-collaborator plumbing (#771): the DB-backed ``public_url``
+    setting feeds absolute share links (``share_url``) and the guest-facing
+    Yjs WebSocket URL (``collab_ws_url``).
+    """
+
+    def test_share_url_is_null_without_public_url(self, db_session):
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        data = serialize_share(share, public_url=None)
+        assert data["share_url"] is None
+
+    def test_share_url_is_absolute_with_public_url(self, db_session):
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        data = serialize_share(share, public_url="https://notes.example.com")
+        assert data["share_url"] == f"https://notes.example.com/shared/{share.share_token}"
+
+    def test_share_endpoints_emit_absolute_share_url(self, client, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        note = _make_note(db_session)
+        set_public_url(db_session, "https://notes.example.com")
+
+        create_res = client.post(f"/notes/{note.id}/shares", json={"role": "editor"})
+        assert create_res.status_code == 201
+        share = create_res.json()
+        assert share["share_url"] == f"https://notes.example.com/shared/{share['share_token']}"
+
+        list_res = client.get(f"/notes/{note.id}/shares")
+        assert list_res.json()["shares"][0]["share_url"] == share["share_url"]
+
+    def test_derive_collab_ws_url_none_when_unconfigured(self, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        assert derive_collab_ws_url(db_session) is None
+
+    def test_derive_collab_ws_url_https_public_url_defaults_yjs_port(self, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        set_public_url(db_session, "https://notes.example.com")
+        assert derive_collab_ws_url(db_session) == "wss://notes.example.com:8003/yjs"
+
+    def test_derive_collab_ws_url_http_public_url_keeps_explicit_port(self, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        set_public_url(db_session, "http://192.168.1.50:3000/")
+        assert derive_collab_ws_url(db_session) == "ws://192.168.1.50:3000/yjs"
+
+    def test_derive_collab_ws_url_uses_configured_yjs_port(self, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        monkeypatch.setenv("PUBLIC_YJS_PORT", "9001")
+        set_public_url(db_session, "https://notes.example.com")
+        assert derive_collab_ws_url(db_session) == "wss://notes.example.com:9001/yjs"
+
+    def test_derive_collab_ws_url_prefers_public_yjs_url(self, db_session, monkeypatch):
+        monkeypatch.setenv("PUBLIC_YJS_URL", "https://collab.example.com/yjs/")
+        set_public_url(db_session, "https://notes.example.com")
+        # Explicit override wins over the derived public_url address.
+        assert derive_collab_ws_url(db_session) == "wss://collab.example.com/yjs"
+
+    def test_shared_note_response_includes_collab_ws_url(self, client, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        set_public_url(db_session, "https://notes.example.com")
+
+        res = client.get(f"/notes/shared/{share.share_token}")
+        assert res.status_code == 200
+        assert res.json()["collab_ws_url"] == "wss://notes.example.com:8003/yjs"
+
+    def test_shared_note_response_collab_ws_url_null_when_unconfigured(self, client, db_session, monkeypatch):
+        monkeypatch.delenv("PUBLIC_YJS_URL", raising=False)
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        res = client.get(f"/notes/shared/{share.share_token}")
+        assert res.status_code == 200
+        assert res.json()["collab_ws_url"] is None
 
 
 class TestVaultWatcherPropagation:

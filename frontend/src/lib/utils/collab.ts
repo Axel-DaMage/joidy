@@ -66,24 +66,29 @@ function isValidPort(port: string): boolean {
 /**
  * Resolve the base WebSocket URL for the Yjs collaboration server.
  * Precedence:
- *  1. PUBLIC_YJS_URL (ws(s):// or http(s)://, normalized to ws(s)://…/yjs)
- *  2. PUBLIC_YJS_PORT → <ws-proto>//<hostname>:<port>/yjs
- *  3. Fallback → <ws-proto>//<hostname>:8003/yjs
+ *  1. ``serverWsUrl`` — the ``collab_ws_url`` the API hands share-link
+ *     guests (already accounts for PUBLIC_YJS_URL / public_url server-side),
+ *     normalized the same way as PUBLIC_YJS_URL (#771 remote collaborators)
+ *  2. PUBLIC_YJS_URL (ws(s):// or http(s)://, normalized to ws(s)://…/yjs)
+ *  3. PUBLIC_YJS_PORT → <ws-proto>//<hostname>:<port>/yjs
+ *  4. Fallback → <ws-proto>//<hostname>:8003/yjs
  */
 export function resolveYjsWsUrl(
   publicYjsUrl: string | undefined,
   publicYjsPort: string | undefined,
-  location: { protocol: string; hostname: string }
+  location: { protocol: string; hostname: string },
+  serverWsUrl?: string | null
 ): string {
-  if (publicYjsUrl) {
+  for (const candidate of [serverWsUrl?.trim(), publicYjsUrl]) {
+    if (!candidate) continue;
     try {
-      const parsed = new URL(publicYjsUrl);
+      const parsed = new URL(candidate);
       const wsProto =
         parsed.protocol === 'https:' || parsed.protocol === 'wss:' ? 'wss:' : 'ws:';
       const path = parsed.pathname.replace(/\/+$/, '');
       return `${wsProto}//${parsed.host}${path || '/yjs'}`;
     } catch {
-      // fall through to port resolution
+      // try the next candidate, then fall through to port resolution
     }
   }
   const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';

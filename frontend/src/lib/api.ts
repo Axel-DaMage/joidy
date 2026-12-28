@@ -276,6 +276,9 @@ export interface NoteShare {
   created_at: string | null;
   expires_at: string | null;
   expired: boolean;
+  /** Absolute share link built from the server's ``public_url`` setting;
+   *  null when unconfigured — fall back to window.location.origin. */
+  share_url: string | null;
 }
 
 export interface CollaboratorInfo {
@@ -297,6 +300,10 @@ export interface SharedNoteResponse {
   role: 'viewer' | 'editor';
   share_token: string;
   label: string | null;
+  /** Guest-facing Yjs WebSocket base URL derived server-side
+   *  (PUBLIC_YJS_URL → public_url → null); null means "use the
+   *  browser-hostname fallback" (#771 remote collaborators). */
+  collab_ws_url: string | null;
 }
 
 export interface Note {
@@ -2428,6 +2435,7 @@ export const api = {
         embedding_model: string | null;
         app_env: string | null;
         vault_inbox_folder: string | null;
+        public_url: string | null;
         ritual_day_cutoff_hour: string | null;
         configured_keys: string[];
       }>('GET', '/config', undefined, opts),
@@ -2436,6 +2444,7 @@ export const api = {
       obsidian_vault_path?: string;
       daily_notes_folder?: string;
       vault_inbox_folder?: string;
+      public_url?: string;
       vault_objectives_folder?: string;
       vault_skills_folder?: string;
       github_token?: string;

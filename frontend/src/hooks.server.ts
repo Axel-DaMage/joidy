@@ -37,6 +37,11 @@ export const handle: Handle = async ({ event, resolve }) => {
         augmentCspWithApiUrl(csp, process.env.PUBLIC_API_URL),
         process.env.PUBLIC_API_PORT
       );
+      // Caveat (#771): the collab WS origin a *guest* connects to may come
+      // from the DB-backed `public_url` setting, which this server-side hook
+      // cannot read. `ws(s)://<public_url host>:<YJS_PORT>` is still covered
+      // by the PUBLIC_YJS_PORT augmentation, but a split-host collab domain
+      // REQUIRES the PUBLIC_YJS_URL env so connect-src whitelists it.
       augmented = augmentCspWithApiPort(
         augmentCspWithWsUrl(augmented, process.env.PUBLIC_YJS_URL),
         process.env.PUBLIC_YJS_PORT
