@@ -134,7 +134,7 @@ describe('SettingsVaultGitConditions (#772)', () => {
     const { getByLabelText, getByText } = render(SettingsVaultGitConditions);
     await waitFor(() => expect(getByText('Guardar condiciones')).toBeTruthy());
 
-    const changesInput = getByLabelText('Al cambiar N archivos') as HTMLInputElement;
+    const changesInput = getByLabelText('Cambios (archivos)') as HTMLInputElement;
     expect(changesInput.value).toBe('5');
 
     await fireEvent.input(changesInput, { target: { value: '1,000' } });

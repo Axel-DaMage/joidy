@@ -391,7 +391,9 @@ class GitService:
         # not treat unchecked-out remote notes as deletions.
         rc, _out, err = await self._run("checkout-index", "--all")
         if rc != 0:
-            unexpected = [line for line in err.splitlines() if line and not line.endswith("already exists, no checkout")]
+            unexpected = [
+                line for line in err.splitlines() if line and not line.endswith("already exists, no checkout")
+            ]
             if unexpected:
                 raise GitError(redact("\n".join(unexpected)))
         return target
