@@ -404,27 +404,33 @@
     "interactHint": "The highlighted item is live — click it to try it now, or press Next to keep going.",
     "welcome": {
       "title": "Welcome to Joidy",
-      "content": "Your personal knowledge management system with gamification. Here you'll take notes, set goals, and grow a plant while keeping daily streaks."
+      "content": "Your personal knowledge management system with gamification. Here you'll take notes, set goals, and grow a plant while keeping daily streaks.",
+      "hint": "Tap Today in the sidebar to continue."
     },
     "notes": {
       "title": "Create your first note",
-      "content": "On the Notes page you can create and organize your knowledge. Each note supports tags, icons, and colors, and syncs with your Obsidian vault."
+      "content": "On the Notes page you can create and organize your knowledge. Each note supports tags, icons, and colors, and syncs with your Obsidian vault.",
+      "hint": "Tap Notes in the sidebar to continue."
     },
     "tags": {
       "title": "Tags and graph",
-      "content": "Tag your notes to connect them. The Graph visualizes how your notes relate through tags, revealing patterns and themes in your knowledge."
+      "content": "Tag your notes to connect them. The Graph visualizes how your notes relate through tags, revealing patterns and themes in your knowledge.",
+      "hint": "Tap Graph in the sidebar to continue."
     },
     "goals": {
       "title": "Your first goal",
-      "content": "Set goals with timeframes (daily, weekly, monthly, or yearly). Completing goals gives you XP and fuels your progress. Start with something small and achievable."
+      "content": "Set goals with timeframes (daily, weekly, monthly, or yearly). Completing goals gives you XP and fuels your progress. Start with something small and achievable.",
+      "hint": "Tap Goals in the sidebar to continue."
     },
     "streaks": {
       "title": "Streaks and plant",
-      "content": "Keep a daily activity streak. Every day you interact with Joidy you earn XP and your plant grows: from seed to tree. Don't break the chain!"
+      "content": "Keep a daily activity streak. Every day you interact with Joidy you earn XP and your plant grows: from seed to tree. Don't break the chain!",
+      "hint": "Tap Streaks in the sidebar to continue."
     },
     "obsidian": {
       "title": "Connect Obsidian (optional)",
-      "content": "Joidy syncs with your Obsidian vault to keep your notes in Markdown format. You can set it up now from Settings, or skip this step and do it later."
+      "content": "Joidy syncs with your Obsidian vault to keep your notes in Markdown format. You can set it up now from Settings, or skip this step and do it later.",
+      "hint": "Tap the Settings gear in the header to finish, or use the buttons below."
     }
   },
   "settings": {

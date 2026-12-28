@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { highlightElement, clearHighlight } from './spotlight';
+import { highlightElement, clearHighlight, isInsideTarget, SPOTLIGHT_PADDING } from './spotlight';
 
 const OVERLAY_ID = 'joidy-spotlight-overlay';
 
@@ -21,36 +21,46 @@ afterEach(() => {
 });
 
 describe('spotlight overlay', () => {
-  it('renders only a ring for a matched target — no blocking dim (#2222)', () => {
+  it('renders a 4-rect cutout plus ring for a matched target (#2222)', () => {
     document.body.innerHTML = '<a class="nav-item" href="/notes">Notes</a>';
 
     highlightElement('a.nav-item[href="/notes"]');
 
     const overlay = document.getElementById(OVERLAY_ID);
     expect(overlay).not.toBeNull();
+    // Four dim rectangles + the highlight ring — clicks pass only through
+    // the cutout; everything else is blocked.
+    expect(overlay!.querySelectorAll('.joidy-spotlight-dim')).toHaveLength(4);
     expect(overlay!.querySelector('.joidy-spotlight-ring')).not.toBeNull();
-    // No dim rectangles and no full-screen dim: nothing swallows clicks.
-    expect(overlay!.querySelector('.joidy-spotlight-dim')).toBeNull();
     expect(overlay!.querySelector('.joidy-spotlight-full')).toBeNull();
   });
 
-  it('renders no overlay at all for a floating step (null selector)', () => {
+  it('renders a blocking full dim for a floating step (null selector)', () => {
     highlightElement(null);
-    expect(document.getElementById(OVERLAY_ID)).toBeNull();
+
+    const overlay = document.getElementById(OVERLAY_ID);
+    expect(overlay).not.toBeNull();
+    expect(overlay!.querySelector('.joidy-spotlight-full')).not.toBeNull();
   });
 
-  it('renders no overlay when the target selector matches nothing', () => {
+  it('renders a blocking full dim when the target selector matches nothing', () => {
     highlightElement('a.nav-item[href="/nope"]');
-    expect(document.getElementById(OVERLAY_ID)).toBeNull();
+
+    const overlay = document.getElementById(OVERLAY_ID);
+    expect(overlay).not.toBeNull();
+    expect(overlay!.querySelector('.joidy-spotlight-full')).not.toBeNull();
+    expect(overlay!.querySelector('.joidy-spotlight-dim')).toBeNull();
   });
 
-  it('removes a stale overlay when the next step has no target', () => {
+  it('swaps a cutout for a full dim when the next step has no target', () => {
     document.body.innerHTML = '<button id="t">x</button>';
     highlightElement('#t');
-    expect(document.getElementById(OVERLAY_ID)).not.toBeNull();
+    expect(document.querySelectorAll(`#${OVERLAY_ID} .joidy-spotlight-dim`)).toHaveLength(4);
 
     highlightElement(null);
-    expect(document.getElementById(OVERLAY_ID)).toBeNull();
+    const overlay = document.getElementById(OVERLAY_ID);
+    expect(overlay!.querySelector('.joidy-spotlight-full')).not.toBeNull();
+    expect(overlay!.querySelector('.joidy-spotlight-dim')).toBeNull();
   });
 
   it('clearHighlight removes the overlay and is safe to call twice', () => {
@@ -59,5 +69,26 @@ describe('spotlight overlay', () => {
     clearHighlight();
     expect(document.getElementById(OVERLAY_ID)).toBeNull();
     expect(() => clearHighlight()).not.toThrow();
+  });
+});
+
+describe('isInsideTarget (click-gate hit test)', () => {
+  it('returns true inside the padded bounds and false outside them', () => {
+    const el = document.createElement('button');
+    el.id = 'gate-target';
+    document.body.appendChild(el);
+    el.getBoundingClientRect = () =>
+      ({ top: 100, left: 100, right: 200, bottom: 140, width: 100, height: 40, x: 100, y: 100, toJSON: () => ({}) }) as DOMRect;
+
+    // Center and padded edge both count as inside.
+    expect(isInsideTarget('#gate-target', 150, 120)).toBe(true);
+    expect(isInsideTarget('#gate-target', 100 - SPOTLIGHT_PADDING, 100 - SPOTLIGHT_PADDING)).toBe(true);
+    // Outside the padded cutout.
+    expect(isInsideTarget('#gate-target', 50, 50)).toBe(false);
+    expect(isInsideTarget('#gate-target', 300, 120)).toBe(false);
+  });
+
+  it('returns false when the selector matches nothing', () => {
+    expect(isInsideTarget('#missing', 0, 0)).toBe(false);
   });
 });

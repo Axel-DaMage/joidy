@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { onboarding, ONBOARDING_STEPS } from '$lib/stores/onboarding';
-  import { highlightElement, clearHighlight } from '$lib/utils/spotlight';
-  import { enter, backdropIn } from '$lib/utils/motion';
+  import { highlightElement, clearHighlight, isInsideTarget } from '$lib/utils/spotlight';
+  import { enter, backdropIn, prefersReducedMotion } from '$lib/utils/motion';
   import { ArrowRight, ArrowLeft, X, Check } from '$lib/icons';
         import { t } from 'svelte-i18n';
 
@@ -21,6 +21,11 @@
   /** True while the current step's target exists in the DOM. */
   let targetFound = $state(false);
   let cardPos: { left: number; top: number } | null = $state(null);
+
+  /** `target` steps advance by tapping the highlighted element itself —
+   *  Next is hidden while the target exists (degraded steps get it back). */
+  const requiresTargetClick = $derived(step?.advanceOn === 'target' && targetFound);
+  const showNext = $derived(!requiresTargetClick);
 
   const CARD_GAP = 16;
   const CARD_MARGIN = 12;
@@ -46,11 +51,21 @@
 
     const el = document.querySelector<HTMLElement>(current.target);
     if (!el || vw === 0 || vh === 0) {
-      // Missing target (e.g. dev-only nav item): float the card centered —
-      // no ring, no scrim, the app stays fully usable (#2222).
+      // Missing target (e.g. dev-only nav item): degrade to a centered
+      // card — the spotlight renders a light full-screen dim so the rest
+      // of the UI stays blocked and Next remains the way forward (#2222).
       targetFound = false;
       cardPos = null;
       return;
+    }
+    // Bring the target into view before measuring so the cutout and the
+    // anchored card always land on a visible element.
+    if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({
+        block: 'center',
+        inline: 'nearest',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
     }
     targetFound = true;
 
@@ -128,6 +143,58 @@
     }
   }
 
+  /**
+   * Capture-phase pointer gate (#2222 guided tour): while the tour is
+   * active every press is inspected BEFORE the app sees it.
+   * - Inside the tour chrome (card, corner close): handled normally.
+   * - Inside the spotlighted target's cutout: the event passes through to
+   *   the real element; `target` steps additionally advance on 'click'.
+   * - Anywhere else (a dim block or stray document target): swallowed via
+   *   preventDefault + stopImmediatePropagation so neither the underlying
+   *   element nor app-level delegated handlers can react.
+   */
+  function gatePointer(event: Event) {
+    const current = step;
+    if (!current || !$onboarding.active || !(event instanceof MouseEvent)) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('.onboarding-tour')) return;
+
+    if (
+      current.target &&
+      isInsideTarget(current.target, event.clientX, event.clientY)
+    ) {
+      if (event.type === 'click' && (current.advanceOn ?? 'next') === 'target') {
+        handleNext();
+      }
+      return;
+    }
+
+    if (event.type === 'click' && current.advanceOn === 'click') {
+      handleNext();
+      return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  // Events that reach the app even when the hit lands on a dim block
+  // (delegated/bubbling listeners) — gate all of them so "nothing else is
+  // interactive" holds for presses, drags and context menus alike.
+  const GATED_EVENTS = ['pointerdown', 'mousedown', 'click', 'contextmenu'] as const;
+
+  $effect(() => {
+    if (!$onboarding.active) return;
+    for (const type of GATED_EVENTS) {
+      document.addEventListener(type, gatePointer, true);
+    }
+    return () => {
+      for (const type of GATED_EVENTS) {
+        document.removeEventListener(type, gatePointer, true);
+      }
+    };
+  });
+
   function handleSkip() {
     onboarding.skipTour();
   }
@@ -154,7 +221,18 @@
 
 {#if $onboarding.active && step}
   <div class="onboarding-tour" in:backdropIn>
-    <!-- Spotlight ring is injected into <body> by spotlight.ts -->
+    <!-- Spotlight cutout overlay is injected into <body> by spotlight.ts.
+         This corner close stays reachable at every step — the only way
+         out besides finishing the tour or pressing Escape (#2222). -->
+    <button
+      class="tour-close"
+      onclick={handleSkip}
+      title={$t('onboarding.skipTour')}
+      aria-label={$t('onboarding.skipTour')}
+    >
+      <X size={14} />
+    </button>
+
     {#key step.id}
       <div
         bind:clientWidth={cardW}
@@ -180,7 +258,7 @@
           <h2 id="onboarding-title" class="title">{step ? $t(step.titleKey) : ''}</h2>
           <p class="description">{step ? $t(step.contentKey) : ''}</p>
           {#if targetFound}
-            <p class="interact-hint">{$t('onboarding.interactHint')}</p>
+            <p class="interact-hint">{$t(step.hintKey ?? 'onboarding.interactHint')}</p>
           {/if}
         </div>
 
@@ -216,7 +294,7 @@
                 <Check size={16} />
                 <span>{$t('common.start')}</span>
               </button>
-            {:else}
+            {:else if showNext}
               <button
                 class="btn btn-primary"
                 onclick={handleNext}
@@ -250,9 +328,35 @@
     justify-content: center;
   }
 
-  /* The card re-enables pointer events. The ring overlay (in <body>) is
-     purely visual — clicks pass through to the real UI so the app stays
-     usable during the tour (#2222). */
+  /* Minimal always-visible exit (#2222): a small close control pinned to
+     the viewport corner, independent of where the card is anchored. */
+  .tour-close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--elevated);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all var(--t-normal);
+  }
+
+  .tour-close:hover {
+    color: var(--text-primary);
+    border-color: var(--text-muted);
+    background: var(--hover);
+  }
+
+  /* The card and the corner close re-enable pointer events; the cutout
+     overlay (in <body>) blocks everything else (#2222). */
   .tour-card {
     pointer-events: auto;
     position: relative;
@@ -428,15 +532,32 @@
     overflow: hidden;
   }
 
-  /* The ring doubles as the scrim: its giant box-shadow paints a light dim
-     over everything EXCEPT the cutout, while pointer-events stays none so
-     the real UI keeps receiving clicks (#2222). */
+  /* The four dim blocks paint the light scrim and absorb every pointer
+     event outside the cutout — the app stays readable but nothing outside
+     the highlighted element is interactive (#2222). */
+  :global(.joidy-spotlight-dim) {
+    position: absolute;
+    background: rgba(0, 0, 0, 0.32);
+    pointer-events: auto;
+    cursor: not-allowed;
+  }
+
+  /* Fallback when a step's target is missing: a full-screen light dim
+     keeps the rest of the UI blocked while the centered card offers Next. */
+  :global(.joidy-spotlight-full) {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.32);
+    pointer-events: auto;
+    cursor: not-allowed;
+  }
+
   :global(.joidy-spotlight-ring) {
     position: absolute;
     border: 2px solid var(--xp);
     border-radius: var(--r);
     box-shadow:
-      0 0 0 9999px rgba(0, 0, 0, 0.28),
+      0 0 0 4px rgba(0, 0, 0, 0.25),
       0 0 20px rgba(0, 0, 0, 0.5);
     pointer-events: none;
     transition: all var(--t-slow);
