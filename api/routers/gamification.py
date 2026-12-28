@@ -5,7 +5,7 @@ from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends
 from models.gamification import StreakRecord, UserStats, XPEvent
 from pydantic import BaseModel, Field
-from repositories import XPEventRepository
+from repositories import UserStatsRepository, XPEventRepository
 from services.gamification_engine import (
     PLANT_STAGES,
     GamificationResult,
@@ -28,9 +28,10 @@ MIN_POMODORO_XP_MINUTES = 20
 def _cached_stats(db: Session) -> Any:
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
     if not stats:
-        # Auto-create on first access
-        stats = UserStats(id=1)
-        db.add(stats)
+        # Auto-create on first access — race-safe via the repository's
+        # get_or_create (#2139): a concurrent creator's unique violation is
+        # translated into re-reading the winner instead of a 500.
+        stats = UserStatsRepository(db).get_or_create()
         db.commit()
         db.refresh(stats)
 

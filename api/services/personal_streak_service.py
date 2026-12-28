@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from models.personal_streaks import PersonalStreak, StreakCheckIn
 from services.timezone_utils import get_logical_today
 from sqlalchemy import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 # ── System streaks (#1815) ──────────────────────────────────────────────────────
@@ -88,17 +89,31 @@ def backfill_streak_history(db: Session, streak: PersonalStreak) -> None:
         # even a plain add_all() can't batch because created_at defaults to a
         # SQL expression (func.now()) (#1526). Rows are committed below and the
         # expired streak.checkins reloads with them.
-        db.execute(
-            insert(StreakCheckIn),
-            [
-                {"streak_id": streak.id, "check_date": check_date, "note": "Auto-generado (Migración)"}
-                for check_date in new_dates
-            ],
-        )
-        # Instrumented Column attribute: declared Column[int] but stores a
-        # plain int at runtime.
-        streak.total_checkins = (streak.total_checkins or 0) + len(new_dates)
-        db.commit()
+        def _bulk_insert(days: list[date]) -> None:
+            db.execute(
+                insert(StreakCheckIn),
+                [
+                    {"streak_id": streak.id, "check_date": check_date, "note": "Auto-generado (Migración)"}
+                    for check_date in days
+                ],
+            )
+            # Instrumented Column attribute: declared Column[int] but stores a
+            # plain int at runtime.
+            streak.total_checkins = (streak.total_checkins or 0) + len(days)
+
+        try:
+            _bulk_insert(new_dates)
+            db.commit()
+        except IntegrityError:
+            # Lost a bulk-insert race under uq_streak_checkin_date (#2139):
+            # reload the check-ins and retry once with only the days that
+            # are still missing — a second conflict is a real error.
+            db.rollback()
+            db.refresh(streak)
+            remaining = [d for d in new_dates if d not in {c.check_date for c in streak.checkins}]
+            if remaining:
+                _bulk_insert(remaining)
+            db.commit()
         db.refresh(streak)
 
 
@@ -267,7 +282,16 @@ def ensure_system_streak(db: Session, system_key: str) -> PersonalStreak:
         system_key=system_key,
     )
     db.add(streak)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Lost a create race under uq_personal_streaks_system_key (#2139) —
+        # re-read the winner's row.
+        db.rollback()
+        winner = get_system_streak(db, system_key)
+        if winner is None:
+            raise
+        return winner
     db.refresh(streak)
     return streak
 
@@ -316,7 +340,30 @@ def record_system_checkin(
         )
         # Instrumented Column attribute: stores a plain int at runtime.
         streak.total_checkins = (streak.total_checkins or 0) + 1
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # Lost a check-in race under uq_streak_checkin_date (#2139):
+            # fold note/mood into the winner's row like the pre-existing
+            # path — the raced insert is rolled back, so total_checkins
+            # must not be incremented again.
+            db.rollback()
+            db.refresh(streak)
+            winner = (
+                db.query(StreakCheckIn)
+                .filter(
+                    StreakCheckIn.streak_id == streak.id,
+                    StreakCheckIn.check_date == day,
+                )
+                .first()
+            )
+            if winner is None:
+                raise
+            if note:
+                winner.note = note
+            if mood is not None:
+                winner.mood = mood
+            db.commit()
 
     db.refresh(streak)
 
