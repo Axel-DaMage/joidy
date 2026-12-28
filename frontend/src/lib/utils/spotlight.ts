@@ -1,18 +1,22 @@
 /**
- * Spotlight utility — highlights a target element with a ring plus a light
- * scrim so the guided step reads clearly WITHOUT hiding the app (#2222).
+ * Spotlight utility — highlights a target element with a pointer-blocking
+ * overlay whose only hole is a cutout around that element (#2222).
  *
- * The overlay is fully pointer-transparent: the scrim is a huge box-shadow
- * cast by the ring element, so every click reaches the real UI underneath
- * and the app stays usable during the tour. A step whose target is missing
- * (dev-only nav item, hidden control) renders no overlay at all — it can
- * never degrade to a blocked screen.
+ * Four absolutely-positioned dim rectangles surround the target's bounding
+ * box: pointer events pass through the cutout to the real element, while
+ * every other click lands on a dim block and is swallowed — the tour stays
+ * strictly guided (driver.js-style). The scrim is kept light (0.32) so the
+ * app remains discernible behind it; a step whose target is missing renders
+ * a full-screen dim instead, degrading to a centered card rather than a
+ * dead-end.
  */
 
 import { browser } from '$app/env';
 
 const SPOTLIGHT_ID = 'joidy-spotlight-overlay';
-const SPOTLIGHT_PADDING = 8;
+/** Padding around the target bounds — also the hit-test margin for the
+ *  click-to-advance gate in OnboardingTour. */
+export const SPOTLIGHT_PADDING = 8;
 
 interface SpotlightRect {
   top: number;
@@ -26,8 +30,8 @@ let currentSelector: string | null = null;
 let rafId: number | null = null;
 
 /**
- * Compute the ring rectangle around the target element's bounding box
- * (with padding).
+ * Compute the cutout rectangle around the target element's bounding box
+ * (with padding, clamped to the viewport).
  */
 function computeRects(target: DOMRect): SpotlightRect {
   const pad = SPOTLIGHT_PADDING;
@@ -39,8 +43,10 @@ function computeRects(target: DOMRect): SpotlightRect {
 }
 
 /**
- * Build (or rebuild) the overlay DOM: a single ring element positioned over
- * the target whose box-shadow paints the light scrim around it.
+ * Build (or rebuild) the overlay DOM: four dim rectangles that leave a
+ * transparent hole around the target, plus a highlight ring. The container
+ * is pointer-transparent; each dim block re-enables pointer events so
+ * clicks outside the cutout are absorbed.
  */
 function renderOverlay(selector: string): void {
   if (!browser) return;
@@ -49,9 +55,16 @@ function renderOverlay(selector: string): void {
   let overlay = document.getElementById(SPOTLIGHT_ID) as HTMLDivElement | null;
 
   if (!target) {
-    // No visible target — render nothing. A missing element must never
-    // degrade to a full-screen dim that blocks the app (#2222).
-    overlay?.remove();
+    // No visible target — render a full-screen dim (still light) so the
+    // rest of the UI stays blocked while the step degrades to a centered
+    // card with its Next fallback (#2222).
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = SPOTLIGHT_ID;
+      overlay.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(overlay);
+    }
+    overlay.innerHTML = `<div class="joidy-spotlight-full"></div>`;
     return;
   }
 
@@ -64,9 +77,12 @@ function renderOverlay(selector: string): void {
     document.body.appendChild(overlay);
   }
 
-  // The ring carries the scrim as a giant box-shadow; everything stays
-  // pointer-events: none so the real UI below keeps receiving clicks.
+  // Four rectangles leave a transparent hole around the target.
   overlay.innerHTML = `
+    <div class="joidy-spotlight-dim" style="left:0; top:0; right:0; height:${rects.top}px;"></div>
+    <div class="joidy-spotlight-dim" style="left:0; top:${rects.top}px; width:${rects.left}px; height:${rects.bottom - rects.top}px;"></div>
+    <div class="joidy-spotlight-dim" style="left:${rects.right}px; top:${rects.top}px; right:0; height:${rects.bottom - rects.top}px;"></div>
+    <div class="joidy-spotlight-dim" style="left:0; top:${rects.bottom}px; right:0; bottom:0;"></div>
     <div class="joidy-spotlight-ring" style="left:${rects.left}px; top:${rects.top}px; width:${rects.right - rects.left}px; height:${rects.bottom - rects.top}px;"></div>
   `;
 }
@@ -84,10 +100,10 @@ function scheduleRender(selector: string): void {
 }
 
 /**
- * Highlights the element matching `selector` with a spotlight ring.
+ * Highlights the element matching `selector` with a spotlight cutout.
  * Re-positions on window resize/scroll. Safe to call repeatedly.
- * Pass `null` (or a selector that matches nothing) for a floating step
- * with no highlight — the app stays fully visible and interactive.
+ * Pass `null` (or a selector that matches nothing) for a step with no
+ * visible target — the whole viewport stays dimmed and click-blocked.
  */
 export function highlightElement(selector: string | null): void {
   if (!browser) return;
@@ -100,7 +116,6 @@ export function highlightElement(selector: string | null): void {
   currentSelector = selector;
 
   if (!selector) {
-    // Floating step — no target, no overlay.
     scheduleRender('__none__');
   } else {
     scheduleRender(selector);
@@ -113,6 +128,21 @@ export function highlightElement(selector: string | null): void {
     window.addEventListener('resize', resizeHandler);
     window.addEventListener('scroll', resizeHandler, true);
   }
+}
+
+/**
+ * Hit-test used by the tour's capture-phase click gate (#2222): true when
+ * (x, y) falls inside the element's padded cutout bounds. Using the same
+ * padding as the visual cutout keeps "what looks clickable" and "what
+ * actually responds" aligned.
+ */
+export function isInsideTarget(selector: string, x: number, y: number): boolean {
+  if (!browser) return false;
+  const el = document.querySelector<HTMLElement>(selector);
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  const pad = SPOTLIGHT_PADDING;
+  return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
 }
 
 /**

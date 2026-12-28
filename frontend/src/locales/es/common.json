@@ -404,27 +404,33 @@
     "interactHint": "El elemento resaltado está activo: haz clic para probarlo ahora, o pulsa Siguiente para continuar.",
     "welcome": {
       "title": "Bienvenida a Joidy",
-      "content": "Tu sistema personal de gestión del conocimiento con gamificación. Aquí tomarás notas, establecerás metas y harás crecer una planta mientras mantienes rachas diarias."
+      "content": "Tu sistema personal de gestión del conocimiento con gamificación. Aquí tomarás notas, establecerás metas y harás crecer una planta mientras mantienes rachas diarias.",
+      "hint": "Toca Hoy en la barra lateral para continuar."
     },
     "notes": {
       "title": "Crea tu primera nota",
-      "content": "En la página de Notas puedes crear y organizar tu conocimiento. Cada nota admite etiquetas, iconos y colores, y se sincroniza con tu bóveda de Obsidian."
+      "content": "En la página de Notas puedes crear y organizar tu conocimiento. Cada nota admite etiquetas, iconos y colores, y se sincroniza con tu bóveda de Obsidian.",
+      "hint": "Toca Notas en la barra lateral para continuar."
     },
     "tags": {
       "title": "Tags y grafo",
-      "content": "Etiqueta tus notas para conectarlas. El Grafo visualiza cómo se relacionan tus notas a través de los tags, revelando patrones y temas en tu conocimiento."
+      "content": "Etiqueta tus notas para conectarlas. El Grafo visualiza cómo se relacionan tus notas a través de los tags, revelando patrones y temas en tu conocimiento.",
+      "hint": "Toca Grafo en la barra lateral para continuar."
     },
     "goals": {
       "title": "Tu primera meta",
-      "content": "Establece metas con temporalidades (diaria, semanal, mensual o anual). Completar metas te da XP y alimenta tu progreso. Empieza con algo pequeño y alcanzable."
+      "content": "Establece metas con temporalidades (diaria, semanal, mensual o anual). Completar metas te da XP y alimenta tu progreso. Empieza con algo pequeño y alcanzable.",
+      "hint": "Toca Objetivos en la barra lateral para continuar."
     },
     "streaks": {
       "title": "Rachas y planta",
-      "content": "Mantén una racha diaria de actividad. Cada día que interactúas con Joidy ganas XP y tu planta crece: de semilla a árbol. ¡No rompas la cadena!"
+      "content": "Mantén una racha diaria de actividad. Cada día que interactúas con Joidy ganas XP y tu planta crece: de semilla a árbol. ¡No rompas la cadena!",
+      "hint": "Toca Rachas en la barra lateral para continuar."
     },
     "obsidian": {
       "title": "Conecta Obsidian (opcional)",
-      "content": "Joidy se sincroniza con tu bóveda de Obsidian para mantener tus notas en formato Markdown. Puedes configurarlo ahora desde Ajustes, o saltar este paso y hacerlo más tarde."
+      "content": "Joidy se sincroniza con tu bóveda de Obsidian para mantener tus notas en formato Markdown. Puedes configurarlo ahora desde Ajustes, o saltar este paso y hacerlo más tarde.",
+      "hint": "Toca el engranaje de Ajustes en el encabezado para terminar, o usa los botones de abajo."
     }
   },
   "settings": {
