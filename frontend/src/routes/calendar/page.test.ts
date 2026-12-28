@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, waitFor, createEvent } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import type { CalendarTask } from '$lib/api';
 
@@ -190,6 +190,81 @@ describe('/calendar — tasks', () => {
     await fireEvent.dragStart(need('.day-cell .chip', 'Mover'));
     await fireEvent.drop(need('.unscheduled-tray'));
     await waitFor(() => need('.unscheduled-tray .tray-task', 'Mover'));
+  });
+});
+
+describe('/calendar — timed drag & drop', () => {
+  const today = localDayKey(new Date());
+  const PX_PER_HOUR = 40;
+
+  /** jsdom has no layout: the column spans 24h from y=0, blocks sit at `blockTop`. */
+  function mockLayout(blockTop = 0) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.classList.contains('tg-block')
+        ? new DOMRect(0, blockTop, 100, PX_PER_HOUR)
+        : new DOMRect(0, 0, 100, 24 * PX_PER_HOUR);
+    });
+  }
+
+  function drag(type: 'dragStart' | 'dragOver' | 'drop', el: Element, hour = 0) {
+    const event = createEvent[type](el);
+    Object.defineProperty(event, 'clientY', { value: hour * PX_PER_HOUR });
+    return fireEvent(el, event);
+  }
+
+  async function openDay() {
+    await openCalendar();
+    get(appHeaderTabs)?.onSelect('day');
+    await waitFor(() => need('.tg-col'));
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('moves a block to the dropped hour, keeping its duration', async () => {
+    tasks = [
+      makeCalendarTask(1, 'Bloque', { date: today, start_time: '17:00:00', end_time: '18:30:00' }),
+    ];
+    mockLayout(17 * PX_PER_HOUR);
+    await openDay();
+    // Grabbed half an hour below its top edge.
+    await drag('dragStart', need('.tg-block', 'Bloque'), 17.5);
+    await drag('dragOver', need('.tg-col'), 14.75);
+    expect(need('.tg-preview').textContent?.trim()).toBe('14:15–15:45');
+    await drag('drop', need('.tg-col'), 14.75);
+    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(1, {
+      date: today,
+      start_time: '14:15:00',
+      end_time: '15:45:00',
+    });
+    expect(find('.tg-preview')).toBeNull();
+  });
+
+  it('gives an unscheduled task the hour it is dropped on', async () => {
+    tasks = [makeCalendarTask(1, 'Suelta')];
+    mockLayout();
+    await openDay();
+    await drag('dragStart', need('.unscheduled-tray .tray-task', 'Suelta'));
+    await drag('drop', need('.tg-col'), 14.5);
+    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(1, {
+      date: today,
+      start_time: '14:30:00',
+      end_time: null,
+    });
+  });
+
+  it('clears the time when dropped on the all-day strip', async () => {
+    tasks = [makeCalendarTask(1, 'Bloque', { date: today, start_time: '17:00:00' })];
+    mockLayout(17 * PX_PER_HOUR);
+    await openDay();
+    await drag('dragStart', need('.tg-block', 'Bloque'), 17);
+    await drag('drop', need('.tg-allday-cell'));
+    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(1, {
+      date: today,
+      start_time: null,
+      end_time: null,
+    });
   });
 });
 

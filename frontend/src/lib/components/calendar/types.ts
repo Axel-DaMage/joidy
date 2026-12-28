@@ -336,6 +336,33 @@ export function itemTimeRange(item: DayItem): string | null {
   return `${hhmm(item.startMin)}${end}`;
 }
 
+export const DAY_MINUTES = 24 * 60;
+const SNAP_MINUTES = 15;
+
+/** Where a drop lands in the day; null clears the time (all-day strip). */
+export type DropTime = { start: string; end: string | null } | null;
+
+/**
+ * Snap a raw drop position (minutes from midnight) to a 15-minute slot,
+ * keeping the task's duration and the whole block inside the day.
+ */
+export function dropTimeAt(
+  rawMin: number,
+  task: Pick<CalendarTask, 'start_time' | 'end_time'> | null
+): { start: string; end: string | null } {
+  const from = hhmmToMinutes(task?.start_time ?? null);
+  const to = hhmmToMinutes(task?.end_time ?? null);
+  const duration = from !== null && to !== null && to > from ? to - from : null;
+  const latest = DAY_MINUTES - Math.max(duration ?? 0, SNAP_MINUTES);
+  const snapped = Math.round(rawMin / SNAP_MINUTES) * SNAP_MINUTES;
+  const start = Math.max(0, Math.min(snapped, latest));
+  return {
+    start: hhmm(start),
+    // A time column has no 24:00.
+    end: duration === null ? null : hhmm(Math.min(start + duration, DAY_MINUTES - 1)),
+  };
+}
+
 /** "45m" / "1h30m" when the item has a real end. */
 export function itemDuration(item: DayItem): string | null {
   if (item.allDay || item.startMin === null || item.endMin === null || item.endMin <= item.startMin)

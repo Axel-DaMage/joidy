@@ -154,7 +154,7 @@
   });
   const dnd = createCalendarDnd({
     data,
-    onLockedGoalDrop: (goal) => editor.openForGoal(goal),
+    onLockedGoalDrop: (goal, startTime) => editor.openForGoal(goal, startTime),
   });
   const plan = createPlanSuggestions({
     data,
@@ -597,12 +597,14 @@
               key,
               label: `${$t(`calendar.weekDays.${(parseLocalDate(key).getDay() + 6) % 7}`)} ${parseLocalDate(key).getDate()}`,
             }))}
+            draggedTask={dnd.task}
             {...gridProps}
           />
         {:else if currentView === 'day'}
           <TimeGrid
             columns={[{ key: anchorKey, label: rangeLabel }]}
             showHeader={false}
+            draggedTask={dnd.task}
             {...gridProps}
           />
         {:else if currentView === 'agenda'}
