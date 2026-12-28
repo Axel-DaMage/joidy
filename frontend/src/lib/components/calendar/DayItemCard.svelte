@@ -8,7 +8,7 @@
   import type { Snippet } from 'svelte';
   import type { DayItem } from './types';
   import { itemDuration, itemTimeRange, taskChipTitle } from './types';
-  import { Lock, MapPin, NotebookPen, Repeat, Target } from '$lib/icons';
+  import { CloudOff, Lock, MapPin, NotebookPen, Repeat, Target } from '$lib/icons';
   import { t } from 'svelte-i18n';
 
   const {
@@ -39,6 +39,12 @@
       {#if item.kind === 'google'}<Lock size={10} />{/if}
       {#if task && task.recurrence !== 'NONE'}<Repeat size={10} />{/if}
       {#if task?.note_id}<NotebookPen size={10} />{/if}
+      {#if task?.google_sync_pending}
+        <span class="event-pending" title={$t('calendar.syncPending')}>
+          <CloudOff size={11} />
+          <span class="visually-hidden">{$t('calendar.syncPending')}</span>
+        </span>
+      {/if}
     </span>
     <button
       type="button"
@@ -103,6 +109,14 @@
     font-size: 11px;
     font-variant-numeric: tabular-nums;
     color: var(--text-muted);
+  }
+
+  .event-pending {
+    /* above the title's stretched hit area, so its tooltip shows */
+    position: relative;
+    z-index: 1;
+    display: flex;
+    color: var(--warning);
   }
 
   .event-time {

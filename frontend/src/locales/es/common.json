@@ -179,7 +179,7 @@
       "tooltip": "Enfoque {focus} · {xp} XP · {notes} notas"
     },
     "editor": {
-      "googleDisconnected": "Google Calendar está desconectado: este bloque se guardará solo en Joidy. Vuelve a conectarlo en Ajustes.",
+      "googleDisconnected": "Google Calendar está desconectado: esto se guarda en Joidy y se subirá solo cuando lo reconectes en Ajustes.",
       "newEvent": "Nuevo evento",
       "editEvent": "Editar evento",
       "editGoogle": "Evento de Google",
@@ -206,7 +206,8 @@
       "noteError": "No se pudo crear la nota",
       "saving": "Guardando…"
     },
-    "newItem": "Nuevo evento o tarea"
+    "newItem": "Nuevo evento o tarea",
+    "syncPending": "Pendiente de subir a Google Calendar"
   },
   "gmail": {
     "loading": "Cargando…",

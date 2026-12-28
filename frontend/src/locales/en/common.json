@@ -179,7 +179,7 @@
       "tooltip": "Focus {focus} · {xp} XP · {notes} notes"
     },
     "editor": {
-      "googleDisconnected": "Google Calendar is disconnected: this block will only be saved in Joidy. Reconnect it in Settings.",
+      "googleDisconnected": "Google Calendar is disconnected: this is saved in Joidy and will upload on its own once you reconnect it in Settings.",
       "newEvent": "New event",
       "editEvent": "Edit event",
       "editGoogle": "Google event",
@@ -206,7 +206,8 @@
       "noteError": "Could not create the note",
       "saving": "Saving…"
     },
-    "newItem": "New event or task"
+    "newItem": "New event or task",
+    "syncPending": "Waiting to sync to Google Calendar"
   },
   "gmail": {
     "loading": "Loading…",
