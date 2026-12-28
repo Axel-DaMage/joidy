@@ -156,7 +156,63 @@ def test_help_lists_integrations(invoke):
 def test_commands_tree_includes_integrations(invoke):
     result = invoke("commands", "--json")
     assert result.exit_code == 0
-    commands = [c["command"] for c in output_json(result)["commands"]]
-    assert "integrations status" in commands
-    assert "integrations list" in commands
-    assert "integrations connect" in commands
+    by_cmd = {c["command"]: c for c in output_json(result)["commands"]}
+    assert "integrations status" in by_cmd
+    assert "integrations list" in by_cmd
+    assert "integrations connect" in by_cmd
+    assert "integrations plugins list" in by_cmd
+    assert "integrations plugins get" in by_cmd
+    assert "integrations plugins config" in by_cmd
+    assert by_cmd["integrations plugins config"]["mutating"] is False
+    assert "integrations plugins set-config" in by_cmd
+    assert by_cmd["integrations plugins set-config"]["mutating"] is True
+
+
+def test_plugins_list_get_config_and_set_config(invoke, api, tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/integrations/obsidian/plugins":
+            return httpx.Response(
+                200,
+                json={
+                    "plugins": [{"plugin_id": "obsidian-git", "plugin_name": "Git", "version": "2.24.0"}],
+                    "count": 1,
+                },
+            )
+        if request.method == "GET" and request.url.path == "/integrations/obsidian/plugins/obsidian-git":
+            return httpx.Response(
+                200,
+                json={"plugin_id": "obsidian-git", "plugin_name": "Git", "version": "2.24.0", "config_json": {}},
+            )
+        if request.method == "GET" and request.url.path == "/integrations/obsidian/plugins/obsidian-git/config":
+            return httpx.Response(200, json={"autoSaveInterval": 5})
+        if request.method == "PUT" and request.url.path == "/integrations/obsidian/plugins/obsidian-git/config":
+            return httpx.Response(
+                200, json={"plugin_id": "obsidian-git", "config": {"autoSaveInterval": 10}, "written_to_vault": True}
+            )
+        return httpx.Response(404, json={"detail": "not found"})
+
+    api.respond["fn"] = handler
+
+    r_list = invoke("integrations", "plugins", "list")
+    assert r_list.exit_code == 0, combined(r_list)
+    assert output_json(r_list)["count"] == 1
+
+    r_get = invoke("integrations", "plugins", "get", "obsidian-git")
+    assert r_get.exit_code == 0, combined(r_get)
+    assert output_json(r_get)["plugin_id"] == "obsidian-git"
+
+    r_cfg = invoke("integrations", "plugins", "config", "obsidian-git")
+    assert r_cfg.exit_code == 0, combined(r_cfg)
+    assert output_json(r_cfg) == {"autoSaveInterval": 5}
+
+    r_set = invoke("integrations", "plugins", "set-config", "obsidian-git", "--data", '{"autoSaveInterval": 10}')
+    assert r_set.exit_code == 0, combined(r_set)
+    assert output_json(r_set)["written_to_vault"] is True
+
+    cfg_file = tmp_path / "data.json"
+    cfg_file.write_text('{"autoSaveInterval": 10}', encoding="utf-8")
+    r_file = invoke("integrations", "plugins", "set-config", "obsidian-git", "--file", str(cfg_file))
+    assert r_file.exit_code == 0, combined(r_file)
+
+    r_bad = invoke("integrations", "plugins", "set-config", "obsidian-git", "--data", "[1, 2]")
+    assert r_bad.exit_code == 2

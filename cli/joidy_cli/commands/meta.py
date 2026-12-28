@@ -54,6 +54,7 @@ _READ_ONLY_VERBS = {
     "ls",
     "list",
     "get",
+    "config",
     "status",
     "history",
     "stats",

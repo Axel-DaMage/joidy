@@ -19,6 +19,7 @@ from task_status import mark_crashed, mark_stopped, record_activity, record_star
 from tasks.calendar_sync import calendar_sync_loop
 from tasks.joidy_daily_writer import schedule_daily_writes
 from watchers.git_sync_watcher import watch_git_sync
+from watchers.plugin_watcher import watch_plugins
 from watchers.vault_watcher import shutdown_event, watch_vault
 
 logger = logging.getLogger(__name__)
@@ -142,6 +143,8 @@ async def main() -> None:
         asyncio.create_task(_supervise("calendar_sync", calendar_sync_loop), name="calendar_sync"),
         # Vault Git Sync (#768): exits cleanly when GIT_SYNC_ENABLED=false.
         asyncio.create_task(_supervise("git_sync", watch_git_sync), name="git_sync"),
+        # Obsidian Plugin Bridge (#767): discovers & watches .obsidian/plugins/.
+        asyncio.create_task(_supervise("plugin_watcher", watch_plugins), name="plugin_watcher"),
     ]
 
     def shutdown(sig: signal.Signals) -> None:

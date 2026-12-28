@@ -50,7 +50,7 @@ from routers import (
     vault,
     websocket,
 )
-from routers.integrations import contacts, github, gmail, google, spotify, strava
+from routers.integrations import contacts, github, gmail, google, obsidian_plugins, spotify, strava
 from services import telegram_service
 from services.auth_service import (
     _effective_auth_password,
@@ -395,6 +395,9 @@ app.include_router(strava.router)
 # redirect from accounts.spotify.com) must be reachable without a user JWT;
 # every other route declares get_current_user itself (#45).
 app.include_router(spotify.router)
+# Obsidian Plugin Bridge (#767): user JWT for reads/writes; worker uses
+# INTERNAL_API_TOKEN for /internal/sync (re-checked inside the handler).
+app.include_router(obsidian_plugins.router, dependencies=[Depends(get_current_user_or_internal)])
 app.include_router(vault.router, dependencies=[Depends(get_current_user_or_internal)])
 app.include_router(folders.router, dependencies=[Depends(get_current_user)])
 app.include_router(ai.router, dependencies=[Depends(get_current_user)])

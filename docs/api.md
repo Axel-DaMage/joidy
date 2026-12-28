@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-275 operations in 36 groups (grouped by OpenAPI tag; integrations by provider).
+280 operations in 37 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -316,6 +316,16 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/google/calendar/events` | JWT | Create a Google Calendar event from joidy (write-back, #1233). | — | `GoogleEventWriteIn` | — |
 | PATCH | `/integrations/google/calendar/events/{google_event_id}` | JWT | Patch a Google Calendar event from joidy (write-back, #1233). | `calendar_id` | `GoogleEventPatchIn` | — |
 | DELETE | `/integrations/google/calendar/events/{google_event_id}` | JWT | Delete a Google Calendar event from joidy (write-back, #1233). | `calendar_id` | — | — |
+
+### integrations/obsidian
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/integrations/obsidian/plugins` | JWT | List all discovered Obsidian plugins. | — | — | `ObsidianPluginListOut` |
+| POST | `/integrations/obsidian/plugins/internal/sync` | JWT | Upsert discovered plugins from the worker and optionally prune removed ones. | — | `ObsidianPluginSyncIn` | `ObsidianPluginSyncOut` |
+| GET | `/integrations/obsidian/plugins/{plugin_id}` | JWT | Return the stored plugin record for `plugin_id`. | — | — | `ObsidianPluginOut` |
+| GET | `/integrations/obsidian/plugins/{plugin_id}/config` | JWT | Return the stored raw `data.json` configuration for `plugin_id`. | — | — | — |
+| PUT | `/integrations/obsidian/plugins/{plugin_id}/config` | JWT | Update a plugin's configuration JSON in DB and vault `data.json`. | — | — | `ObsidianPluginConfigWriteOut` |
 
 ### integrations/spotify
 

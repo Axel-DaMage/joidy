@@ -33,6 +33,7 @@ from pathlib import Path
 import auth as shared_auth
 import httpx
 from config import settings
+from plugins.adapters.obsidian_git import ObsidianGitAdapter
 from services.git_service import GitError, GitService
 from watchfiles import Change
 
@@ -129,20 +130,35 @@ def _load_obsidian_git_config(vault_path: Path) -> dict:
     return _obsidian_cfg
 
 
+_obsidian_git_adapter = ObsidianGitAdapter()
+
+
 def _effective_settings(vault_path: Path) -> dict:
-    """Merge GIT_SYNC_* env defaults with obsidian-git plugin config."""
+    """Merge GIT_SYNC_* env defaults with obsidian-git plugin config (#767, #768)."""
     cfg = _load_obsidian_git_config(vault_path)
-    auto_save_min = int(cfg.get("autoSaveInterval") or 0)
-    auto_push_min = int(cfg.get("autoPushInterval") or 0)
-    auto_pull_min = int(cfg.get("autoPullInterval") or 0)
-    sync_method = str(cfg.get("syncMethod") or settings.git_sync_merge_strategy)
+    adapted = _obsidian_git_adapter.parse_config(cfg)
+    has_pull_on_startup = "pullUpdatesOnStartup" in cfg or "autoPullOnBoot" in cfg
+    has_sync_method = isinstance(cfg.get("syncMethod"), str) and bool(cfg.get("syncMethod", "").strip())
+    has_commit_msg = isinstance(cfg.get("commitMessage"), str) and bool(cfg.get("commitMessage", "").strip())
     return {
-        "commit_message": str(cfg.get("commitMessage") or "") or "vault sync: {{date}}",
-        "merge_strategy": "rebase" if sync_method == "rebase" else "merge",
-        "pull_on_startup": bool(cfg.get("pullUpdatesOnStartup", settings.git_sync_pull_on_startup)),
-        "commit_interval": auto_save_min * 60 if auto_save_min > 0 else settings.git_sync_commit_interval,
-        "push_interval": auto_push_min * 60 if auto_push_min > 0 else settings.git_sync_push_interval,
-        "pull_interval": auto_pull_min * 60 if auto_pull_min > 0 else settings.git_sync_pull_interval,
+        "commit_message": adapted.commit_message if has_commit_msg else "vault sync: {{date}}",
+        "merge_strategy": adapted.sync_method if has_sync_method else settings.git_sync_merge_strategy,
+        "pull_on_startup": adapted.pull_on_startup if has_pull_on_startup else settings.git_sync_pull_on_startup,
+        "commit_interval": (
+            adapted.auto_commit_interval_min * 60
+            if adapted.auto_commit_interval_min > 0
+            else settings.git_sync_commit_interval
+        ),
+        "push_interval": (
+            adapted.auto_push_interval_min * 60
+            if adapted.auto_push_interval_min > 0
+            else settings.git_sync_push_interval
+        ),
+        "pull_interval": (
+            adapted.auto_pull_interval_min * 60
+            if adapted.auto_pull_interval_min > 0
+            else settings.git_sync_pull_interval
+        ),
         # obsidian-git pushes on a timer rather than after each commit; when
         # autoPushInterval is set treat it as auto-push-on-commit equivalent
         # only if the env flag was already on — plugin timers feed the

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json as json_mod
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -13,10 +15,16 @@ from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, T
 integrations_app = typer.Typer(
     help=(
         "List, inspect, connect, and disconnect external integrations "
-        "(GitHub, Telegram, Google, Gmail, Strava, Spotify)."
+        "(GitHub, Telegram, Google, Gmail, Strava, Spotify, Obsidian plugins)."
     ),
     no_args_is_help=True,
 )
+
+plugins_app = typer.Typer(
+    help="Inspect and update discovered Obsidian plugins (/integrations/obsidian/plugins).",
+    no_args_is_help=True,
+)
+integrations_app.add_typer(plugins_app, name="plugins")
 
 # Stable key -> status endpoint mapping.
 STATUS_ENDPOINTS: dict[str, str] = {
@@ -132,6 +140,127 @@ def status(
                 output.die(str(exc), exc.exit_code, hint=exc.hint, status=exc.status)
             payload[name] = {"error": str(exc), "status_code": exc.status}
     flags.emit(payload)
+
+
+@plugins_app.command("list")
+def plugins_list(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """List installed Obsidian plugins discovered from the vault."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", "/integrations/obsidian/plugins"))
+
+
+@plugins_app.command("get")
+def plugins_get(
+    ctx: typer.Context,
+    plugin_id: Annotated[str, typer.Argument(help="Obsidian plugin ID (e.g. obsidian-git).")],
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Show metadata and stored config for a single Obsidian plugin."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", f"/integrations/obsidian/plugins/{plugin_id}"))
+
+
+@plugins_app.command("config")
+def plugins_config(
+    ctx: typer.Context,
+    plugin_id: Annotated[str, typer.Argument(help="Obsidian plugin ID (e.g. obsidian-git).")],
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Show the raw data.json configuration for a discovered Obsidian plugin."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", f"/integrations/obsidian/plugins/{plugin_id}/config"))
+
+
+@plugins_app.command("set-config")
+def plugins_set_config(
+    ctx: typer.Context,
+    plugin_id: Annotated[str, typer.Argument(help="Obsidian plugin ID (e.g. obsidian-git).")],
+    data: Annotated[str | None, typer.Option("--data", help="JSON object string for data.json.")] = None,
+    file: Annotated[Path | None, typer.Option("--file", help="Path to a JSON file containing the config.")] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Write a new JSON configuration object for an Obsidian plugin."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    if (data is None) == (file is None):
+        output.die("Provide exactly one of --data or --file", output.EXIT_USAGE)
+    raw = data if data is not None else file.read_text(encoding="utf-8")  # type: ignore[union-attr]
+    try:
+        parsed = json_mod.loads(raw)
+    except json_mod.JSONDecodeError as exc:
+        output.die(f"Invalid JSON: {exc}", output.EXIT_USAGE)
+    if not isinstance(parsed, dict):
+        output.die("Plugin config must be a JSON object", output.EXIT_USAGE)
+    flags.emit(
+        client_mod.call(
+            flags.client(),
+            "PUT",
+            f"/integrations/obsidian/plugins/{plugin_id}/config",
+            body=parsed,
+        )
+    )
 
 
 @integrations_app.command("connect")
