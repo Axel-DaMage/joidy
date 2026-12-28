@@ -401,6 +401,7 @@
     "nextStep": "Next step",
     "skipForNow": "Skip for now",
     "configureObsidian": "Configure Obsidian",
+    "interactHint": "The highlighted item is live — click it to try it now, or press Next to keep going.",
     "welcome": {
       "title": "Welcome to Joidy",
       "content": "Your personal knowledge management system with gamification. Here you'll take notes, set goals, and grow a plant while keeping daily streaks."
