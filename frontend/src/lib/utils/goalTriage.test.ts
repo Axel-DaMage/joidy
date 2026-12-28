@@ -7,6 +7,7 @@ import {
   goalPrioritySelection,
   inboxGoals,
   inboxCount,
+  inboxTabVisible,
   suggestedInboxPriority,
   triagePayload,
 } from './goalTriage';
@@ -58,6 +59,22 @@ describe('goalTriage — inboxGoals', () => {
 
   it('returns empty array when no inbox goals', () => {
     expect(inboxGoals([makeGoal()])).toEqual([]);
+  });
+});
+
+describe('goalTriage — inboxTabVisible (#2089 auto-hide)', () => {
+  it('hides the Inbox tab when there are no captures to triage', () => {
+    expect(inboxTabVisible([])).toBe(false);
+    expect(
+      inboxTabVisible([makeGoal({ state: 'ACTIVE' }), makeGoal({ id: 2, state: 'COMPLETED' })])
+    ).toBe(false);
+  });
+
+  it('shows the Inbox tab as soon as one INBOX goal exists', () => {
+    expect(inboxTabVisible([makeGoal({ state: 'INBOX' })])).toBe(true);
+    expect(
+      inboxTabVisible([makeGoal({ state: 'ACTIVE' }), makeGoal({ id: 2, state: 'INBOX' })])
+    ).toBe(true);
   });
 });
 

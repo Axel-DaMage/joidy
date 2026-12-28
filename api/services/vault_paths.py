@@ -19,9 +19,12 @@ from or written to, and the notes router uses the same function to reject
 unsafe client-supplied paths with a generic ``400``.
 """
 
+import contextlib
 import os
 import posixpath
 import re
+import stat
+from typing import IO, Literal
 
 from config import settings
 from services.env_file import read_env
@@ -153,3 +156,77 @@ def resolve_confined_source_path(
     if require_markdown and not resolved.lower().endswith(".md"):
         return None
     return resolved
+
+
+def open_confined_vault_file(
+    resolved_path: str,
+    mode: Literal["r", "w"] = "r",
+    *,
+    create_parents: bool = False,
+) -> IO[str]:
+    """Open a resolved vault path via ``dir_fd`` traversal with ``O_NOFOLLOW`` (#2148).
+
+    Closes the symlink TOCTOU window between ``resolve_confined_source_path``
+    and ``open()``: every directory segment from the vault root down to the
+    leaf file is opened relative to its parent directory descriptor with
+    ``O_NOFOLLOW``, so a symlink swapped in after confinement validation
+    triggers ``ELOOP`` instead of redirecting the read/write outside the vault.
+
+    Legitimate symlinks *inside* the vault still work because
+    ``resolve_confined_source_path`` returns the ``realpath`` target, whose
+    components relative to ``vault_real`` are regular directories and files.
+    """
+    effective = get_effective_vault_path()
+    if not effective:
+        raise PermissionError("Vault path is not configured")
+
+    vault_real = os.path.realpath(effective)
+    normalized = os.path.normpath(resolved_path)
+    vault_prefix = vault_real.rstrip(os.sep) + os.sep
+    if os.path.commonpath((vault_real, normalized)) != vault_real or not normalized.startswith(vault_prefix):
+        raise PermissionError("Path escapes vault root")
+
+    rel = os.path.relpath(normalized, vault_real)
+    parts = [p for p in rel.split(os.sep) if p not in ("", ".")]
+    if not parts or any(p == ".." or p.startswith(".") for p in parts):
+        raise PermissionError("Invalid confined vault path")
+
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+    o_directory = getattr(os, "O_DIRECTORY", 0)
+    # Prefer O_PATH on Linux so execute-only (searchable, non-listable) parent
+    # directories can still be traversed as dir_fd while O_DIRECTORY|O_NOFOLLOW
+    # continues to reject symlinked segments.
+    o_path = getattr(os, "O_PATH", 0)
+    dir_base = o_path if o_path else os.O_RDONLY
+    root_flags = dir_base | o_directory
+    dir_flags = dir_base | o_directory | o_nofollow
+
+    cur_fd = os.open(vault_real, root_flags)
+    try:
+        for segment in parts[:-1]:
+            if create_parents:
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(segment, dir_fd=cur_fd)
+            next_fd = os.open(segment, dir_flags, dir_fd=cur_fd)
+            os.close(cur_fd)
+            cur_fd = next_fd
+
+        leaf = parts[-1]
+        if mode == "r":
+            file_flags = os.O_RDONLY | o_nofollow
+        elif mode == "w":
+            file_flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | o_nofollow
+        else:
+            raise ValueError(f"Unsupported mode: {mode}")
+
+        file_fd = os.open(leaf, file_flags, 0o666, dir_fd=cur_fd)
+    finally:
+        os.close(cur_fd)
+
+    try:
+        if not stat.S_ISREG(os.fstat(file_fd).st_mode):
+            raise PermissionError("Confined vault target is not a regular file")
+        return os.fdopen(file_fd, mode, encoding="utf-8")
+    except BaseException:
+        os.close(file_fd)
+        raise

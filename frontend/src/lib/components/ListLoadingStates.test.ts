@@ -114,14 +114,14 @@ describe('GoalInbox loading and empty states (#2054)', () => {
     expect(status?.getAttribute('aria-busy')).toBeNull();
     expect(container.querySelector('.inbox-section')?.getAttribute('aria-busy')).toBe('true');
     expect(status?.querySelectorAll('.m-skeleton').length).toBeGreaterThan(0);
-    expect(container.querySelector('.empty-state')).toBeNull();
+    expect(container.querySelector('.onboarding')).toBeNull();
   });
 
-  it('renders EmptyState when loading is false and inbox is empty', () => {
+  it('renders the capture explainer when loading is false and inbox is empty', () => {
     const { container } = render(GoalInbox, { goals: [], loading: false });
 
     expect(container.querySelector('[role="status"]')).toBeNull();
-    expect(container.querySelector('.empty-state')).not.toBeNull();
+    expect(container.querySelector('.onboarding')).not.toBeNull();
   });
 });
 

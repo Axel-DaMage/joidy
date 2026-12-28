@@ -606,7 +606,9 @@
   @media (max-width: 768px) {
     .streaks-layout {
       grid-template-columns: 1fr;
-      grid-template-rows: auto;
+      /* Detail pane takes the leftover viewport space so its content
+         scrolls internally instead of being clipped by the page (#2088). */
+      grid-template-rows: auto minmax(0, 1fr);
     }
 
     .resize-handle.static {

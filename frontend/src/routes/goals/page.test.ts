@@ -113,21 +113,21 @@ describe('/goals — tabs', () => {
     await settle();
     const header = get(appHeaderTabs);
     // Analytics has lived on its own route since #1499.
-    expect(header?.tabs.map((tab) => tab.id)).toEqual([
-      'exec',
-      'editor',
-      'inbox',
-      'planning',
-      'history',
-    ]);
+    // The inbox tab is hidden while there is nothing to triage (#2089).
+    expect(header?.tabs.map((tab) => tab.id)).toEqual(['editor', 'planning', 'history']);
     expect(header?.activeId).toBe('editor');
     unmount();
     expect(get(appHeaderTabs)).toBeNull();
   });
 
   it('switches content when a header tab is selected', async () => {
+    apiMocks.goalsList.mockResolvedValue([
+      makeGoal(1, 'Ship it'),
+      makeGoal(2, 'Triage me', { state: 'INBOX' }),
+    ]);
     render(GoalsPage);
     await settle();
+    expect(get(appHeaderTabs)?.tabs.map((tab) => tab.id)).toContain('inbox');
     expect(find('.editor-tab')).not.toBeNull();
 
     for (const id of ['inbox', 'planning', 'history']) {
