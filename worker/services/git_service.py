@@ -386,6 +386,14 @@ class GitService:
             raise GitError("could not determine remote default branch")
         await self._checked("symbolic-ref", "HEAD", f"refs/heads/{target}")
         await self._checked("reset", "--mixed", f"origin/{target}")
+        # Populate missing remote files into the working tree without overwriting
+        # existing local files (e.g. a pre-link .gitignore), so auto-commit will
+        # not treat unchecked-out remote notes as deletions.
+        rc, _out, err = await self._run("checkout-index", "--all")
+        if rc != 0:
+            unexpected = [line for line in err.splitlines() if line and not line.endswith("already exists, no checkout")]
+            if unexpected:
+                raise GitError(redact("\n".join(unexpected)))
         return target
 
     async def ensure_gitignore(self) -> bool:

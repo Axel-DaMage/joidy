@@ -330,8 +330,21 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
         assert (self.vault / "local.md").read_text() == "mine"  # not clobbered
         st = await git.status()
         assert st["dirty"] is True  # local file shows as untracked change
-        # The remote seed commit is in history.
+        # The remote seed commit is in history and its files are checked out
+        # without clobbering existing local files (e.g. pre-link .gitignore).
         assert "seed.md" in _git("ls-tree", "--name-only", "HEAD", cwd=self.vault)
+        assert (self.vault / "seed.md").read_text() == "seed"
+
+    async def test_adopt_existing_with_only_gitignore_checks_out_remote_notes(self):
+        self._seed_remote()
+        (self.vault / ".gitignore").write_text(".obsidian/\n", encoding="utf-8")
+        git = GitService(self.vault)
+        await git.adopt_existing(str(self.remote), "main")
+        assert (self.vault / "seed.md").read_text() == "seed"
+        assert (self.vault / ".gitignore").read_text(encoding="utf-8") == ".obsidian/\n"
+        # Remote seed.md must NOT show as deleted in git status.
+        porcelain = _git("status", "--porcelain", cwd=self.vault)
+        assert "D seed.md" not in porcelain
 
     async def test_pull_conflict_detected(self):
         self._seed_remote()
