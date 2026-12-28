@@ -1,12 +1,12 @@
-# Scheduled e2e image warm-up (#2136).
+# Scheduled e2e image & dependency cache warm-up (#2136).
 #
 # The e2e-images job and docker-build both build the four dev images with
-# `type=gha` BuildKit caches scoped per service. GitHub Actions cache
-# entries are evicted after ~7 days without access, so a quiet stretch
-# (weekend, release freeze) turns the next PR's image build cold — the
-# ~4-min-per-leg regression #2136 exists to fix. A daily build on
-# development keeps every scope's cache-to output fresh so the first run
-# after idle time stays on the warm path.
+# `type=gha` BuildKit caches scoped per service, and frontend-e2e restores
+# lockfile-keyed caches for frontend/node_modules and Playwright's chromium
+# binary. GitHub Actions cache entries are evicted after ~7 days without
+# access, so a quiet stretch (weekend, release freeze) turns the next PR cold.
+# A daily run on development refreshes every BuildKit scope and touches/rebuilds
+# the frontend + Playwright caches so the first PR after idle time stays warm.
 name: E2E Image Warm
 
 on:
@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: e2e-image-warm
+  cancel-in-progress: true
+
 jobs:
   warm:
     name: Warm BuildKit image cache
@@ -26,5 +30,41 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # load=false skips exporting tarballs into the throwaway runner daemon
+      # while still refreshing every service's type=gha cache-to scope.
       - name: Build images (BuildKit GHA cache)
         uses: ./.github/actions/build-joidy-images
+        with:
+          load: "false"
+
+      # Keep the lockfile-keyed frontend node_modules and Playwright browser
+      # caches alive alongside the BuildKit scopes (keys mirror ci.yml).
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Warm frontend node_modules cache
+        id: frontend-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: frontend/node_modules
+          key: ${{ runner.os }}-frontend-deps-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: Populate frontend node_modules (cache miss only)
+        if: steps.frontend-deps.outputs.cache-hit != 'true'
+        working-directory: frontend
+        run: npm ci
+
+      - name: Warm Playwright browser cache
+        id: playwright
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-
+
+      - name: Populate Playwright chromium (cache miss only)
+        if: steps.playwright.outputs.cache-hit != 'true'
+        working-directory: frontend
+        run: npx playwright install chromium
