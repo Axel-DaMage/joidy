@@ -156,14 +156,16 @@ def test_help_lists_integrations(invoke):
 def test_commands_tree_includes_integrations(invoke):
     result = invoke("commands", "--json")
     assert result.exit_code == 0
-    commands = [c["command"] for c in output_json(result)["commands"]]
-    assert "integrations status" in commands
-    assert "integrations list" in commands
-    assert "integrations connect" in commands
-    assert "integrations plugins list" in commands
-    assert "integrations plugins get" in commands
-    assert "integrations plugins config" in commands
-    assert "integrations plugins set-config" in commands
+    by_cmd = {c["command"]: c for c in output_json(result)["commands"]}
+    assert "integrations status" in by_cmd
+    assert "integrations list" in by_cmd
+    assert "integrations connect" in by_cmd
+    assert "integrations plugins list" in by_cmd
+    assert "integrations plugins get" in by_cmd
+    assert "integrations plugins config" in by_cmd
+    assert by_cmd["integrations plugins config"]["mutating"] is False
+    assert "integrations plugins set-config" in by_cmd
+    assert by_cmd["integrations plugins set-config"]["mutating"] is True
 
 
 def test_plugins_list_get_config_and_set_config(invoke, api, tmp_path):
