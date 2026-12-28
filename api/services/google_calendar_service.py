@@ -17,6 +17,7 @@ from models.google_calendar_event import GoogleCalendarEvent
 from models.google_calendar_sync import GoogleCalendarSyncState
 from services import google_service as gs
 from services.google_token_service import get_valid_access_token
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -382,7 +383,16 @@ def get_cached_events(
     if calendar_id:
         query = query.filter(GoogleCalendarEvent.calendar_id == calendar_id)
     if start is not None:
-        query = query.filter(GoogleCalendarEvent.start_at >= start)
+        # Overlap, not start-in-range: a multi-day event that began before
+        # the visible window still belongs to every day it covers. Google
+        # all-day end dates are exclusive, so an event ending exactly at the
+        # window start does not overlap it.
+        query = query.filter(
+            or_(
+                and_(GoogleCalendarEvent.end_at.is_(None), GoogleCalendarEvent.start_at >= start),
+                GoogleCalendarEvent.end_at > start,
+            )
+        )
     if end is not None:
         query = query.filter(GoogleCalendarEvent.start_at <= end)
     events: list[GoogleCalendarEvent] = query.order_by(GoogleCalendarEvent.start_at).all()

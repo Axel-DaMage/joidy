@@ -13,6 +13,8 @@ import { localDayKey } from '$lib/utils/date';
 
 export type CalendarView = 'month' | 'week' | 'day' | 'agenda' | 'year';
 
+export const DAY_MINUTES = 24 * 60;
+
 export interface GridCell {
   day: number;
   inMonth: boolean;
@@ -125,6 +127,36 @@ export function eventDayKey(event: CalendarEvent): string {
   return localDayKey(new Date(event.start_at));
 }
 
+/**
+ * Local day keys covered by a cached Google event. Google's all-day `end` is
+ * exclusive; timed events cover their end day unless they end exactly at
+ * local midnight. The 5-year cap only guards against corrupt cache rows.
+ */
+export function eventDayKeys(event: CalendarEvent): string[] {
+  const startKey = eventDayKey(event);
+  if (!event.end_at) return [startKey];
+  const end = new Date(event.end_at);
+  if (Number.isNaN(end.getTime())) return [startKey];
+
+  let endExclusiveKey: string;
+  if (event.all_day) {
+    endExclusiveKey = event.end_at.slice(0, 10);
+  } else {
+    const endKey = localDayKey(end);
+    const endsAtMidnight =
+      end.getHours() === 0 && end.getMinutes() === 0 && end.getSeconds() === 0 && end.getMilliseconds() === 0;
+    const endInclusiveKey = endsAtMidnight ? addDays(endKey, -1) : endKey;
+    endExclusiveKey = addDays(endInclusiveKey, 1);
+  }
+  if (endExclusiveKey <= startKey) return [startKey];
+
+  const keys: string[] = [];
+  for (let key = startKey; key < endExclusiveKey && keys.length < 5 * 366; key = addDays(key, 1)) {
+    keys.push(key);
+  }
+  return keys.length > 0 ? keys : [startKey];
+}
+
 export function minutesOf(d: Date): number {
   return d.getHours() * 60 + d.getMinutes();
 }
@@ -168,27 +200,40 @@ export function buildItemsByDay(
     if (hiddenCalendarIds?.has(ev.calendar_id)) continue;
     if (query && !matches(ev.summary) && !matches(ev.location) && !matches(ev.description))
       continue;
-    const key = eventDayKey(ev);
     const start = new Date(ev.start_at);
     const end = ev.end_at ? new Date(ev.end_at) : null;
-    const item: DayItem = {
-      kind: 'google',
-      id: ev.google_id,
-      label: ev.summary || '—',
-      time: ev.all_day ? null : dtFormatter.format(start),
-      allDay: ev.all_day,
-      startMin: ev.all_day ? null : minutesOf(start),
-      endMin: ev.all_day || !end ? null : minutesOf(end),
-      color: calendarColors?.get(ev.calendar_id) ?? null,
-      location: ev.location,
-      description: ev.description,
-      calendarId: ev.calendar_id,
-      htmlLink: ev.html_link,
-      event: ev,
-    };
-    const list = byDay.get(key) ?? [];
-    list.push(item);
-    byDay.set(key, list);
+    const keys = eventDayKeys(ev);
+    const firstKey = keys[0];
+    const lastKey = keys[keys.length - 1];
+    for (const key of keys) {
+      const endMinute = end ? minutesOf(end) : null;
+      const item: DayItem = {
+        kind: 'google',
+        id: ev.google_id,
+        label: ev.summary || '—',
+        time: ev.all_day ? null : dtFormatter.format(start),
+        allDay: ev.all_day,
+        startMin: ev.all_day ? null : key === firstKey ? minutesOf(start) : 0,
+        endMin: ev.all_day
+          ? null
+          : !end
+            ? null
+            : key !== lastKey
+              ? DAY_MINUTES
+              : endMinute === 0
+                ? DAY_MINUTES
+                : endMinute,
+        color: calendarColors?.get(ev.calendar_id) ?? null,
+        location: ev.location,
+        description: ev.description,
+        calendarId: ev.calendar_id,
+        htmlLink: ev.html_link,
+        event: ev,
+      };
+      const list = byDay.get(key) ?? [];
+      list.push(item);
+      byDay.set(key, list);
+    }
   }
   for (const task of tasks) {
     if (task.date === null) continue;
@@ -336,7 +381,6 @@ export function itemTimeRange(item: DayItem): string | null {
   return `${hhmm(item.startMin)}${end}`;
 }
 
-export const DAY_MINUTES = 24 * 60;
 const SNAP_MINUTES = 15;
 
 /** Where a drop lands in the day; null clears the time (all-day strip). */
