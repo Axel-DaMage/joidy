@@ -26,6 +26,7 @@ Webhook payload format:
 import hmac
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from config import settings
 from database import get_db
@@ -154,7 +155,7 @@ def obsidian_webhook(
     request: Request,
     secret: str = Query(default=""),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Receive external Obsidian change notifications.
 
     Processes create/update/delete events and synchronizes the note
@@ -174,8 +175,9 @@ def obsidian_webhook(
             allow_conflict_flag=_conflict_writes_allowed(secret),
         )
         return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError:
+        logger.exception("[webhook] Invalid webhook event payload")
+        raise HTTPException(status_code=400, detail="Invalid webhook event")
     except Exception as e:
         logger.exception("[webhook] Error processing event: %s", e)
         raise HTTPException(status_code=500, detail="Internal sync error")
@@ -187,7 +189,7 @@ def obsidian_webhook_legacy(
     request: Request,
     secret: str = Query(default=""),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Legacy webhook endpoint for backward compatibility.
 
     Accepts the old payload format (note_id, path, remote_mtime) and

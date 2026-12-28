@@ -169,7 +169,7 @@
       {:else if !$ritualSession}
         <p class="muted">{$t('today.ritual.loading')}</p>
       {:else}
-        {@const s = $ritualSession.session}
+        {const s = $derived($ritualSession.session)}
         {#if s.closed_at}
           <p class="muted">{$t('today.ritual.closed')}</p>
         {:else if s.startup_status === 'completed'}
@@ -208,7 +208,7 @@
       {:else}
         <ul class="streak-list">
           {#each streakList as s, i (s.id)}
-            {@const health = streakHealth(s)}
+            {const health = $derived(streakHealth(s))}
             <li class="streak-row m-rise" style={staggerStyle(i, { step: 40 })}>
               <StreakIcon name={s.icon || s.emoji} size={18} color={s.color || undefined} />
               <div class="streak-main">

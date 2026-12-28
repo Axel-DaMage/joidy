@@ -75,18 +75,17 @@
 
 <!-- Gradient preview bar -->
 <div
-  class="gradient-preview"
+  class={['gradient-preview', { dragging: isDragging }]}
   role="slider"
   tabindex="0"
   aria-valuenow={$accentColors.length}
   aria-valuemin={1}
   aria-valuemax={MAX_COLORS}
-  aria-label="Color gradient preview"
+  aria-label={$t('settings.accent.preview')}
   style="background: {gradientPreview}; cursor: grab;"
   onmousedown={onGradientMouseDown}
-  class:dragging={isDragging}
 ></div>
-<p class="color-limit-note mono">Máximo {MAX_COLORS} colores</p>
+<p class="color-limit-note mono">{$t('settings.accent.max', { values: { count: MAX_COLORS } })}</p>
 
 <!-- Per-color rows -->
 <div class="color-list">
@@ -97,7 +96,7 @@
         type="color"
         class="color-swatch"
         value={color}
-        aria-label="Color {i + 1}"
+        aria-label={$t('settings.accent.color', { values: { index: i + 1 } })}
         oninput={(e) => onColorPicker(i, e)}
       />
       <input
@@ -107,7 +106,7 @@
         value={color}
         oninput={(e) => onHex(i, e)}
         placeholder="#c8a96e"
-        aria-label="Color {i + 1} hex"
+        aria-label={$t('settings.accent.colorHex', { values: { index: i + 1 } })}
       />
       {#if warnings.has(i)}
         <span
@@ -123,8 +122,8 @@
         <button
           class="color-rm"
           onclick={() => accentColors.removeColor(i)}
-          title="Quitar"
-          aria-label="Quitar"
+          title={$t('settings.accent.remove')}
+          aria-label={$t('settings.accent.remove')}
         >
           <Minus size={10} />
         </button>
@@ -142,7 +141,7 @@
 
 {#if $accentColors.length < MAX_COLORS}
   <button class="add-color-btn mono" onclick={() => accentColors.addColor()}>
-    <Plus size={10} /> agregar color
+    <Plus size={10} /> {$t('settings.accent.add')}
   </button>
 {/if}
 

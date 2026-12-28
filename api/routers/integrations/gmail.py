@@ -17,7 +17,9 @@ param, where credentials would leak into logs (same hardening as
 ``X-Spotify-Token``/``X-Strava-Token``, #1372).
 """
 
+import asyncio
 import logging
+from typing import Any
 
 import httpx
 from database import get_db
@@ -215,7 +217,7 @@ async def _resolve_account(db: Session, user_id: int, account_id: int | None) ->
     users.getProfile on first use (best-effort inside this call)."""
     if account_id is None:
         return None
-    account = eas.get_account(db, user_id, account_id)
+    account = await asyncio.to_thread(eas.get_account, db, user_id, account_id)
     if account is None or account.provider != PROVIDER_GMAIL or not account.is_active:
         raise HTTPException(status_code=404, detail="Cuenta de correo no encontrada")
     await eas.resolve_pending_profile(db, account)
@@ -338,7 +340,7 @@ async def gmail_status(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Connection state, per-capability scope flags and watch registration.
 
     With ``account_id`` the flags describe that account's own OAuth grant
@@ -355,17 +357,20 @@ async def gmail_status(
             "gmail_read": caps["read"],
             "gmail_modify": caps["modify"],
             "gmail_send": caps["send"],
-            "watch": {"configured": gms.watch_configured(), "state": gms.get_watch_state(db, account)},
-            "accounts": _gmail_accounts_payload(db, uid),
+            "watch": {
+                "configured": gms.watch_configured(),
+                "state": await asyncio.to_thread(gms.get_watch_state, db, account),
+            },
+            "accounts": await asyncio.to_thread(_gmail_accounts_payload, db, uid),
         }
-    caps = gms.gmail_capabilities(db)
+    caps = await asyncio.to_thread(gms.gmail_capabilities, db)
     return {
         "connected": await gts.has_valid_connection(db),
         "gmail_read": caps["read"],
         "gmail_modify": caps["modify"],
         "gmail_send": caps["send"],
-        "watch": {"configured": gms.watch_configured(), "state": gms.get_watch_state(db)},
-        "accounts": _gmail_accounts_payload(db, uid),
+        "watch": {"configured": gms.watch_configured(), "state": await asyncio.to_thread(gms.get_watch_state, db)},
+        "accounts": await asyncio.to_thread(_gmail_accounts_payload, db, uid),
     }
 
 
@@ -378,17 +383,17 @@ async def gmail_status(
 async def list_gmail_accounts(
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Connected gmail mailboxes — each carries its own credentials, sync
     cursor and watch state. Credentials are never serialized."""
-    accounts = eas.list_accounts(db, user or 1, provider=PROVIDER_GMAIL)
+    accounts = await asyncio.to_thread(eas.list_accounts, db, user or 1, provider=PROVIDER_GMAIL)
     for account in accounts:
         await eas.resolve_pending_profile(db, account)
     return [eas.serialize_account(a) for a in accounts]
 
 
 @router.get("/accounts/auth", response_model=GmailAuthUrl, dependencies=[Depends(get_current_user)])
-def gmail_account_auth_url():
+def gmail_account_auth_url() -> Any:
     """OAuth consent URL for connecting an ADDITIONAL gmail mailbox.
 
     Same Google consent screen and same registered ``google_redirect_uri``
@@ -411,7 +416,7 @@ async def gmail_account_callback(
     error: str = "",
     state: str = "",
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Browser-redirect OAuth callback for an additional gmail mailbox —
     mounted on ``callback_router`` (no JWT): the redirect carries no
     Authorization header, protection is the signed ``state`` (#1280).
@@ -473,7 +478,7 @@ def patch_gmail_account(
     body: EmailAccountPatchIn,
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Rename or activate/deactivate a connected mailbox."""
     account = eas.get_account(db, user or 1, account_id)
     if account is None or account.provider != PROVIDER_GMAIL:
@@ -488,12 +493,12 @@ async def disconnect_gmail_account(
     account_id: int,
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> None:
     """Disconnect one mailbox: drops the account row and its credentials.
 
     Synced messages keep their ``account`` label (account_id → NULL). An
     active users.watch registration is stopped best-effort first."""
-    account = eas.get_account(db, user or 1, account_id)
+    account = await asyncio.to_thread(eas.get_account, db, user or 1, account_id)
     if account is None or account.provider != PROVIDER_GMAIL:
         raise HTTPException(status_code=404, detail="Cuenta de correo no encontrada")
     if account.watch_state:
@@ -501,9 +506,13 @@ async def disconnect_gmail_account(
             token = await eas.get_account_access_token(db, account)
             if token:
                 await gms.request_stop_watch(token)
-        except Exception as exc:  # noqa: BLE001 — disconnect must not fail on a dead watch
-            logger.warning("[gmail] users.stop failed while disconnecting account %s: %s", account_id, exc)
-    eas.delete_account(db, account)
+        except Exception:  # noqa: BLE001 — disconnect must not fail on a dead watch
+            logger.warning(
+                "[gmail] Best-effort users.stop failed while disconnecting account %s",
+                account_id,
+                exc_info=True,
+            )
+    await asyncio.to_thread(eas.delete_account, db, account)
 
 
 @router.get("/messages", response_model=GmailMessageListOut)
@@ -517,7 +526,7 @@ async def list_gmail_messages(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """List message summaries. ``q`` accepts Gmail search operators; ``since``
     is the polling-friendly incremental filter (maps to ``after:<epoch>``).
     ``account_id`` scopes the call to one connected mailbox's credentials."""
@@ -548,7 +557,7 @@ async def send_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Compose and send an email (RFC822 built server-side; optional
     base64 attachments up to the configured caps). ``account_id`` sends
     from that mailbox's own grant (#1659)."""
@@ -571,7 +580,7 @@ async def get_gmail_message(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Full message detail: headers, text/html bodies, attachment metadata."""
     account = await _resolve_account(db, user or 1, account_id)
     access_token = await _read_token(google_token, db, account)
@@ -593,7 +602,7 @@ async def get_gmail_attachment(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Download one attachment as standard base64 (JSON). Pair ``attachment_id``
     with the message's ``attachments[]`` metadata for filename/mime type."""
     account = await _resolve_account(db, user or 1, account_id)
@@ -617,7 +626,7 @@ async def _modify_labels(
     remove: list[str],
     account_id: int | None = None,
     user_id: int | None = None,
-):
+) -> Any:
     """Shared label-mutation path for archive/trash/untrash/read/unread."""
     account = await _resolve_account(db, user_id or 1, account_id)
     access_token = await _scoped_token(db, "modify", account)
@@ -637,7 +646,7 @@ async def archive_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Archive: remove the INBOX label."""
     return await _modify_labels(db, message_id, add=[], remove=[gms.LABEL_INBOX], account_id=account_id, user_id=user)
 
@@ -648,7 +657,7 @@ async def trash_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Move to trash: add TRASH, drop INBOX."""
     return await _modify_labels(
         db, message_id, add=[gms.LABEL_TRASH], remove=[gms.LABEL_INBOX], account_id=account_id, user_id=user
@@ -661,7 +670,7 @@ async def untrash_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Restore from trash: remove TRASH, re-add INBOX."""
     return await _modify_labels(
         db, message_id, add=[gms.LABEL_INBOX], remove=[gms.LABEL_TRASH], account_id=account_id, user_id=user
@@ -674,7 +683,7 @@ async def mark_gmail_message_read(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Mark as read: remove the UNREAD label."""
     return await _modify_labels(db, message_id, add=[], remove=[gms.LABEL_UNREAD], account_id=account_id, user_id=user)
 
@@ -685,7 +694,7 @@ async def mark_gmail_message_unread(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Mark as unread: add the UNREAD label."""
     return await _modify_labels(db, message_id, add=[gms.LABEL_UNREAD], remove=[], account_id=account_id, user_id=user)
 
@@ -701,7 +710,7 @@ async def register_gmail_watch(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Register Gmail push notifications on the configured Pub/Sub topic —
     per account when ``account_id`` is given (#1659): the registration and
     its historyId cursor land on that row's ``watch_state``/``sync_cursor``.
@@ -713,7 +722,8 @@ async def register_gmail_watch(
     try:
         return await gms.register_watch(db, access_token, label_ids=_parse_label_ids(label_ids), account=account)
     except gms.GmailWatchNotConfigured as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        logger.warning("[gmail] watch requested but GOOGLE_GMAIL_PUBSUB_TOPIC is not configured")
+        raise HTTPException(status_code=503, detail="Gmail push notifications are not configured") from exc
     except gms.GmailReconsentRequired as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except gms.GmailValidationError as exc:
@@ -727,10 +737,13 @@ async def gmail_watch_status(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Whether push is configured plus the last watch registration (if any)."""
     account = await _resolve_account(db, user or 1, account_id)
-    return {"configured": gms.watch_configured(), "state": gms.get_watch_state(db, account)}
+    return {
+        "configured": gms.watch_configured(),
+        "state": await asyncio.to_thread(gms.get_watch_state, db, account),
+    }
 
 
 @router.delete("/watch", response_model=GmailWatchStopOut)
@@ -738,7 +751,7 @@ async def stop_gmail_watch(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Stop push notifications (users.stop) and clear the stored state."""
     account = await _resolve_account(db, user or 1, account_id)
     access_token = await _scoped_token(db, "read", account)
@@ -760,7 +773,7 @@ async def gmail_history(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Incremental mailbox changes since ``start_history_id`` — the polling
     counterpart of users.watch for detecting new mail."""
     account = await _resolve_account(db, user or 1, account_id)

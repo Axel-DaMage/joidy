@@ -63,7 +63,6 @@ import P_CodeXml from 'phosphor-svelte/lib/Code';
 import P_Coffee from 'phosphor-svelte/lib/Coffee';
 import P_Copy from 'phosphor-svelte/lib/Copy';
 import P_CornerDownLeft from 'phosphor-svelte/lib/ArrowElbowDownLeft';
-import P_Crosshair from 'phosphor-svelte/lib/Crosshair';
 import P_Crown from 'phosphor-svelte/lib/Crown';
 import P_Database from 'phosphor-svelte/lib/Database';
 import P_Download from 'phosphor-svelte/lib/Download';
@@ -148,7 +147,6 @@ import P_Network from 'phosphor-svelte/lib/Network';
 import P_NotebookPen from 'phosphor-svelte/lib/Notebook';
 import P_Package from 'phosphor-svelte/lib/Package';
 import P_Palette from 'phosphor-svelte/lib/Palette';
-import P_PanelsTopLeft from 'phosphor-svelte/lib/Sidebar';
 import P_Paperclip from 'phosphor-svelte/lib/Paperclip';
 import P_PartyPopper from 'phosphor-svelte/lib/Confetti';
 import P_Pause from 'phosphor-svelte/lib/Pause';
@@ -191,11 +189,9 @@ import P_Smile from 'phosphor-svelte/lib/Smiley';
 import P_Snowflake from 'phosphor-svelte/lib/Snowflake';
 import P_Sparkles from 'phosphor-svelte/lib/Sparkle';
 import P_Sprout from 'phosphor-svelte/lib/Plant';
-import P_Square from 'phosphor-svelte/lib/Square';
 import P_SquareCheckBig from 'phosphor-svelte/lib/CheckSquare';
 import P_SquarePen from 'phosphor-svelte/lib/NotePencil';
 import P_Star from 'phosphor-svelte/lib/Star';
-import P_StickyNote from 'phosphor-svelte/lib/Note';
 import P_Strikethrough from 'phosphor-svelte/lib/TextStrikethrough';
 import P_Sun from 'phosphor-svelte/lib/Sun';
 import P_SunMoon from 'phosphor-svelte/lib/SunHorizon';
@@ -285,7 +281,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Coffee: P_Coffee,
   Copy: P_Copy,
   CornerDownLeft: P_CornerDownLeft,
-  Crosshair: P_Crosshair,
   Crown: P_Crown,
   Database: P_Database,
   Download: P_Download,
@@ -370,7 +365,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   NotebookPen: P_NotebookPen,
   Package: P_Package,
   Palette: P_Palette,
-  PanelsTopLeft: P_PanelsTopLeft,
   Paperclip: P_Paperclip,
   PartyPopper: P_PartyPopper,
   Pause: P_Pause,
@@ -413,11 +407,9 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Snowflake: P_Snowflake,
   Sparkles: P_Sparkles,
   Sprout: P_Sprout,
-  Square: P_Square,
   SquareCheckBig: P_SquareCheckBig,
   SquarePen: P_SquarePen,
   Star: P_Star,
-  StickyNote: P_StickyNote,
   Strikethrough: P_Strikethrough,
   Sun: P_Sun,
   SunMoon: P_SunMoon,

@@ -16,7 +16,7 @@ import httpx as httpx_module
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from database import Base
@@ -24,6 +24,7 @@ from models.google_calendar_event import GoogleCalendarEvent
 from services import google_calendar_service as gcs
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 
 def _mk_http_status_error(status_code: int, body: dict | None = None) -> httpx_module.HTTPStatusError:
@@ -51,7 +52,11 @@ def _forbidden() -> httpx_module.HTTPStatusError:
 
 class WriteBackTestBase(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite:///:memory:")
+        self.engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
         Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine)
         self.db = self.Session()

@@ -67,12 +67,9 @@
           {#if cell === null}
             <span class="ym-blank"></span>
           {:else}
-            {@const density = densityScore(metricsByDay.get(cell.key))}
+            {const density = $derived(densityScore(metricsByDay.get(cell.key)))}
             <button
-              class="ym-day"
-              class:today={cell.key === todayKey}
-              class:selected={cell.key === selectedDay}
-              class:active={density > 0}
+              class={['ym-day', { today: cell.key === todayKey, selected: cell.key === selectedDay, active: density > 0 }]}
               style={density > 0
                 ? `background: color-mix(in srgb, var(--accent) ${Math.round(density * 55 + 8)}%, transparent);`
                 : ''}
@@ -92,9 +89,9 @@
   /* Auto-fit keeps mini-months from over-stretching on wide screens (#2091). */
   .year-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: var(--s3);
-    align-content: start;
+    grid-template-columns: repeat(auto-fit, minmax(196px, 1fr));
+    gap: var(--s4) var(--s3);
+    align-content: space-between;
     overflow-y: auto;
     flex: 1;
     min-height: 0;
@@ -121,7 +118,7 @@
     background: none;
     border: none;
     color: var(--text-primary);
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 600;
     text-transform: capitalize;
     cursor: pointer;
@@ -136,7 +133,7 @@
   }
 
   .year-month-count {
-    font-size: 9px;
+    font-size: 10px;
     flex-shrink: 0;
   }
 
@@ -145,24 +142,24 @@
   .ym-weekdays,
   .year-mini-grid {
     display: grid;
-    grid-template-columns: repeat(7, 18px);
+    grid-template-columns: repeat(7, 26px);
     justify-content: center;
     gap: 0;
   }
 
   .ym-wd {
     text-align: center;
-    font-size: 8px;
+    font-size: 10px;
     line-height: 1.6;
   }
 
   .ym-day {
-    width: 18px;
-    height: 18px;
+    width: 26px;
+    height: 26px;
     border: none;
     background: transparent;
     color: var(--text-muted);
-    font-size: 9px;
+    font-size: 11px;
     cursor: pointer;
     border-radius: 50%;
     padding: 0;
@@ -188,7 +185,7 @@
 
   .ym-day.selected {
     background: var(--xp) !important;
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-weight: 700;
   }
 </style>

@@ -8,7 +8,6 @@
   import { ChevronDown, Inbox, Check, Plus, Repeat, Trash2 } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { priorityClass, type DayItem } from './types';
-  import './prio.css';
 
   /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
@@ -117,9 +116,7 @@
 {/if}
 
 <div
-  class="unscheduled-tray"
-  class:collapsed={trayCollapsed}
-  class:drop-target={trayDropActive}
+  class={['unscheduled-tray', { collapsed: trayCollapsed, 'drop-target': trayDropActive }]}
   role="region"
   aria-label={$t('calendar.unscheduled')}
   ondragover={onTrayDragOver}
@@ -146,9 +143,7 @@
       <div class="tray-items">
         {#each unscheduledTasks as task (task.id)}
           <div
-            class="tray-task"
-            class:done={task.done}
-            class:dragging={draggedTaskId === task.id}
+            class={['tray-task', { done: task.done, dragging: draggedTaskId === task.id }]}
             role="button"
             tabindex="-1"
             draggable="true"
@@ -156,8 +151,7 @@
             ondragend={onTaskDragEnd}
           >
             <button
-              class="done-btn"
-              class:checked={task.done}
+              class={['done-btn', { checked: task.done }]}
               onclick={() => onToggleDone(task)}
               aria-label={$t('calendar.toggleDone')}
             >
@@ -412,13 +406,13 @@
     color: var(--text-muted);
   }
   .prio-medium {
-    color: var(--accent);
+    color: var(--xp-text);
   }
   .prio-high {
-    color: var(--prio-high);
+    color: var(--warning);
   }
   .prio-urgent {
-    color: var(--prio-urgent);
+    color: var(--error);
   }
 
   .recur-icon {
@@ -447,7 +441,7 @@
   .done-btn.checked {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .quick-submit {

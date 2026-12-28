@@ -16,6 +16,7 @@
     workMins as pomodoroWorkMins,
   } from '$lib/stores/pomodoro';
   import { logger } from '$lib/utils/logger';
+  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
   import {
     addMinuteToTimer,
@@ -92,6 +93,33 @@
 
   let goals = $state<Goal[]>([]);
   let notes = $state<Note[]>([]);
+  let deletingTimerId = $state<string | null>(null);
+
+  const deletingTimer = $derived(
+    deletingTimerId ? ($timers.find((tm) => tm.id === deletingTimerId) ?? null) : null
+  );
+  const deletingTimerMessage = $derived.by(() => {
+    if (!deletingTimer) return '';
+    const trimmedLabel = deletingTimer.label.trim();
+    if (deletingTimer.status === 'done') {
+      return trimmedLabel
+        ? $t('timers.timer.deleteConfirmMessageDoneNamed', { values: { label: trimmedLabel } })
+        : $t('timers.timer.deleteConfirmMessageDoneUnnamed');
+    }
+    const remaining = formatHMS($timersRemaining.get(deletingTimer.id) ?? deletingTimer.remainingMs);
+    return trimmedLabel
+      ? $t('timers.timer.deleteConfirmMessageNamed', {
+          values: { label: trimmedLabel, remaining },
+        })
+      : $t('timers.timer.deleteConfirmMessageUnnamed', { values: { remaining } });
+  });
+
+  function confirmDeleteTimer() {
+    if (deletingTimerId) {
+      removeTimer(deletingTimerId);
+    }
+    deletingTimerId = null;
+  }
 
   onMount(() => {
     // Linked-entity pickers are best-effort: offline/API errors just leave
@@ -247,8 +275,7 @@
       <div class="opt swatches" role="group" aria-label={$t('timers.timer.color')}>
         <button
           type="button"
-          class="swatch default"
-          class:on={color === null}
+          class={['swatch default', { on: color === null }]}
           title={$t('timers.timer.colorDefault')}
           aria-label={$t('timers.timer.colorDefault')}
           aria-pressed={color === null}
@@ -256,8 +283,7 @@
         {#each COLOR_SWATCHES as c (c)}
           <button
             type="button"
-            class="swatch"
-            class:on={color === c}
+            class={['swatch', { on: color === c }]}
             style:background={c}
             title={c}
             aria-label={c}
@@ -369,17 +395,16 @@
         </div>
       {/if}
       {#each $timers as tm (tm.id)}
-        {@const remaining = $timersRemaining.get(tm.id) ?? tm.remainingMs}
+        {const remaining = $derived($timersRemaining.get(tm.id) ?? tm.remainingMs)}
         <div
-          class="timer-card"
-          class:done={tm.status === 'done'}
+          class={['timer-card', { done: tm.status === 'done' }]}
           style:border-color={tm.status === 'done' && tm.color ? tm.color : null}
         >
           <button
             type="button"
             class="close"
             aria-label={$t('common.delete')}
-            onclick={() => removeTimer(tm.id)}><X size={13} /></button
+            onclick={() => (deletingTimerId = tm.id)}><X size={13} /></button
           >
           <div class="ring-wrap">
             <svg viewBox="0 0 80 80" class="ring" aria-hidden="true">
@@ -388,8 +413,7 @@
                 cx="40"
                 cy="40"
                 r={R}
-                class="ring-fg"
-                class:finished={tm.status === 'done' && !tm.color}
+                class={['ring-fg', { finished: tm.status === 'done' && !tm.color }]}
                 style:stroke={tm.color || null}
                 stroke-dasharray={CIRC}
                 stroke-dashoffset={CIRC * (1 - progress(tm, remaining))}
@@ -474,6 +498,16 @@
     </div>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={deletingTimer !== null}
+  title={$t('timers.timer.deleteConfirmTitle')}
+  message={deletingTimerMessage}
+  confirmLabel={$t('common.delete')}
+  danger
+  onConfirm={confirmDeleteTimer}
+  onClose={() => (deletingTimerId = null)}
+/>
 
 <style>
   .timers-panel {

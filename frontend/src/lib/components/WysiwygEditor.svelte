@@ -20,7 +20,7 @@
     onSave?: () => void;
   }
 
-  const { content = '', placeholder = 'Escribe algo...', onContentChange, onSave }: Props = $props();
+  const { content = '', placeholder = '', onContentChange, onSave }: Props = $props();
 
   let editor: Editor | null = null;
   let editorElement: HTMLElement | null = null;

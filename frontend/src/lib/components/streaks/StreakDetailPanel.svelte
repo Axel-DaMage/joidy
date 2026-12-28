@@ -1,17 +1,21 @@
 <script lang="ts">
   import type { SvelteSet } from 'svelte/reactivity';
-  import { X, ChevronRight, Shuffle, CheckCheck, Share2, Ban } from '$lib/icons';
+  import { X, Shuffle, CheckCheck, Share2, Ban, Calendar } from '$lib/icons';
   import StreakStatsPanel from '$lib/components/StreakStatsPanel.svelte';
   import type { PersonalStreak, StreakStats } from '$lib/api';
   import { locale as localeStore } from '$lib/stores/locale';
   import { openShare } from '$lib/stores/shareAchievement';
   import { parseLocalDate } from '$lib/utils/date';
   import { isStreakCompleted, isStreakMilestone } from '$lib/utils/streaksPage';
+  import { rise, staggerDelay } from '$lib/utils/motion';
   import { t } from 'svelte-i18n';
 
-  // Right-hand detail panel of /streaks (#1271): check-in ring, per-streak
-  // stats, lazy-loaded activity heatmap, date footer — plus the "no streak
-  // selected" state with the bulk/random action pills and the stats panel.
+  // Right-hand detail panel of /streaks (#1271, redesigned #2088): master/
+  // detail pane composed like the goal editor — a .panel-head-style header
+  // row (icon + name + .btn-icon actions, no absolute chrome), a metrics
+  // strip (check-in ring hero + analytics-style stat blocks), a titled
+  // activity-heatmap section, and a quiet caption footer — plus the
+  // "no streak selected" welcome surface with one primary action.
 
   interface Props {
     selected: PersonalStreak | null;
@@ -63,49 +67,55 @@
       color: s.color || 'var(--xp)',
     });
   }
+
+  // Footer caption row: "Start <date> · Target <date> · Created <date>" —
+  // single quiet line, skipping dates the streak doesn't have (#2088).
+  function dateItems(s: PersonalStreak): { label: string; value: string }[] {
+    const fmt = (d: Date) =>
+      d.toLocaleDateString($localeStore, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      });
+    const items: { label: string; value: string }[] = [];
+    if (s.start_date) {
+      items.push({
+        label: $t('streaks.startDate'),
+        value: fmt(parseLocalDate(s.start_date)),
+      });
+    }
+    if (s.target_date) {
+      items.push({
+        label: $t('streaks.targetDate'),
+        value: fmt(parseLocalDate(s.target_date)),
+      });
+    }
+    items.push({
+      label: $t('streaks.createdDate'),
+      value: fmt(new Date(s.created_at)),
+    });
+    return items;
+  }
 </script>
 
 <div class="detail-panel">
   {#if selected}
-    <div
-      class="detail-content"
-      class:completed={isStreakCompleted(selected)}
-      style="--theme-ac: {selected.color || 'var(--xp)'};"
-    >
-      <button
-        class="detail-exit-btn"
-        onclick={onClose}
-        title={$t('streaks.backToMenu')}
-        aria-label={$t('streaks.backToMenu')}
+    <!-- #key re-runs the rise entrances when the selection changes, matching
+         the list-panel's .streak-slot animation language (#1657). -->
+    {#key selected.id}
+      <div
+        class={['detail-content', { completed: isStreakCompleted(selected) }]}
+        style="--theme-ac: {selected.color || 'var(--xp)'};"
+        role="region"
+        aria-label={selected.name}
       >
-        <X size={14} />
-      </button>
-
-      {#if !isStreakCompleted(selected) && isStreakMilestone(selected)}
-        <button
-          class="streak-share-btn"
-          onclick={() => shareStreak(selected)}
-          title={$t('streaks.shareMilestone')}
-          aria-label={$t('streaks.shareStreak', { values: { name: selected.name } })}
+        <!-- Metrics strip: check-in ring hero + analytics-style stat blocks
+             (mono micro-label captions, larger value type). -->
+        <section
+          class="metrics-strip"
+          in:rise={{ delay: staggerDelay(1, { step: 40 }), duration: 260 }}
         >
-          <Share2 size={13} />
-          <span>{$t('streaks.share')}</span>
-        </button>
-      {/if}
-
-      <div class="top-metrics">
-        <!-- Streak counter -->
-        <div class="counter-section">
-          <div class="counter-stack">
-            <h2
-              class="counter-title mono"
-              style="--title-accent: {isStreakCompleted(selected)
-                ? 'var(--target)'
-                : selected.color || 'var(--xp)'};"
-              title={selected.name}
-            >
-              {selected.name}
-            </h2>
+          <div class="ring-hero">
             <button
               class="counter-ring"
               style="--ring-color: {isStreakCompleted(selected)
@@ -147,136 +157,162 @@
             </button>
             {#if !selected.is_archived && !selected.is_system && !selected.today_checked && !isStreakCompleted(selected)}
               <!-- Manual per-day fail (#1901): rejects today's pending
-                   check-in so reminders stop nagging for this day. -->
+                   check-in so reminders stop nagging for this day. Kept
+                   quiet/secondary next to the primary ring check-in. -->
               <button
                 class="counter-fail-btn"
                 onclick={() => onAskFail(selected.id)}
                 disabled={busy.has(selected.id)}
                 title={$t('streaks.failDay')}
-                aria-label={$t('streaks.failDayName', { values: { name: selected.name } })}
+                aria-label={$t('streaks.failDayName', {
+                  values: { name: selected.name },
+                })}
               >
                 <Ban size={10} />
                 <span>{$t('streaks.failDay')}</span>
               </button>
             {/if}
           </div>
-        </div>
 
-        <!-- Vertical stats panel -->
-        <div class="detail-stats">
-          <div class="dstat-row">
-            <span class="dstat-lbl">{$t('streaks.current')}</span>
-            <span class="dstat-val mono">{selected.current_streak}</span>
-          </div>
-          <div class="dstat-row">
-            <span class="dstat-lbl">{$t('streaks.best')}</span>
-            <span class="dstat-val mono">{selected.longest_streak}</span>
-          </div>
-          <div class="dstat-row">
-            <span class="dstat-lbl">{$t('streaks.checkIns')}</span>
-            <span class="dstat-val mono">{selected.total_checkins}</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Activity calendar -->
-      <div class="heatmap-section">
-        {#if Heatmap}
-          <Heatmap
-            history={selected.history}
-            color={selected.color || 'var(--xp)'}
-            startDate={selected.start_date}
-            targetDate={selected.target_date}
-          />
-        {:else if heatmapChunkError}
-          <div
-            class="caption"
-            style="padding: 24px; text-align: center; color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 10px;"
-          >
-            <span>{$t('common.loadFailed')}</span>
-            <button class="btn btn-ghost" onclick={onRetryHeatmap}
-              >{$t('common.retry')}</button
+          <div class="metrics">
+            <div
+              class="metric"
+              in:rise={{ delay: staggerDelay(2, { step: 25 }), duration: 260 }}
             >
+              <span class="metric-val mono">{selected.current_streak}</span>
+              <span class="label">{$t('streaks.current')}</span>
+            </div>
+            <div
+              class="metric"
+              in:rise={{ delay: staggerDelay(3, { step: 25 }), duration: 260 }}
+            >
+              <span class="metric-val mono">{selected.longest_streak}</span>
+              <span class="label">{$t('streaks.best')}</span>
+            </div>
+            <div
+              class="metric"
+              in:rise={{ delay: staggerDelay(4, { step: 25 }), duration: 260 }}
+            >
+              <span class="metric-val mono">{selected.total_checkins}</span>
+              <span class="label">{$t('streaks.checkIns')}</span>
+            </div>
           </div>
-        {:else}
+        </section>
+
+        <!-- Activity calendar: titled section, keeps its own
+             loading/error-retry fallbacks. -->
+        <section
+          class="heatmap-section"
+          in:rise={{ delay: staggerDelay(3, { step: 40 }), duration: 260 }}
+        >
+          <header class="section-head">
+            <Calendar size={11} />
+            <span class="label">{$t('streaks.activity')}</span>
+          </header>
+          <div class="heatmap-body">
+            {#if Heatmap}
+              <Heatmap
+                history={selected.history}
+                color={selected.color || 'var(--xp)'}
+                startDate={selected.start_date}
+                targetDate={selected.target_date}
+              />
+            {:else if heatmapChunkError}
+              <div class="heatmap-fallback caption">
+                <span>{$t('common.loadFailed')}</span>
+                <button class="btn btn-ghost" onclick={onRetryHeatmap}
+                  >{$t('common.retry')}</button
+                >
+              </div>
+            {:else}
+              <div class="heatmap-fallback caption">
+                {$t('streaks.loadingCalendar')}
+              </div>
+            {/if}
+          </div>
+        </section>
+
+        <!-- Footer: dates as one quiet caption row. -->
+        <footer
+          class="detail-footer"
+          in:rise={{ delay: staggerDelay(4, { step: 40 }), duration: 260 }}
+        >
+          <p class="dates-row caption">
+            {#each dateItems(selected) as d, i (d.label)}
+              {#if i > 0}<span class="dates-sep" aria-hidden="true">·</span>{/if}
+              <span class="date-seg"
+                >{d.label} <span class="mono date-val">{d.value}</span></span
+              >
+            {/each}
+          </p>
+          <div class="detail-actions">
+            {#if !isStreakCompleted(selected) && isStreakMilestone(selected)}
+              <button
+                class="btn btn-icon"
+                onclick={() => shareStreak(selected)}
+                title={$t('streaks.shareMilestone')}
+                aria-label={$t('streaks.shareStreak', {
+                  values: { name: selected.name },
+                })}
+              >
+                <Share2 size={14} />
+              </button>
+            {/if}
+            <button
+              class="btn btn-icon"
+              onclick={onClose}
+              title={$t('streaks.backToMenu')}
+              aria-label={$t('streaks.backToMenu')}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </footer>
+      </div>
+    {/key}
+  {:else}
+    <!-- No selection: intentional welcome surface — eyebrow, one primary
+         action + one ghost, the global stats card, and an integrated hint
+         caption (no floating pulsing chevron). -->
+    <div class="no-selection">
+      <div class="welcome">
+        {#if stats}
           <div
-            class="caption"
-            style="padding: 24px; text-align: center; color: var(--text-muted);"
+            class="welcome-actions"
+            in:rise={{ delay: staggerDelay(1, { step: 40 }), duration: 260 }}
           >
-            {$t('streaks.loadingCalendar')}
+            <button
+              class="btn btn-primary"
+              onclick={onCheckinAll}
+              disabled={activeCheckinCandidates.length === 0}
+              title={$t('streaks.checkInAll')}
+            >
+              <CheckCheck size={14} />
+              <span>{$t('streaks.checkInAllBtn')}</span>
+            </button>
+            <button
+              class="btn btn-ghost"
+              onclick={onOpenRandom}
+              disabled={filteredStreaks.length === 0}
+              title={$t('streaks.randomStreak')}
+            >
+              <Shuffle size={14} />
+              <span>{$t('streaks.randomStreakBtn')}</span>
+            </button>
+          </div>
+          <div
+            class="welcome-stats"
+            in:rise={{ delay: staggerDelay(2, { step: 40 }), duration: 260 }}
+          >
+            <StreakStatsPanel {stats} />
           </div>
         {/if}
-      </div>
-
-      <!-- Footer: dates + actions, sticky at bottom -->
-      <div class="detail-footer">
-        <div class="dates-info">
-          {#if selected.start_date}
-            <div class="date-item">
-              <span class="date-label">{$t('streaks.startDate')}</span>
-              <span class="date-val mono"
-                >{parseLocalDate(selected.start_date).toLocaleDateString($localeStore, {
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                })}</span
-              >
-            </div>
-          {/if}
-          {#if selected.target_date}
-            <div class="date-item">
-              <span class="date-label">{$t('streaks.targetDate')}</span>
-              <span class="date-val mono"
-                >{parseLocalDate(selected.target_date).toLocaleDateString($localeStore, {
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                })}</span
-              >
-            </div>
-          {/if}
-          <div class="date-item">
-            <span class="date-label">{$t('streaks.createdDate')}</span>
-            <span class="date-val mono"
-              >{new Date(selected.created_at).toLocaleDateString($localeStore, {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-              })}</span
-            >
-          </div>
-        </div>
-      </div>
-    </div>
-  {:else}
-    <!-- No selection state -->
-    <div class="no-selection">
-      {#if stats}
-        <div class="no-selection-actions">
-          <button
-            class="action-pill"
-            onclick={onCheckinAll}
-            disabled={activeCheckinCandidates.length === 0}
-            title={$t('streaks.checkInAll')}
-          >
-            <CheckCheck size={14} />
-            <span>{$t('streaks.checkInAllBtn')}</span>
-          </button>
-          <button
-            class="action-pill"
-            onclick={onOpenRandom}
-            disabled={filteredStreaks.length === 0}
-            title={$t('streaks.randomStreak')}
-          >
-            <Shuffle size={14} />
-            <span>{$t('streaks.randomStreakBtn')}</span>
-          </button>
-        </div>
-        <StreakStatsPanel {stats} />
-      {/if}
-      <div class="no-sel-hint">
-        <ChevronRight size={14} />
-        <span>{$t('streaks.selectStreakHint')}</span>
+        <p
+          class="welcome-hint caption"
+          in:rise={{ delay: staggerDelay(3, { step: 40 }), duration: 260 }}
+        >
+          {$t('streaks.selectStreakHint')}
+        </p>
       </div>
     </div>
   {/if}
@@ -285,141 +321,51 @@
 <style>
   .detail-panel {
     height: 100%;
+    min-height: 0;
     overflow: hidden;
   }
 
   .detail-content {
-    padding: 0 20px 2px;
+    padding: var(--s4) var(--s4_5) var(--s2);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--s3);
     height: 100%;
-    overflow: hidden;
-    position: relative;
-    isolation: isolate;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
 
   .detail-content.completed {
     --theme-ac: var(--target);
   }
 
-  .detail-exit-btn {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-    width: 28px;
-    height: 28px;
+
+
+
+
+
+  .detail-actions {
     display: flex;
     align-items: center;
-    justify-content: center;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: all 0.15s;
-    z-index: var(--z-base);
-  }
-
-  .detail-exit-btn:hover {
-    color: var(--text-primary);
-    border-color: var(--text-muted);
-    background: var(--elevated);
-    transform: scale(1.04);
-  }
-
-  /* Top metrics */
-  .top-metrics {
-    width: 100%;
-    max-width: 520px;
-    margin: 0 auto;
-    margin-top: -8px;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    aspect-ratio: 2 / 0.68;
-    gap: 0;
+    gap: var(--s1_5);
     flex-shrink: 0;
   }
 
-  /* Counter */
-  .counter-section {
+  /* ── Metrics strip ── */
+  .metrics-strip {
     display: flex;
     align-items: center;
-    justify-content: center;
-    height: 100%;
+    gap: var(--s5);
+    flex-shrink: 0;
+    min-width: 0;
   }
 
-  .counter-stack {
+  .ring-hero {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 5px;
-    width: min(220px, 100%);
-  }
-
-  .streak-share-btn {
-    position: absolute;
-    bottom: 16px;
-    left: 16px;
-    z-index: var(--z-base);
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
-    color: var(--text-secondary);
-    font-size: 11px;
-    font-family: var(--font-sans);
-    cursor: pointer;
-    transition: all var(--t-fast);
-  }
-
-  .streak-share-btn:hover {
-    border-color: var(--theme-ac, var(--xp));
-    color: var(--text-primary);
-  }
-
-  /* Secondary "mark day as failed" action under the check-in ring (#1901). */
-  .counter-fail-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 9px;
-    font-family: var(--font-mono);
-    letter-spacing: 0.04em;
-    cursor: pointer;
-    transition: all var(--t-fast);
-  }
-
-  .counter-fail-btn:hover {
-    border-color: var(--error);
-    color: var(--error);
-  }
-
-  .counter-fail-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .counter-title {
-    margin: 0;
-    width: 100%;
-    font-size: 10px;
-    line-height: 1.1;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--title-accent);
-    text-align: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    gap: var(--s2);
+    flex-shrink: 0;
   }
 
   .counter-ring {
@@ -469,152 +415,161 @@
     margin-top: 2px;
   }
 
-  /* Stats panel */
-  .detail-stats {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: center;
-    height: 100%;
-    gap: 0;
-    padding: 0 20px;
+  /* Secondary "mark day as failed" action under the check-in ring (#1901). */
+  .counter-fail-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--r);
     background: transparent;
+    color: var(--text-muted);
+    font-size: 9px;
+    font-family: var(--font-mono);
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: all var(--t-fast);
   }
 
-  .dstat-row {
+  .counter-fail-btn:hover {
+    border-color: var(--error);
+    color: var(--error);
+  }
+
+  .counter-fail-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Analytics-style stat blocks (.ac-card / stat-block dialect). */
+  .metrics {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s2);
+  }
+
+  .metric {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 0;
-    min-height: 28px;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s1);
+    padding: var(--s3) var(--s2);
+    background: var(--elevated);
+    border: 1px solid var(--border-light);
+    border-radius: var(--r);
+    min-width: 0;
   }
-  .dstat-row + .dstat-row {
-    border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  }
-  .dstat-val {
-    font-size: 17px;
+
+  .metric-val {
+    font-size: 20px;
     font-weight: 600;
     color: var(--text-primary);
     line-height: 1;
   }
-  .dstat-lbl {
-    font-size: 9px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
 
-  /* Heatmap section */
+  /* ── Heatmap section ── */
   .heatmap-section {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    width: 100%;
+    gap: var(--s2);
     flex: 1;
     min-height: 0;
   }
 
-  /* Footer (dates + actions) */
-  .detail-footer {
-    margin-top: auto;
+  .section-head {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
-    border-top: 1px solid var(--border-light);
-    padding-top: 4px;
+    align-items: center;
+    gap: var(--s1_5);
+    color: var(--text-muted);
+    flex-shrink: 0;
   }
 
-  /* Dates */
-  .dates-info {
+  .heatmap-body {
+    flex: 1;
+    min-height: 160px;
     display: flex;
-    gap: 16px;
-    flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
   }
 
-  .date-item {
+  .heatmap-fallback {
+    padding: var(--s5);
+    text-align: center;
+    color: var(--text-muted);
     display: flex;
     flex-direction: column;
-    gap: 2px;
     align-items: center;
+    gap: var(--s2_5);
   }
-  .date-label {
-    font-size: 9px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+
+  /* ── Footer caption row ── */
+  .detail-footer {
+    margin-top: auto;
+    border-top: 1px solid var(--border-light);
+    padding-top: var(--s2);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
   }
+
+  .dates-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    flex-wrap: wrap;
+    margin: 0;
+    flex: 1;
+  }
+
+  .date-seg {
+    white-space: nowrap;
+  }
+
   .date-val {
-    font-size: 11px;
     color: var(--text-secondary);
   }
 
-  /* No selection */
+  .dates-sep {
+    opacity: 0.4;
+  }
+
+  /* ── No selection: welcome surface ── */
   .no-selection {
     height: 100%;
+    overflow-y: auto;
+    display: flex;
+    justify-content: center;
+    padding: var(--s6) var(--s5);
+  }
+
+  .welcome {
+    width: min(380px, 100%);
+    margin: auto 0;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 40px;
-    gap: 24px;
+    gap: var(--s4);
   }
 
-  .no-selection-actions {
-    width: min(360px, 100%);
+
+  .welcome-actions {
     display: flex;
-    gap: 10px;
-    justify-content: center;
+    gap: var(--s2);
     flex-wrap: wrap;
-    margin-bottom: -8px;
+    justify-content: center;
   }
 
-  .action-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 14px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text-primary);
-    font-size: 12px;
-    cursor: pointer;
-    transition: all 0.15s;
+  .welcome-stats {
+    min-width: 0;
   }
 
-  .action-pill:hover {
-    background: var(--elevated);
-    border-color: var(--text-muted);
-    transform: translateY(-1px);
-  }
-
-  .action-pill:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .no-sel-hint {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--text-muted);
-    animation: pulse-hint 2s ease-in-out infinite;
-  }
-
-  @keyframes pulse-hint {
-    0%,
-    100% {
-      opacity: 0.4;
-    }
-    50% {
-      opacity: 0.8;
-    }
+  .welcome-hint {
+    margin: 0;
+    text-align: center;
   }
 
   /* ── Responsive ── */
@@ -624,15 +579,14 @@
       padding: 0 var(--s3) var(--s2);
     }
 
-    .top-metrics {
-      max-width: 100%;
-      grid-template-columns: 1fr;
-      aspect-ratio: unset;
+    .metrics-strip {
+      flex-direction: column;
+      align-items: stretch;
       gap: var(--s3);
     }
 
-    .counter-section {
-      padding-top: var(--s3);
+    .ring-hero {
+      align-self: center;
     }
 
     .counter-ring {
@@ -644,25 +598,20 @@
       font-size: 28px;
     }
 
-    .detail-stats {
-      flex-direction: row;
-      justify-content: space-around;
-      padding: var(--s2) 0;
-      gap: var(--s3);
+    .metrics {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    .dstat-row + .dstat-row {
-      border-top: none;
-      border-left: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-      padding-left: var(--s3);
+    .metric-val {
+      font-size: 17px;
+    }
+
+    .heatmap-body {
+      min-height: 140px;
     }
 
     .no-selection {
       padding: var(--s4) var(--s3);
-    }
-
-    .no-selection-actions {
-      width: 100%;
     }
   }
 
@@ -680,35 +629,20 @@
       font-size: 22px;
     }
 
-    .counter-title {
-      font-size: 9px;
+    .metric {
+      padding: var(--s2) var(--s1);
     }
 
-    .detail-stats {
-      gap: var(--s2);
-      padding: var(--s1) 0;
-    }
-
-    .dstat-val {
+    .metric-val {
       font-size: 14px;
     }
 
     .no-selection {
       padding: var(--s3) var(--s2);
-      gap: var(--s3);
-    }
-
-    .action-pill {
-      padding: var(--s2) var(--s3);
-      font-size: 11px;
     }
   }
 
   @media (max-width: 360px) {
-    .no-selection {
-      padding: var(--s3) var(--s2);
-      gap: var(--s3);
-    }
     .counter-ring {
       width: 60px;
       height: 60px;

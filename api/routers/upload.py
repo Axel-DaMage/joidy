@@ -1,7 +1,9 @@
+import asyncio
 import logging
 import re
 import uuid
 from pathlib import Path
+from typing import Any
 
 import aiofiles
 from config import settings
@@ -137,7 +139,7 @@ def _magic_signatures() -> dict[str, list[tuple[bytes, int]]]:
 
 
 async def _save_upload(file: UploadFile, max_bytes: int, allowed: set[str]) -> dict:
-    upload_path = _ensure_upload_dir()
+    upload_path = await asyncio.to_thread(_ensure_upload_dir)
 
     content_type = file.content_type or "application/octet-stream"
     if content_type not in allowed:
@@ -181,12 +183,12 @@ async def _save_upload(file: UploadFile, max_bytes: int, allowed: set[str]) -> d
 
 
 @router.post("/image")
-async def upload_image(file: UploadFile = File(...)):
+async def upload_image(file: UploadFile = File(...)) -> Any:
     """Sube una imagen y devuelve la URL pública."""
     return await _save_upload(file, settings.upload_max_image_bytes, ALLOWED_IMAGE_TYPES)
 
 
 @router.post("/file")
-async def upload_file(file: UploadFile = File(...)):
+async def upload_file(file: UploadFile = File(...)) -> Any:
     """Sube un archivo adjunto y devuelve la URL pública."""
     return await _save_upload(file, settings.upload_max_file_bytes, ALLOWED_FILE_TYPES)

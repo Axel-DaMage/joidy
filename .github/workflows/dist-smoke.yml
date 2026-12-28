@@ -43,6 +43,13 @@ on:
     types: [published]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Same pattern as ci.yml (#2133): only cancel in-flight runs for
+  # pull_request events. Push/release/dispatch runs queue instead of
+  # cancelling so post-merge signal is never lost.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -50,6 +57,7 @@ jobs:
   bash-scripts:
     name: Bash script checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -405,7 +413,9 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22.19.0'
+          # Repo-canonical pin (#2133): every other workflow resolves the
+          # latest 22.x — a second pin here only diverged accidentally.
+          node-version: '22'
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -451,6 +461,7 @@ jobs:
   release-bump-dry-run:
     name: release.yml bump dry run
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

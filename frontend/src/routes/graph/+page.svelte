@@ -6,6 +6,7 @@
   import BetaBanner from '$lib/components/BetaBanner.svelte';
   import type { GraphNode, GraphEdge } from '$lib/api';
   import { logger } from '$lib/utils/logger';
+  import { localDayKey } from '$lib/utils/date';
   import { t } from 'svelte-i18n';
 
   // Lazy-load the heavy graph component (d3 + force-graph, 1300+ lines) so it
@@ -60,7 +61,7 @@
 
     const cutoff = new SvelteDate();
     cutoff.setDate(cutoff.getDate() - dateRange);
-    const cutoffStr = cutoff.toISOString().slice(0, 10);
+    const cutoffStr = localDayKey(cutoff);
     const searchLower = graphSearchDebounced.toLowerCase();
 
     let nodes = $graphData.nodes.filter((n: GraphNode) => {
@@ -115,14 +116,14 @@
       <h3>{$t('graph.title')}</h3>
       <span class="stats">
         <span class="stat"><span class="dot note"></span>{noteCount} {$t('home.notes')}</span>
-        <span class="stat"><span class="dot tag"></span>{tagCount} tags</span>
-        <span class="stat">{linkCount} links</span>
+        <span class="stat"><span class="dot tag"></span>{$t('graph.tagCount', { values: { count: tagCount } })}</span>
+        <span class="stat">{$t('graph.linkCount', { values: { count: linkCount } })}</span>
         <span class="stat">{taggedCount} {$t('analytics.tags')}</span>
       </span>
     </div>
     {#if $selectedTag !== null}
       <button class="btn btn-ghost" onclick={() => selectedTag.set(null)}>
-        Limpiar seleccion
+        {$t('graph.clearSelection')}
       </button>
     {/if}
   </div>
@@ -132,7 +133,7 @@
     <div class="control-group">
       <label class="control-toggle">
         <input type="checkbox" bind:checked={dateFilterEnabled} />
-        <span class="caption">Timeline</span>
+        <span class="caption">{$t('graph.timeline')}</span>
       </label>
       {#if dateFilterEnabled}
         <input
@@ -180,12 +181,12 @@
   </div>
 
   <div class="graph-legend caption">
-    <span class="legend-item"><span class="line solid"></span>jerarquía</span>
-    <span class="legend-item"><span class="line dashed"></span>co-ocurrencia</span>
-    <span class="legend-item"><span class="line linked"></span>enlazado</span>
-    <span class="legend-item"><span class="dot note"></span>nota</span>
-    <span class="legend-item"><span class="dot tag"></span>tag</span>
-    <span class="legend-hint">doble-click para abrir · drag parafixar · Tab para lista de nodos</span>
+    <span class="legend-item"><span class="line solid"></span>{$t('graph.legendHierarchy')}</span>
+    <span class="legend-item"><span class="line dashed"></span>{$t('graph.legendCooccurrence')}</span>
+    <span class="legend-item"><span class="line linked"></span>{$t('graph.legendLinked')}</span>
+    <span class="legend-item"><span class="dot note"></span>{$t('graph.legendNote')}</span>
+    <span class="legend-item"><span class="dot tag"></span>{$t('graph.legendTag')}</span>
+    <span class="legend-hint">{$t('graph.legendHint')}</span>
   </div>
 
   <TopicClusters />

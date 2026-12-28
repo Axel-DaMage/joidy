@@ -546,7 +546,7 @@
   .btn:not(.ghost) {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .btn:not(.ghost):hover {

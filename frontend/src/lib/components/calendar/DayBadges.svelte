@@ -49,8 +49,7 @@
 
 {#if hasAny && metrics}
   <span
-    class="day-badges"
-    class:compact
+    class={['day-badges', { compact }]}
     title={$t('calendar.metrics.tooltip', {
       values: {
         focus: focusLabel(metrics.focus_minutes),

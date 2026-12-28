@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { splitInlineCode } from '$lib/utils/inlineCode';
   import { t } from 'svelte-i18n';
 
   interface ColorGroup {
@@ -75,8 +76,7 @@
 
 <!-- GEAR / TOGGLE PANEL FLOATING BUTTON -->
 <button
-  class="settings-toggle-btn"
-  class:panel-open={showSettingsPanel}
+  class={['settings-toggle-btn', { 'panel-open': showSettingsPanel }]}
   title={$t('knowledgeGraphForce.settingsTitle')}
   aria-label={$t('knowledgeGraphForce.settingsTitle')}
   aria-expanded={showSettingsPanel}
@@ -99,7 +99,7 @@
 
 <!-- OBSIDIAN STYLE COLLAPSIBLE FLOATING SIDEBAR PANEL -->
 {#if showSettingsPanel}
-  <div class="settings-sidebar" class:open={showSettingsPanel}>
+  <div class={['settings-sidebar', { open: showSettingsPanel }]}>
     <div class="sidebar-header">
       <h4>{$t('knowledgeGraphForce.settingsTitle')}</h4>
       <button
@@ -111,14 +111,14 @@
 
     <div class="sidebar-scroll">
       <!-- 1. FILTROS -->
-      <div class="accordion-item" class:active={activeSection === 'filters'}>
+      <div class={['accordion-item', { active: activeSection === 'filters' }]}>
         <button
           type="button"
           class="accordion-header"
           onclick={() => toggleSection('filters')}
           aria-expanded={activeSection === 'filters'}
         >
-          <span class="chevron" class:expanded={activeSection === 'filters'}>›</span>
+          <span class={['chevron', { expanded: activeSection === 'filters' }]}>›</span>
           <h5>{$t('knowledgeGraphForce.filters')}</h5>
         </button>
         {#if activeSection === 'filters'}
@@ -196,20 +196,20 @@
       </div>
 
       <!-- 2. GRUPOS DE COLOR -->
-      <div class="accordion-item" class:active={activeSection === 'groups'}>
+      <div class={['accordion-item', { active: activeSection === 'groups' }]}>
         <button
           type="button"
           class="accordion-header"
           onclick={() => toggleSection('groups')}
           aria-expanded={activeSection === 'groups'}
         >
-          <span class="chevron" class:expanded={activeSection === 'groups'}>›</span>
+          <span class={['chevron', { expanded: activeSection === 'groups' }]}>›</span>
           <h5>{$t('knowledgeGraphForce.colorGroups')}</h5>
         </button>
         {#if activeSection === 'groups'}
           <div class="accordion-content">
             <p class="section-desc">
-              Pinta nodos según consultas (ej. <code>tag:idea</code>, <code>title:nota</code>)
+              {#each splitInlineCode($t('knowledgeGraphForce.colorGroupsHint')) as part, i (i)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}
             </p>
 
             <div class="groups-list">
@@ -225,8 +225,8 @@
                   <input
                     type="text"
                     class="group-query-input"
-                    placeholder="tag:idea o palabra clave..."
-                    aria-label="{$t('knowledgeGraphForce.colorGroups')} {idx + 1} query"
+                    placeholder={$t('knowledgeGraphForce.queryPlaceholder')}
+                    aria-label={$t('knowledgeGraphForce.queryLabel', { values: { index: idx + 1 } })}
                     bind:value={group.query}
                     oninput={saveGroups}
                   />
@@ -241,21 +241,21 @@
             </div>
 
             <button class="btn btn-ghost add-group-btn" onclick={addColorGroup}>
-              + Añadir grupo
+              {$t('knowledgeGraphForce.addGroup')}
             </button>
           </div>
         {/if}
       </div>
 
       <!-- 3. VISUALIZACIÓN -->
-      <div class="accordion-item" class:active={activeSection === 'display'}>
+      <div class={['accordion-item', { active: activeSection === 'display' }]}>
         <button
           type="button"
           class="accordion-header"
           onclick={() => toggleSection('display')}
           aria-expanded={activeSection === 'display'}
         >
-          <span class="chevron" class:expanded={activeSection === 'display'}>›</span>
+          <span class={['chevron', { expanded: activeSection === 'display' }]}>›</span>
           <h5>{$t('knowledgeGraphForce.visualization')}</h5>
         </button>
         {#if activeSection === 'display'}
@@ -352,14 +352,14 @@
       </div>
 
       <!-- 4. FUERZAS FÍSICAS -->
-      <div class="accordion-item" class:active={activeSection === 'forces'}>
+      <div class={['accordion-item', { active: activeSection === 'forces' }]}>
         <button
           type="button"
           class="accordion-header"
           onclick={() => toggleSection('forces')}
           aria-expanded={activeSection === 'forces'}
         >
-          <span class="chevron" class:expanded={activeSection === 'forces'}>›</span>
+          <span class={['chevron', { expanded: activeSection === 'forces' }]}>›</span>
           <h5>{$t('knowledgeGraphForce.forces')}</h5>
         </button>
         {#if activeSection === 'forces'}
@@ -410,7 +410,7 @@
             </div>
 
             <button class="btn btn-ghost reset-btn" onclick={resetForces}>
-              Reestablecer fuerzas predeterminadas
+              {$t('knowledgeGraphForce.resetForces')}
             </button>
           </div>
         {/if}
@@ -482,8 +482,8 @@
     bottom: 16px;
     width: 320px;
     border-radius: var(--r);
-    background: rgba(20, 20, 20, 0.76);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--elevated) 92%, transparent);
+    border: 1px solid var(--border);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
     backdrop-filter: blur(20px);
     z-index: var(--z-modal);
@@ -502,14 +502,14 @@
     align-items: center;
     justify-content: space-between;
     padding: 14px 16px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    border-bottom: 1px solid var(--border);
     flex-shrink: 0;
   }
 
   .sidebar-header h4 {
     font-size: 13px;
     font-weight: 500;
-    color: #e5e5e5;
+    color: var(--text-primary);
     margin: 0;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -518,7 +518,7 @@
   .close-panel-btn {
     border: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 20px;
     cursor: pointer;
     line-height: 1;
@@ -527,7 +527,7 @@
   }
 
   .close-panel-btn:hover {
-    color: #ffffff;
+    color: var(--text-primary);
   }
 
   .sidebar-scroll {
@@ -542,15 +542,15 @@
   /* ACCORDION MODULES */
   .accordion-item {
     border-radius: var(--r);
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--text-primary) 2%, transparent);
+    border: 1px solid var(--border);
     overflow: hidden;
     transition: all 0.2s ease;
   }
 
   .accordion-item.active {
-    background: rgba(255, 255, 255, 0.04);
-    border-color: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+    border-color: var(--border);
   }
 
   .accordion-header {
@@ -575,7 +575,7 @@
   }
 
   .chevron {
-    color: rgba(255, 255, 255, 0.35);
+    color: var(--text-muted);
     font-size: 14px;
     font-weight: bold;
     display: inline-block;
@@ -592,7 +592,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    border-top: 1px solid rgba(255, 255, 255, 0.03);
+    border-top: 1px solid var(--border);
     animation: slideDown 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
 
@@ -609,7 +609,7 @@
 
   .section-desc {
     font-size: 10px;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     margin: 0 0 4px 0;
     line-height: 1.3;
   }
@@ -624,9 +624,9 @@
     width: 100%;
     padding: 6px 26px 6px 8px;
     font-size: 11px;
-    background: rgba(0, 0, 0, 0.35);
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
     border-radius: var(--r);
     outline: none;
     transition: border-color 0.15s ease;
@@ -648,7 +648,7 @@
     transform: translateY(-50%);
     border: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 14px;
     cursor: pointer;
     padding: 0;
@@ -660,7 +660,7 @@
     justify-content: space-between;
     cursor: pointer;
     font-size: 11px;
-    color: #c7c7c7;
+    color: var(--text-secondary);
     user-select: none;
     padding: 3px 0;
   }
@@ -670,7 +670,7 @@
   }
 
   .toggle-control:hover span {
-    color: #ffffff;
+    color: var(--text-primary);
   }
 
   /* Premium iOS-style Switches */
@@ -695,10 +695,10 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background-color: rgba(255, 255, 255, 0.12);
+    background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
     transition: 0.2s;
     border-radius: var(--r-full);
-    border: 1.5px solid rgba(255, 255, 255, 0.08);
+    border: 1.5px solid var(--border);
   }
 
   .slider:before {
@@ -708,18 +708,19 @@
     width: 10px;
     left: 2px;
     bottom: 1.5px;
-    background-color: #ffffff;
+    background-color: var(--text-primary);
     transition: 0.2s;
     border-radius: 50%;
   }
 
   input:checked + .slider {
-    background-color: var(--accent, #e0e0e0);
-    border-color: var(--accent, #e0e0e0);
+    background-color: var(--accent);
+    border-color: var(--accent);
   }
 
   input:checked + .slider:before {
     transform: translateX(12px);
+    background-color: var(--xp-contrast-text, var(--bg));
   }
 
   /* The checkbox is visually hidden — surface its keyboard focus on the slider. */
@@ -742,10 +743,10 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--bg);
     padding: 4px 6px;
     border-radius: var(--r);
-    border: 1px solid rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
   }
 
   .color-picker-input {
@@ -767,7 +768,7 @@
   }
 
   .color-picker-input::-webkit-color-swatch {
-    border: 1px solid rgba(255, 255, 255, 0.15);
+    border: 1px solid var(--border);
     border-radius: 50%;
   }
 
@@ -775,7 +776,7 @@
     flex: 1;
     background: transparent;
     border: none;
-    color: #ffffff;
+    color: var(--text-primary);
     font-size: 11px;
     outline: none;
     padding: 2px 0;
@@ -792,13 +793,13 @@
   }
 
   .group-query-input::placeholder {
-    color: rgba(255, 255, 255, 0.3);
+    color: var(--text-muted);
   }
 
   .group-delete-btn {
     border: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 15px;
     cursor: pointer;
     padding: 0 4px;
@@ -806,7 +807,7 @@
   }
 
   .group-delete-btn:hover {
-    color: #ff5555;
+    color: var(--error);
   }
 
   .add-group-btn {
@@ -814,8 +815,8 @@
     padding: 6px;
     width: 100%;
     text-align: center;
-    border: 1px dashed rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.6);
+    border: 1px dashed var(--border);
+    color: var(--text-muted);
     border-radius: var(--r);
     transition: all 0.15s ease;
   }
@@ -823,7 +824,7 @@
   .add-group-btn:hover {
     border-color: var(--accent);
     color: var(--accent);
-    background: rgba(255, 255, 255, 0.02);
+    background: color-mix(in srgb, var(--text-primary) 2%, transparent);
   }
 
   /* SLIDERS STYLE */
@@ -837,18 +838,18 @@
     display: flex;
     justify-content: space-between;
     font-size: 11px;
-    color: #b7b7b7;
+    color: var(--text-secondary);
   }
 
   .slider-lbl span:last-child {
     font-family: var(--font-mono, monospace);
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
   }
 
   .slider-control input[type='range'] {
     width: 100%;
     height: 3px;
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
     border-radius: 2px;
     outline: none;
     accent-color: var(--accent);
@@ -862,17 +863,17 @@
   .reset-btn {
     font-size: 10px;
     padding: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
     border-radius: var(--r);
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-muted);
     cursor: pointer;
     transition: all 0.15s ease;
   }
 
   .reset-btn:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.05);
-    border-color: rgba(255, 255, 255, 0.12);
+    color: var(--text-primary);
+    background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+    border-color: var(--border);
   }
 
   /* Global buttons adjustments inside the widget */

@@ -8,7 +8,6 @@
   import type { CalendarDayMetrics, PlanSuggestion } from '$lib/api';
   import type { DayItem } from './types';
   import { addDays, weekDayKeys } from './types';
-  import './prio.css';
   import DayBadges from './DayBadges.svelte';
   import { Lock, Repeat, Sparkles } from '$lib/icons';
   import { t } from 'svelte-i18n';
@@ -58,7 +57,8 @@
     const end = item.endMin !== null && item.startMin !== null && item.endMin > item.startMin
       ? `–${hhmm(item.endMin)}`
       : '';
-    return `${item.time}${end}`;
+    // 24h like the end time: item.time is locale-formatted for Google events.
+    return `${item.startMin !== null ? hhmm(item.startMin) : item.time}${end}`;
   }
 
   /** Duration caption ("45m", "1h30m") when the item has a real end. */
@@ -133,9 +133,7 @@
       <h3 class="agenda-week-head label" data-week={group.weekKey}>{weekLabel(group.weekKey)}</h3>
       {#each group.days as day (day.key)}
         <div
-          class="agenda-day"
-          class:today={day.key === todayKey}
-          class:selected={selectedDay === day.key}
+          class={['agenda-day', { today: day.key === todayKey, selected: selectedDay === day.key }]}
           data-day={day.key}
         >
           <button
@@ -160,8 +158,7 @@
           <div class="agenda-items">
             {#each day.items as item (item.id)}
               <button
-                class="agenda-item {priorityClass(item)}"
-                class:done={item.kind === 'task' && item.task.done}
+                class={['agenda-item', priorityClass(item), { done: item.kind === 'task' && item.task.done }]}
                 title={item.location ? `${item.label} · ${item.location}` : item.label}
                 onclick={() => openItem(day.key, item)}
               >
@@ -252,7 +249,7 @@
   }
 
   .day-label {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     text-transform: capitalize;
   }
@@ -282,12 +279,12 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 5px 8px;
+    padding: 8px;
     border: none;
     border-radius: calc(var(--r) * 0.6);
     background: transparent;
     color: var(--text-primary);
-    font-size: 12px;
+    font-size: 13px;
     cursor: pointer;
     text-align: left;
     transition: background var(--t-fast) ease;
@@ -306,10 +303,10 @@
   }
 
   .agenda-time {
-    width: 88px;
+    width: 96px;
     flex-shrink: 0;
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 11px;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -350,13 +347,13 @@
     color: var(--text-muted);
   }
   .prio-medium {
-    color: var(--accent);
+    color: var(--xp-text);
   }
   .prio-high {
-    color: var(--prio-high);
+    color: var(--warning);
   }
   .prio-urgent {
-    color: var(--prio-urgent);
+    color: var(--error);
   }
 
   .item-ghost {
