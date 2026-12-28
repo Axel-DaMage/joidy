@@ -1,0 +1,97 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { get } from 'svelte/store';
+
+// jsdom supplies localStorage; $app/env is mocked so `browser` is true.
+vi.mock('$app/env', () => ({ browser: true, dev: false }));
+
+const statusMock = vi.fn();
+vi.mock('$lib/api', () => ({
+  api: {
+    google: {
+      status: () => statusMock(),
+    },
+  },
+}));
+
+import {
+  googleReconnectNeeded,
+  refreshGoogleSession,
+  dismissGoogleReconnect,
+  markGoogleIntentionallyDisconnected,
+} from './googleSession';
+
+const WAS_KEY = 'joidy-google-was-connected';
+const DISMISSED_KEY = 'joidy-google-reconnect-dismissed';
+
+describe('googleSession watch (#2237)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    googleReconnectNeeded.set(false);
+    statusMock.mockReset();
+  });
+
+  it('stays quiet for installs that never connected', async () => {
+    statusMock.mockResolvedValue({ connected: false });
+    await refreshGoogleSession();
+    expect(get(googleReconnectNeeded)).toBe(false);
+    expect(localStorage.getItem(WAS_KEY)).toBeNull();
+  });
+
+  it('records the flag on a live connection', async () => {
+    statusMock.mockResolvedValue({ connected: true });
+    await refreshGoogleSession();
+    expect(localStorage.getItem(WAS_KEY)).toBe('1');
+    expect(get(googleReconnectNeeded)).toBe(false);
+  });
+
+  it('raises the banner when a seen connection drops', async () => {
+    statusMock.mockResolvedValue({ connected: true });
+    await refreshGoogleSession();
+    statusMock.mockResolvedValue({ connected: false });
+    await refreshGoogleSession();
+    expect(get(googleReconnectNeeded)).toBe(true);
+  });
+
+  it('clears the banner after a successful reconnect', async () => {
+    localStorage.setItem(WAS_KEY, '1');
+    googleReconnectNeeded.set(true);
+    statusMock.mockResolvedValue({ connected: true });
+    await refreshGoogleSession();
+    expect(get(googleReconnectNeeded)).toBe(false);
+    expect(localStorage.getItem(DISMISSED_KEY)).toBeNull();
+  });
+
+  it('dismissal hides the banner until the next connect cycle', async () => {
+    localStorage.setItem(WAS_KEY, '1');
+    statusMock.mockResolvedValue({ connected: false });
+    await refreshGoogleSession();
+    expect(get(googleReconnectNeeded)).toBe(true);
+
+    dismissGoogleReconnect();
+    expect(get(googleReconnectNeeded)).toBe(false);
+    expect(localStorage.getItem(DISMISSED_KEY)).toBe('1');
+
+    // Still disconnected + dismissed → stays hidden on the next tick.
+    await refreshGoogleSession();
+    expect(get(googleReconnectNeeded)).toBe(false);
+  });
+
+  it('intentional disconnect never raises the banner', async () => {
+    statusMock.mockResolvedValue({ connected: true });
+    await refreshGoogleSession();
+
+    markGoogleIntentionallyDisconnected();
+    expect(localStorage.getItem(WAS_KEY)).toBeNull();
+
+    statusMock.mockResolvedValue({ connected: false });
+    await refreshGoogleSession();
+    expect(get(googleReconnectNeeded)).toBe(false);
+  });
+
+  it('ignores status check failures and keeps last state', async () => {
+    localStorage.setItem(WAS_KEY, '1');
+    statusMock.mockRejectedValue(new Error('api down'));
+    await refreshGoogleSession();
+    expect(get(googleReconnectNeeded)).toBe(false);
+  });
+});
