@@ -85,8 +85,8 @@ describe('SettingsVaultGitConditions (#772)', () => {
 
   it('renders live schedule preview and obsidian-git toggle when detected', async () => {
     const { getByTestId, getByText } = render(SettingsVaultGitConditions);
-    await waitFor(() => expect(getByText('Próximo commit en ~3 min')).toBeTruthy());
-    expect(getByText('Próximo push en ~25 min')).toBeTruthy();
+    await waitFor(() => expect(getByText('Commit en ~3 min')).toBeTruthy());
+    expect(getByText('Push en ~25 min')).toBeTruthy();
     expect(getByTestId('obsidian-git-toggle')).toBeTruthy();
   });
 
