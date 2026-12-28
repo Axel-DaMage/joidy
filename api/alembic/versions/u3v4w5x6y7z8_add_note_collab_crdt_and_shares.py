@@ -4,7 +4,7 @@
 """add crdt_state to notes and note_shares table (#771)
 
 Revision ID: u3v4w5x6y7z8
-Revises: s1t2u3v4w5x6
+Revises: t2u3v4w5x6y7
 Create Date: 2026-12-27 00:00:00.000000
 
 Real-time collaborative editing (#771):
@@ -21,7 +21,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "u3v4w5x6y7z8"
-down_revision: str | None = "s1t2u3v4w5x6"
+down_revision: str | None = "t2u3v4w5x6y7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
