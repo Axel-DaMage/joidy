@@ -267,8 +267,7 @@
       <button
         type="button"
         role="tab"
-        class="rp-tab"
-        class:active={activeTab === 'all'}
+        class={['rp-tab', { active: activeTab === 'all' }]}
         aria-selected={activeTab === 'all'}
         onclick={() => (activeTab = 'all')}
       >
@@ -277,8 +276,7 @@
       <button
         type="button"
         role="tab"
-        class="rp-tab"
-        class:active={activeTab === 'personal'}
+        class={['rp-tab', { active: activeTab === 'personal' }]}
         aria-selected={activeTab === 'personal'}
         onclick={() => (activeTab = 'personal')}
       >
@@ -289,8 +287,7 @@
         <button
           type="button"
           role="tab"
-          class="rp-tab"
-          class:active={activeTab === `org:${org.login}`}
+          class={['rp-tab', { active: activeTab === `org:${org.login}` }]}
           aria-selected={activeTab === `org:${org.login}`}
           onclick={() => (activeTab = `org:${org.login}`)}
         >
@@ -379,9 +376,7 @@
         </div>
       {:else}
         {#each filteredRepos as repo (repo.id || repo.full_name)}
-          {@const linked = isCurrentlyLinked(repo)}
-          {@const isLinking = linkingRepoId === repo.id}
-          <div class="rp-row" class:linked role="listitem">
+          <div class={['rp-row', { linked: isCurrentlyLinked(repo) }]} role="listitem">
             <div class="rp-row-info">
               <div class="rp-row-title">
                 <span class="rp-vis-icon" title={repo.private ? 'Private' : 'Public'}>
@@ -413,7 +408,7 @@
             </div>
 
             <div class="rp-row-action">
-              {#if linked}
+              {#if isCurrentlyLinked(repo)}
                 <span class="rp-linked-badge mono">
                   <Check size={12} />
                   <span>{$t('vaultGit.picker.linkedBadge')}</span>
@@ -425,7 +420,7 @@
                   onclick={() => handleLink(repo)}
                   disabled={linkingRepoId !== null}
                 >
-                  {#if isLinking}
+                  {#if linkingRepoId === repo.id}
                     <LoaderCircle size={12} class="rp-spin" />
                     <span>{$t('vaultGit.picker.linking')}</span>
                   {:else}

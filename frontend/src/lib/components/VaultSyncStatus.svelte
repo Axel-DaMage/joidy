@@ -188,11 +188,12 @@
 
       <div class="vss-header-right">
         <span
-          class="vss-badge mono"
-          class:synced={$vaultGit.syncState === 'synced'}
-          class:syncing={$vaultGit.syncState === 'syncing'}
-          class:conflict={$vaultGit.syncState === 'conflict'}
-          class:error={$vaultGit.syncState === 'error'}
+          class={['vss-badge mono', {
+            synced: $vaultGit.syncState === 'synced',
+            syncing: $vaultGit.syncState === 'syncing',
+            conflict: $vaultGit.syncState === 'conflict',
+            error: $vaultGit.syncState === 'error'
+          }]}
         >
           <span class="vss-dot"></span>
           <span>{statusLabel($vaultGit.syncState)}</span>

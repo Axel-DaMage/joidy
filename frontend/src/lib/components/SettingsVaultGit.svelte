@@ -107,8 +107,7 @@
         role="switch"
         aria-checked={enabled}
         aria-labelledby="vsg-enabled-label"
-        class="switch-btn"
-        class:on={enabled}
+        class={['switch-btn', { on: enabled }]}
         disabled={loading || savingToggle}
         onclick={toggleEnabled}
       >
