@@ -113,13 +113,20 @@
     loading = true;
     errorMsg = '';
     try {
-      const [cond, status, gitignore] = await Promise.all([
-        api.vaultGit.getConditions(),
+      const [condResult, status, gitignore] = await Promise.all([
+        api.vaultGit.getConditions().then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const })
+        ),
         api.vaultGit.getStatus().catch(() => null),
         api.vaultGit.getGitignore().catch(() => null),
       ]);
-      conditions = cond;
-      savedConditions = structuredClone(cond);
+      if (condResult.ok) {
+        conditions = condResult.value;
+        savedConditions = structuredClone(condResult.value);
+      } else {
+        errorMsg = $_('settings.vault.gitConditions.loadError');
+      }
       obsidianGitDetected = Boolean(status?.worker?.obsidian_git_detected);
       schedule = status?.worker?.schedule ?? null;
       gitignoreUnavailable = gitignore === null;
@@ -127,8 +134,6 @@
         gitignoreContent = gitignore.content;
         gitignoreExists = gitignore.exists;
       }
-    } catch {
-      errorMsg = $_('settings.vault.gitConditions.loadError');
     } finally {
       loading = false;
     }

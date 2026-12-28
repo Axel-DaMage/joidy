@@ -118,4 +118,15 @@ describe('SettingsVaultGitConditions (#772)', () => {
     await waitFor(() => expect(updateGitignoreMock).toHaveBeenCalledTimes(1));
     expect(updateGitignoreMock.mock.calls[0][0]).toEqual({ content: '.obsidian/\n*.tmp\n' });
   });
+
+  it('preserves loaded .gitignore content even when getConditions fails', async () => {
+    getConditionsMock.mockRejectedValueOnce(new Error('network error'));
+    getGitignoreMock.mockResolvedValueOnce({ content: '.obsidian/\nsecret/\n', exists: true });
+
+    const { getByLabelText } = render(SettingsVaultGitConditions);
+    await waitFor(() => {
+      const editor = getByLabelText('Contenido de .gitignore') as HTMLTextAreaElement;
+      expect(editor.value).toBe('.obsidian/\nsecret/\n');
+    });
+  });
 });
