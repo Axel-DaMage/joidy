@@ -447,7 +447,7 @@
       "advanced": "Metadata, hidden folders, trash and the tags line.",
       "editor": "Vim mode for the markdown editor.",
       "vault": "Obsidian vault location and write mode.",
-      "git-sync": "Automatic commit, push, and pull conditions for the vault.",
+      "git-sync": "Link the vault to GitHub and configure automatic commit, push, and pull.",
       "integrations": "Connections to GitHub, Google, Strava, contacts and Spotify.",
       "ai": "AI keys and models (Gemini, OpenAI-compatible, embeddings).",
       "app": "Install Joidy as an app on your device.",
@@ -2994,15 +2994,22 @@
     },
     "settings": {
       "sectionTitle": "Vault Git Sync",
+      "panelSubtitle": "Link your vault to a GitHub repository and control automatic sync.",
       "linkRepoButton": "Link notes repo",
       "enableLabel": "Enable automatic Git sync",
       "enableHint": "Worker automatically commits and pushes vault changes on the schedule below.",
       "advancedToggle": "Advanced sync settings",
+      "advancedHint": "Deployment-wide defaults — per-vault conditions below take precedence.",
       "commitIntervalLabel": "Commit interval (seconds)",
       "pushIntervalLabel": "Push interval (seconds)",
       "mergeStrategyLabel": "Merge strategy",
       "strategyMerge": "Merge",
-      "strategyRebase": "Rebase"
+      "strategyRebase": "Rebase",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Git sync settings saved",
+      "saveError": "Could not save git sync settings",
+      "loadError": "Could not load git sync settings"
     }
   },
   "createRepo": {
