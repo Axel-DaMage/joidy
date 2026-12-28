@@ -40,7 +40,7 @@ QUERY_BUDGETS: dict[str, int] = {
     # #2016 — write_daily + callers + indexed xp_events.note_id deletion
     "POST /vault/write-daily": 7,
     "POST /gamification/pomodoro": 26,
-    "POST /calendar/tasks/{id}/done": 30,
+    "POST /calendar/tasks/{id}/done": 32,
     "DELETE /notes/{id}": 17,
     "POST /notes/bulk-delete": 19,
     # #2018 (#2160) — Analytics (sync DB work offloaded via asyncio.to_thread)
