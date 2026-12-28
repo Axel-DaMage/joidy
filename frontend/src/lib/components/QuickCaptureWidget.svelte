@@ -159,7 +159,7 @@
     border: none;
     border-radius: var(--r);
     background: var(--accent, #e0e0e0);
-    color: white;
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;

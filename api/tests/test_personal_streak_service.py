@@ -8,14 +8,18 @@ compute_streak and backfill_streak_history.
 import sys
 import types
 import unittest
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
 
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
+from config import settings
 from database import Base
 from models.personal_streaks import PersonalStreak, StreakCheckIn
 from repositories import StreakCheckInRepository
@@ -24,7 +28,7 @@ from services.personal_streak_service import (
     backfill_streak_history,
     compute_streak,
 )
-from services.timezone_utils import get_logical_today
+from services.timezone_utils import get_logical_today, utc_to_logical_day
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
@@ -253,6 +257,172 @@ class BackfillStreakHistoryTest(PersonalStreakTestBase):
         db.refresh(streak)
         self.assertEqual(len(streak.checkins), 3)
         db.close()
+
+
+class TestBackfillLogicalDay:
+    """Deterministic regression tests for backfill_streak_history's logical-day
+    handling across timezones, naive/aware UTC timestamps, and the cutoff window."""
+
+    @staticmethod
+    def _pin_clock(monkeypatch: pytest.MonkeyPatch, tz_name: str, utc_now: datetime, cutoff_hour: int = 4) -> None:
+        monkeypatch.setattr(settings, "user_timezone", tz_name)
+        monkeypatch.setattr(settings, "ritual_day_cutoff_hour", cutoff_hour)
+        local_now = utc_now.astimezone(ZoneInfo(tz_name))
+        monkeypatch.setattr("services.timezone_utils.get_local_now", lambda: local_now)
+
+    @pytest.mark.parametrize("aware", [False, True], ids=["naive-utc", "aware-utc"])
+    def test_utc_ahead_of_local_does_not_backfill_today(self, db_session, monkeypatch, aware: bool):
+        """West of UTC after 00:00 UTC (evening local time): UTC date is tomorrow
+        relative to user's logical day, so backfill must still stop at yesterday."""
+        # 2026-03-09 21:30 America/Santiago (UTC-3) == 2026-03-10 00:30 UTC
+        utc_now = datetime(2026, 3, 10, 0, 30, tzinfo=UTC)
+        self._pin_clock(monkeypatch, "America/Santiago", utc_now)
+        assert get_logical_today() == date(2026, 3, 9)
+
+        created_at = utc_now if aware else utc_now.replace(tzinfo=None)
+        streak = PersonalStreak(
+            name="evening streak",
+            start_date=date(2026, 3, 6),
+            created_at=created_at,
+        )
+        db_session.add(streak)
+        db_session.commit()
+
+        backfill_streak_history(db_session, streak)
+        dates = {c.check_date for c in streak.checkins}
+        assert dates == {date(2026, 3, 6), date(2026, 3, 7), date(2026, 3, 8)}
+        assert date(2026, 3, 9) not in dates
+        assert streak.total_checkins == 3
+
+    @pytest.mark.parametrize("tz_name", ["UTC", "America/Santiago"])
+    def test_utc_and_local_same_date(self, db_session, monkeypatch, tz_name: str):
+        """When UTC and local share the same calendar date past cutoff, backfill
+        covers start_date .. yesterday and excludes today."""
+        utc_now = datetime(2026, 3, 10, 15, 0, tzinfo=UTC)
+        self._pin_clock(monkeypatch, tz_name, utc_now)
+        assert get_logical_today() == date(2026, 3, 10)
+
+        streak = PersonalStreak(
+            name="midday streak",
+            start_date=date(2026, 3, 7),
+            created_at=utc_now.replace(tzinfo=None),
+        )
+        db_session.add(streak)
+        db_session.commit()
+
+        backfill_streak_history(db_session, streak)
+        dates = {c.check_date for c in streak.checkins}
+        assert dates == {date(2026, 3, 7), date(2026, 3, 8), date(2026, 3, 9)}
+        assert streak.total_checkins == 3
+
+    @pytest.mark.parametrize("aware", [False, True], ids=["naive-utc", "aware-utc"])
+    def test_timezone_east_of_utc_includes_local_yesterday(self, db_session, monkeypatch, aware: bool):
+        """East of UTC after local cutoff while UTC is still on the previous date:
+        backfill must include the user's local yesterday (which equals the UTC date)."""
+        # 2026-03-10 05:30 Asia/Tokyo (UTC+9) == 2026-03-09 20:30 UTC
+        utc_now = datetime(2026, 3, 9, 20, 30, tzinfo=UTC)
+        self._pin_clock(monkeypatch, "Asia/Tokyo", utc_now)
+        assert get_logical_today() == date(2026, 3, 10)
+
+        created_at = utc_now if aware else utc_now.replace(tzinfo=None)
+        streak = PersonalStreak(
+            name="tokyo morning streak",
+            start_date=date(2026, 3, 7),
+            created_at=created_at,
+        )
+        db_session.add(streak)
+        db_session.commit()
+
+        backfill_streak_history(db_session, streak)
+        dates = {c.check_date for c in streak.checkins}
+        assert dates == {date(2026, 3, 7), date(2026, 3, 8), date(2026, 3, 9)}
+        assert date(2026, 3, 10) not in dates
+        assert streak.total_checkins == 3
+
+    @pytest.mark.parametrize(
+        ("tz_name", "utc_now"),
+        [
+            # 02:30 UTC (< 04:00 cutoff) -> logical day is Mar 9 while UTC date is Mar 10
+            ("UTC", datetime(2026, 3, 10, 2, 30, tzinfo=UTC)),
+            # 02:30 America/Santiago (05:30 UTC, < 04:00 cutoff) -> logical day is Mar 9
+            ("America/Santiago", datetime(2026, 3, 10, 5, 30, tzinfo=UTC)),
+        ],
+        ids=["utc-before-cutoff", "west-before-cutoff"],
+    )
+    def test_day_cutoff_window_does_not_backfill_logical_today(
+        self, db_session, monkeypatch, tz_name: str, utc_now: datetime
+    ):
+        """Between local midnight and ritual_day_cutoff_hour, the logical day is
+        still the previous calendar date; backfill must stop before logical today."""
+        self._pin_clock(monkeypatch, tz_name, utc_now, cutoff_hour=4)
+        assert get_logical_today() == date(2026, 3, 9)
+
+        streak = PersonalStreak(
+            name="late night streak",
+            start_date=date(2026, 3, 6),
+            created_at=utc_now.replace(tzinfo=None),
+        )
+        db_session.add(streak)
+        db_session.commit()
+
+        backfill_streak_history(db_session, streak)
+        dates = {c.check_date for c in streak.checkins}
+        assert dates == {date(2026, 3, 6), date(2026, 3, 7), date(2026, 3, 8)}
+        assert date(2026, 3, 9) not in dates
+        assert streak.total_checkins == 3
+
+    def test_streak_created_on_earlier_day_stops_at_creation_logical_day(self, db_session, monkeypatch):
+        """Preserves existing behaviour: a streak created on an earlier day only
+        backfills up to the day before it was created, not up to today."""
+        utc_now = datetime(2026, 3, 10, 15, 0, tzinfo=UTC)
+        self._pin_clock(monkeypatch, "UTC", utc_now)
+        assert get_logical_today() == date(2026, 3, 10)
+
+        streak = PersonalStreak(
+            name="older streak",
+            start_date=date(2026, 3, 4),
+            created_at=datetime(2026, 3, 7, 15, 0),
+        )
+        db_session.add(streak)
+        db_session.commit()
+
+        backfill_streak_history(db_session, streak)
+        dates = {c.check_date for c in streak.checkins}
+        assert dates == {date(2026, 3, 4), date(2026, 3, 5), date(2026, 3, 6)}
+        assert streak.total_checkins == 3
+
+    def test_future_created_at_never_exceeds_logical_today(self, db_session, monkeypatch):
+        """Even if created_at is ahead of the current logical day (clock skew or
+        cutoff increase), backfill must never insert a check-in for logical today."""
+        utc_now = datetime(2026, 3, 10, 0, 30, tzinfo=UTC)
+        self._pin_clock(monkeypatch, "America/Santiago", utc_now)
+        assert get_logical_today() == date(2026, 3, 9)
+
+        streak = PersonalStreak(
+            name="skewed streak",
+            start_date=date(2026, 3, 6),
+            created_at=datetime(2026, 3, 12, 12, 0),
+        )
+        db_session.add(streak)
+        db_session.commit()
+
+        backfill_streak_history(db_session, streak)
+        dates = {c.check_date for c in streak.checkins}
+        assert dates == {date(2026, 3, 6), date(2026, 3, 7), date(2026, 3, 8)}
+        assert streak.total_checkins == 3
+
+    def test_utc_to_logical_day_handles_naive_and_aware_offsets(self, monkeypatch):
+        """Helper treats naive datetimes as UTC and respects non-UTC aware offsets."""
+        monkeypatch.setattr(settings, "user_timezone", "America/Santiago")
+        monkeypatch.setattr(settings, "ritual_day_cutoff_hour", 4)
+
+        naive_utc = datetime(2026, 3, 10, 0, 30)
+        aware_utc = datetime(2026, 3, 10, 0, 30, tzinfo=UTC)
+        aware_local = datetime(2026, 3, 9, 21, 30, tzinfo=ZoneInfo("America/Santiago"))
+
+        assert utc_to_logical_day(naive_utc) == date(2026, 3, 9)
+        assert utc_to_logical_day(aware_utc) == date(2026, 3, 9)
+        assert utc_to_logical_day(aware_local) == date(2026, 3, 9)
 
 
 if __name__ == "__main__":

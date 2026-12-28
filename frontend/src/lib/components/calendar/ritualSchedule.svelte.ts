@@ -1,14 +1,15 @@
 /**
  * Locked ritual scheduling (#1812, #1271): only the goals chosen in the
  * Startup's Choose step are placeable. A goal is satisfied once a normal
- * calendar task with its goal_id exists on any day — timed block or
+ * calendar task with its goal_id exists today or later — timed block or
  * explicit all-day "no fixed time". Emits the scheduled-goal id set to the
  * takeover's `onScheduledChange` so Continue unblocks.
  */
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteDate, SvelteSet } from 'svelte/reactivity';
 import { get } from 'svelte/store';
 import { t } from 'svelte-i18n';
 import type { Goal } from '$lib/api';
+import { localDayKey } from '$lib/utils/date';
 import { logger } from '$lib/utils/logger';
 import { showNotification } from '$lib/stores/notifications';
 import type { RitualCalendarLock } from '$lib/stores/ritualScheduleLock';
@@ -26,11 +27,17 @@ export function createRitualSchedule(deps: RitualScheduleDeps) {
     new SvelteSet((deps.getLock()?.goals ?? []).map((g) => g.id))
   );
 
-  // A goal counts as placed once a block exists on ANY day — the ritual user
-  // can navigate and schedule blocks on days other than today.
+  // A goal counts as placed once a block exists today or later — the ritual
+  // user can schedule ahead, but past blocks don't plan anything.
   const scheduledLockedIds = $derived(
     deps.data.tasks
-      .filter((t) => t.goal_id !== null && t.date !== null && lockedGoalIdSet.has(t.goal_id))
+      .filter(
+        (t) =>
+          t.goal_id !== null &&
+          t.date !== null &&
+          t.date >= localDayKey(new SvelteDate()) &&
+          lockedGoalIdSet.has(t.goal_id)
+      )
       .map((t) => t.goal_id as number)
   );
 

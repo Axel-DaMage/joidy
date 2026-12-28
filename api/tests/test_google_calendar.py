@@ -17,7 +17,7 @@ import httpx as httpx_module
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from database import Base
@@ -26,6 +26,7 @@ from models.google_calendar_sync import GoogleCalendarSyncState
 from services import google_calendar_service as gcs
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 
 def _mk_http_status_error(status_code: int) -> httpx_module.HTTPStatusError:
@@ -36,7 +37,11 @@ def _mk_http_status_error(status_code: int) -> httpx_module.HTTPStatusError:
 
 class CalendarTestBase(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite:///:memory:")
+        self.engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
         Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine)
 
@@ -178,6 +183,24 @@ class SyncCalendarTest(CalendarTestBase):
             state = db.query(GoogleCalendarSyncState).one()
             self.assertEqual(state.sync_token, "SYNC-NEW")
             self.assertEqual(db.query(GoogleCalendarEvent).one().google_id, "ev-full")
+
+    def test_410_recovery_forwards_calendar_color(self) -> None:
+        with self.Session() as db:
+            self._run_sync(db)
+
+            async def side_effect(token, calendar_id, params):
+                if "syncToken" in params:
+                    raise _mk_http_status_error(410)
+                return {"items": [_event_item("ev-full")], "nextSyncToken": "SYNC-NEW"}
+
+            with patch.object(gcs.gs, "list_events_raw", new=AsyncMock(side_effect=side_effect)):
+                asyncio.new_event_loop().run_until_complete(
+                    gcs.sync_calendar(db, "tok", "primary", calendar_color="#ff5722")
+                )
+
+            state = db.query(GoogleCalendarSyncState).one()
+            self.assertEqual(state.sync_token, "SYNC-NEW")
+            self.assertEqual(state.background_color, "#ff5722")
 
     def test_event_without_start_is_skipped(self) -> None:
         with self.Session() as db:

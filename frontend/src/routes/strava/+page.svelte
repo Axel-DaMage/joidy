@@ -276,7 +276,7 @@
     </div>
     {#if connected}
       <div class="header-actions">
-        <button class="action-btn" class:syncing onclick={runSync} disabled={syncing}>
+        <button class={['action-btn', { syncing }]} onclick={runSync} disabled={syncing}>
           <RefreshCw size={13} />
           {syncing ? $t('strava.sync.syncing') : $t('strava.sync.button')}
         </button>
@@ -338,8 +338,7 @@
     <!-- Tabs -->
     <div class="tab-bar" role="tablist">
       <button
-        class="tab-btn"
-        class:active={tab === 'activities'}
+        class={['tab-btn', { active: tab === 'activities' }]}
         role="tab"
         aria-selected={tab === 'activities'}
         onclick={() => setTab('activities')}
@@ -347,8 +346,7 @@
         {$t('strava.tabs.activities')}
       </button>
       <button
-        class="tab-btn"
-        class:active={tab === 'routes'}
+        class={['tab-btn', { active: tab === 'routes' }]}
         role="tab"
         aria-selected={tab === 'routes'}
         onclick={() => setTab('routes')}
@@ -361,16 +359,14 @@
       {#if availableCategories.length > 1}
         <div class="sport-chips">
           <button
-            class="chip"
-            class:active={sportFilter === 'all'}
+            class={['chip', { active: sportFilter === 'all' }]}
             onclick={() => setSportFilter('all')}
           >
             {$t('strava.filters.all')}
           </button>
           {#each availableCategories as cat (cat)}
             <button
-              class="chip"
-              class:active={sportFilter === cat}
+              class={['chip', { active: sportFilter === cat }]}
               onclick={() => setSportFilter(cat)}
             >
               <DynamicIcon name={sportIconName(cat)} size={12} />
@@ -481,7 +477,7 @@
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
     font-size: 12px;
     font-family: var(--font-mono);
     cursor: pointer;
@@ -643,7 +639,7 @@
   .chip.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .activities-list {

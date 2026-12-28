@@ -20,6 +20,7 @@ repeatedly does not burn the GitHub rate limit.
 import statistics
 import time
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import httpx
 from config import settings
@@ -73,7 +74,7 @@ def is_configured() -> bool:
     return bool(settings.github_token or settings.github_username)
 
 
-async def _get(url: str, params: dict | None = None):
+async def _get(url: str, params: dict[str, Any] | None = None) -> Any:
     async with http_client(timeout=20.0) as client:
         r = await client.get(f"{GITHUB_API}{url}", headers=_headers(), params=params or {})
         r.raise_for_status()

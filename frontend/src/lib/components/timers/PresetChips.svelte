@@ -13,7 +13,7 @@
 
 <div class="preset-chips" role="group" aria-label={ariaLabel}>
   {#each options as opt (opt.id)}
-    {@const Icon = opt.icon}
+    {const Icon = $derived(opt.icon)}
     <button type="button" class="preset-chip" onclick={() => onSelect(opt)}>
       {#if Icon}<Icon size={11} />{/if}
       {opt.label}

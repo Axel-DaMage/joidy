@@ -72,8 +72,8 @@
         <span class="label">{$t('timers.alarm.upcoming')}</span>
         <ul class="alarm-list">
           {#each $alarmGroups.upcoming as entry (entry.alarm.id)}
-            {@const a = entry.alarm}
-            <li class="alarm-row" class:snoozed={!!a.snoozedUntil}>
+            {const a = $derived(entry.alarm)}
+            <li class={['alarm-row', { snoozed: !!a.snoozedUntil }]}>
               <button
                 type="button"
                 class="alarm-main"

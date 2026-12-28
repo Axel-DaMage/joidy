@@ -28,6 +28,17 @@ class TestMakefileSetup(unittest.TestCase):
         self.workdir = Path(self._tmp.name)
         shutil.copy2(REPO_ROOT / "Makefile", self.workdir / "Makefile")
         shutil.copy2(REPO_ROOT / ".env.example", self.workdir / ".env.example")
+        # `make setup` delegates secret generation to scripts/env_bootstrap.sh
+        # (#2127) — the harness copies it into the temp tree too.
+        (self.workdir / "scripts").mkdir()
+        shutil.copy2(
+            REPO_ROOT / "scripts" / "env_bootstrap.sh",
+            self.workdir / "scripts" / "env_bootstrap.sh",
+        )
+        shutil.copy2(
+            REPO_ROOT / "scripts" / "check_dev_permissions.sh",
+            self.workdir / "scripts" / "check_dev_permissions.sh",
+        )
 
     def tearDown(self) -> None:
         self._tmp.cleanup()

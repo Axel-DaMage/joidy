@@ -4,7 +4,7 @@
   // while `pendingGoals.length > 0` and every goal must be actioned.
   import ModalDialog from '$lib/components/ModalDialog.svelte';
   import type { Goal } from '$lib/api';
-  import { formatFailConfig } from '$lib/utils/goalsDerived';
+  import { formatFailConfig, temporalityLabels } from '$lib/utils/goalsDerived';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -17,16 +17,15 @@
   let { goals, onResolve }: Props = $props();
 </script>
 
-<ModalDialog open={true} title="⚠ Objetivos Huérfanos" size="md" onClose={() => {}}>
+<ModalDialog open={true} title={$t('goalsPage.orphans.title')} size="md" onClose={() => {}}>
   <p class="removal-desc">
-    Los siguientes objetivos fueron eliminados del contenido de sus notas vinculadas. ¿Qué
-    deseas hacer con cada uno?
+    {$t('goalsPage.orphans.description')}
   </p>
   {#each goals as pg (pg.id)}
     <div class="removal-item">
       <div class="removal-info">
         <span class="removal-title">{pg.title}</span>
-        <span class="removal-meta">{pg.temporality} · {formatFailConfig(pg.fail_config)}</span>
+        <span class="removal-meta">{temporalityLabels($t)[pg.temporality] ?? pg.temporality} · {formatFailConfig(pg.fail_config, $t)}</span>
       </div>
       <div class="removal-actions">
         <button
@@ -34,21 +33,21 @@
           title={$t('goalsPage.keepManual')}
           onclick={() => onResolve(pg.id, 'manual')}
         >
-          Manual
+          {$t('goalsPage.orphans.manual')}
         </button>
         <button
           class="btn btn-ghost removal-btn cancel"
           title={$t('goalsPage.cancelArchive')}
           onclick={() => onResolve(pg.id, 'cancel')}
         >
-          Cancelar
+          {$t('common.cancel')}
         </button>
         <button
           class="btn btn-ghost removal-btn delete"
           title={$t('goalsPage.deletePermanent')}
           onclick={() => onResolve(pg.id, 'delete')}
         >
-          Eliminar
+          {$t('common.delete')}
         </button>
       </div>
     </div>

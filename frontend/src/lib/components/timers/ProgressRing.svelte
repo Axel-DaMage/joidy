@@ -31,8 +31,7 @@
       cx="40"
       cy="40"
       r={RING_RADIUS}
-      class="ring-fg"
-      class:finished
+      class={['ring-fg', { finished }]}
       style:stroke={color || null}
       stroke-dasharray={RING_CIRCUMFERENCE}
       stroke-dashoffset={ringDashOffset(progress)}

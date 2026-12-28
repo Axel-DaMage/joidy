@@ -6,6 +6,7 @@ ruleset endpoints serve the deterministic filter contract — rules are data
 for the future Tauri enforcement layer, not traffic the API filters.
 """
 
+import asyncio
 import json
 import logging
 from datetime import datetime
@@ -98,7 +99,7 @@ def start_session(
     data: SessionStart,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Start (or idempotently re-fetch) a focus session."""
     try:
         session, _created = focus_service.start_session(
@@ -116,7 +117,7 @@ def get_sessions(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Session history, newest first. Counts ride along as headers (#579)."""
     items, total = focus_service.list_sessions(db, user_id, limit, offset)
     add_pagination_headers(response, total=total, limit=limit, offset=offset)
@@ -129,11 +130,11 @@ async def record_event(
     data: FocusEventIn,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Record a distraction/return/heartbeat event; nag on distractions."""
     try:
-        session, is_distraction = focus_service.record_event(
-            db, user_id, session_id, data.type, data.occurred_at, data.metadata
+        session, is_distraction = await asyncio.to_thread(
+            focus_service.record_event, db, user_id, session_id, data.type, data.occurred_at, data.metadata
         )
     except FocusError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -153,7 +154,7 @@ def finish_session(
     data: SessionFinish,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Close a session. Clean completions award ``focus_clean_session`` XP."""
     try:
         session, gami = focus_service.finish_session(
@@ -173,7 +174,7 @@ def finish_session(
 def get_stats(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Aggregated focus stats: totals, streak, per-day heatmap, best hours."""
     return focus_service.get_stats(db, user_id)
 
@@ -182,7 +183,7 @@ def get_stats(
 def get_rules(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """The user's ruleset — created with the open-work default if absent."""
     return _serialize_ruleset(focus_service.get_or_create_ruleset(db, user_id))
 
@@ -192,7 +193,7 @@ def put_rules(
     data: RuleSetUpdate,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Replace the ruleset after deterministic validation."""
     try:
         ruleset = focus_service.replace_ruleset(
@@ -210,7 +211,7 @@ def put_rules(
 
 
 @router.get("/rules/presets")
-def get_presets(user_id: int = Depends(get_current_user)):
+def get_presets(user_id: int = Depends(get_current_user)) -> Any:
     """Deterministic presets: deep-work, study, open-work."""
     return focus_service.get_presets()
 
@@ -219,7 +220,7 @@ def get_presets(user_id: int = Depends(get_current_user)):
 def export_rules(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Export the ruleset as a portable versioned JSON document."""
     return focus_service.export_ruleset(db, user_id)
 
@@ -229,7 +230,7 @@ async def import_rules(
     request: Request,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Import a ruleset document — bounded body, strict validation."""
     body = await request.body()
     if len(body) > MAX_IMPORT_BODY_BYTES:
@@ -239,7 +240,7 @@ async def import_rules(
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=422, detail="Import payload is not valid JSON") from exc
     try:
-        ruleset = focus_service.import_ruleset(db, user_id, payload)
+        ruleset = await asyncio.to_thread(focus_service.import_ruleset, db, user_id, payload)
     except FocusError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return _serialize_ruleset(ruleset)

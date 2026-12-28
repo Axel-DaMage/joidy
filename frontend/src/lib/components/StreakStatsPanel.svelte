@@ -10,7 +10,7 @@
   <div class="stats-panel">
     <div class="stats-header">
       <ChartNoAxesColumn size={12} />
-      <span>RESUMEN GLOBAL</span>
+      <span>{$t('streakStats.summary')}</span>
     </div>
 
     <div class="stats-grid">
@@ -32,15 +32,15 @@
       <div class="longest-info">
         <span class="longest-label">{$t('streakStats.longestStreak')}</span>
         <span class="longest-name mono">{stats.longest_name}</span>
-        <span class="longest-days">{stats.longest_ever} días</span>
+        <span class="longest-days">{$t('streakStats.days', { values: { count: stats.longest_ever } })}</span>
       </div>
     {/if}
 
     <div class="tracker-row">
       <Calendar size={11} />
-      <span>{stats.days_tracked} días trackeados</span>
+      <span>{$t('streakStats.daysTracked', { values: { count: stats.days_tracked } })}</span>
       <span class="sep">·</span>
-      <span>{stats.total_checkins} check-ins totales</span>
+      <span>{$t('streakStats.totalCheckins', { values: { count: stats.total_checkins } })}</span>
     </div>
   </div>
 {/if}
@@ -49,8 +49,10 @@
   .stats-panel {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 16px;
+    gap: var(--s3_5);
+    padding: var(--s4);
+    width: 100%;
+    box-sizing: border-box;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
@@ -59,17 +61,18 @@
   .stats-header {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--s1_5);
     font-size: 10px;
     font-family: var(--font-mono);
     color: var(--text-muted);
     letter-spacing: 0.1em;
+    text-transform: uppercase;
   }
 
   .stats-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    gap: var(--s2);
   }
 
   @media (max-width: 480px) {
@@ -96,8 +99,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
-    padding: 8px 4px;
+    gap: var(--s0_5);
+    padding: var(--s2) var(--s1);
     background: var(--elevated);
     border-radius: var(--r);
     border: 1px solid var(--border-light);
@@ -120,9 +123,9 @@
   .longest-info {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--s1_5);
     font-size: 11px;
-    padding: 8px 10px;
+    padding: var(--s2) var(--s2_5);
     background: var(--elevated);
     border-radius: var(--r);
     border: 1px solid var(--border-light);
@@ -145,7 +148,8 @@
   .tracker-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    gap: var(--s1_5);
     font-size: 10px;
     color: var(--text-muted);
   }

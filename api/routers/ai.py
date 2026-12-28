@@ -1,7 +1,8 @@
+import asyncio
 import json
 import logging
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Annotated, cast
+from typing import Annotated, Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -20,7 +21,7 @@ from models.note import Note, NoteTag, Tag
 from pydantic import BaseModel, Field
 from services.ai_status import ai_module_available
 from services.auth_service import get_current_user
-from services.http_client import http_client
+from services.http_client import http_client, internal_headers
 from services.timezone_utils import get_local_today, get_user_tz, to_utc_datetime
 from services.usage_service import EVENT_FEATURE_USE, track_event
 from sqlalchemy import func, or_
@@ -84,18 +85,15 @@ class ClassifyRequest(BaseModel):
 
 
 @router.post("/classify")
-async def classify(req: ClassifyRequest):
+async def classify(req: ClassifyRequest) -> Any:
     if not await ai_module_available():
         return {**_ai_disabled_response("classify"), "note_id": req.note_id, "suggestions": []}
     async with http_client(timeout=30.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             r = await client.post(
                 f"{settings.ai_service_url}/classify",
                 json=req.model_dump(),
-                headers=headers,
+                headers=internal_headers(),
             )
             r.raise_for_status()
             return r.json()
@@ -140,7 +138,7 @@ def _derive_ai_status(health: dict) -> tuple[str, str | None]:
 
 
 @router.get("/usage")
-async def usage():
+async def usage() -> Any:
     if not await ai_module_available():
         return {
             **_ai_disabled_response("usage"),
@@ -149,9 +147,7 @@ async def usage():
             "ai_status_detail": "AI service disabled (AI_SERVICE_ENABLED=false)",
         }
     async with http_client(timeout=10.0) as client:
-        headers = {"X-Request-ID": get_correlation_id()}
-        if settings.internal_secret:
-            headers["X-Internal-Secret"] = settings.internal_secret
+        headers = internal_headers()
         try:
             r = await client.get(f"{settings.ai_service_url}/usage", headers=headers)
             r.raise_for_status()
@@ -184,19 +180,16 @@ async def cluster_notes(
     eps: float = Query(default=0.3, gt=0.0, le=2.0),
     min_samples: int = Query(default=3, ge=1, le=200),
     max_notes: int = Query(default=500, ge=1, le=2_000),
-):
+) -> Any:
     """Cluster notes by semantic similarity via the ai-service (#393)."""
     if not await ai_module_available():
         return {**_ai_disabled_response("cluster"), "clusters": [], "total_notes": 0}
     async with http_client(timeout=60.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             r = await client.post(
                 f"{settings.ai_service_url}/cluster",
                 params={"eps": eps, "min_samples": min_samples, "max_notes": max_notes},
-                headers=headers,
+                headers=internal_headers(),
             )
             r.raise_for_status()
             return r.json()
@@ -205,11 +198,44 @@ async def cluster_notes(
             return {"clusters": [], "total_notes": 0, "error": "AI service unreachable"}
 
 
+def _recap_db_payload(db: Session, target_date: str, start: datetime, end: datetime) -> dict:
+    """Gather the day's activity from the DB for /daily-recap — runs off the
+    event loop (``asyncio.to_thread``).
+
+    Only counts + titles are needed — count() and a title projection avoid
+    hydrating full Note rows (content bodies can be megabytes) for two
+    integers and ten strings (#1523).
+    """
+    notes_filter = (Note.created_at >= start, Note.created_at < end)
+    notes_created = db.query(Note).filter(*notes_filter).count()
+    notes_edited = (
+        db.query(Note).filter(Note.updated_at >= start, Note.updated_at < end, Note.created_at < start).count()
+    )
+
+    # XP and goals — query gamification events and goals
+    from models.goal import Goal
+
+    goals_completed = db.query(Goal).filter(Goal.completed_at >= start, Goal.completed_at < end).count()
+
+    note_titles = [row[0] for row in db.query(Note.title).filter(*notes_filter).order_by(Note.id.asc()).limit(10).all()]
+
+    return {
+        "date": target_date,
+        "notes_created": notes_created,
+        "notes_edited": notes_edited,
+        "xp_gained": 0,  # XP events not tracked per-day in the current schema
+        "streak_maintained": notes_created > 0,
+        "goals_completed": goals_completed,
+        "focus_time_minutes": 0,  # Pomodoro time not persisted server-side yet
+        "note_titles": note_titles,
+    }
+
+
 @router.post("/daily-recap")
 async def daily_recap(
     target_date: str | None = None,
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Generate an AI daily recap from the day's activity (#354).
 
     Gathers notes created, XP gained, goals completed, and focus time,
@@ -235,42 +261,15 @@ async def daily_recap(
     start = to_utc_datetime(day)
     end = to_utc_datetime(day + timedelta(days=1))
 
-    # Gather the day's activity from the DB. Only counts + titles are needed —
-    # count() and a title projection avoid hydrating full Note rows (content
-    # bodies can be megabytes) for two integers and ten strings (#1523).
-    notes_filter = (Note.created_at >= start, Note.created_at < end)
-    notes_created = db.query(Note).filter(*notes_filter).count()
-    notes_edited = (
-        db.query(Note).filter(Note.updated_at >= start, Note.updated_at < end, Note.created_at < start).count()
-    )
-
-    # XP and goals — query gamification events and goals
-    from models.goal import Goal
-
-    goals_completed = db.query(Goal).filter(Goal.completed_at >= start, Goal.completed_at < end).count()
-
-    note_titles = [row[0] for row in db.query(Note.title).filter(*notes_filter).order_by(Note.id.asc()).limit(10).all()]
-
-    payload = {
-        "date": target_date,
-        "notes_created": notes_created,
-        "notes_edited": notes_edited,
-        "xp_gained": 0,  # XP events not tracked per-day in the current schema
-        "streak_maintained": notes_created > 0,
-        "goals_completed": goals_completed,
-        "focus_time_minutes": 0,  # Pomodoro time not persisted server-side yet
-        "note_titles": note_titles,
-    }
+    # Sync DB aggregation runs off the event loop (``asyncio.to_thread``).
+    payload = await asyncio.to_thread(_recap_db_payload, db, target_date, start, end)
 
     async with http_client(timeout=60.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             r = await client.post(
                 f"{settings.ai_service_url}/daily-recap",
                 json=payload,
-                headers=headers,
+                headers=internal_headers(),
             )
             r.raise_for_status()
             return r.json()
@@ -353,6 +352,26 @@ def _append_message(
         session.title = content[:80]
     session.messages = msgs
     db.flush()
+
+
+def _chat_preamble(db: Session, user_id: int, req: "ChatRequest") -> ChatSession:
+    """Resolve the session and persist the new user turn — runs off the
+    event loop (``asyncio.to_thread``)."""
+    session = _get_or_create_session(db, user_id, req.session_id)
+    _append_message(db, session, "user", req.messages[-1].content)
+    db.commit()
+    return session
+
+
+def _persist_chat_reply(
+    db: Session,
+    session: ChatSession,
+    content: str,
+    extra: dict | None = None,
+) -> None:
+    """Append the assistant turn and commit — runs off the event loop."""
+    _append_message(db, session, "assistant", content, extra=extra)
+    db.commit()
 
 
 def _record_chat_usage(db: Session, user_id: int, session_id: int) -> None:
@@ -467,13 +486,6 @@ def _validate_chat_messages(req: ChatRequest) -> None:
         raise HTTPException(status_code=422, detail="last message must be from user")
 
 
-def _internal_headers() -> dict[str, str]:
-    headers = {"X-Request-ID": get_correlation_id()}
-    if settings.internal_secret:
-        headers["X-Internal-Secret"] = settings.internal_secret
-    return headers
-
-
 def _upstream_error_detail(exc: BaseException) -> str | None:
     """Extract the ``detail`` field from an upstream JSON error body (#1460).
 
@@ -491,7 +503,7 @@ def _upstream_error_detail(exc: BaseException) -> str | None:
         return None
 
 
-async def _read_upstream_detail(r) -> str | None:
+async def _read_upstream_detail(r: httpx.Response) -> str | None:
     """Best-effort read of a non-200 streaming response body for the SSE
     error frame (#1460)."""
     try:
@@ -510,7 +522,7 @@ async def chat(
     req: ChatRequest,
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Conversational AI assistant endpoint (#1131).
 
     Fetches the user's personal context (goals, streaks, XP, top tags, recent
@@ -527,11 +539,9 @@ async def chat(
         }
     _validate_chat_messages(req)
 
-    session = _get_or_create_session(db, user_id, req.session_id)
-    _append_message(db, session, "user", req.messages[-1].content)
-    db.commit()
+    session = await asyncio.to_thread(_chat_preamble, db, user_id, req)
 
-    context = _gather_chat_context(db)
+    context = await asyncio.to_thread(_gather_chat_context, db)
 
     async with http_client(timeout=60.0) as client:
         try:
@@ -541,7 +551,7 @@ async def chat(
                     "messages": [m.model_dump() for m in req.messages],
                     "context": context,
                 },
-                headers=_internal_headers(),
+                headers=internal_headers(),
             )
             r.raise_for_status()
             data = r.json()
@@ -550,14 +560,13 @@ async def chat(
             # doesn't dangle — history visibly shows the exchange failed.
             upstream_detail = _upstream_error_detail(exc)
             _record_ai_service_failure("chat", exc, detail=upstream_detail)
-            _append_message(
+            await asyncio.to_thread(
+                _persist_chat_reply,
                 db,
                 session,
-                "assistant",
                 _CHAT_ERROR_MESSAGE,
-                extra={"error": True, "status": "unavailable"},
+                {"error": True, "status": "unavailable"},
             )
-            db.commit()
             return {
                 "status": "unavailable",
                 "response": (
@@ -571,21 +580,19 @@ async def chat(
 
     answer = data.get("response") or ""
     if data.get("status") == "success" and answer:
-        _append_message(db, session, "assistant", answer)
-        db.commit()
-        _record_chat_usage(db, user_id, session.id)
+        await asyncio.to_thread(_persist_chat_reply, db, session, answer)
+        await asyncio.to_thread(_record_chat_usage, db, user_id, session.id)
     else:
         # Non-success upstream statuses (disabled / circuit_open / provider
         # error surfaced as 200-with-status) get an error-marked assistant
         # turn too — same no-dangling-user-message rule (#1460).
-        _append_message(
+        await asyncio.to_thread(
+            _persist_chat_reply,
             db,
             session,
-            "assistant",
             answer or _CHAT_ERROR_MESSAGE,
-            extra={"error": True, "status": data.get("status") or "error"},
+            {"error": True, "status": data.get("status") or "error"},
         )
-        db.commit()
     return {**data, "session_id": session.id}
 
 
@@ -594,7 +601,7 @@ async def chat_stream(
     req: ChatRequest,
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Streaming variant of /chat (#1131): proxies the ai-service SSE stream.
 
     Emits an ``event: session`` frame first so the client learns the
@@ -610,20 +617,18 @@ async def chat_stream(
         }
     _validate_chat_messages(req)
 
-    session = _get_or_create_session(db, user_id, req.session_id)
-    _append_message(db, session, "user", req.messages[-1].content)
-    db.commit()
+    session = await asyncio.to_thread(_chat_preamble, db, user_id, req)
     session_id = session.id
 
-    context = _gather_chat_context(db)
+    context = await asyncio.to_thread(_gather_chat_context, db)
     payload = {
         "messages": [m.model_dump() for m in req.messages],
         "context": context,
         "stream": True,
     }
-    headers = _internal_headers()
+    headers = internal_headers()
 
-    async def event_stream():
+    async def event_stream() -> Any:
         yield _sse("session", {"session_id": session_id})
         tokens: list[str] = []
         last_event = ""
@@ -691,11 +696,12 @@ async def chat_stream(
 
         answer = "".join(tokens).strip()
         if answer:
-            _persist_stream_reply(db, session_id, user_id, answer)
+            await asyncio.to_thread(_persist_stream_reply, db, session_id, user_id, answer)
         elif failed:
             # No assistant tokens were produced — persist an error-marked
             # reply so the user turn doesn't dangle (#1460).
-            _persist_stream_reply(
+            await asyncio.to_thread(
+                _persist_stream_reply,
                 db,
                 session_id,
                 user_id,
@@ -718,7 +724,7 @@ async def chat_stream(
 def chat_history(
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Return the user's most recent chat session so the UI can restore the
     conversation across reloads (#1131 AC2)."""
     session = _latest_session(db, user_id)
@@ -731,7 +737,7 @@ def chat_history(
 def clear_chat_history(
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Delete all of the user's chat sessions (the UI "clear conversation" action)."""
     db.query(ChatSession).filter(ChatSession.user_id == user_id).delete()
     db.commit()
@@ -773,38 +779,15 @@ def _aware_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
-@router.post("/plan-suggest")
-async def plan_suggest(
-    req: PlanSuggestRequest,
-    db: Session = Depends(get_db),
-    user_id: int = Depends(get_current_user),
-):
-    """AI planning suggestions (#1237): slot open tasks around busy blocks.
-
-    Builds the payload server-side — open calendar tasks (unscheduled NULL-date
-    tasks are the main candidates, plus scheduled-in-range ones the AI may
-    re-slot) and cached Google Calendar events as busy blocks — then forwards
-    to the ai-service. Always answers 200; ``available: false`` + ``reason``
-    when the AI side cannot produce suggestions.
-    """
-    if not await ai_module_available():
-        return {"suggestions": [], "available": False, "reason": "disabled"}
-
-    try:
-        week_start = datetime.strptime(req.week_start, "%Y-%m-%d").date()
-        week_end = datetime.strptime(req.week_end, "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
-    if week_end < week_start:
-        raise HTTPException(status_code=400, detail="week_end must be on or after week_start")
-    if (week_end - week_start).days > _PLAN_MAX_RANGE_DAYS:
-        raise HTTPException(status_code=400, detail=f"Planning range too large (max {_PLAN_MAX_RANGE_DAYS} days)")
-
-    try:
-        tz = ZoneInfo(req.timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        tz = get_user_tz()
-
+def _plan_suggest_db(
+    db: Session,
+    week_start: date,
+    week_end: date,
+    tz: ZoneInfo,
+    user_id: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load open tasks + busy blocks for /plan-suggest — runs off the event
+    loop (``asyncio.to_thread``). Returns ``(tasks_payload, busy_blocks)``."""
     open_tasks = (
         db.query(CalendarTask)
         .filter(
@@ -857,6 +840,44 @@ async def plan_suggest(
                 {"start": _aware_utc(e.start_at).isoformat(), "end": _aware_utc(e.end_at or e.start_at).isoformat()}
             )
 
+    return tasks_payload, busy_blocks
+
+
+@router.post("/plan-suggest")
+async def plan_suggest(
+    req: PlanSuggestRequest,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
+    """AI planning suggestions (#1237): slot open tasks around busy blocks.
+
+    Builds the payload server-side — open calendar tasks (unscheduled NULL-date
+    tasks are the main candidates, plus scheduled-in-range ones the AI may
+    re-slot) and cached Google Calendar events as busy blocks — then forwards
+    to the ai-service. Always answers 200; ``available: false`` + ``reason``
+    when the AI side cannot produce suggestions.
+    """
+    if not await ai_module_available():
+        return {"suggestions": [], "available": False, "reason": "disabled"}
+
+    try:
+        week_start = datetime.strptime(req.week_start, "%Y-%m-%d").date()
+        week_end = datetime.strptime(req.week_end, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    if week_end < week_start:
+        raise HTTPException(status_code=400, detail="week_end must be on or after week_start")
+    if (week_end - week_start).days > _PLAN_MAX_RANGE_DAYS:
+        raise HTTPException(status_code=400, detail=f"Planning range too large (max {_PLAN_MAX_RANGE_DAYS} days)")
+
+    try:
+        tz = ZoneInfo(req.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = get_user_tz()
+
+    # Sync DB reads run off the event loop (``asyncio.to_thread``).
+    tasks_payload, busy_blocks = await asyncio.to_thread(_plan_suggest_db, db, week_start, week_end, tz, user_id)
+
     payload = {
         "tasks": tasks_payload,
         "busy_blocks": busy_blocks,
@@ -868,13 +889,10 @@ async def plan_suggest(
 
     async with http_client(timeout=60.0) as client:
         try:
-            headers = {"X-Request-ID": get_correlation_id()}
-            if settings.internal_secret:
-                headers["X-Internal-Secret"] = settings.internal_secret
             r = await client.post(
                 f"{settings.ai_service_url}/plan-suggest",
                 json=payload,
-                headers=headers,
+                headers=internal_headers(),
             )
             r.raise_for_status()
             return r.json()

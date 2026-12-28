@@ -84,7 +84,7 @@
 
 <div class="stopwatch-panel">
   <div class="display">
-    <span class="sw-time mono" class:running={$stopwatch.running}>
+    <span class={['sw-time mono', { running: $stopwatch.running }]}>
       {formatStopwatch(displayMs)}
     </span>
     <div class="controls">
@@ -140,8 +140,8 @@
             </tr>
           {/if}
           {#each [...laps].reverse() as lap (lap.n)}
-            {@const d = delta(lap.n)}
-            <tr class:fastest={lap.n === bestWorst.fastest} class:slowest={lap.n === bestWorst.slowest}>
+            {const d = $derived(delta(lap.n))}
+            <tr class={{ fastest: lap.n === bestWorst.fastest, slowest: lap.n === bestWorst.slowest }}>
               <td class="mono">
                 {lap.n}
                 {#if lap.n === bestWorst.fastest}
@@ -151,7 +151,7 @@
                   <span class="tag-chip slow">{$t('timers.stopwatch.slowest')}</span>
                 {/if}
               </td>
-              <td class="mono delta" class:pos={d !== null && d > 0} class:neg={d !== null && d < 0}>
+              <td class={['mono delta', { pos: d !== null && d > 0, neg: d !== null && d < 0 }]}>
                 {d === null ? '—' : formatSignedDelta(d)}
               </td>
               <td class="mono">{formatStopwatch(lap.lapMs)}</td>

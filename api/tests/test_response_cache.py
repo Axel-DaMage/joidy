@@ -11,7 +11,7 @@ import unittest
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 import services.response_cache as response_cache_module
@@ -351,6 +351,137 @@ class TTLCacheEvictionTest(unittest.TestCase):
         func(3)  # at capacity, but 1 is stale → evict stale
         stats = cache.stats.snapshot()
         self.assertGreaterEqual(stats["evictions"], 1)
+
+
+class TTLCacheSingleFlightTest(unittest.TestCase):
+    """In-flight request coalescing (#2146): N concurrent identical misses
+    must execute the wrapped callable once and share its result."""
+
+    def test_concurrent_identical_misses_execute_once(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        cache = _TTLCache(ttl_seconds=60.0)
+        call_count = 0
+        count_lock = threading.Lock()
+        started = threading.Event()
+        release = threading.Event()
+        n = 10
+
+        @cache.decorator()
+        def expensive(x):
+            nonlocal call_count
+            with count_lock:
+                call_count += 1
+            started.set()
+            release.wait(timeout=5.0)
+            return x * 10
+
+        with ThreadPoolExecutor(max_workers=n) as pool:
+            futures = [pool.submit(expensive, 7) for _ in range(n)]
+            self.assertTrue(started.wait(timeout=5.0))
+            # Give the other workers a brief moment to enqueue behind the leader.
+            import time
+
+            time.sleep(0.05)
+            release.set()
+            results = [f.result(timeout=5.0) for f in futures]
+
+        self.assertEqual(results, [70] * n)
+        self.assertEqual(call_count, 1)
+        stats = cache.stats.snapshot()
+        self.assertEqual(stats["misses"], 1)
+        self.assertEqual(stats["hits"], n - 1)
+
+    def test_concurrent_distinct_keys_run_in_parallel(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        cache = _TTLCache(ttl_seconds=60.0)
+        barrier = threading.Barrier(2, timeout=5.0)
+
+        @cache.decorator()
+        def func(x):
+            # Both keys must enter concurrently to clear the barrier.
+            barrier.wait()
+            return x * 2
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(func, 1)
+            f2 = pool.submit(func, 2)
+            self.assertEqual(f1.result(timeout=5.0), 2)
+            self.assertEqual(f2.result(timeout=5.0), 4)
+
+    def test_leader_exception_propagates_and_subsequent_call_retries(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        cache = _TTLCache(ttl_seconds=60.0)
+        attempts = 0
+        started = threading.Event()
+        release = threading.Event()
+
+        @cache.decorator()
+        def flaky(x):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                started.set()
+                release.wait(timeout=5.0)
+                raise RuntimeError("boom")
+            return x + 1
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [pool.submit(flaky, 5) for _ in range(4)]
+            self.assertTrue(started.wait(timeout=5.0))
+            import time
+
+            time.sleep(0.05)
+            release.set()
+            errors = []
+            for f in futures:
+                with self.assertRaises(RuntimeError) as ctx:
+                    f.result(timeout=5.0)
+                errors.append(str(ctx.exception))
+
+        self.assertEqual(errors, ["boom"] * 4)
+        self.assertEqual(attempts, 1)
+        # Failed call must not poison cache or in_flight; next call succeeds.
+        self.assertEqual(flaky(5), 6)
+        self.assertEqual(attempts, 2)
+
+    def test_cache_clear_during_inflight_does_not_store_stale_value(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        cache = _TTLCache(ttl_seconds=60.0)
+        version = 1
+        started = threading.Event()
+        release = threading.Event()
+
+        @cache.decorator()
+        def read_value(x):
+            seen = version
+            if seen == 1:
+                started.set()
+                release.wait(timeout=5.0)
+            return (x, seen)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(read_value, "k")
+            self.assertTrue(started.wait(timeout=5.0))
+            f2 = pool.submit(read_value, "k")
+            import time
+
+            time.sleep(0.05)
+            version = 2
+            read_value.cache_clear()
+            release.set()
+            self.assertEqual(f1.result(timeout=5.0), ("k", 1))
+            self.assertEqual(f2.result(timeout=5.0), ("k", 1))
+
+        # Pre-clear value was not cached, so next call observes version 2.
+        self.assertEqual(read_value("k"), ("k", 2))
 
 
 if __name__ == "__main__":

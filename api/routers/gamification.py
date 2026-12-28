@@ -1,10 +1,11 @@
 import logging
+from typing import Any
 
 from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends
 from models.gamification import StreakRecord, UserStats, XPEvent
 from pydantic import BaseModel, Field
-from repositories import XPEventRepository
+from repositories import UserStatsRepository, XPEventRepository
 from services.gamification_engine import (
     PLANT_STAGES,
     GamificationResult,
@@ -24,12 +25,13 @@ MIN_POMODORO_XP_MINUTES = 20
 
 
 @ttl_cache(ignore_params={"db"})
-def _cached_stats(db: Session):
+def _cached_stats(db: Session) -> Any:
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
     if not stats:
-        # Auto-create on first access
-        stats = UserStats(id=1)
-        db.add(stats)
+        # Auto-create on first access — race-safe via the repository's
+        # get_or_create (#2139): a concurrent creator's unique violation is
+        # translated into re-reading the winner instead of a 500.
+        stats = UserStatsRepository(db).get_or_create()
         db.commit()
         db.refresh(stats)
 
@@ -73,18 +75,18 @@ register_cache_clearer(_cached_stats.cache_clear, groups={"gamification"})
 
 
 @router.get("/stats")
-def get_stats(db: Session = Depends(get_db)):
+def get_stats(db: Session = Depends(get_db)) -> Any:
     return _cached_stats(db)
 
 
 @router.get("/streak-history")
-def get_streak_history(days: int = 30, db: Session = Depends(get_db)):
+def get_streak_history(days: int = 30, db: Session = Depends(get_db)) -> Any:
     records = db.query(StreakRecord).order_by(StreakRecord.activity_date.desc()).limit(days).all()
     return [{"date": r.activity_date.isoformat(), "xp": r.xp_earned} for r in records]
 
 
 @ttl_cache(ignore_params={"db"})
-def _cached_recent_events(limit: int = 20, db: Session = Depends(get_db)):
+def _cached_recent_events(limit: int = 20, db: Session = Depends(get_db)) -> Any:
     events = db.query(XPEvent).order_by(XPEvent.created_at.desc()).limit(limit).all()
     return [
         {
@@ -96,7 +98,7 @@ def _cached_recent_events(limit: int = 20, db: Session = Depends(get_db)):
     ]
 
 
-def get_recent_events(limit: int = 20, db: Session = Depends(get_db)):
+def get_recent_events(limit: int = 20, db: Session = Depends(get_db)) -> Any:
     return _cached_recent_events(limit=limit, db=db)
 
 
@@ -104,7 +106,7 @@ register_cache_clearer(_cached_recent_events.cache_clear, groups={"gamification"
 
 
 @router.get("/recent-events")
-def get_recent_events_route(limit: int = 20, db: Session = Depends(get_db)):
+def get_recent_events_route(limit: int = 20, db: Session = Depends(get_db)) -> Any:
     if limit < 1:
         limit = 1
     if limit > 500:
@@ -116,7 +118,7 @@ def get_recent_events_route(limit: int = 20, db: Session = Depends(get_db)):
 def ping_activity(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Called when user opens the app — awards daily XP if not already done today."""
     gami = process_event(db, "daily_activity")
     invalidate_cache_groups("gamification")
@@ -158,7 +160,7 @@ def _enriched_stats_response(gami: GamificationResult, stats: UserStats | None) 
 
 
 @router.post("/pomodoro")
-def complete_pomodoro(data: PomodoroCompleteRequest, db: Session = Depends(get_db)):
+def complete_pomodoro(data: PomodoroCompleteRequest, db: Session = Depends(get_db)) -> Any:
     """Awards XP for a COMPLETED focus session.
 
     Anti-farm: only sessions of at least MIN_POMODORO_XP_MINUTES earn XP, and
@@ -196,7 +198,7 @@ def complete_pomodoro(data: PomodoroCompleteRequest, db: Session = Depends(get_d
 
 
 @router.post("/streak/freeze")
-def freeze_global_streak(db: Session = Depends(get_db)):
+def freeze_global_streak(db: Session = Depends(get_db)) -> Any:
     """Spend one stocked streak freeze to cover the current logical day (#1828).
 
     Global-scope counterpart of ``POST /personal-streaks/{id}/freeze`` — the

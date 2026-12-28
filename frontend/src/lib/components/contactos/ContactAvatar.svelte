@@ -19,14 +19,13 @@
 
 {#if contact.photo_url}
   <img
-    class="avatar"
-    class:avatar-lg={size === 'lg'}
+    class={['avatar', { 'avatar-lg': size === 'lg' }]}
     src={contact.photo_url}
     alt=""
     loading={lazy ? 'lazy' : undefined}
   />
 {:else}
-  <span class="avatar avatar-initials" class:avatar-lg={size === 'lg'}>
+  <span class={['avatar avatar-initials', { 'avatar-lg': size === 'lg' }]}>
     {contactInitials(name)}
   </span>
 {/if}

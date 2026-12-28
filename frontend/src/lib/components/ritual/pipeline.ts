@@ -19,6 +19,10 @@ export interface RitualContext {
   /** Today's mood already logged — MoodPicker selection or a pre-existing
    * `/mood` entry both satisfy the check-in. */
   moodLogged: boolean;
+  /** Check-in energy pick (1–5). The check-in UI lives inside Choose since
+   * #2086 owner review — the value still ships in the step `data` payload
+   * so it reaches `plan.checkin` and the daily note (#1809). */
+  energy: number | null;
   /** `GET /ritual/inbox` (#1811) is reachable. */
   inboxAvailable: boolean;
   /** Inbox items still awaiting triage. */
@@ -77,14 +81,6 @@ export const RITUAL_STEPS: RitualStepDef[] = [
     canContinue: () => true,
   },
   {
-    // 1 — mood + energy check-in. Continues once a mood is on record
-    // (a score picked now OR one already logged today).
-    id: 'checkin',
-    index: 1,
-    isApplicable: (ctx) => serverAllows('checkin', ctx),
-    canContinue: (ctx) => ctx.moodLogged,
-  },
-  {
     // 2 — brain dump + unified inbox triage (#1811). Not applicable when the
     // endpoint is unavailable or the merged list is empty (auto-skip).
     id: 'empty',
@@ -95,12 +91,19 @@ export const RITUAL_STEPS: RitualStepDef[] = [
     canContinue: () => true,
   },
   {
-    // 3 — 1 primary + N secondary (capped by the shortlist limit) + light tasks.
+    // 3 — 1 primary + N secondary (capped by the shortlist limit) + light
+    // tasks. The check-in (mood + energy) lives as a compact strip at the
+    // top of this step since #2086 owner review: when the server allows the
+    // check-in, continuing requires a mood on record AND an energy pick,
+    // and advancing still submits the payload through `startup/step` so it
+    // lands in `plan.checkin` (#1809).
     id: 'choose',
     index: 3,
     isApplicable: (ctx) => serverAllows('choose', ctx),
     canContinue: (ctx) =>
-      ctx.primaryGoalId !== null && ctx.secondaryGoalIds.length <= ctx.secondaryLimit,
+      ctx.primaryGoalId !== null &&
+      ctx.secondaryGoalIds.length <= ctx.secondaryLimit &&
+      (!serverAllows('checkin', ctx) || (ctx.moodLogged && ctx.energy !== null)),
   },
   {
     // 4 — locked scheduling (#1812). Always statically applicable: the step
@@ -143,6 +146,12 @@ export function applicableSteps(ctx: RitualContext): RitualStepDef[] {
  * string, or `null` → start at the first applicable step).
  * A persisted step that no longer applies resumes at the last applicable one.
  */
+/** A day with no free time left caps the suggestion at 0, which would leave
+ * every "add secondary" button dead: the cap is advice, so keep two slots. */
+export function effectiveSecondaryLimit(limit: number, source?: string): number {
+  return limit <= 0 && source === 'capacity' ? 2 : Math.max(0, limit);
+}
+
 export function resumeStepIndex(ctx: RitualContext): number {
   const steps = applicableSteps(ctx);
   if (steps.length === 0) return 0;
@@ -150,7 +159,18 @@ export function resumeStepIndex(ctx: RitualContext): number {
   if (!saved) return 0;
 
   const match = steps.findIndex((s) => s.id === saved);
+  // Focus picks live only in memory until the ritual completes, so a reload
+  // past Choose would land on an empty Schedule/Launch: pick again instead.
+  const choose = steps.findIndex((s) => s.id === 'choose');
+  if (ctx.primaryGoalId === null && choose >= 0 && match > choose) return choose;
   if (match >= 0) return match;
+  // Step ids retired mid-flow keep their resume target: a persisted
+  // 'checkin' pointer reopens Choose, where the check-in strip now lives.
+  const alias = saved === 'checkin' ? 'choose' : null;
+  if (alias) {
+    const aliasMatch = steps.findIndex((s) => s.id === alias);
+    if (aliasMatch >= 0) return aliasMatch;
+  }
   // Saved step no longer applies / unknown id → last applicable step.
   return steps.length - 1;
 }

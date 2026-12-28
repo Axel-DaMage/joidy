@@ -48,3 +48,33 @@ custom vault root monkeypatch `settings.obsidian_vault_path` themselves
   paths, `@pytest.mark.real_commit`) are wiped by the conftest probes —
   but filesystem writes are not: keep them inside the isolated vault or
   `tmp_path`.
+
+## Query-count regression harness (#2124)
+
+`api/tests/query_counter.py` provides a SQLAlchemy `before_cursor_execute`
+counter (exposed as the `query_counter` and `assert_num_queries` pytest
+fixtures in `api/tests/conftest.py`):
+
+- **Worker-thread coverage (#2160)**: listens at the `sqlalchemy.engine.Engine`
+  class level with a `threading.Lock`, so SQL statements executed off the event
+  loop via `asyncio.to_thread` or `SessionLocal()` are captured alongside
+  request-thread queries and tagged `[worker:<thread>]` in failure output.
+- **Transaction-control filtering**: `SAVEPOINT` / `RELEASE SAVEPOINT` /
+  `ROLLBACK TO SAVEPOINT` / `BEGIN` / `COMMIT` statements emitted by
+  `db_session`'s `create_savepoint` isolation are excluded by default so counts
+  reflect real SQL statements (opt in with `include_transaction_control=True`).
+- **Readable failures**: exceeding a budget raises `QueryBudgetExceededError`
+  (an `AssertionError` subclass) listing the actual vs budgeted count, overage,
+  and every numbered SQL statement executed.
+
+Explicit, measured per-endpoint SQL budgets live in `QUERY_BUDGETS` inside
+`api/tests/test_query_budgets.py` (covering the hot paths from #2016–#2019).
+List and aggregate endpoints also assert that the query count stays constant
+as the seeded row count grows to catch N+1 / eager-load regressions.
+
+When intentionally changing an endpoint's query plan:
+
+1. Measure the exact query count against PostgreSQL (`DATABASE_URL=postgresql+psycopg2://...`).
+2. Update the entry in `QUERY_BUDGETS` inside `api/tests/test_query_budgets.py`
+   and explain the delta in your PR description.
+

@@ -29,13 +29,18 @@ make migrate         # Alembic upgrade head (in api container)
 make db-backup       # pg_dump -Fc to data/backups/ (= `joidy backup`)
 make db-restore FILE=<dump> [FORCE=1]  # pg_restore a dump (= `joidy restore`)
 make backup-verify   # Round-trip: dump → restore to throwaway joidy_test_restore → health check
-make test            # test-api + test-ai + test-frontend
-make test-api        # PYTHONPATH=/app python -m unittest discover -s tests
-make test-ai         # ai-service pytest suite (tests/)
-make test-frontend   # cd frontend && npx playwright test
+make check           # Pre-PR gate: lint + test + version-check + icon-check
+make test            # test-api + test-ai + test-worker + test-cli + test-frontend[-check]
+make test-api        # api pytest in Docker: pytest -n auto --durations=20 --cov (xdist-parallel, per-worker DB, #996)
+make test-ai         # ai-service pytest suite (tests/, -n auto)
+make test-worker     # worker coverage run -m unittest discover -s tests (floor 60, = worker-tests.yml)
+make test-cli        # cli/tests pytest in isolated .venv-cli (= cli-tests CI job)
+make test-frontend   # frontend vitest unit tests in Docker (npm run test:run)
+make test-frontend-e2e  # frontend Playwright E2E in Docker (requires `make dev` running)
 make lint            # CI-parity lint on host (no Docker): compileall + ruff + ruff format --check
-                     # + mypy per service + bandit + frontend svelte-check — scripts/lint.sh
+                     # + mypy per service + bandit + frontend svelte-check + docs-check — scripts/lint.sh
 make lint-api        # Docker fallback: compileall syntax check only
+make api-docs        # Regenerate the endpoint index in docs/api.md from OpenAPI (CI fails when stale, #1999)
 make sbom            # SPDX + CycloneDX SBOMs + THIRD-PARTY-NOTICES into ./sbom/ (scripts/generate_sbom.sh)
 ```
 
@@ -101,8 +106,8 @@ main.py → routers/*.py → services/*.py → models/*.py
 - **routers/**: 31 HTTP routers (`notes.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 6 more under `routers/integrations/`, Pydantic validation only
 - **services/**: 49 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
-- **alembic/versions/**: 40 migration files (`make migrate`)
-- **tests/**: 118 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **alembic/versions/**: 42 migration files (`make migrate`)
+- **tests/**: 122 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`
@@ -129,6 +134,9 @@ Three concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debou
 - Never hardcode radius values (`6px`, `10px`) on bordered elements; use `var(--r)`.
   Enforced for `.svelte` files (`<style>` and literal `style=""`) by the ESLint rule `joidy/no-hardcoded-border-radius`
   (`frontend/eslint-rules/`, #2046). Pills (`999px`/`var(--r-full)`), hairlines (≤3px), `%` and `em` radii are allowed.
+  The companion rule `joidy/no-hardcoded-design-values` (#2118, warn + eslint-baseline ratchet) additionally flags
+  px radii on unbordered elements, hex color literals outside token definitions, and sub-40px tap targets on
+  interactive elements.
 - Outer view spacing standard: the view body uses `padding: var(--s3)` and nothing else — no margins, and inner layout containers must not add their own horizontal padding (analytics `.ad-body` is the reference).
 - Flat divider lines (`border-right`/`border-bottom` on one edge) are only for the app shell chrome; interior panels are always boxed.
 - Page tabs belong in the global app header via `$lib/stores/appHeader.ts` (tabs + trailing controls), not in in-page header bars.
@@ -178,7 +186,9 @@ When working as an autonomous coding agent on this codebase:
 
 ## Testing Quirks
 - Uses `pytest` for API tests (`pytest` discover under `api/tests/`), with `unittest` style fixtures in `conftest.py`
+- Query-count regression budgets (#2124): `api/tests/query_counter.py` (fixtures `query_counter` / `assert_num_queries` in `api/tests/conftest.py`) enforces measured per-endpoint SQL budgets and O(1) scaling in `api/tests/test_query_budgets.py`, including `asyncio.to_thread` worker queries — see `api/tests/README.md` before changing a budget.
 - Single test: `docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api pytest tests/test_file.py`
+- `make e2e-local` reproduces the CI e2e stack on the host (compose dev stack + `docker-compose.e2e-ci.yml` + the same env/health gating as `boot-joidy-stack`, Playwright run host-side with the CI env vars). `SHARD=n/M` replays one CI shard leg, `KEEP_UP=1` leaves the stack up for iteration, `ARGS="..."` passes extra playwright flags. Runs under its own `joidy-e2e-local` compose project, so teardown never touches a `make dev` database (#2135).
 - Ruff config exists in `pyproject.toml` + `.pre-commit-config.yaml`. CI checks `compileall`, `ruff check` + `ruff format --check`, `mypy` (per service), `bandit`, `pytest`, `npm run check`, `npm run lint` (eslint), `npm run build`, and Docker build — `make lint` reproduces the cheap ones on the host.
 - Frontend lint gate is **eslint only** (`npm run lint` runs in the `frontend-check` CI job). Prettier was removed (#1257): the tree was never prettier-clean and the config/deps were never executed — do not re-add it without a full-tree format plan.
 
@@ -341,7 +351,7 @@ GitHub Actions CI runs automatically for **all** pull requests, including forks 
 
 ### Workflow audit (safe for fork PRs)
 
-The workflows that trigger on `pull_request` (`ci.yml`, `worker-tests.yml`, `dist-smoke.yml`) run in the **fork's context** — they have no access to repository secrets. This is the safe trigger for untrusted code. (The standalone `ai-service-tests.yml` was removed in #1254 — the ai-service suite runs once inside `ci.yml`.)
+The workflows that trigger on `pull_request` (`ci.yml`, `dist-smoke.yml`) run in the **fork's context** — they have no access to repository secrets. This is the safe trigger for untrusted code. (The standalone `ai-service-tests.yml` (#1254) and `worker-tests.yml` (#2032) workflows were folded into `ci.yml`.)
 
 `dist-smoke.yml` (#1253) smoke-tests the distribution channels on PRs that touch `scripts/` or `aur/`: `bash -n` + shellcheck on the shell scripts, `install.sh` in clean ubuntu/archlinux containers with a mocked `git clone` (asserts the `joidy` shim lands on PATH and `joidy --help` exits 0), pwsh parse + PSScriptAnalyzer + a real `install.ps1` run on `windows-latest`, `makepkg --printsrcinfo` diff against `aur/.SRCINFO`, and a dry-run of `release.yml`'s version-bump block.
 

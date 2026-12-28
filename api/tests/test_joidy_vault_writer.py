@@ -20,7 +20,7 @@ from sqlalchemy.orm import sessionmaker
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from config import settings
@@ -91,7 +91,7 @@ class VaultWriterTestBase(unittest.TestCase):
 class GetVaultPathTest(VaultWriterTestBase):
     def test_returns_path_when_vault_exists(self) -> None:
         path = get_vault_path()
-        self.assertIsNotNone(path)
+        assert path is not None
         self.assertTrue(path.exists())
 
     def test_returns_none_when_vault_not_set(self) -> None:
@@ -106,7 +106,7 @@ class GetVaultPathTest(VaultWriterTestBase):
 class GetObjectivesDirTest(VaultWriterTestBase):
     def test_creates_objectives_dir(self) -> None:
         obj_dir = get_objectives_dir()
-        self.assertIsNotNone(obj_dir)
+        assert obj_dir is not None
         self.assertTrue(obj_dir.exists())
         self.assertEqual(obj_dir.name, OBJECTIVES_DIR)
 
@@ -166,6 +166,7 @@ class UpdateGoalFileTest(VaultWriterTestBase):
         self.assertTrue(result)
 
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         files = list(obj_dir.glob("1_*.md"))
         self.assertEqual(len(files), 1)
         content = files[0].read_text(encoding="utf-8")
@@ -179,6 +180,7 @@ class UpdateGoalFileTest(VaultWriterTestBase):
         update_goal_file(2, "Updated Title", "Updated content", {"state": "COMPLETED"})
 
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         files = list(obj_dir.glob("2_*.md"))
         self.assertEqual(len(files), 1)
         content = files[0].read_text(encoding="utf-8")
@@ -189,6 +191,7 @@ class UpdateGoalFileTest(VaultWriterTestBase):
     def test_metadata_none_values_excluded(self) -> None:
         update_goal_file(3, "Goal", "Body", {"note_id": None, "tag_id": 5})
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         content = list(obj_dir.glob("3_*.md"))[0].read_text(encoding="utf-8")
         self.assertNotIn("note_id", content)
         self.assertIn("tag_id: 5", content)
@@ -204,13 +207,14 @@ class ReadGoalFileTest(VaultWriterTestBase):
         # Write a goal file directly with frontmatter title (the format
         # _parse_goal_content expects for title extraction).
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         filepath = obj_dir / "5_readable-goal.md"
         filepath.write_text(
             "---\ngoal_id: 5\ntitle: Readable Goal\nstate: ACTIVE\n---\n# Readable Goal\n\nContent here",
             encoding="utf-8",
         )
         parsed = read_goal_file(5)
-        self.assertIsNotNone(parsed)
+        assert parsed is not None
         self.assertEqual(parsed["title"], "Readable Goal")
         self.assertEqual(parsed["content"], "Content here")
         self.assertEqual(parsed["state"], "ACTIVE")
@@ -218,13 +222,14 @@ class ReadGoalFileTest(VaultWriterTestBase):
     def test_reads_goal_file_with_heading_title(self) -> None:
         """When no frontmatter title, the H1 heading is used as fallback."""
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         filepath = obj_dir / "6_heading-title.md"
         filepath.write_text(
             "---\ngoal_id: 6\n---\n# Heading Title\n\nBody text",
             encoding="utf-8",
         )
         parsed = read_goal_file(6)
-        self.assertIsNotNone(parsed)
+        assert parsed is not None
         self.assertEqual(parsed["title"], "Heading Title")
         self.assertEqual(parsed["content"], "Body text")
 
@@ -242,6 +247,7 @@ class DeleteGoalFileTest(VaultWriterTestBase):
         self.assertTrue(delete_goal_file(7))
 
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         self.assertEqual(len(list(obj_dir.glob("7_*.md"))), 0)
 
     def test_returns_false_when_goal_not_found(self) -> None:
@@ -263,6 +269,7 @@ class WriteObjectivesTest(VaultWriterTestBase):
             self.assertTrue(result)
 
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         files = sorted(obj_dir.glob("*.md"))
         self.assertEqual(len(files), 2)
         content1 = files[0].read_text(encoding="utf-8")
@@ -287,7 +294,7 @@ class WriteObjectivesTest(VaultWriterTestBase):
 
         with self.Session() as verify:
             goal = verify.get(Goal, 1)
-            self.assertIsNotNone(goal)
+            assert goal is not None
             self.assertEqual(goal.source_path, "Objetivos/1_first-goal.md")
 
 
@@ -364,6 +371,7 @@ class RestoreGoalsFromVaultTest(VaultWriterTestBase):
         # Write a joidy_managed goal file directly with frontmatter title
         # (the format restore_goals_from_vault expects).
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         (obj_dir / "10_restored-goal.md").write_text(
             "---\n"
             "goal_id: 10\n"
@@ -390,12 +398,13 @@ class RestoreGoalsFromVaultTest(VaultWriterTestBase):
             self.assertEqual(result["skipped"], 0)
 
             goal = db.query(Goal).filter(Goal.id == 10).first()
-            self.assertIsNotNone(goal)
+            assert goal is not None
             self.assertEqual(goal.title, "Restored Goal")
             self.assertEqual(goal.description, "Description")
 
     def test_skips_existing_goals(self) -> None:
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         (obj_dir / "11_existing-goal.md").write_text(
             "---\ngoal_id: 11\njoidy_managed: true\ntitle: Vault Goal\n---\n# Vault Goal\n\nDesc",
             encoding="utf-8",
@@ -409,10 +418,12 @@ class RestoreGoalsFromVaultTest(VaultWriterTestBase):
             self.assertEqual(result["skipped"], 1)
 
             goal = db.query(Goal).filter(Goal.id == 11).first()
+            assert goal is not None
             self.assertEqual(goal.title, "Already in DB")
 
     def test_ignores_unmanaged_files(self) -> None:
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         (obj_dir / "manual_note.md").write_text("---\n---\n# Manual Note\n\nNot joidy managed", encoding="utf-8")
 
         with self.Session() as db:
@@ -430,6 +441,7 @@ class FilePathHandlingTest(VaultWriterTestBase):
     def test_goal_file_uses_slugified_filename(self) -> None:
         update_goal_file(20, "My Complex Goal Title!", "Content", {})
         obj_dir = get_objectives_dir()
+        assert obj_dir is not None
         files = list(obj_dir.glob("20_*.md"))
         self.assertEqual(len(files), 1)
         self.assertIn("my-complex-goal-title", files[0].name)
@@ -529,6 +541,44 @@ class EventDrivenDailyTest(VaultWriterTestBase):
         self.assertIn("Pomodoros completados: **1**", content)
         self.assertIn("Minutos de foco: **25**", content)
         self.assertIn("Retrospectiva: Good day", content)
+
+    def test_pomodoro_progress_respects_logical_day_cutoff(self) -> None:
+        """Pomodoro counting is filtered in SQL by the cutoff-aware logical
+        day bounds (#2016): a pomodoro at 02:00 the next morning still belongs
+        to the previous logical day (default cutoff 04:00), one at 05:00
+        already belongs to the next."""
+        target = date(2025, 6, 15)
+        with self.Session() as db:
+            db.add_all(
+                [
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 25}',
+                        created_at=datetime(2025, 6, 15, 12, tzinfo=UTC),
+                    ),
+                    # 02:00 on the 16th — before the 04:00 cutoff, still the 15th.
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 30}',
+                        created_at=datetime(2025, 6, 16, 2, tzinfo=UTC),
+                    ),
+                    # 05:00 on the 16th — past the cutoff, belongs to the 16th.
+                    XPEvent(
+                        event_type="pomodoro_completed",
+                        xp=15,
+                        metadata_json='{"duration_minutes": 50}',
+                        created_at=datetime(2025, 6, 16, 5, tzinfo=UTC),
+                    ),
+                ]
+            )
+            db.commit()
+            self.assertTrue(write_daily(db, target_date=target))
+
+        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        self.assertIn("Pomodoros completados: **2**", content)
+        self.assertIn("Minutos de foco: **55**", content)
 
     def test_daily_renders_checkin_energy(self) -> None:
         """The check-in step's energy (plan_json.checkin, #1809) lands in the

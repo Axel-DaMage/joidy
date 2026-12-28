@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { History } from '$lib/icons';
   import { evaluateExpression } from '$lib/utils/mathEval';
 
@@ -87,7 +88,7 @@
 <div class="scientific-calc">
   <div class="calc-display">
     <div class="calc-history"><History size={10} /></div>
-    <input class="calc-input" bind:value={calcInput} oninput={evaluateCalc} placeholder="0" aria-label="Calculator" />
+    <input class="calc-input" bind:value={calcInput} oninput={evaluateCalc} placeholder="0" aria-label={$t('notesPage.calculator')} />
     <div class="calc-res">{calcResult}</div>
   </div>
   <div class="calc-grid">
@@ -232,7 +233,7 @@
   }
   .calc-btn.equals {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-weight: 700;
   }
   .calc-btn.equals:hover {

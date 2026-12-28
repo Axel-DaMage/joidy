@@ -144,6 +144,16 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
+    ignore:
+      # Node runtime bumps (22 -> 24+) are deliberate, coordinated
+      # decisions across CI, package.json engines and Docker — not routine
+      # maintenance (#2036). Unpinned bumps (e.g. #1788 to 26-slim) caused
+      # production to drift from CI's Node 22 LTS pin. Digest/patch updates
+      # for the pinned 22-slim tag still flow.
+      - dependency-name: "node"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
     groups:
       docker-images:
         patterns:

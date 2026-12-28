@@ -14,7 +14,6 @@
   } from '$lib/utils/goalTriage';
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
-  import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
 
   interface Props {
@@ -25,10 +24,13 @@
     onOpen?: (goal: Goal) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     getGoalColor?: (goal: Goal) => string;
+    /** "Capture a thought" action on the empty-state explainer — the page
+     *  wires it to the new-goal panel (which can save straight to inbox). */
+    onCapture?: () => void;
   }
 
   // eslint-disable-next-line prefer-const -- destructure includes $bindable props rebound inside this component; must stay let
-  let { goals = $bindable(), loading = false, onOpen, getGoalColor = () => 'var(--accent)' }: Props = $props();
+  let { goals = $bindable(), loading = false, onOpen, getGoalColor = () => 'var(--accent)', onCapture }: Props = $props();
 
   const items = $derived(inboxGoals(goals));
 
@@ -146,12 +148,36 @@
       {/each}
     </div>
   {:else if items.length === 0}
+    <!-- Reachable only via a stale deep link — the header tab auto-hides when
+         the inbox is empty (#2089). Explainer salvaged from the deprecated
+         execution onboarding: teach the capture → triage → work flow with a
+         single action instead of a bare EmptyState. -->
     <div class="inbox-empty-wrap">
-      <EmptyState title={$t('goalsPage.inboxEmpty')} message={$t('goalsPage.inboxEmptyHint')}>
-        {#snippet icon()}
-          <Inbox size={36} />
-        {/snippet}
-      </EmptyState>
+      <div class="onboarding card">
+        <div class="onboarding-icon"><Inbox size={36} /></div>
+        <h4>{$t('goalsPage.inboxOnboardingTitle')}</h4>
+        <p class="onboarding-hint">{$t('goalsPage.inboxOnboardingHint')}</p>
+        <ol class="steps">
+          <li>
+            <strong>1 · {$t('goalsPage.inboxStepCapture')}</strong>
+            <span>{$t('goalsPage.inboxStepCaptureHint')}</span>
+          </li>
+          <li>
+            <strong>2 · {$t('goalsPage.inboxStepTriage')}</strong>
+            <span>{$t('goalsPage.inboxStepTriageHint')}</span>
+          </li>
+          <li>
+            <strong>3 · {$t('goalsPage.inboxStepWork')}</strong>
+            <span>{$t('goalsPage.inboxStepWorkHint')}</span>
+          </li>
+        </ol>
+        {#if onCapture}
+          <button class="btn btn-primary" onclick={onCapture}>
+            <Inbox size={14} />
+            {$t('goalsPage.inboxCaptureAction')}
+          </button>
+        {/if}
+      </div>
     </div>
   {:else}
     <div class="inbox-list">
@@ -162,10 +188,9 @@
         <span></span>
       </div>
       {#each items as goal (goal.id)}
-        {@const sel = triageFor(goal)}
+        {const sel = $derived(triageFor(goal))}
         <div
-          class="inbox-card"
-          class:busy={busyIds.has(goal.id)}
+          class={['inbox-card', { busy: busyIds.has(goal.id) }]}
           style="--goal-color: {getGoalColor(goal)}"
         >
           <div class="inbox-card-main">
@@ -188,11 +213,10 @@
             <span class="control-label">{$t('goalsPage.contextLabel')}</span>
             <div class="triage-group" role="group" aria-label={$t('goalsPage.contextLabel')}>
               {#each GOAL_CONTEXTS as ctx (ctx)}
-                {@const CtxIcon = CONTEXT_ICONS[ctx]}
+                {const CtxIcon = $derived(CONTEXT_ICONS[ctx])}
                 <button
                   type="button"
-                  class="triage-chip"
-                  class:active={sel.context === ctx}
+                  class={['triage-chip', { active: sel.context === ctx }]}
                   onclick={() => setContext(goal, ctx)}
                   title={$t(`goalsPage.${CONTEXT_HINTS[ctx]}`)}
                   aria-pressed={sel.context === ctx}
@@ -210,8 +234,7 @@
               {#each INBOX_PRIORITIES as p (p)}
                 <button
                   type="button"
-                  class="triage-chip prio-chip"
-                  class:active={sel.priority === p}
+                  class={['triage-chip prio-chip', { active: sel.priority === p }]}
                   onclick={() => setPriority(goal, p)}
                   aria-pressed={sel.priority === p}>{p}</button
                 >
@@ -358,6 +381,68 @@
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  /* ── Empty-state explainer (#2089) — salvaged from the deprecated
+     execution onboarding (routes/goals/ejecucion). */
+  .onboarding {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+    padding: var(--s5);
+    max-width: 520px;
+  }
+
+  .onboarding-icon {
+    color: var(--xp);
+    opacity: 0.6;
+  }
+
+  .onboarding h4 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .onboarding-hint {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+  }
+
+  .steps li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s2) var(--s3);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--elevated);
+  }
+
+  .steps strong {
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+
+  .steps span {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .onboarding .btn {
+    align-self: flex-start;
+    text-decoration: none;
   }
 
   .inbox-card {

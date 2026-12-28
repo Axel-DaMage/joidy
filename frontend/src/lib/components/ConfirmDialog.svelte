@@ -10,6 +10,7 @@
     message = '',
     confirmLabel = '',
     danger = false,
+    portal = false,
     onConfirm,
     onClose,
   }: {
@@ -18,6 +19,7 @@
     message?: string;
     confirmLabel?: string;
     danger?: boolean;
+    portal?: boolean;
     onConfirm?: () => void;
     onClose?: () => void;
   } = $props();
@@ -32,11 +34,11 @@
   }
 </script>
 
-<ModalDialog {open} {title} size="sm" onClose={close}>
+<ModalDialog {open} {title} size="sm" {portal} onClose={close}>
   <p class="confirm-message">{message}</p>
   {#snippet footer()}
     <button class="btn ghost" type="button" onclick={close}>{$t('common.cancel')}</button>
-    <button class="btn" class:danger type="button" onclick={confirm}>
+    <button class={['btn', { danger }]} type="button" onclick={confirm}>
       {confirmLabel || $t('common.delete')}
     </button>
   {/snippet}
@@ -69,7 +71,7 @@
   .btn.danger {
     background: var(--error);
     border-color: var(--error);
-    color: #fff;
+    color: var(--surface);
   }
 
   .btn.danger:hover {

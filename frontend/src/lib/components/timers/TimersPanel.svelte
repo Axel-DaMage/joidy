@@ -17,6 +17,7 @@
   } from '$lib/stores/pomodoro';
   import { logger } from '$lib/utils/logger';
   import { rise, staggerDelay } from '$lib/utils/motion';
+  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
   import PresetChips from './PresetChips.svelte';
   import ProgressRing from './ProgressRing.svelte';
@@ -106,6 +107,33 @@
 
   let goals = $state<Goal[]>([]);
   let notes = $state<Note[]>([]);
+  let deletingTimerId = $state<string | null>(null);
+
+  const deletingTimer = $derived(
+    deletingTimerId ? ($timers.find((tm) => tm.id === deletingTimerId) ?? null) : null
+  );
+  const deletingTimerMessage = $derived.by(() => {
+    if (!deletingTimer) return '';
+    const trimmedLabel = deletingTimer.label.trim();
+    if (deletingTimer.status === 'done') {
+      return trimmedLabel
+        ? $t('timers.timer.deleteConfirmMessageDoneNamed', { values: { label: trimmedLabel } })
+        : $t('timers.timer.deleteConfirmMessageDoneUnnamed');
+    }
+    const remaining = formatHMS($timersRemaining.get(deletingTimer.id) ?? deletingTimer.remainingMs);
+    return trimmedLabel
+      ? $t('timers.timer.deleteConfirmMessageNamed', {
+          values: { label: trimmedLabel, remaining },
+        })
+      : $t('timers.timer.deleteConfirmMessageUnnamed', { values: { remaining } });
+  });
+
+  function confirmDeleteTimer() {
+    if (deletingTimerId) {
+      removeTimer(deletingTimerId);
+    }
+    deletingTimerId = null;
+  }
 
   onMount(() => {
     // Linked-entity pickers are best-effort: offline/API errors just leave
@@ -222,8 +250,7 @@
       <div class="opt swatches" role="group" aria-label={$t('timers.timer.color')}>
         <button
           type="button"
-          class="swatch default"
-          class:on={color === null}
+          class={['swatch default', { on: color === null }]}
           title={$t('timers.timer.colorDefault')}
           aria-label={$t('timers.timer.colorDefault')}
           aria-pressed={color === null}
@@ -231,8 +258,7 @@
         {#each COLOR_SWATCHES as c (c)}
           <button
             type="button"
-            class="swatch"
-            class:on={color === c}
+            class={['swatch', { on: color === c }]}
             style:background={c}
             title={c}
             aria-label={c}
@@ -335,10 +361,9 @@
         </div>
       {/if}
       {#each $timers as tm, i (tm.id)}
-        {@const remaining = $timersRemaining.get(tm.id) ?? tm.remainingMs}
+        {const remaining = $derived($timersRemaining.get(tm.id) ?? tm.remainingMs)}
         <div
-          class="timer-card"
-          class:done={tm.status === 'done'}
+          class={['timer-card', { done: tm.status === 'done' }]}
           style:border-color={tm.status === 'done' && tm.color ? tm.color : null}
           in:rise={{ delay: staggerDelay(i + 1, { step: 40 }) }}
         >
@@ -346,7 +371,7 @@
             type="button"
             class="close"
             aria-label={$t('common.delete')}
-            onclick={() => removeTimer(tm.id)}><X size={13} /></button
+            onclick={() => (deletingTimerId = tm.id)}><X size={13} /></button
           >
           <ProgressRing
             progress={progress(tm, remaining)}
@@ -433,6 +458,16 @@
   {/if}
 </div>
 
+<ConfirmDialog
+  open={deletingTimer !== null}
+  title={$t('timers.timer.deleteConfirmTitle')}
+  message={deletingTimerMessage}
+  confirmLabel={$t('common.delete')}
+  danger
+  onConfirm={confirmDeleteTimer}
+  onClose={() => (deletingTimerId = null)}
+/>
+
 <style>
   .timers-panel {
     display: flex;
@@ -514,8 +549,16 @@
   }
   .note-wrap {
     flex: 1;
-    min-width: 150px;
-    max-width: 220px;
+    min-width: 180px;
+    max-width: 260px;
+  }
+  /* The picker's intrinsic input width used to spill over the XP checkbox. */
+  .note-wrap :global(:is(.nlp-picker, .nlp-selected)) {
+    flex: 1;
+    min-width: 0;
+  }
+  .note-wrap :global(input) {
+    min-width: 0;
   }
   .check {
     cursor: pointer;

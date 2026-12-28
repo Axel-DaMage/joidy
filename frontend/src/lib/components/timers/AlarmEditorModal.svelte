@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { untrack } from 'svelte';
   import { backdropIn, dialogIn } from '$lib/utils/motion';
   import { X } from '$lib/icons';
@@ -92,7 +93,7 @@
     tabindex="-1"
     aria-label={$t('timers.alarm.editorTitle')}
     transition:dialogIn={{ duration: 200 }}
-    use:focusTrap={{ onEscape: onClose }}
+    {@attach fromAction(focusTrap, () => ({ onEscape: onClose }))}
     onclick={(e) => e.stopPropagation()}
     onkeydown={onKeydown}
   >
@@ -139,8 +140,7 @@
         {#each DOW_ORDER as d (d)}
           <button
             type="button"
-            class="dow-chip"
-            class:on={days.includes(d)}
+            class={['dow-chip', { on: days.includes(d) }]}
             aria-pressed={days.includes(d)}
             onclick={() => toggleDay(d)}>{$t(`timers.dow.${DOW_KEYS[d]}`)}</button
           >

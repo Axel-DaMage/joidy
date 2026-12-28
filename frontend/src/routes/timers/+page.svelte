@@ -43,9 +43,9 @@
         }
       },
       tabs: [
-        { id: 'timers', label: $t('timers.tabs.timers'), icon: Timer },
-        { id: 'stopwatch', label: $t('timers.tabs.stopwatch'), icon: Hourglass },
-        { id: 'alarms', label: $t('timers.tabs.alarms'), icon: AlarmClock },
+        { id: 'timers', label: $t('timers.sections.timers'), icon: Timer },
+        { id: 'stopwatch', label: $t('timers.sections.stopwatch'), icon: Hourglass },
+        { id: 'alarms', label: $t('timers.sections.alarms'), icon: AlarmClock },
       ],
     });
   });
