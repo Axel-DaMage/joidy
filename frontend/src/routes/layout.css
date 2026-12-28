@@ -255,6 +255,18 @@
       transform: rotate(360deg);
     }
   }
+  .header-xp {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font-size: 13px;
+    color: var(--xp);
+  }
+  @media (max-width: 480px) {
+    .header-xp {
+      display: none;
+    }
+  }
   .app-header .logo {
     user-select: none;
     font-size: 15px;
