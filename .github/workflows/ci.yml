@@ -941,6 +941,9 @@ jobs:
           name: e2e-stack-images
           path: ${{ runner.temp }}/e2e-stack-images.tar
           retention-days: 1
+          # Level 1 (fast gzip) cuts single-threaded upload compression CPU
+          # on the ~400 MB image tar while keeping most of the size win (#2136).
+          compression-level: 1
           # A failed upload must not silently fall back to a 12-leg rebuild —
           # fail loudly so the run is retried instead of paying 12 cold builds.
           if-no-files-found: error
@@ -980,22 +983,19 @@ jobs:
       # fixed cost (especially on cold caches, where every leg used to pay
       # a full ~4-min build). extra-env adds the deterministic AUTH_PASSWORD
       # the e2e login helper needs.
+      # No `cache: 'npm'` here: frontend-deps below caches frontend/node_modules
+      # directly, so npm ci is skipped on cache hits and restoring ~/.npm on
+      # every shard leg was pure overhead (#2136).
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
 
-      # node_modules + vite pre-bundle BEFORE the stack boots: the e2e-ci
-      # compose override bind-mounts ./frontend/node_modules into the
-      # container, so these must be populated before `compose up`. The
-      # pre-warmed .vite/deps cache then skips the dev server's cold
-      # optimize pass (the dominant chunk of the old ~30s frontend wait).
-      # Lockfile-keyed cache (#2010): a hit restores node_modules including
-      # node_modules/.vite, so both `npm ci` and the cold optimize pass
-      # are skipped on every shard.
-      - name: Cache frontend node_modules (+ vite bundle)
+      # Populate node_modules BEFORE the stack boots: the e2e-ci compose
+      # override bind-mounts ./frontend/node_modules into the container so
+      # `compose up` skips the image->volume copy. Lockfile-keyed cache
+      # (#2010): a hit skips `npm ci` on every shard.
+      - name: Cache frontend node_modules
         id: frontend-deps
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1007,10 +1007,6 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Pre-warm vite dependency bundle
-        working-directory: frontend
-        run: npx vite optimize || echo "::warning::vite optimize failed — the dev server will optimize on boot"
-
       - name: Download e2e image archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1020,9 +1016,15 @@ jobs:
       # --no-build in boot-joidy-stack's `compose up` turns a missing
       # joidy-*:dev tag into a loud failure rather than a silent local
       # rebuild, so a truncated archive can never slip through.
+      # Overlap the postgres image pull with `docker load` so boot-joidy-stack
+      # starts postgres immediately instead of paying ~5-6s serially (#2136).
       - name: Load e2e images into the daemon
         run: |
+          POSTGRES_PASSWORD=joidy-ci INTERNAL_SECRET=joidy-ci-internal \
+            docker compose -f docker-compose.yml pull -q postgres &
+          PULL_PID=$!
           docker load -i "$RUNNER_TEMP/e2e-stack-images.tar"
+          wait "$PULL_PID"
           docker image ls --filter 'reference=joidy-*' --filter 'reference=d4mag3/joidy-*'
 
       - name: Boot dev stack and verify API health
@@ -1054,21 +1056,26 @@ jobs:
         working-directory: frontend
         run: npx playwright install-deps chromium
 
-      # Idempotent: a no-op when the restored binaries match the pinned
-      # version, so it doubles as a cache-integrity check on hits.
+      # Exact lockfile-keyed cache hit already contains the exact pinned
+      # chromium revision; fallback restore-keys hits have cache-hit != 'true'
+      # and still run install to fetch any version delta (#2136).
       - name: Install Playwright (chromium only)
+        if: steps.playwright.outputs.cache-hit != 'true'
         working-directory: frontend
         run: npx playwright install chromium
 
       - name: Wait for frontend
         run: |
-          for i in $(seq 1 60); do
+          # Poll every 0.5s with a 60s upper bound (120 x 0.5s) (#2136).
+          for i in $(seq 1 120); do
             if curl -fsS http://localhost:3000 > /dev/null; then
-              echo "Frontend is up"
+              echo "Frontend is up (attempt $i/120)"
               exit 0
             fi
-            echo "Attempt $i/60: frontend not ready yet..."
-            sleep 1
+            if [ $((i % 4)) -eq 1 ]; then
+              echo "Attempt $i/120: frontend not ready yet..."
+            fi
+            sleep 0.5
           done
           echo "::error::Frontend did not come up within 60 seconds"
           docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --tail=100 frontend
@@ -1161,8 +1168,9 @@ jobs:
       - name: Stop containers
         if: always()
         # -v drops the postgres volume so the seeded test DB never leaks
-        # between runs (each shard gets a pristine stack anyway).
-        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.e2e-ci.yml down -v --remove-orphans
+        # between runs (each shard gets a pristine stack anyway); -t 2 caps
+        # graceful-stop wait on the throwaway CI runner.
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.e2e-ci.yml down -v --remove-orphans -t 2
 
   security:
     name: Security Scanning

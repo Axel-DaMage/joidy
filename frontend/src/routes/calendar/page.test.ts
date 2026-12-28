@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, waitFor, createEvent } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import type { CalendarTask } from '$lib/api';
 
@@ -40,7 +40,7 @@ import { makeCalendarTask } from '$lib/testing/fixtures';
 import { setPage } from '$lib/testing/kitState';
 import { localDayKey } from '$lib/utils/date';
 
-const NEW_TASK_INPUT = '.quick-add input[aria-label="Nueva tarea… (título + Enter)"]';
+const CREATE = '.day-detail button.create-btn';
 
 let tasks: CalendarTask[];
 
@@ -58,7 +58,7 @@ async function openCalendar(connected = true) {
 async function openToday() {
   await openCalendar();
   await click('.day-cell.today .day-num');
-  await waitFor(() => need('.quick-add'));
+  await waitFor(() => need(CREATE));
 }
 
 beforeEach(() => {
@@ -116,7 +116,8 @@ describe('/calendar — views', () => {
     expect(get(appHeaderTabs)?.activeId).toBe('week');
 
     get(appHeaderTabs)?.onSelect('agenda');
-    await waitFor(() => need('.agenda-view .agenda-day-row .agenda-date-badge'));
+    // Days without items collapse, so an empty range shows only its caption (#2091).
+    await waitFor(() => need('.agenda-view'));
 
     get(appHeaderTabs)?.onSelect('month');
     await waitFor(() => need('.day-grid'));
@@ -127,17 +128,19 @@ describe('/calendar — views', () => {
     expect(need('.day-detail h4').textContent).toBe('Selecciona un día');
     await click('.day-cell.today .day-num');
     expect(need('.day-cell.today').classList.contains('selected')).toBe(true);
-    expect(find(NEW_TASK_INPUT)).not.toBeNull();
+    expect(find(CREATE)).not.toBeNull();
   });
 });
 
 describe('/calendar — tasks', () => {
   const today = localDayKey(new Date());
 
-  it('quick-adds a task on the selected day', async () => {
+  it('creates a task on the selected day through the full editor', async () => {
     await openToday();
-    await fill(NEW_TASK_INPUT, 'Escribir tests');
-    await click('.quick-add button[aria-label="Añadir tarea"]');
+    await click(CREATE);
+    await waitFor(() => need('.editor-form'));
+    await fill('.editor-form input[aria-label="Título de la tarea"]', 'Escribir tests');
+    await click('.editor-form button.editor-save');
     await waitFor(() => need('.day-detail .event-summary', 'Escribir tests'));
     expect(apiMock.calendarTasks.create).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Escribir tests', date: today })
@@ -190,6 +193,81 @@ describe('/calendar — tasks', () => {
   });
 });
 
+describe('/calendar — timed drag & drop', () => {
+  const today = localDayKey(new Date());
+  const PX_PER_HOUR = 40;
+
+  /** jsdom has no layout: the column spans 24h from y=0, blocks sit at `blockTop`. */
+  function mockLayout(blockTop = 0) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.classList.contains('tg-block')
+        ? new DOMRect(0, blockTop, 100, PX_PER_HOUR)
+        : new DOMRect(0, 0, 100, 24 * PX_PER_HOUR);
+    });
+  }
+
+  function drag(type: 'dragStart' | 'dragOver' | 'drop', el: Element, hour = 0) {
+    const event = createEvent[type](el);
+    Object.defineProperty(event, 'clientY', { value: hour * PX_PER_HOUR });
+    return fireEvent(el, event);
+  }
+
+  async function openDay() {
+    await openCalendar();
+    get(appHeaderTabs)?.onSelect('day');
+    await waitFor(() => need('.tg-col'));
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('moves a block to the dropped hour, keeping its duration', async () => {
+    tasks = [
+      makeCalendarTask(1, 'Bloque', { date: today, start_time: '17:00:00', end_time: '18:30:00' }),
+    ];
+    mockLayout(17 * PX_PER_HOUR);
+    await openDay();
+    // Grabbed half an hour below its top edge.
+    await drag('dragStart', need('.tg-block', 'Bloque'), 17.5);
+    await drag('dragOver', need('.tg-col'), 14.75);
+    expect(need('.tg-preview').textContent?.trim()).toBe('14:15–15:45');
+    await drag('drop', need('.tg-col'), 14.75);
+    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(1, {
+      date: today,
+      start_time: '14:15:00',
+      end_time: '15:45:00',
+    });
+    expect(find('.tg-preview')).toBeNull();
+  });
+
+  it('gives an unscheduled task the hour it is dropped on', async () => {
+    tasks = [makeCalendarTask(1, 'Suelta')];
+    mockLayout();
+    await openDay();
+    await drag('dragStart', need('.unscheduled-tray .tray-task', 'Suelta'));
+    await drag('drop', need('.tg-col'), 14.5);
+    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(1, {
+      date: today,
+      start_time: '14:30:00',
+      end_time: null,
+    });
+  });
+
+  it('clears the time when dropped on the all-day strip', async () => {
+    tasks = [makeCalendarTask(1, 'Bloque', { date: today, start_time: '17:00:00' })];
+    mockLayout(17 * PX_PER_HOUR);
+    await openDay();
+    await drag('dragStart', need('.tg-block', 'Bloque'), 17);
+    await drag('drop', need('.tg-allday-cell'));
+    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(1, {
+      date: today,
+      start_time: null,
+      end_time: null,
+    });
+  });
+});
+
 describe('/calendar — AI disabled', () => {
   it('reports planning as unavailable and stays usable', async () => {
     apiMock.ai.planSuggest.mockResolvedValue({
@@ -205,6 +283,6 @@ describe('/calendar — AI disabled', () => {
       )
     );
     await click('.day-cell.today .day-num');
-    expect(find('.quick-add')).not.toBeNull();
+    expect(find(CREATE)).not.toBeNull();
   });
 });

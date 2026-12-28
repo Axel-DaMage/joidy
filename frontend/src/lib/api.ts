@@ -789,6 +789,8 @@ export interface CalendarTask {
   goal_title: string | null;
   source: 'JOIDY' | 'GOOGLE';
   google_event_id: string | null;
+  /** Not in Google yet; the API sends it once Google is reachable. */
+  google_sync_pending: boolean;
   color: string | null;
   recurrence: CalendarTaskRecurrence;
   /** Minutes before start_time to remind at; null = no reminder. */

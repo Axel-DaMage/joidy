@@ -25,7 +25,7 @@ from services import gmail_service as gms
 from services import google_calendar_service as gcs
 from services import google_service as gs
 from services import google_token_service as gts
-from services import oauth_flow, oauth_state
+from services import oauth_flow, oauth_state, task_google_sync
 from services.auth_service import get_current_user, get_current_user_or_internal
 from sqlalchemy.orm import Session
 
@@ -109,6 +109,7 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
         token_type=tokens.get("token_type", "Bearer"),
         scope=tokens.get("scope"),
     )
+    task_google_sync.flush_in_background()
 
 
 @router.post("/connect")
@@ -137,6 +138,7 @@ async def google_connect(
         token_type=tokens.get("token_type", "Bearer"),
         scope=tokens.get("scope"),
     )
+    task_google_sync.flush_in_background()
 
     return {"status": "connected", "scope": tokens.get("scope")}
 
@@ -263,6 +265,7 @@ async def google_calendar_status(
 ) -> Any:
     """Sync status: last run, cached calendars and event count."""
     status = await asyncio.to_thread(gcs.get_sync_status, db)
+    status["pending_changes"] = await asyncio.to_thread(task_google_sync.pending_count, db)
     status["connected"] = await gts.has_valid_connection(db)
     return status
 
@@ -272,8 +275,10 @@ async def google_calendar_sync(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user_or_internal),
 ) -> Any:
-    """Sync all selected Google Calendars into the local cache."""
+    """Send queued task changes to Google, then sync all selected calendars
+    into the local cache."""
     try:
+        await asyncio.to_thread(task_google_sync.flush_pending, db)
         return await gcs.sync_all(db)
     except RuntimeError as exc:
         raise HTTPException(status_code=401, detail=str(exc))

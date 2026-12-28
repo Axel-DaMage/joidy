@@ -56,6 +56,7 @@ import P_Clock3 from 'phosphor-svelte/lib/Clock';
 import P_ClockPlus from 'phosphor-svelte/lib/ClockCountdown';
 import P_Cloud from 'phosphor-svelte/lib/Cloud';
 import P_CloudDownload from 'phosphor-svelte/lib/CloudArrowDown';
+import P_CloudOff from 'phosphor-svelte/lib/CloudSlash';
 import P_CloudRain from 'phosphor-svelte/lib/CloudRain';
 import P_Code from 'phosphor-svelte/lib/Code';
 import P_CodeXml from 'phosphor-svelte/lib/Code';
@@ -273,6 +274,7 @@ export const PHOSPHOR_SET: Record<string, any> = {
   ClockPlus: P_ClockPlus,
   Cloud: P_Cloud,
   CloudDownload: P_CloudDownload,
+  CloudOff: P_CloudOff,
   CloudRain: P_CloudRain,
   Code: P_Code,
   CodeXml: P_CodeXml,

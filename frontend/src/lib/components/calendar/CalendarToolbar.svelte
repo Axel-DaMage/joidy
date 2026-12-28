@@ -55,7 +55,7 @@
     <!-- Locked mode (#1812): day navigation is allowed so blocks can
          land on any day — the view itself stays pinned to one column. -->
     <button
-      class="btn btn-ghost nav-btn"
+      class="btn btn-ghost nav-btn nav-btn-icon"
       onclick={onPrev}
       aria-label={$t('calendar.prevRange')}
     >
@@ -63,7 +63,7 @@
     </button>
     <span class="month-label">{rangeLabel}</span>
     <button
-      class="btn btn-ghost nav-btn"
+      class="btn btn-ghost nav-btn nav-btn-icon"
       onclick={onNext}
       aria-label={$t('calendar.nextRange')}
     >
@@ -73,7 +73,7 @@
     <span class="caption locked-toolbar-note">{$t('ritual.schedule.lockedNote')}</span>
   {:else}
     <button
-      class="btn btn-ghost nav-btn"
+      class="btn btn-ghost nav-btn nav-btn-icon"
       onclick={onPrev}
       aria-label={$t('calendar.prevRange')}
     >
@@ -81,7 +81,7 @@
     </button>
     <span class="month-label">{rangeLabel}</span>
     <button
-      class="btn btn-ghost nav-btn"
+      class="btn btn-ghost nav-btn nav-btn-icon"
       onclick={onNext}
       aria-label={$t('calendar.nextRange')}
     >
@@ -101,7 +101,7 @@
     </div>
 
     <button
-      class={['btn btn-ghost nav-btn', { toggled: heatmap }]}
+      class={['btn btn-ghost nav-btn nav-btn-icon', { toggled: heatmap }]}
       onclick={onToggleHeatmap}
       title={$t('calendar.heatmapHint')}
       aria-pressed={heatmap}
@@ -110,7 +110,7 @@
       <Flame size={14} />
     </button>
     <button
-      class={['btn btn-ghost nav-btn', { toggled: !showMetrics }]}
+      class={['btn btn-ghost nav-btn nav-btn-icon', { toggled: !showMetrics }]}
       onclick={onToggleMetrics}
       title={$t('calendar.metricsToggleHint')}
       aria-pressed={showMetrics}
@@ -119,7 +119,7 @@
       <EyeOff size={14} />
     </button>
     <button
-      class="btn btn-ghost nav-btn plan-btn"
+      class="btn btn-ghost nav-btn nav-btn-icon plan-btn"
       onclick={onSuggestPlan}
       disabled={planLoading}
       title={$t('calendar.planSuggestHint')}
@@ -129,7 +129,7 @@
     </button>
 
     <button
-      class="btn btn-ghost nav-btn"
+      class="btn btn-ghost nav-btn nav-btn-icon"
       onclick={onOpenInPlanning}
       title={$t('calendar.openInPlanning')}
       aria-label={$t('calendar.openInPlanning')}
@@ -137,7 +137,7 @@
       <Target size={14} />
     </button>
     <button
-      class="btn btn-ghost nav-btn"
+      class="btn btn-ghost nav-btn nav-btn-icon"
       onclick={onNewEvent}
       title={$t('calendar.editor.newEvent')}
       aria-label={$t('calendar.editor.newEvent')}
@@ -168,6 +168,18 @@
 
   .nav-btn {
     padding: 4px 8px;
+  }
+
+  /* Icon-only ghost buttons share the standard icon-button metrics (#2091):
+     ~28px box, icon 14–16px — above the 24px a11y floor and consistent with
+     the icon buttons used across the app. */
+  .nav-btn-icon {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .nav-btn.toggled {

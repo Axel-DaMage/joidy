@@ -16,6 +16,7 @@ function task(overrides: Partial<CalendarTask>): CalendarTask {
     goal_title: null,
     source: 'JOIDY',
     google_event_id: null,
+    google_sync_pending: false,
     color: null,
     recurrence: 'NONE',
     reminder_minutes: null,

@@ -330,7 +330,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/google/gmail` | JWT | List recent Gmail message summaries. Uses the stored token unless `X-Google-Token` overrides it. Bare id/threadId stubs are hydrated with real metadata fields — same fix as the dedicated gmail router (#1458). | `max_results` | — | — |
 | GET | `/integrations/google/contacts` | JWT | List Google Contacts. Uses the stored token unless `X-Google-Token` overrides it. | `page_size` | — | — |
 | GET | `/integrations/google/calendar/status` | JWT | Sync status: last run, cached calendars and event count. | — | — | — |
-| POST | `/integrations/google/calendar/sync` | JWT | Sync all selected Google Calendars into the local cache. | — | — | `GoogleCalendarSyncResult` |
+| POST | `/integrations/google/calendar/sync` | JWT | Send queued task changes to Google, then sync all selected calendars into the local cache. | — | — | `GoogleCalendarSyncResult` |
 | GET | `/integrations/google/calendar/events` | JWT | Read cached calendar events. Served locally — no Google API call. | `start`, `end`, `calendar_id` | — | `list[GoogleCalendarEventOut]` |
 | POST | `/integrations/google/calendar/events` | JWT | Create a Google Calendar event from joidy (write-back, #1233). | — | `GoogleEventWriteIn` | — |
 | PATCH | `/integrations/google/calendar/events/{google_event_id}` | JWT | Patch a Google Calendar event from joidy (write-back, #1233). | `calendar_id` | `GoogleEventPatchIn` | — |

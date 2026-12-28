@@ -278,6 +278,8 @@ class CalendarTaskOut(BaseModel):
     goal_title: str | None = None
     source: CalendarTaskSource
     google_event_id: str | None
+    # Changes not in Google yet; sent automatically once it is reachable.
+    google_sync_pending: bool = False
     color: str | None
     recurrence: CalendarTaskRecurrence
     reminder_minutes: int | None
@@ -317,6 +319,7 @@ def _task_out(task: CalendarTask) -> CalendarTaskOut:
         goal_title=task.goal.title if task.goal is not None else None,
         source=task.source,
         google_event_id=task.google_event_id,
+        google_sync_pending=task.google_sync_pending,
         color=task.color,
         recurrence=task.recurrence,
         reminder_minutes=task.reminder_minutes,
