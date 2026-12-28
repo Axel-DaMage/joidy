@@ -143,9 +143,7 @@ export function eventDayKeys(event: CalendarEvent): string[] {
     endExclusiveKey = event.end_at.slice(0, 10);
   } else {
     const endKey = localDayKey(end);
-    const endsAtMidnight =
-      end.getHours() === 0 && end.getMinutes() === 0 && end.getSeconds() === 0 && end.getMilliseconds() === 0;
-    const endInclusiveKey = endsAtMidnight ? addDays(endKey, -1) : endKey;
+    const endInclusiveKey = isExactLocalMidnight(end) ? addDays(endKey, -1) : endKey;
     endExclusiveKey = addDays(endInclusiveKey, 1);
   }
   if (endExclusiveKey <= startKey) return [startKey];
@@ -159,6 +157,19 @@ export function eventDayKeys(event: CalendarEvent): string[] {
 
 export function minutesOf(d: Date): number {
   return d.getHours() * 60 + d.getMinutes();
+}
+
+function isExactLocalMidnight(d: Date): boolean {
+  return d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0;
+}
+
+/** End minute of a timed event's segment on one covered day. */
+function segmentEndMinute(end: Date | null, isLastDay: boolean): number | null {
+  if (!end) return null;
+  if (!isLastDay || isExactLocalMidnight(end)) return DAY_MINUTES;
+  // ``minutesOf`` truncates seconds; a 00:00:30 continuation still occupies
+  // the first minute rather than either zero minutes or the whole day.
+  return Math.max(1, minutesOf(end));
 }
 
 /** `HH:MM[:SS]` → minutes since midnight. */
@@ -206,7 +217,6 @@ export function buildItemsByDay(
     const firstKey = keys[0];
     const lastKey = keys[keys.length - 1];
     for (const key of keys) {
-      const endMinute = end ? minutesOf(end) : null;
       const item: DayItem = {
         kind: 'google',
         id: ev.google_id,
@@ -214,15 +224,7 @@ export function buildItemsByDay(
         time: ev.all_day ? null : dtFormatter.format(start),
         allDay: ev.all_day,
         startMin: ev.all_day ? null : key === firstKey ? minutesOf(start) : 0,
-        endMin: ev.all_day
-          ? null
-          : !end
-            ? null
-            : key !== lastKey
-              ? DAY_MINUTES
-              : endMinute === 0
-                ? DAY_MINUTES
-                : endMinute,
+        endMin: ev.all_day ? null : segmentEndMinute(end, key === lastKey),
         color: calendarColors?.get(ev.calendar_id) ?? null,
         location: ev.location,
         description: ev.description,

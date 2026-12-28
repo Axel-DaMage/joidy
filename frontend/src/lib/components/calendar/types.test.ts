@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CalendarEvent } from '$lib/api';
-import { buildItemsByDay, dropTimeAt, itemDuration, itemTimeRange, type DayItem } from './types';
+import {
+  buildItemsByDay,
+  DAY_MINUTES,
+  dropTimeAt,
+  itemDuration,
+  itemTimeRange,
+  type DayItem,
+} from './types';
 
 const item = (over: Partial<DayItem>): DayItem =>
   ({ kind: 'google', allDay: false, time: '06:30 p.m.', startMin: 1110, endMin: 1200, ...over }) as DayItem;
@@ -77,5 +84,28 @@ describe('buildItemsByDay multi-day Google events', () => {
   it('keeps a one-day all-day event on only its start day', () => {
     const byDay = build([event({ end_at: '2026-03-11T00:00:00Z' })]);
     expect([...byDay.keys()]).toEqual(['2026-03-10']);
+  });
+
+  it('clips a timed continuation ending inside the first minute to one minute', () => {
+    const byDay = build([
+      event({
+        all_day: false,
+        start_at: '2026-03-10T12:00:00',
+        end_at: '2026-03-12T00:00:30',
+      }),
+    ]);
+    expect(byDay.get('2026-03-12')?.[0].endMin).toBe(1);
+  });
+
+  it('treats an exact-midnight end as the end of the previous day', () => {
+    const byDay = build([
+      event({
+        all_day: false,
+        start_at: '2026-03-10T12:00:00',
+        end_at: '2026-03-12T00:00:00',
+      }),
+    ]);
+    expect(byDay.has('2026-03-12')).toBe(false);
+    expect(byDay.get('2026-03-11')?.[0].endMin).toBe(DAY_MINUTES);
   });
 });
