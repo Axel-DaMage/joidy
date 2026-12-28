@@ -37,6 +37,16 @@ export function inboxCount(goals: Goal[]): number {
 }
 
 /**
+ * Auto-hide rule (#2089): the Inbox tab is only useful while there are
+ * captures waiting to be triaged. An empty inbox gets no header tab, and a
+ * `?tab=inbox` deep link falls back to the editor instead of stranding the
+ * user on a dead view.
+ */
+export function inboxTabVisible(goals: Goal[]): boolean {
+  return inboxCount(goals) > 0;
+}
+
+/**
  * Coarse priority label for a numeric score. Thresholds are the midpoints
  * between canonical triage scores, so custom values land in the nearest bucket.
  */

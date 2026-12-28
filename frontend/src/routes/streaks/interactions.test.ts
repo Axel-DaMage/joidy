@@ -109,12 +109,12 @@ describe('/streaks — list', () => {
 describe('/streaks — detail panel', () => {
   it('shows the selected streak and returns to the summary', async () => {
     await click('.streak-item-main', 'Drink Water');
-    await waitFor(() => expect(need('.counter-title').textContent?.trim()).toBe('Drink Water'));
-    const labels = [...document.querySelectorAll('.dstat-lbl')].map((el) => el.textContent);
+    await waitFor(() => expect(need('.detail-content').getAttribute('aria-label')).toBe('Drink Water'));
+    const labels = [...document.querySelectorAll('.metric .label')].map((el) => el.textContent);
     expect(labels).toEqual(['Actual', 'Mejor', 'Check-ins']);
 
-    await click('.detail-exit-btn[aria-label="Volver al menú"]');
-    await waitFor(() => expect(find('.counter-title')).toBeNull());
+    await click('.detail-actions button[aria-label="Volver al menú"]');
+    await waitFor(() => expect(find('.detail-content')).toBeNull());
   });
 
   it('checks in once and disables the ring for the day', async () => {
@@ -131,16 +131,16 @@ describe('/streaks — detail panel', () => {
 
 describe('/streaks — bulk actions', () => {
   it('checks in every eligible streak, skipping system and archived ones', async () => {
-    await click('button.action-pill', 'Check-in de todas');
+    await click('.welcome-actions button', 'Check-in de todas');
     await waitFor(() =>
-      expect(need<HTMLButtonElement>('button.action-pill', 'Check-in de todas').disabled).toBe(true)
+      expect(need<HTMLButtonElement>('.welcome-actions button', 'Check-in de todas').disabled).toBe(true)
     );
     expect(apiMock.personalStreaks.checkin.mock.calls.map(([id]) => id)).toEqual([1, 2]);
   });
 
   it('opens a random streak', async () => {
-    await click('button.action-pill', 'Racha random');
-    await waitFor(() => expect(names()).toContain(need('.counter-title').textContent?.trim()));
+    await click('.welcome-actions button', 'Racha random');
+    await waitFor(() => expect(names()).toContain(need('.detail-content').getAttribute('aria-label')));
   });
 });
 

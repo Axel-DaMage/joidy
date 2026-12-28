@@ -49,8 +49,10 @@
   .stats-panel {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 16px;
+    gap: var(--s3_5);
+    padding: var(--s4);
+    width: 100%;
+    box-sizing: border-box;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
@@ -59,17 +61,18 @@
   .stats-header {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--s1_5);
     font-size: 10px;
     font-family: var(--font-mono);
     color: var(--text-muted);
     letter-spacing: 0.1em;
+    text-transform: uppercase;
   }
 
   .stats-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    gap: var(--s2);
   }
 
   @media (max-width: 480px) {
@@ -96,8 +99,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
-    padding: 8px 4px;
+    gap: var(--s0_5);
+    padding: var(--s2) var(--s1);
     background: var(--elevated);
     border-radius: var(--r);
     border: 1px solid var(--border-light);
@@ -120,9 +123,9 @@
   .longest-info {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--s1_5);
     font-size: 11px;
-    padding: 8px 10px;
+    padding: var(--s2) var(--s2_5);
     background: var(--elevated);
     border-radius: var(--r);
     border: 1px solid var(--border-light);
@@ -145,7 +148,8 @@
   .tracker-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    gap: var(--s1_5);
     font-size: 10px;
     color: var(--text-muted);
   }
