@@ -340,3 +340,17 @@ def test_gitignore_rejects_symlinked_file(client: TestClient):
     assert client.get("/vault/git/gitignore").status_code == 503
     assert client.put("/vault/git/gitignore", json={"content": "replacement\n"}).status_code == 503
     assert outside.read_text(encoding="utf-8") == "outside\n"
+
+
+def test_gitignore_failed_write_preserves_existing_file(client: TestClient, monkeypatch):
+    vault = Path(vault_router.settings.obsidian_vault_path)
+    (vault / ".gitignore").write_text("original-rules\n", encoding="utf-8")
+
+    def boom(*_args, **_kwargs):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(vault_router.os, "fsync", boom)
+    resp = client.put("/vault/git/gitignore", json={"content": "replacement\n"})
+    assert resp.status_code == 503
+    assert (vault / ".gitignore").read_text(encoding="utf-8") == "original-rules\n"
+    assert list(vault.glob(".gitignore.tmp.*")) == []

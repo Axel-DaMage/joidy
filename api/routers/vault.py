@@ -1,12 +1,14 @@
 """Endpoints for triggering generated vault file writes and vault git sync (#768)."""
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
+import secrets
 import stat
 from datetime import datetime
-from typing import IO, Any, Literal
+from typing import IO, Any
 from urllib.parse import urlparse
 
 import httpx
@@ -211,36 +213,66 @@ def _write_raw_conditions(db: Session, vault_id: str, conditions: GitSyncConditi
     db.commit()
 
 
-def _open_vault_gitignore(mode: Literal["r", "w"]) -> IO[str]:
-    """Open the vault-root ``.gitignore`` without following a leaf symlink."""
+def _open_vault_dir_fd() -> int:
     vault = settings.obsidian_vault_path
     if not vault:
         raise PermissionError("Vault path is not configured")
     vault_real = os.path.realpath(vault)
     if not os.path.isdir(vault_real):
         raise PermissionError("Vault path is not a directory")
-
     dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    dir_fd = os.open(vault_real, dir_flags)
+    return os.open(vault_real, dir_flags)
+
+
+def _open_vault_gitignore_read() -> IO[str]:
+    """Open the vault-root ``.gitignore`` for reading without following a leaf symlink."""
+    dir_fd = _open_vault_dir_fd()
     try:
         nofollow = getattr(os, "O_NOFOLLOW", 0)
-        if mode == "r":
-            file_flags = os.O_RDONLY | nofollow
-        elif mode == "w":
-            file_flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow
-        else:
-            raise ValueError(f"Unsupported mode: {mode}")
-        file_fd = os.open(".gitignore", file_flags, 0o666, dir_fd=dir_fd)
+        file_fd = os.open(".gitignore", os.O_RDONLY | nofollow, dir_fd=dir_fd)
     finally:
         os.close(dir_fd)
 
     try:
         if not stat.S_ISREG(os.fstat(file_fd).st_mode):
             raise PermissionError(".gitignore is not a regular file")
-        return os.fdopen(file_fd, mode, encoding="utf-8")
+        return os.fdopen(file_fd, "r", encoding="utf-8")
     except BaseException:
         os.close(file_fd)
         raise
+
+
+def _write_vault_gitignore_atomic(content: str) -> None:
+    """Atomically replace the vault-root ``.gitignore`` without following a leaf symlink."""
+    dir_fd = _open_vault_dir_fd()
+    tmp_name: str | None = None
+    try:
+        try:
+            existing = os.lstat(".gitignore", dir_fd=dir_fd)
+        except FileNotFoundError:
+            existing = None
+        if existing is not None and not stat.S_ISREG(existing.st_mode):
+            raise PermissionError(".gitignore is not a regular file")
+
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        tmp_name = f".gitignore.tmp.{secrets.token_hex(8)}"
+        file_fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o666, dir_fd=dir_fd)
+        try:
+            f = os.fdopen(file_fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(file_fd)
+            raise
+        with f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, ".gitignore", src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name, dir_fd=dir_fd)
+        os.close(dir_fd)
 
 
 def _vault_gitignore_unavailable(exc: Exception) -> HTTPException:
@@ -504,7 +536,7 @@ async def reset_vault_git_conditions(
 def get_vault_gitignore() -> Any:
     """Read the vault-root ``.gitignore`` for the Git Sync settings editor."""
     try:
-        with _open_vault_gitignore("r") as f:
+        with _open_vault_gitignore_read() as f:
             content = f.read()
     except FileNotFoundError:
         return {"content": "", "exists": False}
@@ -519,8 +551,7 @@ def update_vault_gitignore(payload: VaultGitignorePayload) -> Any:
     if "\x00" in payload.content:
         raise HTTPException(status_code=422, detail="Invalid .gitignore content")
     try:
-        with _open_vault_gitignore("w") as f:
-            f.write(payload.content)
+        _write_vault_gitignore_atomic(payload.content)
     except OSError as exc:
         raise _vault_gitignore_unavailable(exc) from exc
     return {"content": payload.content, "exists": True}
