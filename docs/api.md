@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-281 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
+284 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -299,6 +299,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PATCH | `/integrations/gmail/accounts/{account_id}` | JWT | Rename or activate/deactivate a connected mailbox. | — | `EmailAccountPatchIn` | `EmailAccountOut` |
 | DELETE | `/integrations/gmail/accounts/{account_id}` | JWT | Disconnect one mailbox: drops the account row and its credentials. | — | — | (204) |
 | GET | `/integrations/gmail/messages` | JWT | List message summaries. `q` accepts Gmail search operators; `since` is the polling-friendly incremental filter (maps to `after:<epoch>`). `account_id` scopes the call to one connected mailbox's credentials. | `q`, `since`, `label_ids`, `max_results`, `page_token`, `account_id` | — | `GmailMessageListOut` |
+| GET | `/integrations/gmail/labels` | JWT | Mailbox labels (system + user) with message/unread counters — the data source for the client's left mailbox rail (#2090). | `account_id` | — | `list[GmailLabelOut]` |
 | POST | `/integrations/gmail/messages/send` | JWT | Compose and send an email (RFC822 built server-side; optional base64 attachments up to the configured caps). `account_id` sends from that mailbox's own grant (#1659). | `account_id` | `GmailSendIn` | `GmailSendOut` |
 | GET | `/integrations/gmail/messages/{message_id}` | JWT | Full message detail: headers, text/html bodies, attachment metadata. | `account_id` | — | `GmailMessageOut` |
 | GET | `/integrations/gmail/messages/{message_id}/attachments/{attachment_id}` | JWT | Download one attachment as standard base64 (JSON). Pair `attachment_id` with the message's `attachments[]` metadata for filename/mime type. | `account_id` | — | `GmailAttachmentDownloadOut` |
@@ -307,6 +308,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/gmail/messages/{message_id}/untrash` | JWT | Restore from trash: remove TRASH, re-add INBOX. | `account_id` | — | `GmailMessageActionOut` |
 | POST | `/integrations/gmail/messages/{message_id}/read` | JWT | Mark as read: remove the UNREAD label. | `account_id` | — | `GmailMessageActionOut` |
 | POST | `/integrations/gmail/messages/{message_id}/unread` | JWT | Mark as unread: add the UNREAD label. | `account_id` | — | `GmailMessageActionOut` |
+| POST | `/integrations/gmail/messages/{message_id}/star` | JWT | Star: add the STARRED label. | `account_id` | — | `GmailMessageActionOut` |
+| POST | `/integrations/gmail/messages/{message_id}/unstar` | JWT | Unstar: remove the STARRED label. | `account_id` | — | `GmailMessageActionOut` |
 | GET | `/integrations/gmail/watch` | JWT | Whether push is configured plus the last watch registration (if any). | `account_id` | — | `GmailWatchStatusOut` |
 | POST | `/integrations/gmail/watch` | JWT | Register Gmail push notifications on the configured Pub/Sub topic — per account when `account_id` is given (#1659): the registration and its historyId cursor land on that row's `watch_state`/`sync_cursor`. | `label_ids`, `account_id` | — | `GmailWatchOut` |
 | DELETE | `/integrations/gmail/watch` | JWT | Stop push notifications (users.stop) and clear the stored state. | `account_id` | — | `GmailWatchStopOut` |

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { tick } from 'svelte';
 import type { GmailMessage, GmailMessageSummary } from '$lib/api';
 import GmailMessageList from './GmailMessageList.svelte';
@@ -138,5 +138,49 @@ describe('GmailMessageList', () => {
     await rerender(baseProps(makeSummaries(100), { labelFilter: 'SENT' }));
     await tick();
     expect(scroller.scrollTop).toBe(0);
+  });
+
+  // ── #2090: skeleton hydration, checkbox selection, star toggle ────────────
+
+  it('renders skeleton bars while a row waits for hydration — never a literal "…"', () => {
+    const { container } = render(GmailMessageList, baseProps([makeSummary(0)]));
+    expect(container.querySelector('.sender-skel.m-skeleton')).not.toBeNull();
+    expect(container.textContent).not.toContain('…');
+    // The snippet is real list-endpoint data and paints even unhydrated.
+    expect(container.textContent).toContain('Preview snippet for message 0');
+  });
+
+  it('toggles the row checkbox via onToggleCheck', async () => {
+    const checkedIds = new SvelteSet<string>();
+    const onToggleCheck = vi.fn();
+    const { container } = render(
+      GmailMessageList,
+      baseProps([makeSummary(0)], { checkedIds, onToggleCheck })
+    );
+    const box = container.querySelector<HTMLInputElement>('input.row-check');
+    expect(box).not.toBeNull();
+    await fireEvent.change(box!);
+    expect(onToggleCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders an interactive star only when canStar + onToggleStar are set', async () => {
+    const onToggleStar = vi.fn();
+    const { container, unmount } = render(
+      GmailMessageList,
+      baseProps([makeSummary(0)], { canStar: true, onToggleStar })
+    );
+    const starBtn = container.querySelector<HTMLButtonElement>('.star-btn');
+    expect(starBtn).not.toBeNull();
+    await fireEvent.click(starBtn!);
+    expect(onToggleStar).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // Without the backend mutation: no button, but the passive glyph stays.
+    const noStar = render(
+      GmailMessageList,
+      baseProps([makeSummary(0, { label_ids: ['INBOX', 'STARRED'] })])
+    );
+    expect(noStar.container.querySelector('.star-btn')).toBeNull();
+    expect(noStar.container.querySelector('.star-passive')).not.toBeNull();
   });
 });

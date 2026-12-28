@@ -12,7 +12,7 @@ then hits the actual unique constraint and exercises the recovery path.
 
 import asyncio
 import threading
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 import models  # noqa: F401 — register every table on Base.metadata
 import pytest
@@ -113,7 +113,13 @@ class TestSystemStreak:
         """A check-in landing mid-backfill under uq_streak_checkin_date
         triggers the drop-and-retry path instead of a 500."""
         today = get_logical_today()
-        streak = PersonalStreak(name="backfill race", start_date=today - timedelta(days=3))
+        # Pinned: between midnight and the day cutoff, now() is already the next
+        # calendar day and the backfill would include the logical today.
+        streak = PersonalStreak(
+            name="backfill race",
+            start_date=today - timedelta(days=3),
+            created_at=datetime.combine(today, time(12)),
+        )
         db_session.add(streak)
         db_session.commit()
 
