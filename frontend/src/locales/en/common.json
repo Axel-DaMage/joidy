@@ -2902,7 +2902,6 @@
     "submitCommit": "Create and commit",
     "cancel": "Cancel",
     "done": "Done",
-    "retry": "Try again",
     "openOnGithub": "Open on GitHub",
     "successTitle": "Repository initialized",
     "successPushed": "Your vault has been committed and pushed to GitHub.",

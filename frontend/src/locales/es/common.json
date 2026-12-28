@@ -2902,7 +2902,6 @@
     "submitCommit": "Crear y commitear",
     "cancel": "Cancelar",
     "done": "Listo",
-    "retry": "Reintentar",
     "openOnGithub": "Abrir en GitHub",
     "successTitle": "Repositorio inicializado",
     "successPushed": "Tu vault fue commiteado y subido a GitHub.",
