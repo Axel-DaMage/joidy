@@ -57,7 +57,7 @@ async function openCalendar(connected = true) {
 
 async function openToday() {
   await openCalendar();
-  await click('.day-cell.today .day-num');
+  // Today is selected on entry — the detail panel is already open.
   await waitFor(() => need(CREATE));
 }
 
@@ -123,11 +123,17 @@ describe('/calendar — views', () => {
     await waitFor(() => need('.day-grid'));
   });
 
-  it('prompts for a day and opens its panel on click', async () => {
+  it('selects today on entry and moves the selection on click', async () => {
     await openCalendar();
-    expect(need('.day-detail h4').textContent).toBe('Selecciona un día');
-    await click('.day-cell.today .day-num');
     expect(need('.day-cell.today').classList.contains('selected')).toBe(true);
+    expect(find(CREATE)).not.toBeNull();
+    const heading = need('.day-detail h4').textContent;
+
+    await click('.day-cell:not(.out):not(.today)');
+    await waitFor(() =>
+      expect(need('.day-cell.today').classList.contains('selected')).toBe(false)
+    );
+    expect(need('.day-detail h4').textContent).not.toBe(heading);
     expect(find(CREATE)).not.toBeNull();
   });
 });
@@ -282,7 +288,7 @@ describe('/calendar — AI disabled', () => {
         'La planificación con IA no está configurada'
       )
     );
-    await click('.day-cell.today .day-num');
+    // Today stays selected — the detail panel remains usable.
     expect(find(CREATE)).not.toBeNull();
   });
 });

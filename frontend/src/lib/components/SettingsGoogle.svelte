@@ -291,15 +291,12 @@
 </div>
 
 <style>
-  /* Panel Border Standard: boxed interior panel, never a flat divider. */
+  /* Flat block inside SettingsSection's card — the section frame already
+     draws the border, so this only owns layout (matches SettingsGmail). */
   .google-card {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s3);
   }
   .row {
     display: flex;

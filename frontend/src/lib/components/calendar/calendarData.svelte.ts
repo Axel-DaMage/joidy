@@ -19,6 +19,11 @@ import {
 } from '$lib/api';
 import { logger } from '$lib/utils/logger';
 import { showNotification } from '$lib/stores/notifications';
+import {
+  calendarRangeKey,
+  loadCalendarCache,
+  saveCalendarCache,
+} from '$lib/utils/calendarCache';
 import { dueTaskReminders, fireTaskNotification } from '$lib/utils/taskReminders';
 import { addDays, TASK_PRIORITIES } from './types';
 
@@ -86,6 +91,15 @@ export function createCalendarData(deps: CalendarDataDeps) {
       tasks = [...scheduled, ...unscheduled];
       dayMetrics = metrics;
       loadError = false;
+      // Persist the fresh slice so the next page entry paints instantly
+      // (stale-while-revalidate, same pattern as gmailCache #1948).
+      saveCalendarCache({
+        rangeKey: calendarRangeKey(fetchRange.start, fetchRange.end),
+        events: evts,
+        tasks,
+        status: st,
+        dayMetrics: metrics,
+      });
     } catch (e) {
       logger.error(e);
       // Surface the failure — the old log-only path rendered an empty
@@ -100,6 +114,22 @@ export function createCalendarData(deps: CalendarDataDeps) {
     } finally {
       loading = false;
     }
+  }
+
+  /**
+   * Paint the last fetched slice for the current range before refresh()
+   * revalidates — keeps re-entry flicker-free. No-op when nothing is cached.
+   */
+  function hydrateFromCache(): void {
+    const range = deps.getRange();
+    const entry = loadCalendarCache(calendarRangeKey(range.start, range.end));
+    if (!entry) return;
+    events = entry.events;
+    tasks = entry.tasks;
+    status = entry.status;
+    dayMetrics = entry.dayMetrics;
+    loadError = false;
+    loading = false;
   }
 
   async function loadAuxiliary(): Promise<void> {
@@ -302,6 +332,7 @@ export function createCalendarData(deps: CalendarDataDeps) {
       return syncing;
     },
     refresh,
+    hydrateFromCache,
     loadAuxiliary,
     sync,
     maybeAutoSync,

@@ -688,6 +688,8 @@ export interface GmailAttachmentMeta {
   mime_type: string | null;
   size: number | null;
   part_id: string | null;
+  /** Content-ID header (angle brackets stripped) — matches cid: image refs. */
+  content_id: string | null;
 }
 
 export interface GmailMessage extends GmailMessageSummary {

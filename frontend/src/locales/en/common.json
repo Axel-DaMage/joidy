@@ -1692,6 +1692,9 @@
     "tagPlaceholder": "+ tag...",
     "dismissSuggestion": "Dismiss suggestion",
     "recoverPrompt": "Recover unsaved draft?",
+    "draftRestored": "Draft restored",
+    "undoRestore": "Undo",
+    "dismissNotice": "Dismiss",
     "previewEmpty": "Write something to see the preview..."
   },
   "goalEditor": {

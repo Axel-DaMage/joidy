@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import type { GmailAttachmentMeta, GmailMessage } from '$lib/api';
+  import { api, type GmailAttachmentMeta, type GmailMessage } from '$lib/api';
   import {
-    sanitizeEmailHtml,
+    sanitizeEmailFrameHtml,
+    buildEmailFrameDocument,
+    resolveInlineImages,
     senderLabel,
     formatEmailDate,
     formatBytes,
@@ -37,6 +40,8 @@
     onReply: (message: GmailMessage) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onForward?: (message: GmailMessage) => void;
+    /** Account context for attachment fetches (multi-account inboxes). */
+    accountId?: number | null;
   }
 
   const {
@@ -54,6 +59,7 @@
     onToggleStar,
     onReply,
     onForward,
+    accountId = null,
   }: Props = $props();
 
   const inTrash = $derived((message.label_ids || []).includes('TRASH'));
@@ -61,13 +67,92 @@
   const isStarred = $derived((message.label_ids || []).includes('STARRED'));
 
   /**
-   * body_html is RAW sender-controlled HTML — sanitize before {@html}.
-   * sanitizeEmailHtml returns '' without a DOM (SSR safety) and strips
-   * scripts, handlers, javascript: URLs, style/class and active embeds.
+   * body_html is RAW sender-controlled HTML — sanitize before it enters the
+   * frame document. It renders inside a sandboxed iframe (no allow-scripts)
+   * via a blob: URL, which restores the formatting remote mail relies on
+   * (inline styles, <style> blocks, tables) that the {@html} profile had to
+   * strip. The `for` tag prevents a stale frame from the previous message
+   * flashing while the new document is being assembled.
    */
-  const sanitizedHtml = $derived(sanitizeEmailHtml(message.body_html));
-  const hasHtml = $derived(!!sanitizedHtml);
+  const frameBodyHtml = $derived(sanitizeEmailFrameHtml(message.body_html));
+  const hasHtml = $derived(!!frameBodyHtml);
   const hasText = $derived(!!message.body_text?.trim());
+
+  let frameSrc = $state<{ for: string; url: string } | null>(null);
+  let frameEl = $state<HTMLIFrameElement | undefined>(undefined);
+  let frameObserver: ResizeObserver | undefined;
+  let committedUrl: string | null = null;
+  let committedCidUrls: string[] = [];
+
+  function revokeCommitted(): void {
+    if (committedUrl) URL.revokeObjectURL(committedUrl);
+    committedUrl = null;
+    for (const u of committedCidUrls) URL.revokeObjectURL(u);
+    committedCidUrls = [];
+  }
+
+  $effect(() => {
+    const body = frameBodyHtml;
+    const messageId = message.id;
+    const attachments = message.attachments ?? [];
+    if (!body || !messageId) {
+      frameSrc = null;
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const resolved = await resolveInlineImages(body, attachments, (att) =>
+        api.gmail.attachment(messageId, att.attachment_id!, accountId ?? undefined),
+      );
+      if (cancelled) {
+        for (const u of resolved.objectUrls) URL.revokeObjectURL(u);
+        return;
+      }
+      const doc = buildEmailFrameDocument(resolved.html);
+      const url = URL.createObjectURL(
+        new Blob([doc], { type: 'text/html' }),
+      );
+      if (cancelled) {
+        URL.revokeObjectURL(url);
+        for (const u of resolved.objectUrls) URL.revokeObjectURL(u);
+        return;
+      }
+      revokeCommitted();
+      committedUrl = url;
+      committedCidUrls = resolved.objectUrls;
+      frameSrc = { for: body, url };
+    })();
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  onDestroy(() => {
+    frameObserver?.disconnect();
+    revokeCommitted();
+    frameSrc = null;
+  });
+
+  /** Grow the iframe to the rendered document height; ResizeObserver keeps
+   * it in sync as late-loading images finish inside the frame. */
+  function handleFrameLoad(): void {
+    const doc = frameEl?.contentDocument;
+    if (!doc?.documentElement || !frameEl) return;
+    const apply = () => {
+      const h = Math.max(
+        doc.documentElement?.scrollHeight ?? 0,
+        doc.body?.scrollHeight ?? 0,
+      );
+      if (h > 0) frameEl!.style.height = `${h + 2}px`;
+    };
+    apply();
+    frameObserver?.disconnect();
+    if (typeof ResizeObserver !== 'undefined' && doc.body) {
+      frameObserver = new ResizeObserver(apply);
+      frameObserver.observe(doc.body);
+      frameObserver.observe(doc.documentElement);
+    }
+  }
 
   const subject = $derived(message.headers?.subject || $t('gmail.noSubject'));
   const fromLabel = $derived(senderLabel(message.headers));
@@ -82,7 +167,7 @@
     if (!key || downloading.has(key)) return;
     downloading.add(key);
     try {
-      await downloadGmailAttachment(message, att);
+      await downloadGmailAttachment(message, att, accountId);
     } catch (e) {
       logger.error(e);
       showNotification($t('gmail.downloadError'), 'error');
@@ -179,10 +264,20 @@
 
       <div class="gmail-body">
         {#if hasHtml}
-          <!-- body_html is raw sender HTML — rendered only after DOMPurify
-               sanitization in sanitizeEmailHtml; never render it raw. -->
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
-          {@html sanitizedHtml}
+          {#if frameSrc !== null && frameSrc.for === frameBodyHtml}
+            <!-- Sandboxed frame: scripts never run; links escape via
+                 allow-popups-to-escape-sandbox and open a real new tab. -->
+            <iframe
+              bind:this={frameEl}
+              class="gmail-frame"
+              title={subject}
+              sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+              src={frameSrc.url}
+              onload={handleFrameLoad}
+            ></iframe>
+          {:else}
+            <div class="gmail-frame-loading caption">{$t('gmail.loading')}</div>
+          {/if}
         {:else if hasText}
           <pre class="gmail-text">{message.body_text}</pre>
         {:else}
@@ -358,31 +453,18 @@
     overflow-x: auto;
   }
 
-  /* {@html} content is NOT scoped by Svelte — style it via :global. */
-  .gmail-body :global(p) {
-    margin: 0 0 0.8em;
+  .gmail-frame {
+    display: block;
+    width: 100%;
+    min-height: 60px;
+    border: 0;
+    background: #fff;
+    border-radius: var(--r);
   }
-  .gmail-body :global(a) {
-    color: var(--accent);
-  }
-  .gmail-body :global(img) {
-    max-width: 100%;
-    height: auto;
-  }
-  .gmail-body :global(table) {
-    border-collapse: collapse;
-    max-width: 100%;
-  }
-  .gmail-body :global(blockquote) {
-    margin: 0.5em 0;
-    padding-left: 12px;
-    border-left: 3px solid var(--border);
-    color: var(--text-secondary);
-  }
-  .gmail-body :global(pre),
-  .gmail-body :global(code) {
-    font-family: var(--font-mono, monospace);
-    font-size: 0.9em;
+
+  .gmail-frame-loading {
+    padding: 12px 0;
+    color: var(--text-muted);
   }
 
   .gmail-text {

@@ -241,6 +241,14 @@ export async function handleSave(payload: {
     const sel = get(ui.selectedNote);
     if (sel) {
       await updateNote(sel.id, { title, content, tags });
+      // updateNote refreshes the notes list but not selectedNote — sync it
+      // so the editor's note prop (content/updated_at) does not stay stale
+      // after autosave. The NoteEditor sync effect skips identical refetches,
+      // so this does not disturb the undo history.
+      const fresh = get(notes).find((n) => n.id === sel.id);
+      if (fresh && get(ui.selectedNote)?.id === sel.id) {
+        ui.selectedNote.set({ ...fresh });
+      }
     }
   }
 }

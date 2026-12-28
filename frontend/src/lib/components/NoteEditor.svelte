@@ -62,18 +62,44 @@
   // new array reference every run, the read re-triggers the effect, and it
   // never converges. Wrap the writes in untrack() so only `note` is a
   // dependency — user edits to content/tags no longer reset the editor.
+  //
+  // syncedNoteId guards refetches of the SAME note: once the user has
+  // unsaved work (including a just-applied draft), a refreshed `note`
+  // object must not clobber the editor back to server state — that was the
+  // "Recover does nothing" bug.
+  let syncedNoteId = $state<number | null>(null);
   $effect(() => {
     const n = note;
-    if (!n) return;
+    if (!n) {
+      syncedNoteId = null;
+      return;
+    }
     untrack(() => {
-      title = n.title ?? initialTitle;
-      content = n.content ?? '';
-      tags = [...(n.tags || [])];
-      previousContentTags = extractTagsFromContent(content);
-      for (const t of previousContentTags) {
-        if (!tags.includes(t)) tags.push(t);
+      const sameNote = syncedNoteId === n.id;
+      if (sameNote && hasUnsavedChanges) return;
+      const nextTitle = n.title ?? initialTitle;
+      const nextContent = n.content ?? '';
+      const nextTags = [...(n.tags || [])];
+      for (const t of extractTagsFromContent(nextContent)) {
+        if (!nextTags.includes(t)) nextTags.push(t);
       }
+      // Identical refetch (e.g. selectedNote refreshed after autosave):
+      // skip the writes so the undo history is not reset under the user.
+      if (
+        sameNote &&
+        title === nextTitle &&
+        content === nextContent &&
+        sameTags(tags, nextTags)
+      ) {
+        syncedNoteId = n.id;
+        return;
+      }
+      title = nextTitle;
+      content = nextContent;
+      tags = nextTags;
+      previousContentTags = extractTagsFromContent(content);
       history.reset(content || '');
+      syncedNoteId = n.id;
     });
   });
   let saving = $state(false);
@@ -212,8 +238,47 @@
     }, 2000);
   }
 
+  function sameTags(a: string[], b: string[]): boolean {
+    return a.length === b.length && a.every((t) => b.includes(t));
+  }
+
+  /**
+   * Editor state as it looks right after the note→editor sync: server tags
+   * PLUS the tags extracted from the content (the sync effect merges them
+   * in). Comparing drafts/editor state against raw `note.tags` would flag
+   * every note with inline `# Tags:` markers as "changed" — phantom drafts.
+   */
+  function serverBaseline(): { title: string; content: string; tags: string[] } | null {
+    if (!note) return null;
+    const tags = [...(note.tags || [])];
+    for (const t of extractTagsFromContent(note.content ?? '')) {
+      if (!tags.includes(t)) tags.push(t);
+    }
+    return {
+      title: (note.title ?? '').trim(),
+      content: note.content ?? '',
+      tags,
+    };
+  }
+
+  /** True when the editor fields hold nothing the server does not already
+   * have — persisting a draft then would only resurrect the recovery
+   * banner on the next open for a note nobody changed. */
+  function editorMatchesServer(): boolean {
+    const baseline = serverBaseline();
+    if (!baseline) {
+      return !title.trim() && !content.trim() && tags.length === 0;
+    }
+    return (
+      title.trim() === baseline.title &&
+      content === baseline.content &&
+      sameTags(tags, baseline.tags)
+    );
+  }
+
   function saveDraft() {
     if (!draftKey) return;
+    if (editorMatchesServer()) return;
     // Persist even with an empty title (#1129): content typed before the note
     // is titled must survive a reload (recovered via the banner).
     persistDraft(draftKey, { title: title.trim(), content, tags });
@@ -231,7 +296,7 @@
 
   onMount(() => {
     const draft = loadDraft(draftKey);
-    if (!draft || draft.content === content) return;
+    if (!draft) return;
     // A draft older than the server note means a vault sync or another device
     // already moved past it — offering it back would resurrect stale content
     // and is what made the recovery banner appear for nothing (#1947). Only
@@ -241,19 +306,60 @@
       clearDraft(draftKey);
       return;
     }
-    recoveredDraft = draft;
+    // Compare the draft against the SERVER baseline (same shape the
+    // note→editor sync produces), not the live editor fields: at mount
+    // `content` may still be '' because the sync effect has not run yet,
+    // which made every draft look different and the banner appear "out of
+    // nowhere". A draft identical to the saved note is dropped instead of
+    // prompted.
+    const baseline = serverBaseline();
+    // loadDraft only guarantees `content` is truthy — normalize the rest so
+    // a hand-edited/corrupt localStorage entry cannot crash the comparison.
+    const draftTags = Array.isArray(draft.tags) ? draft.tags : [];
+    const draftTitle = typeof draft.title === 'string' ? draft.title.trim() : '';
+    const draftContent = typeof draft.content === 'string' ? draft.content : '';
+    const baselineTags = baseline?.tags ?? [];
+    const sameTags =
+      draftTags.length === baselineTags.length &&
+      draftTags.every((tg) => baselineTags.includes(tg));
+    if (
+      draftContent === (baseline?.content ?? '') &&
+      draftTitle === (baseline?.title ?? '') &&
+      sameTags
+    ) {
+      clearDraft(draftKey);
+      return;
+    }
+    recoveredDraft = { title: draftTitle, content: draftContent, tags: draftTags };
     showRecoveryPrompt = true;
   });
 
+  // Snapshot of the editor state before a draft was applied — powers the
+  // "Draft restored → Undo" notice so a bad recovery is never a dead end.
+  let restoreUndo = $state<{ title: string; content: string; tags: string[] } | null>(null);
+  let showRestoreUndo = $state(false);
+
   function applyDraft() {
     if (recoveredDraft) {
+      restoreUndo = { title, content, tags: [...tags] };
       title = recoveredDraft.title;
       content = recoveredDraft.content;
-      tags = recoveredDraft.tags;
+      tags = [...recoveredDraft.tags];
       showRecoveryPrompt = false;
       recoveredDraft = null;
+      showRestoreUndo = true;
       triggerAutosave();
     }
+  }
+
+  function undoRestore() {
+    if (!restoreUndo) return;
+    title = restoreUndo.title;
+    content = restoreUndo.content;
+    tags = [...restoreUndo.tags];
+    restoreUndo = null;
+    showRestoreUndo = false;
+    triggerAutosave();
   }
 
   function dismissDraft() {
@@ -272,7 +378,7 @@
     // `joidy-draft-new` slot after note creation), making the recovery
     // banner reappear for notes that were already saved (#1947). Untitled
     // notes keep their draft slot (#1129) as long as there is content.
-    if (draftKey && (hasUnsavedChanges || content !== (note?.content ?? ''))) {
+    if (draftKey && !editorMatchesServer()) {
       saveDraft();
     }
   });
@@ -406,6 +512,12 @@
     bind:show={showRecoveryPrompt}
     onApply={applyDraft}
     onDismiss={dismissDraft}
+  />
+  <NoteRecoveryBanner
+    bind:show={showRestoreUndo}
+    restored
+    onUndo={undoRestore}
+    onDismiss={() => (showRestoreUndo = false)}
   />
 
   <!-- Toolbar -->
