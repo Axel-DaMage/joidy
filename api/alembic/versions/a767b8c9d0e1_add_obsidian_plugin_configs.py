@@ -4,7 +4,7 @@
 """add obsidian_plugin_configs table (#767)
 
 Revision ID: a767b8c9d0e1
-Revises: s1t2u3v4w5x6
+Revises: t2u3v4w5x6y7
 Create Date: 2026-12-27 00:00:00.000000
 
 Persists installed Obsidian plugin manifests and ``data.json`` configs
@@ -19,7 +19,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "a767b8c9d0e1"
-down_revision: str | None = "s1t2u3v4w5x6"
+down_revision: str | None = "t2u3v4w5x6y7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
