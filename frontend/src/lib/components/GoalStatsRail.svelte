@@ -88,7 +88,7 @@
   .gsr {
     display: flex;
     flex-direction: column;
-    width: 208px;
+    width: 100%;
     flex-shrink: 0;
     background: var(--surface);
     border: 1px solid var(--border);

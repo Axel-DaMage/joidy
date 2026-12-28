@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -249,12 +249,12 @@ def _search_query(filter_: str, state: str, item_type: str, login: str) -> str:
     return q
 
 
-async def _search_issues(query: str, per_page: int) -> dict[str, Any]:
+async def _search_issues(query: str, per_page: int, sort: str = "created") -> dict[str, Any]:
     return dict(
         await _cached_fetch(
-            f"search:{query}:{per_page}",
+            f"search:{query}:{per_page}:{sort}",
             "/search/issues",
-            {"q": query, "per_page": per_page, "sort": "created", "order": "desc"},
+            {"q": query, "per_page": per_page, "sort": sort, "order": "desc"},
             optional_auth=not settings.github_token,
         )
     )
@@ -797,6 +797,73 @@ async def get_my_pulls(
             raise  # missing read:org → surface the re-auth signal (#766)
         logger.exception("Error in get_my_pulls")
         return empty
+
+
+@router.get("/activity")
+async def get_github_activity(since: str = Query(..., min_length=10)) -> Any:
+    """PRs/issues that changed state (closed/merged) at/after `since`.
+
+    Backs the status-bar digest pill. Unlike /issues|/pulls — which list the
+    newest *created* items for one filter — this searches `involves:` (covers
+    authored, assigned, mentioned and commented items, i.e. the user's own
+    merged PRs too) with a `closed:>=` qualifier sorted by update, so state
+    changes on older items are actually visible. `closed:` is date-granular,
+    so the client still filters by exact timestamp.
+    """
+    try:
+        login = await _github_login()
+        if not login:
+            return {"prs": [], "issues": []}
+
+        try:
+            day = datetime.fromisoformat(since.replace("Z", "+00:00")).date().isoformat()
+        except ValueError:
+            day = (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
+
+        pr_q = f"type:pr involves:{login} is:closed closed:>={day}"
+        issue_q = f"type:issue involves:{login} is:closed closed:>={day}"
+        pr_res, issue_res = await asyncio.gather(
+            _search_issues(pr_q, 50, sort="updated"),
+            _search_issues(issue_q, 50, sort="updated"),
+        )
+    except Exception as e:
+        if isinstance(e, HTTPException) and e.status_code == 428:
+            raise  # missing read:org → surface the re-auth signal (#766)
+        logger.exception("Error in get_github_activity")
+        raise HTTPException(status_code=502, detail="GitHub activity unavailable") from e
+
+    return {
+        "prs": [
+            {
+                "id": p["id"],
+                "number": p["number"],
+                "title": p["title"],
+                "repo": _item_repo(p),
+                "url": p["html_url"],
+                "state": p["state"],
+                "draft": p.get("draft", False),
+                "merged_at": p.get("pull_request", {}).get("merged_at"),
+                "closed_at": p.get("closed_at"),
+                "updated_at": p["updated_at"],
+                "author": p.get("user", {}).get("login", ""),
+            }
+            for p in pr_res.get("items", [])
+        ],
+        "issues": [
+            {
+                "id": i["id"],
+                "number": i["number"],
+                "title": i["title"],
+                "repo": _item_repo(i),
+                "url": i["html_url"],
+                "state": i["state"],
+                "closed_at": i.get("closed_at"),
+                "updated_at": i["updated_at"],
+                "author": i.get("user", {}).get("login", ""),
+            }
+            for i in issue_res.get("items", [])
+        ],
+    }
 
 
 @router.get("/repos/{owner}/{repo}/issues")

@@ -278,7 +278,9 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    /* First track mirrors .gf-search (min(240px, 24vw)) so the rail's right
+       edge lands on the same vertical line as the search field above. */
+    grid-template-columns: min(240px, 24vw) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     gap: var(--s3);
     padding: var(--s2) 0 var(--s3);

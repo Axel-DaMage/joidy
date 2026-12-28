@@ -148,9 +148,11 @@
   let backlinks = $state<Note[]>([]);
   let similarNotes = $state<{ note: Note; score: number }[]>([]);
 
-  // Fetch backlinks and semantically similar notes on mount or when note changes
+  // Fetch backlinks and semantically similar notes on mount or when note changes.
+  // Momentary notes carry a synthetic id (-1) — hitting /notes/-1/* 404s and
+  // pops a "note not found" toast, so they are excluded entirely.
   $effect(() => {
-    if (note) {
+    if (note && !momentary) {
       api.notes
         .backlinks(note.id)
         .then((res) => (backlinks = res))
@@ -229,7 +231,7 @@
 
   function onContentChange() {
     triggerAutosave();
-    if (!note || content.length < 20) return;
+    if (!note || momentary || content.length < 20) return;
     clearTimeout(aiTimeout);
     aiTimeout = setTimeout(() => {
       if (note) fetchAISuggestions(note.id, content, tags);

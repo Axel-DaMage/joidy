@@ -18,6 +18,7 @@
     repo: string;
     url: string;
     state: string;
+    closed_at?: string | null;
     updated_at: string;
     author?: string;
   };
@@ -30,6 +31,7 @@
     state: string;
     draft: boolean;
     merged_at?: string | null;
+    closed_at?: string | null;
     updated_at: string;
     author?: string;
   };
@@ -83,6 +85,8 @@
           prs = [];
           openIssueCount = null;
           openPRCount = null;
+          digestPrs = [];
+          digestIssues = [];
           return;
         }
         const [issuesRes, prsRes] = await Promise.all([
@@ -94,6 +98,32 @@
         openIssueCount =
           issuesRes.stats?.open ?? issues.filter((i) => i.state === 'open').length;
         openPRCount = prsRes.stats?.open ?? prs.filter((p) => p.state === 'open').length;
+
+        // Digest: dedicated activity feed — `involves:` + `closed:>=` covers
+        // the user's own merged PRs and older items that the assigned,
+        // created-sorted lists never surface. Runs independently so a failure
+        // here cannot blank the assigned pills, and the watermark only
+        // advances on success so a missed window is retried next refresh.
+        try {
+          const sinceMs = digestWindowStart();
+          const act = await api.github.activity(new Date(sinceMs).toISOString(), {
+            silent: true,
+          });
+          const cutoff = sinceMs;
+          const changedAt = (p: { merged_at?: string | null; closed_at?: string | null; updated_at: string }) =>
+            new Date(p.merged_at ?? p.closed_at ?? p.updated_at).getTime();
+          digestPrs = (act.prs ?? []).filter((p) => {
+            const t = changedAt(p);
+            return t >= cutoff && t <= Date.now() + 60_000;
+          });
+          digestIssues = (act.issues ?? []).filter((i) => {
+            const t = new Date(i.closed_at ?? i.updated_at).getTime();
+            return t >= cutoff && t <= Date.now() + 60_000;
+          });
+          localStorage.setItem(DIGEST_SINCE_KEY, String(Date.now()));
+        } catch {
+          // Keep the previous digest and watermark — next refresh retries.
+        }
       } catch (e) {
         error = e instanceof Error ? e.message : 'Failed to load GitHub data';
       } finally {
@@ -141,25 +171,30 @@
   const openIssues = $derived(issues.filter((i) => i.state === 'open'));
   const openPRs = $derived(prs.filter((p) => p.state === 'open'));
 
-  // ── Daily digest: state changes in the last 24h ──────────────────────────
-  // PRs merged or closed + issues that changed state (closed) since yesterday,
-  // surfaced as a status-bar pill + a once-a-day toast so merges/closes never
-  // slip by silently.
+  // ── Digest: state changes in the trailing 24h, extended backwards to the
+  // last successful check when the app was closed longer than that. The
+  // watermark catches updates made on GitHub while Joidy was off instead of
+  // letting them fall off the first page of a created-sorted list; while the
+  // app stays open the window remains the familiar last-24h. First run (no
+  // watermark) is just the trailing 24h.
   const DAY_MS = 24 * 3600 * 1000;
+  const DIGEST_SINCE_KEY = 'joidy-gh-activity-since';
 
-  function within24h(iso: string | null | undefined): boolean {
-    if (!iso) return false;
-    const t = new Date(iso).getTime();
-    const now = Date.now();
-    return t <= now && now - t <= DAY_MS;
+  let digestPrs = $state<PR[]>([]);
+  let digestIssues = $state<Issue[]>([]);
+
+  function digestWindowStart(): number {
+    const stored = Number(localStorage.getItem(DIGEST_SINCE_KEY));
+    const dayAgo = Date.now() - DAY_MS;
+    return Number.isFinite(stored) && stored > 0 ? Math.min(stored, dayAgo) : dayAgo;
   }
 
-  const recentMergedPRs = $derived(prs.filter((p) => within24h(p.merged_at)));
+  const recentMergedPRs = $derived(digestPrs.filter((p) => p.merged_at));
   const recentClosedPRs = $derived(
-    prs.filter((p) => p.state === 'closed' && !p.merged_at && within24h(p.updated_at))
+    digestPrs.filter((p) => p.state === 'closed' && !p.merged_at)
   );
   const recentClosedIssues = $derived(
-    issues.filter((i) => i.state === 'closed' && within24h(i.updated_at))
+    digestIssues.filter((i) => i.state === 'closed')
   );
   const digestCount = $derived(
     recentMergedPRs.length + recentClosedPRs.length + recentClosedIssues.length
@@ -345,7 +380,7 @@
       </div>
     {/if}
 
-    <!-- 24h digest: PRs merged/closed + issues closed since yesterday. -->
+    <!-- Digest: PRs merged/closed + issues closed in the recent window. -->
     <button
       class={['sb-gh-pill', { active: showDigest, 'has-changes': digestCount > 0 }]}
       bind:this={digestBtn}
@@ -358,7 +393,7 @@
     >
       <History size={12} color={digestCount > 0 ? 'var(--xp)' : 'var(--text-muted)'} />
       <span class="sb-gh-count">{digestCount}</span>
-      <span class="sb-gh-label">24h</span>
+      <span class="sb-gh-label">{$t('widgets.ghDigestBadge')}</span>
     </button>
     {#if showDigest}
       <div
@@ -399,7 +434,7 @@
             {#each recentClosedPRs as pr (pr.id)}
               <li>
                 <a href={pr.url} target="_blank" rel="noopener noreferrer external" class="sb-gh-item">
-                  <span class="sb-gh-item-repo mono">{pr.repo} · {fmtWhen(pr.updated_at)}</span>
+                  <span class="sb-gh-item-repo mono">{pr.repo} · {fmtWhen(pr.closed_at ?? pr.updated_at)}</span>
                   <span class="sb-gh-item-title">
                     <GitPullRequest size={10} color="var(--text-muted)" />
                     #{pr.number} — {pr.title}
@@ -411,7 +446,7 @@
             {#each recentClosedIssues as issue (issue.id)}
               <li>
                 <a href={issue.url} target="_blank" rel="noopener noreferrer external" class="sb-gh-item">
-                  <span class="sb-gh-item-repo mono">{issue.repo} · {fmtWhen(issue.updated_at)}</span>
+                  <span class="sb-gh-item-repo mono">{issue.repo} · {fmtWhen(issue.closed_at ?? issue.updated_at)}</span>
                   <span class="sb-gh-item-title">
                     <CircleDot size={10} color="var(--text-muted)" />
                     #{issue.number} — {issue.title}

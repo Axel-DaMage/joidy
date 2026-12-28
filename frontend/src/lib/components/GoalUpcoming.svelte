@@ -79,7 +79,7 @@
   .gup {
     display: flex;
     flex-direction: column;
-    width: 208px;
+    width: 100%;
     flex: 1;
     min-height: 0;
     background: var(--surface);
