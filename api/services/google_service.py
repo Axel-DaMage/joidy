@@ -23,7 +23,7 @@ GOOGLE_PEOPLE_API = "https://people.googleapis.com/v1"
 # setup: testers only authorize against Joidy's consent screen. An explicit
 # GOOGLE_CLIENT_ID env var always wins (self-hosters can bring their own).
 # Empty until the shared client is provisioned; per-instance config unchanged.
-SHARED_GOOGLE_CLIENT_ID = ""
+SHARED_GOOGLE_CLIENT_ID = "31408290149-2bcfj7ijm4a20tuodq8fq7tn7fu1o96m.apps.googleusercontent.com"
 
 
 def effective_client_id() -> str:
