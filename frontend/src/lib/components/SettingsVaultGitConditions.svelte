@@ -78,11 +78,20 @@
     setTimeout(() => input.select());
   }
 
-  function parseOptionalInt(raw: string): number | null {
-    const trimmed = raw.trim();
+  function handleOptionalIntInput(event: Event, current: number | null): number | null {
+    const input = event.currentTarget as HTMLInputElement;
+    const trimmed = input.value.trim();
     if (!trimmed) return null;
-    const n = Number.parseInt(trimmed, 10);
-    return Number.isFinite(n) && n >= 1 ? n : null;
+    if (!/^\d+$/.test(trimmed)) {
+      input.value = current === null ? '' : String(current);
+      return current;
+    }
+    const n = Number(trimmed);
+    if (!Number.isSafeInteger(n) || n < 1) {
+      input.value = '';
+      return null;
+    }
+    return n;
   }
 
   function buildPatch(base: GitSyncConditions, next: GitSyncConditions): GitSyncConditionsPatch {
@@ -243,8 +252,9 @@
               value={conditions.autoCommit.intervalMin ?? ''}
               onfocus={selectAllOnFocus}
               oninput={(e) => {
-                conditions.autoCommit.intervalMin = parseOptionalInt(
-                  (e.currentTarget as HTMLInputElement).value
+                conditions.autoCommit.intervalMin = handleOptionalIntInput(
+                  e,
+                  conditions.autoCommit.intervalMin
                 );
               }}
             />
@@ -259,8 +269,9 @@
               value={conditions.autoCommit.onChanges ?? ''}
               onfocus={selectAllOnFocus}
               oninput={(e) => {
-                conditions.autoCommit.onChanges = parseOptionalInt(
-                  (e.currentTarget as HTMLInputElement).value
+                conditions.autoCommit.onChanges = handleOptionalIntInput(
+                  e,
+                  conditions.autoCommit.onChanges
                 );
               }}
             />
@@ -276,8 +287,9 @@
               value={conditions.autoCommit.onIdleSec ?? ''}
               onfocus={selectAllOnFocus}
               oninput={(e) => {
-                conditions.autoCommit.onIdleSec = parseOptionalInt(
-                  (e.currentTarget as HTMLInputElement).value
+                conditions.autoCommit.onIdleSec = handleOptionalIntInput(
+                  e,
+                  conditions.autoCommit.onIdleSec
                 );
               }}
             />
@@ -350,8 +362,9 @@
               value={conditions.autoPush.intervalMin ?? ''}
               onfocus={selectAllOnFocus}
               oninput={(e) => {
-                conditions.autoPush.intervalMin = parseOptionalInt(
-                  (e.currentTarget as HTMLInputElement).value
+                conditions.autoPush.intervalMin = handleOptionalIntInput(
+                  e,
+                  conditions.autoPush.intervalMin
                 );
               }}
             />
@@ -367,8 +380,9 @@
               value={conditions.autoPush.onCommits ?? ''}
               onfocus={selectAllOnFocus}
               oninput={(e) => {
-                conditions.autoPush.onCommits = parseOptionalInt(
-                  (e.currentTarget as HTMLInputElement).value
+                conditions.autoPush.onCommits = handleOptionalIntInput(
+                  e,
+                  conditions.autoPush.onCommits
                 );
               }}
             />
@@ -404,8 +418,9 @@
               value={conditions.autoPull.intervalMin ?? ''}
               onfocus={selectAllOnFocus}
               oninput={(e) => {
-                conditions.autoPull.intervalMin = parseOptionalInt(
-                  (e.currentTarget as HTMLInputElement).value
+                conditions.autoPull.intervalMin = handleOptionalIntInput(
+                  e,
+                  conditions.autoPull.intervalMin
                 );
               }}
             />

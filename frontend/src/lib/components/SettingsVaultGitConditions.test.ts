@@ -129,4 +129,18 @@ describe('SettingsVaultGitConditions (#772)', () => {
       expect(editor.value).toBe('.obsidian/\nsecret/\n');
     });
   });
+
+  it('rejects non-digit pasted thresholds instead of truncating to a wrong number', async () => {
+    const { getByLabelText, getByText } = render(SettingsVaultGitConditions);
+    await waitFor(() => expect(getByText('Guardar condiciones')).toBeTruthy());
+
+    const changesInput = getByLabelText('Al cambiar N archivos') as HTMLInputElement;
+    expect(changesInput.value).toBe('5');
+
+    await fireEvent.input(changesInput, { target: { value: '1,000' } });
+    expect(changesInput.value).toBe('5');
+
+    await fireEvent.click(getByText('Guardar condiciones'));
+    expect(updateConditionsMock).not.toHaveBeenCalled();
+  });
 });
