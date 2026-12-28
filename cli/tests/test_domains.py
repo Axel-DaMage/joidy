@@ -210,8 +210,18 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
             return httpx.Response(200, json={"id": 2, "done": True})
         if p == "/calendar/tasks/2" and req.method == "DELETE":
             return httpx.Response(204)
-        if p == "/planning/assignments":
-            return httpx.Response(200, json={"date": "2026-01-01", "goal_ids": [1]})
+        if p == "/planning/assignments" and req.method == "GET":
+            return httpx.Response(
+                200,
+                json={"date": "2026-01-01", "goal_ids": [1], "goal_event_ids": {"1": "gcal-evt-1"}},
+            )
+        if p == "/planning/assignments" and req.method == "POST":
+            body = json.loads(req.content)
+            assert body["goal_event_ids"] == {"1": "gcal-evt-1"}
+            return httpx.Response(
+                200,
+                json={"date": "2026-01-01", "goal_ids": body["goal_ids"], "goal_event_ids": body["goal_event_ids"]},
+            )
         if p == "/mood/today":
             return httpx.Response(200, json={"score": 4})
         if p == "/mood/":

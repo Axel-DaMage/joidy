@@ -54,5 +54,24 @@ def set_assignments(
     flags = Flags.make(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
-    body = {"date": date, "goal_ids": goal_id or [], "create_calendar_task": mirror_calendar}
-    flags.emit(client_mod.call(flags.client(), "POST", "/planning/assignments", body=body))
+    client = flags.client()
+    target_ids = goal_id or []
+    existing = client_mod.call(client, "GET", "/planning/assignments", params={"date": date})
+    preserved_event_ids: dict[int, str] = {}
+    if isinstance(existing, dict) and isinstance(existing.get("goal_event_ids"), dict):
+        target_set = set(target_ids)
+        for raw_gid, ev_id in existing["goal_event_ids"].items():
+            try:
+                gid = int(raw_gid)
+            except (TypeError, ValueError):
+                continue
+            if gid in target_set and isinstance(ev_id, str) and ev_id:
+                preserved_event_ids[gid] = ev_id
+    body: dict[str, object] = {
+        "date": date,
+        "goal_ids": target_ids,
+        "create_calendar_task": mirror_calendar,
+    }
+    if preserved_event_ids:
+        body["goal_event_ids"] = preserved_event_ids
+    flags.emit(client_mod.call(client, "POST", "/planning/assignments", body=body))
