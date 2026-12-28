@@ -118,6 +118,19 @@ class GmailMessageActionOut(BaseModel):
     label_ids: list[str] = Field(default_factory=list)
 
 
+class GmailLabelOut(BaseModel):
+    """users.labels resource (#2090) — backs the mailbox rail in the UI."""
+
+    id: str | None = None
+    name: str | None = None
+    # Gmail labelType: "system" or "user".
+    type: str | None = None
+    messages_total: int | None = None
+    messages_unread: int | None = None
+    threads_total: int | None = None
+    threads_unread: int | None = None
+
+
 class GmailHistoryMessageRef(BaseModel):
     id: str | None = None
     thread_id: str | None = None
@@ -549,6 +562,27 @@ async def list_gmail_messages(
         raise _google_http_error(exc) from exc
 
 
+@router.get("/labels", response_model=list[GmailLabelOut])
+async def list_gmail_labels(
+    account_id: int | None = Query(default=None, ge=1),
+    google_token: str | None = Header(default=None, alias="X-Google-Token"),
+    db: Session = Depends(get_db),
+    user: int | None = Depends(get_current_user),
+) -> Any:
+    """Mailbox labels (system + user) with message/unread counters — the data
+    source for the client's left mailbox rail (#2090)."""
+    account = await _resolve_account(db, user or 1, account_id)
+    access_token = await _read_token(google_token, db, account)
+    try:
+        return await gms.list_labels(access_token)
+    except gms.GmailReconsentRequired as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except gms.GmailValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        raise _google_http_error(exc) from exc
+
+
 # Declared before the /{message_id} routes so "send" can never be captured
 # as a message id on the POST verb.
 @router.post("/messages/send", response_model=GmailSendOut)
@@ -697,6 +731,28 @@ async def mark_gmail_message_unread(
 ) -> Any:
     """Mark as unread: add the UNREAD label."""
     return await _modify_labels(db, message_id, add=[gms.LABEL_UNREAD], remove=[], account_id=account_id, user_id=user)
+
+
+@router.post("/messages/{message_id}/star", response_model=GmailMessageActionOut)
+async def star_gmail_message(
+    message_id: str,
+    account_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: int | None = Depends(get_current_user),
+) -> Any:
+    """Star: add the STARRED label."""
+    return await _modify_labels(db, message_id, add=[gms.LABEL_STARRED], remove=[], account_id=account_id, user_id=user)
+
+
+@router.post("/messages/{message_id}/unstar", response_model=GmailMessageActionOut)
+async def unstar_gmail_message(
+    message_id: str,
+    account_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: int | None = Depends(get_current_user),
+) -> Any:
+    """Unstar: remove the STARRED label."""
+    return await _modify_labels(db, message_id, add=[], remove=[gms.LABEL_STARRED], account_id=account_id, user_id=user)
 
 
 # ---------------------------------------------------------------------------

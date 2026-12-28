@@ -702,6 +702,18 @@ export interface GmailMessageActionResult {
   label_ids: string[];
 }
 
+/** users.labels resource (#2090) — backs the mailbox rail in /gmail. */
+export interface GmailLabel {
+  id: string | null;
+  name: string | null;
+  /** Gmail labelType: "system" or "user". */
+  type: string | null;
+  messages_total: number | null;
+  messages_unread: number | null;
+  threads_total: number | null;
+  threads_unread: number | null;
+}
+
 export interface CalendarEvent {
   google_id: string;
   calendar_id: string;
@@ -1789,6 +1801,12 @@ export const api = {
       if (params.accountId) qs.set('account_id', String(params.accountId));
       return req<GmailMessageList>('GET', `/integrations/gmail/messages?${qs.toString()}`, undefined, { providerAuth: true });
     },
+    /** Mailbox labels (system + user) with unread counters (#2090). Older
+     * backends 404 — callers degrade gracefully (no user labels / counts). */
+    labels: (accountId?: number) =>
+      req<GmailLabel[]>(
+        'GET',
+        `/integrations/gmail/labels${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     get: (id: string, accountId?: number) =>
       req<GmailMessage>(
         'GET',
@@ -1822,6 +1840,15 @@ export const api = {
       req<GmailMessageActionResult>(
         'POST',
         `/integrations/gmail/messages/${encodeURIComponent(id)}/unread${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    /** Star toggle (#2090) — absent on older backends (404 → hide the control). */
+    star: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/star${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    unstar: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/unstar${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     watchStatus: (accountId?: number) =>
       req<{ configured: boolean; state: GmailWatchState | null }>(
         'GET',

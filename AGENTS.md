@@ -186,6 +186,7 @@ When working as an autonomous coding agent on this codebase:
 
 ## Testing Quirks
 - Uses `pytest` for API tests (`pytest` discover under `api/tests/`), with `unittest` style fixtures in `conftest.py`
+- Query-count regression budgets (#2124): `api/tests/query_counter.py` (fixtures `query_counter` / `assert_num_queries` in `api/tests/conftest.py`) enforces measured per-endpoint SQL budgets and O(1) scaling in `api/tests/test_query_budgets.py`, including `asyncio.to_thread` worker queries — see `api/tests/README.md` before changing a budget.
 - Single test: `docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api pytest tests/test_file.py`
 - `make e2e-local` reproduces the CI e2e stack on the host (compose dev stack + `docker-compose.e2e-ci.yml` + the same env/health gating as `boot-joidy-stack`, Playwright run host-side with the CI env vars). `SHARD=n/M` replays one CI shard leg, `KEEP_UP=1` leaves the stack up for iteration, `ARGS="..."` passes extra playwright flags. Runs under its own `joidy-e2e-local` compose project, so teardown never touches a `make dev` database (#2135).
 - Ruff config exists in `pyproject.toml` + `.pre-commit-config.yaml`. CI checks `compileall`, `ruff check` + `ruff format --check`, `mypy` (per service), `bandit`, `pytest`, `npm run check`, `npm run lint` (eslint), `npm run build`, and Docker build — `make lint` reproduces the cheap ones on the host.
@@ -350,7 +351,7 @@ GitHub Actions CI runs automatically for **all** pull requests, including forks 
 
 ### Workflow audit (safe for fork PRs)
 
-The workflows that trigger on `pull_request` (`ci.yml`, `worker-tests.yml`, `dist-smoke.yml`) run in the **fork's context** — they have no access to repository secrets. This is the safe trigger for untrusted code. (The standalone `ai-service-tests.yml` was removed in #1254 — the ai-service suite runs once inside `ci.yml`.)
+The workflows that trigger on `pull_request` (`ci.yml`, `dist-smoke.yml`) run in the **fork's context** — they have no access to repository secrets. This is the safe trigger for untrusted code. (The standalone `ai-service-tests.yml` (#1254) and `worker-tests.yml` (#2032) workflows were folded into `ci.yml`.)
 
 `dist-smoke.yml` (#1253) smoke-tests the distribution channels on PRs that touch `scripts/` or `aur/`: `bash -n` + shellcheck on the shell scripts, `install.sh` in clean ubuntu/archlinux containers with a mocked `git clone` (asserts the `joidy` shim lands on PATH and `joidy --help` exits 0), pwsh parse + PSScriptAnalyzer + a real `install.ps1` run on `windows-latest`, `makepkg --printsrcinfo` diff against `aur/.SRCINFO`, and a dry-run of `release.yml`'s version-bump block.
 

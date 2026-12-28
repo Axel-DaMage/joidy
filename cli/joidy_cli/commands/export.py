@@ -1,0 +1,50 @@
+"""``joidy export`` — export notes as markdown, html, or zip against ``/export``."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from .. import client as client_mod
+from .. import output
+from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
+
+export_app = typer.Typer(help="Export notes in markdown, HTML, or zip format.", no_args_is_help=True)
+
+FORMATS = ("markdown", "html", "zip")
+
+
+@export_app.command("notes")
+def export_notes(
+    ctx: typer.Context,
+    fmt: Annotated[str, typer.Option("--format", "-f", help="Export format: markdown, html, or zip.")] = "markdown",
+    out: Annotated[Path | None, typer.Option("--out", help="Write export bytes to a file path.")] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Export all notes as markdown, HTML, or zip archive."""
+    flags = Flags.make(
+        ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
+    )
+    f = fmt.lower().strip()
+    if f not in FORMATS:
+        output.die(f"invalid --format '{fmt}' (allowed: {', '.join(FORMATS)})", output.EXIT_USAGE)
+    if f == "zip" and out is None:
+        output.die("--out is required for zip exports", output.EXIT_USAGE)
+    raw_bytes: bytes = client_mod.call(flags.client(), "GET", f"/export/notes/{f}", raw=True)
+    if out is not None:
+        out.write_bytes(raw_bytes)
+        flags.emit({"status": "ok", "format": f, "path": str(out), "bytes": len(raw_bytes)})
+        return
+    text = raw_bytes.decode("utf-8", errors="replace")
+    if flags.json or flags.jq is not None or flags.output_format == "json":
+        flags.emit({"format": f, "bytes": len(raw_bytes), "content": text})
+    else:
+        typer.echo(text)
