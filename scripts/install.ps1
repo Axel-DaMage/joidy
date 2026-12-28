@@ -294,14 +294,66 @@ New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
 Set-Content -Path (Join-Path $ConfigDir "path") -Value $Dir -NoNewline
 Write-Ok "Project path saved to $ConfigDir\path"
 
-# Copy the CLI script (overwrite any previous install).
+# Copy the PowerShell stack CLI script (overwrite any previous install).
 Copy-Item $JoidyScript (Join-Path $LocalBin "joidy.ps1") -Force
-Write-Ok "Installed 'joidy' CLI -> $LocalBin\joidy.ps1"
+Write-Ok "Installed 'joidy' stack CLI -> $LocalBin\joidy.ps1"
 
-# Create a joidy.cmd shim so users can type `joidy` without the .ps1 extension
-# and ensure it executes via PowerShell with ExecutionPolicy Bypass.
+# Install the agent-native Python CLI into an isolated venv when Python >= 3.11
+# is available; joidy.cmd delegates to it and falls back to joidy.ps1 otherwise.
+$CliVenv = Join-Path $Dir ".venv-cli"
+$CliExe = Join-Path $CliVenv "Scripts\joidy.exe"
+$CliSrc = Join-Path $Dir "cli"
+$PythonCliInstalled = $false
+
+if ($env:JOIDY_NO_PYTHON_CLI -ne "1" -and (Test-Path (Join-Path $CliSrc "pyproject.toml"))) {
+  $PyCmd = $null
+  foreach ($cand in @("python", "python3", "py")) {
+    if (Get-Command $cand -ErrorAction SilentlyContinue) {
+      $verArgs = if ($cand -eq "py") { @("-3", "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)") } else { @("-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)") }
+      & $cand @verArgs 2>$null
+      if ($LASTEXITCODE -eq 0) {
+        $PyCmd = $cand
+        break
+      }
+    }
+  }
+  if ($PyCmd) {
+    $venvArgs = if ($PyCmd -eq "py") { @("-3", "-m", "venv", $CliVenv) } else { @("-m", "venv", $CliVenv) }
+    & $PyCmd @venvArgs 2>$null
+    $venvPy = Join-Path $CliVenv "Scripts\python.exe"
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $venvPy)) {
+      & $venvPy -m pip install --quiet --disable-pip-version-check $CliSrc 2>$null
+      if ($LASTEXITCODE -eq 0 -and (Test-Path $CliExe)) {
+        $PythonCliInstalled = $true
+        Write-Ok "Installed Python 'joidy' CLI -> $CliExe"
+      } else {
+        Remove-Item -Recurse -Force $CliVenv -ErrorAction SilentlyContinue
+        Write-Warn "Could not install Python CLI into $CliVenv - falling back to joidy.ps1"
+      }
+    } else {
+      Write-Warn "Could not create Python venv at $CliVenv - falling back to joidy.ps1"
+    }
+  } else {
+    Write-Warn "Python 3.11+ not found - installing PowerShell stack CLI (install Python 3.11+ and re-run for full agent CLI)"
+  }
+}
+
+# Create a joidy.cmd shim so users can type `joidy` without an extension.
+# Prefers the Python CLI when installed and falls back to joidy.ps1 via PowerShell.
 $CmdShim = Join-Path $LocalBin "joidy.cmd"
-$CmdContent = "@powershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0joidy.ps1`" %*"
+if ($PythonCliInstalled) {
+  $CmdContent = @(
+    "@echo off"
+    "if not exist `"$CliExe`" goto :ps1"
+    "`"$CliExe`" %*"
+    "exit /b %ERRORLEVEL%"
+    ":ps1"
+    "powershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0joidy.ps1`" %*"
+    "exit /b %ERRORLEVEL%"
+  ) -join "`r`n"
+} else {
+  $CmdContent = "@powershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0joidy.ps1`" %*"
+}
 Set-Content -Path $CmdShim -Value $CmdContent -Encoding ASCII
 Write-Ok "Created 'joidy.cmd' shim -> $CmdShim"
 
