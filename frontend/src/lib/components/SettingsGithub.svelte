@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
+  import { onMount, onDestroy } from 'svelte';
   import { FolderGit2, SlidersHorizontal } from '$lib/icons';
   // Lucide dropped brand icons, so DynamicIcon name="Github" never resolved —
   // it pulled the full ~855 kB lucide chunk just to render a Circle fallback
@@ -211,7 +211,7 @@
       {/if}
     </span>
   {:else if githubConnected}
-    <div style="display:flex; align-items:center; gap:8px;">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
       <span class="mono" style="font-size:12px; color: var(--xp);">@{githubUsername}</span>
       <button
         type="button"
