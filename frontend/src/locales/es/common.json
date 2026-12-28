@@ -225,8 +225,35 @@
       "unread": "No leídos",
       "starred": "Destacados",
       "spam": "Spam",
-      "trash": "Papelera"
+      "trash": "Papelera",
+      "drafts": "Borradores",
+      "allMail": "Todos"
     },
+    "rail": {
+      "mailboxes": "Buzones",
+      "labels": "Etiquetas"
+    },
+    "openRail": "Abrir buzones",
+    "closeRail": "Cerrar buzones",
+    "resizeRail": "Redimensionar el panel de buzones",
+    "refresh": "Actualizar",
+    "bulk": {
+      "select": "Seleccionar",
+      "selectAll": "Seleccionar todo",
+      "selected": "{count} seleccionados",
+      "clear": "Quitar selección"
+    },
+    "reader": {
+      "title": "Panel de lectura",
+      "empty": "Selecciona un correo para leerlo"
+    },
+    "star": "Destacar",
+    "unstar": "Quitar destacado",
+    "forward": "Reenviar",
+    "forwardedHeader": "Mensaje reenviado",
+    "newMessage": "Mensaje nuevo",
+    "minimize": "Minimizar",
+    "expand": "Expandir",
     "noSubject": "(sin asunto)",
     "noBody": "(sin contenido)",
     "back": "Volver a la lista",

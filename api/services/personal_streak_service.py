@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 from models.personal_streaks import PersonalStreak, StreakCheckIn
-from services.timezone_utils import get_logical_today
+from services.timezone_utils import get_logical_today, utc_to_logical_day
 from sqlalchemy import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -58,7 +58,7 @@ def backfill_streak_history(db: Session, streak: PersonalStreak) -> None:
         return
 
     today = get_logical_today()
-    end_date = streak.created_at.date() if streak.created_at else today
+    end_date = min(utc_to_logical_day(streak.created_at), today) if streak.created_at is not None else today
     # Clamp the fill start so a single call never iterates more than
     # MAX_BACKFILL_DAYS days; the every_n anchor below still uses the real
     # start_date so day-0 alignment is preserved.
