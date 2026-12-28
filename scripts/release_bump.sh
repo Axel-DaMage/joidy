@@ -288,6 +288,15 @@ bump_all() {
     fi
     mv "$tmp" pyproject.toml
 
+    # 9b. cli/pyproject.toml + cli/joidy_cli/__init__.py — agent-native Python
+    #     CLI ships with the same version as the app (#1825).
+    if [ -f cli/pyproject.toml ]; then
+        bump_toml_package_version cli/pyproject.toml
+    fi
+    if [ -f cli/joidy_cli/__init__.py ]; then
+        sedi -E "s|^__version__ = \"[^\"]*\"|__version__ = \"${VERSION_CLEAN}\"|" cli/joidy_cli/__init__.py
+    fi
+
     # 10. Desktop app version fields (#1911) — the desktop shell must report
     #     the same release version everywhere: tauri.conf.json drives the
     #     updater manifest, Cargo.toml/Cargo.lock the Rust package, and the
@@ -379,6 +388,25 @@ verify_version() {
         vok "pyproject.toml version"
     else
         vfail "pyproject.toml: $pcount 'version =' line(s), $pbad not equal to $VERSION_CLEAN"
+    fi
+
+    # cli/pyproject.toml + cli/joidy_cli/__init__.py (#1825) — Python CLI
+    # ships with the same version as the app.
+    if [ -f cli/pyproject.toml ]; then
+        pcount="$(grep -cE '^version = "' cli/pyproject.toml 2>/dev/null || true)"
+        pbad="$(grep -E '^version = "' cli/pyproject.toml 2>/dev/null | grep -cvE "^version = \"${V_ERE}\"" || true)"
+        if [ "$pcount" -ge 1 ] && [ "$pbad" = "0" ]; then
+            vok "cli/pyproject.toml version"
+        else
+            vfail "cli/pyproject.toml: $pcount 'version =' line(s), $pbad not equal to $VERSION_CLEAN"
+        fi
+    fi
+    if [ -f cli/joidy_cli/__init__.py ]; then
+        if grep -qE "^__version__ = \"${V_ERE}\"[[:space:]]*$" cli/joidy_cli/__init__.py; then
+            vok "cli/joidy_cli/__init__.py __version__"
+        else
+            vfail "cli/joidy_cli/__init__.py: missing '__version__ = \"$VERSION_CLEAN\"'"
+        fi
     fi
 
     # aur/PKGBUILD — pkgver in Arch form (hyphens -> underscores).

@@ -56,3 +56,34 @@ def test_help_lists_update_and_pull(invoke):
     assert result.exit_code == 0
     assert "update" in result.output
     assert "pull" in result.output
+
+
+def test_status_json_uses_user_env_file_for_system_install(invoke, monkeypatch, tmp_path):
+    proj = tmp_path / "share-joidy"
+    proj.mkdir()
+    (proj / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+
+    cfg = tmp_path / "user-cfg"
+    cfg.mkdir()
+    env_file = cfg / ".env"
+    env_file.write_text("POSTGRES_PASSWORD=test\n", encoding="utf-8")
+
+    monkeypatch.setenv("JOIDY_DIR", str(proj))
+    monkeypatch.setenv("JOIDY_CONFIG_DIR", str(cfg))
+
+    captured: list[list[str]] = []
+
+    class FakeProc:
+        returncode = 0
+        stdout = '{"Service":"api","State":"running"}\n'
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        captured.append(list(cmd))
+        return FakeProc()
+
+    monkeypatch.setattr(stack.subprocess, "run", fake_run)
+    result = invoke("status", "--json")
+    assert result.exit_code == 0, result.output
+    assert captured == [["docker", "compose", "--env-file", str(env_file), "ps", "--format", "json"]]
+    assert output_json(result) == [{"Service": "api", "State": "running"}]
