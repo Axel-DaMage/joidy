@@ -308,7 +308,7 @@ class TestSyncNoteLinks(NoteServiceTestBase):
         from services.note_service import _extract_wikilink_titles
 
         self.assertEqual(
-            sorted(_extract_wikilink_titles("[[  Alpha  ]] [[Beta|b]] [[a] [[Gamma]] [[]] [[|x]]")),
+            sorted(_extract_wikilink_titles("[[  Alpha  ]] [[Beta|b]] [[a] [[Gamma]] [[]] [[|x]] [[EmptyAlias|]]")),
             ["Alpha", "Beta", "Gamma"],
         )
 

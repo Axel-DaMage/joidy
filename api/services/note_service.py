@@ -223,7 +223,11 @@ def _extract_wikilink_titles(content: str) -> list[str]:
             break
         if close_bracket + 1 < length and content[close_bracket + 1] == "]":
             inner = content[start + 2 : close_bracket]
-            target = inner.split("|", 1)[0].strip()
+            if "|" in inner:
+                target_part, alias_part = inner.split("|", 1)
+                target = target_part.strip() if alias_part else ""
+            else:
+                target = inner.strip()
             if target:
                 titles.add(target)
             pos = close_bracket + 2
