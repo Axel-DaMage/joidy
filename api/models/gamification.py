@@ -3,7 +3,7 @@ from datetime import date, datetime
 from typing import Any
 
 from database import Base
-from sqlalchemy import Date, DateTime, Index, Integer, String, event, func, text
+from sqlalchemy import Date, DateTime, Index, Integer, String, Text, event, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -13,7 +13,10 @@ class XPEvent(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
     xp: Mapped[int] = mapped_column(Integer, nullable=False)
-    metadata_json: Mapped[str] = mapped_column(String(500), default="{}")
+    # Text, not String(500) (#2141): callers stuff arbitrary metadata in here
+    # (e.g. a 500-char CalendarTask.title plus JSON overhead > 500 chars),
+    # which used to raise StringDataRightTruncation → 500 on Postgres.
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
     # Idempotency key (issue #1320): callers that must never double-award pass
     # a stable dedup key (e.g. "pomodoro:<uuid>", "goal:<id>"). NULL means the
     # event is not dedup-guarded; the partial unique index ignores NULLs.

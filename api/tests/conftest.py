@@ -522,3 +522,19 @@ def client_no_auth():
 
     app.dependency_overrides.clear()
     app.dependency_overrides.update(original_overrides)
+
+
+@pytest.fixture
+def query_counter():
+    """Return the :func:`tests.query_counter.count_queries` context manager."""
+    from tests.query_counter import count_queries
+
+    return count_queries
+
+
+@pytest.fixture
+def assert_num_queries():
+    """Return the :func:`tests.query_counter.assert_max_queries` context manager."""
+    from tests.query_counter import assert_max_queries
+
+    return assert_max_queries
