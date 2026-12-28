@@ -66,7 +66,7 @@
           })}
         >
           {#each Array(4) as _, i (i)}
-            <span class="pdot" class:lit={i < $pomodorosDone % 4} aria-hidden="true"></span>
+            <span class={['pdot', { lit: i < $pomodorosDone % 4 }]} aria-hidden="true"></span>
           {/each}
         </div>
       </div>
@@ -108,7 +108,7 @@
           })}
         >
           {#each Array(4) as _, i (i)}
-            <span class="pdot" class:lit={i < $pomodorosDone % 4} aria-hidden="true"></span>
+            <span class={['pdot', { lit: i < $pomodorosDone % 4 }]} aria-hidden="true"></span>
           {/each}
         </div>
       </div>
@@ -116,7 +116,7 @@
   </div>
 
   <div class="controls-row">
-    <button class="ctrl-main" class:active={$running} onclick={toggleTimer}>
+    <button class={['ctrl-main', { active: $running }]} onclick={toggleTimer}>
       {$running ? $t('widgets.pause') : $t('widgets.start')}
     </button>
     <button
@@ -134,7 +134,7 @@
   </div>
 
   <div class="duration-row">
-    <div class="dur-input-wrap" class:disabled={$running}>
+    <div class={['dur-input-wrap', { disabled: $running }]}>
       <input
         type="number"
         min="1"
@@ -147,7 +147,7 @@
       <span class="dur-label" aria-hidden="true">{$t('pomodoro.workMin')}</span>
     </div>
     <span class="dur-sep" aria-hidden="true">·</span>
-    <div class="dur-input-wrap" class:disabled={$running}>
+    <div class={['dur-input-wrap', { disabled: $running }]}>
       <input
         type="number"
         min="1"

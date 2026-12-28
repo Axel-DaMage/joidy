@@ -43,6 +43,13 @@ on:
     types: [published]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Same pattern as ci.yml (#2133): only cancel in-flight runs for
+  # pull_request events. Push/release/dispatch runs queue instead of
+  # cancelling so post-merge signal is never lost.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -98,7 +105,7 @@ jobs:
         if: matrix.distro == 'archlinux'
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed git openssl
+          pacman -S --noconfirm --needed git openssl python python-pip
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -141,10 +148,18 @@ jobs:
           set -e
           export PATH="$HOME/mockbin:$HOME/.local/bin:$PATH"
 
-          # Shim on PATH, executable, pointing at the installed CLI (#848).
+          # Shim on PATH, executable, pointing at the installed CLI (#848, #1825).
           test -x "$HOME/.local/bin/joidy"
           command -v joidy >/dev/null
-          [ "$(readlink -f "$HOME/.local/bin/joidy")" = "$JOIDY_DIR/scripts/joidy.sh" ]
+          TARGET="$(readlink -f "$HOME/.local/bin/joidy")"
+          if [ "${{ matrix.distro }}" = "archlinux" ]; then
+            [ "$TARGET" = "$JOIDY_DIR/.venv-cli/bin/joidy" ]
+            EXPECTED_VER="$(cat "$JOIDY_DIR/VERSION")"
+            joidy --version | grep -qF "$EXPECTED_VER"
+            joidy commands --json | python3 -c "import json, sys; d = json.load(sys.stdin); assert len(d['commands']) > 20"
+          else
+            [ "$TARGET" = "$JOIDY_DIR/scripts/joidy.sh" ]
+          fi
 
           # Project path persisted so the CLI works from any directory.
           grep -qx "$JOIDY_DIR" "$HOME/.config/joidy/path"
@@ -164,7 +179,7 @@ jobs:
             echo "::error::'joidy bogus-cmd' exited 0 — expected failure"
             exit 1
           fi
-          grep -q "Unknown command" /tmp/bogus.out
+          grep -qiE "Unknown command|No such command" /tmp/bogus.out
 
           # Stack commands still hard-require an engine — clean error, exit 1.
           if joidy up >/tmp/up.out 2>&1; then
@@ -406,7 +421,9 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22.19.0'
+          # Repo-canonical pin (#2133): every other workflow resolves the
+          # latest 22.x — a second pin here only diverged accidentally.
+          node-version: '22'
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

@@ -26,6 +26,7 @@ from models.google_calendar_sync import GoogleCalendarSyncState
 from services import google_calendar_service as gcs
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 
 def _mk_http_status_error(status_code: int) -> httpx_module.HTTPStatusError:
@@ -36,7 +37,11 @@ def _mk_http_status_error(status_code: int) -> httpx_module.HTTPStatusError:
 
 class CalendarTestBase(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite:///:memory:")
+        self.engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
         Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine)
 
@@ -178,6 +183,24 @@ class SyncCalendarTest(CalendarTestBase):
             state = db.query(GoogleCalendarSyncState).one()
             self.assertEqual(state.sync_token, "SYNC-NEW")
             self.assertEqual(db.query(GoogleCalendarEvent).one().google_id, "ev-full")
+
+    def test_410_recovery_forwards_calendar_color(self) -> None:
+        with self.Session() as db:
+            self._run_sync(db)
+
+            async def side_effect(token, calendar_id, params):
+                if "syncToken" in params:
+                    raise _mk_http_status_error(410)
+                return {"items": [_event_item("ev-full")], "nextSyncToken": "SYNC-NEW"}
+
+            with patch.object(gcs.gs, "list_events_raw", new=AsyncMock(side_effect=side_effect)):
+                asyncio.new_event_loop().run_until_complete(
+                    gcs.sync_calendar(db, "tok", "primary", calendar_color="#ff5722")
+                )
+
+            state = db.query(GoogleCalendarSyncState).one()
+            self.assertEqual(state.sync_token, "SYNC-NEW")
+            self.assertEqual(state.background_color, "#ff5722")
 
     def test_event_without_start_is_skipped(self) -> None:
         with self.Session() as db:
@@ -509,9 +532,16 @@ class SyncAllTest(CalendarTestBase):
 
 
 class CachedEventsTest(CalendarTestBase):
-    def _add(self, db, google_id, start, calendar_id="primary", status="confirmed"):
+    def _add(self, db, google_id, start, end=None, calendar_id="primary", status="confirmed"):
         db.add(
-            GoogleCalendarEvent(user_id=1, calendar_id=calendar_id, google_id=google_id, status=status, start_at=start)
+            GoogleCalendarEvent(
+                user_id=1,
+                calendar_id=calendar_id,
+                google_id=google_id,
+                status=status,
+                start_at=start,
+                end_at=end,
+            )
         )
 
     def test_range_and_filters(self) -> None:
@@ -531,6 +561,38 @@ class CachedEventsTest(CalendarTestBase):
             # Ordered by start.
             events = gcs.get_cached_events(db)
             self.assertEqual(events[0].google_id, "e1")
+
+    def test_range_uses_overlap_for_multiday_events(self) -> None:
+        with self.Session() as db:
+            window_start = datetime(2026, 11, 5, tzinfo=UTC)
+            window_end = datetime(2026, 11, 7, tzinfo=UTC)
+            self._add(
+                db,
+                "started-before",
+                window_start - timedelta(days=2),
+                window_start + timedelta(days=1),
+            )
+            self._add(
+                db,
+                "ends-at-window-start",
+                window_start - timedelta(days=2),
+                window_start,
+            )
+            self._add(
+                db,
+                "no-end-before-window",
+                window_start - timedelta(days=1),
+            )
+            self._add(
+                db,
+                "continues-past-window",
+                window_start + timedelta(hours=12),
+                window_end + timedelta(days=2),
+            )
+            db.commit()
+
+            events = gcs.get_cached_events(db, start=window_start, end=window_end)
+            self.assertEqual([e.google_id for e in events], ["started-before", "continues-past-window"])
 
     def test_get_sync_status(self) -> None:
         with self.Session() as db:

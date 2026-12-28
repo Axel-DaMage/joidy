@@ -23,6 +23,7 @@ from services.git_service import (
     GitError,
     GitService,
     _authed_url,
+    _remote_identity,
     assert_remote_allowed,
     redact,
     remote_url_host,
@@ -65,6 +66,25 @@ class TestHelpers(unittest.TestCase):
     def test_redact_strips_credentials(self):
         assert "secret" not in redact("fatal: https://x-access-token:secret@github.com/o/r failed")
         assert "***@" in redact("https://user:pw@host/x")
+
+    def test_remote_identity_normalizes_equivalent_urls(self):
+        """#770 regression: matching a vault remote must ignore transport
+        spelling differences that still identify the same repository."""
+        target = _remote_identity("https://github.com/Owner/Repo.git")
+        for equivalent in (
+            "https://x-access-token:secret@github.com/Owner/Repo.git",
+            "https://github.com/Owner/Repo",
+            "https://github.com/Owner/Repo.git/",
+            "git@github.com:Owner/Repo.git",
+            "ssh://git@github.com/Owner/Repo.git",
+            "https://GITHUB.COM/Owner/Repo.git",
+        ):
+            assert _remote_identity(equivalent) == target, equivalent
+        assert _remote_identity("https://github.com/Owner/Other.git") != target
+        assert _remote_identity("https://github.com/owner/repo.git") == target
+        assert _remote_identity("https://git.internal/team/Vault.git") != _remote_identity(
+            "https://git.internal/team/vault.git"
+        )
 
 
 @unittest.skipUnless(GIT, "git binary not available")
@@ -310,8 +330,21 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
         assert (self.vault / "local.md").read_text() == "mine"  # not clobbered
         st = await git.status()
         assert st["dirty"] is True  # local file shows as untracked change
-        # The remote seed commit is in history.
+        # The remote seed commit is in history and its files are checked out
+        # without clobbering existing local files (e.g. pre-link .gitignore).
         assert "seed.md" in _git("ls-tree", "--name-only", "HEAD", cwd=self.vault)
+        assert (self.vault / "seed.md").read_text() == "seed"
+
+    async def test_adopt_existing_with_only_gitignore_checks_out_remote_notes(self):
+        self._seed_remote()
+        (self.vault / ".gitignore").write_text(".obsidian/\n", encoding="utf-8")
+        git = GitService(self.vault)
+        await git.adopt_existing(str(self.remote), "main")
+        assert (self.vault / "seed.md").read_text() == "seed"
+        assert (self.vault / ".gitignore").read_text(encoding="utf-8") == ".obsidian/\n"
+        # Remote seed.md must NOT show as deleted in git status.
+        porcelain = _git("status", "--porcelain", cwd=self.vault)
+        assert "D seed.md" not in porcelain
 
     async def test_pull_conflict_detected(self):
         self._seed_remote()
@@ -353,3 +386,225 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
         assert (self.vault / "remote-only.md").exists()
         assert await git.has_conflicts() is False
         assert _git("log", "-1", "--format=%an <%ae>", cwd=self.vault) == "joidy-bot <bot@joidy.local>"
+
+    async def test_init_vault_repo_fresh_vault_and_push(self):
+        """#770: init_vault_repo initializes git, creates .gitignore, commits, and pushes."""
+        (self.vault / "welcome.md").write_text("# Hello vault\n")
+        git = GitService(self.vault)
+        res = await git.init_vault_repo(
+            str(self.remote),
+            branch="main",
+            commit_message="Initial commit from Joidy",
+            auto_push=True,
+        )
+        assert res["ok"] is True
+        assert res["branch"] == "main"
+        assert res["commitSha"]
+        assert res["pushed"] is True
+        assert res["remote"] == "origin"
+        assert res["gitignoreCreated"] is True
+        assert res["failedStep"] is None
+
+        gi = (self.vault / ".gitignore").read_text(encoding="utf-8")
+        for expected in (
+            ".obsidian/workspace.json",
+            ".obsidian/workspace-mobile.json",
+            ".obsidian/cache",
+            ".trash/",
+            "_joidy/",
+        ):
+            assert expected in gi, f"missing {expected} in .gitignore"
+
+        assert _git("log", "-1", "--format=%s", cwd=self.vault) == "Initial commit from Joidy"
+        assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == res["commitSha"]
+
+    async def test_init_vault_repo_preserves_existing_gitignore(self):
+        """#770: an existing .gitignore must never be overwritten."""
+        (self.vault / ".gitignore").write_text("custom-ignore/\n", encoding="utf-8")
+        (self.vault / "note.md").write_text("content\n")
+        git = GitService(self.vault)
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert res["gitignoreCreated"] is False
+        assert (self.vault / ".gitignore").read_text(encoding="utf-8") == "custom-ignore/\n"
+
+    async def test_init_vault_repo_auto_push_false(self):
+        """#770: auto_push=False creates local commit and skips only the push."""
+        (self.vault / "draft.md").write_text("draft\n")
+        git = GitService(self.vault)
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=False)
+        assert res["ok"] is True
+        assert res["commitSha"]
+        assert res["pushed"] is False
+        assert _git("branch", "-a", cwd=self.remote) == ""
+
+    async def test_init_vault_repo_reuses_existing_repo_and_uses_joidy_origin(self):
+        """#770: non-destructive on existing repo with origin taken and dirty tree."""
+        other_remote = self.tmp / "other.git"
+        other_remote.mkdir()
+        _git("init", "--bare", cwd=other_remote)
+
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote(str(other_remote))
+        _commit_file(self.vault, "existing.md", "keep me")
+        (self.vault / "uncommitted.md").write_text("unsaved note\n")
+
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert res["remote"] == "joidy-origin"
+        assert res["pushed"] is True
+        # Original origin must be untouched.
+        assert _git("remote", "get-url", "origin", cwd=self.vault) == str(other_remote)
+        assert _git("remote", "get-url", "joidy-origin", cwd=self.vault) == str(self.remote)
+        # Existing and uncommitted files were preserved and committed.
+        tree_files = _git("ls-tree", "--name-only", "HEAD", cwd=self.vault)
+        assert "existing.md" in tree_files
+        assert "uncommitted.md" in tree_files
+        assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == res["commitSha"]
+
+    async def test_resolve_remote_prefers_joidy_origin_matching_link(self):
+        """#770: when origin belongs elsewhere, the linked repo remote is
+        rediscovered as joidy-origin instead of silently syncing origin."""
+        other_remote = self.tmp / "other.git"
+        other_remote.mkdir()
+        _git("init", "--bare", cwd=other_remote)
+
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote(str(other_remote))
+        await git._run("remote", "add", "joidy-origin", str(self.remote))
+
+        assert await git.resolve_remote(str(self.remote), branch="main") == "joidy-origin"
+
+    async def test_resolve_remote_ignores_malformed_port_on_unrelated_origin(self):
+        """#770: an invalid port on an unused origin must not crash resolve_remote."""
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote("https://example.com:99999/old.git")
+        await git._run("remote", "add", "joidy-origin", str(self.remote))
+
+        assert await git.resolve_remote(str(self.remote), branch="main") == "joidy-origin"
+
+    async def test_resolve_remote_keeps_origin_over_unrelated_branch_upstream(self):
+        """#770: when repo_url no longer matches (e.g. after rename), do not
+        switch to an unrelated tracking remote if origin is configured."""
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote("https://github.com/alice/old-name.git")
+        await git._run("remote", "add", "upstream", "https://github.com/other/repo.git")
+        await git._run("config", "branch.main.remote", "upstream")
+
+        assert await git.resolve_remote("https://github.com/alice/new-name.git", branch="main") == "origin"
+
+    async def test_sync_operations_use_resolved_joidy_origin(self):
+        """#770 regression: pull/status/push must operate on the remote chosen
+        by init_vault_repo, not on the unrelated pre-existing origin."""
+        other_remote = self.tmp / "other.git"
+        other_remote.mkdir()
+        _git("init", "--bare", cwd=other_remote)
+
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote(str(other_remote))
+        (self.vault / "note.md").write_text("v1\n")
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert res["remote"] == "joidy-origin"
+
+        remote_name = await git.resolve_remote(str(self.remote), branch="main")
+        assert remote_name == "joidy-origin"
+
+        self._remote_commit("upstream.md", "from linked remote")
+        rc, _, err = await git._run_remote_with_auth(["fetch", remote_name])
+        assert rc == 0, err
+        st = await git.status(remote=remote_name)
+        assert st["behind"] == 1
+
+        await git.pull(branch="main", remote=remote_name)
+        assert (self.vault / "upstream.md").read_text() == "from linked remote"
+        st = await git.status(remote=remote_name)
+        assert st["behind"] == 0
+
+        (self.vault / "note.md").write_text("v2\n")
+        sha = await git.commit("update note")
+        await git.push(branch="main", remote=remote_name)
+        assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == sha
+        # The unrelated pre-existing origin was never repointed or used.
+        assert _git("remote", "get-url", "origin", cwd=self.vault) == str(other_remote)
+
+    async def test_init_vault_repo_push_failure_reports_step_and_commit_sha(self):
+        """#770: push failure reports failedStep='push' while preserving commitSha."""
+        (self.vault / "note.md").write_text("hello\n")
+        missing_remote = str(self.tmp / "does-not-exist.git")
+        git = GitService(self.vault)
+        res = await git.init_vault_repo(missing_remote, branch="main", auto_push=True)
+        assert res["ok"] is False
+        assert res["failedStep"] == "push"
+        assert res["commitSha"]
+        assert res["pushed"] is False
+        assert res["detail"].startswith("push:")
+
+    async def test_init_vault_repo_isolates_vault_nested_in_parent_repo(self):
+        """#770: a vault nested inside an enclosing git repo gets its own .git."""
+        parent = self.tmp / "enclosing"
+        parent.mkdir()
+        _git("init", cwd=parent)
+        _commit_file(parent, "secret.txt", "do not publish")
+
+        nested_vault = parent / "my-vault"
+        nested_vault.mkdir()
+        (nested_vault / "note.md").write_text("# Vault note\n")
+
+        git = GitService(nested_vault)
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert (nested_vault / ".git").exists()
+        tree_files = _git("ls-tree", "--name-only", "HEAD", cwd=nested_vault)
+        assert "note.md" in tree_files
+        assert "secret.txt" not in tree_files
+
+    async def test_init_vault_repo_aborts_on_unresolved_conflicts(self):
+        """#770: init_vault_repo must refuse to commit unresolved merge conflicts."""
+        git = GitService(self.vault)
+        await git.init()
+        _commit_file(self.vault, "shared.md", "base\n")
+        # Simulate an in-progress merge via MERGE_HEAD.
+        (self.vault / ".git" / "MERGE_HEAD").write_text(_git("rev-parse", "HEAD", cwd=self.vault) + "\n")
+        (self.vault / "shared.md").write_text("<<<<<<< HEAD\na\n=======\nb\n>>>>>>> branch\n")
+
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is False
+        assert res["failedStep"] == "init"
+        assert "conflict" in res["detail"].lower()
+        assert res["pushed"] is False
+
+    async def test_init_vault_repo_refuses_switch_to_different_existing_branch(self):
+        """#770: never run git checkout onto a different existing branch."""
+        git = GitService(self.vault)
+        await git.init()
+        _git("symbolic-ref", "HEAD", "refs/heads/main", cwd=self.vault)
+        _commit_file(self.vault, "main-note.md", "from main\n")
+        _git("checkout", "-b", "feature", cwd=self.vault)
+        _commit_file(self.vault, "feature-note.md", "from feature\n")
+
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is False
+        assert res["failedStep"] == "init"
+        assert "already exists" in res["detail"]
+        assert await git.current_branch() == "feature"
+        assert (self.vault / "feature-note.md").exists()
+
+    async def test_init_vault_repo_switches_existing_repo_to_requested_branch(self):
+        """#770: existing repo on another branch switches non-destructively to requested branch."""
+        git = GitService(self.vault)
+        await git.init()
+        _git("symbolic-ref", "HEAD", "refs/heads/master", cwd=self.vault)
+        _commit_file(self.vault, "legacy.md", "from master\n")
+
+        res = await git.init_vault_repo(str(self.remote), branch="main", auto_push=True)
+        assert res["ok"] is True
+        assert res["branch"] == "main"
+        assert res["pushed"] is True
+        assert await git.current_branch() == "main"
+        assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == res["commitSha"]

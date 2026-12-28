@@ -87,14 +87,13 @@
   {#if !hasData}
     <div class="chart-empty"><span>{$t('analyticsPage.weekday.empty')}</span></div>
   {:else}
-    <div class="wr-wrap" class:settled bind:this={wrapEl}>
+    <div class={['wr-wrap', { settled }]} bind:this={wrapEl}>
       <div class="wr-plot">
         <div class="wr-avgline" style:bottom="{(avg / max) * 100}%"></div>
         {#each weeks as w, i (w.start.getTime())}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
-            class="wr-col"
-            class:best={i === bestIdx}
+            class={['wr-col', { best: i === bestIdx }]}
             onmouseenter={(e) => onBar(e, w)}
             onmouseleave={() => (tip = null)}
           >

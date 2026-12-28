@@ -1,12 +1,12 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
   import { onMount, onDestroy } from 'svelte';
-  import { Link, SlidersHorizontal } from '$lib/icons';
+  import { FolderGit2, SlidersHorizontal } from '$lib/icons';
   // Lucide dropped brand icons, so DynamicIcon name="Github" never resolved —
   // it pulled the full ~855 kB lucide chunk just to render a Circle fallback
   // (#1543). Phosphor ships the real GitHub mark; import it directly (#257).
   import { GithubLogoIcon } from 'phosphor-svelte';
-  import RepoPicker from './RepoPicker.svelte';
+  import CreateRepoModal from './CreateRepoModal.svelte';
   import SettingsGithubAdvanced from './SettingsGithubAdvanced.svelte';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
@@ -39,7 +39,7 @@
   let githubUsernameInput = $state('');
   let githubConnectingUsername = $state(false);
   let showAdvancedGithub = $state(false);
-  let repoPickerOpen = $state(false);
+  let showCreateRepoModal = $state(false);
 
   onMount(async () => {
     await checkGithubStatus();
@@ -142,7 +142,7 @@
     try {
       const result = await api.github.pollDeviceCode(githubPollToken);
       if (result.status === 'authorized') {
-        await api.config.update({ github_token: result.access_token, github_username: '' });
+        // Backend persists GITHUB_TOKEN server-side during the OAuth exchange (#2144 / #2189).
         await checkGithubStatus();
         clearGithubAuth();
         showNotification($t('settings.github.connected'), 'success');
@@ -195,7 +195,7 @@
   <div class="row-label">
     <GithubLogoIcon size={13} />
     <span>GitHub</span>
-    <span class="intg-status" class:on={githubConnected} class:off={!githubConnected}>
+    <span class={['intg-status', { on: githubConnected, off: !githubConnected }]}>
       <span class="dot"></span>{githubConnected ? $t('settings.status.connected') : $t('settings.status.disconnected')}
     </span>
   </div>
@@ -216,10 +216,10 @@
       <button
         type="button"
         class="intg-btn"
-        onclick={() => (repoPickerOpen = true)}
+        onclick={() => (showCreateRepoModal = true)}
       >
-        <Link size={12} />
-        <span>{$t('vaultGit.settings.linkRepoButton')}</span>
+        <FolderGit2 size={12} />
+        <span>{$t('createRepo.button')}</span>
       </button>
       <button class="intg-btn ghost" onclick={disconnectGithub}>{$t('settings.status.disconnect')}</button>
     </div>
@@ -285,10 +285,16 @@
   <SettingsGithubAdvanced bind:systemConfig {isConfigured} />
 {/if}
 
-<RepoPicker
-  open={repoPickerOpen}
-  onClose={() => (repoPickerOpen = false)}
-  onLinked={() => (repoPickerOpen = false)}
+<CreateRepoModal
+  open={showCreateRepoModal}
+  username={githubUsername}
+  onClose={() => (showCreateRepoModal = false)}
+  onSuccess={(res) => {
+    showNotification(
+      res.pushed ? $t('createRepo.successPushed') : $t('createRepo.successCommitted'),
+      'success'
+    );
+  }}
 />
 
 <style>

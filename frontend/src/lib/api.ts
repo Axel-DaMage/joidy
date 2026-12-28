@@ -59,6 +59,25 @@ if (browser) {
 // multiple components asking for the same resource at once fire one fetch (#350).
 const inflight = new Map<string, Promise<unknown>>();
 
+/**
+ * Dedup key for a GET request: path + caller-supplied headers (sorted so the
+ * key is order-stable). Callers with different header overrides — e.g. a
+ * per-account token — must not share a promise. Returns null when the caller
+ * passes an AbortSignal: an aborted consumer must not kill a request other
+ * callers still await (#2151).
+ */
+function getDedupKey(path: string, opts?: RequestOptions): string | null {
+  if (opts?.signal) return null;
+  const headers = opts?.headers;
+  const headerKey = headers
+    ? Object.keys(headers)
+        .sort()
+        .map((k) => `${k}:${headers[k]}`)
+        .join('|')
+    : '';
+  return `GET ${path} ${headerKey}`;
+}
+
 export interface RequestOptions {
   silent?: boolean;
   signal?: AbortSignal;
@@ -117,9 +136,9 @@ async function req<T>(
 
   // Dedup identical concurrent GETs (safe — GET is idempotent). Non-GET
   // requests are never deduped to avoid swallowing mutations.
-  if (method === 'GET') {
-    const key = `GET ${path}`;
-    const existing = inflight.get(key);
+  const dedupKey = method === 'GET' ? getDedupKey(path, opts) : null;
+  if (dedupKey) {
+    const existing = inflight.get(dedupKey);
     if (existing) return existing as Promise<T>;
   }
 
@@ -203,8 +222,13 @@ async function req<T>(
         throw err;
       }
 
-      if (res.status === 204) return undefined as T;
-      return res.json();
+      // Guard the success-path parse: a 2xx may legitimately have an empty
+      // body (204/205) or a non-JSON body (a proxy's HTML error page) —
+      // res.json() on those throws a bare SyntaxError that skips the
+      // friendly error mapping (#2151). Empty resolves to undefined; a
+      // 204 that still carries a body gets parsed rather than dropped.
+      const text = await res.text();
+      return (text ? JSON.parse(text) : undefined) as T;
     } catch (error) {
       // AbortError is expected when a component unmounts mid-request — don't
       // show a network error notification for it (#350).
@@ -222,10 +246,9 @@ async function req<T>(
     }
   };
 
-  if (method === 'GET') {
-    const key = `GET ${path}`;
-    const p = exec().finally(() => inflight.delete(key));
-    inflight.set(key, p);
+  if (dedupKey) {
+    const p = exec().finally(() => inflight.delete(dedupKey));
+    inflight.set(dedupKey, p);
     return p;
   }
 
@@ -679,6 +702,18 @@ export interface GmailMessageActionResult {
   label_ids: string[];
 }
 
+/** users.labels resource (#2090) — backs the mailbox rail in /gmail. */
+export interface GmailLabel {
+  id: string | null;
+  name: string | null;
+  /** Gmail labelType: "system" or "user". */
+  type: string | null;
+  messages_total: number | null;
+  messages_unread: number | null;
+  threads_total: number | null;
+  threads_unread: number | null;
+}
+
 export interface CalendarEvent {
   google_id: string;
   calendar_id: string;
@@ -722,6 +757,8 @@ export interface CalendarTask {
   goal_title: string | null;
   source: 'JOIDY' | 'GOOGLE';
   google_event_id: string | null;
+  /** Not in Google yet; the API sends it once Google is reachable. */
+  google_sync_pending: boolean;
   color: string | null;
   recurrence: CalendarTaskRecurrence;
   /** Minutes before start_time to remind at; null = no reminder. */
@@ -1766,6 +1803,12 @@ export const api = {
       if (params.accountId) qs.set('account_id', String(params.accountId));
       return req<GmailMessageList>('GET', `/integrations/gmail/messages?${qs.toString()}`, undefined, { providerAuth: true });
     },
+    /** Mailbox labels (system + user) with unread counters (#2090). Older
+     * backends 404 — callers degrade gracefully (no user labels / counts). */
+    labels: (accountId?: number) =>
+      req<GmailLabel[]>(
+        'GET',
+        `/integrations/gmail/labels${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     get: (id: string, accountId?: number) =>
       req<GmailMessage>(
         'GET',
@@ -1799,6 +1842,15 @@ export const api = {
       req<GmailMessageActionResult>(
         'POST',
         `/integrations/gmail/messages/${encodeURIComponent(id)}/unread${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    /** Star toggle (#2090) — absent on older backends (404 → hide the control). */
+    star: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/star${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    unstar: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/unstar${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     watchStatus: (accountId?: number) =>
       req<{ configured: boolean; state: GmailWatchState | null }>(
         'GET',
@@ -1873,16 +1925,27 @@ export const api = {
       handlers: ChatStreamHandlers,
       signal?: AbortSignal
     ): Promise<ChatJsonResult> => {
-      const token = getToken();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const doFetch = () => {
+        const token = getToken();
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        return fetch(`${BASE}/ai/chat/stream`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ messages, session_id: sessionId }),
+          signal,
+        });
+      };
 
-      const res = await fetch(`${BASE}/ai/chat/stream`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ messages, session_id: sessionId }),
-        signal,
-      });
+      let res = await doFetch();
+
+      // Mirror req()'s 401 flow: an access token that expired mid-request gets
+      // one silent refresh + retry before the session is declared dead —
+      // previously a still-valid refresh token force-logged the user out
+      // mid-conversation (#2149).
+      if (res.status === 401 && (await refreshAccessToken())) {
+        res = await doFetch();
+      }
 
       if (res.status === 401) {
         if (!isHandlingLogout) {
@@ -2174,7 +2237,7 @@ export const api = {
       }>('GET', '/integrations/github/oauth/device/start'),
     pollDeviceCode: (pollToken: string) =>
       req<
-        | { status: 'authorized'; access_token: string; token_type: string; scope: string }
+        | { status: 'authorized'; token_type: string; scope: string }
         | { status: 'pending' | 'slowdown' | 'expired' | 'denied'; message: string }
       >('POST', '/integrations/github/oauth/device/polling', { poll_token: pollToken }),
     startWebFlow: () =>
@@ -2183,11 +2246,34 @@ export const api = {
         '/integrations/github/oauth/web/start'
       ),
     oauthCallback: (code: string, state?: string) =>
-      req<{ status: string; access_token: string; token_type: string; scope: string }>(
+      req<{ status: string; token_type: string; scope: string }>(
         'GET',
         `/integrations/github/oauth/callback?code=${encodeURIComponent(code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`
       ),
     revoke: () => req<{ status: string }>('POST', '/integrations/github/oauth/revoke'),
+    initVaultRepo: (payload: {
+      name: string;
+      description?: string;
+      private?: boolean;
+      org?: string;
+      branch?: string;
+      commit_message?: string;
+      auto_push?: boolean;
+    }) =>
+      req<{
+        ok: boolean;
+        partial: boolean;
+        repoUrl: string;
+        cloneUrl: string;
+        fullName: string;
+        branch: string;
+        commitSha: string | null;
+        pushed: boolean;
+        remote: string;
+        gitignoreCreated: boolean;
+        failedStep: string | null;
+        detail: string;
+      }>('POST', '/integrations/github/vault/init-repo', payload),
   },
 
   google: {
@@ -2845,4 +2931,108 @@ export const api = {
     exportRules: () => req<FocusRulesExportDto>('GET', '/focus/rules/export', undefined, { silent: true }),
     importRules: (payload: unknown) => req<FocusRuleSetDto>('POST', '/focus/rules/import', payload),
   },
+  vaultGit: {
+    getConditions: (vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'GET',
+        `/vault/git/conditions?vault_id=${encodeURIComponent(vaultId)}`,
+        undefined,
+        { silent: true }
+      ),
+    updateConditions: (data: GitSyncConditionsPatch, vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'PUT',
+        `/vault/git/conditions?vault_id=${encodeURIComponent(vaultId)}`,
+        data
+      ),
+    resetConditions: (vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'POST',
+        `/vault/git/conditions/reset?vault_id=${encodeURIComponent(vaultId)}`,
+        {}
+      ),
+    getStatus: (vaultId = 'default') =>
+      req<VaultGitStatusResponse>(
+        'GET',
+        `/vault/git/status?vault_id=${encodeURIComponent(vaultId)}`,
+        undefined,
+        { silent: true }
+      ),
+    getGitignore: () =>
+      req<VaultGitignoreResponse>('GET', '/vault/git/gitignore', undefined, { silent: true }),
+    updateGitignore: (data: { content: string }) =>
+      req<VaultGitignoreResponse>('PUT', '/vault/git/gitignore', data),
+  },
 };
+
+export interface AutoCommitConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onChanges: number | null;
+  onSave: boolean;
+  onIdleSec: number | null;
+}
+
+export interface AutoPushConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onCommit: boolean;
+  onCommits: number | null;
+}
+
+export interface AutoPullConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onStartup: boolean;
+  beforePush: boolean;
+}
+
+export interface GitSyncConditions {
+  autoCommit: AutoCommitConditions;
+  autoPush: AutoPushConditions;
+  autoPull: AutoPullConditions;
+  commitMessage: string;
+  ignoreObsidianGitConfig: boolean;
+}
+
+export interface GitSyncConditionsPatch {
+  autoCommit?: Partial<AutoCommitConditions>;
+  autoPush?: Partial<AutoPushConditions>;
+  autoPull?: Partial<AutoPullConditions>;
+  commitMessage?: string;
+  ignoreObsidianGitConfig?: boolean;
+}
+
+export interface VaultGitignoreResponse {
+  content: string;
+  exists: boolean;
+}
+
+export interface VaultGitSchedule {
+  next_commit_in_sec: number | null;
+  next_push_in_sec: number | null;
+  pending_changes: number;
+  pending_commits: number;
+}
+
+export interface VaultGitStatusResponse {
+  ok: boolean;
+  linked: boolean;
+  repo_url: string | null;
+  detail: string;
+  lastSync: {
+    branch: string | null;
+    ahead: number;
+    behind: number;
+    dirty: boolean;
+    conflict_state: string | null;
+    last_commit_at: string | null;
+    last_push_at: string | null;
+    last_pull_at: string | null;
+  };
+  worker?: {
+    enabled?: boolean;
+    obsidian_git_detected?: boolean;
+    schedule?: VaultGitSchedule;
+  };
+}

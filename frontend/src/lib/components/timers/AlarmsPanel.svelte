@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SvelteDate } from 'svelte/reactivity';
-  import { AlarmClock, Pencil, Trash2 } from '$lib/icons';
+  import { AlarmClock, Plus, Trash2 } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { locale as localeStore } from '$lib/stores/locale';
   import { use24HourClock } from '$lib/stores/settings';
@@ -13,14 +13,33 @@
     toggleAlarm,
     type Alarm,
   } from '$lib/stores/timers';
+  import Switch from '$lib/components/Switch.svelte';
+  import { rise, staggerDelay } from '$lib/utils/motion';
+  import Panel from './Panel.svelte';
 
-  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
-  const { onEdit }: { onEdit: (alarm: Alarm) => void } = $props();
+  const {
+    onEdit,
+    onNew,
+  }: {
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onEdit: (alarm: Alarm) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onNew: (draft?: Partial<Alarm>) => void;
+  } = $props();
+
+  // Teach by example: each one opens the editor already filled in.
+  const suggestions = $derived(
+    [
+      { id: 'wake', hour: 7, minute: 0, days: [1, 2, 3, 4, 5] },
+      { id: 'lunch', hour: 13, minute: 0, days: [0, 1, 2, 3, 4, 5, 6] },
+      { id: 'sleep', hour: 22, minute: 30, days: [0, 1, 2, 3, 4, 5, 6] },
+    ].map(({ id, ...draft }) => ({ ...draft, label: $t(`timers.alarm.suggest.${id}`) }))
+  );
 
   const DOW_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
   const DAY_MS = 24 * 3600_000;
 
-  function formatTime(a: Alarm): string {
+  function formatTime(a: Pick<Alarm, 'hour' | 'minute'>): string {
     const d = new SvelteDate();
     d.setHours(a.hour, a.minute, 0, 0);
     return d.toLocaleTimeString($localeStore, {
@@ -30,7 +49,7 @@
     });
   }
 
-  function repeatSummary(a: Alarm): string {
+  function repeatSummary(a: Pick<Alarm, 'days'>): string {
     const days = [...a.days].sort();
     if (days.length === 0) return $t('timers.repeat.once');
     if (days.length === 7) return $t('timers.repeat.daily');
@@ -59,269 +78,153 @@
   }
 </script>
 
-<div class="alarms-panel">
+{#snippet row(a: Alarm, i: number, at?: number)}
+  <li class={['alarm-row', { off: at === undefined }]} in:rise={{ delay: staggerDelay(i, { step: 40 }) }}>
+    <button type="button" class="alarm-main" title={$t('timers.alarm.edit')} onclick={() => onEdit(a)}>
+      <span class="alarm-time mono">{formatTime(a)}</span>
+      <span class="alarm-meta">
+        <span class="alarm-label">{a.label || $t('timers.alert.alarmTitle')}</span>
+        <span class="caption">
+          {repeatSummary(a)}{#if at !== undefined}&nbsp;· {nextFireLabel(at)}{/if}{#if a.snoozedUntil}&nbsp;·
+            <span class="snoozed">{$t('timers.alarm.snoozed')}</span>{/if}
+        </span>
+      </span>
+    </button>
+    <Switch
+      checked={a.enabled}
+      title={$t('timers.alarm.toggle')}
+      ariaLabel="{$t('timers.alarm.toggle')}: {formatTime(a)} {a.label}"
+      onchange={(enabled) => toggleAlarm(a.id, enabled)}
+    />
+    <button
+      type="button"
+      class="btn btn-ghost btn-icon"
+      title={$t('common.delete')}
+      aria-label="{$t('common.delete')}: {formatTime(a)} {a.label}"
+      onclick={() => deleteAlarm(a.id)}><Trash2 size={14} /></button
+    >
+  </li>
+{/snippet}
+
+<Panel icon={AlarmClock} title={$t('timers.sections.alarms')} order={2} fill>
+  {#snippet actions()}
+    <button type="button" class="btn btn-ghost" onclick={() => onNew()}>
+      <Plus size={14} />
+      {$t('timers.alarm.new')}
+    </button>
+  {/snippet}
+
   {#if $alarms.length === 0}
     <div class="empty">
-      <AlarmClock size={26} strokeWidth={1.5} />
-      <p class="muted">{$t('timers.alarm.empty')}</p>
+      <p>{$t('timers.alarm.emptyHint')}</p>
+      <ul class="alarm-list" aria-label={$t('timers.alarm.suggestions')}>
+        {#each suggestions as s (s.label)}
+          <li class="alarm-row">
+            <button type="button" class="alarm-main" onclick={() => onNew(s)}>
+              <span class="alarm-time mono">{formatTime(s)}</span>
+              <span class="alarm-meta">
+                <span class="alarm-label">{s.label}</span>
+                <span class="caption">{repeatSummary(s)}</span>
+              </span>
+              <span class="add"><Plus size={15} /></span>
+            </button>
+          </li>
+        {/each}
+      </ul>
     </div>
   {:else}
-    {#if $alarmGroups.upcoming.length > 0}
-      <div class="group">
-        <span class="group-label muted">{$t('timers.alarm.upcoming')}</span>
-        <ul class="alarm-list">
-          {#each $alarmGroups.upcoming as entry (entry.alarm.id)}
-            {@const a = entry.alarm}
-            <li class="alarm-row" class:snoozed={!!a.snoozedUntil}>
-              <button
-                type="button"
-                class="alarm-main"
-                onclick={() => onEdit(a)}
-                aria-label={$t('timers.alarm.edit')}
-              >
-                <span class="alarm-time mono">{formatTime(a)}</span>
-                <span class="alarm-meta">
-                  {#if a.label}<span class="alarm-label">{a.label}</span>{/if}
-                  <span class="alarm-repeat muted">
-                    {repeatSummary(a)}
-                    {#if a.snoozedUntil}
-                      · <span class="snooze-chip">{$t('timers.alert.snooze')}</span>
-                    {/if}
-                  </span>
-                </span>
-                <span class="next-fire mono">{nextFireLabel(entry.at)}</span>
-              </button>
-              <div class="alarm-actions">
-                <label class="switch" title={$t('timers.alarm.toggle')}>
-                  <input
-                    type="checkbox"
-                    checked={a.enabled}
-                    onchange={(e) => toggleAlarm(a.id, e.currentTarget.checked)}
-                    aria-label={$t('timers.alarm.toggle')}
-                  />
-                  <span class="slider"></span>
-                </label>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-icon"
-                  aria-label={$t('timers.alarm.edit')}
-                  onclick={() => onEdit(a)}><Pencil size={14} /></button
-                >
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-icon danger"
-                  aria-label={$t('common.delete')}
-                  onclick={() => deleteAlarm(a.id)}><Trash2 size={14} /></button
-                >
-              </div>
-            </li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
-
+    <ul class="alarm-list">
+      {#each $alarmGroups.upcoming as entry, i (entry.alarm.id)}
+        {@render row(entry.alarm, i, entry.at)}
+      {/each}
+    </ul>
     {#if $alarmGroups.inactive.length > 0}
-      <div class="group">
-        <span class="group-label muted">{$t('timers.alarm.inactive')}</span>
-        <ul class="alarm-list">
-          {#each $alarmGroups.inactive as a (a.id)}
-            <li class="alarm-row off">
-              <button
-                type="button"
-                class="alarm-main"
-                onclick={() => onEdit(a)}
-                aria-label={$t('timers.alarm.edit')}
-              >
-                <span class="alarm-time mono">{formatTime(a)}</span>
-                <span class="alarm-meta">
-                  {#if a.label}<span class="alarm-label">{a.label}</span>{/if}
-                  <span class="alarm-repeat muted">{repeatSummary(a)}</span>
-                </span>
-              </button>
-              <div class="alarm-actions">
-                <label class="switch" title={$t('timers.alarm.toggle')}>
-                  <input
-                    type="checkbox"
-                    checked={a.enabled}
-                    onchange={(e) => toggleAlarm(a.id, e.currentTarget.checked)}
-                    aria-label={$t('timers.alarm.toggle')}
-                  />
-                  <span class="slider"></span>
-                </label>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-icon"
-                  aria-label={$t('timers.alarm.edit')}
-                  onclick={() => onEdit(a)}><Pencil size={14} /></button
-                >
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-icon danger"
-                  aria-label={$t('common.delete')}
-                  onclick={() => deleteAlarm(a.id)}><Trash2 size={14} /></button
-                >
-              </div>
-            </li>
-          {/each}
-        </ul>
-      </div>
+      <h3 class="label">{$t('timers.alarm.inactive')}</h3>
+      <ul class="alarm-list">
+        {#each $alarmGroups.inactive as a, i (a.id)}
+          {@render row(a, i)}
+        {/each}
+      </ul>
     {/if}
   {/if}
-</div>
+</Panel>
 
 <style>
-  .alarms-panel {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s3);
-    min-height: 80px;
-  }
   .empty {
     display: flex;
     flex-direction: column;
-    align-items: center;
     gap: var(--s3);
-    padding: var(--s6) var(--s4);
-    color: var(--text-muted);
   }
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1_5);
+  .empty p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-secondary);
   }
-  .group-label {
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
+  h3 {
+    margin: var(--s3) 0 var(--s1);
   }
   .alarm-list {
-    list-style: none;
     margin: 0;
     padding: 0;
-    display: flex;
-    flex-direction: column;
+    list-style: none;
   }
   .alarm-row {
     display: flex;
     align-items: center;
-    gap: var(--s2_5);
-    padding: var(--s2) var(--s1);
-    border-radius: var(--r);
-    transition: background var(--t-fast);
+    gap: var(--s1);
+    border-bottom: 1px solid var(--border-light);
+  }
+  .alarm-row:last-child {
+    border-bottom: none;
   }
   .alarm-row:hover {
     background: var(--hover);
   }
-  .alarm-row.off {
+  .alarm-row.off .alarm-main {
     opacity: 0.55;
   }
   .alarm-main {
     flex: 1;
-    display: flex;
-    align-items: baseline;
-    gap: var(--s3);
-    background: none;
-    border: none;
-    padding: 0;
-    cursor: pointer;
-    text-align: left;
     min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    padding: var(--s2_5) var(--s1);
+    border: none;
+    background: none;
+    text-align: left;
+    cursor: pointer;
   }
   .alarm-time {
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 600;
-    color: var(--text-primary);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    color: var(--text-primary);
   }
   .alarm-meta {
     display: flex;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
-    flex: 1;
   }
   .alarm-label {
-    font-size: 12px;
-    color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: 13px;
+    color: var(--text-primary);
   }
-  .alarm-repeat {
-    font-size: 11px;
-  }
-  .snooze-chip {
-    color: var(--xp-2);
-    font-weight: 600;
-  }
-  .next-fire {
-    font-size: 11px;
-    color: var(--xp-2);
-    white-space: nowrap;
-    margin-left: auto;
-  }
-  .alarm-actions {
+  .add {
     display: flex;
-    align-items: center;
-    gap: 2px;
-    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--text-muted);
   }
-  .btn-icon.danger:hover {
-    color: var(--error);
+  .alarm-main:hover .add {
+    color: var(--xp-text);
   }
-
-  /* Toggle switch */
-  .switch {
-    position: relative;
-    display: inline-block;
-    width: 36px;
-    height: 20px;
-    margin-right: var(--s1);
-    flex-shrink: 0;
-  }
-  .switch input {
-    opacity: 0;
-    width: 0;
-    height: 0;
-    position: absolute;
-  }
-  .slider {
-    position: absolute;
-    inset: 0;
-    border-radius: var(--r-full);
-    background: var(--border);
-    transition: background var(--t-fast);
-    cursor: pointer;
-  }
-  .slider::before {
-    content: '';
-    position: absolute;
-    width: 14px;
-    height: 14px;
-    left: 3px;
-    top: 3px;
-    border-radius: 50%;
-    background: var(--text-primary);
-    transition: transform var(--t-fast);
-  }
-  .switch input:checked + .slider {
-    background: var(--xp);
-  }
-  .switch input:checked + .slider::before {
-    transform: translateX(16px);
-    background: var(--xp-contrast-text, var(--bg));
-  }
-  .switch input:focus-visible + .slider {
-    outline: 2px solid var(--xp-2);
-    outline-offset: 2px;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .alarm-row,
-    .slider,
-    .slider::before {
-      transition: none;
-    }
+  .snoozed {
+    color: var(--xp-text);
   }
 </style>

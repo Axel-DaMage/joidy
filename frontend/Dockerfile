@@ -7,9 +7,12 @@ WORKDIR /app
 FROM base AS deps
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
-RUN chown -R node:node /app
 
-FROM deps AS development
+# Start from `base` (not `deps`) and COPY --from=deps --chown so node_modules
+# lands in a single layer with the target UID/GID. Running `chown -R` on top of
+# `FROM deps` caused overlayfs copy-up to duplicate the entire node_modules
+# tree twice (~150 MB compressed / ~460 MB uncompressed bloat in CI e2e, #2136).
+FROM base AS development
 # Run the dev server as the host UID/GID (passed via docker-compose.dev.yml build
 # args, defaulting to 1000). With a bind-mounted ./frontend:/app this ensures
 # svelte-kit sync writes frontend/.svelte-kit/* owned by the host user, so no
@@ -17,14 +20,16 @@ FROM deps AS development
 ARG UID=1000
 ARG GID=1000
 RUN getent group ${GID} >/dev/null || groupadd -g ${GID} appuser \
- && id -u ${UID} >/dev/null 2>&1 || useradd -u ${UID} -g ${GID} -m -s /bin/bash appuser
-RUN chown -R ${UID}:${GID} /app
+ && id -u ${UID} >/dev/null 2>&1 || useradd -u ${UID} -g ${GID} -m -s /bin/bash appuser \
+ && chown ${UID}:${GID} /app
+COPY --from=deps --chown=${UID}:${GID} /app/package.json /app/package-lock.json ./
+COPY --from=deps --chown=${UID}:${GID} /app/node_modules ./node_modules
 COPY --chown=${UID}:${GID} . .
 USER ${UID}:${GID}
 EXPOSE 3000
 CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
-FROM deps AS build
+FROM base AS build
 # Build-time fallback only — the SPA resolves the API port at runtime from
 # PUBLIC_API_PORT (compose env → $app/env/public), so `joidy up` port-fallback
 # works without rebuilding the image (#1487).
@@ -37,6 +42,9 @@ ARG GIT_SHA=
 ENV VITE_GIT_SHA=$GIT_SHA
 ENV NODE_OPTIONS=--max-old-space-size=4096
 
+RUN chown node:node /app
+COPY --from=deps --chown=node:node /app/package.json /app/package-lock.json ./
+COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node . .
 
 USER node
@@ -46,8 +54,8 @@ FROM base AS production
 COPY --from=build --chown=node:node /app/build ./build
 COPY --from=build --chown=node:node /app/package.json .
 COPY --from=build --chown=node:node /app/package-lock.json .
-RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts
-RUN chown -R node:node /app
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts \
+ && chown -R node:node /app
 USER node
 ENV NODE_ENV=production
 EXPOSE 3000

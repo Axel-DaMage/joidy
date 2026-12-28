@@ -119,7 +119,7 @@ async function settle(rounds = 10) {
 }
 
 function selectedTitle(container: HTMLElement): string {
-  return container.querySelector('.counter-title')?.textContent?.trim() ?? '';
+  return container.querySelector('.detail-content')?.getAttribute('aria-label') ?? '';
 }
 
 describe('/streaks — ?streak= deep-link consumption (#1901)', () => {

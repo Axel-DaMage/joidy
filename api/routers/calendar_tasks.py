@@ -14,7 +14,7 @@ from datetime import date as date_type
 from typing import Any, cast
 
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from models.calendar_task import (
     CalendarTask,
     CalendarTaskPriority,
@@ -126,7 +126,9 @@ def _adjust_goal_progress(db: Session, task: CalendarTask, delta: float) -> None
     """
     if task.goal_id is None:
         return
-    goal = db.get(Goal, task.goal_id)
+    # Row lock (#2138): current_value is read-modify-write — concurrent task
+    # toggles against the same goal must serialize on the goal row.
+    goal = db.query(Goal).filter(Goal.id == task.goal_id).with_for_update().first()
     if goal is None:
         return
     if goal.measurement_type != GoalMeasurement.COUNT or goal.tag_id is not None:
@@ -276,6 +278,8 @@ class CalendarTaskOut(BaseModel):
     goal_title: str | None = None
     source: CalendarTaskSource
     google_event_id: str | None
+    # Changes not in Google yet; sent automatically once it is reachable.
+    google_sync_pending: bool = False
     color: str | None
     recurrence: CalendarTaskRecurrence
     reminder_minutes: int | None
@@ -315,6 +319,7 @@ def _task_out(task: CalendarTask) -> CalendarTaskOut:
         goal_title=task.goal.title if task.goal is not None else None,
         source=task.source,
         google_event_id=task.google_event_id,
+        google_sync_pending=task.google_sync_pending,
         color=task.color,
         recurrence=task.recurrence,
         reminder_minutes=task.reminder_minutes,
@@ -340,6 +345,8 @@ def list_tasks(
     end: str | None = None,
     date: str | None = None,
     unscheduled: bool = False,
+    limit: int = Query(default=500, ge=1, le=2000),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ) -> Any:
     query = db.query(CalendarTask)
@@ -355,9 +362,12 @@ def list_tasks(
     if end:
         query = query.filter(CalendarTask.date <= _parse_date(end))
     query = query.order_by(CalendarTask.date.asc(), CalendarTask.start_time.asc().nullslast(), CalendarTask.id.asc())
+    # Bounded listing (#2019): the unfiltered query used to return every
+    # task ever created. ``offset`` lets callers page past the default cap.
+    items = query.options(joinedload(CalendarTask.goal)).offset(offset).limit(limit).all()
     # joinedload: _task_out reads task.goal.title for goal_title — avoids an
     # N+1 on range listings (#goal-planning-calendar).
-    return [_task_out(t) for t in query.options(joinedload(CalendarTask.goal)).all()]
+    return [_task_out(t) for t in items]
 
 
 @router.get("/tasks/execution-queue", response_model=list[CalendarTaskOut])

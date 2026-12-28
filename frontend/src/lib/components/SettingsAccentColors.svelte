@@ -75,7 +75,7 @@
 
 <!-- Gradient preview bar -->
 <div
-  class="gradient-preview"
+  class={['gradient-preview', { dragging: isDragging }]}
   role="slider"
   tabindex="0"
   aria-valuenow={$accentColors.length}
@@ -84,7 +84,6 @@
   aria-label={$t('settings.accent.preview')}
   style="background: {gradientPreview}; cursor: grab;"
   onmousedown={onGradientMouseDown}
-  class:dragging={isDragging}
 ></div>
 <p class="color-limit-note mono">{$t('settings.accent.max', { values: { count: MAX_COLORS } })}</p>
 

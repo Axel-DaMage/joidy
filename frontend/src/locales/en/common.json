@@ -11,7 +11,7 @@
     "gmail": "Gmail",
     "calendar": "Calendar",
     "analytics": "Analytics",
-    "timers": "Clock",
+    "timers": "Time",
     "focus": "Focus",
     "strava": "Strava",
     "contacts": "Contacts",
@@ -56,7 +56,6 @@
     ],
     "pickDay": "Pick a day",
     "pickDayHint": "Click a day in the month to see its events",
-    "quickAddPlaceholder": "New task… (title + Enter)",
     "addTask": "Add task",
     "toggleDone": "Toggle done",
     "priority": "Priority",
@@ -85,6 +84,8 @@
     "prevWeek": "Previous week",
     "nextWeek": "Next week",
     "agendaDays": "days",
+    "thisWeek": "This week",
+    "yearEvents": "{count} events",
     "noEventsRange": "No events or tasks in this range",
     "unscheduled": "Unscheduled",
     "unscheduledEmpty": "No unscheduled tasks — drop a task here to park it",
@@ -178,6 +179,7 @@
       "tooltip": "Focus {focus} · {xp} XP · {notes} notes"
     },
     "editor": {
+      "googleDisconnected": "Google Calendar is disconnected: this is saved in Joidy and will upload on its own once you reconnect it in Settings.",
       "newEvent": "New event",
       "editEvent": "Edit event",
       "editGoogle": "Google event",
@@ -202,9 +204,10 @@
       "openInGoogle": "Open in Google",
       "noteCreated": "Note created and linked",
       "noteError": "Could not create the note",
-      "saving": "Saving…",
-      "openFull": "Full editor"
-    }
+      "saving": "Saving…"
+    },
+    "newItem": "New event or task",
+    "syncPending": "Waiting to sync to Google Calendar"
   },
   "gmail": {
     "loading": "Loading…",
@@ -222,8 +225,35 @@
       "unread": "Unread",
       "starred": "Starred",
       "spam": "Spam",
-      "trash": "Trash"
+      "trash": "Trash",
+      "drafts": "Drafts",
+      "allMail": "All mail"
     },
+    "rail": {
+      "mailboxes": "Mailboxes",
+      "labels": "Labels"
+    },
+    "openRail": "Open mailboxes",
+    "closeRail": "Close mailboxes",
+    "resizeRail": "Resize mailbox panel",
+    "refresh": "Refresh",
+    "bulk": {
+      "select": "Select",
+      "selectAll": "Select all",
+      "selected": "{count} selected",
+      "clear": "Clear selection"
+    },
+    "reader": {
+      "title": "Reading pane",
+      "empty": "Select a message to read"
+    },
+    "star": "Star",
+    "unstar": "Remove star",
+    "forward": "Forward",
+    "forwardedHeader": "Forwarded message",
+    "newMessage": "New message",
+    "minimize": "Minimize",
+    "expand": "Expand",
     "noSubject": "(no subject)",
     "noBody": "(no content)",
     "back": "Back to list",
@@ -304,7 +334,6 @@
       "active": "Active",
       "inactive": "Inactive"
     },
-    "refresh": "Refresh",
     "recipientPlaceholder": "recipient@example.com"
   },
   "google": {
@@ -314,37 +343,7 @@
   },
   "executionPage": {
     "pageTitle": "Execution — Joidy",
-    "tabLabel": "Execute",
-    "contextMorning": "Morning mode",
-    "contextNight": "Night mode",
-    "next": "Next",
-    "kindGoal": "Goal",
-    "kindTask": "Task",
-    "complete": "Complete",
-    "pause": "Pause",
-    "doNow": "Do it now",
-    "startPomodoro": "Start pomodoro",
-    "pausePomodoro": "Pause pomodoro",
-    "startFocus": "Focus mode",
-    "stopFocus": "Exit focus",
-    "toInbox": "→ Inbox",
-    "queueTitle": "Execution queue",
     "loading": "Loading…",
-    "loadError": "Could not load the execution queue",
-    "emptyTitle": "Nothing in the queue",
-    "emptyHint": "All clear. Capture new ideas or plan the day from Goals.",
-    "taskDone": "Task completed",
-    "completeError": "Could not complete the item",
-    "pauseError": "Could not pause the goal",
-    "onboardingTitle": "Welcome to Execution Mode",
-    "onboardingHint": "Nothing to execute yet. The flow is simple:",
-    "stepCapture": "Capture",
-    "stepCaptureHint": "Drop everything into the Inbox — no classifying needed.",
-    "stepTriage": "Triage",
-    "stepTriageHint": "Give each capture an energy context (morning/night) and a priority.",
-    "stepExecute": "Execute",
-    "stepExecuteHint": "Come back here and work the queue from top to bottom.",
-    "goToInbox": "Go to Inbox",
     "sacredTitle": "Sacred calendar",
     "sacredHint": "Today's commitments — read only.",
     "allCalendars": "All calendars",
@@ -354,56 +353,10 @@
     "notConnected": "Google is not connected",
     "notConnectedHint": "Connect Google in Settings to see your sacred calendar.",
     "goToSettings": "Go to Settings",
-    "optionsTitle": "Execution options",
-    "timerTitle": "Pomodoro",
     "phase": {
       "work": "Work",
       "break": "Break",
       "longBreak": "Long break"
-    },
-    "minutesShort": "work min",
-    "breakShort": "break min",
-    "focusTitle": "Focus mode",
-    "focusStart": "Start focus",
-    "focusStop": "Stop focus",
-    "focusOf": "of {minutes} min",
-    "focusXpHint": "Estimated XP on stop: +{xp}",
-    "optPomodoro": "Pomodoro",
-    "optPomodoroHint": "Work and break minutes — saved the same way as on Home.",
-    "optView": "View",
-    "optShowQueue": "Show execution queue",
-    "optShowCalendar": "Show sacred calendar",
-    "optShowNotes": "Show goal notes",
-    "optOn": "On",
-    "optOff": "Off",
-    "notesTitle": "Goal notes",
-    "notesLoading": "Loading note…",
-    "notesLoadError": "Could not load the linked note",
-    "notesEmptyHint": "Follow-up notes stay linked to this goal and count toward its progress.",
-    "noteCreate": "Create follow-up note",
-    "noteCreating": "Creating…",
-    "noteCreated": "Note linked to the goal",
-    "noteCreateError": "Could not create the note",
-    "notesCollapse": "Collapse note",
-    "notesExpand": "Expand note",
-    "openInNotes": "Open in Notes",
-    "measurement": {
-      "COUNT": "Count",
-      "BOOLEAN": "Yes/No",
-      "PERCENT": "Percentage"
-    },
-    "taskDetails": "Task details",
-    "taskDate": "Date",
-    "taskTime": "Time",
-    "taskPriority": "Priority",
-    "taskReminder": "Reminder",
-    "taskReminderMin": "{minutes} min before",
-    "taskSource": "Source",
-    "prio": {
-      "urgent": "Urgent",
-      "high": "High",
-      "medium": "Medium",
-      "low": "Low"
     }
   },
   "common": {
@@ -436,9 +389,10 @@
     "installPrompt": "Install Joidy for quick access",
     "closeInstallNotice": "Close install notice",
     "installed": "Joidy installed! You can now access it from your desktop.",
-    "updateAvailable": "A new version of Joidy is available",
+    "updateAvailable": "New version available",
     "update": "Update",
-    "closeUpdateNotice": "Close update notice"
+    "closeUpdateNotice": "Close update notice",
+    "staleChunk": "This tab is outdated"
   },
   "onboarding": {
     "skipTour": "Skip welcome tour",
@@ -479,6 +433,7 @@
       "advanced": "Advanced",
       "editor": "Editor",
       "vault": "Vault",
+      "git-sync": "Git Sync",
       "integrations": "Integrations",
       "ai": "AI",
       "app": "App",
@@ -492,6 +447,7 @@
       "advanced": "Metadata, hidden folders, trash and the tags line.",
       "editor": "Vim mode for the markdown editor.",
       "vault": "Obsidian vault location and write mode.",
+      "git-sync": "Automatic commit, push, and pull conditions for the vault.",
       "integrations": "Connections to GitHub, Google, Strava, contacts and Spotify.",
       "ai": "AI keys and models (Gemini, OpenAI-compatible, embeddings).",
       "app": "Install Joidy as an app on your device.",
@@ -526,7 +482,53 @@
       "skillsFolder": "Skills folder",
       "dailyPlaceholder": "Example/Daily",
       "writeHint": "Joidy writes its generated files to the folders configured above. User notes are never overwritten.",
-      "directoryHint": "Path to your vault from your `home`. E.g. `~/Documents/notes/my-vault`. After saving, `joidy up` expands `~` automatically."
+      "directoryHint": "Path to your vault from your `home`. E.g. `~/Documents/notes/my-vault`. After saving, `joidy up` expands `~` automatically.",
+      "gitConditions": {
+        "title": "Git Sync Conditions",
+        "subtitle": "Automates when the worker runs git commit, push, and pull for the vault.",
+        "loading": "Loading conditions…",
+        "loadError": "Could not load Git Sync conditions.",
+        "noChanges": "No pending changes.",
+        "saved": "Conditions saved.",
+        "saveError": "Error saving conditions.",
+        "resetDone": "Conditions reset to defaults.",
+        "resetError": "Error resetting conditions.",
+        "nextCommitIn": "Next commit in {time}",
+        "nextPushIn": "Next push in {time}",
+        "autoCommit": "Auto-commit",
+        "autoPush": "Auto-push",
+        "autoPull": "Auto-pull",
+        "enableAutoCommit": "Enable auto-commit",
+        "enableAutoPush": "Enable auto-push",
+        "enableAutoPull": "Enable auto-pull",
+        "countdownDisabled": "disabled",
+        "countdownEventDriven": "event-driven",
+        "countdownLessThanMinute": "<1 min",
+        "countdownMinutes": "~{minutes} min",
+        "intervalMin": "Interval (min)",
+        "onChanges": "Changes (files)",
+        "onIdleSec": "Idle (sec)",
+        "optional": "optional",
+        "disabled": "disabled",
+        "onSave": "Commit on save (debounced)",
+        "onCommits": "After N commits",
+        "onCommit": "Push immediately after each commit",
+        "onStartup": "Pull when worker starts",
+        "beforePush": "Pull before pushing",
+        "commitMessage": "Commit message template",
+        "applyObsidianGit": "Apply obsidian-git config (detected)",
+        "reset": "Reset",
+        "save": "Save conditions",
+        "saving": "Saving…",
+        "gitignoreQuick": "Edit .gitignore",
+        "gitignoreNew": "new",
+        "gitignoreHelp": "Choose which vault files Git should ignore before automatic commits count or stage them.",
+        "gitignoreEditor": ".gitignore contents",
+        "saveGitignore": "Save .gitignore",
+        "gitignoreSaved": ".gitignore saved.",
+        "gitignoreSaveError": "Error saving .gitignore.",
+        "gitignoreLoadError": "Could not load .gitignore."
+      }
     },
     "appearance": "Appearance",
     "theme": "Theme",
@@ -796,7 +798,8 @@
     "syncedManyFromVault": "Synced {count} notes from vault",
     "syncingVault": "Syncing vault...",
     "syncedVault": "Vault synced",
-    "totalSynced": "{count} notes synced"
+    "totalSynced": "{count} notes synced",
+    "offlineQueueError": "Could not save the change for offline sync — it may be lost"
   },
   "goalsPage": {
     "dayGoals": "Today's Goals",
@@ -959,6 +962,17 @@
     "inboxHint": "Untriaged captures wait here — classify them or discard them.",
     "inboxEmpty": "Inbox is empty",
     "inboxEmptyHint": "Use Quick Capture to drop ideas here and triage them later.",
+    "inboxOnboardingTitle": "Your capture inbox",
+    "inboxOnboardingHint": "Nothing waiting to triage. The flow is simple:",
+    "inboxStepCapture": "Capture",
+    "inboxStepCaptureHint": "Drop ideas and goals here — no classifying needed.",
+    "inboxStepTriage": "Triage",
+    "inboxStepTriageHint": "Give each capture an energy context and a priority.",
+    "inboxStepWork": "Work",
+    "inboxStepWorkHint": "Triaged goals join your active list — open one and stay on it.",
+    "inboxCaptureAction": "Capture a thought",
+    "saveToInbox": "Save to inbox",
+    "saveToInboxHint": "Create as an untriaged capture — it waits in the Inbox until you classify it.",
     "inboxTriageError": "Could not send goal to the queue",
     "inboxDiscardError": "Could not discard goal",
     "contextLabel": "Energy context",
@@ -1000,15 +1014,12 @@
       "nothingAhead": "Nothing assigned this week"
     },
     "history": {
-      "filters": "Filters",
       "clear": "Clear",
       "stateLabel": "State",
       "stateAll": "All",
       "stateCompleted": "Completed",
       "stateFailed": "Failed",
       "stateCancelled": "Cancelled",
-      "goalLabel": "Goal",
-      "allGoals": "All goals",
       "rangeLabel": "Period",
       "range7d": "7d",
       "range30d": "30d",
@@ -1026,7 +1037,16 @@
       "streakDays": "{count}d",
       "cancelled": "Cancelled",
       "empty": "No events in this period.",
-      "emptyHint": "Adjust the filters or complete goals to populate the history."
+      "emptyHint": "Adjust the filters or complete goals to populate the history.",
+      "calendar": "Calendar",
+      "trend": "Pace",
+      "trendDay": "By day",
+      "trendWeek": "By week",
+      "trendMonth": "By month",
+      "search": "Search history…",
+      "clearSearch": "Clear search",
+      "daysOpen": "{count, plural, =0 {resolved the same day} one {open for # day} other {open for # days}}",
+      "bucket": "{date}: {completed} completed, {failed} failed, {cancelled} cancelled"
     },
     "openNote": "Open note",
     "temporalityOpenEnded": "Open-ended",
@@ -2244,11 +2264,11 @@
     "failDayConfirmBtn": "Mark failed",
     "finished": "FINISHED",
     "shareMilestone": "Share streak milestone",
-    "share": "Share",
     "shareStreak": "Share streak {name}",
     "current": "Current",
     "best": "Best",
     "checkIns": "Check-ins",
+    "activity": "Activity",
     "loadingCalendar": "Loading calendar...",
     "startDate": "Start",
     "targetDate": "Target",
@@ -2318,24 +2338,14 @@
     "tags": "Tags"
   },
   "timers": {
-    "pageTitle": "Clock — Joidy",
+    "title": "Time",
+    "pageTitle": "Time — Joidy",
     "tabs": {
       "stopwatch": "Stopwatch"
     },
     "sections": {
       "alarms": "Alarms",
-      "timers": "Timers",
       "stopwatch": "Stopwatch"
-    },
-    "hero": {
-      "nextAlarm": "Next alarm",
-      "nextTimer": "Timer finishing",
-      "stopwatchRunning": "Stopwatch running",
-      "clock": "Clock",
-      "nothingHint": "Nothing scheduled — start a focus timer or set an alarm below.",
-      "in": "in {time}",
-      "quickPomodoro": "Pomodoro 25",
-      "quickBreak": "Break 5"
     },
     "dow": {
       "sun": "Sun",
@@ -2360,8 +2370,6 @@
     "alarm": {
       "new": "New alarm",
       "edit": "Edit alarm",
-      "editorTitle": "Alarm editor",
-      "empty": "No alarms yet. Add one to get started.",
       "label": "Label",
       "labelPlaceholder": "e.g. Daily review",
       "repeat": "Repeat",
@@ -2371,20 +2379,25 @@
       "toggle": "Enable or disable alarm",
       "hour": "Hour",
       "minute": "Minute",
-      "upcoming": "Upcoming",
       "inactive": "Inactive",
-      "nextIn": "in {time}"
+      "nextIn": "in {time}",
+      "emptyHint": "An alarm goes off at a set time, once or on the days you pick. Start from one of these and adjust it:",
+      "suggestions": "Suggested alarms",
+      "suggest": {
+        "wake": "Wake up",
+        "lunch": "Lunch",
+        "sleep": "Go to bed"
+      },
+      "snoozed": "Snoozed",
+      "repeatDays": "Days of the week"
     },
     "timer": {
-      "empty": "No timers running. Start one above.",
       "start": "Start",
       "pause": "Pause",
       "resume": "Resume",
       "reset": "Reset",
       "plusOne": "+1 min",
       "done": "Done",
-      "labelPlaceholder": "Label (optional)",
-      "presetMins": "{minutes} min",
       "hours": "Hours",
       "minutes": "Minutes",
       "seconds": "Seconds",
@@ -2410,11 +2423,8 @@
       "restart": "Restart",
       "running": "Running",
       "paused": "Paused",
-      "deleteConfirmTitle": "Delete timer?",
-      "deleteConfirmMessageNamed": "Delete timer \"{label}\" ({remaining} remaining)? Its remaining time and progress will be lost.",
-      "deleteConfirmMessageUnnamed": "Delete this timer ({remaining} remaining)? Its remaining time and progress will be lost.",
-      "deleteConfirmMessageDoneNamed": "Delete finished timer \"{label}\"?",
-      "deleteConfirmMessageDoneUnnamed": "Delete this finished timer?"
+      "unnamed": "Timer",
+      "skip": "Skip"
     },
     "stopwatch": {
       "start": "Start",
@@ -2429,7 +2439,8 @@
       "delta": "Diff",
       "copy": "Copy laps",
       "copied": "Laps copied to clipboard",
-      "currentLap": "Now"
+      "currentLap": "Now",
+      "hint": "Time how long something takes and mark laps to compare."
     },
     "alert": {
       "alarmTitle": "Alarm",
@@ -2441,8 +2452,26 @@
       "restart": "Restart"
     },
     "statusbar": {
-      "open": "Open Clock",
+      "open": "Open Time",
       "moreActive": "{count} active"
+    },
+    "now": {
+      "title": "Now",
+      "idleTitle": "Nothing running",
+      "idleHint": "Pick a duration below and it starts counting right away.",
+      "nextAlarm": "Next alarm at {time}, in {in}",
+      "endsAt": "Ends at {time}",
+      "others": "Also active",
+      "feature": "Show large"
+    },
+    "launcher": {
+      "title": "New timer",
+      "options": "Options",
+      "custom": "Other duration",
+      "namePlaceholder": "What is it for? (optional)",
+      "oneMinute": "One minute",
+      "shortTask": "Short task",
+      "longSession": "Long session"
     }
   },
   "a11y": {
@@ -2820,6 +2849,7 @@
         "label": "Check-in",
         "title": "How are you arriving today?",
         "hint": "A quick state check to tune today's suggestions.",
+        "mood": "Mood",
         "energy": "Energy"
       },
       "empty": {
@@ -2850,7 +2880,7 @@
     "choose": {
       "primary": "Primary goal",
       "makePrimary": "Make primary",
-      "secondary": "Secondary goals",
+      "secondary": "Secondary",
       "addSecondary": "Add secondary",
       "removeSecondary": "Remove",
       "lightTasks": "Light tasks",
@@ -2864,7 +2894,9 @@
       "reasons": {
         "other": "Suggested"
       },
+      "limitReached": "You already picked the maximum of secondary goals",
       "limitSource": {
+        "noFreeTime": "No free time left today",
         "manual": "Manual limit",
         "base": "Base limit",
         "adaptive": "Adaptive limit",
@@ -2882,6 +2914,7 @@
       "lockedNote": "Ritual mode: you can only schedule the chosen goals."
     },
     "empty": {
+      "dumpLabel": "Brain dump",
       "dumpBtn": "Dump everything",
       "dumpPlaceholder": "Write fast, triage later…",
       "toGoal": "To goal",
@@ -2903,7 +2936,8 @@
       "focusNote": "Focus note",
       "duration": "First pomodoro length",
       "minutesShort": "{count} min",
-      "launchBtn": "Enter focus mode"
+      "launchBtn": "Enter focus mode",
+      "note": "Note"
     }
   },
   "vaultGit": {
@@ -2970,6 +3004,38 @@
       "strategyMerge": "Merge",
       "strategyRebase": "Rebase"
     }
+  },
+  "createRepo": {
+    "button": "Initialize vault on GitHub",
+    "title": "Create GitHub repository for vault",
+    "nameLabel": "Repository name",
+    "namePlaceholder": "my-obsidian-vault",
+    "nameError": "Use lowercase letters, numbers, and hyphens (must start and end with a letter or number, at least 2 characters).",
+    "descriptionLabel": "Description (optional)",
+    "descriptionPlaceholder": "Personal Obsidian vault synced with Joidy",
+    "visibilityLabel": "Visibility",
+    "private": "Private",
+    "public": "Public",
+    "orgLabel": "Owner / Organization",
+    "personalAccount": "Personal account",
+    "branchLabel": "Branch name",
+    "commitMessageLabel": "Initial commit message",
+    "autoPushLabel": "Push initial commit to GitHub automatically",
+    "submitPush": "Create and push",
+    "submitCommit": "Create and commit",
+    "cancel": "Cancel",
+    "done": "Done",
+    "openOnGithub": "Open on GitHub",
+    "successTitle": "Repository initialized",
+    "successPushed": "Your vault has been committed and pushed to GitHub.",
+    "successCommitted": "Repository created and initial commit saved locally (push skipped).",
+    "partialTitle": "Repository created, but local sync failed",
+    "partialHint": "The GitHub repository was kept in place (not deleted). Resolve the issue below and sync again.",
+    "stepCreate": "Creating repository on GitHub",
+    "stepInit": "Initializing Git in vault",
+    "stepCommit": "Creating initial commit",
+    "stepPush": "Pushing to GitHub",
+    "errorGeneric": "Could not initialize repository."
   },
   "editorStatus": {
     "words": "{count, plural, one {# word} other {# words}}",

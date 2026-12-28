@@ -114,9 +114,7 @@
         <div class="power-service-row">
           <span class="power-service-name">{SERVICE_LABELS[svc.name] || svc.name}</span>
           <span
-            class="power-service-badge"
-            class:running={svc.status === 'running'}
-            class:stopped={svc.status !== 'running'}
+            class={['power-service-badge', { running: svc.status === 'running', stopped: svc.status !== 'running' }]}
           >
             {#if svc.status === 'running'}
               {#if svc.healthy === false}
@@ -308,7 +306,7 @@
   .power-btn.shutdown-confirm {
     background: var(--error);
     border-color: var(--error);
-    color: white;
+    color: var(--surface);
     font-weight: 600;
   }
 

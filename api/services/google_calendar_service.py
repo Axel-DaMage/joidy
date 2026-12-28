@@ -7,6 +7,7 @@ events are removed from the cache. Requires only the ``calendar.readonly``
 scope the OAuth flow already requests — no re-consent needed.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,6 +17,7 @@ from models.google_calendar_event import GoogleCalendarEvent
 from models.google_calendar_sync import GoogleCalendarSyncState
 from services import google_service as gs
 from services.google_token_service import get_valid_access_token
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -204,11 +206,7 @@ async def sync_calendar(
     ``calendar_color`` is the calendarList ``backgroundColor`` — stored on the
     sync state so events without their own ``colorId`` can inherit it.
     """
-    state = (
-        db.query(GoogleCalendarSyncState)
-        .filter(GoogleCalendarSyncState.user_id == 1, GoogleCalendarSyncState.calendar_id == calendar_id)
-        .first()
-    )
+    state = await asyncio.to_thread(_get_sync_state, db, calendar_id)
 
     params: dict[str, Any] = {"singleEvents": "true", "maxResults": "2500"}
     incremental = False
@@ -227,11 +225,38 @@ async def sync_calendar(
             # drop it and force a full re-sync on the next attempt.
             logger.info("[google] Sync token for %s expired (410), full re-sync", calendar_id)
             if state:
-                state.sync_token = None
-                db.commit()
-            return await sync_calendar(db, token, calendar_id)
+                await asyncio.to_thread(_clear_sync_token, db, state)
+            return await sync_calendar(db, token, calendar_id, calendar_color=calendar_color)
         raise
 
+    return await asyncio.to_thread(
+        _apply_sync_result, db, state, calendar_id, items, sync_token, incremental, calendar_color
+    )
+
+
+def _get_sync_state(db: Session, calendar_id: str) -> GoogleCalendarSyncState | None:
+    return (
+        db.query(GoogleCalendarSyncState)
+        .filter(GoogleCalendarSyncState.user_id == 1, GoogleCalendarSyncState.calendar_id == calendar_id)
+        .first()
+    )
+
+
+def _clear_sync_token(db: Session, state: GoogleCalendarSyncState) -> None:
+    state.sync_token = None
+    db.commit()
+
+
+def _apply_sync_result(
+    db: Session,
+    state: GoogleCalendarSyncState | None,
+    calendar_id: str,
+    items: list[dict[str, Any]],
+    sync_token: str | None,
+    incremental: bool,
+    calendar_color: str | None,
+) -> dict[str, Any]:
+    """Persist one calendar's fetched page set — off the event loop."""
     # Batch-load the calendar's cached rows once (#1521): a full sync returns
     # up to INITIAL_MAX_RESULTS items and per-item SELECTs were an N+1.
     existing: dict[str, GoogleCalendarEvent] = {
@@ -311,14 +336,7 @@ async def sync_all(db: Session) -> dict[str, Any]:
             results.append(result)
         except httpx.HTTPStatusError as exc:
             logger.error("[google] Sync failed for %s: HTTP %s", calendar_id, exc.response.status_code)
-            state = (
-                db.query(GoogleCalendarSyncState)
-                .filter(GoogleCalendarSyncState.user_id == 1, GoogleCalendarSyncState.calendar_id == calendar_id)
-                .first()
-            )
-            if state:
-                state.last_error = f"HTTP {exc.response.status_code}"
-                db.commit()
+            await asyncio.to_thread(_mark_sync_error, db, calendar_id, exc.response.status_code)
             results.append({"calendar_id": calendar_id, "error": f"HTTP {exc.response.status_code}"})
         except Exception:  # keep syncing the remaining calendars
             logger.exception("[google] Sync failed for %s", calendar_id)
@@ -327,6 +345,19 @@ async def sync_all(db: Session) -> dict[str, Any]:
             results.append({"calendar_id": calendar_id, "error": "Sync failed"})
 
     # Prune state (and cached events) for calendars removed from the account.
+    await asyncio.to_thread(_prune_stale_calendars, db, live_ids)
+
+    return {"synced_at": datetime.now(UTC).isoformat(), "calendars": results}
+
+
+def _mark_sync_error(db: Session, calendar_id: str, status_code: int) -> None:
+    state = _get_sync_state(db, calendar_id)
+    if state:
+        state.last_error = f"HTTP {status_code}"
+        db.commit()
+
+
+def _prune_stale_calendars(db: Session, live_ids: set[str]) -> None:
     stale = db.query(GoogleCalendarSyncState).filter(GoogleCalendarSyncState.user_id == 1).all()
     for row in stale:
         if row.calendar_id not in live_ids:
@@ -336,8 +367,6 @@ async def sync_all(db: Session) -> dict[str, Any]:
             ).delete()
             db.delete(row)
     db.commit()
-
-    return {"synced_at": datetime.now(UTC).isoformat(), "calendars": results}
 
 
 def get_cached_events(
@@ -354,7 +383,16 @@ def get_cached_events(
     if calendar_id:
         query = query.filter(GoogleCalendarEvent.calendar_id == calendar_id)
     if start is not None:
-        query = query.filter(GoogleCalendarEvent.start_at >= start)
+        # Overlap, not start-in-range: a multi-day event that began before
+        # the visible window still belongs to every day it covers. Google
+        # all-day end dates are exclusive, so an event ending exactly at the
+        # window start does not overlap it.
+        query = query.filter(
+            or_(
+                and_(GoogleCalendarEvent.end_at.is_(None), GoogleCalendarEvent.start_at >= start),
+                GoogleCalendarEvent.end_at > start,
+            )
+        )
     if end is not None:
         query = query.filter(GoogleCalendarEvent.start_at <= end)
     events: list[GoogleCalendarEvent] = query.order_by(GoogleCalendarEvent.start_at).all()
@@ -465,8 +503,7 @@ async def create_google_event(
         created = await gs.create_event(token, calendar_id, event)
     except httpx.HTTPStatusError as exc:
         _reconsent_if_needed(exc)
-    _upsert_event(db, calendar_id, created)
-    db.commit()
+    await asyncio.to_thread(_upsert_and_commit, db, calendar_id, created)
     return created
 
 
@@ -482,8 +519,7 @@ async def update_google_event(
         updated = await gs.patch_event(token, calendar_id, google_event_id, patch)
     except httpx.HTTPStatusError as exc:
         _reconsent_if_needed(exc)
-    _upsert_event(db, calendar_id, updated)
-    db.commit()
+    await asyncio.to_thread(_upsert_and_commit, db, calendar_id, updated)
     return updated
 
 
@@ -505,6 +541,15 @@ async def delete_google_event(
             pass
         else:
             _reconsent_if_needed(exc)
+    await asyncio.to_thread(_drop_cached_event, db, calendar_id, google_event_id)
+
+
+def _upsert_and_commit(db: Session, calendar_id: str, event: dict[str, Any]) -> None:
+    _upsert_event(db, calendar_id, event)
+    db.commit()
+
+
+def _drop_cached_event(db: Session, calendar_id: str, google_event_id: str) -> None:
     db.query(GoogleCalendarEvent).filter(
         GoogleCalendarEvent.user_id == 1,
         GoogleCalendarEvent.calendar_id == calendar_id,

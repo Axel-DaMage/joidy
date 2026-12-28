@@ -286,6 +286,12 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
         "vault_objectives_folder": "Objetivos",
         "vault_skills_folder": "Habilidades",
     }
+    # Only the keys actually being changed go to write_env (#2142): it
+    # re-reads the file under an exclusive lock and preserves every line it
+    # was not asked to touch, so two concurrent writers updating disjoint
+    # keys both land — passing the whole read_env() snapshot would rewrite
+    # sibling updates with stale values.
+    persisted_updates: dict[str, str] = {}
     for short_key, env_key in CONFIG_KEYS.items():
         if short_key in update_data:
             value = update_data[short_key]
@@ -305,9 +311,11 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
                 # Keep the in-memory update below in sync with the persisted
                 # (possibly normalized) value.
                 update_data[short_key] = env_vars[env_key]
+                persisted_updates[env_key] = env_vars[env_key]
 
     try:
-        write_env(env_vars)
+        if persisted_updates:
+            write_env(persisted_updates)
     except ValueError as exc:
         # A key already on disk can fail the universal safety check (#1312) —
         # fail closed rather than round-trip a poisoned value.
@@ -625,8 +633,17 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     if not env_vars.get("INTERNAL_API_TOKEN"):
         env_vars["INTERNAL_API_TOKEN"] = secrets.token_urlsafe(32)
 
+    # Persist only the keys setup owns (#2142): write_env preserves every
+    # other line under the write lock, so a concurrent POST /config no
+    # longer gets clobbered by this snapshot.
+    persisted = {
+        key: env_vars[key]
+        for key in ("AUTH_PASSWORD", "OBSIDIAN_VAULT_PATH", "SECRET_KEY", "INTERNAL_API_TOKEN")
+        if key in env_vars
+    }
+
     try:
-        write_env(env_vars)
+        write_env(persisted)
     except ValueError as exc:
         logger.exception("Refusing to persist .env during setup due to invalid value")
         raise HTTPException(status_code=400, detail="Refusing to persist configuration: invalid value") from exc

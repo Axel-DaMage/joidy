@@ -175,3 +175,86 @@ export function computeHistoryStats(events: HistoryEvent[]): HistoryStats {
   }
   return { completed, failed, cancelled, effectiveness, bestStreak: best };
 }
+
+export interface HistoryCounts {
+  completed: number;
+  failed: number;
+  cancelled: number;
+}
+
+export interface HistoryMonthGroup extends HistoryCounts {
+  /** YYYY-MM */
+  month: string;
+  days: HistoryDayGroup[];
+}
+
+const COUNT_KEY: Record<HistoryEventKind, keyof HistoryCounts> = {
+  COMPLETED: 'completed',
+  FAILED: 'failed',
+  CANCELLED: 'cancelled',
+};
+
+/** Group newest-first day groups into months with per-outcome totals. */
+export function groupHistoryMonths(days: HistoryDayGroup[]): HistoryMonthGroup[] {
+  const months: HistoryMonthGroup[] = [];
+  for (const day of days) {
+    const month = day.date.slice(0, 7);
+    let last = months[months.length - 1];
+    if (last?.month !== month) {
+      last = { month, days: [], completed: 0, failed: 0, cancelled: 0 };
+      months.push(last);
+    }
+    last.days.push(day);
+    for (const e of day.items) last[COUNT_KEY[e.kind]]++;
+  }
+  return months;
+}
+
+export type HistoryTrendUnit = 'day' | 'week' | 'month';
+
+export interface HistoryTrendBucket extends HistoryCounts {
+  /** Day key of the bucket's first day. */
+  start: string;
+}
+
+/**
+ * Outcome counts over the period, oldest first and including empty buckets.
+ * Bucket size follows the range: days up to 30, weeks up to 90, else months.
+ * `rangeDays` 0 (all time) starts at the oldest event.
+ */
+export function buildHistoryTrend(
+  events: HistoryEvent[],
+  rangeDays: number,
+  todayKey: string
+): { unit: HistoryTrendUnit; buckets: HistoryTrendBucket[] } {
+  const unit: HistoryTrendUnit =
+    rangeDays > 0 && rangeDays <= 30 ? 'day' : rangeDays > 0 && rangeDays <= 90 ? 'week' : 'month';
+  const first =
+    rangeDays > 0 ? daysBeforeKey(todayKey, rangeDays) : (events[events.length - 1]?.date ?? todayKey);
+
+  const starts: string[] = [];
+  const [y, m, d] = first.split('-').map(Number);
+  for (let i = 0; ; i++) {
+    const start = localDayKey(
+      unit === 'month' ? new Date(y, m - 1 + i, 1) : new Date(y, m - 1, d + i * (unit === 'week' ? 7 : 1))
+    );
+    if (start > todayKey) break;
+    starts.push(start);
+  }
+
+  const buckets = starts.map((start) => ({ start, completed: 0, failed: 0, cancelled: 0 }));
+  for (const e of events) {
+    const bucket = buckets.findLast((b) => b.start <= e.date);
+    if (bucket) bucket[COUNT_KEY[e.kind]]++;
+  }
+  return { unit, buckets };
+}
+
+/** Whole local days between a goal's creation and its outcome. */
+export function daysOpen(event: HistoryEvent): number | null {
+  const created = new Date(event.goal.created_at);
+  const [y, m, d] = event.date.split('-').map(Number);
+  if (Number.isNaN(created.getTime())) return null;
+  const from = Date.UTC(created.getFullYear(), created.getMonth(), created.getDate());
+  return Math.max(0, Math.round((Date.UTC(y, m - 1, d) - from) / 86_400_000));
+}

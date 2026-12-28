@@ -4,13 +4,22 @@ import logging
 from collections.abc import Callable
 from functools import wraps
 from inspect import signature
-from threading import RLock
+from threading import Event, RLock
 from time import monotonic
 from typing import Any, ParamSpec, Protocol, TypeVar, cast
 
 logger = logging.getLogger(__name__)
 P = ParamSpec("P")
 R = TypeVar("R", covariant=True)
+
+
+class _InFlight:
+    __slots__ = ("event", "value", "error")
+
+    def __init__(self) -> None:
+        self.event = Event()
+        self.value: Any = None
+        self.error: BaseException | None = None
 
 
 class CachedCallable(Protocol[P, R]):
@@ -64,12 +73,15 @@ class _TTLCache:
 
         def wrap(func: Callable[P, R]) -> CachedCallable[P, R]:
             values: dict[tuple[Any, ...], tuple[float, Any]] = {}
+            in_flight: dict[tuple[Any, ...], _InFlight] = {}
+            generation = 0
             lock = RLock()
-            param_names = tuple(signature(func).parameters)
+            sig = signature(func)
+            param_names = tuple(sig.parameters)
 
             @wraps(func)
             def cached(*args: Any, **kwargs: Any) -> Any:
-                bound = signature(func).bind_partial(*args, **kwargs)
+                bound = sig.bind_partial(*args, **kwargs)
                 key = tuple(
                     (name, bound.arguments.get(name))
                     for name in param_names
@@ -81,27 +93,60 @@ class _TTLCache:
                     if hit and now - hit[0] < self.ttl_seconds:
                         self.stats.record_hit()
                         return hit[1]
+                    flight = in_flight.get(key)
+                    if flight is None:
+                        flight = _InFlight()
+                        in_flight[key] = flight
+                        my_gen = generation
+                        is_leader = True
+                    else:
+                        is_leader = False
+
+                if not is_leader:
+                    flight.event.wait()
+                    if flight.error is not None:
+                        raise flight.error
+                    self.stats.record_hit()
+                    return flight.value
 
                 self.stats.record_miss()
-                value = func(*args, **kwargs)
-                with lock:
-                    # Evict stale entries if at capacity
-                    if len(values) >= self.max_entries:
-                        stale_keys = [k for k, (ts, _) in values.items() if now - ts >= self.ttl_seconds]
-                        for k in stale_keys:
-                            del values[k]
-                            self.stats.record_eviction()
-                        # If still at capacity, remove oldest entry
-                        if len(values) >= self.max_entries:
-                            oldest_key = min(values, key=lambda k: values[k][0])
-                            del values[oldest_key]
-                            self.stats.record_eviction()
+                try:
+                    value = func(*args, **kwargs)
+                except BaseException as exc:
+                    flight.error = exc
+                    with lock:
+                        if in_flight.get(key) is flight:
+                            del in_flight[key]
+                    flight.event.set()
+                    raise
 
-                    values[key] = (now, value)
+                done_at = monotonic()
+                flight.value = value
+                with lock:
+                    if in_flight.get(key) is flight:
+                        del in_flight[key]
+                    if generation == my_gen:
+                        # Evict stale entries if at capacity
+                        if len(values) >= self.max_entries:
+                            stale_keys = [k for k, (ts, _) in values.items() if done_at - ts >= self.ttl_seconds]
+                            for k in stale_keys:
+                                del values[k]
+                                self.stats.record_eviction()
+                            # If still at capacity, remove oldest entry
+                            if len(values) >= self.max_entries:
+                                oldest_key = min(values, key=lambda k: values[k][0])
+                                del values[oldest_key]
+                                self.stats.record_eviction()
+
+                        values[key] = (done_at, value)
+                flight.event.set()
                 return value
 
             def cache_clear() -> None:
+                nonlocal generation
                 with lock:
+                    generation += 1
+                    in_flight.clear()
                     evicted = len(values)
                     values.clear()
                     for _ in range(evicted):

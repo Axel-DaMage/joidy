@@ -7,12 +7,13 @@ import type {
   CalendarEvent,
   CalendarTask,
   CalendarTaskPriority,
-  CalendarTaskRecurrence,
   PlanSuggestion,
 } from '$lib/api';
 import { localDayKey } from '$lib/utils/date';
 
 export type CalendarView = 'month' | 'week' | 'day' | 'agenda' | 'year';
+
+export const DAY_MINUTES = 24 * 60;
 
 export interface GridCell {
   day: number;
@@ -126,8 +127,49 @@ export function eventDayKey(event: CalendarEvent): string {
   return localDayKey(new Date(event.start_at));
 }
 
+/**
+ * Local day keys covered by a cached Google event. Google's all-day `end` is
+ * exclusive; timed events cover their end day unless they end exactly at
+ * local midnight. The 5-year cap only guards against corrupt cache rows.
+ */
+export function eventDayKeys(event: CalendarEvent): string[] {
+  const startKey = eventDayKey(event);
+  if (!event.end_at) return [startKey];
+  const end = new Date(event.end_at);
+  if (Number.isNaN(end.getTime())) return [startKey];
+
+  let endExclusiveKey: string;
+  if (event.all_day) {
+    endExclusiveKey = event.end_at.slice(0, 10);
+  } else {
+    const endKey = localDayKey(end);
+    const endInclusiveKey = isExactLocalMidnight(end) ? addDays(endKey, -1) : endKey;
+    endExclusiveKey = addDays(endInclusiveKey, 1);
+  }
+  if (endExclusiveKey <= startKey) return [startKey];
+
+  const keys: string[] = [];
+  for (let key = startKey; key < endExclusiveKey && keys.length < 5 * 366; key = addDays(key, 1)) {
+    keys.push(key);
+  }
+  return keys.length > 0 ? keys : [startKey];
+}
+
 export function minutesOf(d: Date): number {
   return d.getHours() * 60 + d.getMinutes();
+}
+
+function isExactLocalMidnight(d: Date): boolean {
+  return d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0;
+}
+
+/** End minute of a timed event's segment on one covered day. */
+function segmentEndMinute(end: Date | null, isLastDay: boolean): number | null {
+  if (!end) return null;
+  if (!isLastDay || isExactLocalMidnight(end)) return DAY_MINUTES;
+  // ``minutesOf`` truncates seconds; a 00:00:30 continuation still occupies
+  // the first minute rather than either zero minutes or the whole day.
+  return Math.max(1, minutesOf(end));
 }
 
 /** `HH:MM[:SS]` → minutes since midnight. */
@@ -169,27 +211,31 @@ export function buildItemsByDay(
     if (hiddenCalendarIds?.has(ev.calendar_id)) continue;
     if (query && !matches(ev.summary) && !matches(ev.location) && !matches(ev.description))
       continue;
-    const key = eventDayKey(ev);
     const start = new Date(ev.start_at);
     const end = ev.end_at ? new Date(ev.end_at) : null;
-    const item: DayItem = {
-      kind: 'google',
-      id: ev.google_id,
-      label: ev.summary || '—',
-      time: ev.all_day ? null : dtFormatter.format(start),
-      allDay: ev.all_day,
-      startMin: ev.all_day ? null : minutesOf(start),
-      endMin: ev.all_day || !end ? null : minutesOf(end),
-      color: calendarColors?.get(ev.calendar_id) ?? null,
-      location: ev.location,
-      description: ev.description,
-      calendarId: ev.calendar_id,
-      htmlLink: ev.html_link,
-      event: ev,
-    };
-    const list = byDay.get(key) ?? [];
-    list.push(item);
-    byDay.set(key, list);
+    const keys = eventDayKeys(ev);
+    const firstKey = keys[0];
+    const lastKey = keys[keys.length - 1];
+    for (const key of keys) {
+      const item: DayItem = {
+        kind: 'google',
+        id: ev.google_id,
+        label: ev.summary || '—',
+        time: ev.all_day ? null : dtFormatter.format(start),
+        allDay: ev.all_day,
+        startMin: ev.all_day ? null : key === firstKey ? minutesOf(start) : 0,
+        endMin: ev.all_day ? null : segmentEndMinute(end, key === lastKey),
+        color: calendarColors?.get(ev.calendar_id) ?? null,
+        location: ev.location,
+        description: ev.description,
+        calendarId: ev.calendar_id,
+        htmlLink: ev.html_link,
+        event: ev,
+      };
+      const list = byDay.get(key) ?? [];
+      list.push(item);
+      byDay.set(key, list);
+    }
   }
   for (const task of tasks) {
     if (task.date === null) continue;
@@ -224,6 +270,55 @@ export function buildItemsByDay(
     });
   }
   return byDay;
+}
+
+export interface TimedItemLayout {
+  item: DayItem;
+  lane: number;
+  lanes: number;
+}
+
+/**
+ * Assign overlapping timed items to side-by-side lanes. Items in one
+ * transitively overlapping cluster share the cluster's lane count, matching
+ * the stable columns used by calendar applications.
+ */
+export function layoutTimedItems(items: DayItem[]): TimedItemLayout[] {
+  const entries = items
+    .map((item) => {
+      const start = item.startMin ?? 0;
+      const end = item.endMin !== null && item.endMin > start ? item.endMin : start + 60;
+      return { item, start, end, lane: 0, lanes: 1 };
+    })
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const laidOut: TimedItemLayout[] = [];
+  let cluster: typeof entries = [];
+  let clusterEnd = -1;
+
+  const flush = () => {
+    if (cluster.length === 0) return;
+    const laneEnds: number[] = [];
+    for (const entry of cluster) {
+      let lane = laneEnds.findIndex((end) => end <= entry.start);
+      if (lane === -1) lane = laneEnds.length;
+      laneEnds[lane] = entry.end;
+      entry.lane = lane;
+    }
+    for (const entry of cluster) {
+      laidOut.push({ item: entry.item, lane: entry.lane, lanes: laneEnds.length });
+    }
+    cluster = [];
+    clusterEnd = -1;
+  };
+
+  for (const entry of entries) {
+    if (cluster.length > 0 && entry.start >= clusterEnd) flush();
+    cluster.push(entry);
+    clusterEnd = Math.max(clusterEnd, entry.end);
+  }
+  flush();
+  return laidOut;
 }
 
 /** Index a day-metrics array into a {dayKey: metrics} map. */
@@ -306,22 +401,8 @@ export function moodGlyph(score: number | null | undefined): string {
   return ['', '😞', '😕', '😐', '🙂', '😄'][Math.max(1, Math.min(5, score))];
 }
 
-// ── Task option lists (shared by quick-add + priority cycling) ──────────────
+// ── Task option lists  ──────────────
 export const TASK_PRIORITIES: CalendarTaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
-export const RECURRENCE_OPTIONS: { value: CalendarTaskRecurrence; labelKey: string }[] = [
-  { value: 'NONE', labelKey: 'recurrenceNone' },
-  { value: 'DAILY', labelKey: 'recurrenceDaily' },
-  { value: 'WEEKLY', labelKey: 'recurrenceWeekly' },
-  { value: 'MONTHLY', labelKey: 'recurrenceMonthly' },
-];
-export const REMINDER_OPTIONS: { minutes: number | null; labelKey: string }[] = [
-  { minutes: null, labelKey: 'reminderNone' },
-  { minutes: 5, labelKey: 'reminderMin5' },
-  { minutes: 15, labelKey: 'reminderMin15' },
-  { minutes: 30, labelKey: 'reminderMin30' },
-  { minutes: 60, labelKey: 'reminderMin60' },
-];
-
 export function priorityClass(priority: CalendarTaskPriority): string {
   return `prio prio-${priority.toLowerCase()}`;
 }
@@ -338,6 +419,53 @@ export function colorChipStyle(color: string | null | undefined): string {
 // goals → planning → calendar chain is visible (#goal-planning-calendar).
 export function taskChipTitle(task: CalendarTask): string {
   return task.goal_title ? `${task.title} · ${task.goal_title}` : task.title;
+}
+
+const hhmm = (min: number): string => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+
+/** "HH:MM" or "HH:MM–HH:MM" in 24h; null for all-day items. */
+export function itemTimeRange(item: DayItem): string | null {
+  if (item.allDay || item.time === null) return null;
+  // item.time is locale-formatted for Google events; minutes keep both ends alike.
+  if (item.startMin === null) return item.time;
+  const end = item.endMin !== null && item.endMin > item.startMin ? `–${hhmm(item.endMin)}` : '';
+  return `${hhmm(item.startMin)}${end}`;
+}
+
+const SNAP_MINUTES = 15;
+
+/** Where a drop lands in the day; null clears the time (all-day strip). */
+export type DropTime = { start: string; end: string | null } | null;
+
+/**
+ * Snap a raw drop position (minutes from midnight) to a 15-minute slot,
+ * keeping the task's duration and the whole block inside the day.
+ */
+export function dropTimeAt(
+  rawMin: number,
+  task: Pick<CalendarTask, 'start_time' | 'end_time'> | null
+): { start: string; end: string | null } {
+  const from = hhmmToMinutes(task?.start_time ?? null);
+  const to = hhmmToMinutes(task?.end_time ?? null);
+  const duration = from !== null && to !== null && to > from ? to - from : null;
+  const latest = DAY_MINUTES - Math.max(duration ?? 0, SNAP_MINUTES);
+  const snapped = Math.round(rawMin / SNAP_MINUTES) * SNAP_MINUTES;
+  const start = Math.max(0, Math.min(snapped, latest));
+  return {
+    start: hhmm(start),
+    // A time column has no 24:00.
+    end: duration === null ? null : hhmm(Math.min(start + duration, DAY_MINUTES - 1)),
+  };
+}
+
+/** "45m" / "1h30m" when the item has a real end. */
+export function itemDuration(item: DayItem): string | null {
+  if (item.allDay || item.startMin === null || item.endMin === null || item.endMin <= item.startMin)
+    return null;
+  const d = item.endMin - item.startMin;
+  const h = Math.floor(d / 60);
+  const m = d % 60;
+  return `${h ? `${h}h` : ''}${m ? `${m}m` : ''}`;
 }
 
 // ── Google write-back helpers ───────────────────────────────────────────────

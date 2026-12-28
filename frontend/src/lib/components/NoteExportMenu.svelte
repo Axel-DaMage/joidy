@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { t } from 'svelte-i18n';
   import { Download } from '$lib/icons';
   import type { Note } from '$lib/api';
@@ -17,8 +18,7 @@
     : 'auto'};"
 >
   <button
-    class="toolbar-btn"
-    class:active={showExportMenu}
+    class={['toolbar-btn', { active: showExportMenu }]}
     style="position: relative; z-index: var(--z-overlay);"
     onclick={() => (showExportMenu = !showExportMenu)}
     title={$t('noteExport.title')}
@@ -45,7 +45,7 @@
       role="menu"
       aria-label={$t('noteExport.title')}
       tabindex="-1"
-      use:menuNav={{ onClose: () => (showExportMenu = false) }}
+      {@attach fromAction(menuNav, () => ({ onClose: () => (showExportMenu = false) }))}
     >
       <button
         class="dropdown-item"

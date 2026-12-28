@@ -128,14 +128,12 @@
        The eye toggle live-previews the preset on the whole app (#1891). -->
   <div class="preset-grid" role="radiogroup" aria-labelledby="sp-palettes-label" tabindex="-1" onkeydown={onPresetGroupKeydown}>
     {#each PALETTE_PRESETS as preset (preset.id)}
-      {@const v = preset[$paletteResolution.theme]}
-      {@const previewed = $palettePreview?.presetId === preset.id}
+      {const v = $derived(preset[$paletteResolution.theme])}
+      {const previewed = $derived($palettePreview?.presetId === preset.id)}
       <div class="preset-cell">
         <button
           type="button"
-          class="preset-card"
-          class:active={$paletteResolution.presetId === preset.id}
-          class:previewed
+          class={['preset-card', { active: $paletteResolution.presetId === preset.id, previewed }]}
           role="radio"
           aria-checked={$paletteResolution.presetId === preset.id}
           onclick={() => selectPalettePreset(preset.id)}
@@ -153,8 +151,7 @@
         </button>
         <button
           type="button"
-          class="preview-toggle"
-          class:previewed
+          class={['preview-toggle', { previewed }]}
           aria-pressed={previewed}
           aria-label={$t('settings.palettes.previewPreset', {
             values: { name: $t(`settings.palettes.presets.${preset.id}`) },
@@ -198,7 +195,7 @@
   </div>
   <div class="mode-options" role="radiogroup" aria-labelledby="sp-mode-label">
     {#each PALETTE_SWITCH_MODES as mode (mode)}
-      <label class="mode-option" class:active={$palettePrefs.switchMode === mode}>
+      <label class={['mode-option', { active: $palettePrefs.switchMode === mode }]}>
         <input
           type="radio"
           name="palette-switch-mode"
@@ -217,7 +214,7 @@
 {#if $palettePrefs.switchMode === 'time'}
   <div class="schedule" aria-label={$t('settings.palettes.modes.time')}>
     {#each TIME_SLOT_IDS as slotId (slotId)}
-      {@const slot = $palettePrefs.timeSlots[slotId]}
+      {const slot = $derived($palettePrefs.timeSlots[slotId])}
       <div class="schedule-row">
         <span class="schedule-cell label mono">
           <span class="slot-icon" aria-hidden="true">{SLOT_ICONS[slotId]}</span>
@@ -262,7 +259,7 @@
 {#if $palettePrefs.switchMode === 'weekday'}
   <div class="schedule" aria-label={$t('settings.palettes.modes.weekday')}>
     {#each [1, 2, 3, 4, 5, 6, 0] as day (day)}
-      {@const slot = $palettePrefs.weekdayMap[day]}
+      {const slot = $derived($palettePrefs.weekdayMap[day])}
       <div class="schedule-row">
         <span class="schedule-cell label mono">{$t(`timers.dow.${DOW_KEYS[day]}`)}</span>
         <select
@@ -302,8 +299,7 @@
       {#each PALETTE_PRESETS as preset (preset.id)}
         <button
           type="button"
-          class="pool-chip mono"
-          class:active={rotatePool.includes(preset.id)}
+          class={['pool-chip mono', { active: rotatePool.includes(preset.id) }]}
           aria-pressed={rotatePool.includes(preset.id)}
           onclick={() => toggleRotatePoolPreset(preset.id)}
         >
