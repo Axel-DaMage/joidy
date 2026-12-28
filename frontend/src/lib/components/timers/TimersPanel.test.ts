@@ -4,13 +4,16 @@ import { tick } from 'svelte';
 import type { Writable } from 'svelte/store';
 import type { TimerItem } from '$lib/stores/timers';
 
-const { removeTimerMock } = vi.hoisted(() => ({
+const { addTimerMock, removeTimerMock } = vi.hoisted(() => ({
+  addTimerMock: vi.fn(),
   removeTimerMock: vi.fn(),
 }));
 
 vi.mock('$lib/utils/motion', () => ({
   backdropIn: () => ({ duration: 0 }),
   dialogIn: () => ({ duration: 0 }),
+  rise: () => ({ duration: 0 }),
+  staggerDelay: () => 0,
 }));
 
 vi.mock('$lib/api', () => ({
@@ -28,7 +31,10 @@ vi.mock('$lib/stores/timers', async () => {
   const { writable } = await import('svelte/store');
   return {
     addMinuteToTimer: vi.fn(),
-    addTimer: vi.fn(),
+    addTimer: addTimerMock,
+    formatDurationShort: () => '7h',
+    nextAlarm: writable(null),
+    now: writable(Date.now()),
     formatHMS: (ms: number) => {
       const totalSec = Math.max(0, Math.ceil(ms / 1000));
       const m = Math.floor(totalSec / 60);
@@ -135,5 +141,62 @@ describe('TimersPanel delete timer confirmation (#2053)', () => {
     await tick();
 
     expect(getByText('¿Eliminar el temporizador finalizado «Break»?')).toBeTruthy();
+  });
+});
+
+describe('TimersPanel stage', () => {
+  function setTimers(...list: TimerItem[]) {
+    (timers as Writable<TimerItem[]>).set(list);
+    (timersRemaining as unknown as Writable<Map<string, number>>).set(
+      new Map(list.map((tm) => [tm.id, tm.remainingMs]))
+    );
+  }
+  const featured = (c: HTMLElement) => c.querySelector('.focus strong')?.textContent;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cleanup();
+    setTimers();
+  });
+
+  it('teaches what to do when nothing is running', () => {
+    const { getByText } = render(TimersPanel);
+    expect(getByText('Nada en marcha')).toBeTruthy();
+  });
+
+  it('features the timer that ends first and swaps on click', async () => {
+    setTimers(
+      makeTimer({ id: 'a', label: 'Later', remainingMs: 600_000 }),
+      makeTimer({ id: 'b', label: 'Sooner', remainingMs: 60_000 })
+    );
+    const { container } = render(TimersPanel);
+    expect(featured(container)).toBe('Sooner');
+
+    await fireEvent.click(container.querySelector('.other-main') as Element);
+    expect(featured(container)).toBe('Later');
+  });
+
+  it('puts a finished timer first', () => {
+    setTimers(
+      makeTimer({ id: 'a', label: 'Running', remainingMs: 1000 }),
+      makeTimer({ id: 'b', label: 'Finished', status: 'done', remainingMs: 0 })
+    );
+    const { container } = render(TimersPanel);
+    expect(featured(container)).toBe('Finished');
+  });
+
+  it('starts a preset with one tap and features it', async () => {
+    setTimers(makeTimer({ id: 'a', label: 'Sooner', remainingMs: 1000 }));
+    addTimerMock.mockImplementation((label: string, ms: number) => {
+      setTimers(
+        makeTimer({ id: 'a', label: 'Sooner', remainingMs: 1000 }),
+        makeTimer({ id: 'new', label, remainingMs: ms })
+      );
+      return 'new';
+    });
+    const { container, getByRole } = render(TimersPanel);
+    await fireEvent.click(getByRole('button', { name: /Sesión larga/ }));
+    expect(addTimerMock).toHaveBeenCalledWith('Sesión larga', 3_600_000, expect.anything());
+    expect(featured(container)).toBe('Sesión larga');
   });
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Copy, Flag, Pause, Play, RotateCcw } from '$lib/icons';
+  import { Copy, Flag, Pause, Play, Hourglass, RotateCcw } from '$lib/icons';
+  import Panel from './Panel.svelte';
   import { t } from 'svelte-i18n';
   import { logger } from '$lib/utils/logger';
   import { showNotification } from '$lib/stores/notifications';
@@ -82,35 +83,44 @@
   }
 </script>
 
-<div class="stopwatch-panel">
+<Panel icon={Hourglass} title={$t('timers.sections.stopwatch')} order={3}>
+  {#snippet actions()}
+    {#if laps.length > 0}
+      <button type="button" class="btn btn-ghost" onclick={copyLaps}>
+        <Copy size={14} />
+        {$t('timers.stopwatch.copy')}
+      </button>
+    {/if}
+  {/snippet}
+
   <div class="display">
-    <span class={['sw-time mono', { running: $stopwatch.running }]}>
-      {formatStopwatch(displayMs)}
-    </span>
+    <span class={['sw-time mono', { running: $stopwatch.running }]}>{formatStopwatch(displayMs)}</span>
+    {#if idle}<p class="muted">{$t('timers.stopwatch.hint')}</p>{/if}
     <div class="controls">
-      {#if !$stopwatch.running}
-        <button type="button" class="btn btn-primary" onclick={startStopwatch}>
-          <Play size={14} />
-          {$t('timers.stopwatch.start')}
-        </button>
-      {:else}
-        <button type="button" class="btn" onclick={pauseStopwatch}>
-          <Pause size={14} />
-          {$t('timers.stopwatch.pause')}
-        </button>
+      {#if $stopwatch.running}
         <button type="button" class="btn" onclick={lapStopwatch}>
           <Flag size={14} />
           {$t('timers.stopwatch.lap')}
         </button>
+        <button type="button" class="btn" onclick={pauseStopwatch}>
+          <Pause size={14} />
+          {$t('timers.stopwatch.pause')}
+        </button>
+      {:else}
+        <button type="button" class="btn" onclick={startStopwatch}>
+          <Play size={14} />
+          {idle ? $t('timers.stopwatch.start') : $t('timers.timer.resume')}
+        </button>
       {/if}
-      <button type="button" class="btn btn-ghost" onclick={resetStopwatch} disabled={idle}>
-        <RotateCcw size={14} />
-        {$t('timers.stopwatch.reset')}
-      </button>
-      {#if laps.length > 0}
-        <button type="button" class="btn btn-ghost" onclick={copyLaps}>
-          <Copy size={14} />
-          {$t('timers.stopwatch.copy')}
+      {#if !idle}
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          title={$t('timers.stopwatch.reset')}
+          aria-label={$t('timers.stopwatch.reset')}
+          onclick={resetStopwatch}
+        >
+          <RotateCcw size={15} />
         </button>
       {/if}
     </div>
@@ -120,138 +130,111 @@
     <div class="laps">
       <table>
         <thead>
-          <tr>
-            <th class="label">{$t('timers.stopwatch.lapCol')}</th>
-            <th class="label">{$t('timers.stopwatch.delta')}</th>
-            <th class="label">{$t('timers.stopwatch.lapTime')}</th>
-            <th class="label">{$t('timers.stopwatch.total')}</th>
+          <tr class="label">
+            <th>{$t('timers.stopwatch.lapCol')}</th>
+            <th>{$t('timers.stopwatch.lapTime')}</th>
+            <th>{$t('timers.stopwatch.delta')}</th>
+            <th>{$t('timers.stopwatch.total')}</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody class="mono">
           {#if $stopwatch.running}
-            <tr class="current">
-              <td class="mono">
-                {laps.length + 1}
-                <span class="tag-chip live">{$t('timers.stopwatch.currentLap')}</span>
-              </td>
-              <td class="mono">—</td>
-              <td class="mono">{formatStopwatch(currentLapMs)}</td>
-              <td class="mono">{formatStopwatch(displayMs)}</td>
+            <tr class="current" title={$t('timers.stopwatch.currentLap')}>
+              <td>{laps.length + 1}</td>
+              <td>{formatStopwatch(currentLapMs)}</td>
+              <td>—</td>
+              <td>{formatStopwatch(displayMs)}</td>
             </tr>
           {/if}
           {#each [...laps].reverse() as lap (lap.n)}
             {const d = $derived(delta(lap.n))}
-            <tr class={{ fastest: lap.n === bestWorst.fastest, slowest: lap.n === bestWorst.slowest }}>
-              <td class="mono">
+            {const mark = $derived(
+              lap.n === bestWorst.fastest ? 'fastest' : lap.n === bestWorst.slowest ? 'slowest' : null
+            )}
+            <tr class={mark} title={mark && $t(`timers.stopwatch.${mark}`)}>
+              <td>
                 {lap.n}
-                {#if lap.n === bestWorst.fastest}
-                  <span class="tag-chip fast">{$t('timers.stopwatch.fastest')}</span>
-                {/if}
-                {#if lap.n === bestWorst.slowest}
-                  <span class="tag-chip slow">{$t('timers.stopwatch.slowest')}</span>
+                {#if mark}
+                  <span aria-hidden="true">{mark === 'fastest' ? '▲' : '▼'}</span>
+                  <span class="visually-hidden">{$t(`timers.stopwatch.${mark}`)}</span>
                 {/if}
               </td>
-              <td class={['mono delta', { pos: d !== null && d > 0, neg: d !== null && d < 0 }]}>
-                {d === null ? '—' : formatSignedDelta(d)}
-              </td>
-              <td class="mono">{formatStopwatch(lap.lapMs)}</td>
-              <td class="mono">{formatStopwatch(lap.totalMs)}</td>
+              <td>{formatStopwatch(lap.lapMs)}</td>
+              <td>{d === null ? '—' : formatSignedDelta(d)}</td>
+              <td>{formatStopwatch(lap.totalMs)}</td>
             </tr>
           {/each}
         </tbody>
       </table>
     </div>
   {/if}
-</div>
+</Panel>
 
 <style>
-  .stopwatch-panel {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s3);
-  }
   .display {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--s4);
-    padding: var(--s5) var(--s4) var(--s3);
+    gap: var(--s3);
+    padding: var(--s2) 0;
+  }
+  .display p {
+    margin: 0;
+    font-size: 12px;
+    text-align: center;
   }
   .sw-time {
-    font-size: clamp(36px, 7vw, 56px);
+    font-size: 40px;
     font-weight: 600;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
     color: var(--text-primary);
-    line-height: 1.1;
   }
   .sw-time.running {
-    color: var(--xp);
+    color: var(--xp-text);
   }
   .controls {
     display: flex;
-    gap: var(--s2);
     flex-wrap: wrap;
     justify-content: center;
+    gap: var(--s2);
+  }
+  .controls .btn {
+    min-height: 40px;
   }
   .laps {
-    overflow: hidden;
+    max-height: 210px;
+    margin-top: var(--s2);
+    overflow-y: auto;
   }
   table {
     width: 100%;
     border-collapse: collapse;
     font-size: 12px;
   }
-  th {
-    text-align: left;
-    padding: var(--s1_5) var(--s3);
-    border-bottom: 1px solid var(--border);
+  thead {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
   }
+  th,
   td {
-    padding: var(--s1_5) var(--s3);
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+    padding: var(--s1_5) var(--s1);
+    text-align: right;
+    font-weight: inherit;
+    border-bottom: 1px solid var(--border-light);
   }
-  tr:last-child td {
-    border-bottom: none;
+  th:first-child,
+  td:first-child {
+    text-align: left;
   }
-  tr.current td {
-    color: var(--xp-2);
-    font-weight: 600;
+  .current {
+    color: var(--xp-text);
   }
-  tr.fastest td {
+  .fastest {
     color: var(--success);
   }
-  tr.slowest td {
+  .slowest {
     color: var(--error);
-  }
-  .delta.pos {
-    color: var(--error);
-  }
-  .delta.neg {
-    color: var(--success);
-  }
-  /* Lap status chips — global .tag-chip base + semantic tint modifiers
-     (replaces the bespoke tinted .tag system, #2092). */
-  .tag-chip {
-    cursor: default;
-    margin-left: var(--s1_5);
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    padding: 1px var(--s1_5);
-  }
-  .tag-chip.fast {
-    background: color-mix(in srgb, var(--success) 15%, transparent);
-    color: var(--success);
-    border-color: transparent;
-  }
-  .tag-chip.slow {
-    background: color-mix(in srgb, var(--error) 15%, transparent);
-    color: var(--error);
-    border-color: transparent;
-  }
-  .tag-chip.live {
-    background: color-mix(in srgb, var(--xp) 15%, transparent);
-    color: var(--xp-2);
-    border-color: transparent;
   }
 </style>

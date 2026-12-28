@@ -2297,18 +2297,7 @@
     },
     "sections": {
       "alarms": "Alarmas",
-      "timers": "Temporizadores",
       "stopwatch": "Cronómetro"
-    },
-    "hero": {
-      "nextAlarm": "Próxima alarma",
-      "nextTimer": "Temporizador por finalizar",
-      "stopwatchRunning": "Cronómetro en marcha",
-      "clock": "Reloj",
-      "nothingHint": "Nada programado — inicia un temporizador de enfoque o crea una alarma abajo.",
-      "in": "en {time}",
-      "quickPomodoro": "Pomodoro 25",
-      "quickBreak": "Descanso 5"
     },
     "dow": {
       "sun": "Dom",
@@ -2333,8 +2322,6 @@
     "alarm": {
       "new": "Nueva alarma",
       "edit": "Editar alarma",
-      "editorTitle": "Editor de alarma",
-      "empty": "Sin alarmas todavía. Agrega una para empezar.",
       "label": "Etiqueta",
       "labelPlaceholder": "Ej.: Revisión diaria",
       "repeat": "Repetir",
@@ -2344,20 +2331,25 @@
       "toggle": "Activar o desactivar alarma",
       "hour": "Hora",
       "minute": "Minuto",
-      "upcoming": "Próximas",
       "inactive": "Inactivas",
-      "nextIn": "en {time}"
+      "nextIn": "en {time}",
+      "emptyHint": "Una alarma te avisa a una hora fija, una vez o los días que elijas. Empieza con una de estas y ajústala:",
+      "suggestions": "Alarmas sugeridas",
+      "suggest": {
+        "wake": "Despertar",
+        "lunch": "Almuerzo",
+        "sleep": "Ir a dormir"
+      },
+      "snoozed": "Pospuesta",
+      "repeatDays": "Días de la semana"
     },
     "timer": {
-      "empty": "Sin temporizadores activos. Inicia uno arriba.",
       "start": "Iniciar",
       "pause": "Pausar",
       "resume": "Reanudar",
       "reset": "Restablecer",
       "plusOne": "+1 min",
       "done": "Listo",
-      "labelPlaceholder": "Etiqueta (opcional)",
-      "presetMins": "{minutes} min",
       "hours": "Horas",
       "minutes": "Minutos",
       "seconds": "Segundos",
@@ -2387,7 +2379,9 @@
       "deleteConfirmMessageNamed": "¿Eliminar el temporizador «{label}» ({remaining} restantes)? Se perderá el tiempo restante y su progreso.",
       "deleteConfirmMessageUnnamed": "¿Eliminar este temporizador ({remaining} restantes)? Se perderá el tiempo restante y su progreso.",
       "deleteConfirmMessageDoneNamed": "¿Eliminar el temporizador finalizado «{label}»?",
-      "deleteConfirmMessageDoneUnnamed": "¿Eliminar este temporizador finalizado?"
+      "deleteConfirmMessageDoneUnnamed": "¿Eliminar este temporizador finalizado?",
+      "unnamed": "Temporizador",
+      "skip": "Saltar"
     },
     "stopwatch": {
       "start": "Iniciar",
@@ -2402,7 +2396,8 @@
       "delta": "Dif.",
       "copy": "Copiar vueltas",
       "copied": "Vueltas copiadas al portapapeles",
-      "currentLap": "Actual"
+      "currentLap": "Actual",
+      "hint": "Mide cuánto tardas en algo y marca vueltas para comparar."
     },
     "alert": {
       "alarmTitle": "Alarma",
@@ -2416,6 +2411,24 @@
     "statusbar": {
       "open": "Abrir Tiempo",
       "moreActive": "{count} activos"
+    },
+    "now": {
+      "title": "Ahora",
+      "idleTitle": "Nada en marcha",
+      "idleHint": "Elige una duración abajo y empieza a contar al instante.",
+      "nextAlarm": "Próxima alarma a las {time}, en {in}",
+      "endsAt": "Termina a las {time}",
+      "others": "También activos",
+      "feature": "Ver en grande"
+    },
+    "launcher": {
+      "title": "Nuevo temporizador",
+      "options": "Opciones",
+      "custom": "Otra duración",
+      "namePlaceholder": "¿Para qué es? (opcional)",
+      "oneMinute": "Un minuto",
+      "shortTask": "Tarea corta",
+      "longSession": "Sesión larga"
     }
   },
   "a11y": {

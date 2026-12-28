@@ -8,7 +8,6 @@ import P_Apple from 'phosphor-svelte/lib/Orange';
 import P_Archive from 'phosphor-svelte/lib/Archive';
 import P_ArchiveRestore from 'phosphor-svelte/lib/Archive';
 import P_ArrowDown from 'phosphor-svelte/lib/ArrowDown';
-import P_ArrowDownToLine from 'phosphor-svelte/lib/ArrowLineDown';
 import P_ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
 import P_ArrowRight from 'phosphor-svelte/lib/ArrowRight';
 import P_ArrowUp from 'phosphor-svelte/lib/ArrowUp';
@@ -226,7 +225,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Archive: P_Archive,
   ArchiveRestore: P_ArchiveRestore,
   ArrowDown: P_ArrowDown,
-  ArrowDownToLine: P_ArrowDownToLine,
   ArrowLeft: P_ArrowLeft,
   ArrowRight: P_ArrowRight,
   ArrowUp: P_ArrowUp,

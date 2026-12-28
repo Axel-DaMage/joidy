@@ -1123,7 +1123,7 @@ textarea.input {
     border-bottom: 1px solid var(--border);
   }
   .app-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--header-h) 1fr auto;
     grid-template-areas:
       'header'
@@ -1228,6 +1228,7 @@ textarea.input {
 
   /* Hide non-essential header elements on very small screens */
   .pwa-banner,
+  .header-xp,
   .vault-sync-indicator {
     display: none;
   }

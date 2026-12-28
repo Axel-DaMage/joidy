@@ -1,11 +1,28 @@
 <script lang="ts">
+  /**
+   * Time Hub main column: "Now" shows one countdown large with its controls and
+   * keeps the others one tap away; the launcher below starts new ones. The
+   * pomodoro engine is mirrored as just another countdown (#2092).
+   */
   import { onMount } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
-  import { FileText, Pause, Play, Plus, Repeat, RotateCcw, SkipForward, Sparkles, Target, Timer, X } from '$lib/icons';
+  import {
+    FileText,
+    Pause,
+    Play,
+    Plus,
+    Repeat,
+    RotateCcw,
+    SkipForward,
+    Sparkles,
+    Target,
+    Timer,
+    Trash2,
+  } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { api, type Goal, type Note } from '$lib/api';
+  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+  import { locale } from '$lib/stores/locale';
   import {
-    breakMins as pomodoroBreakMins,
     phase as pomodoroPhase,
     resetTimer as resetPomodoro,
     running as pomodoroRunning,
@@ -13,20 +30,14 @@
     skipTimer as skipPomodoro,
     toggleTimer as togglePomodoro,
     totalSec as pomodoroTotalSec,
-    workMins as pomodoroWorkMins,
   } from '$lib/stores/pomodoro';
-  import { logger } from '$lib/utils/logger';
-  import { rise, staggerDelay } from '$lib/utils/motion';
-  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-  import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
-  import PresetChips from './PresetChips.svelte';
-  import ProgressRing from './ProgressRing.svelte';
-  import TimeSpinBox from './TimeSpinBox.svelte';
-  import { hmsToMs } from './primitives';
+  import { use24HourClock } from '$lib/stores/settings';
   import {
     addMinuteToTimer,
-    addTimer,
+    formatDurationShort,
     formatHMS,
+    nextAlarm,
+    now,
     pauseTimer,
     removeTimer,
     resetTimer,
@@ -35,109 +46,35 @@
     timers,
     timersRemaining,
     type TimerItem,
+    type TimerStatus,
   } from '$lib/stores/timers';
+  import { logger } from '$lib/utils/logger';
+  import { rise, staggerDelay } from '$lib/utils/motion';
+  import Panel from './Panel.svelte';
+  import ProgressRing from './ProgressRing.svelte';
+  import TimerLauncher from './TimerLauncher.svelte';
 
-  interface Preset {
-    minutes: number;
+  interface Countdown {
     key: string;
-    awardXp?: boolean;
+    label: string;
+    remainingMs: number;
+    totalMs: number;
+    status: TimerStatus;
+    /** Absent for the pomodoro mirror. */
+    timer?: TimerItem;
   }
-  // Pomodoro/short-break presets follow the user's personalized durations —
-  // the stores' defaults (25/5) apply until initPomodoroSettings() hydrates.
-  // Long break stays fixed: LONG_MINS is not user-configurable (#1890).
-  const PRESETS: Preset[] = $derived([
-    { minutes: $pomodoroWorkMins, key: 'timers.timer.pomodoro', awardXp: true },
-    { minutes: $pomodoroBreakMins, key: 'timers.timer.shortBreak' },
-    { minutes: 15, key: 'timers.timer.longBreak' },
-    { minutes: 1, key: 'timers.timer.presetMins' },
-    { minutes: 10, key: 'timers.timer.presetMins' },
-    { minutes: 60, key: 'timers.timer.presetMins' },
-  ]);
 
-  /** Ring swatches — the first entry is "default" (falls back to --xp). */
-  const COLOR_SWATCHES = [
-    '#f59e0b',
-    '#10b981',
-    '#06b6d4',
-    '#8b5cf6',
-    '#ec4899',
-    '#ef4444',
-  ];
-
-  // Preset durations rendered through the shared PresetChips primitive (#2092).
-  const presetChips = $derived(
-    PRESETS.map((p) => ({
-      id: `${p.minutes}-${p.key}`,
-      label: $t(p.key, { values: { minutes: p.minutes } }),
-      icon: p.awardXp ? Sparkles : undefined,
-      preset: p,
-    }))
-  );
-
-  // H/M/S entry kept in one object so the field markup can loop over
-  // HMS_FIELDS instead of repeating the same block three times.
-  const hms = $state({ h: 0, m: 5, s: 0 });
-  const HMS_FIELDS = [
-    {
-      key: 'h',
-      max: 23,
-      labelKey: 'timers.timer.hours',
-      unitKey: 'timers.timer.hoursShort',
-    },
-    {
-      key: 'm',
-      max: 59,
-      labelKey: 'timers.timer.minutes',
-      unitKey: 'timers.timer.minutesShort',
-    },
-    {
-      key: 's',
-      max: 59,
-      labelKey: 'timers.timer.seconds',
-      unitKey: 'timers.timer.secondsShort',
-    },
-  ] as const;
-
-  let label = $state('');
-  let color = $state<string | null>(null);
-  let goalId = $state<number | null>(null);
-  let noteId = $state<number | null>(null);
-  let awardXp = $state(false);
-  let repeat = $state(false);
+  const POMODORO_KEY = 'pomodoro';
+  const STATUS_ORDER: Record<TimerStatus, number> = { done: 0, running: 1, paused: 2 };
 
   let goals = $state<Goal[]>([]);
   let notes = $state<Note[]>([]);
+  let selectedKey = $state<string | null>(null);
   let deletingTimerId = $state<string | null>(null);
-
-  const deletingTimer = $derived(
-    deletingTimerId ? ($timers.find((tm) => tm.id === deletingTimerId) ?? null) : null
-  );
-  const deletingTimerMessage = $derived.by(() => {
-    if (!deletingTimer) return '';
-    const trimmedLabel = deletingTimer.label.trim();
-    if (deletingTimer.status === 'done') {
-      return trimmedLabel
-        ? $t('timers.timer.deleteConfirmMessageDoneNamed', { values: { label: trimmedLabel } })
-        : $t('timers.timer.deleteConfirmMessageDoneUnnamed');
-    }
-    const remaining = formatHMS($timersRemaining.get(deletingTimer.id) ?? deletingTimer.remainingMs);
-    return trimmedLabel
-      ? $t('timers.timer.deleteConfirmMessageNamed', {
-          values: { label: trimmedLabel, remaining },
-        })
-      : $t('timers.timer.deleteConfirmMessageUnnamed', { values: { remaining } });
-  });
-
-  function confirmDeleteTimer() {
-    if (deletingTimerId) {
-      removeTimer(deletingTimerId);
-    }
-    deletingTimerId = null;
-  }
 
   onMount(() => {
     // Linked-entity pickers are best-effort: offline/API errors just leave
-    // the selects empty (#1663).
+    // them out (#1663).
     api.goals
       .list(0, 100, { state: 'ACTIVE' })
       .then((g) => (goals = g))
@@ -148,314 +85,259 @@
       .catch((e: unknown) => logger.warn('[timers] note list unavailable:', e));
   });
 
-  const durationMs = $derived(hmsToMs(hms.h, hms.m, hms.s));
+  const pomodoroActive = $derived($pomodoroRunning || $pomodoroSecondsLeft < $pomodoroTotalSec);
 
-  function timerOpts() {
-    return {
-      color: color ?? undefined,
-      goalId,
-      noteId,
-      awardXp,
-      repeat,
-    };
+  // Finished first (they need an answer), then whatever ends soonest.
+  const countdowns = $derived.by(() => {
+    const list: Countdown[] = $timers.map((timer) => ({
+      key: timer.id,
+      label: timer.label || $t('timers.timer.unnamed'),
+      remainingMs: $timersRemaining.get(timer.id) ?? timer.remainingMs,
+      totalMs: timer.totalMs,
+      status: timer.status,
+      timer,
+    }));
+    if (pomodoroActive) {
+      list.push({
+        key: POMODORO_KEY,
+        label: $t('timers.timer.pomodoro'),
+        remainingMs: $pomodoroSecondsLeft * 1000,
+        totalMs: $pomodoroTotalSec * 1000,
+        status: $pomodoroRunning ? 'running' : 'paused',
+      });
+    }
+    return list.sort(
+      (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.remainingMs - b.remainingMs
+    );
+  });
+  const featured = $derived(countdowns.find((c) => c.key === selectedKey) ?? countdowns[0] ?? null);
+  const others = $derived(countdowns.filter((c) => c !== featured));
+
+  // The dial gives way when the panel gets shorter (options open, small
+  // screens) instead of pushing its own controls out of view. Stacked layouts
+  // have no fixed height to measure.
+  let stageHeight = $state(0);
+  let viewportWidth = $state(0);
+  const dialSize = $derived.by(() => {
+    if (viewportWidth <= 1100) return 250;
+    const around = 170 + (others.length > 0 ? 72 : 0);
+    return Math.max(170, Math.min(320, stageHeight - around));
+  });
+
+  const progress = (c: Countdown): number =>
+    c.totalMs > 0 ? Math.max(0, Math.min(1, c.remainingMs / c.totalMs)) : 0;
+
+  function toggle(c: Countdown): void {
+    if (!c.timer) togglePomodoro();
+    else if (c.status === 'done') restartTimer(c.key);
+    else if (c.status === 'running') pauseTimer(c.key);
+    else resumeTimer(c.key);
   }
+  const TOGGLE = {
+    running: { icon: Pause, label: 'timers.timer.pause' },
+    paused: { icon: Play, label: 'timers.timer.resume' },
+    done: { icon: RotateCcw, label: 'timers.timer.restart' },
+  } as const;
+  const STATUS_LABEL: Record<TimerStatus, string> = {
+    running: 'timers.timer.running',
+    paused: 'timers.timer.paused',
+    done: 'timers.timer.done',
+  };
 
-  function startCustom() {
-    if (durationMs < 1000) return;
-    addTimer(label.trim(), durationMs, timerOpts());
-    label = '';
-  }
-
-  function startPreset(p: Preset) {
-    const presetLabel = label.trim() || $t(p.key, { values: { minutes: p.minutes } });
-    addTimer(presetLabel, p.minutes * 60_000, {
-      ...timerOpts(),
-      awardXp: p.awardXp ?? awardXp,
+  const clock = (at: number, seconds = false): string =>
+    new Date(at).toLocaleTimeString($locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: seconds ? '2-digit' : undefined,
+      hour12: !$use24HourClock,
     });
-    label = '';
-  }
 
-  function progress(tm: TimerItem, remaining: number): number {
-    if (tm.totalMs <= 0) return 0;
-    return Math.max(0, Math.min(1, remaining / tm.totalMs));
-  }
+  const goalTitle = $derived(goals.find((g) => g.id === featured?.timer?.goalId)?.title);
+  const noteTitle = $derived(notes.find((n) => n.id === featured?.timer?.noteId)?.title);
 
-  const goalTitle = $derived.by(() => {
-    const map = new SvelteMap<number, string>();
-    for (const g of goals) map.set(g.id, g.title);
-    return map;
+  const deletingTimer = $derived($timers.find((tm) => tm.id === deletingTimerId) ?? null);
+  const deletingTimerMessage = $derived.by(() => {
+    if (!deletingTimer) return '';
+    const label = deletingTimer.label.trim();
+    if (deletingTimer.status === 'done') {
+      return label
+        ? $t('timers.timer.deleteConfirmMessageDoneNamed', { values: { label } })
+        : $t('timers.timer.deleteConfirmMessageDoneUnnamed');
+    }
+    const remaining = formatHMS($timersRemaining.get(deletingTimer.id) ?? deletingTimer.remainingMs);
+    return label
+      ? $t('timers.timer.deleteConfirmMessageNamed', { values: { label, remaining } })
+      : $t('timers.timer.deleteConfirmMessageUnnamed', { values: { remaining } });
   });
-  const noteTitle = $derived.by(() => {
-    const map = new SvelteMap<number, string>();
-    for (const n of notes) map.set(n.id, n.title);
-    return map;
-  });
 
-  // The pomodoro engine lives outside the generic timers store so its session
-  // survives navigation and footer controls. Mirror its live state here instead
-  // of duplicating it as a second countdown.
-  const pomodoroActive = $derived(
-    $pomodoroRunning || $pomodoroSecondsLeft !== $pomodoroTotalSec
-  );
-  const pomodoroProgress = $derived(
-    $pomodoroTotalSec > 0
-      ? Math.max(0, Math.min(1, $pomodoroSecondsLeft / $pomodoroTotalSec))
-      : 0
-  );
+  function confirmDeleteTimer() {
+    if (deletingTimerId) removeTimer(deletingTimerId);
+    deletingTimerId = null;
+  }
 </script>
 
-<div class="timers-panel">
-  <div class="new-timer">
-    <PresetChips
-      options={presetChips}
-      ariaLabel={$t('timers.timer.presets')}
-      onSelect={(opt) => startPreset(opt.preset)}
-    />
+<svelte:window bind:innerWidth={viewportWidth} />
 
-    <div class="custom-row">
-      <div class="hms">
-        {#each HMS_FIELDS as f (f.key)}
-          <div class="hms-field">
-            <TimeSpinBox
-              bind:value={hms[f.key]}
-              max={f.max}
-              ariaLabel={$t(f.labelKey)}
-              stepUpLabel={$t('timers.timer.stepUp')}
-              stepDownLabel={$t('timers.timer.stepDown')}
-            />
-            <span class="hms-unit muted">{$t(f.unitKey)}</span>
-          </div>
-        {/each}
-      </div>
-      <input
-        class="input grow"
-        type="text"
-        maxlength="80"
-        placeholder={$t('timers.timer.labelPlaceholder')}
-        bind:value={label}
-        onkeydown={(e) => e.key === 'Enter' && startCustom()}
-      />
-      <button
-        type="button"
-        class="btn"
-        disabled={durationMs < 1000}
-        onclick={startCustom}
-      >
-        <Play size={14} />
-        {$t('timers.timer.start')}
-      </button>
-    </div>
-
-    <div class="options-row">
-      <div class="opt swatches" role="group" aria-label={$t('timers.timer.color')}>
-        <button
-          type="button"
-          class={['swatch default', { on: color === null }]}
-          title={$t('timers.timer.colorDefault')}
-          aria-label={$t('timers.timer.colorDefault')}
-          aria-pressed={color === null}
-          onclick={() => (color = null)}></button>
-        {#each COLOR_SWATCHES as c (c)}
-          <button
-            type="button"
-            class={['swatch', { on: color === c }]}
-            style:background={c}
-            title={c}
-            aria-label={c}
-            aria-pressed={color === c}
-            onclick={() => (color = c)}></button>
-        {/each}
-      </div>
-
-      {#if goals.length > 0}
-        <label class="opt select-wrap" title={$t('timers.timer.linkGoal')}>
-          <Target size={13} />
-          <select class="input" bind:value={goalId} aria-label={$t('timers.timer.linkGoal')}>
-            <option value={null}>{$t('timers.timer.noGoal')}</option>
-            {#each goals as g (g.id)}
-              <option value={g.id}>{g.title}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-
-      {#if notes.length > 0}
-        <div class="opt note-wrap">
-          <FileText size={13} />
-          <NoteLinkPicker
-            {notes}
-            bind:value={noteId}
-            placeholder={$t('timers.timer.notePlaceholder')}
-          />
-        </div>
-      {/if}
-
-      <label class="opt check" title={$t('timers.timer.awardXpHint')}>
-        <input type="checkbox" bind:checked={awardXp} />
-        <Sparkles size={12} />
-        <span>{$t('timers.timer.awardXp')}</span>
-      </label>
-      <label class="opt check" title={$t('timers.timer.repeatHint')}>
-        <input type="checkbox" bind:checked={repeat} />
-        <Repeat size={12} />
-        <span>{$t('timers.timer.repeat')}</span>
-      </label>
-    </div>
-  </div>
-
-  {#if $timers.length === 0 && !pomodoroActive}
-    <div class="empty">
-      <Timer size={26} strokeWidth={1.5} />
-      <p class="muted">{$t('timers.timer.empty')}</p>
-    </div>
-  {:else}
-    <div class="timer-grid">
-      {#if pomodoroActive}
-        <!-- Pomodoro mirrors the live engine — same timer-card dialect, the
-             phase chip is its only badge (#2092). -->
-        <div class="timer-card" in:rise>
-          <ProgressRing progress={pomodoroProgress}>
-            <span class="ring-time mono">{formatHMS($pomodoroSecondsLeft * 1000)}</span>
-          </ProgressRing>
-          <span class="timer-label">{$t('timers.timer.pomodoro')}</span>
-          <div class="timer-tags">
-            <span class="tag-chip xp">
-              <Sparkles size={10} />
-              {$t(`executionPage.phase.${$pomodoroPhase}`)}
-            </span>
-            <span class="tag-chip">
-              {$pomodoroRunning
-                ? $t('timers.timer.running')
-                : $t('timers.timer.paused')}
-            </span>
-          </div>
-          <div class="timer-actions">
-            <button
-              type="button"
-              class="btn btn-ghost btn-icon"
-              aria-label={$pomodoroRunning
-                ? $t('timers.timer.pause')
-                : $t('timers.timer.resume')}
-              title={$pomodoroRunning
-                ? $t('timers.timer.pause')
-                : $t('timers.timer.resume')}
-              onclick={togglePomodoro}
+<div class="timers-col">
+  <Panel icon={Timer} title={$t('timers.now.title')} fill bind:bodyHeight={stageHeight}>
+    <div class="stage" style:--dial="{dialSize}px">
+      {#if featured}
+        {const main = $derived(TOGGLE[featured.status])}
+        {#key featured.key}
+          <div class="focus" in:rise>
+            <ProgressRing
+              size={dialSize}
+              stroke={2.4}
+              progress={featured.status === 'done' ? 1 : progress(featured)}
+              color={featured.timer?.color || null}
+              finished={featured.status === 'done'}
             >
-              {#if $pomodoroRunning}<Pause size={14} />{:else}<Play size={14} />{/if}
-            </button>
-            <button
-              type="button"
-              class="btn btn-ghost btn-icon"
-              aria-label={$t('timers.timer.restart')}
-              title={$t('timers.timer.restart')}
-              onclick={skipPomodoro}><SkipForward size={14} /></button
-            >
-            <button
-              type="button"
-              class="btn btn-ghost btn-icon"
-              aria-label={$t('timers.timer.reset')}
-              title={$t('timers.timer.reset')}
-              onclick={resetPomodoro}><RotateCcw size={14} /></button
-            >
-          </div>
-        </div>
-      {/if}
-      {#each $timers as tm, i (tm.id)}
-        {const remaining = $derived($timersRemaining.get(tm.id) ?? tm.remainingMs)}
-        <div
-          class={['timer-card', { done: tm.status === 'done' }]}
-          style:border-color={tm.status === 'done' && tm.color ? tm.color : null}
-          in:rise={{ delay: staggerDelay(i + 1, { step: 40 }) }}
-        >
-          <button
-            type="button"
-            class="close"
-            aria-label={$t('common.delete')}
-            onclick={() => (deletingTimerId = tm.id)}><X size={13} /></button
-          >
-          <ProgressRing
-            progress={progress(tm, remaining)}
-            color={tm.color || null}
-            finished={tm.status === 'done' && !tm.color}
-          >
-            <span class="ring-time mono">{formatHMS(remaining)}</span>
-          </ProgressRing>
-          {#if tm.label}<span class="timer-label">{tm.label}</span>{/if}
-          <div class="timer-tags">
-            {#if tm.goalId && goalTitle.get(tm.goalId)}
-              <span class="tag-chip" title={$t('timers.timer.linkGoal')}>
-                <Target size={10} />
-                {goalTitle.get(tm.goalId)}
-              </span>
-            {/if}
-            {#if tm.noteId && noteTitle.get(tm.noteId)}
-              <span class="tag-chip" title={$t('timers.timer.linkNote')}>
-                <FileText size={10} />
-                {noteTitle.get(tm.noteId)}
-              </span>
-            {/if}
-            {#if tm.awardXp}
-              <span class="tag-chip xp" title={$t('timers.timer.awardXp')}>
-                <Sparkles size={10} />
-                XP
-              </span>
-            {/if}
-            {#if tm.repeat}
-              <span class="tag-chip" title={$t('timers.timer.repeat')}>
-                <Repeat size={10} />
-              </span>
-            {/if}
-          </div>
-          <div class="timer-actions">
-            {#if tm.status === 'done'}
-              <button
-                type="button"
-                class="btn btn-ghost btn-icon"
-                aria-label={$t('timers.timer.restart')}
-                title={$t('timers.timer.restart')}
-                onclick={() => restartTimer(tm.id)}><RotateCcw size={14} /></button
-              >
-            {:else}
-              {#if tm.status === 'running'}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-icon"
-                  aria-label={$t('timers.timer.pause')}
-                  title={$t('timers.timer.pause')}
-                  onclick={() => pauseTimer(tm.id)}><Pause size={14} /></button
+              <div class="dial">
+                <span class="label">{$t(STATUS_LABEL[featured.status])}</span>
+                <span class={['dial-time mono', { long: featured.remainingMs >= 3600_000 }]}
+                  >{formatHMS(featured.remainingMs)}</span
                 >
+                {#if featured.status === 'running'}
+                  <span class="caption"
+                    >{$t('timers.now.endsAt', {
+                      values: { time: clock($now + featured.remainingMs) },
+                    })}</span
+                  >
+                {/if}
+              </div>
+            </ProgressRing>
+
+            <div class="focus-text">
+              <strong>{featured.label}</strong>
+              <div class="chips">
+                {#if !featured.timer}
+                  <span class="tag-chip">{$t(`executionPage.phase.${$pomodoroPhase}`)}</span>
+                {/if}
+                {#if goalTitle}<span class="tag-chip"><Target size={11} />{goalTitle}</span>{/if}
+                {#if noteTitle}<span class="tag-chip"><FileText size={11} />{noteTitle}</span>{/if}
+                {#if featured.timer?.awardXp}
+                  <span class="tag-chip" title={$t('timers.timer.awardXpHint')}
+                    ><Sparkles size={11} />XP</span
+                  >
+                {/if}
+                {#if featured.timer?.repeat}
+                  <span class="tag-chip" title={$t('timers.timer.repeatHint')}
+                    ><Repeat size={11} />{$t('timers.timer.repeat')}</span
+                  >
+                {/if}
+              </div>
+            </div>
+
+            <div class="controls">
+              <button type="button" class="btn btn-primary" onclick={() => toggle(featured)}>
+                <main.icon size={15} />
+                {$t(main.label)}
+              </button>
+              {#if featured.timer}
+                <button type="button" class="btn" onclick={() => addMinuteToTimer(featured.key)}>
+                  <Plus size={14} />
+                  {$t('timers.timer.plusOne')}
+                </button>
               {:else}
+                <button type="button" class="btn" onclick={skipPomodoro}>
+                  <SkipForward size={14} />
+                  {$t('timers.timer.skip')}
+                </button>
+              {/if}
+              {#if featured.status !== 'done'}
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon"
-                  aria-label={$t('timers.timer.resume')}
-                  title={$t('timers.timer.resume')}
-                  onclick={() => resumeTimer(tm.id)}><Play size={14} /></button
+                  title={$t('timers.timer.reset')}
+                  aria-label={$t('timers.timer.reset')}
+                  onclick={() => (featured.timer ? resetTimer(featured.key) : resetPomodoro())}
                 >
+                  <RotateCcw size={15} />
+                </button>
               {/if}
-              <button
-                type="button"
-                class="btn btn-ghost btn-icon"
-                aria-label={$t('timers.timer.plusOne')}
-                title={$t('timers.timer.plusOne')}
-                onclick={() => addMinuteToTimer(tm.id)}><Plus size={14} /></button
-              >
-              <button
-                type="button"
-                class="btn btn-ghost btn-icon"
-                aria-label={$t('timers.timer.reset')}
-                title={$t('timers.timer.reset')}
-                onclick={() => resetTimer(tm.id)}><RotateCcw size={14} /></button
-              >
-            {/if}
+              {#if featured.timer}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon"
+                  title={$t('common.delete')}
+                  aria-label={$t('common.delete')}
+                  onclick={() => (deletingTimerId = featured.key)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              {/if}
+            </div>
           </div>
-          {#if tm.status === 'done'}
-            <span class="done-tag">{$t('timers.timer.done')}</span>
-          {/if}
+        {/key}
+      {:else}
+        <div class="focus" in:rise>
+          <ProgressRing size={dialSize} stroke={2.4} progress={new Date($now).getSeconds() / 60}>
+            <div class="dial">
+              <span class={['dial-time mono', { long: !$use24HourClock }]}>{clock($now)}</span>
+              <span class="caption">
+                {new Date($now).toLocaleDateString($locale, {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                })}
+              </span>
+            </div>
+          </ProgressRing>
+          <div class="focus-text">
+            <strong>{$t('timers.now.idleTitle')}</strong>
+            <span class="muted">
+              {#if $nextAlarm}
+                {$t('timers.now.nextAlarm', {
+                  values: {
+                    time: clock($nextAlarm.at),
+                    in: formatDurationShort($nextAlarm.at - $now),
+                  },
+                })}
+              {:else}
+                {$t('timers.now.idleHint')}
+              {/if}
+            </span>
+          </div>
         </div>
-      {/each}
+      {/if}
+
+      {#if others.length > 0}
+        <ul class="others" aria-label={$t('timers.now.others')}>
+          {#each others as c, i (c.key)}
+            {const action = $derived(TOGGLE[c.status])}
+            <li class="other" in:rise={{ delay: staggerDelay(i, { step: 40 }) }}>
+              <button
+                type="button"
+                class="other-main"
+                title={$t('timers.now.feature')}
+                onclick={() => (selectedKey = c.key)}
+              >
+                <ProgressRing
+                  size={36}
+                  progress={c.status === 'done' ? 1 : progress(c)}
+                  color={c.timer?.color || null}
+                  finished={c.status === 'done'}
+                />
+                <span class="other-text">
+                  <span class="mono">{formatHMS(c.remainingMs)}</span>
+                  <span class="caption">{c.label}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-icon"
+                title={$t(action.label)}
+                aria-label="{$t(action.label)}: {c.label}"
+                onclick={() => toggle(c)}><action.icon size={14} /></button
+              >
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </div>
-  {/if}
+  </Panel>
+
+  <TimerLauncher {goals} {notes} quiet={featured !== null} onStarted={(id) => (selectedKey = id)} />
 </div>
 
 <ConfirmDialog
@@ -469,198 +351,127 @@
 />
 
 <style>
-  .timers-panel {
+  .timers-col {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
-  }
-  .new-timer {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s3);
-    padding-bottom: var(--s3);
-    border-bottom: 1px solid var(--border);
-  }
-  .custom-row {
-    display: flex;
-    gap: var(--s2);
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .hms {
-    display: flex;
-    gap: var(--s2);
-    flex-wrap: wrap;
-  }
-  .hms-field {
-    display: flex;
-    align-items: center;
-    gap: var(--s1_5);
-  }
-  .hms-unit {
-    font-size: 11px;
-  }
-  .grow {
-    flex: 1;
-    min-width: 120px;
-  }
-  .options-row {
-    display: flex;
-    align-items: center;
-    gap: var(--s3);
-    flex-wrap: wrap;
-  }
-  .opt {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s1_5);
-    color: var(--text-muted);
-    font-size: 12px;
-  }
-  .swatches {
-    gap: var(--s1);
-  }
-  .swatch {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    border: 1px solid var(--border);
-    cursor: pointer;
-    padding: 0;
-    transition:
-      transform var(--t-fast),
-      border-color var(--t-fast);
-  }
-  .swatch:hover {
-    transform: scale(1.15);
-  }
-  .swatch.on {
-    border-color: var(--text-primary);
-    box-shadow: 0 0 0 1px var(--surface), 0 0 0 3px var(--text-primary);
-  }
-  .swatch.default {
-    background: var(--xp);
-  }
-  .select-wrap .input {
-    width: auto;
-    min-width: 130px;
-    padding: var(--s1) var(--s2);
-    font-size: 12px;
-  }
-  .note-wrap {
-    flex: 1;
-    min-width: 180px;
-    max-width: 260px;
-  }
-  /* The picker's intrinsic input width used to spill over the XP checkbox. */
-  .note-wrap :global(:is(.nlp-picker, .nlp-selected)) {
-    flex: 1;
     min-width: 0;
+    min-height: 0;
   }
-  .note-wrap :global(input) {
-    min-width: 0;
-  }
-  .check {
-    cursor: pointer;
-    user-select: none;
-  }
-  .check input {
-    accent-color: var(--xp);
-    margin: 0;
-  }
-  .empty {
+  .stage {
     display: flex;
     flex-direction: column;
-    align-items: center;
     gap: var(--s3);
-    padding: var(--s6) var(--s4);
-    color: var(--text-muted);
+    min-height: 100%;
   }
-  .timer-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: var(--s2);
-  }
-  .timer-card {
-    position: relative;
+  .focus {
+    flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--s2);
-    padding: var(--s3) var(--s2) var(--s2);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
+    justify-content: center;
+    gap: var(--s4);
   }
-  .timer-card.done {
-    border-color: var(--xp-2);
-  }
-  .close {
-    position: absolute;
-    top: var(--s1_5);
-    right: var(--s1_5);
-    background: none;
-    border: none;
-    color: var(--text-muted);
-    cursor: pointer;
-    padding: var(--s1);
-    border-radius: var(--r);
-  }
-  .close:hover {
-    color: var(--error);
-  }
-  .ring-time {
+  .dial {
     position: absolute;
     inset: 0;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    font-size: 13px;
+    gap: var(--s2);
+    text-align: center;
+  }
+  .dial-time {
+    font-size: calc(var(--dial) * 0.21);
     font-weight: 600;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
-  }
-  .timer-label {
-    font-size: 12px;
     color: var(--text-primary);
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
-  .timer-tags {
+  .dial-time.long {
+    font-size: calc(var(--dial) * 0.155);
+  }
+  .focus-text {
     display: flex;
-    gap: var(--s1);
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s2);
+    max-width: 100%;
+    font-size: 13px;
+    text-align: center;
+  }
+  .focus-text strong {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+  .chips {
+    display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    min-height: 0;
+    gap: var(--s1_5);
   }
-  /* Status chips are display-only — the global .tag-chip base supplies the
-     dialect; .xp is the accent tint (was a bespoke .tag pill, #2092). */
-  .timer-tags .tag-chip {
+  .chips:empty {
+    display: none;
+  }
+  .chips .tag-chip {
     cursor: default;
-    max-width: 110px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+  }
+  .controls .btn {
+    min-height: 40px;
+  }
+  .controls .btn-icon {
+    width: 40px;
+  }
+  .others {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: var(--s2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .other {
+    display: flex;
+    align-items: center;
+    padding-right: var(--s1);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+  }
+  .other:hover {
+    background: var(--hover);
+  }
+  .other-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s2_5);
+    padding: var(--s2);
+    border: none;
+    background: none;
+    color: var(--text-primary);
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .other-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .other-text .caption {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .tag-chip.xp {
-    color: var(--xp-2);
-    border-color: var(--xp-3);
-  }
-  .timer-actions {
-    display: flex;
-    gap: 2px;
-  }
-  .done-tag {
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--success);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .swatch {
-      transition: none;
-    }
   }
 </style>

@@ -2297,18 +2297,7 @@
     },
     "sections": {
       "alarms": "Alarms",
-      "timers": "Timers",
       "stopwatch": "Stopwatch"
-    },
-    "hero": {
-      "nextAlarm": "Next alarm",
-      "nextTimer": "Timer finishing",
-      "stopwatchRunning": "Stopwatch running",
-      "clock": "Clock",
-      "nothingHint": "Nothing scheduled — start a focus timer or set an alarm below.",
-      "in": "in {time}",
-      "quickPomodoro": "Pomodoro 25",
-      "quickBreak": "Break 5"
     },
     "dow": {
       "sun": "Sun",
@@ -2333,8 +2322,6 @@
     "alarm": {
       "new": "New alarm",
       "edit": "Edit alarm",
-      "editorTitle": "Alarm editor",
-      "empty": "No alarms yet. Add one to get started.",
       "label": "Label",
       "labelPlaceholder": "e.g. Daily review",
       "repeat": "Repeat",
@@ -2344,20 +2331,25 @@
       "toggle": "Enable or disable alarm",
       "hour": "Hour",
       "minute": "Minute",
-      "upcoming": "Upcoming",
       "inactive": "Inactive",
-      "nextIn": "in {time}"
+      "nextIn": "in {time}",
+      "emptyHint": "An alarm goes off at a set time, once or on the days you pick. Start from one of these and adjust it:",
+      "suggestions": "Suggested alarms",
+      "suggest": {
+        "wake": "Wake up",
+        "lunch": "Lunch",
+        "sleep": "Go to bed"
+      },
+      "snoozed": "Snoozed",
+      "repeatDays": "Days of the week"
     },
     "timer": {
-      "empty": "No timers running. Start one above.",
       "start": "Start",
       "pause": "Pause",
       "resume": "Resume",
       "reset": "Reset",
       "plusOne": "+1 min",
       "done": "Done",
-      "labelPlaceholder": "Label (optional)",
-      "presetMins": "{minutes} min",
       "hours": "Hours",
       "minutes": "Minutes",
       "seconds": "Seconds",
@@ -2387,7 +2379,9 @@
       "deleteConfirmMessageNamed": "Delete timer \"{label}\" ({remaining} remaining)? Its remaining time and progress will be lost.",
       "deleteConfirmMessageUnnamed": "Delete this timer ({remaining} remaining)? Its remaining time and progress will be lost.",
       "deleteConfirmMessageDoneNamed": "Delete finished timer \"{label}\"?",
-      "deleteConfirmMessageDoneUnnamed": "Delete this finished timer?"
+      "deleteConfirmMessageDoneUnnamed": "Delete this finished timer?",
+      "unnamed": "Timer",
+      "skip": "Skip"
     },
     "stopwatch": {
       "start": "Start",
@@ -2402,7 +2396,8 @@
       "delta": "Diff",
       "copy": "Copy laps",
       "copied": "Laps copied to clipboard",
-      "currentLap": "Now"
+      "currentLap": "Now",
+      "hint": "Time how long something takes and mark laps to compare."
     },
     "alert": {
       "alarmTitle": "Alarm",
@@ -2416,6 +2411,24 @@
     "statusbar": {
       "open": "Open Time",
       "moreActive": "{count} active"
+    },
+    "now": {
+      "title": "Now",
+      "idleTitle": "Nothing running",
+      "idleHint": "Pick a duration below and it starts counting right away.",
+      "nextAlarm": "Next alarm at {time}, in {in}",
+      "endsAt": "Ends at {time}",
+      "others": "Also active",
+      "feature": "Show large"
+    },
+    "launcher": {
+      "title": "New timer",
+      "options": "Options",
+      "custom": "Other duration",
+      "namePlaceholder": "What is it for? (optional)",
+      "oneMinute": "One minute",
+      "shortTask": "Short task",
+      "longSession": "Long session"
     }
   },
   "a11y": {
