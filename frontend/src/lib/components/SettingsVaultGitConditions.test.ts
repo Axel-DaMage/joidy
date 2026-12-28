@@ -74,8 +74,8 @@ describe('SettingsVaultGitConditions (#772)', () => {
 
   it('renders live schedule preview and obsidian-git toggle when detected', async () => {
     const { getByTestId, getByText } = render(SettingsVaultGitConditions);
-    await waitFor(() => expect(getByText('Next commit in ~3 min')).toBeTruthy());
-    expect(getByText('Next push in ~25 min')).toBeTruthy();
+    await waitFor(() => expect(getByText('Próximo commit en ~3 min')).toBeTruthy());
+    expect(getByText('Próximo push en ~25 min')).toBeTruthy();
     expect(getByTestId('obsidian-git-toggle')).toBeTruthy();
   });
 
@@ -83,7 +83,7 @@ describe('SettingsVaultGitConditions (#772)', () => {
     const { getByLabelText, getByText } = render(SettingsVaultGitConditions);
     await waitFor(() => expect(getByText('Guardar condiciones')).toBeTruthy());
 
-    const pushToggle = getByLabelText('Enable auto-push') as HTMLInputElement;
+    const pushToggle = getByLabelText('Activar auto-push') as HTMLInputElement;
     await fireEvent.click(pushToggle);
 
     await fireEvent.click(getByText('Guardar condiciones'));

@@ -42,11 +42,13 @@
   let errorMsg = $state('');
 
   function formatCountdown(sec: number | null, enabled: boolean, fallbackMin: number | null): string {
-    if (!enabled) return 'disabled';
+    if (!enabled) return $_('settings.vault.gitConditions.countdownDisabled');
     const effectiveSec = sec !== null ? sec : fallbackMin !== null ? fallbackMin * 60 : null;
-    if (effectiveSec === null) return 'event-driven';
-    if (effectiveSec < 60) return '<1 min';
-    return `~${Math.max(1, Math.round(effectiveSec / 60))} min`;
+    if (effectiveSec === null) return $_('settings.vault.gitConditions.countdownEventDriven');
+    if (effectiveSec < 60) return $_('settings.vault.gitConditions.countdownLessThanMinute');
+    return $_('settings.vault.gitConditions.countdownMinutes', {
+      values: { minutes: Math.max(1, Math.round(effectiveSec / 60)) },
+    });
   }
 
   const nextCommitText = $derived(
@@ -168,8 +170,12 @@
       <p class="card-sub">{$_('settings.vault.gitConditions.subtitle')}</p>
     </div>
     <div class="preview-pills" data-testid="git-sync-preview">
-      <span class="preview-pill">Next commit in {nextCommitText}</span>
-      <span class="preview-pill">Next push in {nextPushText}</span>
+      <span class="preview-pill">
+        {$_('settings.vault.gitConditions.nextCommitIn', { values: { time: nextCommitText } })}
+      </span>
+      <span class="preview-pill">
+        {$_('settings.vault.gitConditions.nextPushIn', { values: { time: nextPushText } })}
+      </span>
     </div>
   </div>
 
@@ -179,11 +185,11 @@
     <!-- Auto-Commit -->
     <div class="group">
       <label class="toggle-row">
-        <span class="group-title">Auto-Commit</span>
+        <span class="group-title">{$_('settings.vault.gitConditions.autoCommit')}</span>
         <input
           type="checkbox"
           bind:checked={conditions.autoCommit.enabled}
-          aria-label="Enable auto-commit"
+          aria-label={$_('settings.vault.gitConditions.enableAutoCommit')}
         />
       </label>
       {#if conditions.autoCommit.enabled}
@@ -242,11 +248,11 @@
     <!-- Auto-Push -->
     <div class="group">
       <label class="toggle-row">
-        <span class="group-title">Auto-Push</span>
+        <span class="group-title">{$_('settings.vault.gitConditions.autoPush')}</span>
         <input
           type="checkbox"
           bind:checked={conditions.autoPush.enabled}
-          aria-label="Enable auto-push"
+          aria-label={$_('settings.vault.gitConditions.enableAutoPush')}
         />
       </label>
       {#if conditions.autoPush.enabled}
@@ -291,11 +297,11 @@
     <!-- Auto-Pull -->
     <div class="group">
       <label class="toggle-row">
-        <span class="group-title">Auto-Pull</span>
+        <span class="group-title">{$_('settings.vault.gitConditions.autoPull')}</span>
         <input
           type="checkbox"
           bind:checked={conditions.autoPull.enabled}
-          aria-label="Enable auto-pull"
+          aria-label={$_('settings.vault.gitConditions.enableAutoPull')}
         />
       </label>
       {#if conditions.autoPull.enabled}
@@ -374,7 +380,6 @@
 
 <style>
   .git-cond-card {
-    margin-top: 14px;
     padding: 12px;
     background: var(--surface);
     border: 1px solid var(--border);

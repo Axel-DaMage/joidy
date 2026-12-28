@@ -9,6 +9,7 @@
   import SettingsAdvanced from './SettingsAdvanced.svelte';
   import SettingsEditor from './SettingsEditor.svelte';
   import SettingsVault from './SettingsVault.svelte';
+  import SettingsVaultGitConditions from './SettingsVaultGitConditions.svelte';
   import SettingsIntegrations from './SettingsIntegrations.svelte';
   import SettingsAI from './SettingsAI.svelte';
   import SettingsApp from './SettingsApp.svelte';
@@ -50,6 +51,7 @@
     { id: 'advanced', icon: 'Settings' },
     { id: 'editor', icon: 'PencilLine' },
     { id: 'vault', icon: 'Database' },
+    { id: 'git-sync', icon: 'GitCommitHorizontal' },
     { id: 'integrations', icon: 'GitBranch' },
     { id: 'ai', icon: 'Zap', devOnly: true },
     { id: 'app', icon: 'CloudDownload', installOnly: true },
@@ -294,6 +296,15 @@
           icon="Database"
         >
           <SettingsVault bind:systemConfig {isConfigured} />
+        </SettingsSection>
+      {:else if section === 'git-sync'}
+        <SettingsSection
+          id="git-sync"
+          title={$t('settings.nav.git-sync')}
+          description={$t('settings.descriptions.git-sync')}
+          icon="GitCommitHorizontal"
+        >
+          <SettingsVaultGitConditions />
         </SettingsSection>
       {:else if section === 'integrations'}
         <SettingsSection

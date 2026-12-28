@@ -2,7 +2,6 @@
   import { splitInlineCode } from '$lib/utils/inlineCode';
   import { _ } from 'svelte-i18n';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
-  import SettingsVaultGitConditions from './SettingsVaultGitConditions.svelte';
 
   interface Props {
     systemConfig: SystemConfig;
@@ -125,7 +124,6 @@
   <p class="hint">
     {$_('settings.vault.writeHint')}
   </p>
-  <SettingsVaultGitConditions />
 </div>
 
 <style>
