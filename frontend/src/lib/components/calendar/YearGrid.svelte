@@ -89,7 +89,7 @@
   /* Auto-fit keeps mini-months from over-stretching on wide screens (#2091). */
   .year-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(196px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
     gap: var(--s4) var(--s3);
     align-content: space-between;
     overflow-y: auto;
@@ -142,7 +142,7 @@
   .ym-weekdays,
   .year-mini-grid {
     display: grid;
-    grid-template-columns: repeat(7, 26px);
+    grid-template-columns: repeat(7, 25px);
     justify-content: center;
     gap: 0;
   }
@@ -154,8 +154,8 @@
   }
 
   .ym-day {
-    width: 26px;
-    height: 26px;
+    width: 25px;
+    height: 25px;
     border: none;
     background: transparent;
     color: var(--text-muted);

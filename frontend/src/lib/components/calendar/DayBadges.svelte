@@ -79,7 +79,7 @@
       </span>
     {/if}
     {#if metrics.mood_score !== null}
-      {@const MoodIcon = MOOD_ICONS[Math.max(1, Math.min(5, metrics.mood_score))]}
+      {const MoodIcon = $derived(MOOD_ICONS[Math.max(1, Math.min(5, metrics.mood_score))])}
       <span class="badge badge-mood" aria-label={$t('calendar.metrics.mood')}>
         <MoodIcon size={9} />
       </span>
