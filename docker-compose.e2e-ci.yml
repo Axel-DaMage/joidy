@@ -8,35 +8,34 @@
 services:
   postgres:
     healthcheck:
+      # Force TCP (-h 127.0.0.1) so pg_isready cannot match the temporary
+      # Unix-socket-only server used during fresh-volume initdb.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 1s
       timeout: 2s
       retries: 30
       start_period: 5s
-      start_interval: 500ms
 
   api:
     healthcheck:
-      interval: 2s
+      interval: 1s
       timeout: 5s
-      retries: 30
+      retries: 60
       start_period: 20s
-      start_interval: 1s
 
   ai-service:
     healthcheck:
-      interval: 2s
+      interval: 1s
       timeout: 5s
-      retries: 30
+      retries: 60
       start_period: 15s
-      start_interval: 1s
 
   worker:
     healthcheck:
-      interval: 2s
+      interval: 1s
       timeout: 5s
-      retries: 30
+      retries: 60
       start_period: 15s
-      start_interval: 1s
 
   frontend:
     volumes:
@@ -47,4 +46,3 @@ services:
       timeout: 10s
       retries: 30
       start_period: 30s
-      start_interval: 1s
