@@ -616,6 +616,7 @@
         class="btn btn-ghost btn-icon"
         title={$t('common.settings')}
         aria-label={$t('common.settings')}
+        data-tour="settings"
         style="color: var(--text-muted);"
         onclick={() => window.dispatchEvent(new CustomEvent('joidy:open-settings'))}
       >

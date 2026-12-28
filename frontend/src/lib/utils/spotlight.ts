@@ -1,10 +1,12 @@
 /**
- * Spotlight utility — creates a dark overlay with a cutout that highlights
- * a target element without blocking interaction with it.
+ * Spotlight utility — highlights a target element with a ring plus a light
+ * scrim so the guided step reads clearly WITHOUT hiding the app (#2222).
  *
- * The overlay uses four absolutely-positioned rectangles around the target's
- * bounding box so that pointer events pass through the cutout to the element
- * underneath, while the rest of the screen is dimmed and click-blocked.
+ * The overlay is fully pointer-transparent: the scrim is a huge box-shadow
+ * cast by the ring element, so every click reaches the real UI underneath
+ * and the app stays usable during the tour. A step whose target is missing
+ * (dev-only nav item, hidden control) renders no overlay at all — it can
+ * never degrade to a blocked screen.
  */
 
 import { browser } from '$app/env';
@@ -24,8 +26,8 @@ let currentSelector: string | null = null;
 let rafId: number | null = null;
 
 /**
- * Compute the four rectangles that make up the dimmed overlay around the
- * target element's bounding box (with padding).
+ * Compute the ring rectangle around the target element's bounding box
+ * (with padding).
  */
 function computeRects(target: DOMRect): SpotlightRect {
   const pad = SPOTLIGHT_PADDING;
@@ -37,8 +39,8 @@ function computeRects(target: DOMRect): SpotlightRect {
 }
 
 /**
- * Build (or rebuild) the overlay DOM with the four dim rectangles positioned
- * around the current target.
+ * Build (or rebuild) the overlay DOM: a single ring element positioned over
+ * the target whose box-shadow paints the light scrim around it.
  */
 function renderOverlay(selector: string): void {
   if (!browser) return;
@@ -47,14 +49,9 @@ function renderOverlay(selector: string): void {
   let overlay = document.getElementById(SPOTLIGHT_ID) as HTMLDivElement | null;
 
   if (!target) {
-    // No target — render a full-screen dim without a cutout (centered step).
-    if (!overlay) {
-      overlay = document.createElement('div');
-      overlay.id = SPOTLIGHT_ID;
-      overlay.setAttribute('aria-hidden', 'true');
-      document.body.appendChild(overlay);
-    }
-    overlay.innerHTML = `<div class="joidy-spotlight-full"></div>`;
+    // No visible target — render nothing. A missing element must never
+    // degrade to a full-screen dim that blocks the app (#2222).
+    overlay?.remove();
     return;
   }
 
@@ -67,19 +64,18 @@ function renderOverlay(selector: string): void {
     document.body.appendChild(overlay);
   }
 
-  // Four rectangles leave a transparent hole around the target.
-  // pointer-events: none on the container, but each dim block re-enables
-  // pointer events so clicks outside the cutout are absorbed.
+  // The ring carries the scrim as a giant box-shadow; everything stays
+  // pointer-events: none so the real UI below keeps receiving clicks.
   overlay.innerHTML = `
-    <div class="joidy-spotlight-dim" style="left:0; top:0; right:0; height:${rects.top}px;"></div>
-    <div class="joidy-spotlight-dim" style="left:0; top:${rects.top}px; width:${rects.left}px; height:${rects.bottom - rects.top}px;"></div>
-    <div class="joidy-spotlight-dim" style="left:${rects.right}px; top:${rects.top}px; right:0; height:${rects.bottom - rects.top}px;"></div>
-    <div class="joidy-spotlight-dim" style="left:0; top:${rects.bottom}px; right:0; bottom:0;"></div>
     <div class="joidy-spotlight-ring" style="left:${rects.left}px; top:${rects.top}px; width:${rects.right - rects.left}px; height:${rects.bottom - rects.top}px;"></div>
   `;
 }
 
 function scheduleRender(selector: string): void {
+  if (typeof requestAnimationFrame !== 'function') {
+    renderOverlay(selector);
+    return;
+  }
   if (rafId !== null) cancelAnimationFrame(rafId);
   rafId = requestAnimationFrame(() => {
     rafId = null;
@@ -88,8 +84,10 @@ function scheduleRender(selector: string): void {
 }
 
 /**
- * Highlights the element matching `selector` with a spotlight cutout.
+ * Highlights the element matching `selector` with a spotlight ring.
  * Re-positions on window resize/scroll. Safe to call repeatedly.
+ * Pass `null` (or a selector that matches nothing) for a floating step
+ * with no highlight — the app stays fully visible and interactive.
  */
 export function highlightElement(selector: string | null): void {
   if (!browser) return;
@@ -102,7 +100,7 @@ export function highlightElement(selector: string | null): void {
   currentSelector = selector;
 
   if (!selector) {
-    // Centered step — full dim, no cutout.
+    // Floating step — no target, no overlay.
     scheduleRender('__none__');
   } else {
     scheduleRender(selector);

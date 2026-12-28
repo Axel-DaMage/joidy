@@ -401,6 +401,7 @@
     "nextStep": "Siguiente paso",
     "skipForNow": "Saltar por ahora",
     "configureObsidian": "Configurar Obsidian",
+    "interactHint": "El elemento resaltado está activo: haz clic para probarlo ahora, o pulsa Siguiente para continuar.",
     "welcome": {
       "title": "Bienvenida a Joidy",
       "content": "Tu sistema personal de gestión del conocimiento con gamificación. Aquí tomarás notas, establecerás metas y harás crecer una planta mientras mantienes rachas diarias."

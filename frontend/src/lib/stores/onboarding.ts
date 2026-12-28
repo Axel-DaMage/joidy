@@ -18,7 +18,9 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     id: 'welcome',
     titleKey: 'onboarding.welcome.title',
     contentKey: 'onboarding.welcome.content',
-    target: null,
+    // Spotlight the real "Today" nav entry so the tour is interactive from
+    // step 1 (#2222). The rail is always mounted post-auth.
+    target: 'a.nav-item[href="/today"]',
   },
   {
     id: 'notes',
@@ -48,7 +50,9 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     id: 'obsidian',
     titleKey: 'onboarding.obsidian.title',
     contentKey: 'onboarding.obsidian.content',
-    target: null,
+    // Spotlight the real header Settings gear — the CTA opens that same
+    // settings panel (#2222).
+    target: '[data-tour="settings"]',
   },
 ];
 
