@@ -176,9 +176,7 @@
           <p class="muted">{$t('today.ritual.closed')}</p>
         {:else if s.startup_status === 'completed'}
           <p class="muted">{$t('today.ritual.completed')}</p>
-        {:else if s.startup_status === 'skipped'}
-          <p class="muted">{$t('today.ritual.skipped')}</p>
-        {:else}
+        {:else if s.startup_status !== 'skipped'}
           <p class="muted">{$t(`today.ritual.${s.startup_status}`)}</p>
         {/if}
         {#if $ritualDoStartupAvailable}
@@ -436,7 +434,7 @@
     border-color: var(--xp, #8bc34a);
   }
   .ritual-cta {
-    align-self: flex-start;
+    align-self: center;
     display: inline-flex;
     align-items: center;
     gap: 6px;

@@ -763,7 +763,6 @@
       "pending": "Tu ritual de arranque te está esperando.",
       "in_progress": "Arranque en curso — retómalo donde lo dejaste.",
       "completed": "Arranque completado. Que tengas un gran día.",
-      "skipped": "Arranque omitido — puedes retomarlo en cualquier momento de hoy.",
       "closed": "El día está cerrado. Nos vemos mañana.",
       "status": {
         "pending": "Pendiente",

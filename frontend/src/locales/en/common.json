@@ -763,7 +763,6 @@
       "pending": "Your startup ritual is waiting for you.",
       "in_progress": "Startup in progress — pick up where you left off.",
       "completed": "Startup completed. Have a great day.",
-      "skipped": "Startup skipped — you can pick it back up anytime today.",
       "closed": "The day is closed. See you tomorrow.",
       "status": {
         "pending": "Pending",
