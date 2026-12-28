@@ -12,7 +12,6 @@
   import { showNotification } from '$lib/stores/notifications';
   import { appHeaderTabs } from '$lib/stores/appHeader';
   import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
-  import { requestNotificationPermission } from '$lib/utils/taskReminders';
   import {
     buildItemsByDay,
     loadCalendarPrefs,
@@ -33,9 +32,7 @@
   import CalendarToolbar from '$lib/components/calendar/CalendarToolbar.svelte';
   import PlannerRail from '$lib/components/calendar/PlannerRail.svelte';
   import LockedGoalsRail from '$lib/components/calendar/LockedGoalsRail.svelte';
-  import DayDetailPanel, {
-    type QuickAddPayload,
-  } from '$lib/components/calendar/DayDetailPanel.svelte';
+  import DayDetailPanel from '$lib/components/calendar/DayDetailPanel.svelte';
   import EventEditor from '$lib/components/calendar/EventEditor.svelte';
   import { CalendarDays, CalendarRange, CalendarClock, ListTodo, Calendar, RefreshCw, Settings } from '$lib/icons';
   import EmptyState from '$lib/components/EmptyState.svelte';
@@ -340,27 +337,7 @@
     persistPrefs();
   }
 
-  // ── Quick-add handlers (forms live in DayDetailPanel / PlannerRail) ────────
-  async function quickAddTask(payload: QuickAddPayload): Promise<boolean> {
-    if (!selectedDay) return false;
-    try {
-      await data.createTask({
-        title: payload.title,
-        date: selectedDay,
-        start_time: payload.time ? `${payload.time}:00` : null,
-        priority: payload.priority,
-        recurrence: payload.recurrence,
-        reminder_minutes: payload.reminder,
-      });
-      if (payload.reminder !== null) void requestNotificationPermission();
-      return true;
-    } catch (e) {
-      logger.error(e);
-      showNotification($t('calendar.taskAddError'), 'error');
-      return false;
-    }
-  }
-
+  // ── Quick-add handlers (the form lives in PlannerRail) ────────
   async function addUnscheduled(title: string): Promise<boolean> {
     try {
       await data.createTask({ title, date: null });
@@ -673,8 +650,7 @@
         onRemoveTask={(task) => void data.removeTask(task)}
         onRemoveGoogleEvent={(event) => void data.removeGoogleEvent(event)}
         onGoalFromEvent={(seed) => (goalFromEventSeed = seed)}
-        onQuickAdd={quickAddTask}
-        onOpenFullEditor={() => editor.openCreate()}
+        onCreate={() => editor.openCreate(selectedDay)}
       />
     </div>
 

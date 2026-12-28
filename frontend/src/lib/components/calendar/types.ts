@@ -7,7 +7,6 @@ import type {
   CalendarEvent,
   CalendarTask,
   CalendarTaskPriority,
-  CalendarTaskRecurrence,
   PlanSuggestion,
 } from '$lib/api';
 import { localDayKey } from '$lib/utils/date';
@@ -306,22 +305,8 @@ export function moodGlyph(score: number | null | undefined): string {
   return ['', '😞', '😕', '😐', '🙂', '😄'][Math.max(1, Math.min(5, score))];
 }
 
-// ── Task option lists (shared by quick-add + priority cycling) ──────────────
+// ── Task option lists  ──────────────
 export const TASK_PRIORITIES: CalendarTaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
-export const RECURRENCE_OPTIONS: { value: CalendarTaskRecurrence; labelKey: string }[] = [
-  { value: 'NONE', labelKey: 'recurrenceNone' },
-  { value: 'DAILY', labelKey: 'recurrenceDaily' },
-  { value: 'WEEKLY', labelKey: 'recurrenceWeekly' },
-  { value: 'MONTHLY', labelKey: 'recurrenceMonthly' },
-];
-export const REMINDER_OPTIONS: { minutes: number | null; labelKey: string }[] = [
-  { minutes: null, labelKey: 'reminderNone' },
-  { minutes: 5, labelKey: 'reminderMin5' },
-  { minutes: 15, labelKey: 'reminderMin15' },
-  { minutes: 30, labelKey: 'reminderMin30' },
-  { minutes: 60, labelKey: 'reminderMin60' },
-];
-
 export function priorityClass(priority: CalendarTaskPriority): string {
   return `prio prio-${priority.toLowerCase()}`;
 }
@@ -338,6 +323,27 @@ export function colorChipStyle(color: string | null | undefined): string {
 // goals → planning → calendar chain is visible (#goal-planning-calendar).
 export function taskChipTitle(task: CalendarTask): string {
   return task.goal_title ? `${task.title} · ${task.goal_title}` : task.title;
+}
+
+const hhmm = (min: number): string => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+
+/** "HH:MM" or "HH:MM–HH:MM" in 24h; null for all-day items. */
+export function itemTimeRange(item: DayItem): string | null {
+  if (item.allDay || item.time === null) return null;
+  // item.time is locale-formatted for Google events; minutes keep both ends alike.
+  if (item.startMin === null) return item.time;
+  const end = item.endMin !== null && item.endMin > item.startMin ? `–${hhmm(item.endMin)}` : '';
+  return `${hhmm(item.startMin)}${end}`;
+}
+
+/** "45m" / "1h30m" when the item has a real end. */
+export function itemDuration(item: DayItem): string | null {
+  if (item.allDay || item.startMin === null || item.endMin === null || item.endMin <= item.startMin)
+    return null;
+  const d = item.endMin - item.startMin;
+  const h = Math.floor(d / 60);
+  const m = d % 60;
+  return `${h ? `${h}h` : ''}${m ? `${m}m` : ''}`;
 }
 
 // ── Google write-back helpers ───────────────────────────────────────────────

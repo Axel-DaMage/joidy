@@ -56,7 +56,6 @@
     ],
     "pickDay": "Pick a day",
     "pickDayHint": "Click a day in the month to see its events",
-    "quickAddPlaceholder": "New task… (title + Enter)",
     "addTask": "Add task",
     "toggleDone": "Toggle done",
     "priority": "Priority",
@@ -205,9 +204,9 @@
       "openInGoogle": "Open in Google",
       "noteCreated": "Note created and linked",
       "noteError": "Could not create the note",
-      "saving": "Saving…",
-      "openFull": "Full editor"
-    }
+      "saving": "Saving…"
+    },
+    "newItem": "New event or task"
   },
   "gmail": {
     "loading": "Loading…",
@@ -334,7 +333,6 @@
       "active": "Active",
       "inactive": "Inactive"
     },
-    "refresh": "Refresh",
     "recipientPlaceholder": "recipient@example.com"
   },
   "google": {

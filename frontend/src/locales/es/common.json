@@ -56,7 +56,6 @@
     ],
     "pickDay": "Selecciona un día",
     "pickDayHint": "Haz clic en un día del mes para ver sus eventos",
-    "quickAddPlaceholder": "Nueva tarea… (título + Enter)",
     "addTask": "Añadir tarea",
     "toggleDone": "Completar tarea",
     "priority": "Prioridad",
@@ -205,9 +204,9 @@
       "openInGoogle": "Abrir en Google",
       "noteCreated": "Nota creada y vinculada",
       "noteError": "No se pudo crear la nota",
-      "saving": "Guardando…",
-      "openFull": "Editor completo"
-    }
+      "saving": "Guardando…"
+    },
+    "newItem": "Nuevo evento o tarea"
   },
   "gmail": {
     "loading": "Cargando…",
@@ -334,7 +333,6 @@
       "active": "Activo",
       "inactive": "Inactivo"
     },
-    "refresh": "Actualizar",
     "recipientPlaceholder": "destinatario@example.com"
   },
   "google": {

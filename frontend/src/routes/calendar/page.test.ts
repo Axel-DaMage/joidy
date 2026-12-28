@@ -40,7 +40,7 @@ import { makeCalendarTask } from '$lib/testing/fixtures';
 import { setPage } from '$lib/testing/kitState';
 import { localDayKey } from '$lib/utils/date';
 
-const NEW_TASK_INPUT = '.quick-add input[aria-label="Nueva tarea… (título + Enter)"]';
+const CREATE = '.day-detail button.create-btn';
 
 let tasks: CalendarTask[];
 
@@ -58,7 +58,7 @@ async function openCalendar(connected = true) {
 async function openToday() {
   await openCalendar();
   await click('.day-cell.today .day-num');
-  await waitFor(() => need('.quick-add'));
+  await waitFor(() => need(CREATE));
 }
 
 beforeEach(() => {
@@ -128,17 +128,19 @@ describe('/calendar — views', () => {
     expect(need('.day-detail h4').textContent).toBe('Selecciona un día');
     await click('.day-cell.today .day-num');
     expect(need('.day-cell.today').classList.contains('selected')).toBe(true);
-    expect(find(NEW_TASK_INPUT)).not.toBeNull();
+    expect(find(CREATE)).not.toBeNull();
   });
 });
 
 describe('/calendar — tasks', () => {
   const today = localDayKey(new Date());
 
-  it('quick-adds a task on the selected day', async () => {
+  it('creates a task on the selected day through the full editor', async () => {
     await openToday();
-    await fill(NEW_TASK_INPUT, 'Escribir tests');
-    await click('.quick-add button[aria-label="Añadir tarea"]');
+    await click(CREATE);
+    await waitFor(() => need('.editor-form'));
+    await fill('.editor-form input[aria-label="Título de la tarea"]', 'Escribir tests');
+    await click('.editor-form button.editor-save');
     await waitFor(() => need('.day-detail .event-summary', 'Escribir tests'));
     expect(apiMock.calendarTasks.create).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Escribir tests', date: today })
@@ -206,6 +208,6 @@ describe('/calendar — AI disabled', () => {
       )
     );
     await click('.day-cell.today .day-num');
-    expect(find('.quick-add')).not.toBeNull();
+    expect(find(CREATE)).not.toBeNull();
   });
 });
