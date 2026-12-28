@@ -204,11 +204,44 @@ export function sanitizeEmailFrameHtml(
 }
 
 /**
+ * Extract sender `<style>` blocks from raw email HTML for injection into the
+ * frame document's <head>. DOMPurify drops them: full-document mail carries
+ * its CSS inside `<head>` (a forbidden element whose contents are removed),
+ * so class-based layouts would render unstyled without this pass.
+ *
+ * The CSS text is sanitized just enough to keep it inside a raw-text
+ * `<style>` element: `</` is escaped so it can never close the tag early,
+ * and legacy active-content functions are stripped. The frame is sandboxed
+ * without allow-scripts and the app CSP (`style-src 'self' 'unsafe-inline'`)
+ * blocks remote `@import`, so remaining CSS is presentational only.
+ */
+export function extractEmailFrameCss(html: string | null | undefined): string {
+  if (!html) return '';
+  const blocks: string[] = [];
+  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+    const css = m[1]
+      .replace(/<\//g, '<\\/')
+      .replace(/expression\s*\(/gi, '')
+      .replace(/(?:java|vb)script\s*:/gi, '')
+      .replace(/-moz-binding/gi, '')
+      .replace(/behavior\s*:/gi, '');
+    if (css.trim()) blocks.push(css);
+  }
+  return blocks.join('\n');
+}
+
+/**
  * Wrap sanitized body HTML into a full document for the frame. All anchors
  * are forced to `target="_blank" rel="noopener noreferrer"` — the frame is
  * sandboxed without allow-top-navigation, so links must open a new tab.
+ * `extraCss` carries the sender's own stylesheet blocks (see
+ * {@link extractEmailFrameCss}); it is appended after the reset so sender
+ * rules win on equal specificity.
  */
-export function buildEmailFrameDocument(bodyHtml: string): string {
+export function buildEmailFrameDocument(
+  bodyHtml: string,
+  extraCss = '',
+): string {
   const doc = new DOMParser().parseFromString(
     `<body>${bodyHtml}</body>`,
     'text/html',
@@ -223,6 +256,7 @@ export function buildEmailFrameDocument(bodyHtml: string): string {
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<base target="_blank">' +
     `<style>${FRAME_RESET_CSS}</style>` +
+    (extraCss ? `<style>${extraCss}</style>` : '') +
     '</head><body>' +
     body +
     '</body></html>'

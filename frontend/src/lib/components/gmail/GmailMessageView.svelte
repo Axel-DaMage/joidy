@@ -4,6 +4,7 @@
   import { api, type GmailAttachmentMeta, type GmailMessage } from '$lib/api';
   import {
     sanitizeEmailFrameHtml,
+    extractEmailFrameCss,
     buildEmailFrameDocument,
     resolveInlineImages,
     senderLabel,
@@ -75,6 +76,9 @@
    * flashing while the new document is being assembled.
    */
   const frameBodyHtml = $derived(sanitizeEmailFrameHtml(message.body_html));
+  // Sender <style> blocks live in the raw HTML's <head>, which DOMPurify
+  // strips — recover them separately so class-based mail keeps its layout.
+  const frameCss = $derived(extractEmailFrameCss(message.body_html));
   const hasHtml = $derived(!!frameBodyHtml);
   const hasText = $derived(!!message.body_text?.trim());
 
@@ -93,6 +97,7 @@
 
   $effect(() => {
     const body = frameBodyHtml;
+    const css = frameCss;
     const messageId = message.id;
     const attachments = message.attachments ?? [];
     if (!body || !messageId) {
@@ -108,7 +113,7 @@
         for (const u of resolved.objectUrls) URL.revokeObjectURL(u);
         return;
       }
-      const doc = buildEmailFrameDocument(resolved.html);
+      const doc = buildEmailFrameDocument(resolved.html, css);
       const url = URL.createObjectURL(
         new Blob([doc], { type: 'text/html' }),
       );
