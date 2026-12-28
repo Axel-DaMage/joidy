@@ -226,6 +226,8 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
             return httpx.Response(200, json={"path": "Archive"})
         if p == "/folders/Archive" and req.method == "DELETE":
             return httpx.Response(200, json={"deleted": "Archive"})
+        if req.url.raw_path == b"/folders/Projects%232026" and req.method == "DELETE":
+            return httpx.Response(200, json={"deleted": "Projects#2026"})
         if p == "/analytics/dashboard":
             return httpx.Response(200, json={"notes": 10})
         if p == "/analytics/overview":
@@ -266,6 +268,7 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
     assert output_json(invoke("folders", "ls")) == ["Projects", "Daily"]
     assert output_json(invoke("folders", "new", "Archive"))["path"] == "Archive"
     assert output_json(invoke("folders", "rm", "Archive", "--yes"))["deleted"] == "Archive"
+    assert output_json(invoke("folders", "rm", "Projects#2026", "--yes"))["deleted"] == "Projects#2026"
     assert output_json(invoke("analytics", "dashboard"))["notes"] == 10
     assert output_json(invoke("analytics", "overview"))["score"] == 88
     assert output_json(invoke("analytics", "usage"))["days"] == 30

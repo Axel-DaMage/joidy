@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Annotated
+from urllib.parse import quote
 
 import typer
 
@@ -70,7 +71,8 @@ def rm(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
     output.confirm(f"Delete vault folder '{path}'?", yes=flags.yes)
-    flags.emit(client_mod.call(flags.client(), "DELETE", f"/folders/{path}"))
+    encoded_path = quote(path.strip("/"), safe="/")
+    flags.emit(client_mod.call(flags.client(), "DELETE", f"/folders/{encoded_path}"))
 
 
 folders_app.command("list", hidden=True)(ls)
