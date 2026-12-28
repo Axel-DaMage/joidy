@@ -51,6 +51,30 @@ GOOGLE_SCOPES = " ".join(
     ]
 )
 
+# Scopes for the SHARED public client (#2235): an unverified published app
+# cannot serve RESTRICTED scopes (gmail.*) to regular users — Google
+# hard-blocks them. The shared client therefore requests only SENSITIVE
+# scopes (Calendar, Tasks, Contacts); Gmail keeps working for installs with
+# their own OAuth client. The capability checks in the Gmail router already
+# surface the missing scope as a reconnect/advanced prompt.
+PUBLIC_GOOGLE_SCOPES = " ".join(
+    [
+        "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/calendar.readonly",
+        "https://www.googleapis.com/auth/tasks.readonly",
+        "https://www.googleapis.com/auth/contacts",
+    ]
+)
+
+
+def _is_shared_client() -> bool:
+    """True when the effective client_id is the shipped public client."""
+    return bool(SHARED_GOOGLE_CLIENT_ID) and effective_client_id() == SHARED_GOOGLE_CLIENT_ID
+
+
+def _scopes_for_client() -> str:
+    return PUBLIC_GOOGLE_SCOPES if _is_shared_client() else GOOGLE_SCOPES
+
 
 def generate_pkce() -> tuple[str, str]:
     """Return ``(code_verifier, code_challenge)`` for the OAuth PKCE flow.
@@ -115,7 +139,7 @@ def get_auth_url(
         "client_id": effective_client_id(),
         "redirect_uri": redirect_uri,
         "response_type": "code",
-        "scope": GOOGLE_SCOPES,
+        "scope": _scopes_for_client(),
         "access_type": "offline",
         "prompt": "consent",
     }
