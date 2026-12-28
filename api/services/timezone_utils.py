@@ -159,6 +159,18 @@ def get_ritual_day(now: datetime | None = None, cutoff_hour: int | None = None) 
     return get_logical_today(now, cutoff_hour)
 
 
+def utc_to_logical_day(dt: datetime, cutoff_hour: int | None = None) -> date:
+    """Convert a UTC (or timezone-aware) timestamp to the user's logical day.
+
+    SQLAlchemy ``DateTime`` columns without ``timezone=True`` (both SQLite and
+    Postgres) return naive datetimes representing UTC; attaching ``UTC`` avoids
+    treating them as host-local time. Timezone-aware datetimes keep their own
+    offset and are converted into the configured user timezone.
+    """
+    aware = dt.replace(tzinfo=UTC) if dt.tzinfo is None or dt.tzinfo.utcoffset(dt) is None else dt
+    return get_logical_today(aware, cutoff_hour=cutoff_hour)
+
+
 def to_utc_datetime(local_day: date) -> datetime:
     """Convert a user-local calendar day to a UTC-aware datetime at midnight.
 
