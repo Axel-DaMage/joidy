@@ -296,7 +296,8 @@ async def list_gmail_messages_raw(token: str, params: dict[str, Any]) -> dict[st
 async def list_gmail_labels(token: str) -> list[dict[str, Any]]:
     """users.labels.list — mailbox labels (system + user) with counts."""
     data = await _request(token, f"{GOOGLE_GMAIL_API}/users/me/labels")
-    return data.get("labels", [])
+    labels: list[dict[str, Any]] = data.get("labels", [])
+    return labels
 
 
 async def get_gmail_message_raw(token: str, message_id: str, params: dict[str, Any] | None = None) -> dict[str, Any]:

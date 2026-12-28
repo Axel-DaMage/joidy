@@ -126,8 +126,7 @@
 </script>
 
 <form
-  class="compose-form"
-  class:compact
+  class={['compose-form', { compact }]}
   onsubmit={(e) => {
     e.preventDefault();
     void handleSend();

@@ -33,8 +33,7 @@
 
 {#if open}
   <section
-    class="compose-dock"
-    class:minimized
+    class={['compose-dock', { minimized }]}
     aria-label={$t('gmail.compose')}
     transition:dialogIn={{ duration: 180 }}
   >

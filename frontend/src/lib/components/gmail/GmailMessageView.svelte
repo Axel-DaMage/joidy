@@ -105,8 +105,7 @@
       <div class="gmail-view-actions">
         {#if canModify && canStar && onToggleStar}
           <button
-            class="star-toggle"
-            class:starred={isStarred}
+            class={['star-toggle', { starred: isStarred }]}
             onclick={() => onToggleStar(message)}
             title={isStarred ? $t('gmail.unstar') : $t('gmail.star')}
             aria-label={isStarred ? $t('gmail.unstar') : $t('gmail.star')}

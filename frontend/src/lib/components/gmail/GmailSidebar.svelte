@@ -86,8 +86,7 @@
         {#each accounts as account (account.id)}
           <li>
             <button
-              class="rail-item account"
-              class:active={selectedAccountId === account.id}
+              class={['rail-item account', { active: selectedAccountId === account.id }]}
               onclick={() => onPickAccount(account.id)}
               title={accountLabel(account)}
             >
@@ -113,8 +112,7 @@
       {#each SYSTEM_LABELS as label (label.id)}
         <li>
           <button
-            class="rail-item"
-            class:active={activeLabel === label.id}
+            class={['rail-item', { active: activeLabel === label.id }]}
             onclick={() => onPickLabel(label.id)}
           >
             <label.icon size={15} />
@@ -131,8 +129,7 @@
         {#each userLabels as label (label.id)}
           <li>
             <button
-              class="rail-item"
-              class:active={activeLabel === label.id}
+              class={['rail-item', { active: activeLabel === label.id }]}
               onclick={() => onPickLabel(label.id ?? '')}
               title={label.name ?? ''}
             >

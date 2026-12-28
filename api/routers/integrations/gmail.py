@@ -568,7 +568,7 @@ async def list_gmail_labels(
     google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Mailbox labels (system + user) with message/unread counters — the data
     source for the client's left mailbox rail (#2090)."""
     account = await _resolve_account(db, user or 1, account_id)
@@ -739,7 +739,7 @@ async def star_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Star: add the STARRED label."""
     return await _modify_labels(db, message_id, add=[gms.LABEL_STARRED], remove=[], account_id=account_id, user_id=user)
 
@@ -750,7 +750,7 @@ async def unstar_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Unstar: remove the STARRED label."""
     return await _modify_labels(db, message_id, add=[], remove=[gms.LABEL_STARRED], account_id=account_id, user_id=user)
 
