@@ -70,8 +70,10 @@ def rm(
     flags = Flags.make(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
+    if path.startswith("/"):
+        output.die("folder path must be vault-relative (cannot start with '/')", output.EXIT_USAGE)
     output.confirm(f"Delete vault folder '{path}'?", yes=flags.yes)
-    encoded_path = quote(path.strip("/"), safe="/")
+    encoded_path = quote(path.rstrip("/"), safe="/")
     flags.emit(client_mod.call(flags.client(), "DELETE", f"/folders/{encoded_path}"))
 
 

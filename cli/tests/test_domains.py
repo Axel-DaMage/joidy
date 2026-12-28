@@ -279,6 +279,7 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
     assert output_json(invoke("folders", "new", "Archive"))["path"] == "Archive"
     assert output_json(invoke("folders", "rm", "Archive", "--yes"))["deleted"] == "Archive"
     assert output_json(invoke("folders", "rm", "Projects#2026", "--yes"))["deleted"] == "Projects#2026"
+    assert invoke("folders", "rm", "/Archive", "--yes").exit_code == 2
     assert output_json(invoke("analytics", "dashboard"))["notes"] == 10
     assert output_json(invoke("analytics", "overview"))["score"] == 88
     assert output_json(invoke("analytics", "usage"))["days"] == 30
