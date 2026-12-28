@@ -17,8 +17,9 @@ from datetime import datetime
 from typing import Any
 
 import httpx
+from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from models.google_calendar_event import GoogleCalendarEvent
 from pydantic import BaseModel, Field
 from services import gmail_service as gms
@@ -52,11 +53,22 @@ class GoogleConnectCallback(BaseModel):
 
 
 @router.get("/auth", response_model=GoogleAuthUrl, dependencies=[Depends(get_current_user)])
-def get_google_auth_url() -> Any:
-    """Return the Google OAuth consent URL with a signed CSRF ``state`` (#1280)."""
+def get_google_auth_url(request: Request) -> Any:
+    """Return the Google OAuth consent URL with a signed CSRF ``state`` (#1280).
+
+    Public-client mode (#2235): when ``GOOGLE_REDIRECT_URI`` is not
+    configured, the redirect URI is derived from the incoming request
+    (loopback IP literal) and PKCE params ride inside the signed state —
+    a Google "Desktop app" client needs no client_secret at all.
+    """
     try:
-        state = oauth_state.generate_state("google")
-        url = gs.get_auth_url(state=state)
+        redirect_uri = settings.google_redirect_uri or oauth_flow.derive_redirect_uri(
+            str(request.base_url), "/integrations/google/callback"
+        )
+        verifier, challenge = gs.generate_pkce()
+        extra = gs.seal_flow_params(verifier, redirect_uri)
+        state = oauth_state.generate_state("google", extra=extra)
+        url = gs.get_auth_url(state=state, redirect_uri=redirect_uri, code_challenge=challenge)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"url": url}
@@ -85,6 +97,14 @@ async def google_oauth_callback(
         from routers.integrations.gmail import handle_gmail_connect_callback
 
         return await handle_gmail_connect_callback(code=code, error=error, state=state, db=db)
+    # PKCE flow params (#2235): the auth endpoint seals the verifier and the
+    # exact redirect_uri inside the signed state. Absent/undecryptable extras
+    # (legacy web-client states) fall back to the configured exchange.
+    verifier: str | None = None
+    redirect_uri: str | None = None
+    extra = oauth_state.get_state_extra(state, "google")
+    if extra:
+        verifier, redirect_uri = gs.open_flow_params(extra)
     return await oauth_flow.run_callback(
         provider="google",
         provider_label="Google",
@@ -92,7 +112,7 @@ async def google_oauth_callback(
         error=error,
         state=state,
         db=db,
-        exchange=gs.exchange_code,
+        exchange=lambda c: gs.exchange_code(c, redirect_uri=redirect_uri, code_verifier=verifier),
         persist=_persist_tokens,
     )
 

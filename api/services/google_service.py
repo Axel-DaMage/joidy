@@ -1,10 +1,15 @@
 """Google OAuth and Calendar/Tasks API helpers."""
 
+import base64
+import hashlib
+import json
+import secrets
 from typing import Any
 
 import httpx
 from config import settings
 from services.http_client import http_client
+from services.oauth_tokens import decrypt_token, encrypt_token
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 — OAuth endpoint URL, not a password
@@ -12,6 +17,20 @@ GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3"
 GOOGLE_TASKS_API = "https://tasks.googleapis.com/tasks/v1"
 GOOGLE_GMAIL_API = "https://gmail.googleapis.com/gmail/v1"
 GOOGLE_PEOPLE_API = "https://people.googleapis.com/v1"
+
+# Shared public OAuth client (#2235): a Google "Desktop app" client_id is a
+# public identifier — safe to ship. When set, installs need zero Google Cloud
+# setup: testers only authorize against Joidy's consent screen. An explicit
+# GOOGLE_CLIENT_ID env var always wins (self-hosters can bring their own).
+# Empty until the shared client is provisioned; per-instance config unchanged.
+SHARED_GOOGLE_CLIENT_ID = ""
+
+
+def effective_client_id() -> str:
+    """Configured client_id, falling back to the shared public client."""
+    return settings.google_client_id or SHARED_GOOGLE_CLIENT_ID
+
+
 GOOGLE_SCOPES = " ".join(
     [
         "https://www.googleapis.com/auth/calendar.events",
@@ -33,19 +52,76 @@ GOOGLE_SCOPES = " ".join(
 )
 
 
-def get_auth_url(state: str = "") -> str:
-    """Build the Google OAuth consent URL."""
-    if not settings.google_client_id or not settings.google_redirect_uri:
+def generate_pkce() -> tuple[str, str]:
+    """Return ``(code_verifier, code_challenge)`` for the OAuth PKCE flow.
+
+    PKCE lets a public OAuth client (e.g. a Google "Desktop app" client,
+    which has no client_secret) prove at token exchange that it is the same
+    party that started the flow (#2235).
+    """
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    return verifier, challenge
+
+
+def seal_flow_params(verifier: str, redirect_uri: str) -> str:
+    """Encrypt the per-flow OAuth params for embedding in the signed state.
+
+    The PKCE verifier and the exact ``redirect_uri`` used in the auth URL
+    must reach the callback intact; sealing them inside the HMAC-signed
+    ``state`` keeps the flow stateless (no DB/worker affinity) while the
+    verifier never appears in cleartext in URLs or logs (#2235).
+    """
+    return encrypt_token(json.dumps({"v": verifier, "r": redirect_uri}))
+
+
+def open_flow_params(sealed: str) -> tuple[str | None, str | None]:
+    """Inverse of ``seal_flow_params`` → ``(code_verifier, redirect_uri)``.
+
+    Returns ``(None, None)`` for missing/undecryptable/malformed payloads —
+    callers then fall back to the configured ``google_redirect_uri`` and a
+    non-PKCE exchange (legacy web-client flows).
+    """
+    raw = decrypt_token(sealed)
+    if not raw:
+        return None, None
+    try:
+        data = json.loads(raw)
+        verifier, redirect_uri = data.get("v"), data.get("r")
+    except (ValueError, AttributeError):
+        return None, None
+    if not isinstance(verifier, str) or not isinstance(redirect_uri, str):
+        return None, None
+    return verifier, redirect_uri
+
+
+def get_auth_url(
+    state: str = "",
+    *,
+    redirect_uri: str | None = None,
+    code_challenge: str | None = None,
+) -> str:
+    """Build the Google OAuth consent URL.
+
+    ``redirect_uri`` defaults to ``settings.google_redirect_uri``; public
+    clients (no secret) pass a derived loopback URI instead. ``code_challenge``
+    adds PKCE parameters (S256) — supported for every Google client type.
+    """
+    redirect_uri = redirect_uri or settings.google_redirect_uri
+    if not effective_client_id() or not redirect_uri:
         raise RuntimeError("Google OAuth is not configured")
 
     params = {
-        "client_id": settings.google_client_id,
-        "redirect_uri": settings.google_redirect_uri,
+        "client_id": effective_client_id(),
+        "redirect_uri": redirect_uri,
         "response_type": "code",
         "scope": GOOGLE_SCOPES,
         "access_type": "offline",
         "prompt": "consent",
     }
+    if code_challenge:
+        params["code_challenge"] = code_challenge
+        params["code_challenge_method"] = "S256"
     if state:
         params["state"] = state
 
@@ -53,18 +129,33 @@ def get_auth_url(state: str = "") -> str:
     return f"{GOOGLE_AUTH_URL}?{query}"
 
 
-async def exchange_code(code: str) -> dict[str, Any]:
-    """Exchange an OAuth authorization code for tokens."""
-    if not settings.google_client_secret or not settings.google_redirect_uri:
+async def exchange_code(
+    code: str,
+    *,
+    redirect_uri: str | None = None,
+    code_verifier: str | None = None,
+) -> dict[str, Any]:
+    """Exchange an OAuth authorization code for tokens.
+
+    ``client_secret`` is sent only when configured: Google "Desktop app"
+    (installed-app) clients are public clients that authenticate the token
+    request with PKCE alone (#2235). ``redirect_uri``/``code_verifier``
+    default to the configured values / no PKCE for legacy flows.
+    """
+    redirect_uri = redirect_uri or settings.google_redirect_uri
+    if not effective_client_id() or not redirect_uri:
         raise RuntimeError("Google OAuth is not configured")
 
     payload = {
-        "client_id": settings.google_client_id,
-        "client_secret": settings.google_client_secret,
+        "client_id": effective_client_id(),
         "code": code,
         "grant_type": "authorization_code",
-        "redirect_uri": settings.google_redirect_uri,
+        "redirect_uri": redirect_uri,
     }
+    if settings.google_client_secret:
+        payload["client_secret"] = settings.google_client_secret
+    if code_verifier:
+        payload["code_verifier"] = code_verifier
 
     async with http_client(timeout=30.0) as client:
         r = await client.post(GOOGLE_TOKEN_URL, data=payload)

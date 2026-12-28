@@ -17,6 +17,7 @@ Contacts via ``google_token_service``; Strava and Spotify via
 import asyncio
 import html as html_module
 import json
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -134,6 +135,20 @@ async def run_callback(
 
     await persist(db, tokens)
     return callback_page(ok=True, message=f"{provider_label} conectado", provider=provider)
+
+
+def derive_redirect_uri(base_url: str, path: str) -> str:
+    """Build ``{base_url}{path}`` for an OAuth ``redirect_uri`` fallback.
+
+    Used when no explicit ``*_redirect_uri`` is configured (public-client
+    mode): the URI must match what Google actually redirected to, so callers
+    pass ``str(request.base_url)``. ``localhost`` is normalized to the
+    ``127.0.0.1`` IP literal — Google installed-app (loopback) redirect URIs
+    require an IP-literal host (#2235).
+    """
+    base = base_url.rstrip("/")
+    base = re.sub(r"^(https?://)localhost(?=[:/]|$)", r"\g<1>127.0.0.1", base)
+    return f"{base}{path}"
 
 
 async def resolve_access_token(
