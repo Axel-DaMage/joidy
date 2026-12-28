@@ -323,8 +323,9 @@ class GitService:
                     return name
         if branch:
             rc_cfg, upstream, _ = await self._run("config", "--get", f"branch.{branch}.remote")
-            if rc_cfg == 0 and upstream.strip():
-                return upstream.strip()
+            upstream_name = upstream.strip() if rc_cfg == 0 else ""
+            if upstream_name and (upstream_name == "joidy-origin" or "origin" not in names):
+                return upstream_name
         return "origin"
 
     # ── repo creation ───────────────────────────────────────────────────

@@ -473,6 +473,17 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
 
         assert await git.resolve_remote(str(self.remote), branch="main") == "joidy-origin"
 
+    async def test_resolve_remote_keeps_origin_over_unrelated_branch_upstream(self):
+        """#770: when repo_url no longer matches (e.g. after rename), do not
+        switch to an unrelated tracking remote if origin is configured."""
+        git = GitService(self.vault)
+        await git.init()
+        await git.add_remote("https://github.com/alice/old-name.git")
+        await git._run("remote", "add", "upstream", "https://github.com/other/repo.git")
+        await git._run("config", "branch.main.remote", "upstream")
+
+        assert await git.resolve_remote("https://github.com/alice/new-name.git", branch="main") == "origin"
+
     async def test_sync_operations_use_resolved_joidy_origin(self):
         """#770 regression: pull/status/push must operate on the remote chosen
         by init_vault_repo, not on the unrelated pre-existing origin."""
