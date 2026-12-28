@@ -81,6 +81,10 @@ class TestHelpers(unittest.TestCase):
         ):
             assert _remote_identity(equivalent) == target, equivalent
         assert _remote_identity("https://github.com/Owner/Other.git") != target
+        assert _remote_identity("https://github.com/owner/repo.git") == target
+        assert _remote_identity("https://git.internal/team/Vault.git") != _remote_identity(
+            "https://git.internal/team/vault.git"
+        )
 
 
 @unittest.skipUnless(GIT, "git binary not available")

@@ -148,17 +148,18 @@ def _remote_identity(url: str) -> tuple[str, str, int | None, str]:
     """
     raw = url.strip()
 
-    def clean_path(path: str) -> str:
+    def clean_path(path: str, host: str = "") -> str:
         cleaned = path.strip().rstrip("/")
         if cleaned.lower().endswith(".git"):
             cleaned = cleaned[:-4]
-        return cleaned
+        return cleaned.lower() if host == "github.com" else cleaned
 
     scp = _SCP_STYLE_RE.match(raw)
     if scp:
         # user@host:owner/repo.git — the host is in group 1; the path is
         # everything after the first colon.
-        return ("net", scp.group(1).lower(), None, clean_path(raw.split(":", 1)[1]).lower())
+        host = scp.group(1).lower()
+        return ("net", host, None, clean_path(raw.split(":", 1)[1], host))
 
     normalized = ssh_to_https(raw)
     try:
@@ -170,7 +171,7 @@ def _remote_identity(url: str) -> tuple[str, str, int | None, str]:
         host = (parts.hostname or "").lower()
         if (parts.scheme == "https" and port == 443) or (parts.scheme == "http" and port == 80):
             port = None
-        return ("net", host, port, clean_path(parts.path.lstrip("/")).lower())
+        return ("net", host, port, clean_path(parts.path.lstrip("/"), host))
     if parts.scheme == "file":
         return ("local", "", None, clean_path(os.path.normpath(parts.path)))
     return ("local", "", None, clean_path(os.path.normpath(raw)))
