@@ -236,6 +236,7 @@
                 priorityClass(item),
                 {
                   google: item.kind === 'google',
+                  overlap: lanes > 1,
                   done: item.kind === 'task' && item.task.done,
                   dragging: item.kind === 'task' && draggedTaskId === item.task.id,
                 },
@@ -514,6 +515,16 @@
     font-size: 8px;
     opacity: 0.7;
     flex-shrink: 0;
+  }
+
+  /* In overlap lanes horizontal space is scarce: the time range must give
+     up space and ellipsize instead of forcing the title down to zero width. */
+  .tg-block.overlap .tg-block-time {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .tg-ghost {
