@@ -113,7 +113,7 @@ FULL_MESSAGE = {
                 "mimeType": "application/pdf",
                 "filename": "report.pdf",
                 "partId": "1",
-                "headers": [],
+                "headers": [{"name": "Content-ID", "value": "<report-cid@example>"}],
                 "body": {"attachmentId": "ATT1", "size": 2048},
             },
         ],
@@ -437,6 +437,7 @@ def test_get_message_detail(client, db_session, monkeypatch):
             "mime_type": "application/pdf",
             "size": 2048,
             "part_id": "1",
+            "content_id": "report-cid@example",
         }
     ]
 

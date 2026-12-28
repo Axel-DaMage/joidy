@@ -111,9 +111,10 @@ test.describe('Calendar — drag & drop', () => {
     await page.locator('.day-cell.today').dispatchEvent('drop', { dataTransfer });
 
     // Left the tray and now shows in today's day-detail (the month cell only
-    // renders the first 2 items, so assert via the day panel).
+    // renders the first 2 items, so assert via the day panel). Today is
+    // pre-selected on entry, so the detail panel is already open — clicking
+    // the selected day would toggle it closed.
     await expect(trayTask).toHaveCount(0);
-    await page.locator('.day-cell.today .day-num').click();
     await expect(
       page.locator('.day-detail .event-item .event-summary', { hasText: title })
     ).toBeVisible();

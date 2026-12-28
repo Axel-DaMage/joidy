@@ -169,6 +169,9 @@
       } else if (selectedAccountId === null || !list.some((a) => a.id === selectedAccountId)) {
         selectedAccountId = list[0].id;
       }
+      // Persist the resolved selection so the next mount can key the
+      // stale-while-revalidate caches before accounts finish loading.
+      savePref('gmail', 'accountId', selectedAccountId);
     } catch (e) {
       logger.error(e);
     }
@@ -197,6 +200,7 @@
     railOpen = false;
     if (selectedAccountId === accountId) return;
     selectedAccountId = accountId;
+    savePref('gmail', 'accountId', accountId);
     selected = null;
     messages = [];
     nextPageToken = null;
@@ -778,8 +782,18 @@
     if (!e.matches) railOpen = false;
   }
 
+  /** Paint the persisted status/list for the current account synchronously
+   * (#1948). With no cached status the loading spinner stays up; with one,
+   * the last known state is on screen before any network round-trip. */
+  function paintCachedState(): void {
+    const cachedStatus = loadGmailStatusCache(selectedAccountId);
+    status = cachedStatus;
+    statusLoading = cachedStatus === null;
+    restoreCachedList();
+  }
+
   // ── Lifecycle ──────────────────────────────────────────────────────────────
-  onMount(async () => {
+  onMount(() => {
     const savedWidth = loadPref<number | undefined>('gmail', 'railWidth', undefined, {
       isValid: (v) => Number.isFinite(Number(v)),
     });
@@ -792,18 +806,22 @@
     narrowMq.addEventListener('change', onNarrowChange);
     window.addEventListener('keydown', onGlobalKeydown);
 
-    // Accounts first — they decide which credential path status/list use.
-    await loadAccounts();
+    // Restore the last account selection first so the caches below key
+    // correctly — accounts resolve asynchronously and may still override it.
+    const savedAccountId = loadPref<number | null>('gmail', 'accountId', null, {
+      isValid: (v) => v === null || Number.isFinite(v),
+    });
+    if (savedAccountId !== null) selectedAccountId = savedAccountId;
     // Stale-while-revalidate (#1948): paint the last known status/list right
-    // away so re-entering the inbox never shows an empty page, then let
-    // loadStatus → refreshList revalidate everything in the background.
-    const cachedStatus = loadGmailStatusCache(selectedAccountId);
-    if (cachedStatus) {
-      status = cachedStatus;
-      statusLoading = false;
-    }
-    restoreCachedList();
-    void loadStatus();
+    // away — BEFORE awaiting loadAccounts — so re-entering the inbox never
+    // shows a loading flash, then let loadStatus → refreshList revalidate.
+    paintCachedState();
+    void loadAccounts().then(() => {
+      // Account resolution may have switched selectedAccountId (removed
+      // account, first-ever visit) — repaint caches for the real account.
+      if (selectedAccountId !== savedAccountId) paintCachedState();
+      void loadStatus();
+    });
   });
 
   onDestroy(() => {
@@ -1060,6 +1078,7 @@
           {#if selected}
             <GmailMessageView
               message={selected}
+              accountId={selectedAccountId}
               {canModify}
               {canSend}
               canStar={starSupported}

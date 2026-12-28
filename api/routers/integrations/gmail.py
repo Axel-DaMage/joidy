@@ -58,6 +58,7 @@ class GmailAttachmentMetaOut(BaseModel):
     mime_type: str | None = None
     size: int | None = None
     part_id: str | None = None
+    content_id: str | None = None
 
 
 class GmailMessageSummaryOut(BaseModel):

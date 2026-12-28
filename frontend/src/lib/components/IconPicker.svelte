@@ -68,17 +68,16 @@
 		display: flex;
 		align-items: center;
 		width: 100%;
-		background: rgba(255, 255, 255, 0.05);
-		border: 1px solid rgba(255, 255, 255, 0.1);
+		background: var(--bg);
+		border: 1px solid var(--border);
 		border-radius: var(--r);
 		padding: 0 12px;
-		transition: all 0.2s;
+		transition: border-color var(--t-fast, 0.15s);
 		box-sizing: border-box;
 	}
 
 	.search-box:focus-within {
 		border-color: var(--accent);
-		background: rgba(255, 255, 255, 0.08);
 	}
 
 
@@ -92,15 +91,16 @@
 		background: transparent;
 		border: none;
 		padding: 10px 8px;
-		color: white;
+		color: var(--text-primary);
 		outline: none;
 		font-family: inherit;
+		font-size: 12px;
 		box-sizing: border-box;
 	}
 
 	.count {
 		font-size: 0.7rem;
-		opacity: 0.4;
+		color: var(--text-muted);
 		flex-shrink: 0;
 	}
 
@@ -120,31 +120,32 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		background: rgba(255, 255, 255, 0.03);
-		border: 1px solid rgba(255, 255, 255, 0.05);
+		background: var(--bg);
+		border: 1px solid var(--border-light);
 		border-radius: var(--r);
-		color: rgba(255, 255, 255, 0.6);
+		color: var(--text-muted);
 		cursor: pointer;
-		transition: all 0.2s;
+		transition: all var(--t-fast, 0.15s);
 	}
 
 	.icon-btn:hover {
-		background: rgba(255, 255, 255, 0.1);
-		color: white;
-		border-color: rgba(255, 255, 255, 0.2);
+		background: var(--hover);
+		color: var(--text-primary);
+		border-color: var(--border);
 	}
 
 	.icon-btn.active {
-		background: rgba(255, 255, 255, 0.15);
-		color: white;
-		border-color: rgba(255, 255, 255, 0.4);
+		background: color-mix(in srgb, var(--accent) 18%, transparent);
+		color: var(--text-primary);
+		border-color: var(--accent);
 	}
 
 	.loading-trigger {
 		grid-column: 1 / -1;
 		text-align: center;
 		padding: 20px;
-		opacity: 0.2;
+		color: var(--text-muted);
+		opacity: 0.6;
 	}
 
 	/* Hide scrollbar for Chrome, Safari and Opera */

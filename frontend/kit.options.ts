@@ -95,8 +95,10 @@ export const kitOptions: Config = {
       'style-src': ['self', 'unsafe-inline'],
       // /uploads images are served by the API origin (any port inside the
       // fallback range, #1487); data:/blob: cover TipTap previews and
-      // generated share images.
-      'img-src': ['self', 'data:', 'blob:', ...apiImageSources],
+      // generated share images. https: covers remote images inside the
+      // sandboxed Gmail message frame — senders host them on arbitrary
+      // domains, same trade-off every webmail client makes.
+      'img-src': ['self', 'data:', 'blob:', 'https:', ...apiImageSources],
       // Self-hosted Geist fonts in static/fonts.
       'font-src': ['self'],
       // 'self' (same-origin fetches + service worker) + the API origin +
@@ -112,7 +114,9 @@ export const kitOptions: Config = {
       'child-src': ['self', 'blob:'],
       'manifest-src': ['self'],
       'object-src': ['none'],
-      'frame-src': ['none'],
+      // blob: hosts the sandboxed iframe document that renders inbound
+      // Gmail HTML (scripts disabled via the sandbox attribute).
+      'frame-src': ['self', 'blob:'],
       'base-uri': ['self'],
       'form-action': ['self'],
       'frame-ancestors': ['none'],
