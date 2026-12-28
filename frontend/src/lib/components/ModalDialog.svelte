@@ -12,6 +12,7 @@
     footerAlign = 'end',
     titleAlign = 'left',
     portal = false,
+    bodyClass = '',
     onClose,
     children,
     footer,
@@ -22,6 +23,9 @@
     footerAlign?: 'start' | 'center' | 'end';
     titleAlign?: 'left' | 'center';
     portal?: boolean;
+    /** Extra class on .modal-body — e.g. a flex-column body that lets a
+     * child (icon grid) fill the available height and scroll internally. */
+    bodyClass?: string;
     onClose?: () => void;
     children?: import('svelte').Snippet;
     footer?: import('svelte').Snippet;
@@ -74,7 +78,7 @@
           <X size={18} />
         </button>
       </div>
-      <div class="modal-body">
+      <div class={['modal-body', bodyClass]}>
         {@render children?.()}
       </div>
       {#if footer}
@@ -157,6 +161,20 @@
     padding: 20px;
     overflow-y: auto;
     flex: 1;
+  }
+
+  /* Opt-in body variant (bodyClass="customize-body"): flex column so a
+     child — e.g. the lazy icon grid — fills the remaining height and
+     scrolls internally instead of stretching the whole dialog. */
+  :global(.modal-body.customize-body) {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  :global(.modal-body.customize-body .icon-picker) {
+    flex: 1;
+    min-height: 260px;
+    height: auto;
   }
 
   .modal-footer {

@@ -350,8 +350,25 @@ def _extract_bodies(payload: dict[str, Any]) -> tuple[str | None, str | None, bo
     return text_body, html_body, truncated
 
 
+def _part_header_map(part: dict[str, Any]) -> dict[str, str]:
+    """Lowercased header name → value for a single MIME part."""
+    headers: dict[str, str] = {}
+    for item in part.get("headers") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip().lower()
+        value = item.get("value")
+        if name and value is not None and name not in headers:
+            headers[name] = str(value)
+    return headers
+
+
 def _extract_attachments(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    """Attachment metadata for every MIME part that carries an attachmentId."""
+    """Attachment metadata for every MIME part that carries an attachmentId.
+
+    ``content_id`` is surfaced so the frontend can resolve ``cid:`` inline
+    images in HTML bodies to real attachment downloads.
+    """
     out: list[dict[str, Any]] = []
     for part in _walk_parts(payload):
         body = part.get("body") or {}
@@ -359,6 +376,9 @@ def _extract_attachments(payload: dict[str, Any]) -> list[dict[str, Any]]:
         if not attachment_id:
             continue
         filename = part.get("filename") or ""
+        content_id = (
+            _part_header_map(part).get("content-id", "").strip().strip("<>").strip() or None
+        )
         out.append(
             {
                 "attachment_id": attachment_id,
@@ -366,6 +386,7 @@ def _extract_attachments(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 "mime_type": part.get("mimeType") or "application/octet-stream",
                 "size": body.get("size"),
                 "part_id": part.get("partId"),
+                "content_id": content_id,
             }
         )
     return out

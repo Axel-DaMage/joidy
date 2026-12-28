@@ -443,9 +443,21 @@
   });
 
   onMount(() => {
+    // Entering the page always lands on today: the persisted cursor/selected
+    // day only matter for in-session navigation — a selection saved days ago
+    // must not greet the user on return. A ?date= deep-link still wins
+    // because consumeDateParam runs right after.
+    if (!locked) {
+      anchorKey = currentDayKey();
+      selectedDay = currentDayKey();
+    }
     // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
     // consume a direct-load deep-link here (same caveat as routes/notes).
     consumeDateParam(page.url);
+    // Stale-while-revalidate: paint the last fetched slice for this range
+    // before the network round-trips so re-entry never flashes a blank
+    // loading state; refresh() below revalidates in the background.
+    data.hydrateFromCache();
     void (async () => {
       await data.refresh();
       await data.loadAuxiliary();

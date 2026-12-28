@@ -304,8 +304,8 @@ describe('/notes — note editor', () => {
   it('opens and closes the icon customizer', async () => {
     await openEditor();
     await click('.note-icon-btn[aria-label="Personalizar icono"]');
-    await waitFor(() => expect(find('.folder-modal-title', 'Personalizar icono')).not.toBeNull());
-    await click('.folder-modal-btns button', 'Cerrar');
-    await waitFor(() => expect(find('.folder-modal-title')).toBeNull());
+    await waitFor(() => expect(find('.modal-title', 'Personalizar icono')).not.toBeNull());
+    await click('.modal-footer button', 'Cerrar');
+    await waitFor(() => expect(find('.modal-title')).toBeNull());
   });
 });

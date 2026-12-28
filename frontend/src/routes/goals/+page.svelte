@@ -14,6 +14,7 @@
     type Note,
   } from '$lib/api';
   import {
+    goPlanningToday,
     jumpToPlanningDay,
     loadAssignmentsForDate,
     planningSelectedDay,
@@ -65,6 +66,9 @@
       activeId: currentTab,
       onSelect: (id) => {
         if (id === 'editor' || id === 'inbox' || id === 'planning' || id === 'history') {
+          // Entering the planning surface always lands on today — the
+          // persisted selection only matters inside the session.
+          if (id === 'planning' && currentTab !== 'planning') goPlanningToday();
           currentTab = id;
         }
       },
@@ -243,6 +247,10 @@
 
     })();
 
+    // Entering the planning surface always lands on today — a selection
+    // persisted days ago must not greet the user on return. Runs before
+    // consumeDeepLinkParams so a ?date= deep-link still wins.
+    if (currentTab === 'planning') goPlanningToday();
     // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
     // consume a direct-load deep-link here (same caveat as routes/notes).
     // Runs after the pref restore above so the URL param wins over the
@@ -457,7 +465,11 @@
     const validDate = dateParam !== null && ISO_DAY.test(dateParam);
     if (!validTab && !validDate && !wantsNew) return;
     lastDeepLinkHref = url.href;
-    if (validTab) currentTab = tabParam as GoalsTab;
+    if (validTab) {
+      currentTab = tabParam as GoalsTab;
+      // ?tab=planning without a date is still an "enter" — land on today.
+      if (tabParam === 'planning' && !validDate) goPlanningToday();
+    }
     if (validDate && dateParam) selectPlanningDay(dateParam);
     if (dateParam !== null || wantsNew) stripDeepLinkParams(url, ['date', 'new']);
   }

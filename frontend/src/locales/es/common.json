@@ -1692,6 +1692,9 @@
     "tagPlaceholder": "+ etiqueta...",
     "dismissSuggestion": "Descartar sugerencia",
     "recoverPrompt": "¿Recuperar borrador no guardado?",
+    "draftRestored": "Borrador restaurado",
+    "undoRestore": "Deshacer",
+    "dismissNotice": "Descartar",
     "previewEmpty": "Escribe algo para ver el preview..."
   },
   "goalEditor": {

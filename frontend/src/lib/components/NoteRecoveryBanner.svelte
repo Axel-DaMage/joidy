@@ -4,19 +4,31 @@
 
   interface Props {
     show: boolean;
-    onApply: () => void;
+    /** Prompt mode (default): offer to restore a found draft. */
+    restored?: boolean;
+    onApply?: () => void;
+    /** Restored mode only: revert the just-applied draft. */
+    onUndo?: () => void;
     onDismiss: () => void;
   }
 
-  const { show = $bindable(), onApply, onDismiss }: Props = $props();
+  const { show = $bindable(), restored = false, onApply, onUndo, onDismiss }: Props = $props();
 </script>
 
 {#if show}
   <div class="recovery-banner">
     <RotateCcw size={12} />
-    <span>{$t('noteEditor.recoverPrompt')}</span>
-    <button class="recovery-btn" onclick={onApply}>{$t('noteEditor.recover')}</button>
-    <button class="recovery-btn secondary" onclick={onDismiss}>{$t('noteEditor.discard')}</button>
+    {#if restored}
+      <span>{$t('noteEditor.draftRestored')}</span>
+      {#if onUndo}
+        <button class="recovery-btn" onclick={onUndo}>{$t('noteEditor.undoRestore')}</button>
+      {/if}
+      <button class="recovery-btn secondary" onclick={onDismiss}>{$t('noteEditor.dismissNotice')}</button>
+    {:else}
+      <span>{$t('noteEditor.recoverPrompt')}</span>
+      <button class="recovery-btn" onclick={onApply}>{$t('noteEditor.recover')}</button>
+      <button class="recovery-btn secondary" onclick={onDismiss}>{$t('noteEditor.discard')}</button>
+    {/if}
   </div>
 {/if}
 
