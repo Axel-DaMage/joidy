@@ -240,7 +240,15 @@ describe('SettingsPanel — sección Git Sync', () => {
   });
 
   it('expone «Git Sync» como entrada propia del rail', async () => {
-    const { getByText } = render(SettingsPanel, { section: 'git-sync', onClose: vi.fn() });
+    const { getByText, queryByText } = render(SettingsPanel, {
+      section: 'git-sync',
+      onClose: vi.fn(),
+    });
     await waitFor(() => expect(getByText('settings.nav.git-sync')).toBeTruthy());
+    // Git Sync tiene sus propios botones de guardado; el footer global de /config no debe aparecer ni dispararse con Ctrl+S.
+    expect(queryByText('common.save')).toBeNull();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(apiMock.config.update).not.toHaveBeenCalled();
   });
 });

@@ -125,7 +125,7 @@
     // window listener dies with the page. Keep guarding on configLoaded so a
     // Ctrl+S fired before GET /config resolves can't post secret fields that
     // are always '' client-side.
-    if (!configLoaded) return;
+    if (!configLoaded || section === 'git-sync') return;
     if ((e.ctrlKey || e.metaKey) && e.key === 's') {
       e.preventDefault();
       saveConfig();
@@ -379,25 +379,27 @@
       </div>
     {/if}
 
-    <div class="settings-footer">
-      <p class="settings-save-hint">{$t('settings.saveHint')}</p>
-      {#if configMessage}
-        <span class="config-message-footer error">{configMessage}</span>
-      {/if}
-      <button
-        class={['save-config-btn', { saved: configSaved }]}
-        onclick={saveConfig}
-        disabled={configSaving}
-      >
-        {#if configSaving}
-          {$t('common.saving')}
-        {:else if configSaved}
-          <CircleCheckBig size={12} /> {$t('common.saved')}
-        {:else}
-          <Save size={12} /> {$t('common.save')}
+    {#if section !== 'git-sync'}
+      <div class="settings-footer">
+        <p class="settings-save-hint">{$t('settings.saveHint')}</p>
+        {#if configMessage}
+          <span class="config-message-footer error">{configMessage}</span>
         {/if}
-      </button>
-    </div>
+        <button
+          class={['save-config-btn', { saved: configSaved }]}
+          onclick={saveConfig}
+          disabled={configSaving}
+        >
+          {#if configSaving}
+            {$t('common.saving')}
+          {:else if configSaved}
+            <CircleCheckBig size={12} /> {$t('common.saved')}
+          {:else}
+            <Save size={12} /> {$t('common.save')}
+          {/if}
+        </button>
+      </div>
+    {/if}
   </div>
 </div>
 
