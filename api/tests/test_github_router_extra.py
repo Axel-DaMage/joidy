@@ -470,6 +470,67 @@ def test_my_pulls_username_mode_and_empty(client, monkeypatch):
     assert resp.json()["pulls"] == []
 
 
+def test_github_activity_searches_involves_closed_since(client, monkeypatch):
+    """/activity backs the status-bar digest: involves: (own PRs included),
+    closed:>= date qualifier and updated sort — unlike the assigned,
+    created-sorted /issues|/pulls lists."""
+    _token_mode(monkeypatch)
+    queries: list[tuple[str, str]] = []
+
+    pr_item = _search_item(
+        7, repo="octocat/R1", state="closed",
+        closed_at="2026-12-28T10:00:00Z",
+        pull_request={"merged_at": "2026-12-28T10:00:00Z"},
+    )
+    issue_item = _search_item(
+        3, repo="octocat/R2", state="closed",
+        closed_at="2026-12-28T09:00:00Z",
+    )
+
+    def _get(url, **kwargs):
+        params = kwargs.get("params") or {}
+        if "/search/issues" in url:
+            q = params.get("q", "")
+            queries.append((q, params.get("sort", "")))
+            if q.startswith("type:pr"):
+                return _resp({"total_count": 1, "items": [pr_item]})
+            return _resp({"total_count": 1, "items": [issue_item]})
+        if url.endswith("/user"):
+            return _resp({"login": "octocat"})
+        raise AssertionError(f"unexpected GET {url}")
+
+    get = AsyncMock(side_effect=_get)
+    with patch("httpx.AsyncClient.get", new=get):
+        resp = client.get(f"{GH}/activity", params={"since": "2026-12-27T00:00:00Z"})
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["prs"][0]["number"] == 7
+    assert data["prs"][0]["merged_at"] == "2026-12-28T10:00:00Z"
+    assert data["prs"][0]["closed_at"] == "2026-12-28T10:00:00Z"
+    assert data["prs"][0]["repo"] == "octocat/R1"
+    assert data["issues"][0]["number"] == 3
+    assert data["issues"][0]["closed_at"] == "2026-12-28T09:00:00Z"
+
+    pr_q = next(q for q, _ in queries if q.startswith("type:pr"))
+    issue_q = next(q for q, _ in queries if q.startswith("type:issue"))
+    for q in (pr_q, issue_q):
+        assert "involves:octocat" in q
+        assert "is:closed" in q
+        assert "closed:>=2026-12-27" in q
+    assert all(sort == "updated" for _, sort in queries)
+
+
+def test_github_activity_error_is_502(client, monkeypatch):
+    """Upstream failure surfaces as 502 so the client keeps its watermark and
+    retries the window instead of silently advancing past missed changes."""
+    _token_mode(monkeypatch)
+    get = AsyncMock(side_effect=RuntimeError("api down"))
+    with patch("httpx.AsyncClient.get", new=get):
+        resp = client.get(f"{GH}/activity", params={"since": "2026-12-27T00:00:00Z"})
+    assert resp.status_code == 502
+
+
 # ─── repo-scoped issues / comments / pulls / commits ─────────────────────────
 
 

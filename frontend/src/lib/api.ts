@@ -2117,6 +2117,42 @@ export const api = {
         undefined,
         opts
       ),
+    // State changes (closed/merged) since a timestamp — backs the status-bar
+    // digest pill. `involves:` + `closed:>=` server-side so the user's own
+    // merged PRs and older items are covered, unlike the assigned lists.
+    activity: (
+      since: string,
+      opts?: RequestOptions
+    ) =>
+      req<{
+        prs: {
+          id: number;
+          number: number;
+          title: string;
+          repo: string;
+          url: string;
+          state: string;
+          draft: boolean;
+          merged_at?: string | null;
+          closed_at?: string | null;
+          updated_at: string;
+          author?: string;
+        }[];
+        issues: {
+          id: number;
+          number: number;
+          title: string;
+          repo: string;
+          url: string;
+          state: string;
+          closed_at?: string | null;
+          updated_at: string;
+          author?: string;
+        }[];
+      }>('GET', `/integrations/github/activity?since=${encodeURIComponent(since)}`,
+        undefined,
+        opts
+      ),
     repos: (optsOrPage?: RequestOptions | number, perPage: number = 30, opts?: RequestOptions) => {
       const isPage = typeof optsOrPage === 'number';
       const page = isPage ? optsOrPage : 1;
