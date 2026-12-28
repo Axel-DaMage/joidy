@@ -124,6 +124,20 @@ def run(argv: list[str]) -> int:
     return proc.returncode
 
 
+def _resolve_env_file(proj: Path) -> Path | None:
+    """Locate the compose ``.env`` file, matching ``scripts/joidy.sh`` resolution."""
+    if (proj / ".env").is_file():
+        return proj / ".env"
+    cfg_dir = os.environ.get("JOIDY_CONFIG_DIR")
+    if cfg_dir and (Path(cfg_dir) / ".env").is_file():
+        return Path(cfg_dir) / ".env"
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    user_cfg = Path(xdg) / "joidy" if xdg else Path.home() / ".config" / "joidy"
+    if (user_cfg / ".env").is_file():
+        return user_cfg / ".env"
+    return None
+
+
 def status_json() -> None:
     """Emit ``docker compose ps`` as a JSON array (agent-facing ``joidy status --json``)."""
     proj = project_dir()
@@ -132,9 +146,14 @@ def status_json() -> None:
             "Joidy project dir not found — set JOIDY_DIR or create ~/.config/joidy/path",
             output.EXIT_USAGE,
         )
+    cmd = ["docker", "compose"]
+    env_file = _resolve_env_file(proj)
+    if env_file is not None and env_file != proj / ".env":
+        cmd.extend(["--env-file", str(env_file)])
+    cmd.extend(["ps", "--format", "json"])
     try:
         proc = subprocess.run(  # noqa: S603
-            ["docker", "compose", "ps", "--format", "json"],  # noqa: S607
+            cmd,
             cwd=proj,
             check=False,
             capture_output=True,
