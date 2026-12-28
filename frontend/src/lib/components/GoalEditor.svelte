@@ -6,16 +6,14 @@
   //   <768px     single column with a tab bar to switch panes
   // Panes (GoalEditorContent / GoalPropertiesPanel) read and write the store
   // directly — no prop drilling past one level.
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
                           import 'highlight.js/styles/github-dark.css';
   import { api, type Goal, type GoalContext, type Note, type Tag as TagType } from '$lib/api';
   import { t } from 'svelte-i18n';
   import { logger } from '$lib/utils/logger';
   import { createTimerRegistry } from '$lib/utils/timer';
-  import { loadDraft, persistDraft, clearDraft } from '$lib/utils/noteDrafts';
   import { goalEditor, type GoalEditorPane } from '$lib/stores/goalEditor.svelte';
-  import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
   import GoalEditorContent from './GoalEditorContent.svelte';
   import GoalPropertiesPanel from './GoalPropertiesPanel.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
@@ -131,56 +129,16 @@
     }
   }
 
-  // ── Autosave & drafts (#1129) ──────────────────────────────────────────────
+  // ── Autosave ───────────────────────────────────────────────────────────────
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
-  let showRecoveryPrompt = $state(false);
-  let recoveredDraft = $state<{ title: string; content: string; tags: string[] } | null>(null);
-
-  const draftKey = $derived(goal ? `joidy-goal-draft-${goal.id}` : null);
-
-  function saveDraft() {
-    if (!draftKey) return;
-    // Persist even with an empty title: content typed before the goal is
-    // titled must survive a reload (recovered via the banner).
-    persistDraft(draftKey, {
-      title: goalEditor.title.trim(),
-      content: goalEditor.content,
-      tags: [],
-    });
-  }
 
   function triggerAutosave() {
     goalEditor.hasUnsavedChanges = true;
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(() => {
-      saveDraft();
       if (goalEditor.title.trim()) handleSave();
       else goalEditor.hasUnsavedChanges = false;
     }, AUTOSAVE_DELAY);
-  }
-
-  onMount(() => {
-    const draft = loadDraft(draftKey);
-    if (draft && draft.content !== goalEditor.content) {
-      recoveredDraft = draft;
-      showRecoveryPrompt = true;
-    }
-  });
-
-  function applyDraft() {
-    if (recoveredDraft) {
-      goalEditor.title = recoveredDraft.title;
-      goalEditor.content = recoveredDraft.content;
-      showRecoveryPrompt = false;
-      recoveredDraft = null;
-      triggerAutosave();
-    }
-  }
-
-  function dismissDraft() {
-    showRecoveryPrompt = false;
-    recoveredDraft = null;
-    if (draftKey) clearDraft(draftKey);
   }
 
   // Browser-level guard: warn before closing the tab with unsaved work.
@@ -205,7 +163,6 @@
     if (typeof document !== 'undefined') document.body.classList.remove('zen-mode-active');
     timers.clearAll();
     clearTimeout(autosaveTimer);
-    saveDraft();
   });
 
   // charCount is O(1) — instant. wordCount splits the whole document per
@@ -227,7 +184,6 @@
     onSave?.({ title: goalEditor.title.trim(), content: goalEditor.content });
     goalEditor.saving = false;
     goalEditor.saved = true;
-    if (draftKey) clearDraft(draftKey);
     goalEditor.hasUnsavedChanges = false;
     timers.timeout(() => (goalEditor.saved = false), 2000);
   }
@@ -271,12 +227,6 @@
 <svelte:window onkeydown={onKeydown} onbeforeunload={handleBeforeUnload} />
 
 <div class={['editor-shell', { 'zen-mode': goalEditor.zenMode }]}>
-  <NoteRecoveryBanner
-    bind:show={showRecoveryPrompt}
-    onApply={applyDraft}
-    onDismiss={dismissDraft}
-  />
-
   {#if !goalEditor.zenMode}
     <div class="toolbar">
       <div class="toolbar-left">

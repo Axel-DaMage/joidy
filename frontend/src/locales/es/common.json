@@ -1639,8 +1639,6 @@
     "retry": "Reintentar"
   },
   "noteEditor": {
-    "recover": "Recuperar",
-    "discard": "Descartar",
     "prevNote": "Nota anterior (Alt + ←)",
     "nextNote": "Siguiente nota (Alt + →)",
     "prevNoteShort": "Nota anterior",
@@ -1690,10 +1688,6 @@
     "titlePlaceholder": "Título de la nota...",
     "tagPlaceholder": "+ etiqueta...",
     "dismissSuggestion": "Descartar sugerencia",
-    "recoverPrompt": "¿Recuperar borrador no guardado?",
-    "draftRestored": "Borrador restaurado",
-    "undoRestore": "Deshacer",
-    "dismissNotice": "Descartar",
     "previewEmpty": "Escribe algo para ver el preview..."
   },
   "goalEditor": {

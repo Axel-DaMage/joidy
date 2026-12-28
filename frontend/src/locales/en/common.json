@@ -1639,8 +1639,6 @@
     "retry": "Retry"
   },
   "noteEditor": {
-    "recover": "Recover",
-    "discard": "Discard",
     "prevNote": "Previous note (Alt + ←)",
     "nextNote": "Next note (Alt + →)",
     "prevNoteShort": "Previous note",
@@ -1690,10 +1688,6 @@
     "titlePlaceholder": "Note title...",
     "tagPlaceholder": "+ tag...",
     "dismissSuggestion": "Dismiss suggestion",
-    "recoverPrompt": "Recover unsaved draft?",
-    "draftRestored": "Draft restored",
-    "undoRestore": "Undo",
-    "dismissNotice": "Dismiss",
     "previewEmpty": "Write something to see the preview..."
   },
   "goalEditor": {

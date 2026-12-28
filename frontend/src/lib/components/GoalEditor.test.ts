@@ -9,7 +9,6 @@ vi.mock('$lib/utils/motion', () => ({
 
 vi.mock('./GoalEditorContent.svelte', () => ({ default: () => null }));
 vi.mock('./GoalPropertiesPanel.svelte', () => ({ default: () => null }));
-vi.mock('./NoteRecoveryBanner.svelte', () => ({ default: () => null }));
 
 import GoalEditor from './GoalEditor.svelte';
 import { goalEditor } from '$lib/stores/goalEditor.svelte';

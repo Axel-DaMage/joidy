@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import 'highlight.js/styles/github-dark.css';
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
   import NoteTagsBar from './NoteTagsBar.svelte';
   import NoteEditorContent from './NoteEditorContent.svelte';
   import NoteTitleRow from './NoteTitleRow.svelte';
-  import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
   import NoteShareModal from './NoteShareModal.svelte';
   import PromptDialog from './PromptDialog.svelte';
   import type { CollabStatus, CollabUser } from '$lib/utils/collab';
@@ -16,13 +15,11 @@
   import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
   import { computeFormatEdit, applyWysiwygFormat, insertTextAt } from '$lib/utils/markdownFormat';
   import { UndoHistory } from '$lib/utils/undoHistory';
-  import { loadDraft, persistDraft, clearDraft } from '$lib/utils/noteDrafts';
   import { handleEditorKeydown } from '$lib/utils/editorKeys';
   import { t } from 'svelte-i18n';
   import type WysiwygEditor from './WysiwygEditor.svelte';
 
   const AUTOSAVE_DELAY = 2000;
-  const DRAFT_PREFIX = 'joidy-draft-';
 
   interface NoteEditorProps {
     note?: Note | null;
@@ -64,9 +61,8 @@
   // dependency — user edits to content/tags no longer reset the editor.
   //
   // syncedNoteId guards refetches of the SAME note: once the user has
-  // unsaved work (including a just-applied draft), a refreshed `note`
-  // object must not clobber the editor back to server state — that was the
-  // "Recover does nothing" bug.
+  // unsaved work, a refreshed `note` object must not clobber the editor back
+  // to server state.
   let syncedNoteId = $state<number | null>(null);
   $effect(() => {
     const n = note;
@@ -115,15 +111,10 @@
   let aiTimeout: ReturnType<typeof setTimeout>;
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   let hasUnsavedChanges = $state(false);
-  let showRecoveryPrompt = $state(false);
-  let recoveredDraft = $state<{ title: string; content: string; tags: string[] } | null>(null);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
   let collaborators = $state<CollabUser[]>([]);
   let collabStatus = $state<CollabStatus>('disabled');
   let shareModalOpen = $state(false);
-
-  // New notes (note === null) also get a draft slot so untitled content is never lost (#1129). It is cleared in handleSave once the note is created with a real title.
-  const draftKey = $derived(note ? `${DRAFT_PREFIX}${note.id}` : `${DRAFT_PREFIX}new`);
 
   const history = new UndoHistory();
 
@@ -242,146 +233,14 @@
     return a.length === b.length && a.every((t) => b.includes(t));
   }
 
-  /**
-   * Editor state as it looks right after the note→editor sync: server tags
-   * PLUS the tags extracted from the content (the sync effect merges them
-   * in). Comparing drafts/editor state against raw `note.tags` would flag
-   * every note with inline `# Tags:` markers as "changed" — phantom drafts.
-   */
-  function serverBaseline(): { title: string; content: string; tags: string[] } | null {
-    if (!note) return null;
-    const tags = [...(note.tags || [])];
-    for (const t of extractTagsFromContent(note.content ?? '')) {
-      if (!tags.includes(t)) tags.push(t);
-    }
-    return {
-      title: (note.title ?? '').trim(),
-      content: note.content ?? '',
-      tags,
-    };
-  }
-
-  /** True when the editor fields hold nothing the server does not already
-   * have — persisting a draft then would only resurrect the recovery
-   * banner on the next open for a note nobody changed. */
-  function editorMatchesServer(): boolean {
-    const baseline = serverBaseline();
-    if (!baseline) {
-      return !title.trim() && !content.trim() && tags.length === 0;
-    }
-    return (
-      title.trim() === baseline.title &&
-      content === baseline.content &&
-      sameTags(tags, baseline.tags)
-    );
-  }
-
-  function saveDraft() {
-    if (!draftKey) return;
-    if (editorMatchesServer()) return;
-    // Persist even with an empty title (#1129): content typed before the note
-    // is titled must survive a reload (recovered via the banner).
-    persistDraft(draftKey, { title: title.trim(), content, tags });
-  }
-
   function triggerAutosave() {
     hasUnsavedChanges = true;
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(() => {
-      saveDraft();
       if (title.trim()) handleSave();
       else hasUnsavedChanges = false;
     }, AUTOSAVE_DELAY);
   }
-
-  onMount(() => {
-    const draft = loadDraft(draftKey);
-    if (!draft) return;
-    // A draft older than the server note means a vault sync or another device
-    // already moved past it — offering it back would resurrect stale content
-    // and is what made the recovery banner appear for nothing (#1947). Only
-    // genuinely newer drafts (crash before the autosave landed) earn the prompt.
-    const serverUpdated = note ? Date.parse(note.updated_at) : NaN;
-    if (draft.savedAt > 0 && !Number.isNaN(serverUpdated) && draft.savedAt < serverUpdated) {
-      clearDraft(draftKey);
-      return;
-    }
-    // Compare the draft against the SERVER baseline (same shape the
-    // note→editor sync produces), not the live editor fields: at mount
-    // `content` may still be '' because the sync effect has not run yet,
-    // which made every draft look different and the banner appear "out of
-    // nowhere". A draft identical to the saved note is dropped instead of
-    // prompted.
-    const baseline = serverBaseline();
-    // loadDraft only guarantees `content` is truthy — normalize the rest so
-    // a hand-edited/corrupt localStorage entry cannot crash the comparison.
-    const draftTags = Array.isArray(draft.tags) ? draft.tags : [];
-    const draftTitle = typeof draft.title === 'string' ? draft.title.trim() : '';
-    const draftContent = typeof draft.content === 'string' ? draft.content : '';
-    const baselineTags = baseline?.tags ?? [];
-    const sameTags =
-      draftTags.length === baselineTags.length &&
-      draftTags.every((tg) => baselineTags.includes(tg));
-    if (
-      draftContent === (baseline?.content ?? '') &&
-      draftTitle === (baseline?.title ?? '') &&
-      sameTags
-    ) {
-      clearDraft(draftKey);
-      return;
-    }
-    recoveredDraft = { title: draftTitle, content: draftContent, tags: draftTags };
-    showRecoveryPrompt = true;
-  });
-
-  // Snapshot of the editor state before a draft was applied — powers the
-  // "Draft restored → Undo" notice so a bad recovery is never a dead end.
-  let restoreUndo = $state<{ title: string; content: string; tags: string[] } | null>(null);
-  let showRestoreUndo = $state(false);
-
-  function applyDraft() {
-    if (recoveredDraft) {
-      restoreUndo = { title, content, tags: [...tags] };
-      title = recoveredDraft.title;
-      content = recoveredDraft.content;
-      tags = [...recoveredDraft.tags];
-      showRecoveryPrompt = false;
-      recoveredDraft = null;
-      showRestoreUndo = true;
-      triggerAutosave();
-    }
-  }
-
-  function undoRestore() {
-    if (!restoreUndo) return;
-    title = restoreUndo.title;
-    content = restoreUndo.content;
-    tags = [...restoreUndo.tags];
-    restoreUndo = null;
-    showRestoreUndo = false;
-    triggerAutosave();
-  }
-
-  function dismissDraft() {
-    showRecoveryPrompt = false;
-    recoveredDraft = null;
-    if (draftKey) clearDraft(draftKey);
-  }
-
-  onDestroy(() => {
-    clearTimeout(aiTimeout);
-    clearTimeout(autosaveTimer);
-    history.clear();
-    clearTimeout(savedTimer);
-    // Only re-persist what the server does not have yet: an unconditional
-    // write here resurrected drafts handleSave had just cleared (e.g. the
-    // `joidy-draft-new` slot after note creation), making the recovery
-    // banner reappear for notes that were already saved (#1947). Untitled
-    // notes keep their draft slot (#1129) as long as there is content.
-    if (draftKey && !editorMatchesServer()) {
-      saveDraft();
-    }
-  });
 
   // Browser-level guard (#1129): warn before closing the tab with unsaved work.
   function handleBeforeUnload(e: BeforeUnloadEvent) {
@@ -399,7 +258,6 @@
     onSave?.({ title: title.trim(), content, tags });
     saving = false;
     saved = true;
-    clearDraft(draftKey);
     hasUnsavedChanges = false;
     clearTimeout(savedTimer);
     savedTimer = setTimeout(() => (saved = false), 2000);
@@ -508,18 +366,6 @@
 <svelte:window onkeydown={onKeydown} onbeforeunload={handleBeforeUnload} />
 
 <div class={['editor-shell', { 'zen-mode': zenMode }]}>
-  <NoteRecoveryBanner
-    bind:show={showRecoveryPrompt}
-    onApply={applyDraft}
-    onDismiss={dismissDraft}
-  />
-  <NoteRecoveryBanner
-    bind:show={showRestoreUndo}
-    restored
-    onUndo={undoRestore}
-    onDismiss={() => (showRestoreUndo = false)}
-  />
-
   <!-- Toolbar -->
   <NoteEditorToolbar
     {note}
