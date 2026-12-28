@@ -245,7 +245,6 @@ export interface GoalsUserSettingsPrefs {
   editorSearch: string | undefined;
   editorContextFilter: GoalContext | null;
   historyState: HistoryStateFilter | null;
-  historyGoalId: number | null;
   historyRangeDays: number | null;
 }
 
@@ -300,7 +299,6 @@ export function restoreGoalsUserSettings(): GoalsUserSettingsPrefs {
     savedHistState && (HISTORY_STATE_FILTERS as readonly string[]).includes(savedHistState)
       ? (savedHistState as HistoryStateFilter)
       : null;
-  const historyGoalId = typeof saved?.historyGoalId === 'number' ? saved.historyGoalId : null;
   const historyRangeDays =
     typeof saved?.historyRangeDays === 'number' &&
     (HISTORY_RANGE_OPTIONS as readonly number[]).includes(saved.historyRangeDays)
@@ -313,7 +311,6 @@ export function restoreGoalsUserSettings(): GoalsUserSettingsPrefs {
     editorSearch,
     editorContextFilter,
     historyState,
-    historyGoalId,
     historyRangeDays,
   };
 }
