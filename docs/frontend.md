@@ -71,7 +71,6 @@ contenido puede estar dev-gated (requieren Dev Mode, localStorage
 | `/notes` | `routes/notes/+page.svelte` | Sí | ready | Gestión de notas: lista, editor markdown, tags, vault |
 | `/goals` | `routes/goals/+page.svelte` | Sí | ready | Objetivos: inbox, nuevo, planning, editor e historial (tabs vía `appHeaderTabs`) |
 | `/goals/[id]` | `routes/goals/[id]/+page.svelte` | No | ready | Detalle/ajustes de un objetivo (`GoalSettingsModal`) |
-| `/goals/ejecucion` | `routes/goals/ejecucion/+page.svelte` | No | ready | Modo ejecución de objetivos (hero, timer, notas, `SacredCalendar`) |
 | `/goals/review` | `routes/goals/review/+page.svelte` | No | ready | Flujo de revisión de objetivos (`GoalReviewFlow`) |
 | `/streaks` | `routes/streaks/+page.svelte` | Sí | ready | Rachas personales: lista, detalle, heatmap, check-in, freeze |
 | `/calendar` | `routes/calendar/+page.svelte` | Sí | ready | Calendario de planificación (vistas mes/semana/día/año, eventos, goals) |
@@ -109,7 +108,7 @@ GalaxyModule, MountainModule, OrbitModule vía `home/ModuleCarousel`), widgets
 
 ### 2.3 /goals — Objetivos
 
-**Archivo:** `routes/goals/+page.svelte` + sub-rutas `[id]`, `ejecucion`, `review`
+**Archivo:** `routes/goals/+page.svelte` + sub-rutas `[id]`, `review`
 
 Tabs gestionados por `appHeaderTabs`: inbox (`GoalInbox`), nuevo
 (`goals/NewGoalPanel`), planning (`goals/PlanningTab`), editor
@@ -155,7 +154,7 @@ Rail de secciones + contenido; cada sección usa `SettingsSection` y un
 
   <footer>
     <!-- Status bar: StatusBarTimers, StatusBarGitHub, accesos a /timers,
-         /calendar, /goals/ejecucion, /streaks -->
+         /calendar, /streaks -->
   </footer>
 </div>
 ```
@@ -266,52 +265,48 @@ paneles (ver 7.3).
 `ContactAvatar`, `ContactDetail`, `ContactList`, `ContactsToolbar`
 (+ `ContactEditor` en la raíz).
 
-### 4.12 `components/execution/` — modo ejecución (`/goals/ejecucion`)
-
-`ExecHeroCard`, `ExecTimerCard`, `ExecGoalNotes`, `ExecOptionsDialog`.
-
-### 4.13 `components/gmail/` — cliente Gmail
+### 4.12 `components/gmail/` — cliente Gmail
 
 `GmailMessageList`, `GmailMessageView`, `GmailComposeDialog`.
 
-### 4.14 `components/goalDetail/` — detalle de objetivo
+### 4.13 `components/goalDetail/` — detalle de objetivo
 
 `GoalSettingsModal`, `FailPolicyPicker`, `TemporalityPicker`.
 
-### 4.15 `components/goals/` — tabs de `/goals`
+### 4.14 `components/goals/` — tabs de `/goals`
 
 `NewGoalPanel`, `PlanningTab`, `EditorTab`, `HistoryTab`, `DeleteGoalDialog`,
 `OrphanGoalsModal`.
 
-### 4.16 `components/home/` — dashboard home
+### 4.15 `components/home/` — dashboard home
 
 `ModuleCarousel`, `StatsRow`.
 
-### 4.17 `components/ritual/` — ritual diario
+### 4.16 `components/ritual/` — ritual diario
 
 `RitualTakeover` + pasos: `StepLaunch`, `StepChoose`, `StepCheckin`,
 `StepSchedule`, `StepCloseYesterday`, `StepEmpty`, `CloseDayControls`.
 
-### 4.18 `components/spotify/` — integración Spotify
+### 4.17 `components/spotify/` — integración Spotify
 
 `NowPlayingCard`, `TopCharts`, `PlaylistGrid`, `RecentlyPlayed`,
 `DashboardWidget`.
 
-### 4.19 `components/strava/` — integración Strava
+### 4.18 `components/strava/` — integración Strava
 
 `StravaActivityCard`, `StravaActivityDetail`, `StravaRoutesList`,
 `StravaStatsPanel`.
 
-### 4.20 `components/streaks/` — detalle de rachas
+### 4.19 `components/streaks/` — detalle de rachas
 
 `StreakDetailPanel`, `StreakDeleteDialog`.
 
-### 4.21 `components/timers/` — timers y alarmas
+### 4.20 `components/timers/` — timers y alarmas
 
 `TimersPanel`, `AlarmsPanel`, `AlarmEditorModal`, `StopwatchPanel`,
 `NextUpHero`, `AlertOverlay`.
 
-### 4.22 `components/__stubs__/` — stubs de test
+### 4.21 `components/__stubs__/` — stubs de test
 
 `SettingsSectionStub`, `SettingsAIStub`, `SettingsIntegrationsStub`.
 No se usan en la app; existen para tests/aislamiento.
