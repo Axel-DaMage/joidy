@@ -119,7 +119,7 @@ def test_spotify_auth_url_configured(client, monkeypatch):
     resp = client.get("/integrations/spotify/auth")
     assert resp.status_code == 200
     data = resp.json()
-    assert "accounts.spotify.com" in data["url"]
+    assert urlparse(data["url"]).hostname == "accounts.spotify.com"
     assert "spotify-client-id" in data["url"]
     query = parse_qs(urlparse(data["url"]).query)
     # CSRF nonce must be embedded so Spotify echoes it back to /callback (#1328).

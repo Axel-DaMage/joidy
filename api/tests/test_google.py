@@ -40,7 +40,7 @@ def test_google_auth_url_configured(client, monkeypatch):
     resp = client.get("/integrations/google/auth")
     assert resp.status_code == 200
     data = resp.json()
-    assert "accounts.google.com" in data["url"]
+    assert urlparse(data["url"]).hostname == "accounts.google.com"
     assert "google-client-id" in data["url"]
     # CSRF nonce must be embedded so Google echoes it back to /callback (#1280).
     state = parse_qs(urlparse(data["url"]).query)["state"][0]
