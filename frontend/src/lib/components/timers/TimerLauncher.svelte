@@ -285,12 +285,21 @@
     width: 28px;
     height: 28px;
     flex-shrink: 0;
+    position: relative;
     padding: 5px;
     border: 1px solid transparent;
     border-radius: 50%;
     background: var(--swatch) content-box;
     background-clip: content-box;
     cursor: pointer;
+  }
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 28px visual. */
+  .swatch::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
   }
   .swatch:hover {
     border-color: var(--border);
