@@ -164,8 +164,8 @@ def test_goal_write_failure_logs_traceback_after_rollback(client: TestClient, ca
 def test_gmail_watch_not_configured_503_redacts_env_details(client: TestClient, monkeypatch):
     monkeypatch.setattr("config.settings.google_gmail_pubsub_topic", "")
     with (
-        patch("routers.integrations.gmail._resolve_account", new=AsyncMock(return_value=None)),
-        patch("routers.integrations.gmail._scoped_token", new=AsyncMock(return_value="fake-token")),
+        patch("routers.integrations.gmail._resolve_account", new=AsyncMock(return_value=object())),
+        patch("routers.integrations.gmail._account_token", new=AsyncMock(return_value="fake-token")),
     ):
         resp = client.post("/integrations/gmail/watch")
 
