@@ -170,4 +170,66 @@ def gamification_config(
     flags.emit(client_mod.call(flags.client(), "GET", "/config/gamification"))
 
 
+@config_app.command("setup-status")
+def setup_status(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Report whether first-boot setup is still needed (``needs_setup``)."""
+    flags = Flags.make(
+        ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", "/config/setup-status"))
+
+
+@config_app.command("setup")
+def setup(
+    ctx: typer.Context,
+    password: Annotated[
+        str | None,
+        typer.Option(
+            "--password",
+            help="Master password to set (min 4 chars). Omit to be prompted with hidden input (interactive only).",
+        ),
+    ] = None,
+    vault_path: Annotated[
+        str | None,
+        typer.Option("--vault-path", help="Absolute path to the Obsidian vault (optional)."),
+    ] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Run first-boot setup (POST /config/setup): writes AUTH_PASSWORD,
+    OBSIDIAN_VAULT_PATH and rotates SECRET_KEY.
+
+    The API only accepts this from the machine hosting Joidy, and refuses
+    once a password is already configured — check ``setup-status`` first.
+    """
+    flags = Flags.make(
+        ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
+    )
+    if password is None:
+        if output.is_interactive():
+            password = typer.prompt("Master password", hide_input=True, confirmation_prompt=True)
+        else:
+            output.die("--password is required in non-interactive mode", output.EXIT_USAGE)
+    if len(password) < 4:
+        output.die("--password must be at least 4 characters long", output.EXIT_USAGE)
+    body: dict = {"auth_password": password}
+    if vault_path is not None:
+        body["obsidian_vault_path"] = vault_path
+    flags.emit(client_mod.call(flags.client(), "POST", "/config/setup", body=body))
+
+
 config_app.command("ls", hidden=True)(list_config)
