@@ -6,7 +6,6 @@ validation, quick-capture routing into the managed folder, the three-source
 """
 
 import os
-from datetime import UTC, datetime
 
 import pytest
 from config import settings
@@ -16,6 +15,7 @@ from models.planning import PlanningAssignment
 from repositories import ConfigRepository
 from services import inbox_service
 from services.inbox_service import DEFAULT_INBOX_FOLDER, INBOX_FOLDER_CONFIG_KEY
+from services.timezone_utils import get_local_today
 
 
 @pytest.fixture(autouse=True)
@@ -403,7 +403,11 @@ def test_triage_goal_to_task_today(client, db_session):
     db_session.refresh(goal)
     assert goal.state == GoalState.ACTIVE
     assert goal.priority == 50
-    today = datetime.now(UTC).date()
+    # The triage path assigns to the user-local calendar day
+    # (``_assign_goal_to_today`` → ``get_local_today()``, deliberately local
+    # midnight per the #1818 audit) — assert against the same clock, not the
+    # raw UTC date, so the test can't drift across a tz boundary (#2332).
+    today = get_local_today()
     assert db_session.query(PlanningAssignment).filter_by(goal_id=goal.id, date=today).count() == 1
 
 

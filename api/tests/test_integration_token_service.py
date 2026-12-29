@@ -285,18 +285,28 @@ class RefreshRaceTest(IntegrationTokenTestBase):
         with self.Session() as db:
             its.store_tokens(db, its.PROVIDER_STRAVA, access_token="old", refresh_token="r", expires_in=-100)
             calls = 0
+            entered = asyncio.Event()
+            release = asyncio.Event()
 
-            async def slow_refresher(token: str) -> dict:
+            async def gated_refresher(token: str) -> dict:
                 nonlocal calls
                 calls += 1
-                await asyncio.sleep(0.05)  # hold the race window open
+                entered.set()
+                # Hold the race window open deterministically: the sibling
+                # queues on the provider lock while the refresh is gated on
+                # ``release`` — no wall-clock sleep (#2332).
+                await release.wait()
                 return {"access_token": "fresh", "refresh_token": "rotated", "expires_in": 3600}
 
             async def run_both():
-                return await asyncio.gather(
-                    its.get_valid_access_token(db, its.PROVIDER_STRAVA, slow_refresher),
-                    its.get_valid_access_token(db, its.PROVIDER_STRAVA, slow_refresher),
-                )
+                first = asyncio.ensure_future(its.get_valid_access_token(db, its.PROVIDER_STRAVA, gated_refresher))
+                second = asyncio.ensure_future(its.get_valid_access_token(db, its.PROVIDER_STRAVA, gated_refresher))
+                await entered.wait()
+                # One loop turn lets the sibling reach the provider lock; the
+                # assertions hold either way (fresh-row reuse on the loser).
+                await asyncio.sleep(0)
+                release.set()
+                return await asyncio.gather(first, second)
 
             results = self._run(run_both())
             # The loser waited on the per-provider lock, re-read the row and
