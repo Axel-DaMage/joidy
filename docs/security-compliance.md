@@ -193,9 +193,10 @@ garantías contractuales:
 - Solo la **última release publicada** recibe correcciones de seguridad; no
   hay backports a versiones anteriores ni a forks/builds modificados
   (tabla de versiones soportadas en SECURITY.md).
-- La serie actual `2.x` ya cuenta con una release marcada como estable
-  (`Latest` en GitHub, sin flag de pre-release): `v2.2.1` (2026-12-19).
-  Las anteriores (`v2.2.0`, `v2.1.x` y previas) figuran como pre-releases.
+- La serie actual `2.x` ya cuenta con releases estables: la vigente es la
+  marcada como `Latest` en GitHub (sin flag de pre-release); solo las
+  versiones con sufijo (`-alpha`, `-beta`, `-rc`) se publican como
+  pre-releases.
 - **Nota CRA:** el Art. 13.10 permite cumplir solo con la última versión
   sustancialmente modificada siempre que los usuarios de versiones
   anteriores accedan a la última **gratis** — los canales de actualización
