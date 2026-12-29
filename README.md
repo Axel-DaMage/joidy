@@ -332,6 +332,24 @@ See [QUICKSTART.md](QUICKSTART.md) for a step-by-step dev onboarding guide.
 - [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Support](SUPPORT.md)
 - [Privacy Policy](PRIVACY.md) · [Terms of Service](TERMS.md) · [DCO](DCO)
 
+## Sponsors
+
+Joidy is free and open-source. If it saves you time, you can support ongoing
+development:
+
+- **GitHub Sponsors** — [sponsor @Axel-DaMage](https://github.com/sponsors/Axel-DaMage)
+- **Email** — [axel.d4mage@gmail.com](mailto:axel.d4mage@gmail.com) for invoicing,
+  custom arrangements or questions
+
+## Contributors
+
+Thanks to everyone who has contributed code, documentation, translations,
+issues and feedback:
+
+[View all contributors →](https://github.com/Axel-DaMage/joidy/graphs/contributors)
+
+AI-assisted contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 GNU Affero General Public License v3.0. See [LICENSE](LICENSE).
