@@ -695,4 +695,121 @@ grep -qx "docker pull $API_IMAGE" "$STATE/events.log" \
   || fail "JOIDY_YES=1 must auto-accept the image pull prompt"
 assert_not_contains "Pull updated images now?" "JOIDY_YES=1 must not prompt"
 
+# 33. .env mutations keep the inode and create a 0600 sibling lock (#2350).
+#     A single-file bind mount (./.env → /app/.env) pins the inode inside the
+#     api container: a temp+rename (sed -i) would detach the mount AND strand
+#     the flock the API takes on that same inode. Regenerating a commented
+#     INTERNAL_SECRET exercises the envfile_sed path — the inode must survive.
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+INTERNAL_API_TOKEN=test-internal-api-token
+#INTERNAL_SECRET=
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+rm -f "$PROJECT/.env.lock"
+inode_before=$(stat -c '%i' -- "$PROJECT/.env" 2>/dev/null || stat -f '%i' "$PROJECT/.env")
+run_cli up
+assert_rc 0 "joidy up regenerating a commented INTERNAL_SECRET should succeed"
+assert_contains "Generated INTERNAL_SECRET" "joidy up must regenerate the commented key"
+grep -qE '^INTERNAL_SECRET=.+$' "$PROJECT/.env" \
+  || fail "INTERNAL_SECRET must be populated in place"
+inode_after=$(stat -c '%i' -- "$PROJECT/.env" 2>/dev/null || stat -f '%i' "$PROJECT/.env")
+[ "$inode_before" = "$inode_after" ] \
+  || fail ".env mutation must NOT replace the inode (it detaches the container bind mount)"
+if [ -f "$PROJECT/.env.lock" ]; then
+  lock_perms=$(stat -c '%a' -- "$PROJECT/.env.lock" 2>/dev/null || stat -f '%Lp' "$PROJECT/.env.lock")
+  [ "$lock_perms" = "600" ] || fail ".env.lock must be 0600 (got $lock_perms)"
+elif command -v flock >/dev/null 2>&1; then
+  fail ".env.lock must be created next to .env when flock is available"
+fi
+
+# 34. Concurrent writers cannot lose keys (#2350): an API-style writer —
+#     flock on .env.lock then the .env inode (write_env's order) + in-place
+#     append — hammers the file while `joidy up` regenerates secrets and two
+#     parallel `joidy up` runs race on the same missing key.
+if command -v flock >/dev/null 2>&1; then
+  reset_state
+  cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+INTERNAL_API_TOKEN=test-internal-api-token
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+  chmod 600 "$PROJECT/.env"
+
+  envfile_strip_key() {
+    # Remove KEY= lines in place while holding the same locks the writers do.
+    (
+      exec 9<>"$PROJECT/.env.lock" 2>/dev/null || exit 1
+      exec 8<>"$PROJECT/.env" 2>/dev/null || exit 1
+      flock -x 9 && flock -x 8 || exit 1
+      grep -v "^$1=" "$PROJECT/.env" >"$STATE/env.strip" \
+        && cat "$STATE/env.strip" >"$PROJECT/.env"
+    )
+  }
+
+  api_writer_done="$STATE/api-writer-done"
+  rm -f "$api_writer_done" "$STATE/api-writer-count"
+  (
+    i=0
+    while [ ! -f "$api_writer_done" ]; do
+      i=$((i + 1))
+      (
+        exec 9<>"$PROJECT/.env.lock" 2>/dev/null || exit 1
+        exec 8<>"$PROJECT/.env" 2>/dev/null || exit 1
+        flock -x 9 && flock -x 8 || exit 1
+        printf 'API_KEY_%s=v%s\n' "$i" "$i" >>"$PROJECT/.env"
+      ) || exit 1
+    done
+    printf '%s\n' "$i" >"$STATE/api-writer-count"
+  ) &
+  api_writer_pid=$!
+
+  # Serialized regeneration rounds: each up re-adds the stripped key.
+  for round in 1 2 3; do
+    envfile_strip_key 'INTERNAL_SECRET' \
+      || fail "harness strip must hold the lock to stay race-free"
+    run_cli up
+    assert_rc 0 "joidy up round $round must succeed under writer contention"
+  done
+
+  # Two parallel `joidy up` runs both see INTERNAL_SECRET missing — the lock
+  # must serialize them so exactly one append lands.
+  envfile_strip_key 'INTERNAL_SECRET'
+  JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" up </dev/null >"$OUT_FILE.2" 2>&1 &
+  cli_pid_1=$!
+  JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" up </dev/null >"$OUT_FILE.3" 2>&1 &
+  cli_pid_2=$!
+  wait "$cli_pid_1" || fail "first concurrent joidy up failed"
+  wait "$cli_pid_2" || fail "second concurrent joidy up failed"
+
+  touch "$api_writer_done"
+  wait "$api_writer_pid"
+
+  [ "$(grep -cE '^INTERNAL_SECRET=.+$' "$PROJECT/.env")" -eq 1 ] \
+    || fail "INTERNAL_SECRET must appear exactly once after concurrent mutation"
+  n_landed=$(grep -cE '^API_KEY_[0-9]+=v[0-9]+$' "$PROJECT/.env")
+  n_written=$(cat "$STATE/api-writer-count")
+  [ "$n_landed" -eq "$n_written" ] \
+    || fail "lost API-style writes under contention: $n_landed of $n_written landed"
+fi
+
+# 35. Read-only commands never create or take the lock (#2350): `joidy
+#     status` must not leave a .env.lock behind.
+reset_state
+rm -f "$PROJECT/.env.lock"
+run_cli status --json
+assert_rc 0 "joidy status --json should succeed"
+[ ! -e "$PROJECT/.env.lock" ] \
+  || fail "read-only commands must not create .env.lock"
+
 echo "joidy CLI update tests passed"

@@ -149,6 +149,75 @@ case "${1:-help}" in
     ;;
 esac
 
+# ─── .env write serialization (#2350) ─────────────────────────────
+# Two processes mutate .env: this CLI (bootstrap secrets, GID/socket
+# persistence) and the API's write_env() (POST /config, /config/setup, OAuth
+# token persistence — api/services/env_file.py). The api container receives
+# ./.env as a SINGLE-FILE bind mount at /app/.env, so a sibling ./.env.lock on
+# the host is a different inode from the container's /app/.env.lock and can
+# never serialize host↔container writes — the .env inode itself is the only
+# lock target both sides share, and write_env() flocks it too. Acquisition
+# order is fixed everywhere: .env.lock first, then .env — no deadlock.
+#
+# Two consequences of that design:
+#   * Mutations MUST stay in place (envfile_sed / printf >> below): a
+#     temp+rename (sed -i) swaps the inode — the container keeps the orphaned
+#     mount and every later write_env() lands where the host never reads it.
+#   * The sibling "<env>.lock" is still created (0600, next to .env): it
+#     serializes against an API running OUTSIDE Docker and any host-side
+#     writer honoring the convention.
+# Reads never take either lock, so `joidy status`/`logs` are never delayed.
+# flock(1) is util-linux (absent on macOS): degrade to unlocked writes with a
+# one-time warning rather than breaking the CLI.
+ENV_LOCK_WAIT=30 # seconds to wait for a held lock before proceeding unlocked
+
+env_lock_acquire() {
+  # $1 = env file to serialize on (defaults to $ENV_FILE). Re-entrant-safe:
+  # each fd is taken at most once per process and released on exit anyway.
+  local target="${1:-${ENV_FILE:-}}"
+  local lock_file
+  [ -n "$target" ] || return 0
+  if ! command -v flock >/dev/null 2>&1; then
+    if [ -z "${ENV_LOCK_WARNED:-}" ]; then
+      ENV_LOCK_WARNED=1
+      print_warn "flock(1) not found — .env writes are not serialized against the API"
+    fi
+    return 0
+  fi
+  lock_file="${target}.lock"
+  if [ -z "${ENV_LOCK_FD_HELD:-}" ]; then
+    # Create the sibling lock 0600 when missing; never delete+recreate an
+    # existing one — that would strand every process holding the old inode.
+    if [ ! -e "$lock_file" ]; then
+      (umask 077; : >>"$lock_file") 2>/dev/null || true
+    fi
+    chmod 600 "$lock_file" 2>/dev/null || true
+    # NOTE: the { ...; } group matters — a bare `exec N<>file 2>/dev/null`
+    # would redirect the WHOLE script's stderr to /dev/null permanently
+    # (exec with only redirections applies them to the shell itself).
+    if { exec 9<>"$lock_file"; } 2>/dev/null || { exec 9<"$lock_file"; } 2>/dev/null; then
+      ENV_LOCK_FD_HELD=1
+      flock -x -w "$ENV_LOCK_WAIT" 9 2>/dev/null \
+        || print_warn "Timed out waiting for $lock_file — continuing unlocked"
+    fi
+  fi
+  if [ -z "${ENV_INODE_FD_HELD:-}" ] && [ -e "$target" ]; then
+    if { exec 8<>"$target"; } 2>/dev/null || { exec 8<"$target"; } 2>/dev/null; then
+      ENV_INODE_FD_HELD=1
+      flock -x -w "$ENV_LOCK_WAIT" 8 2>/dev/null \
+        || print_warn "Timed out waiting for $target — continuing unlocked"
+    fi
+  fi
+  return 0
+}
+
+env_lock_release() {
+  # Closing the fds releases the flocks; safe with nothing held.
+  { exec 9>&-; exec 9<&-; exec 8>&-; exec 8<&-; } 2>/dev/null || true
+  ENV_LOCK_FD_HELD=""
+  ENV_INODE_FD_HELD=""
+}
+
 # ─── .env bootstrap ───────────────────────────────────────────────
 # Bootstrap tiers (#1556): commands that drive the stack get the full
 # bootstrap, which may create .env from .env.example, generate missing
@@ -186,7 +255,10 @@ if [ "$BOOTSTRAP_MODE" != "none" ]; then
     ENV_FILE_ARG=(--env-file "$ENV_FILE")
   elif [ "$BOOTSTRAP_MODE" = "full" ] && [ -f "$PROJECT_DIR/.env.example" ]; then
     if [ -w "$PROJECT_DIR" ]; then
-      # Project dir is writable (git clone) — create .env there
+      # Project dir is writable (git clone) — create .env there. The lock is
+      # taken before the cp so a concurrent write_env() can't be clobbered
+      # by the fresh file (the .env inode lock engages once the file exists).
+      env_lock_acquire "$PROJECT_DIR/.env"
       cp -- "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"
       ENV_FILE="$PROJECT_DIR/.env"
       print_status "Created .env from .env.example"
@@ -194,6 +266,7 @@ if [ "$BOOTSTRAP_MODE" != "none" ]; then
       # Project dir is read-only (AUR install) — use user config dir
       mkdir -p -- "$CONFIG_DIR_JOIDY"
       ENV_FILE="$CONFIG_DIR_JOIDY/.env"
+      env_lock_acquire "$ENV_FILE"
       cp -- "$PROJECT_DIR/.env.example" "$ENV_FILE"
       print_status "Created .env in $CONFIG_DIR_JOIDY (project dir is read-only)"
       ENV_FILE_ARG=(--env-file "$ENV_FILE")
@@ -229,16 +302,36 @@ generate_secret() {
   fi
 }
 
+# Rewrite $1 through a sed program read from stdin, IN PLACE — never via
+# temp+rename. `sed -i` would swap the inode the api container bind-mounts at
+# /app/.env: the container keeps the orphaned inode (writes the host never
+# sees) and the flock on $ENV_FILE would be stranded on it (#2350). The
+# result is filtered through a temp file so a sed failure never leaves a
+# truncated .env; callers hold env_lock_acquire while this runs.
+envfile_sed() {
+  local file="$1" tmp rc
+  tmp=$(mktemp "${TMPDIR:-/tmp}/joidy-env.XXXXXX") || return 1
+  if sed -f - "$file" >"$tmp"; then
+    if cat -- "$tmp" >"$file"; then rc=0; else rc=1; fi
+  else
+    rc=1
+  fi
+  rm -f -- "$tmp"
+  return "$rc"
+}
+
 # Replace `KEY=...` (optionally commented) in the env file WITHOUT putting the
 # secret on the process argv — `sed -i "s|...|KEY=${SECRET}|"` exposes the
 # value in /proc/<pid>/cmdline and `ps` for anyone on the host while it runs
 # (#1332). The sed program is fed through stdin instead.
 envfile_set_secret() {
   local key="$1" value="$2" file="$3"
-  printf 's|^#\\?%s=.*|%s=%s|\n' "$key" "$key" "$value" | sed -i -f - "$file"
+  printf 's|^#\\?%s=.*|%s=%s|\n' "$key" "$key" "$value" | envfile_sed "$file"
 }
 
 if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+  # Serialize the whole check-then-mutate block against write_env() (#2350).
+  env_lock_acquire "$ENV_FILE"
   CHANGED=0
   # POSTGRES_PASSWORD
   PG_PW=$(grep -E '^POSTGRES_PASSWORD=' "$ENV_FILE" | cut -d'=' -f2-)
@@ -352,7 +445,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
       fi
       if [ -n "$DETECTED_GID" ]; then
         if grep -qE '^#?DOCKER_GID=' "$ENV_FILE"; then
-          sed -i "s|^#\?DOCKER_GID=.*|DOCKER_GID=${DETECTED_GID}|" "$ENV_FILE"
+          printf 's|^#\\?DOCKER_GID=.*|DOCKER_GID=%s|\n' "$DETECTED_GID" | envfile_sed "$ENV_FILE"
         else
           printf '\nDOCKER_GID=%s\n' "$DETECTED_GID" >>"$ENV_FILE"
         fi
@@ -447,7 +540,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ "$CONTAINER_ENGINE" = "podman" ]; then
       CURRENT_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | cut -d'=' -f2-)
       if [ "$CURRENT_SOCK" != "$PODMAN_SOCK" ]; then
         if grep -qE '^#?DOCKER_SOCK_PATH=' "$ENV_FILE"; then
-          sed -i "s|^#\?DOCKER_SOCK_PATH=.*|DOCKER_SOCK_PATH=${PODMAN_SOCK}|" "$ENV_FILE"
+          printf 's|^#\\?DOCKER_SOCK_PATH=.*|DOCKER_SOCK_PATH=%s|\n' "$PODMAN_SOCK" | envfile_sed "$ENV_FILE"
         else
           printf '\nDOCKER_SOCK_PATH=%s\n' "$PODMAN_SOCK" >>"$ENV_FILE"
         fi
@@ -477,6 +570,10 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     fi
   fi
 fi
+
+# All .env mutations for this invocation are done — release the flock before
+# compose runs so a long `docker compose up` never stalls an API write.
+env_lock_release
 
 # Detect the LAN IP address (exclude loopback, docker, virbr, etc.)
 get_lan_ip() {
