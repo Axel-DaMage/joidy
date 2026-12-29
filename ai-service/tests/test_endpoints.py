@@ -415,8 +415,34 @@ class TestEmbedEndpoint:
         assert client.post("/embed", json=payload).json()["status"] == "success"
         resp = client.post("/embed", json=payload)
         assert resp.json()["status"] == "success"
-        assert resp.json()["provider"] == "gemini"  # model prefix on cache hit
+        # #2301: the hit reports the provider that actually served the cached
+        # vector, not the configured model prefix.
+        assert resp.json()["provider"] == "fake-emb"
         ai_enabled.emb.embed.assert_awaited_once()
+
+    def test_cache_hit_does_not_record_usage(self, ai_enabled):
+        """#2301: a cache hit performs no provider call, so it must not
+        inflate api_usage rows / estimated_cost_usd."""
+        client = _client()
+        payload = {"note_id": 3, "content": "bill me once"}
+        assert client.post("/embed", json=payload).json()["status"] == "success"
+        main.record_usage.assert_called_once_with("embed", input_tokens=3)
+        assert client.post("/embed", json=payload).json()["status"] == "success"
+        # The second request was served from cache — still exactly one
+        # billed call.
+        main.record_usage.assert_called_once()
+
+    def test_concurrent_misses_record_usage_once(self, ai_enabled):
+        """#2301: coalesced misses share one provider call — and therefore
+        one billed usage record, not one per waiter."""
+
+        async def run():
+            req = main.EmbedRequest(note_id=1, content="coalesced bill", persist=False)
+            await asyncio.gather(*(main.embed(req) for _ in range(4)))
+
+        asyncio.run(run())
+        ai_enabled.emb.embed.assert_awaited_once()
+        main.record_usage.assert_called_once()
 
     def test_concurrent_identical_embed_misses_call_provider_once(self, ai_enabled):
         import asyncio
@@ -516,6 +542,23 @@ class TestClassifyEndpoint:
             r["status"] == "success" and r["suggestions"] == [{"tag": "coalesced", "confidence": 0.95, "is_new": True}]
             for r in responses
         )
+
+    def test_cache_hit_not_billed_and_reports_serving_provider(self, ai_enabled):
+        """#2301: a classify cache hit must not record usage, and the
+        reported provider is the one that actually computed the cached
+        suggestions — not the configured model prefix."""
+        client = _client()
+        payload = {"note_id": 1, "content": "classify me", "existing_tags": ["t"]}
+
+        r1 = client.post("/classify", json=payload)
+        assert r1.json()["provider"] == "fake-llm"
+        main.record_usage.assert_called_once_with("classify", input_tokens=2)
+
+        r2 = client.post("/classify", json=payload)
+        assert r2.json()["status"] == "success"
+        assert r2.json()["provider"] == "fake-llm"  # provenance from cache
+        ai_enabled.llm.classify.assert_awaited_once()
+        main.record_usage.assert_called_once()  # hit — no extra billing
 
 
 # ── /rag ───────────────────────────────────────────────────────────────
