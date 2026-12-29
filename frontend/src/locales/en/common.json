@@ -3069,6 +3069,28 @@
     "copyMarkdown": "Copy Markdown",
     "copied": "Note copied to clipboard!"
   },
+  "noteShare": {
+    "title": "Share \"{title}\"",
+    "untitled": "Untitled",
+    "labelPlaceholder": "Collaborator name or label (optional)",
+    "labelAria": "Collaborator label",
+    "roleAria": "Collaborator role",
+    "roleEditor": "Editor",
+    "roleViewer": "Viewer",
+    "createLink": "Create link",
+    "loading": "Loading share links…",
+    "empty": "No active share links yet. Create one above to invite collaborators.",
+    "defaultLabel": "Shared link",
+    "shareRoleAria": "Role for share",
+    "copyLink": "Copy share link",
+    "revokeLink": "Revoke share link",
+    "created": "Share link created",
+    "revoked": "Share link revoked",
+    "loadError": "Error loading shares",
+    "createError": "Error creating share link",
+    "updateRoleError": "Error updating role",
+    "revokeError": "Error revoking share link"
+  },
   "relativeTime": {
     "today": "today",
     "yesterday": "yesterday",
