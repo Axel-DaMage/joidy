@@ -195,6 +195,12 @@ describe('renderMarkdown — sanitization (DOMPurify)', () => {
     expect(result).toContain('alt="alt text"');
   });
 
+  it('emits loading="lazy" decoding="async" on rendered images (#2296)', () => {
+    const result = renderMarkdown('![alt text](https://example.com/img.png)');
+    expect(result).toContain('loading="lazy"');
+    expect(result).toContain('decoding="async"');
+  });
+
 
 
   it('strips file: links from rendered markdown and raw HTML', () => {

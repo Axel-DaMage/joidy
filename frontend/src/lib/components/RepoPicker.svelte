@@ -296,6 +296,8 @@
               class="rp-org-avatar"
               src={org.avatarUrl || org.avatar_url || ''}
               alt={org.login}
+              loading="lazy"
+              decoding="async"
             />
           {:else}
             <Building2 size={12} />
