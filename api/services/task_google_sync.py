@@ -193,14 +193,51 @@ async def _sync_async(db: Session, task: CalendarTask) -> None:
         logger.warning("[google] Task %s not published, queued for retry", task.id, exc_info=True)
 
 
-def sync_task(db: Session, task: CalendarTask) -> None:
-    """Mirror ``task`` into Google Calendar, or leave it queued (sync wrapper)."""
+def queue_sync(db: Session, task: CalendarTask) -> bool:
+    """Flag ``task`` for mirroring inside the caller's transaction (#2356).
+
+    No commit here: the flag must land in the same commit as the mutation
+    that triggered it, so a failure between the two cannot leave the task
+    changed but unqueued. Returns True when the flag was set; the push itself
+    runs post-commit via ``push_task``, and whatever stays flagged is retried
+    by ``flush_pending``.
+    """
     try:
         if (task.date is None and not _remote_id(task)) or not _is_mirroring(db):
-            return
+            return False
         task.google_sync_pending = True
-        db.commit()
+        return True
+    except Exception:
+        logger.exception("[google] Failed to queue task %s for sync", task.id)
+        return False
+
+
+def push_task(db: Session, task: CalendarTask) -> None:
+    """Post-commit, best-effort push of a task flagged by ``queue_sync`` (#2356).
+
+    A crash or Google failure here only leaves the flag set —
+    ``flush_pending`` retries it. No-op when the task was never queued, so
+    callers pay no extra queries on the unlinked-Google path.
+    """
+    if not task.google_sync_pending:
+        return
+    try:
         asyncio.run(_sync_async(db, task))
+    except Exception:
+        logger.exception("[google] Task publish crashed for task %s", task.id)
+
+
+def sync_task(db: Session, task: CalendarTask) -> None:
+    """Queue ``task`` (with its own commit) and push it — standalone wrapper.
+
+    Request paths flag with ``queue_sync`` inside their own transaction and
+    push post-commit via ``push_task`` (#2356); this wrapper preserves the
+    old flag-then-push behavior for standalone callers.
+    """
+    try:
+        if queue_sync(db, task):
+            db.commit()
+            asyncio.run(_sync_async(db, task))
     except Exception:
         logger.exception("[google] Task publish crashed for task %s", task.id)
 

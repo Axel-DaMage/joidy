@@ -642,11 +642,14 @@ def _assign_goal_to_today(db: Session, goal: Goal) -> None:
     if exists is None:
         db.add(PlanningAssignment(date=today, goal_id=goal.id))
     mirrored = _mirror_new_assignments_to_tasks(db, today, [goal.id]) or []
+    # #2356 — flag mirrors inside the assignment transaction (same commit).
+    for task in mirrored:
+        task_google_sync.queue_sync(db, task)
     db.commit()
     invalidate_cache_groups("planning")
     for task in mirrored:
         try:
-            task_google_sync.sync_task(db, task)
+            task_google_sync.push_task(db, task)
         except Exception:
             logger.warning("Google sync failed for mirror task %s", task.id, exc_info=True)
 
