@@ -35,14 +35,14 @@ Personal knowledge management system with gamification — notes, goals, plannin
 - **Goals workspace** — inbox triage with energy context, prioritized execution mode, analytics and history
 - **Notes & knowledge** — Obsidian vault sync, tags graph, skills tree, streaks and XP gamification
 - **Timers** — pomodoro, stopwatch, alarms and parallel timers with a live status-bar widget
-- **Integrations** — Gmail, Google Calendar/Contacts/Tasks, GitHub, Telegram, Strava, Spotify
+- **Integrations** — one-click Google connect (Calendar/Tasks/Contacts), Gmail, GitHub, Telegram, Strava, Spotify
 - **AI chat** — RAG over your own notes with Gemini/OpenAI/Anthropic/Cohere/Ollama/OpenRouter providers
 
 ---
 
 ## Installation
 
-**Prerequisito:** [Docker](https://docs.docker.com/get-started/get-docker/) (incluye Docker Compose).
+**Prerequisite:** [Docker](https://docs.docker.com/get-started/get-docker/) (includes Docker Compose).
 
 ### Linux / macOS
 
@@ -50,11 +50,11 @@ Personal knowledge management system with gamification — notes, goals, plannin
 curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.2.1/scripts/install.sh | bash
 ```
 
-Clona el repo, genera secretos automáticamente e instala el comando `joidy`. Luego:
+Clones the repo, generates secrets automatically and installs the `joidy` command. Then:
 
 ```bash
-joidy up        # Inicia todos los servicios
-# Abre http://localhost:3000
+joidy up        # Start all services
+# Open http://localhost:3000
 ```
 
 ### Windows
@@ -105,16 +105,16 @@ first (it is a thin client, no bundled backend); point it at another server
 with `JOIDY_SERVER_URL`. Details:
 [docs/desktop.md](docs/desktop.md).
 
-→ Guía completa de instalación: [INSTALL.md](INSTALL.md)
+→ Full installation guide: [INSTALL.md](INSTALL.md)
 
 ---
 
 ## Requirements
 
 - [Docker](https://docs.docker.com/get-started/get-docker/) + Docker Compose
-- **Windows:** WSL2 (`wsl --install`) — necesario para Docker Desktop
+- **Windows:** WSL2 (`wsl --install`) — required for Docker Desktop
 
-→ Ver [INSTALL.md](INSTALL.md) para instrucciones detalladas por plataforma.
+→ See [INSTALL.md](INSTALL.md) for detailed per-platform instructions.
 
 ---
 
@@ -137,6 +137,25 @@ GITHUB_USERNAME=
 TELEGRAM_BOT_TOKEN=    # Notifications
 TELEGRAM_ALLOWED_USER_ID=
 ```
+
+### Google sign-in
+
+Google integrations work **out of the box**: Joidy ships a shared public OAuth
+client, so connecting Calendar, Tasks and Contacts takes one click — no Google
+Cloud project or credentials needed.
+
+For **Gmail** access or your own consent screen, create an OAuth client in your
+own Google Cloud project and set:
+
+```env
+GOOGLE_CLIENT_ID=       # Your OAuth client ID
+GOOGLE_CLIENT_SECRET=   # Your OAuth client secret
+GOOGLE_REDIRECT_URI=    # Optional; auto-detected for localhost installs
+```
+
+Your own client unlocks the full scope set (including Gmail) under your own
+quotas and verification status. See [PRIVACY.md](PRIVACY.md) for how each mode
+handles your data.
 
 ---
 
@@ -264,6 +283,10 @@ POST http://localhost:8000/webhook/obsidian?secret=YOUR_SECRET
 ├── ai-service/       AI service (Gemini, OpenAI, etc.)
 ├── worker/           Background tasks (Obsidian sync, daily summaries)
 ├── frontend/         SvelteKit web application
+├── cli/              joidy CLI (install, up, backup, idle…)
+├── desktop/          Tauri desktop shell
+├── scripts/          Install, backups, systemd units
+├── docs/             Documentation & ADRs
 ├── data/             Database, uploads, vault
 ├── docker-compose.yml
 └── Makefile
@@ -271,7 +294,7 @@ POST http://localhost:8000/webhook/obsidian?secret=YOUR_SECRET
 
 ```mermaid
 graph LR
-    User[Usuario / Navegador]
+    User[User / Browser]
     FE[Frontend 3000<br/>SvelteKit]
     API[API 8000<br/>FastAPI]
     AI[AI 8002<br/>FastAPI]
@@ -296,13 +319,18 @@ See [QUICKSTART.md](QUICKSTART.md) for a step-by-step dev onboarding guide.
 
 ## Documentation
 
-- [Instalación detallada](./INSTALL.md)
+- [Detailed installation](./INSTALL.md)
 - [Architecture](./docs/architecture.md)
 - [Architecture Decision Records](./docs/adr/README.md)
 - [Frontend Architecture](./docs/frontend.md)
 - [Database](./docs/database.md)
 - [Troubleshooting](./docs/troubleshooting.md)
 - [Full docs index](./docs/index.md)
+
+## Community & Legal
+
+- [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Support](SUPPORT.md)
+- [Privacy Policy](PRIVACY.md) · [Terms of Service](TERMS.md) · [DCO](DCO)
 
 ## License
 
