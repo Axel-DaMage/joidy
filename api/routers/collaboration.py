@@ -32,7 +32,13 @@ from services.collab_service import (
     serialize_share,
     update_share,
 )
+from services.sanitizer import MAX_CONTENT_LENGTH
 from sqlalchemy.orm import Session
+
+# Bound CRDT blobs (#2274): 8 MiB of base64 text ≈ 6 MiB of decoded binary
+# state — generous enough for very large notes, tight enough to stop
+# authenticated abuse of the ``crdt_state`` bytea column.
+MAX_CRDT_STATE_B64_LENGTH = 8 * 1024 * 1024
 
 # Authenticated user-facing collaboration routes (mounted with get_current_user).
 router = APIRouter(prefix="/notes", tags=["collaboration"])
@@ -80,15 +86,15 @@ class ShareUpdateIn(BaseModel):
 
 
 class CollabAuthorizeIn(BaseModel):
-    jwt_token: str | None = None
-    share_token: str | None = None
-    peer_host: str | None = None
-    display_name: str | None = None
+    jwt_token: str | None = Field(default=None, max_length=8192)
+    share_token: str | None = Field(default=None, max_length=256)
+    peer_host: str | None = Field(default=None, max_length=255)
+    display_name: str | None = Field(default=None, max_length=200)
 
 
 class CrdtPersistIn(BaseModel):
-    crdt_state_b64: str
-    content: str | None = None
+    crdt_state_b64: str = Field(max_length=MAX_CRDT_STATE_B64_LENGTH)
+    content: str | None = Field(default=None, max_length=MAX_CONTENT_LENGTH)
 
 
 @router.get("/{note_id}/collaborators")

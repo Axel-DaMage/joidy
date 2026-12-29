@@ -8,6 +8,7 @@ the foreground). ``GET /analytics/usage`` returns the aggregated usage summary.
 """
 
 import asyncio
+import json
 from typing import Any
 
 import httpx
@@ -15,6 +16,7 @@ from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, field_validator
+from services.achievement_service import MAX_METADATA_BYTES
 from services.ai_status import ai_module_available
 from services.analytics_service import get_overview, webhook_github_activity
 from services.auth_service import get_current_user
@@ -43,6 +45,15 @@ class TrackRequest(BaseModel):
     def valid_type(cls, v: str) -> str:
         if v not in VALID_EVENT_TYPES:
             raise ValueError(f"event_type must be one of: {', '.join(sorted(VALID_EVENT_TYPES))}")
+        return v
+
+    @field_validator("event_data")
+    @classmethod
+    def event_data_is_bounded(cls, v: dict | None) -> dict | None:
+        # Mirrors AchievementUnlock.metadata_is_bounded (#2274): the payload is
+        # persisted verbatim in ``usage_events``, so cap its serialized size.
+        if v is not None and len(json.dumps(v, default=str)) > MAX_METADATA_BYTES:
+            raise ValueError(f"event_data exceeds {MAX_METADATA_BYTES} bytes")
         return v
 
 
