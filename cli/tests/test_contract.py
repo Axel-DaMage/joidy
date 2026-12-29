@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 
 import httpx
+from joidy_cli import config
 
-from tests.conftest import combined, output_json
+from tests.conftest import combined, last_body, output_json
 
 
 def test_commands_json_eager_flag(invoke):
@@ -140,10 +141,15 @@ def test_auth_token_and_refresh(invoke, api):
     assert res_tok.exit_code == 0
     assert output_json(res_tok)["token"] == "test-token"
 
-    api.respond["fn"] = lambda req: httpx.Response(200, json={"access_token": "new-jwt", "token_type": "bearer"})
+    config.store_token("old-jwt", refresh_token="rt-1")
+    api.respond["fn"] = lambda req: httpx.Response(
+        200, json={"access_token": "new-jwt", "refresh_token": "rt-2", "token_type": "bearer"}
+    )
     res_ref = invoke("auth", "refresh", "--token", "test-token", "--json")
     assert res_ref.exit_code == 0, combined(res_ref)
     assert output_json(res_ref)["status"] == "ok"
+    assert last_body(api) == {"refresh_token": "rt-1"}
+    assert config.get_refresh_token() == "rt-2"
 
 
 def test_notes_search_backlinks_similar(invoke, api):

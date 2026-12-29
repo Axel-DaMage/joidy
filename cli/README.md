@@ -38,12 +38,17 @@ joidy auth login                              # prompts for the API password
 printf 'pw' | joidy auth login --password -   # non-interactive
 joidy auth status                             # API URL, token source, reachability
 joidy auth token                              # print active bearer token (exit 3 if none)
-joidy auth refresh                            # refresh and store a fresh JWT
-joidy auth logout
+joidy auth refresh                            # rotate the stored refresh token, store the new pair
+joidy auth logout                             # revoke the server session, then clear local tokens
 ```
 
-The JWT is stored in `~/.config/joidy/config.toml` (mode `0600`). Environment
-variables override the file — this is how agents target any instance:
+Login stores both the access token and the refresh token in
+`~/.config/joidy/config.toml` (mode `0600`). `auth refresh` exchanges the
+stored refresh token for a rotated pair (exit `3` when none is stored) and
+`auth logout` revokes the server-side session — best-effort, so an
+unreachable API never blocks local logout — before clearing the file.
+Environment variables override the file — this is how agents target any
+instance:
 
 ```bash
 export JOIDY_API_URL=http://localhost:8000   # or a remote instance

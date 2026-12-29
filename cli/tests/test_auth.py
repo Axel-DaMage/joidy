@@ -10,7 +10,9 @@ from tests.conftest import combined, last_body, output_json
 
 
 def test_login_stores_token(invoke, api):
-    api.respond["fn"] = lambda req: httpx.Response(200, json={"access_token": "jwt-abc", "token_type": "bearer"})
+    api.respond["fn"] = lambda req: httpx.Response(
+        200, json={"access_token": "jwt-abc", "refresh_token": "rt-abc", "token_type": "bearer"}
+    )
     result = invoke("auth", "login", "--password", "s3cret")
     assert result.exit_code == 0, combined(result)
 
@@ -22,6 +24,7 @@ def test_login_stores_token(invoke, api):
     path = config.config_path()
     stored = tomllib.loads(path.read_text())
     assert stored["auth"]["token"] == "jwt-abc"
+    assert stored["auth"]["refresh_token"] == "rt-abc"
     assert stored["api"]["url"] == "http://localhost:8000"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
@@ -75,6 +78,79 @@ def test_logout_clears_token(invoke, api):
     result = invoke("auth", "logout")
     assert result.exit_code == 0
     assert config.get_token()[0] is None
+
+
+def test_logout_revokes_refresh_token_family(invoke, api):
+    config.store_token("jwt", "http://localhost:8000", refresh_token="rt-1")
+    result = invoke("auth", "logout")
+    assert result.exit_code == 0, combined(result)
+
+    request = api.records[-1]
+    assert request.method == "POST"
+    assert request.url.path == "/auth/logout"
+    assert last_body(api) == {"refresh_token": "rt-1"}
+
+    stored = tomllib.loads(config.config_path().read_text())
+    assert "token" not in stored.get("auth", {})
+    assert "refresh_token" not in stored.get("auth", {})
+
+
+def test_logout_revocation_is_best_effort(invoke, api):
+    config.store_token("jwt", refresh_token="rt-1")
+    api.respond["fn"] = lambda req: httpx.Response(500, json={"detail": "boom"})
+    result = invoke("auth", "logout")
+    assert result.exit_code == 0, combined(result)
+    assert api.records[-1].url.path == "/auth/logout"
+    assert config.get_token()[0] is None
+    assert config.get_refresh_token() is None
+
+
+def test_logout_without_refresh_token_skips_revocation(invoke, api):
+    config.store_token("jwt-only")
+    result = invoke("auth", "logout")
+    assert result.exit_code == 0, combined(result)
+    assert api.records == []
+
+
+def test_refresh_rotates_and_stores_token_pair(invoke, api):
+    config.store_token("jwt-old", "http://localhost:8000", refresh_token="rt-old")
+    api.respond["fn"] = lambda req: httpx.Response(
+        200, json={"access_token": "jwt-new", "refresh_token": "rt-new", "token_type": "bearer"}
+    )
+    result = invoke("auth", "refresh")
+    assert result.exit_code == 0, combined(result)
+
+    request = api.records[-1]
+    assert request.method == "POST"
+    assert request.url.path == "/auth/refresh"
+    assert last_body(api) == {"refresh_token": "rt-old"}
+
+    stored = tomllib.loads(config.config_path().read_text())
+    assert stored["auth"]["token"] == "jwt-new"
+    assert stored["auth"]["refresh_token"] == "rt-new"
+    assert output_json(result)["status"] == "ok"
+
+
+def test_refresh_without_stored_refresh_token_exits_3(invoke, api):
+    config.store_token("jwt-only")
+    result = invoke("auth", "refresh")
+    assert result.exit_code == 3
+    assert api.records == []
+
+
+def test_refresh_rejected_token_exits_3(invoke, api):
+    config.store_token("jwt-old", refresh_token="rt-revoked")
+    api.respond["fn"] = lambda req: httpx.Response(401, json={"detail": "Invalid or expired refresh token"})
+    result = invoke("auth", "refresh")
+    assert result.exit_code == 3
+    assert config.get_token()[0] == "jwt-old"  # session left untouched
+
+
+def test_new_login_without_refresh_token_drops_stale_one():
+    config.store_token("jwt-1", refresh_token="rt-old-family")
+    config.store_token("jwt-2")
+    assert config.get_token()[0] == "jwt-2"
+    assert config.get_refresh_token() is None
 
 
 def test_api_url_env_override(invoke, api, monkeypatch):
