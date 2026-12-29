@@ -2077,7 +2077,7 @@ docker compose exec api alembic revision -m "description"
 
 ### 6.3 Historia de migraciones (`api/alembic/versions/`)
 
-La carpeta `api/alembic/versions/` contiene las migraciones incrementales desde el esquema inicial consolidado (`2f638d55375d_schema.py`) hasta el head actual (`c011ab771a01_add_note_collab_crdt_and_shares.py`). Principales grupos de migraciones:
+La carpeta `api/alembic/versions/` contiene las migraciones incrementales desde el esquema inicial consolidado (`2f638d55375d_schema.py`); el historial mantiene múltiples heads de Alembic que se fusionan periódicamente (p. ej. `h2i3j4k5l6m7_merge_parallel_heads.py`, `v4w5x6y7z8a9_merge_git_conditions_head.py`). Principales grupos de migraciones:
 
 - **Base e índices:** `2f638d55375d_schema.py`, `256cd4e9a94a_db_perf_opts.py` (HNSW y parciales), `e5f6a7b8c9d0_add_missing_indexes.py`, `c6d7e8f9a0b1_add_fk_timestamp_indexes.py`, `e7f8a9b0c1d2_drop_writeonly_columns.py`, `i3j4k5l6m7n8_repair_dropped_columns.py`, `r0s1t2u3v4w5_add_query_pattern_indexes.py`.
 - **Objetivos, planificación y calendario:** `9f3e2d1c4b5a_add_goal_priority.py`, `c1d2e3f4a5b6_add_goal_context_and_inbox.py`, `d9a0fdaa6f90_add_oneoff_to_temporality.py`, `e4f5a6b7c8d9_planning_assignment_source_event.py`, `b7c8d9e0f1a2_add_calendar_tasks.py`, `c8d9e0f1a2b3_add_google_calendar_sync.py`, `d2e3f4a5b6c7_calendar_task_date_nullable.py`, `d3e4f5a6b7c8_gcal_event_colors.py`, `f4a5b6c7d8e9_calendar_task_recurrence_reminders.py`, `g1h2i3j4k5l6_calendar_task_event_fields.py`, `u3v4w5x6y7z8_add_google_sync_queue.py` (#2091: `calendar_tasks.google_sync_pending` + `google_event_deletions`).
