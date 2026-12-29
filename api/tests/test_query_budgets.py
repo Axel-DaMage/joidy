@@ -14,8 +14,10 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
+from config import settings
 from models.calendar_task import CalendarTask, CalendarTaskPriority
 from models.focus import FOCUS_COMPLETED, FocusSession
 from models.gamification import UserStats, XPEvent
@@ -23,8 +25,13 @@ from models.goal import Goal, GoalState, GoalTemporality
 from models.mood_entry import MoodEntry
 from models.note import Note, NoteLink, NoteTag, Tag
 from models.personal_streaks import PersonalStreak, StreakCheckIn
+from models.skill import Skill
+from models.sync_state import SyncState
 from models.usage_event import UsageEvent
+from services.inbox_service import DEFAULT_INBOX_FOLDER, INBOX_TAG
+from services.note_service import sync_note_links
 from services.response_cache import clear_api_caches
+from services.timezone_utils import get_logical_today
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -54,6 +61,12 @@ QUERY_BUDGETS: dict[str, int] = {
     "GET /notes/": 4,
     "GET /tags/graph": 6,
     "GET /sync/status": 3,
+    # #2275 — Inbox owner map, mood window scan, conflict LIMIT, vault batch
+    "GET /inbox": 9,
+    "GET /mood/stats": 2,
+    "GET /sync/conflicts": 1,
+    "POST /vault/write-objectives": 2,
+    "POST /vault/write-skills": 2,
 }
 
 
@@ -157,6 +170,60 @@ def _seed_analytics_rows(db: Session, *, count: int, offset: int = 0) -> None:
     for i in range(offset, offset + count):
         db.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=(i % 5) + 1))
         db.add(UsageEvent(user_id=1, event_type="page_view", created_at=now - timedelta(hours=i)))
+    db.commit()
+
+
+def _seed_inbox_vault_files(db: Session, vault_root: str, *, file_count: int, note_count: int, offset: int = 0) -> None:
+    """Drop stray ``.md`` files + inbox-tagged owner notes in the managed folder."""
+    inbox_dir = Path(vault_root) / DEFAULT_INBOX_FOLDER
+    inbox_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(offset, offset + file_count):
+        (inbox_dir / f"budget-file-{i}.md").write_text(f"# Budget file {i}\n", encoding="utf-8")
+    tag = db.query(Tag).filter(Tag.name == INBOX_TAG).first()
+    if tag is None:
+        tag = Tag(name=INBOX_TAG)
+        db.add(tag)
+        db.flush()
+    for i in range(offset, offset + note_count):
+        (inbox_dir / f"budget-owned-{i}.md").write_text(f"# Owned {i}\n", encoding="utf-8")
+        note = Note(
+            title=f"budget-owned-{i}",
+            content=f"owned {i}",
+            source="obsidian",
+            source_path=f"{vault_root}/{DEFAULT_INBOX_FOLDER}/budget-owned-{i}.md",
+        )
+        db.add(note)
+        db.flush()
+        db.add(NoteTag(note_id=note.id, tag_id=tag.id))
+    db.commit()
+
+
+def _seed_conflicts(db: Session, *, count: int, offset: int = 0) -> None:
+    for i in range(offset, offset + count):
+        note = Note(
+            title=f"budget-conflict-{i}",
+            content="x",
+            source="obsidian",
+            source_path=f"/vault/conflict-{i}.md",
+        )
+        db.add(note)
+        db.flush()
+        db.add(SyncState(note_id=note.id, conflict=True))
+    db.commit()
+
+
+def _seed_objective_goals(db: Session, *, count: int, offset: int = 0) -> None:
+    for i in range(offset, offset + count):
+        db.add(Goal(title=f"Budget Objective {i}", description="d", state=GoalState.ACTIVE))
+    db.commit()
+
+
+def _seed_skills_and_tags(db: Session, *, count: int, offset: int = 0) -> None:
+    for i in range(offset, offset + count):
+        tag = Tag(name=f"budget-skill-{i}")
+        db.add(tag)
+        db.flush()
+        db.add(Skill(tag_id=tag.id, note_count=i + 1, level="journeyman"))
     db.commit()
 
 
@@ -593,3 +660,127 @@ class TestIssue2019QueryBudgets:
             resp = client.get("/sync/status")
         assert resp.status_code == 200
         assert large.count == small.count
+
+
+# ---------------------------------------------------------------------------
+# #2275 — Inbox resolved-path map, bounded wikilink IN(), mood/conflict
+#         bounds, vault writer batching
+# ---------------------------------------------------------------------------
+
+
+class TestIssue2275QueryBudgets:
+    def test_inbox_budget_constant_in_vault_file_count(self, client, db_session, assert_num_queries):
+        """GET /inbox must be O(1) in managed-folder file count: the owner
+        map is one query per request, not one scan per walked file."""
+        label = "GET /inbox"
+        budget = QUERY_BUDGETS[label]
+        vault = settings.obsidian_vault_path
+
+        _seed_inbox_vault_files(db_session, vault, file_count=4, note_count=2)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/inbox")
+        assert resp.status_code == 200
+
+        _seed_inbox_vault_files(db_session, vault, file_count=16, note_count=8, offset=4)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/inbox")
+        assert resp.status_code == 200
+        assert large.count == small.count, (
+            f"{label} query count grew with vault file count ({small.count} -> {large.count}):\n"
+            f"{large.format_statements()}"
+        )
+
+    def test_mood_stats_budget_bounded_streak_window(self, client, db_session, assert_num_queries):
+        """GET /mood/stats stays at agg + one window query: the streak scan
+        stops at the first gap instead of hydrating all entry_dates."""
+        label = "GET /mood/stats"
+        budget = QUERY_BUDGETS[label]
+        today = get_logical_today()
+
+        # 30-day active streak + sparse far-back history behind a gap.
+        for i in range(30):
+            db_session.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=3))
+        for i in range(60, 120, 3):
+            db_session.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=4))
+        db_session.commit()
+
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/mood/stats")
+        assert resp.status_code == 200
+        assert resp.json()["streak"] == 30
+
+        # More far-back history still costs one window: the gap stops the scan.
+        for i in range(400, 600, 7):
+            db_session.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=2))
+        db_session.commit()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/mood/stats")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_sync_conflicts_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /sync/conflicts"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_conflicts(db_session, count=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/sync/conflicts")
+        assert resp.status_code == 200
+        assert resp.json()["count"] == 3
+
+        _seed_conflicts(db_session, count=17, offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/sync/conflicts")
+        assert resp.status_code == 200
+        assert resp.json()["count"] == 20
+        assert large.count == small.count
+
+    def test_write_objectives_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "POST /vault/write-objectives"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_objective_goals(db_session, count=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.post("/vault/write-objectives")
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "ok"
+
+        _seed_objective_goals(db_session, count=17, offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.post("/vault/write-objectives")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_write_skills_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "POST /vault/write-skills"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_skills_and_tags(db_session, count=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.post("/vault/write-skills")
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "ok"
+
+        _seed_skills_and_tags(db_session, count=17, offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.post("/vault/write-skills")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_sync_note_links_constant_in_wikilink_count(self, db_session, query_counter):
+        """A note stuffed with [[wikilinks]] issues the same bounded
+        DELETE + SELECT as a few links — the clause count is no longer
+        content-controlled."""
+        source = Note(title="link-source", content="", source="joidy")
+        db_session.add(source)
+        db_session.commit()
+
+        with query_counter() as small:
+            sync_note_links(db_session, source.id, " ".join(f"[[missing-{i}]]" for i in range(20)))
+        with query_counter() as large:
+            sync_note_links(db_session, source.id, " ".join(f"[[missing-{i}]]" for i in range(2000)))
+        # Bounded shape regardless of the wikilink count: bulk-delete sync
+        # SELECT + DELETE + one IN() SELECT at most (the sync SELECT drops
+        # away once the session already expired the link collection).
+        assert small.count <= 3
+        assert large.count <= 3, f"sync_note_links issued unbounded queries at 2000 wikilinks ({large.count})"
