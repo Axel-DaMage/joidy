@@ -389,4 +389,76 @@ run_cli doctor
 assert_rc 1 "joidy doctor must exit 1 when the env file is missing"
 assert_contains "no .env resolved" "doctor must report the missing env file"
 
+# 15. Vault bind-mount guard (#2260): an explicit OBSIDIAN_VAULT_PATH that does
+#     not exist must abort before `compose up` — Docker would otherwise
+#     auto-create it as a root-owned directory tree on the host.
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+OBSIDIAN_VAULT_PATH=~/missing-vault-xyz
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 1 "joidy up must fail when OBSIDIAN_VAULT_PATH does not exist"
+assert_contains "does not exist" "joidy up must report the missing vault path"
+if grep -q "^compose up" "$STATE/events.log"; then
+  fail "joidy up must not reach compose up with a missing vault path"
+fi
+
+# 16. The shipped .env.example placeholder falls back to the internal vault
+#     with a warning instead of fabricating ~/Documentos/... (#2260).
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+OBSIDIAN_VAULT_PATH=~/Documentos/notas/mi-vault
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 0 "joidy up must succeed with the placeholder vault path"
+assert_contains "placeholder" "joidy up must warn about the placeholder vault path"
+grep -q "^compose up -d" "$STATE/events.log" || fail "joidy up must start the stack with internal vault fallback"
+[ ! -d "$HOME_DIR/Documentos" ] || fail "joidy up must never create ~/Documentos"
+
+# 17. An existing vault path keeps working unchanged (#2260).
+reset_state
+mkdir -p "$HOME_DIR/realvault"
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+OBSIDIAN_VAULT_PATH=~/realvault
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 0 "joidy up must succeed with an existing vault path"
+grep -q "^compose up -d" "$STATE/events.log" || fail "joidy up must start the stack with a valid vault"
+
+# Restore the vault-less .env for any later additions.
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+
 echo "joidy CLI update tests passed"

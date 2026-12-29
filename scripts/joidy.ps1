@@ -112,6 +112,10 @@ function Generate-Secret($Length) {
   return -join ($bytes | ForEach-Object { $_.ToString("x2") })
 }
 
+# Raw (unexpanded) OBSIDIAN_VAULT_PATH from .env — consumed by the vault
+# bind-mount guard (#2260) to detect placeholder values before compose up.
+$script:JoidyVaultRaw = $null
+
 if ($EnvFile -and (Test-Path $EnvFile)) {
   $envContent = Get-Content $EnvFile -Raw
   $changed = $false
@@ -166,6 +170,7 @@ if ($EnvFile -and (Test-Path $EnvFile)) {
   # this compose run; .env keeps the raw ~/... form so the UI stays clean.
   if ($envContent -match '(?m)^OBSIDIAN_VAULT_PATH=(.+)$') {
     $vaultRaw = $Matches[1].Trim()
+    $script:JoidyVaultRaw = $vaultRaw
     $vaultExpanded = $vaultRaw
     if ($vaultRaw -eq '~') {
       $vaultExpanded = $HOME
@@ -429,8 +434,59 @@ function Update-JoidyImages {
   }
 }
 
+# Vault bind-mount guard (#2260): mirrors scripts/vault_path_guard.sh. Docker
+# auto-creates missing bind-mount sources on the host as directories, so a
+# typo'd or placeholder OBSIDIAN_VAULT_PATH would fabricate e.g.
+# ~\Documentos\... instead of using the real vault. Placeholder values (and a
+# placeholder pointing at an existing-but-empty dir, i.e. one Docker already
+# fabricated) fall back to the internal vault; any other missing path aborts.
+function Resolve-VaultPathGuard {
+  $raw = $script:JoidyVaultRaw
+  if (-not $raw) { $raw = $env:OBSIDIAN_VAULT_PATH }
+  if (-not $raw) { return }  # unset → compose default ./data/vault applies
+
+  $isPlaceholder = ($raw -eq '~/Documentos/notas/mi-vault' -or $raw -eq '/path/to/your/obsidian/vault')
+
+  $expanded = $raw -replace '\\', '/'
+  if ($raw -eq '~') {
+    $expanded = $HOME
+  } elseif ($raw -match '^~/(.*)') {
+    $expanded = (Join-Path $HOME $Matches[1]) -replace '\\', '/'
+  }
+
+  $item = Get-Item $expanded -ErrorAction SilentlyContinue
+  $isDir = ($null -ne $item) -and $item.PSIsContainer
+
+  if ($isDir) {
+    if ($isPlaceholder) {
+      $hasEntries = [bool](Get-ChildItem -Force -LiteralPath $expanded -ErrorAction SilentlyContinue | Select-Object -First 1)
+      if (-not $hasEntries) {
+        Write-Warn "OBSIDIAN_VAULT_PATH is a placeholder pointing at an empty directory ($expanded), likely auto-created by Docker — using the internal vault (data\vault)."
+        $env:OBSIDIAN_VAULT_PATH = (Join-Path $ProjectDir "data\vault") -replace '\\', '/'
+        return
+      }
+    }
+    $env:OBSIDIAN_VAULT_PATH = $expanded
+    return
+  }
+
+  if ($isPlaceholder) {
+    Write-Warn "OBSIDIAN_VAULT_PATH is still a placeholder — using the internal vault (data\vault)."
+    Write-Host "  Set your real vault path in .env to enable Obsidian sync."
+    $env:OBSIDIAN_VAULT_PATH = (Join-Path $ProjectDir "data\vault") -replace '\\', '/'
+    return
+  }
+
+  Write-Err "OBSIDIAN_VAULT_PATH does not exist: $expanded"
+  Write-Host "  Docker would auto-create it as an empty directory on the host."
+  Write-Host "  Create the directory first, fix the path in .env, or remove"
+  Write-Host "  OBSIDIAN_VAULT_PATH to use Joidy's internal vault (data\vault)."
+  exit 1
+}
+
 function Invoke-Up {
   if (-not (Test-ContainerEngineReady)) { exit 1 }
+  Resolve-VaultPathGuard
   Write-Status "Starting Joidy services..."
   Update-JoidyImages
   $profile = Get-ProfileArgs
@@ -745,6 +801,7 @@ function Invoke-Idle {
 
 function Invoke-Restart {
   if (-not (Test-ContainerEngineReady)) { exit 1 }
+  Resolve-VaultPathGuard
   Write-Status "Restarting all Joidy services (recreating containers)..."
   Update-JoidyImages
   $profile = Get-ProfileArgs
@@ -759,6 +816,7 @@ function Invoke-Restart {
 
 function Invoke-Update {
   if (-not (Test-ContainerEngineReady)) { exit 1 }
+  Resolve-VaultPathGuard
   Write-Status "Updating Joidy..."
   Invoke-Pull
   $pullOk = $script:PullOk

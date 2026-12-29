@@ -429,6 +429,16 @@ FileNotFoundError: /vault
 
 **Causa:** La ruta del vault en OBSIDIAN_VAULT_PATH es inválida.
 
+Desde #2260, `joidy up`/`joidy restart`/`joidy update` y los targets `make`
+equivalentes **validan la ruta antes de levantar el stack**: si el directorio
+no existe, el comando aborta con un error y lista los vaults detectados
+(carpetas que contienen `.obsidian/`) en lugar de dejar que Docker cree el
+directorio automáticamente como root. Los valores de ejemplo
+(`~/Documentos/notas/mi-vault` de `.env.example` y el heredado
+`/path/to/your/obsidian/vault`) se tratan como "sin configurar" y usan el vault
+interno (`data/vault`) — incluido el caso en que el directorio ya existe pero
+está vacío, que es la firma de una fabricación previa de Docker.
+
 **Solución:**
 
 1. Verificar que el path exista:
@@ -441,7 +451,8 @@ FileNotFoundError: /vault
    OBSIDIAN_VAULT_PATH=/home/user/Documents/Obsidian
    ```
 
-3. Actualizar `.env` y reiniciar:
+3. Corregir la ruta en `.env` (o borrar `OBSIDIAN_VAULT_PATH` para usar el
+   almacenamiento interno) y volver a intentar:
    ```bash
    make dev-reset
    ```

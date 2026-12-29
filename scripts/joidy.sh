@@ -857,6 +857,25 @@ compose_up_stack() {
     print_warn "POWER_MANAGEMENT_ENABLED=true but docker-compose.power.yml not found in $PROJECT_DIR"
     print_warn "The socket will NOT be mounted and Settings → Servicios will show Docker as unavailable."
   fi
+  # Vault bind-mount guard (#2260): Docker auto-creates missing host paths as
+  # root-owned directory trees — a typo'd OBSIDIAN_VAULT_PATH would fabricate
+  # e.g. ~/Documentos/... instead of using the real vault. The guard resolves
+  # ~, falls back to the internal vault for placeholder values (including a
+  # placeholder pointing at an empty dir Docker already fabricated), and
+  # aborts on an explicit-but-missing path after listing detected vault
+  # candidates. Missing script = packaging bug, not fatal.
+  local vault_guard="$SCRIPT_DIR/vault_path_guard.sh"
+  if [ -f "$vault_guard" ]; then
+    local vault_host_path
+    if ! vault_host_path=$(bash "$vault_guard" "${VAULT_RAW:-${OBSIDIAN_VAULT_PATH:-}}" "$JOIDY_DATA_DIR/vault"); then
+      return 1
+    fi
+    if [ -n "$vault_host_path" ]; then
+      export OBSIDIAN_VAULT_PATH="$vault_host_path"
+    fi
+  else
+    print_warn "vault_path_guard.sh not found next to joidy.sh — skipping vault path check"
+  fi
   dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d "$@"
   heal_postgres_auth
 }
