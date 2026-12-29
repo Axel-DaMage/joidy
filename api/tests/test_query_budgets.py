@@ -16,9 +16,6 @@ import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.orm import Session
-
 from models.calendar_task import CalendarTask, CalendarTaskPriority
 from models.focus import FOCUS_COMPLETED, FocusSession
 from models.gamification import StreakRecord, UserStats, XPEvent
@@ -30,6 +27,9 @@ from models.sync_state import SyncState
 from models.usage_event import UsageEvent
 from services import gamification_engine
 from services.response_cache import clear_api_caches
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
 from tests.query_counter import QueryBudgetExceededError
 
 # Explicit, measured SQL statement budgets per endpoint (excluding
