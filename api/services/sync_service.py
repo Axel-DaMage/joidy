@@ -109,7 +109,7 @@ def resolve_conflict(
     if resolution == "keep_local":
         # Keep DB content as-is, just clear the conflict flag
         sync.conflict = False
-        sync.last_synced_at = datetime.now(UTC)
+        sync.last_synced_at = to_utc_naive(datetime.now(UTC))
         db.commit()
         logger.info("[sync] Resolved conflict for note %d: keep_local", note_id)
 

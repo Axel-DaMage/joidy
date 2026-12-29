@@ -11,6 +11,7 @@ real. No network, SQLite+PG safe.
 import asyncio
 import base64
 import json
+from datetime import UTC, datetime
 from email import message_from_bytes
 from email import policy as email_policy
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -1213,3 +1214,38 @@ def test_gmail_openapi_contracts_use_typed_models(client):
 
     stop_resp = schema["paths"]["/integrations/gmail/watch"]["delete"]["responses"]["200"]
     assert stop_resp["content"]["application/json"]["schema"]["$ref"] == "#/components/schemas/GmailWatchStopOut"
+
+
+# ---------------------------------------------------------------------------
+# expires_in hardening (#2352)
+# ---------------------------------------------------------------------------
+
+
+def test_store_gmail_tokens_non_numeric_expires_in_falls_back(db_session, monkeypatch):
+    """A junk ``expires_in`` in the token response must not 500 the OAuth
+    callback — it falls back to the 3600s default (#2352)."""
+    account = _connect_account(db_session, monkeypatch, expires_in="3600s")
+
+    credentials = json.loads(account.credentials)
+    expires_at = datetime.fromisoformat(credentials["expires_at"])
+    delta = (expires_at - datetime.now(UTC)).total_seconds()
+    assert 3500 < delta <= 3600
+
+
+def test_get_account_access_token_refresh_non_numeric_expires_in(db_session, monkeypatch):
+    """A junk ``expires_in`` on the refresh response must not permanently
+    break ``get_account_access_token`` (#2352)."""
+    account = _connect_account(db_session, monkeypatch, expires_in=-100)
+
+    with patch(
+        "services.google_token_service.refresh_access_token",
+        new=AsyncMock(return_value={"access_token": "RENEWED_TOKEN", "expires_in": "bogus"}),
+    ):
+        token = asyncio.run(eas.get_account_access_token(db_session, account))
+
+    assert token == "RENEWED_TOKEN"
+    stored = json.loads(account.credentials)
+    assert stored["access_token"] == "RENEWED_TOKEN"
+    expires_at = datetime.fromisoformat(stored["expires_at"])
+    delta = (expires_at - datetime.now(UTC)).total_seconds()
+    assert 3500 < delta <= 3600
