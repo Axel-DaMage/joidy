@@ -10,6 +10,7 @@ import contextlib
 import logging
 import signal
 import sys
+import time
 from collections.abc import Callable, Coroutine
 from typing import Any
 
@@ -36,6 +37,13 @@ HEARTBEAT_INTERVAL = 30.0
 MAX_RESTARTS = 5
 INITIAL_BACKOFF = 1.0
 MAX_BACKOFF = 60.0
+# Stability window (#2304): MAX_RESTARTS counts *consecutive* crashes, so a
+# task that survives at least this many seconds between crashes has proven
+# itself healthy and gets a fresh restart counter/backoff. Without this
+# reset the counter was monotonic across uptime — a task crashing once a
+# month still exhausted MAX_RESTARTS after ~6 months and was mark_crashed
+# forever, silently killing long-lived background tasks.
+STABILITY_WINDOW = 300.0
 _shutdown_requested: asyncio.Event | None = None
 
 
@@ -63,8 +71,12 @@ async def _supervise(name: str, coro_factory: Callable[[], Coroutine[Any, Any, A
     support restarts. On crash, the task is restarted with exponential
     backoff (1s, 2s, 4s, ... capped at 60s) up to ``MAX_RESTARTS`` times
     (#815). A task that crashes that many times in a row is marked crashed
-    (surfaced via /health) instead of looping forever. Clean completion
-    exits immediately; ``CancelledError`` (graceful shutdown) propagates.
+    (surfaced via /health) instead of looping forever. Crashes are only
+    counted as consecutive when the task dies within ``STABILITY_WINDOW``
+    seconds of starting — a task that ran longer has proven healthy, so
+    the counter and backoff reset before the next failure is tallied
+    (#2304). Clean completion exits immediately; ``CancelledError``
+    (graceful shutdown) propagates.
     """
     record_start(name)
     heartbeat = asyncio.create_task(_heartbeat(name), name=f"{name}_heartbeat")
@@ -72,6 +84,7 @@ async def _supervise(name: str, coro_factory: Callable[[], Coroutine[Any, Any, A
     backoff = INITIAL_BACKOFF
     try:
         while True:
+            started_at = time.monotonic()
             try:
                 await coro_factory()
                 # Clean exit — task finished on its own. No restart.
@@ -80,6 +93,18 @@ async def _supervise(name: str, coro_factory: Callable[[], Coroutine[Any, Any, A
                 mark_stopped(name)
                 raise
             except Exception as exc:
+                uptime = time.monotonic() - started_at
+                if uptime >= STABILITY_WINDOW and restarts:
+                    # Task ran healthy past the stability window — this is a
+                    # fresh incident, not a consecutive crash (#2304).
+                    logger.info(
+                        "[worker] Task %s ran stable for %.1fs — resetting restart counter (%d → 0)",
+                        name,
+                        uptime,
+                        restarts,
+                    )
+                    restarts = 0
+                    backoff = INITIAL_BACKOFF
                 if restarts >= MAX_RESTARTS:
                     logger.exception(
                         "[worker] Task %s crashed %d times in a row; giving up",
