@@ -69,12 +69,13 @@ contenido puede estar dev-gated (requieren Dev Mode, localStorage
 | `/` | `routes/+page.svelte` | Sí (Home) | ready | Dashboard principal: módulos de visualización, widgets y gamificación |
 | `/today` | `routes/today/+page.svelte` | Sí (primero) | ready | "Today" — punto de entrada sin decisiones (#1909): quick capture, rachas del día |
 | `/notes` | `routes/notes/+page.svelte` | Sí | ready | Gestión de notas: lista, editor markdown, tags, vault |
+| `/shared/[token]` | `routes/shared/[token]/+page.svelte` | No | ready | Nota compartida por enlace: vista/edición colaborativa (`CollabPresence`, `NoteShareModal` genera el link) |
 | `/goals` | `routes/goals/+page.svelte` | Sí | ready | Objetivos: inbox, nuevo, planning, editor e historial (tabs vía `appHeaderTabs`) |
 | `/goals/[id]` | `routes/goals/[id]/+page.svelte` | No | ready | Detalle/ajustes de un objetivo (`GoalSettingsModal`) |
 | `/goals/review` | `routes/goals/review/+page.svelte` | No | ready | Flujo de revisión de objetivos (`GoalReviewFlow`) |
 | `/streaks` | `routes/streaks/+page.svelte` | Sí | ready | Rachas personales: lista, detalle, heatmap, check-in, freeze |
 | `/calendar` | `routes/calendar/+page.svelte` | Sí | ready | Calendario de planificación (vistas mes/semana/día/año, eventos, goals) |
-| `/timers` | `routes/timers/+page.svelte` | Sí | ready | Timers, alarmas y cronómetro (`AlarmsPanel`, `StopwatchPanel`, `NextUpHero`) |
+| `/timers` | `routes/timers/+page.svelte` | Sí | ready | Timers, alarmas y cronómetro (`TimersPanel`, `AlarmsPanel`, `StopwatchPanel`) |
 | `/gmail` | `routes/gmail/+page.svelte` | Sí | ready | Cliente Gmail (lista, lectura, compose) |
 | `/analytics` | `routes/analytics/+page.svelte` | Sí (pinned, separado) | ready | Dashboard de analytics (`AnalyticsDashboard`) |
 | `/settings` | `routes/settings/+page.svelte` | No (botón ⚙️) | ready | Ajustes: rail de secciones + panel, deep-link `/settings#seccion` |
@@ -182,8 +183,8 @@ línea de grupo.
 
 `Card`, `EmptyState`, `Toast`, `ModalDialog`, `ConfirmDialog`, `PromptDialog`,
 `ConflictResolutionModal`, `VirtualList`, `ProgressBar`, `CountUp`, `TagChip`,
-`BetaBanner`, `AiDisclosure`, `WysiwygEditor`, `DynamicIcon`, `IconPicker`,
-`LazyIconPicker`, `DeadLetterQueue`.
+`Switch`, `BetaBanner`, `AiDisclosure`, `WysiwygEditor`, `DynamicIcon`,
+`IconPicker`, `LazyIconPicker`, `IconColorField`, `DeadLetterQueue`.
 
 > **Nota:** no existe `Button` ni `Modal`/`Badge`/`Skeleton`/`Spinner` como
 > componentes: se usan las clases `.btn`/`.link-btn` de `app.css`,
@@ -193,15 +194,18 @@ línea de grupo.
 ### 4.2 `components/` — shell y navegación
 
 `CommandPalette`, `NotificationCenter`, `StatusBarGitHub`, `StatusBarTimers`,
-`Login`, `SetupWizard`, `OnboardingTour`.
+`Login`, `SetupWizard`, `OnboardingTour`, `GoogleReconnectBanner`,
+`UpdateToast`.
 
 ### 4.3 `components/` — notas y vault
 
 `NoteCard`, `NoteEditor`, `NoteEditorContent`, `NoteEditorPreview`,
 `NoteEditorToolbar`, `NoteExportMenu`, `NoteIconSettingsModal`,
-`NoteLinkPicker`, `NoteRecoveryBanner`, `NoteTagsBar`, `NoteTitleRow`,
+`NoteLinkPicker`, `NoteShareModal`, `NoteTagsBar`, `NoteTitleRow`,
 `NotesDeleteModal`, `NotesEditorPanel`, `NotesListBody`, `NotesOverlays`,
-`NotesToolbar`, `TreeContextMenu`, `FolderPicker`.
+`NotesToolbar`, `TreeContextMenu`, `FolderPicker`. Vault-git y colaboración
+(#768/#771): `CreateRepoModal`, `RepoPicker`, `VaultSyncStatus`,
+`CollabPresence`.
 
 ### 4.4 `components/` — objetivos y gamificación
 
@@ -224,7 +228,8 @@ sección por dominio: `SettingsAccentColors`, `SettingsAdvanced`, `SettingsAI`,
 `SettingsDeveloper`, `SettingsEditor`, `SettingsGithub`,
 `SettingsGithubAdvanced`, `SettingsGmail`, `SettingsGoogle`,
 `SettingsIntegrations`, `SettingsPalettes`, `SettingsServices`,
-`SettingsSession`, `SettingsSpotify`, `SettingsStrava`, `SettingsVault`.
+`SettingsSession`, `SettingsSpotify`, `SettingsStrava`, `SettingsVault`,
+`SettingsVaultGit`, `SettingsVaultGitConditions`.
 
 ### 4.7 `components/` — módulos, widgets y otros
 
@@ -253,7 +258,7 @@ paneles (ver 7.3).
 
 `PlanningCalendar`, `MonthGrid`, `TimeGrid`, `YearGrid`, `AgendaList`,
 `CalendarToolbar`, `CalendarLayerToggles`, `DayBadges`, `DayDetailPanel`,
-`EventEditor`, `PlannerRail`, `LockedGoalsRail`.
+`DayItemCard`, `EventEditor`, `PlannerRail`, `LockedGoalsRail`.
 
 ### 4.10 `components/clock/` — relojes
 
@@ -267,7 +272,8 @@ paneles (ver 7.3).
 
 ### 4.12 `components/gmail/` — cliente Gmail
 
-`GmailMessageList`, `GmailMessageView`, `GmailComposeDialog`.
+`GmailSidebar`, `GmailMessageList`, `GmailMessageView` y compose:
+`GmailComposeDialog`, `GmailComposeDock`, `GmailComposeForm`.
 
 ### 4.13 `components/goalDetail/` — detalle de objetivo
 
@@ -284,8 +290,8 @@ paneles (ver 7.3).
 
 ### 4.16 `components/ritual/` — ritual diario
 
-`RitualTakeover` + pasos: `StepLaunch`, `StepChoose`, `StepCheckin`,
-`StepSchedule`, `StepCloseYesterday`, `StepEmpty`, `CloseDayControls`.
+`RitualTakeover` + pasos: `StepLaunch`, `StepChoose`, `StepSchedule`,
+`StepCloseYesterday`, `StepEmpty`, `CloseDayControls`.
 
 ### 4.17 `components/spotify/` — integración Spotify
 
@@ -303,8 +309,9 @@ paneles (ver 7.3).
 
 ### 4.20 `components/timers/` — timers y alarmas
 
-`TimersPanel`, `AlarmsPanel`, `AlarmEditorModal`, `StopwatchPanel`,
-`NextUpHero`, `AlertOverlay`.
+`TimersPanel` (contenedor), `Panel`, `TimerLauncher`, `PresetChips`,
+`TimeSpinBox`, `ProgressRing`, `AlarmsPanel`, `AlarmEditorModal`,
+`StopwatchPanel`, `AlertOverlay`.
 
 ### 4.21 `components/__stubs__/` — stubs de test
 
@@ -335,6 +342,7 @@ suscriben con `$store`. Los tests viven junto al store (`<name>.test.ts`).
 | `github.ts` | Datos GitHub (widgets, status bar) |
 | `goalContext.ts` | Contexto del objetivo activo en ejecución |
 | `goalEditor.svelte.ts` | Estado del editor de objetivos (runes) |
+| `googleSession.ts` | Vigilancia de la conexión Google: detecta grants expirados/revocados y activa `googleReconnectNeeded` (#2237) |
 | `graph.ts` | Datos del grafo de tags/notas |
 | `iconPicker.ts` | Factory de búsqueda/paginación del selector de iconos |
 | `layout.ts` | Layout del sidebar/widgets del dashboard |
@@ -361,6 +369,7 @@ suscriben con `$store`. Los tests viven junto al store (`<name>.test.ts`).
 | `timers.ts` | Alarmas, timers y cronómetro |
 | `ui.ts` | Estado UI global (toasts, modal, sidebar) |
 | `usage.ts` | Eventos de uso (`page_view`, `feature_use`, sesiones) |
+| `vaultGit.ts` | Estado de Vault Git Sync: link/pull/push/commit, broadcasts `vault.git.status` por WS (#769) |
 | `vim.ts` | Modo Vim del editor |
 
 ### 5.1 gamification.ts
