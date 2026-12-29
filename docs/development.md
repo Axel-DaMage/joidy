@@ -382,14 +382,19 @@ async def process_file(self, path: str):
 
 ### 6.2 Daily Writer
 
-Editar `worker/tasks/joidy_daily_writer.py`:
+`worker/tasks/joidy_daily_writer.py` solo dispara los endpoints de la API
+(scheduling/triggering) — no compone el contenido. Para personalizar el
+contenido del resumen, editar `api/services/joidy_vault_writer.py`:
 
 ```python
 # Personalizar contenido del resumen
-async def generate_summary():
+def write_daily(db: Session, target_date: date | None = None) -> bool:
     # Tu código aquí
     pass
 ```
+
+Para ajustar el scheduling o los endpoints disparados, editar
+`worker/tasks/joidy_daily_writer.py`.
 
 ---
 
@@ -402,7 +407,8 @@ async def generate_summary():
 make test-api
 
 # Test específico
-docker compose exec api python -m unittest tests.test_embedding_retry
+docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api \
+  pytest tests/test_embedding_retry.py
 
 # Tests disponibles:
 # - test_embedding_retry.py
