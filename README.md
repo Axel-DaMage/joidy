@@ -1,5 +1,10 @@
+<p align="right">
+  <a href="README.md"><img src="https://img.shields.io/badge/Español-ES-red?style=flat-square" alt="Español"></a>&nbsp;
+  <a href="README.en.md"><img src="https://img.shields.io/badge/English-EN-blue?style=flat-square" alt="English"></a>
+</p>
+
 <p align="center">
-  <img src="docs/assets/joidy-banner.svg" alt="Joidy — personal knowledge, gamified" width="896">
+  <img src="docs/assets/joidy-banner.svg" alt="Joidy — conocimiento personal, gamificado" width="896">
 </p>
 
 <p align="center">
@@ -13,12 +18,12 @@
     <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?include_prereleases&sort=semver&style=flat&labelColor=000000&color=10b981" alt="Release">
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-AGPL_v3-10b981?style=flat&labelColor=000000" alt="License">
+    <img src="https://img.shields.io/badge/License-AGPL_v3-10b981?style=flat&labelColor=000000" alt="Licencia">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://joidy-web.vercel.app/">Web App</a>
+  <a href="https://joidy-web.vercel.app/">App Web</a>
   &middot;
   <a href="#docker">Docker</a>
   &middot;
@@ -29,20 +34,20 @@
   <a href="#aur">AUR</a>
 </p>
 
-Personal knowledge management system with gamification — notes, goals, planning and habits in one self-hosted dashboard with AI-powered features.
+Sistema de gestión de conocimiento personal con gamificación — notas, metas, planificación y hábitos en un solo dashboard auto-hospedado con funciones de IA.
 
-- **Planning suite** — calendar with month/week/agenda/year views, drag-and-drop tasks, recurrence, reminders and two-way Google Calendar sync
-- **Goals workspace** — inbox triage with energy context, prioritized execution mode, analytics and history
-- **Notes & knowledge** — Obsidian vault sync, tags graph, skills tree, streaks and XP gamification
-- **Timers** — pomodoro, stopwatch, alarms and parallel timers with a live status-bar widget
-- **Integrations** — one-click Google connect (Calendar/Tasks/Contacts), Gmail, GitHub, Telegram, Strava, Spotify
-- **AI chat** — RAG over your own notes with Gemini/OpenAI/Anthropic/Cohere/Ollama/OpenRouter providers
+- **Suite de planificación** — calendario con vistas de mes/semana/agenda/año, tareas drag-and-drop, recurrencia, recordatorios y sync bidireccional con Google Calendar
+- **Espacio de metas** — triaje de inbox con contexto de energía, modo de ejecución priorizado, analíticas e historial
+- **Notas y conocimiento** — sync con vault de Obsidian, grafo de etiquetas, árbol de habilidades, rachas y gamificación XP
+- **Temporizadores** — pomodoro, cronómetro, alarmas y temporizadores paralelos con widget de barra de estado en vivo
+- **Integraciones** — conexión Google con un click (Calendar/Tasks/Contacts), Gmail, GitHub, Telegram, Strava, Spotify
+- **Chat con IA** — RAG sobre tus propias notas con proveedores Gemini/OpenAI/Anthropic/Cohere/Ollama/OpenRouter
 
 ---
 
-## Installation
+## Instalación
 
-**Prerequisite:** [Docker](https://docs.docker.com/get-started/get-docker/) (includes Docker Compose).
+**Requisito:** [Docker](https://docs.docker.com/get-started/get-docker/) (incluye Docker Compose).
 
 ### Linux / macOS
 
@@ -50,11 +55,11 @@ Personal knowledge management system with gamification — notes, goals, plannin
 curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.2.1/scripts/install.sh | bash
 ```
 
-Clones the repo, generates secrets automatically and installs the `joidy` command. Then:
+Clona el repo, genera los secretos automáticamente e instala el comando `joidy`. Luego:
 
 ```bash
-joidy up        # Start all services
-# Open http://localhost:3000
+joidy up        # Inicia todos los servicios
+# Abre http://localhost:3000
 ```
 
 ### Windows
@@ -95,206 +100,208 @@ con el remoto: en una terminal interactiva preguntan antes de descargar las
 imágenes nuevas; sin TTY o sin red avisan y continúan con las imágenes locales.
 Usa `JOIDY_SKIP_UPDATE_CHECK=1 joidy up` para omitir la comprobación.
 
-### Desktop app (Linux / Windows)
+### App de escritorio (Linux / Windows)
 
-Native desktop shell (Tauri 2, ~10 MB) that wraps the running Joidy stack in
-a dedicated window — download `Joidy_*.AppImage` / `.deb` (Linux) or
-`Joidy_*-setup.exe` / `.msi` (Windows) from
-[Releases](https://github.com/Axel-DaMage/joidy/releases). Requires `joidy up`
-first (it is a thin client, no bundled backend); point it at another server
-with `JOIDY_SERVER_URL`. Details:
+Shell de escritorio nativo (Tauri 2, ~10 MB) que envuelve el stack de Joidy en
+una ventana dedicada — descarga `Joidy_*.AppImage` / `.deb` (Linux) o
+`Joidy_*-setup.exe` / `.msi` (Windows) desde
+[Releases](https://github.com/Axel-DaMage/joidy/releases). Requiere `joidy up`
+primero (es un cliente delgado, sin backend incluido); apúntala a otro servidor
+con `JOIDY_SERVER_URL`. Detalles:
 [docs/desktop.md](docs/desktop.md).
 
-→ Full installation guide: [INSTALL.md](INSTALL.md)
+→ Guía completa de instalación: [INSTALL.md](INSTALL.md)
 
 ---
 
-## Requirements
+## Requisitos
 
 - [Docker](https://docs.docker.com/get-started/get-docker/) + Docker Compose
-- **Windows:** WSL2 (`wsl --install`) — required for Docker Desktop
+- **Windows:** WSL2 (`wsl --install`) — necesario para Docker Desktop
 
-→ See [INSTALL.md](INSTALL.md) for detailed per-platform instructions.
+→ Ver [INSTALL.md](INSTALL.md) para instrucciones detalladas por plataforma.
 
 ---
 
-## Configuration
+## Configuración
 
-Edit `.env` after cloning:
+Edita `.env` después de clonar:
 
-| Variable | Description | Source |
+| Variable | Descripción | Fuente |
 |----------|-------------|--------|
-| `GEMINI_API_KEY` | AI service key | [Google AI Studio](https://aistudio.google.com/app/apikey) |
-| `OBSIDIAN_VAULT_PATH` | Path to your Obsidian vault | e.g. `/home/user/Documents/Obsidian` |
-| `OBSIDIAN_WEBHOOK_SECRET` | Shared secret for Obsidian webhook auth | Optional, any random string |
-| `SECRET_KEY` | Session signing key | Auto-generated on first setup |
+| `GEMINI_API_KEY` | Key del servicio de IA | [Google AI Studio](https://aistudio.google.com/app/apikey) |
+| `OBSIDIAN_VAULT_PATH` | Ruta a tu vault de Obsidian | ej. `/home/user/Documents/Obsidian` |
+| `OBSIDIAN_WEBHOOK_SECRET` | Secreto compartido para auth del webhook de Obsidian | Opcional, cualquier string aleatorio |
+| `SECRET_KEY` | Clave de firma de sesiones | Se autogenera en la primera instalación |
 
-Optional:
+Opcionales:
 
 ```env
-GITHUB_TOKEN=          # GitHub sync
+GITHUB_TOKEN=          # Sync con GitHub
 GITHUB_USERNAME=
-TELEGRAM_BOT_TOKEN=    # Notifications
+TELEGRAM_BOT_TOKEN=    # Notificaciones
 TELEGRAM_ALLOWED_USER_ID=
 ```
 
-### Google sign-in
+### Conexión con Google
 
-Google integrations work **out of the box**: Joidy ships a shared public OAuth
-client, so connecting Calendar, Tasks and Contacts takes one click — no Google
-Cloud project or credentials needed.
+Las integraciones de Google funcionan **out of the box**: Joidy incluye un
+cliente OAuth público compartido, así que conectar Calendar, Tasks y Contacts
+toma un solo click — sin proyecto de Google Cloud ni credenciales.
 
-For **Gmail** access or your own consent screen, create an OAuth client in your
-own Google Cloud project and set:
+Para acceso a **Gmail** o tu propia pantalla de consentimiento, crea un cliente
+OAuth en tu propio proyecto de Google Cloud y configura:
 
 ```env
-GOOGLE_CLIENT_ID=       # Your OAuth client ID
-GOOGLE_CLIENT_SECRET=   # Your OAuth client secret
-GOOGLE_REDIRECT_URI=    # Optional; auto-detected for localhost installs
+GOOGLE_CLIENT_ID=       # Tu OAuth client ID
+GOOGLE_CLIENT_SECRET=   # Tu OAuth client secret
+GOOGLE_REDIRECT_URI=    # Opcional; se autodetecta en instalaciones localhost
 ```
 
-Your own client unlocks the full scope set (including Gmail) under your own
-quotas and verification status. See [PRIVACY.md](PRIVACY.md) for how each mode
-handles your data.
+Tu propio cliente desbloquea el set completo de scopes (incluido Gmail) con
+tus propias cuotas y estado de verificación. Ver [PRIVACY.md](PRIVACY.md) para
+cómo cada modo maneja tus datos.
 
 ---
 
-## Usage
+## Uso
 
-| Service | URL |
-|---------|-----|
-| Web App | http://localhost:3000 |
-| API Docs | http://localhost:8000/docs |
+| Servicio | URL |
+|----------|-----|
+| App Web | http://localhost:3000 |
+| Docs de la API | http://localhost:8000/docs |
 
-### Development
-
-```bash
-make dev       # Hot reload, source mounts
-make stop      # Stop all services
-make logs      # View logs
-make test      # Run tests
-make migrate   # Database migrations
-```
-
-### Power saving: idle watchdog
-
-On battery- or thermally-constrained machines the stack can put itself to
-sleep when nobody is using it:
+### Desarrollo
 
 ```bash
-joidy idle enable     # start the background watcher
-joidy idle status     # watcher state, last activity, countdown to sleep
-joidy idle disable    # stop the watcher (services untouched)
-joidy wake            # restore the services that were running before sleep
+make dev       # Hot reload, montaje de código fuente
+make stop      # Detiene todos los servicios
+make logs      # Ver logs
+make test      # Ejecutar tests
+make migrate   # Migraciones de base de datos
 ```
 
-The watcher polls established HTTP connections on the published ports
-(frontend/api/ai-service/worker), active PostgreSQL sessions, and file
-changes under the vault. After `JOIDY_IDLE_TIMEOUT` minutes in `.env`
-(default 15) with no activity it runs the existing `joidy sleep` path and
-additionally stops the frontend — the heaviest idle CPU consumer. Postgres
-keeps running for data safety; opt into hibernating it with
-`joidy idle enable --idle-hibernate-db`. New activity while asleep restores
-the recorded services automatically.
+### Ahorro de energía: watchdog de inactividad
 
-An optional systemd user unit keeps the watcher alive across logouts:
-`scripts/joidy-idle-watchdog.service` (install notes inside the file).
+En equipos con batería o limitaciones térmicas el stack puede suspenderse
+solo cuando nadie lo está usando:
 
-### Database Backups
+```bash
+joidy idle enable     # inicia el vigilante en segundo plano
+joidy idle status     # estado del vigilante, última actividad, cuenta atrás
+joidy idle disable    # detiene el vigilante (los servicios no se tocan)
+joidy wake            # restaura los servicios que estaban corriendo
+```
 
-`joidy up` starts a `backup` sidecar that automatically takes compressed
-`pg_dump -Fc` snapshots — no user action required. Dumps are written to
-`data/backups/` (on the host, outside the `postgres_data` volume) with
-timestamped filenames and retention pruning. Set `BACKUP_ENABLED=false` in
-`.env` to opt out; `make dev` and plain `docker compose up` never start the
-sidecar (manual: `docker compose --profile backup up -d backup`).
+El vigilante sondea las conexiones HTTP establecidas en los puertos
+publicados (frontend/api/ai-service/worker), las sesiones activas de
+PostgreSQL y los cambios de archivos en el vault. Tras `JOIDY_IDLE_TIMEOUT`
+minutos en `.env` (15 por defecto) sin actividad ejecuta el flujo
+`joidy sleep` existente y además detiene el frontend — el mayor consumidor
+de CPU en reposo. Postgres sigue corriendo por seguridad de datos; puedes
+optar por hibernarlo con `joidy idle enable --idle-hibernate-db`. La nueva
+actividad durante la suspensión restaura los servicios registrados
+automáticamente.
 
-| Variable | Default | Description |
+Una unidad systemd de usuario opcional mantiene el vigilante vivo entre
+sesiones: `scripts/joidy-idle-watchdog.service` (instrucciones de instalación
+dentro del archivo).
+
+### Copias de seguridad de la base de datos
+
+`joidy up` inicia un sidecar `backup` que toma snapshots `pg_dump -Fc`
+comprimidos automáticamente — sin acción del usuario. Los dumps se escriben
+en `data/backups/` (en el host, fuera del volumen `postgres_data`) con
+nombres timestamped y poda por retención. Define `BACKUP_ENABLED=false` en
+`.env` para desactivarlo; `make dev` y `docker compose up` simple nunca
+inician el sidecar (manual: `docker compose --profile backup up -d backup`).
+
+| Variable | Default | Descripción |
 |----------|---------|-------------|
-| `BACKUP_SCHEDULE` | `0 3 * * *` | Cron expression (or `@daily`, `@hourly`, `@weekly`, `@monthly`); evaluated in `USER_TIMEZONE` |
-| `BACKUP_RETENTION_DAYS` | `14` | Keep every dump for this many days |
-| `BACKUP_RETENTION_WEEKS` | `4` | Additionally keep Sunday dumps (`BACKUP_WEEKLY_DAY`) for this many weeks |
-| `JOIDY_BACKUP_DIR` | `<data>/backups` | Host directory for dumps |
+| `BACKUP_SCHEDULE` | `0 3 * * *` | Expresión cron (o `@daily`, `@hourly`, `@weekly`, `@monthly`); evaluada en `USER_TIMEZONE` |
+| `BACKUP_RETENTION_DAYS` | `14` | Conservar cada dump esta cantidad de días |
+| `BACKUP_RETENTION_WEEKS` | `4` | Además conservar dumps de domingo (`BACKUP_WEEKLY_DAY`) esta cantidad de semanas |
+| `JOIDY_BACKUP_DIR` | `<data>/backups` | Directorio del host para los dumps |
 
 ```bash
-joidy backup                                          # manual dump
-joidy restore data/backups/joidy-YYYYMMDD-HHMMSS.dump # restore (refuses on a live DB)
-joidy restore <file> --force                          # overwrite a live DB
-make db-backup / make db-restore FILE=<dump>          # same via make
-make backup-verify   # round-trip test: dump → restore to a throwaway DB → health check
+joidy backup                                          # dump manual
+joidy restore data/backups/joidy-YYYYMMDD-HHMMSS.dump # restaurar (rechaza con DB en vivo)
+joidy restore <file> --force                          # sobrescribir una DB en vivo
+make db-backup / make db-restore FILE=<dump>          # lo mismo vía make
+make backup-verify   # test round-trip: dump → restore a DB desechable → health check
 ```
 
-### Obsidian Webhook Sync
+### Sync con Obsidian por webhook
 
-Joidy supports bidirectional sync with Obsidian. In addition to the local
-file watcher (worker), you can configure Obsidian to push changes via webhook
-for instant sync without polling.
+Joidy soporta sync bidireccional con Obsidian. Además del file watcher local
+(worker), puedes configurar Obsidian para empujar cambios vía webhook y sync
+instantáneo sin polling.
 
-#### Setup
+#### Configuración
 
-1. Set `OBSIDIAN_WEBHOOK_SECRET` in `.env` to a random string
-2. Configure an Obsidian plugin (e.g. [Obsidian Webhook](https://github.com/)) to send events to:
+1. Define `OBSIDIAN_WEBHOOK_SECRET` en `.env` con un string aleatorio
+2. Configura un plugin de Obsidian (ej. [Obsidian Webhook](https://github.com/)) para enviar eventos a:
 
 ```
-POST http://localhost:8000/webhook/obsidian?secret=YOUR_SECRET
+POST http://localhost:8000/webhook/obsidian?secret=TU_SECRETO
 ```
 
-#### Payload format
+#### Formato del payload
 
 ```json
 {
   "event": "create",
-  "path": "/vault/My Note.md",
-  "content": "---\ntitle: My Note\ntags: [python, web]\n---\n# Content here",
+  "path": "/vault/Mi Nota.md",
+  "content": "---\ntitle: Mi Nota\ntags: [python, web]\n---\n# Contenido aquí",
   "mtime": 1700000000
 }
 ```
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `event` | string | yes | `create`, `update`, or `delete` |
-| `path` | string | yes | File path (matches `source_path` in DB) |
-| `content` | string | create/update | Full file content (frontmatter + body) |
-| `mtime` | int | no | Remote modification time (Unix timestamp) |
+| Campo | Tipo | Requerido | Descripción |
+|-------|------|-----------|-------------|
+| `event` | string | sí | `create`, `update` o `delete` |
+| `path` | string | sí | Ruta del archivo (calza con `source_path` en la DB) |
+| `content` | string | create/update | Contenido completo del archivo (frontmatter + cuerpo) |
+| `mtime` | int | no | Tiempo de modificación remoto (Unix timestamp) |
 
-#### Events
+#### Eventos
 
-- **create**: Creates a new note in the DB. Extracts title from frontmatter or filename, tags from frontmatter + inline `#tags`.
-- **update**: Updates existing note by `source_path`. If not found, creates it instead.
-- **delete**: Deletes the note matching `source_path`. No-op if not found.
+- **create**: Crea una nota nueva en la DB. Extrae el título del frontmatter o del nombre de archivo, etiquetas del frontmatter + `#tags` inline.
+- **update**: Actualiza la nota existente por `source_path`. Si no existe, la crea.
+- **delete**: Elimina la nota que calza con `source_path`. No-op si no existe.
 
-#### Authentication
+#### Autenticación
 
-- If `OBSIDIAN_WEBHOOK_SECRET` is set: requests must include `?secret=<secret>` query param
-- If not set but `AUTH_PASSWORD` is configured: JWT auth required
-- If neither is set (dev mode): no auth required
+- Si `OBSIDIAN_WEBHOOK_SECRET` está definido: las requests deben incluir `?secret=<secreto>` como query param
+- Si no está definido pero `AUTH_PASSWORD` está configurado: se requiere auth JWT
+- Si ninguno está definido (modo dev): no se requiere auth
 
-#### Legacy endpoint
+#### Endpoint legacy
 
-`POST /webhook/obsidian/legacy` — accepts the old payload format (`note_id`, `path`, `remote_mtime`) for backward compatibility. Only records sync state without processing content.
+`POST /webhook/obsidian/legacy` — acepta el formato antiguo de payload (`note_id`, `path`, `remote_mtime`) por compatibilidad. Solo registra el estado de sync sin procesar contenido.
 
 ---
 
-## Architecture
+## Arquitectura
 
 ```
 .
-├── api/              FastAPI REST backend
-├── ai-service/       AI service (Gemini, OpenAI, etc.)
-├── worker/           Background tasks (Obsidian sync, daily summaries)
-├── frontend/         SvelteKit web application
-├── cli/              joidy CLI (install, up, backup, idle…)
-├── desktop/          Tauri desktop shell
-├── scripts/          Install, backups, systemd units
-├── docs/             Documentation & ADRs
-├── data/             Database, uploads, vault
+├── api/              Backend REST FastAPI
+├── ai-service/       Servicio de IA (Gemini, OpenAI, etc.)
+├── worker/           Tareas en background (sync Obsidian, resúmenes diarios)
+├── frontend/         Aplicación web SvelteKit
+├── cli/              CLI joidy (install, up, backup, idle…)
+├── desktop/          Shell de escritorio Tauri
+├── scripts/          Instalación, backups, units systemd
+├── docs/             Documentación y ADRs
+├── data/             Base de datos, uploads, vault
 ├── docker-compose.yml
 └── Makefile
 ```
 
 ```mermaid
 graph LR
-    User[User / Browser]
+    User[Usuario / Navegador]
     FE[Frontend 3000<br/>SvelteKit]
     API[API 8000<br/>FastAPI]
     AI[AI 8002<br/>FastAPI]
@@ -313,48 +320,50 @@ graph LR
 
 ---
 
-## Quick Start
+## Inicio rápido
 
-See [QUICKSTART.md](QUICKSTART.md) for a step-by-step dev onboarding guide.
+Ver [QUICKSTART.md](QUICKSTART.md) para la guía paso a paso de instalación y onboarding de desarrollo.
 
-## Documentation
+## Documentación
 
-- [Detailed installation](./INSTALL.md)
-- [Architecture](./docs/architecture.md)
+- [Instalación detallada](./INSTALL.md)
+- [Arquitectura](./docs/architecture.md)
 - [Architecture Decision Records](./docs/adr/README.md)
-- [Frontend Architecture](./docs/frontend.md)
-- [Database](./docs/database.md)
-- [Troubleshooting](./docs/troubleshooting.md)
-- [Full docs index](./docs/index.md)
+- [Arquitectura del frontend](./docs/frontend.md)
+- [Base de datos](./docs/database.md)
+- [Solución de problemas](./docs/troubleshooting.md)
+- [Índice completo de docs](./docs/index.md)
 
-## Community & Legal
+## Comunidad y legal
 
-- [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Support](SUPPORT.md)
-- [Privacy Policy](PRIVACY.md) · [Terms of Service](TERMS.md) · [DCO](DCO)
+- [Contribuir](CONTRIBUTING.md) · [Código de conducta](CODE_OF_CONDUCT.md) · [Seguridad](SECURITY.md) · [Soporte](SUPPORT.md)
+- [Política de privacidad](PRIVACY.md) · [Términos de servicio](TERMS.md) · [DCO](DCO)
 
-## Sponsors
+## Patrocinadores
 
-Joidy is free and open-source. If it saves you time, you can support ongoing
-development — one-time or monthly, GitHub Sponsors preferred:
+Joidy es software libre y de código abierto. Si te ahorra tiempo, puedes
+apoyar el desarrollo continuo — aporte único o mensual, GitHub Sponsors
+preferido:
 
 <p align="center">
   <a href="https://github.com/sponsors/Axel-DaMage">
-    <img src="docs/assets/sponsor-github.svg" height="48" alt="Sponsor Joidy on GitHub Sponsors">
+    <img src="docs/assets/sponsor-github.svg" height="48" alt="Patrocina Joidy en GitHub Sponsors">
   </a>
   &nbsp;
   <a href="mailto:axel.d4mage@gmail.com">
-    <img src="docs/assets/sponsor-email.svg" height="48" alt="Email Axel-DaMage">
+    <img src="docs/assets/sponsor-email.svg" height="48" alt="Email a Axel-DaMage">
   </a>
 </p>
 
-Email works for invoicing, custom arrangements or questions. Pick a tier on
-the [GitHub Sponsors page](https://github.com/sponsors/Axel-DaMage) — your
-support directly funds servers, AI credits and development time.
+El email sirve para facturación, arreglos personalizados o consultas. Elige un
+tier en la [página de GitHub Sponsors](https://github.com/sponsors/Axel-DaMage)
+— tu apoyo financia directamente servidores, créditos de IA y tiempo de
+desarrollo.
 
-## Contributors
+## Contribuidores
 
-Thanks to everyone who has contributed code, documentation, translations,
-issues and feedback:
+Gracias a todos los que han contribuido código, documentación, traducciones,
+issues y feedback:
 
 <p align="center">
   <a href="https://github.com/Axel-DaMage"><img src="https://avatars.githubusercontent.com/u/178504369?v=4" width="56" alt="@Axel-DaMage" title="@Axel-DaMage"><br><sub>@Axel-DaMage</sub></a>&nbsp;&nbsp;
@@ -367,10 +376,10 @@ issues and feedback:
 </p>
 
 <p align="center">
-  <sub>AI-assisted contributions are welcome — see <a href="CONTRIBUTING.md">CONTRIBUTING.md</a>. ·
-  <a href="https://github.com/Axel-DaMage/joidy/graphs/contributors">full contributors graph</a></sub>
+  <sub>Las contribuciones asistidas por IA son bienvenidas — ver <a href="CONTRIBUTING.md">CONTRIBUTING.md</a>. ·
+  <a href="https://github.com/Axel-DaMage/joidy/graphs/contributors">grafo completo de contribuidores</a></sub>
 </p>
 
-## License
+## Licencia
 
-GNU Affero General Public License v3.0. See [LICENSE](LICENSE).
+GNU Affero General Public License v3.0. Ver [LICENSE](LICENSE).
