@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { get } from 'svelte/store';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 // Mock $app/env so `browser` is true (jsdom provides storage).
 vi.mock('$app/env', () => ({ browser: true, dev: false }));
@@ -22,7 +24,7 @@ const USER_SESSION = {
   createdAt: '2025-01-01T00:00:00Z',
 };
 
-// Keys that MUST be wiped by logout (#1325).
+// Keys that MUST be wiped by logout (#1325, extended by #2284).
 const PURGED_KEYS = [
   'joidy_session',
   'joidy-draft-42',
@@ -38,6 +40,19 @@ const PURGED_KEYS = [
   'joidy-weather-cache',
   'joidy-graph-color-groups',
   'joidy-folder-meta',
+  'joidy-notification-history',
+  'joidy-google-was-connected',
+  'joidy-google-reconnect-dismissed',
+  'joidy-alarms-cache-v1',
+  'joidy-focus-session-v2',
+  'joidy-focus-mode-config',
+  'joidy_gmail_list_cache_v1',
+  'joidy_gmail_status_cache_v1',
+  'joidy_calendar_cache_v1',
+  'joidy_spotify_token',
+  'joidy-gh-activity-since',
+  'joidy-gh-digest',
+  'joidy-daily-recap-dismissed',
 ] as const;
 
 // Device-level prefs that must survive logout.
@@ -158,5 +173,172 @@ describe('getToken/getRefreshToken — in-memory read (#2151)', () => {
   it('returns null when neither store nor storage hold a session', () => {
     expect(getToken()).toBeNull();
     expect(getRefreshToken()).toBeNull();
+  });
+});
+
+// ── USER_DATA_KEYS audit (#2284) ─────────────────────────────────────────────
+// Scans every non-test source file for `joidy*` string literals and requires
+// each one to be classified below, so a new per-user localStorage key can
+// never silently escape the logout purge again. Classification:
+//   - PURGED:            localStorage user data — must be in USER_DATA_KEYS,
+//                        USER_DATA_PREFIXES, or the session blob itself.
+//   - DEVICE:            localStorage device prefs that intentionally survive
+//                        logout (theme, icon pack, view prefs…).
+//   - SESSION_STORAGE:   sessionStorage keys — wiped wholesale by
+//                        sessionStorage.clear().
+//   - NON_STORAGE:       literals that are not storage keys (event/postMessage
+//                        names, DOM/CSS ids, SW cache names, filenames…).
+// If this test fails on a literal you added, decide which bucket it belongs
+// to — or, if it holds user data, add it to USER_DATA_KEYS in session.ts.
+
+const SRC_DIR = resolve(import.meta.dirname, '..', '..');
+
+const PURGED_LITERALS = new Set(['joidy_session']);
+const PURGED_PREFIXES = ['joidy-draft-', 'joidy-goal-draft-'] as const;
+
+const DEVICE_LITERALS = new Set([
+  'joidy-theme-mode',
+  'joidy-dark-mode',
+  'joidy-accent-colors',
+  'joidy-icon-pack',
+  'joidy-dev-mode',
+  'joidy:locale',
+  'joidy-timezone',
+  'joidy-log-level',
+  'joidy-pwa-dismissed',
+  'joidy-onboarding-complete',
+  'joidy:chunk-reload-at',
+  'joidy-visits',
+  'joidy_dashboard_tti_ms',
+  'joidy-show-frontmatter',
+  'joidy-show-trash',
+  'joidy-show-hidden',
+  'joidy-use-24h-clock',
+  'joidy-hide-tags-line',
+  'joidy-calendar-prefs',
+]);
+// persistedState view-prefs namespace — `joidy.<view>.<prop>` survives by
+// design (see the comment block above resetSession()).
+const DEVICE_PREFIXES = ['joidy.'] as const;
+
+const SESSION_STORAGE_LITERALS = new Set([
+  'joidy_chat_messages',
+  'joidy_page_snapshots',
+  'joidy_notes_cache',
+  'joidy-timers-v1',
+  'joidy-stopwatch-v1',
+  'joidy_data_notes',
+  'joidy_data_streaks',
+  'joidy_data_goals',
+  'joidy_data_stats',
+  'joidy_data_tags',
+]);
+
+const NON_STORAGE_LITERALS = new Set([
+  'joidy-', // CacheStorage prefix filter in clearServiceWorkerCaches()
+  'joidy.<view>.<prop>', // doc literal inside a session.ts comment
+  'joidy:session-reset',
+  'joidy:sync',
+  'joidy:register-sync',
+  'joidy:skip-waiting',
+  'joidy:escape',
+  'joidy:export-notes',
+  'joidy:new-goal',
+  'joidy:new-streak',
+  'joidy:open-settings',
+  'joidy:settings-closed',
+  'joidy:start-pomodoro',
+  'joidy:streaks-updated',
+  'joidy:clear-caches',
+  'joidy:close-day',
+  'joidy:github-connected',
+  'joidy:github-disconnected',
+  'joidy:spotify-connected',
+  'joidy:spotify-disconnected',
+  'joidy-oauth', // OAuth popup postMessage type
+  'joidy-outbox-sync', // service-worker background-sync tag
+  'joidy-focus-rules.json', // download filename
+  'joidy-spotlight-overlay', // DOM id
+  'joidy-spotlight-dim', // CSS classes / innerHTML fragments
+  'joidy-spotlight-full',
+  'joidy-spotlight-ring',
+  'joidy-*', // doc literal for the CacheStorage wipe in clearServiceWorkerCaches()
+  'joidy-cache-*', // doc literal naming legacy SW cache entries
+]);
+// Template-literal prefixes that are not storage keys: notification tags,
+// service-worker cache names, export filenames, download names.
+const NON_STORAGE_PREFIXES = [
+  'joidy-alarm-',
+  'joidy-timer-',
+  'joidy-precache-',
+  'joidy-runtime-',
+  'joidy-notes-',
+] as const;
+
+function collectSourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) {
+      out.push(...collectSourceFiles(full));
+    } else if (/\.(ts|svelte)$/.test(entry) && !/\.test\.(ts|js)$/.test(entry)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+/** Parses the literal entries of USER_DATA_KEYS out of session.ts itself —
+ *  the audit checks behavior AND the actual list, not a hand-copied one. */
+function readUserDataKeys(): string[] {
+  const src = readFileSync(resolve(import.meta.dirname, 'session.ts'), 'utf8');
+  const block = src.match(/const USER_DATA_KEYS = \[([\s\S]*?)\] as const/);
+  if (!block) throw new Error('USER_DATA_KEYS block not found in session.ts');
+  return [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+}
+
+function classify(literal: string): string | null {
+  if (PURGED_LITERALS.has(literal) || readUserDataKeys().includes(literal)) return 'purged';
+  if (PURGED_PREFIXES.some((p) => literal.startsWith(p))) return 'purged';
+  if (DEVICE_LITERALS.has(literal)) return 'device';
+  if (DEVICE_PREFIXES.some((p) => literal.startsWith(p))) return 'device';
+  if (SESSION_STORAGE_LITERALS.has(literal)) return 'session';
+  if (NON_STORAGE_LITERALS.has(literal)) return 'non-storage';
+  if (NON_STORAGE_PREFIXES.some((p) => literal.startsWith(p))) return 'non-storage';
+  return null;
+}
+
+describe('USER_DATA_KEYS audit — no per-user localStorage key escapes the purge (#2284)', () => {
+  it('classifies every joidy* literal in non-test source', () => {
+    const LITERAL_RE = /['"`](joidy[-_.:][^'"`]*?)['"`]/g;
+    const unclassified: string[] = [];
+    for (const file of collectSourceFiles(SRC_DIR)) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(LITERAL_RE)) {
+        // Template literals collapse to their static prefix (`${expr}` cut).
+        const literal = m[1].split('${')[0];
+        if (!literal) continue;
+        if (classify(literal) === null) {
+          unclassified.push(`${literal}  (${file.replace(SRC_DIR, 'src')})`);
+        }
+      }
+    }
+    expect(
+      unclassified,
+      'unclassified joidy* literals — add them to the audit lists or to USER_DATA_KEYS'
+    ).toEqual([]);
+  });
+
+  it('USER_DATA_KEYS actually purges every audited user-data key on logout', () => {
+    const userDataKeys = readUserDataKeys();
+    expect(userDataKeys).toContain('joidy-alarms-cache-v1');
+    expect(userDataKeys).toContain('joidy-focus-session-v2');
+    for (const key of userDataKeys) localStorage.setItem(key, 'payload');
+    sessionStorage.setItem('joidy_chat_messages', '[]');
+    session.logout();
+    for (const key of userDataKeys) {
+      expect(localStorage.getItem(key), `${key} should be purged`).toBeNull();
+    }
+    expect(sessionStorage.length).toBe(0);
   });
 });
