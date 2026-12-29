@@ -1,9 +1,11 @@
-"""Unit tests for middleware.rate_limit.UserRateLimiter (#1276, #1323).
+"""Unit tests for middleware.rate_limit.UserRateLimiter (#1276, #1323, #2269).
 
 Covers the strict-route IP bucketing (Bearer/XFF bypass fix), trusted-proxy
-XFF handling, the /auth/login failure lockout, and the M-01 hardening:
-bounded in-memory state and un-spoofable identity keys. The limiter is
-exercised in isolation with lightweight request stubs — no TestClient needed.
+XFF handling — including the right-to-left chain walk that keeps spoofed
+leftmost entries from resetting buckets or the login lockout (#2269) — and
+the M-01 hardening: bounded in-memory state and un-spoofable identity keys.
+The limiter is exercised in isolation with lightweight request stubs — no
+TestClient needed.
 """
 
 import time
@@ -102,6 +104,72 @@ class TrustedProxyTests(unittest.TestCase):
             for i in range(3)
         ]
         self.assertEqual(results, [True, True, False])
+
+    def test_spoofed_leftmost_xff_does_not_reset_bucket(self):
+        # With an appending proxy ($proxy_add_x_forwarded_for) the real client
+        # IP lands rightmost and attacker-supplied entries sit left of it.
+        # Rotating the leftmost entry must not mint fresh buckets (#2269).
+        limiter = UserRateLimiter(requests_per_minute=2, trusted_proxies="10.0.0.0/8")
+        allowed = sum(
+            limiter.check_rate_limit(
+                _request(ip="10.0.0.5", headers={"X-Forwarded-For": f"198.51.100.{i}, 203.0.113.7"})
+            )[0]
+            for i in range(20)
+        )
+        self.assertEqual(allowed, 2)
+        self.assertEqual(set(limiter._user_windows), {"ip:203.0.113.7"})
+
+    def test_multi_hop_xff_resolves_rightmost_untrusted(self):
+        # Chain: client → untrusted relay → trusted proxy → trusted peer.
+        # Walking right skips trusted hops; the first untrusted address wins.
+        limiter = UserRateLimiter(trusted_proxies="10.0.0.0/8")
+        identifier, _ = limiter._get_limit_for_request(
+            _request(ip="10.0.0.5", headers={"X-Forwarded-For": "203.0.113.9, 198.51.100.4, 10.0.0.2"})
+        )
+        self.assertEqual(identifier, "ip:198.51.100.4")
+
+    def test_all_trusted_chain_falls_back_to_peer(self):
+        # Every listed hop is a trusted proxy → no untrusted boundary → peer.
+        limiter = UserRateLimiter(trusted_proxies="10.0.0.0/8")
+        identifier, _ = limiter._get_limit_for_request(
+            _request(ip="10.0.0.5", headers={"X-Forwarded-For": "10.0.0.9, 10.0.0.2"})
+        )
+        self.assertEqual(identifier, "ip:10.0.0.5")
+
+    def test_xff_whitespace_and_empty_entries_skipped(self):
+        limiter = UserRateLimiter(trusted_proxies="10.0.0.0/8")
+        identifier, _ = limiter._get_limit_for_request(
+            _request(ip="10.0.0.5", headers={"X-Forwarded-For": " , 203.0.113.7 , "})
+        )
+        self.assertEqual(identifier, "ip:203.0.113.7")
+
+    def test_unparseable_entry_marks_untrusted_boundary(self):
+        # A non-IP token cannot be a configured trusted proxy, so it is the
+        # untrusted boundary and becomes the bucket key itself.
+        limiter = UserRateLimiter(trusted_proxies="10.0.0.0/8")
+        identifier, _ = limiter._get_limit_for_request(
+            _request(ip="10.0.0.5", headers={"X-Forwarded-For": "garbage-hop, 10.0.0.2"})
+        )
+        self.assertEqual(identifier, "ip:garbage-hop")
+
+    def test_login_lockout_not_evaded_by_spoofed_xff(self):
+        # Rotating leftmost XFF entries must not mint fresh lockout keys: the
+        # proxy-appended real client IP is what gets locked out (#2269).
+        limiter = UserRateLimiter(
+            trusted_proxies="10.0.0.0/8",
+            login_max_failures=3,
+            login_lockout_base_seconds=60.0,
+        )
+
+        def login(xff: str):
+            return _request(path="/auth/login", ip="10.0.0.5", headers={"X-Forwarded-For": xff})
+
+        for i in range(3):
+            limiter.record_login_result(login(f"198.51.100.{i}, 203.0.113.7"), 401)
+        # A fresh leftmost value still resolves to the locked client.
+        self.assertGreater(limiter.login_lock_remaining(login("198.51.100.99, 203.0.113.7")), 0)
+        # A different real client (different rightmost untrusted) is unaffected.
+        self.assertEqual(limiter.login_lock_remaining(login("198.51.100.99, 203.0.113.8")), 0.0)
 
 
 class LoginLockoutTests(unittest.TestCase):

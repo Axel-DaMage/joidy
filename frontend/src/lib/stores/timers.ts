@@ -16,6 +16,7 @@ import { derived, get, writable } from 'svelte/store';
 import { t } from 'svelte-i18n';
 import { api } from '$lib/api';
 import { logger } from '$lib/utils/logger';
+import { getToken, SESSION_RESET_EVENT } from './session';
 import { applyStats, showXPGain } from './gamification';
 import { showNotification } from './notifications';
 import {
@@ -270,6 +271,11 @@ function persistAlarms() {
   if (persistTimeout) clearTimeout(persistTimeout);
   // intentional: debounced module-level write — lives for the session (#1003)
   persistTimeout = setTimeout(() => {
+    persistTimeout = null;
+    // Never write once credentials are gone — a post-logout persist would
+    // 401 and trip the global session-expired flow on the login screen
+    // (#2284). Same gate as pomodoro's queuePomodoroMirror.
+    if (!getToken()) return;
     api.userSettings.set(ALARMS_REMOTE_KEY, list).catch((e: unknown) => {
       logger.warn('[timers] failed to persist alarms to API:', e);
     });
@@ -555,6 +561,30 @@ export function initTimersEngine() {
 
   // Alarms/timers should be able to notify even when the app is not focused.
   void requestNotificationPermission();
+}
+
+// ── Session reset (#2284) ────────────────────────────────────────────────────
+// Alarms, timers and the stopwatch are per-user runtime state: drop them
+// alongside the persisted caches (ALARMS_CACHE_KEY is in USER_DATA_KEYS; the
+// sessionStorage keys go with the wholesale sessionStorage.clear()) so the
+// next account on this browser profile can't observe them — and so nothing
+// still scheduled (the debounced alarm persist, a finishing countdown's XP
+// award) fires an API write against dead credentials. The tick engine keeps
+// running: initTimersEngine() runs once per app mount, and empty stores make
+// onTick a no-op anyway.
+
+if (browser) {
+  window.addEventListener(SESSION_RESET_EVENT, () => {
+    if (persistTimeout) {
+      clearTimeout(persistTimeout);
+      persistTimeout = null;
+    }
+    alarms.set([]);
+    timers.set([]);
+    stopwatch.set({ running: false, startedAt: null, baseMs: 0, laps: [] });
+    activeAlert.set(null);
+    firedStamps.clear();
+  });
 }
 
 // ── Alarm actions ───────────────────────────────────────────────────────────

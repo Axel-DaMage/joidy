@@ -263,12 +263,15 @@ if [ ! -f .env ]; then
   chmod 600 .env
   ok "Created .env from .env.example"
 
-  # Auto-generate secrets so first boot works without manual edits
+  # Auto-generate secrets so first boot works without manual edits.
+  # The sed program is fed through stdin (printf | sed -i -f -) so the secret
+  # never sits in the process argv (/proc/<pid>/cmdline, `ps`) — same policy
+  # as envfile_set_secret in scripts/joidy.sh (#1332, #2348).
   if command -v openssl &>/dev/null; then
     SECRET_KEY=$(openssl rand -hex 32)
     POSTGRES_PASSWORD=$(openssl rand -hex 24)
-    sed -i.bak "s|^SECRET_KEY=.*|SECRET_KEY=${SECRET_KEY}|" .env
-    sed -i.bak "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${POSTGRES_PASSWORD}|" .env
+    printf 's|^SECRET_KEY=.*|SECRET_KEY=%s|\n' "$SECRET_KEY" | sed -i.bak -f - .env
+    printf 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=%s|\n' "$POSTGRES_PASSWORD" | sed -i.bak -f - .env
     rm -f .env.bak
     ok "Auto-generated SECRET_KEY and POSTGRES_PASSWORD"
   else
@@ -281,11 +284,13 @@ fi
 # ── Interactive initial configuration ────────────────────────────────────────
 # set_env <KEY> <value> <file> — set or append KEY=value, escaping sed
 # metacharacters in the value (& | \) so user input cannot corrupt the file.
+# The sed program is fed through stdin (printf | sed -i -f -) so the value —
+# e.g. GEMINI_API_KEY — never appears in the process argv (#1332, #2348).
 set_env() {
   local key="$1" value="$2" file="$3" esc
   esc=$(printf '%s' "$value" | sed -e 's/\([\\&|]\)/\\\1/g')
   if grep -qE "^${key}=" "$file"; then
-    sed -i.bak "s|^${key}=.*|${key}=${esc}|" "$file" && rm -f "${file}.bak"
+    printf 's|^%s=.*|%s=%s|\n' "$key" "$key" "$esc" | sed -i.bak -f - "$file" && rm -f "${file}.bak"
   else
     printf '%s=%s\n' "$key" "$value" >> "$file"
   fi

@@ -11,7 +11,7 @@ project: Joidy
 type: Sistema de Gestión del Conocimiento con Gamificación
 version: 2.5.0
 framework: Monorepo Docker
-services: 4 (+ postgres, backup opcional)
+services: 5 (+ postgres, backup opcional)
 database: PostgreSQL 16 + pgvector
 primary_language: Python (API, Worker, AI) + TypeScript (Frontend)
 ```
@@ -40,10 +40,16 @@ Joidy es un sistema personal de gestión del conocimiento (PKM) autoalojado que 
 │  │   FRONTEND   │◀───────────▶│     API      │◀───────────────────▶│  AI SERVICE  │
 │  │  SvelteKit   │             │   FastAPI    │  (perfil `ai`)      │   FastAPI    │
 │  │  :3000       │             │   :8000      │                     │   :8002      │
-│  └──────────────┘             └──┬────┬───▲──┘                     └──────┬───────┘
-│                                  │    │   │                               │
-│                      SQLAlchemy  │    │   │ INTERNAL_API_TOKEN            │ SQLAlchemy
-│                                  ▼    │   │ (HTTP -> api:8000)            ▼
+│  └─────┬────────┘             └──┬────┬───▲──┘                     └──────┬───────┘
+│        │ WS y-websocket         │    │   │                               │
+│        │          SQLAlchemy     │    │   │ INTERNAL_API_TOKEN            │ SQLAlchemy
+│        ▼ colaborativa            ▼    │   │ (HTTP -> api:8000)            ▼
+│  ┌──────────────┐                │    │   │                               │
+│  │    YJS       │                │    │   │                               │
+│  │  Node + Yjs  │───▶ api:8000   │    │   │                               │
+│  │   :8003      │                │    │   │                               │
+│  └──────────────┘                │    │   │                               │
+│    X-Internal-Secret -> /internal/collab (auth + persistencia CRDT)      │
 │  ┌───────────────────────────────┴────┼───┼───────────────────────────────┴──┐
 │  │                 DATABASE — PostgreSQL 16 + pgvector                       │
 │  │                     (contenedor `postgres`, :5432)                        │
@@ -173,13 +179,14 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **37 módulos de routers** (31 en `api/routers/` + 6 en `api/routers/integrations/`), lo que equivale a **41 llamadas `app.include_router(...)` activas** en tiempo de ejecución (con bifurcación `system.router` / `system.disabled_router` según `POWER_MANAGEMENT_ENABLED`).
+La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/routers/integrations/`), lo que equivale a **43 llamadas `app.include_router(...)` activas** en tiempo de ejecución (con bifurcación `system.router` / `system.disabled_router` según `POWER_MANAGEMENT_ENABLED`).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
 | `auth` | `/auth` | Pública / JWT según ruta | Login, refresh rotatorio, logout y estado de sesión |
 | `config` | `/config` | JWT en lectura/escritura; `/setup-status` y `/setup` públicas | Configuración del sistema y asistente inicial |
 | `notes` | `/notes` | `get_current_user_or_internal` | CRUD de notas, WikiLinks, tags y embeddings |
+| `collaboration` (`shared_router` + `router` + `internal_router`) | `/notes/shared`, `/notes`, `/internal/collab` | `get_current_user` en `router`; `shared_router` público por token de enlace; `internal_router` por `X-Internal-Secret`/token interno | Edición colaborativa Yjs: shares de notas, autorización WS y persistencia CRDT (#771) |
 | `vault` | `/vault` | `get_current_user_or_internal` | Estado y sincronización del vault Obsidian |
 | `folders` | `/folders` | `get_current_user` | Carpetas del vault |
 | `tags` | `/tags` | `get_current_user` | Gestión de tags y grafo de co-ocurrencias |
@@ -232,9 +239,10 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 31 routers + 6 de integraciones
+├── routers/                     # 32 routers + 6 de integraciones
 │   ├── achievements.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
-│   ├── config.py, export.py, focus.py, folders.py, gamification.py, goals.py,
+│   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
+│   ├── gamification.py, goals.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, obsidian.py,
 │   ├── personal_streaks.py, planning.py, push.py, ritual.py, shortlist.py,
 │   ├── skills.py, stats.py, sync.py, system.py, tags.py, telegram.py,
@@ -246,7 +254,7 @@ api/
 │       ├── google.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 50 módulos de lógica de negocio + email_providers/
+├── services/                    # 51 módulos de lógica de negocio + email_providers/
 │   ├── auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
@@ -381,10 +389,11 @@ ai-service/
 | Health check | `curl -f http://localhost:8001/health` (cada 10s, `start_period: 15s`) |
 
 **Responsabilidades:**
-- Supervisión de 3 tareas concurrentes en `worker/main.py` (`_supervise`, reinicio con backoff exponencial hasta 5 intentos consecutivos):
+- Supervisión de 4 tareas concurrentes en `worker/main.py` (`_supervise`, reinicio con backoff exponencial hasta 5 intentos consecutivos):
   1. `vault_watcher`: observa `/vault` (montado en **solo lectura** `/vault:ro`) e importa cambios `.md` hacia la API
   2. `daily_writer`: dispara la generación diaria de archivos del vault al corte del día ritual (`RITUAL_DAY_CUTOFF_HOUR`)
   3. `calendar_sync`: dispara la sincronización periódica con Google Calendar
+  4. `git_sync`: sincronización Git del vault contra un repo enlazado (`GIT_SYNC_ENABLED`, auto-commit/push/pull, #768)
 - Exposición de `GET /health` (estado por tarea) y `GET /metrics` (Prometheus) en `:8001` (`WORKER_BIND_ADDR=0.0.0.0` en Docker)
 - El worker **no conecta directamente a PostgreSQL** (`DATABASE_URL` no se inyecta); toda persistencia y escritura al vault pasa por la API vía HTTP (`API_URL=http://api:8000`) autenticada con `INTERNAL_API_TOKEN`
 
@@ -399,7 +408,12 @@ worker/
 ├── task_status.py               # Registro de liveness/heartbeat por tarea
 ├── watchers/
 │   ├── __init__.py
-│   └── vault_watcher.py         # Watchdog, debounce 2s, PersistentEventLog
+│   ├── vault_watcher.py         # Watchdog, debounce 2s, PersistentEventLog
+│   └── git_sync_watcher.py      # Vault Git Sync: commit/push/pull automáticos (#768)
+├── services/
+│   ├── __init__.py
+│   ├── git_service.py           # Operaciones git sobre el vault (clone/pull/push/adopt)
+│   └── git_conditions.py        # Motor de condiciones por vault (/vault/git/conditions)
 ├── tasks/
 │   ├── __init__.py
 │   ├── joidy_daily_writer.py    # Disparo diario de archivos generados
@@ -415,7 +429,24 @@ worker/
 
 ---
 
-### 3.5 Backup Sidecar (Opcional)
+### 3.5 Yjs (colaboración en tiempo real)
+
+| Atributo | Valor |
+|----------|-------|
+| Puerto host | `${BIND_ADDR:-127.0.0.1}:${YJS_PORT:-8003}` → `:8003` |
+| Framework | Node.js + `yjs`/`ws` (protocolo binario y-websocket sync + awareness) |
+| Imagen | `${DOCKER_REGISTRY:-d4mag3}/joidy-yjs` (build `./yjs`) |
+| Dependencias | `api` (`condition: service_healthy`) |
+| Health check | `node -e "fetch('http://localhost:8003/health')..."` (cada 10s, `start_period: 10s`) |
+
+**Responsabilidades:**
+- Servidor WebSocket de edición colaborativa en tiempo real sobre notas (#771)
+- Autentica clientes y persiste estado CRDT binario + Markdown derivado a través de las rutas internas de la API (`/internal/collab`, router `collaboration.internal_router`) con `X-Internal-Secret`
+- `PUBLIC_YJS_URL` permite exponerlo tras proxy inverso/TLS; sin ella el navegador usa `YJS_PORT` en el host actual
+
+---
+
+### 3.6 Backup Sidecar (Opcional)
 
 Definido en `docker-compose.yml` bajo `profiles: ["backup"]` (`joidy up` lo activa salvo que `BACKUP_ENABLED=false`). Ejecuta `scripts/db_backup_loop.sh` (`pg_dump -Fc`) según `BACKUP_SCHEDULE` (por defecto `0 3 * * *` en `USER_TIMEZONE`), aplica retención diaria y semanal (`BACKUP_RETENTION_DAYS`, `BACKUP_RETENTION_WEEKS`) y cifra opcionalmente los dumps con AES-256-CBC cuando `BACKUP_ENCRYPTION_KEY` está definida.
 
@@ -477,6 +508,8 @@ La economía de XP (`api/services/gamification_engine.py` + `api/services/xp_cur
 |--------|---------|-----------|-----------|---------------|
 | Frontend (navegador) | API | HTTP REST / WebSocket | `http://localhost:${API_PORT:-8000}` (o `PUBLIC_API_URL`) | JWT Bearer / `Sec-WebSocket-Protocol` |
 | Frontend (SSR dev) | API | HTTP REST | `http://api:8000` (`VITE_INTERNAL_API_URL`) | JWT Bearer |
+| Frontend (navegador) | Yjs | WebSocket (y-websocket) | `ws(s)://<host>:${YJS_PORT:-8003}` (o `PUBLIC_YJS_URL`) | Autorización vía API `/internal/collab` |
+| Yjs | API | HTTP REST | `http://api:8000` (`API_URL`, rutas `/internal/collab`) | `X-Internal-Secret` (`INTERNAL_SECRET`) |
 | API | AI Service | HTTP REST | `http://ai-service:8002` | `X-Internal-Secret` (`INTERNAL_SECRET`) |
 | API | Worker | HTTP REST | `http://worker:8001` | Red interna Compose |
 | Worker | API | HTTP REST | `http://api:8000` | Bearer `INTERNAL_API_TOKEN` |
@@ -507,6 +540,7 @@ La economía de XP (`api/services/gamification_engine.py` + `api/services/xp_cur
 | `ai-service` | `urllib.request.urlopen('http://localhost:8002/health')` | 10s (`start_period: 15s`) | `postgres` (`service_healthy`) |
 | `worker` | `curl -f http://localhost:8001/health` | 10s (`start_period: 15s`) | `postgres` (`service_healthy`) |
 | `frontend` | `node -e "fetch('http://localhost:3000')..."` | 10s (`start_period: 15s`, `30s` en dev) | `api` (`service_started`) |
+| `yjs` | `node -e "fetch('http://localhost:8003/health')..."` | 10s (`start_period: 10s`) | `api` (`service_healthy`) |
 
 ## 9. Entornos
 

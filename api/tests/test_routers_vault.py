@@ -62,6 +62,45 @@ def test_vault_write_skills_no_vault(mock_write, client: TestClient):
     mock_write.assert_called_once()
 
 
+# #2351 — the write-* triggers must surface filesystem failures as the same
+# clean 503 the /restore-goals sibling already returns, never a bare 500.
+
+
+@patch("routers.vault.write_daily", side_effect=OSError("vault is read-only"))
+def test_vault_write_daily_failure_returns_503(mock_write, client: TestClient):
+    resp = client.post("/vault/write-daily")
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Vault not ready"
+    mock_write.assert_called_once()
+
+
+@patch(
+    "routers.vault.write_objectives",
+    side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+)
+def test_vault_write_objectives_failure_returns_503(mock_write, client: TestClient):
+    resp = client.post("/vault/write-objectives")
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Vault not ready"
+    mock_write.assert_called_once()
+
+
+@patch("routers.vault.write_skills", side_effect=OSError("disk full"))
+def test_vault_write_skills_failure_returns_503(mock_write, client: TestClient):
+    resp = client.post("/vault/write-skills")
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Vault not ready"
+    mock_write.assert_called_once()
+
+
+@patch("routers.vault.restore_goals_from_vault", side_effect=OSError("vault gone"))
+def test_vault_restore_goals_failure_returns_503(mock_restore, client: TestClient):
+    resp = client.post("/vault/restore-goals")
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Vault not ready"
+    mock_restore.assert_called_once()
+
+
 @patch(
     "routers.vault.restore_goals_from_vault",
     return_value={"status": "ok", "restored": 2, "skipped": 1},

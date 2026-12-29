@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from typing import Annotated, Any
 
 import typer
@@ -17,9 +16,9 @@ tags_app = typer.Typer(help="List, create, organize and inspect tags (aliases: l
 def _require_name(name: str | None) -> str:
     if name is not None:
         return name
-    if sys.stdin.isatty():
+    if output.is_interactive():
         return typer.prompt("Tag name")
-    output.die("--name is required when stdin is not a TTY", output.EXIT_USAGE)
+    output.die("--name is required in non-interactive mode", output.EXIT_USAGE)
     raise AssertionError("unreachable")
 
 

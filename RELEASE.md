@@ -26,8 +26,8 @@ Release branches are not required for this project; tags on `main` are enough.
 
 1. Merge `development` into `main` via PR.
 2. The `.github/workflows/release.yml` workflow triggers automatically on push to `main`.
-3. It auto-determines the next version (patch bump from latest stable tag), runs `scripts/release_bump.sh` to regenerate every versioned file from the canonical `VERSION` file, commits the bump, tags it, and creates the GitHub Release.
-4. The `.github/workflows/publish.yml` triggers on `release: published` and builds Docker images, Homebrew formula, and AUR package.
+3. It auto-determines the next version from the latest `v*` tag overall — pre-releases included: a pre-release tag (one with a `-` suffix) continues the series by incrementing its pre-release counter (`v1.0.0-beta.3 → v1.0.0-beta.4`), while a stable tag bumps the patch (`v0.1.2 → v0.1.3`). Graduating a pre-release series to a stable release requires a manual `workflow_dispatch` with an explicit version. It then runs `scripts/release_bump.sh` to regenerate every versioned file from the canonical `VERSION` file, commits the bump, tags it, and creates the GitHub Release.
+4. The `release: published` event fans out to the publishing workflows: `.github/workflows/publish.yml` builds and pushes the Docker images, updates the Homebrew tap formula, and produces SBOMs/third-party notices plus keyless cosign image signatures; `.github/workflows/aur-publish.yml` publishes the AUR package; and `.github/workflows/desktop-release.yml` builds the desktop bundles and uploads them to the release.
 
 ### Manual (for minor/major releases or pre-releases)
 
@@ -36,7 +36,7 @@ Release branches are not required for this project; tags on `main` are enough.
 3. Trigger the release workflow manually via `workflow_dispatch` with the desired version tag (e.g. `v0.3.0`, `v0.3.0-alpha.1`).
    The push-triggered auto-run that fires on the same merge **yields automatically**: while waiting for the CI gate it polls for a manual dispatch on the same commit and exits without tagging when one exists — no manual cancellation needed (before this, the auto-run had to be cancelled by hand for v2.1.0/v2.1.1 or it would tag a spurious auto-bump version first).
 4. The workflow bumps version strings via `scripts/release_bump.sh`, commits, tags, and creates the release.
-5. `publish.yml` handles Docker/Homebrew/AUR publishing automatically.
+5. The `release: published` workflows handle publishing automatically — `publish.yml` (Docker/Homebrew/SBOM/cosign), `aur-publish.yml` (AUR package), and `desktop-release.yml` (desktop bundles).
 
 ## Version string automation
 
@@ -53,6 +53,8 @@ per-file `sed` edits (which shipped wrong versions three times: #753, #754,
 |------|-------------------|
 | `VERSION` | Canonical version (bare semver, no `v`) |
 | `pyproject.toml` | `[project] version` |
+| `cli/pyproject.toml` | `[project] version` — `joidy-cli` ships in lockstep with the app (#1825) |
+| `cli/joidy_cli/__init__.py` | `__version__` |
 | `frontend/package.json` | `"version"` field |
 | `frontend/package-lock.json` | the two root package version fields only — dependency versions are never touched |
 | `aur/PKGBUILD` | `pkgver` (`-` → `_` for pre-releases) and `sha256sums` reset to `SKIP` |
@@ -67,8 +69,8 @@ per-file `sed` edits (which shipped wrong versions three times: #753, #754,
 | `desktop/package.json`, `desktop/package-lock.json` | `joidy-desktop` package version fields only |
 | `CHANGELOG.md` | `[unreleased]` compare link |
 
-The `desktop/*` files are only touched when `desktop/` exists, so the bump
-stays correct on branches predating #1911.
+The `cli/*` and `desktop/*` files are only touched when they exist, so the
+bump stays correct on branches predating #1825/#1911.
 
 `sha256sums` stay `SKIP` in the tagged commit because the release tarball
 does not exist until the tag is pushed; the workflow's "Inject release
@@ -91,9 +93,9 @@ container (the same approach `dist-smoke.yml` uses for its AUR job).
 post-bump assertion, and `ci.yml`'s `version-consistency` job runs
 `release_bump.sh --check "$(cat VERSION)"` on every push/PR so drift fails
 fast on regular commits instead of on release night (#1554). The
-independently-versioned `joidy-cli` package (`cli/pyproject.toml`,
-`joidy_cli.__version__`) is intentionally not part of the check — the
-release flow does not own it.
+`joidy-cli` package (`cli/pyproject.toml`, `joidy_cli.__version__`) has
+been versioned in lockstep with the app since #1825 and is covered by both
+the bump and `--check`.
 
 For minor/major releases, `CHANGELOG.md` section management (moving `[Unreleased]` to a versioned section) should still be done manually before triggering the release.
 
@@ -131,4 +133,6 @@ images used by already-created containers. The CLI handles this end to end:
 ## Release automation
 
 - `release.yml` — auto-determines version, bumps version strings, creates tag and GitHub Release with generated notes.
-- `publish.yml` — publishes Docker images, Homebrew tap, and AUR package after a release is published.
+- `publish.yml` — publishes Docker images and the Homebrew tap formula, and produces SBOMs/third-party notices plus keyless cosign image signatures, after a release is published.
+- `aur-publish.yml` — publishes the AUR package (`joidy`) after a release is published; the single place AUR updates happen.
+- `desktop-release.yml` — builds the desktop bundles per platform and uploads them to the published release.

@@ -87,6 +87,27 @@ class TestCheckDocs(unittest.TestCase):
         )
         self.assertEqual(findings["link docs/broken.md -> missing.md"], [1])
 
+    def test_root_level_markdown_scanned(self) -> None:
+        _write(self.root / "docs" / "ok.md", "# OK\n")
+        _write(self.root / "docs" / "sub" / "nested.md", "Fine\n")
+        _write(self.root / "README.md", "Broken: [Missing](missing.md)\n")
+        _write(self.root / "CONTRIBUTING.md", "Dead path: `api/nope.py`\n")
+
+        files = {p.relative_to(self.root).as_posix() for p in check_docs._doc_files(self.root)}
+        self.assertEqual(
+            files,
+            {"docs/ok.md", "docs/sub/nested.md", "README.md", "CONTRIBUTING.md"},
+        )
+
+        findings, _ = check_docs.check_doc_references(self.root)
+        self.assertEqual(
+            set(findings),
+            {
+                "link README.md -> missing.md",
+                "path CONTRIBUTING.md -> api/nope.py",
+            },
+        )
+
     def test_env_coverage_and_allowlist(self) -> None:
         _write(
             self.root / ".env.example",

@@ -81,8 +81,18 @@ joidy up
 ```bash
 git clone https://github.com/Axel-DaMage/joidy.git && cd joidy
 cp .env.example .env
+bash scripts/env_bootstrap.sh .env   # genera los secretos obligatorios
 docker compose up -d
 ```
+
+El paso `env_bootstrap.sh` es obligatorio: `docker-compose.yml` marca
+`POSTGRES_PASSWORD` e `INTERNAL_SECRET` como `${VAR:?required}`, así que sin
+él `docker compose` aborta en el primer arranque. El script rellena
+`POSTGRES_PASSWORD`, `INTERNAL_SECRET`, `SECRET_KEY` e `INTERNAL_API_TOKEN`
+solo si están vacíos (nunca rota valores existentes) — es el mismo helper que
+usan `make setup` y `joidy up`. Si prefieres generarlos a mano:
+`openssl rand -hex 24` para `POSTGRES_PASSWORD` y `openssl rand -hex 32` para
+`INTERNAL_SECRET`.
 
 Edita `.env` antes de levantar si quieres IA o sync de vault (tabla abajo).
 Abre http://localhost:3000.
@@ -100,7 +110,7 @@ Abre http://localhost:3000.
 
 | Variable | Descripción | Obligatoria |
 |----------|-------------|-------------|
-| `SECRET_KEY` | Firma de sesiones | Se autogenera en `joidy up` / `make setup` |
+| `SECRET_KEY` | Firma de sesiones | Se autogenera en `joidy up` / `make setup` / `env_bootstrap.sh` |
 | `GEMINI_API_KEY` | IA (chat, embeddings, resúmenes) | No — sin ella la IA queda desactivada |
 | `OBSIDIAN_VAULT_PATH` | Ruta a tu vault de Obsidian | No — activa el sync de notas |
 | `GOOGLE_CLIENT_ID` / `SECRET` | Google propio (Gmail + scopes completos) | No — el cliente compartido cubre Calendar/Tasks/Contacts sin configurar nada |
@@ -186,7 +196,7 @@ joidy down     # Windows/CLI
 ```bash
 make dev        # levanta todo
 make logs       # ver logs en tiempo real
-make test       # test-api + test-ai + test-frontend + svelte-check (frontend)
+make test       # test-api + test-ai + test-worker + test-cli + test-frontend + svelte-check (frontend)
 make migrate    # aplica migraciones de base de datos
 ```
 
@@ -199,11 +209,14 @@ graph LR
     API[API 8000<br/>FastAPI]
     AI[AI 8002<br/>FastAPI]
     Worker[Worker 8001<br/>asyncio]
+    YJS[Yjs 8003<br/>Node + Yjs]
     DB[(PostgreSQL 16 + pgvector)]
     Vault[Obsidian Vault]
 
     User --> FE
     FE --> API
+    FE --> YJS
+    YJS --> API
     API --> DB
     API --> AI
     API --> Worker
@@ -216,8 +229,9 @@ graph LR
 ```
 .
 ├── api/              # FastAPI: REST, auth, gamificación, integraciones
-├── ai-service/       # Servicio de embeddings/clasificación con Gemini
-├── worker/           # Tareas en background: sync vault, daily writes
+├── ai-service/       # Servicio IA multiproveedor (embeddings/clasificación/RAG/chat)
+├── worker/           # Tareas en background: sync vault, daily writes, git sync
+├── yjs/              # Servidor WebSocket Yjs: edición colaborativa en tiempo real
 ├── frontend/         # SvelteKit + Vite
 ├── cli/              # CLI `joidy` (install, up, backup, idle…)
 ├── desktop/          # Shell de escritorio Tauri 2

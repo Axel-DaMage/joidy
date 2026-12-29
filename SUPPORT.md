@@ -9,7 +9,7 @@
 | Solicitar una funcionalidad | Plantilla de feature request en [Issues](https://github.com/Axel-DaMage/joidy/issues) |
 | Contribuir código | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Documentación | [`docs/`](docs/index.md) |
-| Email | [contacto@joidy.dev](mailto:contacto@joidy.dev) |
+| Email | [d4mag3@duck.com](mailto:d4mag3@duck.com) |
 
 ## Vulnerabilidades de seguridad
 

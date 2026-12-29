@@ -74,7 +74,8 @@ def rm(
         output.die("folder path must be vault-relative (cannot start with '/')", output.EXIT_USAGE)
     output.confirm(f"Delete vault folder '{path}'?", yes=flags.yes)
     encoded_path = quote(path.rstrip("/"), safe="/")
-    flags.emit(client_mod.call(flags.client(), "DELETE", f"/folders/{encoded_path}"))
+    result = client_mod.call(flags.client(), "DELETE", f"/folders/{encoded_path}")
+    flags.emit(result if result is not None else {"status": "deleted", "path": path})
 
 
 folders_app.command("list", hidden=True)(ls)

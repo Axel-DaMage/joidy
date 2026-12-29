@@ -12,6 +12,7 @@ The same flags also work at the root level (``joidy --json notes ls``) via
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -75,8 +76,13 @@ class Flags:
         eff_output = output_format if output_format is not None else global_opts.get("output_format")
         eff_jq = jq if jq is not None else global_opts.get("jq")
         eff_no_color = no_color or global_opts.get("no_color", False)
+        # Piped stdout implies JSON data output (resolve_format), so stderr
+        # must emit the structured error envelope too — never human text.
         json_errors = (
-            eff_json or (eff_output is not None and eff_output.strip().lower() == "json") or eff_jq is not None
+            eff_json
+            or (eff_output is not None and eff_output.strip().lower() == "json")
+            or eff_jq is not None
+            or not sys.stdout.isatty()
         )
         output.configure(json_errors=json_errors, no_color=eff_no_color)
         # Validate --output eagerly before any API request or mutation runs.

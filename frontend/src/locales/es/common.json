@@ -3069,6 +3069,28 @@
     "copyMarkdown": "Copiar Markdown",
     "copied": "¡Nota copiada al portapapeles!"
   },
+  "noteShare": {
+    "title": "Compartir \"{title}\"",
+    "untitled": "Sin título",
+    "labelPlaceholder": "Nombre o etiqueta del colaborador (opcional)",
+    "labelAria": "Etiqueta del colaborador",
+    "roleAria": "Rol del colaborador",
+    "roleEditor": "Editor",
+    "roleViewer": "Lector",
+    "createLink": "Crear enlace",
+    "loading": "Cargando enlaces para compartir…",
+    "empty": "Aún no hay enlaces para compartir activos. Crea uno arriba para invitar colaboradores.",
+    "defaultLabel": "Enlace compartido",
+    "shareRoleAria": "Rol del enlace",
+    "copyLink": "Copiar enlace para compartir",
+    "revokeLink": "Revocar enlace para compartir",
+    "created": "Enlace para compartir creado",
+    "revoked": "Enlace para compartir revocado",
+    "loadError": "Error al cargar los enlaces",
+    "createError": "Error al crear el enlace para compartir",
+    "updateRoleError": "Error al actualizar el rol",
+    "revokeError": "Error al revocar el enlace para compartir"
+  },
   "relativeTime": {
     "today": "hoy",
     "yesterday": "ayer",

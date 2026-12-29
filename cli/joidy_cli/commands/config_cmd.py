@@ -17,6 +17,25 @@ config_app = typer.Typer(
 )
 
 
+def _valid_config_keys(payload: Any) -> set[str] | None:
+    """Extract the set of settable config keys from a ``GET /config/keys`` payload.
+
+    Tolerates both documented shapes — ``{"keys": [{"key": ...}, ...]}`` and a
+    bare ``[{"key": ...}, ...]`` list — and returns ``None`` when the payload
+    cannot be interpreted (validation is then skipped rather than guessed).
+    """
+    entries: Any = payload.get("keys") if isinstance(payload, dict) else payload
+    if not isinstance(entries, list):
+        return None
+    names: set[str] = set()
+    for item in entries:
+        if isinstance(item, dict) and "key" in item:
+            names.add(str(item["key"]))
+        elif isinstance(item, str):
+            names.add(item)
+    return names
+
+
 @config_app.command("list")
 def list_config(
     ctx: typer.Context,
@@ -87,15 +106,32 @@ def set_config(
     flags = Flags.make(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
+    api_client = flags.client()
     if user_setting:
         parsed: Any
         try:
             parsed = _json.loads(value)
         except ValueError:
             parsed = value
-        flags.emit(client_mod.call(flags.client(), "PUT", f"/user-settings/{key}", body={"value": parsed}))
+        flags.emit(client_mod.call(api_client, "PUT", f"/user-settings/{key}", body={"value": parsed}))
         return
-    flags.emit(client_mod.call(flags.client(), "POST", "/config", body={key: value}))
+    # Validate client-side: POST /config ignores unknown keys, so without this
+    # check a typo reports {"status": "ok"} while changing nothing (#2368).
+    try:
+        keys_payload = api_client.request("GET", "/config/keys")
+    except client_mod.ApiError as exc:
+        if exc.status in (404, 501):
+            keys_payload = None  # API predates /config/keys — cannot validate
+        else:
+            output.die(str(exc), exc.exit_code, hint=exc.hint, status=exc.status)
+    valid = _valid_config_keys(keys_payload)
+    if valid is not None and key not in valid:
+        output.die(
+            f"unknown config key '{key}'",
+            output.EXIT_USAGE,
+            hint="Run `joidy config keys` to list valid configuration keys.",
+        )
+    flags.emit(client_mod.call(api_client, "POST", "/config", body={key: value}))
 
 
 @config_app.command("keys")

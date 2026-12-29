@@ -981,18 +981,36 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
 
     await asyncio.gather(*(process_file(filepath) for filepath in to_sync), return_exceptions=True)
 
-    for _attempt in range(2):
-        current_token = await get_auth_token(client)
-        headers = {"X-Request-ID": get_correlation_id()}
-        if current_token:
-            headers["Authorization"] = f"Bearer {current_token}"
-        r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
-        if r.status_code == 401:
-            logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
-            await get_auth_token(client, force=True)
-            continue
-        r.raise_for_status()
-        break
+    # Best-effort derived-data rebuild (#2305): a persistent 4xx/5xx or a
+    # transport error here must not propagate out of watch_vault — it used
+    # to abort the whole watcher before awatch started, and the supervisor
+    # restarting into the same failure turned a non-critical rebuild into
+    # permanent vault-sync death. Log with context and continue; the next
+    # worker start retries the rebuild.
+    try:
+        for _attempt in range(2):
+            current_token = await get_auth_token(client)
+            headers = {"X-Request-ID": get_correlation_id()}
+            if current_token:
+                headers["Authorization"] = f"Bearer {current_token}"
+            r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
+            if r.status_code == 401:
+                logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
+                await get_auth_token(client, force=True)
+                continue
+            if r.status_code >= 400:
+                logger.warning(
+                    "[vault] rebuild-derived failed with HTTP %d; continuing to live watch",
+                    r.status_code,
+                )
+            break
+    except Exception as e:
+        # Exception type only — str(e) can embed request URLs carrying
+        # sensitive params; tracebacks leak the same (#1299, #1301).
+        logger.warning(
+            "[vault] rebuild-derived request failed (%s); continuing to live watch",
+            type(e).__name__,
+        )
 
 
 async def _process_batch(
@@ -1298,12 +1316,18 @@ async def watch_vault() -> None:
 
             max_retries = 5
             retry_delay = 1.0
-            for attempt in range(max_retries):
+            # Manual counter instead of `for attempt in range(max_retries)`:
+            # a delivered batch proves the watcher is healthy, so the failure
+            # count resets alongside the backoff — intermittent errors months
+            # apart must not accumulate toward the ceiling (#2357).
+            attempt = 0
+            while True:
                 try:
                     async for changes in awatch(str(vault_path)):
                         if shutdown_event.is_set():
                             break
                         retry_delay = 1.0
+                        attempt = 0
                         for change_type, path in changes:
                             _notify_vault_event_listeners(path, change_type)
                             if not _is_valid_vault_path(path, change_type, vault_path):
@@ -1314,10 +1338,9 @@ async def watch_vault() -> None:
                 except Exception as e:
                     if shutdown_event.is_set():
                         break
-                    logger.error(
-                        "[vault] Watcher error (attempt %d/%d): %s", attempt + 1, max_retries, type(e).__name__
-                    )
-                    if attempt == max_retries - 1:
+                    attempt += 1
+                    logger.error("[vault] Watcher error (attempt %d/%d): %s", attempt, max_retries, type(e).__name__)
+                    if attempt >= max_retries:
                         raise
                     await asyncio.sleep(retry_delay)
                     retry_delay = min(retry_delay * 2, 60.0)
@@ -1336,6 +1359,19 @@ async def watch_vault() -> None:
                     except (asyncio.CancelledError, Exception):  # noqa: S110 — shutdown path: swallow the expected cancellation
                         pass
         finally:
+            # Crash path (#2357): when awatch exhausts max_retries and raises,
+            # the drain above never runs — cancel the consumer here too or it
+            # is orphaned awaiting queue.get() on a dead queue, and a consumer
+            # that already failed keeps its exception unretrieved. Events it
+            # never processed stay in the persistent event log and are
+            # replayed on the next startup.
+            if consumer is not None:
+                if not consumer.done():
+                    consumer.cancel()
+                try:
+                    await consumer
+                except (asyncio.CancelledError, Exception):  # noqa: S110 — shutdown path: swallow the expected cancellation
+                    pass
             _unbind_event_log()
             event_log.close()
             logger.info("[vault] Watcher stopped cleanly")

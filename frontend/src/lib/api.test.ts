@@ -115,6 +115,26 @@ describe('guarded success-body parse (#2151)', () => {
   });
 });
 
+describe('silent option suppresses error toasts (#2285)', () => {
+  it('does not toast the network error for a silent request', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(api.google.status({ silent: true })).rejects.toThrow('Failed to fetch');
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+
+  it('does not toast the server error for a silent request', async () => {
+    fetchMock.mockResolvedValue(resStub({ detail: 'boom' }, 500));
+    await expect(api.sync.conflicts({ silent: true })).rejects.toThrow('500');
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+
+  it('still toasts the network error for a non-silent request', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(api.sync.status()).rejects.toThrow('Failed to fetch');
+    expect(showNotification).toHaveBeenCalledWith(expect.any(String), 'error');
+  });
+});
+
 describe('chatStream 401 → refresh → retry (#2149)', () => {
   it('refreshes an expired access token and retries the stream once', async () => {
     fetchMock

@@ -102,7 +102,7 @@ def test_config_and_user_settings_commands(invoke, api):
         if req.url.path == "/config" and req.method == "POST":
             return httpx.Response(200, json={"status": "saved"})
         if req.url.path == "/config/keys":
-            return httpx.Response(200, json=[{"key": "AI_PROVIDER"}])
+            return httpx.Response(200, json={"keys": [{"key": "AI_PROVIDER"}, {"key": "THEME"}]})
         if req.url.path == "/config/gamification":
             return httpx.Response(200, json={"max_level": 100})
         if req.url.path == "/user-settings/theme" and req.method == "GET":
@@ -116,10 +116,71 @@ def test_config_and_user_settings_commands(invoke, api):
     assert output_json(invoke("config", "get", "AI_PROVIDER")) == {"key": "AI_PROVIDER", "value": "gemini"}
     assert invoke("config", "get", "NOPE").exit_code == 4
     assert output_json(invoke("config", "set", "THEME", "light"))["status"] == "saved"
-    assert output_json(invoke("config", "keys"))[0]["key"] == "AI_PROVIDER"
+    assert output_json(invoke("config", "keys"))["keys"][0]["key"] == "AI_PROVIDER"
     assert output_json(invoke("config", "gamification"))["max_level"] == 100
     assert output_json(invoke("config", "get", "theme", "--user"))["value"] == "dark"
     assert output_json(invoke("config", "set", "theme", "light", "--user"))["value"] == "light"
+
+
+def test_config_set_unknown_key_exits_usage(invoke, api):
+    """`config set` must not silently no-op on a key the API does not know (#2368)."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/config/keys":
+            return httpx.Response(200, json={"keys": [{"key": "AI_PROVIDER"}, {"key": "THEME"}]})
+        if req.url.path == "/config" and req.method == "POST":
+            return httpx.Response(200, json={"status": "saved"})
+        return httpx.Response(404)
+
+    api.respond["fn"] = handler
+    result = invoke("config", "set", "bogus", "x")
+    assert result.exit_code == 2
+    # The invalid POST must never reach the API.
+    assert all(not (r.url.path == "/config" and r.method == "POST") for r in api.records)
+
+
+def test_sync_trigger_unreachable_api_exits_5(invoke, api):
+    """`sync trigger` must not report success when the API is down (#2368)."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    api.respond["fn"] = handler
+    result = invoke("sync", "trigger")
+    assert result.exit_code == 5
+
+
+def test_sync_trigger_vault_pull_missing_degrades(invoke, api):
+    """A 404 on /vault/git/pull (not configured on this API) still skips cleanly."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/vault/git/pull":
+            return httpx.Response(404, json={"detail": "Not Found"})
+        if req.url.path == "/skills/sync":
+            return httpx.Response(200, json={"synced": 2})
+        return httpx.Response(404)
+
+    api.respond["fn"] = handler
+    result = invoke("sync", "trigger")
+    assert result.exit_code == 0, combined(result)
+    data = output_json(result)
+    assert data["vault_pull"]["skipped"] is True
+    assert data["skills_sync"]["synced"] == 2
+
+
+def test_sync_trigger_vault_pull_server_error_exits_5(invoke, api):
+    """A 5xx on /vault/git/pull is a real failure, not a skip (#2368)."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/vault/git/pull":
+            return httpx.Response(500, json={"detail": "boom"})
+        if req.url.path == "/skills/sync":
+            return httpx.Response(200, json={"synced": 2})
+        return httpx.Response(404)
+
+    api.respond["fn"] = handler
+    result = invoke("sync", "trigger")
+    assert result.exit_code == 5
 
 
 def test_sync_commands(invoke, api):

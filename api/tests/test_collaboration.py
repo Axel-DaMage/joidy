@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 from models.note import Note
+from routers.collaboration import MAX_CRDT_STATE_B64_LENGTH
 from services.auth_service import create_access_token
 from services.collab_service import (
     authorize_collab_connection,
@@ -29,6 +30,7 @@ from services.collab_service import (
     set_public_url,
 )
 from services.note_service import create_note, update_note
+from services.sanitizer import MAX_CONTENT_LENGTH
 
 
 def _make_note(db_session, title: str = "Collab Note", content: str = "# Hello\n\nInitial body") -> Note:
@@ -98,6 +100,60 @@ class TestCrdtPersistence:
         body = get_res.json()
         assert body["crdt_state_b64"] == b64
         assert body["content"] == "Derived markdown"
+
+    def test_internal_crdt_oversized_state_rejected(self, client, db_session):
+        """Oversized ``crdt_state_b64`` payloads are rejected at the schema (#2274)."""
+        note = _make_note(db_session)
+        res = client.put(
+            f"/internal/collab/notes/{note.id}/crdt",
+            json={"crdt_state_b64": "A" * (MAX_CRDT_STATE_B64_LENGTH + 1)},
+        )
+        assert res.status_code == 422
+
+    def test_internal_crdt_boundary_state_persists(self, client, db_session):
+        """A CRDT blob exactly at the cap still persists — large notes keep working."""
+        note = _make_note(db_session)
+        # 'A' is a valid base64 char and the cap is a multiple of 4.
+        b64 = "A" * MAX_CRDT_STATE_B64_LENGTH
+        res = client.put(
+            f"/internal/collab/notes/{note.id}/crdt",
+            json={"crdt_state_b64": b64},
+        )
+        assert res.status_code == 200
+        assert res.json()["status"] == "persisted"
+
+    def test_internal_crdt_oversized_content_rejected(self, client, db_session):
+        note = _make_note(db_session)
+        b64 = base64.b64encode(b"state").decode("ascii")
+        res = client.put(
+            f"/internal/collab/notes/{note.id}/crdt",
+            json={"crdt_state_b64": b64, "content": "x" * (MAX_CONTENT_LENGTH + 1)},
+        )
+        assert res.status_code == 422
+
+    def test_internal_crdt_boundary_content_persists(self, client, db_session):
+        note = _make_note(db_session)
+        b64 = base64.b64encode(b"state").decode("ascii")
+        res = client.put(
+            f"/internal/collab/notes/{note.id}/crdt",
+            json={"crdt_state_b64": b64, "content": "x" * MAX_CONTENT_LENGTH},
+        )
+        assert res.status_code == 200
+        assert res.json()["status"] == "persisted"
+
+    def test_internal_authorize_oversized_fields_rejected(self, client, db_session):
+        """``CollabAuthorizeIn`` fields are bounded as well (#2274)."""
+        note = _make_note(db_session)
+        res = client.post(
+            f"/internal/collab/notes/{note.id}/authorize",
+            json={"jwt_token": "t" * 8193},
+        )
+        assert res.status_code == 422
+        res = client.post(
+            f"/internal/collab/notes/{note.id}/authorize",
+            json={"share_token": "s" * 257},
+        )
+        assert res.status_code == 422
 
 
 class TestNoteSharesAndPermissions:

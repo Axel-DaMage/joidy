@@ -1,4 +1,5 @@
 import os
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -17,7 +18,12 @@ class Settings(BaseSettings):
     secret_key: str = ""
     internal_secret: str = ""  # Shared secret for API → ai-service auth
     internal_api_token: str = ""  # Dedicated service token for worker → API auth (#1275)
-    app_env: str = "development"
+    # Constrained on purpose (#2270): every dev-only security posture is gated
+    # on `== "production"`, so an unconstrained value (APP_ENV=prod, a typo)
+    # would silently enable wildcard CORS, /docs+/openapi.json, /debug and the
+    # loopback auth bypass. Unknown values must fail settings validation at
+    # startup instead.
+    app_env: Literal["development", "production", "test"] = "development"
     cors_allowed_origins: str = (
         ""  # Comma-separated origins for production (e.g. "https://joidy.app,https://www.joidy.app")
     )

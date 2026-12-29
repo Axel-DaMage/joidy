@@ -13,6 +13,7 @@ import types
 import unittest
 from datetime import UTC, date, datetime, time
 from pathlib import Path
+from unittest.mock import patch
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
@@ -45,6 +46,7 @@ from services.joidy_vault_writer import (
     slugify,
     update_goal_file,
     write_daily,
+    write_goal_file,
     write_objectives,
     write_skills,
 )
@@ -435,6 +437,72 @@ class RestoreGoalsFromVaultTest(VaultWriterTestBase):
         with self.Session() as db:
             result = restore_goals_from_vault(db)
             self.assertEqual(result["status"], "no_vault")
+
+    def test_unreadable_file_does_not_abort_restore(self) -> None:
+        """#2351 — a single non-UTF-8 .md in Objetivos/ is counted in
+        ``failed`` and must not abort the restore. It sorts first so the
+        good file only restores if iteration survives the failure."""
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        (obj_dir / "00_corrupt.md").write_bytes(b"\xff\xfe\x00 not utf-8 \x80\x81")
+        (obj_dir / "12_surviving-goal.md").write_text(
+            "---\ngoal_id: 12\njoidy_managed: true\ntitle: Surviving Goal\n---\n# Surviving Goal\n\nDesc",
+            encoding="utf-8",
+        )
+
+        with self.Session() as db:
+            result = restore_goals_from_vault(db)
+            self.assertEqual(result["status"], "ok")
+            self.assertEqual(result["restored"], 1)
+            self.assertEqual(result["failed"], 1)
+
+            goal = db.query(Goal).filter(Goal.id == 12).first()
+            assert goal is not None
+            self.assertEqual(goal.title, "Surviving Goal")
+
+
+class GoalFileAtomicWriteTest(VaultWriterTestBase):
+    """#2351 — goal files go through ``_atomic_write_text``: a mid-write
+    crash leaves either the old or the new complete file, never a torn
+    ``joidy_managed`` file that a later restore would read as corrupted."""
+
+    def test_update_goal_file_keeps_old_file_when_write_fails(self) -> None:
+        update_goal_file(30, "Atomic", "v1 body", {})
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        filepath = obj_dir / "30_atomic.md"
+        before = filepath.read_text(encoding="utf-8")
+
+        with (
+            patch("services.joidy_vault_writer.os.replace", side_effect=OSError("simulated crash")),
+            self.assertRaises(OSError),
+        ):
+            update_goal_file(30, "Atomic", "v2 body", {})
+
+        self.assertEqual(filepath.read_text(encoding="utf-8"), before)
+        self.assertEqual([p for p in obj_dir.iterdir() if ".tmp" in p.name], [])
+
+    def test_write_goal_file_keeps_old_file_when_write_fails(self) -> None:
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        with self.Session() as db:
+            db.add(Goal(id=31, title="Atomic", description="v1 body"))
+            db.commit()
+            goal = db.get(Goal, 31)
+            assert goal is not None
+            filepath = write_goal_file(db, goal, obj_dir)
+            assert filepath is not None
+            before = filepath.read_text(encoding="utf-8")
+
+            goal.description = "v2 body"
+            with (
+                patch("services.joidy_vault_writer.os.replace", side_effect=OSError("simulated crash")),
+                self.assertRaises(OSError),
+            ):
+                write_goal_file(db, goal, obj_dir)
+
+            self.assertEqual(filepath.read_text(encoding="utf-8"), before)
+            self.assertEqual([p for p in obj_dir.iterdir() if ".tmp" in p.name], [])
 
 
 class FilePathHandlingTest(VaultWriterTestBase):

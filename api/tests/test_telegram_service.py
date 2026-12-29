@@ -11,11 +11,14 @@ rolls back correctly), so tests must tolerate rows left by earlier tests.
 """
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from itertools import count
 from pathlib import Path
 from unittest import mock
 
+import httpx
+import pytest
 from config import settings
 from models.gamification import UserStats
 from models.goal import Goal, GoalState, GoalTemporality
@@ -451,3 +454,112 @@ class TestWebhookRouter:
             "allowed_user_restricted": False,
             "webhook_secret_set": False,
         }
+
+
+# ── Credential hygiene (#2271) ────────────────────
+
+# Realistic-shaped fake token — must never appear in logs or the DB.
+_TEST_BOT_TOKEN = "110201543:AAE-secret-token-that-must-not-leak-0"
+
+
+class _FakeTelegramClient:
+    """Pooled-client stand-in whose post() returns a canned response."""
+
+    def __init__(self, response: httpx.Response):
+        self._response = response
+
+    async def post(self, url, json=None, headers=None):
+        return self._response
+
+
+def _patch_telegram_http(response: httpx.Response):
+    """Patch ``ts.http_client`` so Bot API posts return ``response``."""
+
+    @asynccontextmanager
+    async def _cm(timeout: float = 30.0):
+        yield _FakeTelegramClient(response)
+
+    return mock.patch.object(ts, "http_client", _cm)
+
+
+def _bot_request(method: str) -> httpx.Request:
+    """A request against the token-bearing Bot API URL, like httpx builds."""
+    return httpx.Request("POST", f"{ts.TELEGRAM_API}/bot{_TEST_BOT_TOKEN}/{method}")
+
+
+class TestTokenHygiene:
+    """#2271: the bot token must never reach logs or telegram_events.error."""
+
+    def test_send_message_failure_logs_no_token(self, caplog):
+        response = httpx.Response(502, request=_bot_request("sendMessage"))
+        with (
+            mock.patch.object(settings, "telegram_bot_token", _TEST_BOT_TOKEN),
+            _patch_telegram_http(response),
+            caplog.at_level(logging.WARNING, logger=ts.__name__),
+        ):
+            assert asyncio.run(ts.send_message(chat_id=99, text="hi")) is False
+
+        assert _TEST_BOT_TOKEN not in caplog.text
+        assert "sendMessage" in caplog.text
+        # Diagnostics preserved: exception type + status code.
+        assert "HTTPStatusError" in caplog.text
+        assert "502" in caplog.text
+
+    def test_set_webhook_failure_raises_token_free_error(self, caplog):
+        response = httpx.Response(401, request=_bot_request("setWebhook"))
+        with (
+            mock.patch.object(settings, "telegram_bot_token", _TEST_BOT_TOKEN),
+            _patch_telegram_http(response),
+            caplog.at_level(logging.WARNING, logger=ts.__name__),
+            pytest.raises(httpx.HTTPStatusError) as exc_info,
+        ):
+            asyncio.run(ts.set_webhook("https://example.com/hook"))
+
+        exc = exc_info.value
+        assert exc.response.status_code == 401  # status passthrough preserved
+        assert _TEST_BOT_TOKEN not in str(exc)
+        assert _TEST_BOT_TOKEN not in str(exc.request.url)
+        assert _TEST_BOT_TOKEN not in caplog.text
+        assert "401" in caplog.text
+
+    def test_delete_webhook_failure_raises_token_free_error(self, caplog):
+        response = httpx.Response(502, request=_bot_request("deleteWebhook"))
+        with (
+            mock.patch.object(settings, "telegram_bot_token", _TEST_BOT_TOKEN),
+            _patch_telegram_http(response),
+            caplog.at_level(logging.WARNING, logger=ts.__name__),
+            pytest.raises(httpx.HTTPStatusError) as exc_info,
+        ):
+            asyncio.run(ts.delete_webhook())
+
+        assert _TEST_BOT_TOKEN not in str(exc_info.value)
+        assert _TEST_BOT_TOKEN not in str(exc_info.value.request.url)
+        assert _TEST_BOT_TOKEN not in caplog.text
+
+    def test_command_error_persisted_without_token(self, db_session, caplog):
+        """A token-bearing exception inside a handler is scrubbed before the
+        telegram_events.error column stores it — and stays out of logs."""
+        request = _bot_request("sendMessage")
+        boom = httpx.HTTPStatusError(
+            f"Server error '500 Internal Server Error' for url '{ts.TELEGRAM_API}/bot{_TEST_BOT_TOKEN}/sendMessage'",
+            request=request,
+            response=httpx.Response(500, request=request),
+        )
+        update = _update("/note crash telegramtest")
+        with (
+            mock.patch.object(settings, "telegram_bot_token", _TEST_BOT_TOKEN),
+            mock.patch.object(ts, "_dispatch", new=mock.AsyncMock(side_effect=boom)),
+            mock.patch.object(ts, "send_message", new=mock.AsyncMock(return_value=True)),
+            caplog.at_level(logging.ERROR, logger=ts.__name__),
+        ):
+            result = _handle(db_session, update)
+
+        assert result["handled"] is True
+        event = _require_event(db_session, update["update_id"])
+        assert event.status == "error"
+        assert event.error is not None
+        assert _TEST_BOT_TOKEN not in event.error
+        # Diagnostics preserved: exception type + status code.
+        assert "HTTPStatusError" in event.error
+        assert "500" in event.error
+        assert _TEST_BOT_TOKEN not in caplog.text

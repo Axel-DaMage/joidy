@@ -210,15 +210,20 @@ def _spawn_next_occurrence(db: Session, task: CalendarTask) -> None:
 
 
 def _apply_done_transition(db: Session, task: CalendarTask, was_done: bool) -> None:
+    """Done-edge side-effects inside the caller's transaction (#2356).
+
+    No commit here: XP rows, goal progress and the spawned recurrence must
+    land in the same commit as the task mutation — or not at all.
+    ``_award_task_xp`` runs last because ``process_event`` commits
+    internally, sealing every pending write above in a single transaction.
+    """
     if not was_done and task.done:
-        _award_task_xp(db, task)
         _adjust_goal_progress(db, task, 1)
         _spawn_next_occurrence(db, task)
-        db.commit()
+        _award_task_xp(db, task)
         _refresh_daily_note(db)
     elif was_done and not task.done:
         _adjust_goal_progress(db, task, -1)
-        db.commit()
         _refresh_daily_note(db)
 
 
@@ -414,10 +419,13 @@ def create_task(body: CalendarTaskCreate, db: Session = Depends(get_db)) -> Any:
         attendees=body.attendees,
     )
     db.add(task)
+    if task.date is not None:
+        # Flag rides the INSERT commit — no separate commit window (#2356).
+        task_google_sync.queue_sync(db, task)
     db.commit()
     db.refresh(task)
     if task.date is not None:
-        task_google_sync.sync_task(db, task)
+        task_google_sync.push_task(db, task)
     return _task_out(task)
 
 
@@ -462,11 +470,17 @@ def update_task(task_id: int, body: CalendarTaskUpdate, db: Session = Depends(ge
         if field in data:
             setattr(task, field, data[field])
     _validate_times(cast("time | None", task.start_time), cast("time | None", task.end_time))
+    needs_google_sync = should_sync_google or was_done != task.done
+    if needs_google_sync:
+        # Flag, mutation, XP and progress land in ONE commit (#2356): a
+        # failure between them leaves either the old state or the new one
+        # fully queued — never divergent half-commits.
+        task_google_sync.queue_sync(db, task)
+    _apply_done_transition(db, task, was_done)
     db.commit()
     db.refresh(task)
-    _apply_done_transition(db, task, was_done)
-    if should_sync_google or was_done != task.done:
-        task_google_sync.sync_task(db, task)
+    if needs_google_sync:
+        task_google_sync.push_task(db, task)
     return _task_out(task)
 
 
@@ -484,11 +498,14 @@ def toggle_done(task_id: int, db: Session = Depends(get_db)) -> Any:
     was_done = task.done
     task.done = not task.done
     task.done_at = datetime.now(UTC) if task.done else None
+    needs_google_sync = task.date is not None or bool(task.google_event_id)
+    if needs_google_sync:
+        task_google_sync.queue_sync(db, task)
+    _apply_done_transition(db, task, was_done)
     db.commit()
     db.refresh(task)
-    _apply_done_transition(db, task, was_done)
-    if task.date is not None or task.google_event_id:
-        task_google_sync.sync_task(db, task)
+    if needs_google_sync:
+        task_google_sync.push_task(db, task)
     return _task_out(task)
 
 

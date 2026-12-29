@@ -12,19 +12,32 @@ To achieve instantaneous updates across the personal knowledge workspace, Joidy 
 
 - **Path:** [api/routers/websocket.py](../api/routers/websocket.py)
 - **Connection Manager:** A module-level single instance `manager` of `ConnectionManager` accepts client WebSocket sockets, tracks active connections, handles heartbeat `ping/pong` calls, and broadcasts JSON messages to all listening clients with automatic connection cleaning.
-- **Service Integration:** Broadcasters are decoupled from HTTP-specific modules and invoked directly inside the core database mutation services. To invoke async FastAPI broadcasting from synchronous SQLAlchemy service code, Joidy uses non-blocking asynchronous wrapper functions:
+- **Service Integration:** Broadcasters are decoupled from HTTP-specific modules and invoked directly inside the core database mutation services. To invoke async FastAPI broadcasting from synchronous SQLAlchemy service code, Joidy exposes non-blocking synchronous `broadcast_*` wrappers that delegate to `_schedule_broadcast()`:
   ```python
-  def broadcast_xp_gained(xp: int, total_xp: int):
+  def _schedule_broadcast(coro: Any) -> None:
+      """Schedule a broadcast coroutine from sync or async contexts.
+
+      Async endpoints get a normal create_task. Sync `def` endpoints run in the
+      anyio threadpool with no running loop, so the coroutine is submitted to the
+      main loop captured at startup via run_coroutine_threadsafe. Previously
+      these calls silently no-op'd on RuntimeError.
+      """
       try:
-          loop = asyncio.get_running_loop()
-          if loop.is_running():
-              loop.create_task(notify_xp_gained(xp, total_xp))
+          asyncio.get_running_loop().create_task(coro)
+          return
       except RuntimeError:
           pass
+      if _main_loop is not None and _main_loop.is_running():
+          asyncio.run_coroutine_threadsafe(coro, _main_loop)
+      else:
+          coro.close()
+          logger.warning("Broadcast dropped: no running event loop available")
   ```
+- **Sync-Endpoint Fallback (#992):** Async endpoints get a normal `create_task`. Synchronous `def` endpoints run in the anyio threadpool with no running event loop, so their coroutines are submitted to the main loop via `asyncio.run_coroutine_threadsafe` — the loop is captured at startup by `websocket.set_main_loop()` in [api/main.py](../api/main.py). If no loop is available, the coroutine is closed and a warning is logged instead of silently dropping the event.
 - **Broadcasting Triggers:**
   - `process_event` ([gamification_engine.py](../api/services/gamification_engine.py)): Centralizes the broadcast of XP gains (`xp_gained`) and streak changes (`streak_updated`) automatically after transaction commits.
-  - `create_note` & `update_note` ([note_service.py](../api/services/note_service.py)): Transmits note events (`note_created` & `note_updated`) right after save, enabling other devices or background processes (like the Obsidian vault watcher) to trigger HMR updates in the UI.
+  - `create_note` & `update_note` ([note_service.py](../api/services/note_service.py)): Transmits note events (`note_created` & `note_updated`) right after save — vault-originated notes emit `vault_synced` instead — enabling other devices or background processes (like the Obsidian vault watcher) to trigger HMR updates in the UI.
+  - Vault git-sync status endpoint ([vault.py](../api/routers/vault.py)): Emits `vault.git.status` on worker-reported sync transitions (commit, push, pull) and `notify_git_conflict` when a merge/pull conflict is detected, so the frontend refreshes git badges live (#768, #772).
 
 ### 1.2 Frontend Integration
 

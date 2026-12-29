@@ -6,8 +6,9 @@
 Mechanically verifies that repository documentation stays aligned with code:
 
 1. Doc-code reference & relative link validator — scans ``docs/**/*.md`` and
-   ``AGENTS.md`` (outside fenced code blocks) for broken relative Markdown
-   links and non-existent repo/component/route path references.
+   root-level ``*.md`` (``README.md``, ``AGENTS.md``, ``CONTRIBUTING.md``,
+   etc.) outside fenced code blocks for broken relative Markdown links and
+   non-existent repo/component/route path references.
 2. Env-var coverage — diffs ``.env.example`` variable names against
    ``docs/configuration.md`` (respecting ``scripts/docs_env_allowlist.txt``
    for intentionally-undocumented internals).
@@ -138,14 +139,14 @@ def _strip_line_anchor(token: str) -> str:
 def _doc_files(repo_root: Path) -> list[Path]:
     docs_dir = repo_root / "docs"
     files = sorted(docs_dir.rglob("*.md")) if docs_dir.exists() else []
-    agents_md = repo_root / "AGENTS.md"
-    if agents_md.exists():
-        files.append(agents_md)
+    # Root-level markdown (#2346): README.md, AGENTS.md, CONTRIBUTING.md, etc.
+    files.extend(sorted(repo_root.glob("*.md")))
     return files
 
 
 def check_doc_references(repo_root: Path = REPO_ROOT) -> tuple[dict[str, list[int]], int]:
-    """Scan docs/**/*.md and AGENTS.md for broken relative links and path refs.
+    """Scan docs/**/*.md and root-level *.md for broken relative links and
+    path refs.
 
     Returns ``(findings_by_key, valid_count)`` where each key is a canonical
     baseline entry (``link <doc> -> <target>`` or ``path <doc> -> <ref>``) and

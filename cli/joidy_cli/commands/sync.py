@@ -104,7 +104,10 @@ def trigger(
     try:
         result["vault_pull"] = api_client.request("POST", "/vault/git/pull", body={})
     except client_mod.ApiError as exc:
-        if exc.status in (401, 403):
+        # Only degrade when the endpoint is absent on this API (not configured /
+        # not implemented). Everything else — unreachable API, 5xx, auth, other
+        # 4xx — is a real failure and must exit non-zero (#2368).
+        if exc.status not in (404, 501):
             output.die(str(exc), exc.exit_code, hint=exc.hint, status=exc.status)
         result["vault_pull"] = {"skipped": True, "reason": str(exc)}
     result["skills_sync"] = client_mod.call(api_client, "POST", "/skills/sync")
