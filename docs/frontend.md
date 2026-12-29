@@ -541,9 +541,13 @@ Dos capas compartidas (extraídas de `components/analytics/`):
   "test": "vitest",
   "test:run": "vitest run",
   "test:e2e": "playwright test",
+  "test:e2e:ui": "playwright test --ui",
   "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
-  "lint": "eslint .",
-  "lint:fix": "eslint . --fix"
+  "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+  "lint": "node scripts/eslint-ratchet.js",
+  "lint:fix": "eslint . --fix",
+  "lint:update-baseline": "node scripts/eslint-ratchet.js --update",
+  "postinstall": "svelte-kit sync"
 }
 ```
 

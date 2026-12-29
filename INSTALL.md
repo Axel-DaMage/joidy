@@ -199,7 +199,8 @@ cd ~/joidy && git pull && docker compose pull && docker compose up -d --force-re
 joidy down
 docker compose down -v   # Elimina también los volúmenes (datos)
 rm -rf ~/joidy
-rm ~/.local/bin/joidy
+rm -f ~/.local/bin/joidy
+rm -f ~/.local/bin/joidy.ps1 ~/.local/bin/joidy.cmd   # Shims de Windows (install.ps1)
 rm -rf ~/.config/joidy
 ```
 
