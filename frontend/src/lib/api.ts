@@ -2376,7 +2376,8 @@ export const api = {
 
   google: {
     authUrl: () => req<{ url: string }>('GET', '/integrations/google/auth'),
-    status: () => req<{ connected: boolean }>('GET', '/integrations/google/status'),
+    status: (opts?: RequestOptions) =>
+      req<{ connected: boolean }>('GET', '/integrations/google/status', undefined, opts),
     disconnect: () => req<{ status: string }>('POST', '/integrations/google/disconnect'),
     gmail: (maxResults = 10) =>
       req<{ messages: unknown[] } | unknown[]>(
@@ -2778,7 +2779,8 @@ export const api = {
   },
 
   sync: {
-    conflicts: () => req<{ conflicts: SyncConflict[]; count: number }>('GET', '/sync/conflicts'),
+    conflicts: (opts?: RequestOptions) =>
+      req<{ conflicts: SyncConflict[]; count: number }>('GET', '/sync/conflicts', undefined, opts),
     resolve: (noteId: number, resolution: string, mergedContent?: string) =>
       req<{ status: string; note_id: number; resolution: string }>(
         'POST',

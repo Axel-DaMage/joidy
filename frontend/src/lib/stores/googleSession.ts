@@ -46,7 +46,9 @@ export async function refreshGoogleSession(): Promise<void> {
   if (!browser || inFlight) return;
   inFlight = true;
   try {
-    const { connected } = await api.google.status();
+    // Silent: this runs on a 5-minute background poll — an API outage must
+    // not re-toast apiErrors.network on every tick (#2285, same as #1545).
+    const { connected } = await api.google.status({ silent: true });
     if (connected) {
       localStorage.setItem(WAS_CONNECTED_KEY, '1');
       localStorage.removeItem(DISMISSED_KEY);

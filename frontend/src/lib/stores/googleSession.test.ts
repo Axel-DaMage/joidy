@@ -8,7 +8,7 @@ const statusMock = vi.fn();
 vi.mock('$lib/api', () => ({
   api: {
     google: {
-      status: () => statusMock(),
+      status: (...args: unknown[]) => statusMock(...args),
     },
   },
 }));
@@ -93,5 +93,11 @@ describe('googleSession watch (#2237)', () => {
     statusMock.mockRejectedValue(new Error('api down'));
     await refreshGoogleSession();
     expect(get(googleReconnectNeeded)).toBe(false);
+  });
+
+  it('polls silently so an outage never spams network-error toasts (#2285)', async () => {
+    statusMock.mockResolvedValue({ connected: false });
+    await refreshGoogleSession();
+    expect(statusMock).toHaveBeenCalledWith({ silent: true });
   });
 });
