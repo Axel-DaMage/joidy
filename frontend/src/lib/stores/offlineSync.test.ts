@@ -224,6 +224,28 @@ describe('queueChange — coalescing (#2147)', () => {
     expect(idb.addToOutbox).toHaveBeenCalledWith(expect.objectContaining({ type: 'delete' }));
   });
 
+  // #2283 — an update queued after a delete used to append behind the delete
+  // and re-`putNote` the deleted note into IndexedDB: the ghost reappeared
+  // offline and the flush update 404'd until dropped after MAX_RETRIES.
+  it('drops an update queued after a delete — no outbox entry, no ghost in IDB', async () => {
+    const deleted: OutboxChange = {
+      id: 50,
+      type: 'delete',
+      note: realNote,
+      timestamp: 1,
+      retries: 0,
+    };
+    idb.getOutbox.mockResolvedValue([deleted]);
+
+    await queueChange('update', { ...realNote, content: 'edit after delete' });
+
+    expect(idb.addToOutbox).not.toHaveBeenCalled();
+    expect(idb.putNote).not.toHaveBeenCalled();
+    // The queued delete survives untouched.
+    expect(idb.removeFromOutbox).not.toHaveBeenCalledWith(50);
+    expect(idb.updateOutboxChange).not.toHaveBeenCalled();
+  });
+
   it('rejects when the change cannot be durably queued', async () => {
     idb.addToOutbox.mockRejectedValue(new Error('quota'));
     await expect(queueChange('update', realNote)).rejects.toThrow('quota');
