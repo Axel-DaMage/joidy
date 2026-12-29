@@ -80,6 +80,12 @@ export function markGoogleIntentionallyDisconnected(): void {
 /** Mount-time watch: immediate check + interval. Returns the cleanup. */
 export function initGoogleSessionWatch(): () => void {
   if (!browser) return () => {};
+  // Re-init (HMR remount, double mount) must not leak the previous
+  // interval — clear it before registering a new one (#2296).
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
   void refreshGoogleSession();
   timer = setInterval(() => void refreshGoogleSession(), POLL_MS);
   return () => {

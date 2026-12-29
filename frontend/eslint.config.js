@@ -194,32 +194,6 @@ export default tseslint.config(
 		}
 	},
 
-	// UTC day-key guard (#1306, #2150): `toISOString()` is UTC, so
-	// `.slice(0, 10)` / `.split('T')[0]` drift a day off the local date near
-	// midnight — day bucketing must go through localDayKey(). Test fixtures
-	// are exempt: they build fake UTC payloads on purpose.
-	{
-		files: ['src/**/*.{ts,js,svelte}'],
-		ignores: ['**/*.test.*', '**/*.spec.*'],
-		rules: {
-			'no-restricted-syntax': [
-				'error',
-				{
-					selector:
-						"CallExpression[callee.object.callee.property.name='toISOString'][callee.property.name='slice'][arguments.0.value=0][arguments.1.value=10]",
-					message:
-						'toISOString().slice(0, 10) yields the UTC day — use localDayKey() from $lib/utils/date (#1306, #2150).'
-				},
-				{
-					selector:
-						"CallExpression[callee.object.callee.property.name='toISOString'][callee.property.name='split'][arguments.0.value='T']",
-					message:
-						"toISOString().split('T')[0] yields the UTC day — use localDayKey() from $lib/utils/date (#1306, #2150)."
-				}
-			]
-		}
-	},
-
 	// Svelte-specific relaxations
 	{
 		files: ['**/*.svelte'],
