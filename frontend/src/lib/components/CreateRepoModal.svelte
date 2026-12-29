@@ -365,7 +365,7 @@
       </label>
 
       {#if submitting || result?.partial || errorMsg}
-        <ol class="steps-list" aria-label="Initialization progress">
+        <ol class="steps-list" aria-label={$t('createRepo.initProgress')}>
           {#each visibleSteps as step (step)}
             <li
               class={[

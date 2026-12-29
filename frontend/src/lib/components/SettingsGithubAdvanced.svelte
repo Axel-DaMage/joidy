@@ -37,7 +37,7 @@
       class="setting-input mono"
       style="font-size: 11px; padding: 4px 8px;"
       placeholder="ghp_..."
-      aria-label="Personal Access Token (PAT)"
+      aria-label={$t('settings.github.patLabel')}
       autocomplete="off"
       bind:value={systemConfig.github_token}
     />
@@ -62,7 +62,7 @@
       class="setting-input mono"
       style="font-size: 11px; padding: 4px 8px;"
       placeholder="Ov23..."
-      aria-label="GitHub OAuth Client ID"
+      aria-label={$t('settings.github.clientIdLabel')}
       autocomplete="off"
       bind:value={systemConfig.github_client_id}
     />
@@ -87,7 +87,7 @@
       class="setting-input mono"
       style="font-size: 11px; padding: 4px 8px;"
       placeholder="client_secret_..."
-      aria-label="GitHub OAuth Client Secret"
+      aria-label={$t('settings.github.clientSecretLabel')}
       autocomplete="off"
       bind:value={systemConfig.github_client_secret}
     />
