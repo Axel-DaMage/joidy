@@ -393,11 +393,12 @@
     gap: var(--s0_5);
   }
 
-  /* 28px micro-targets — owner sign-off for this compact placement overrides
-     the usual ≥40px floor (#2055); selection on --xp-tint + --accent-border. */
+  /* 28px visual in this compact strip; the ::before overlay restores a
+     ≥40px hit area (#2288). Selection on --xp-tint + --accent-border. */
   .energy-btn {
     width: 28px;
     height: 28px;
+    position: relative;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--bg);
@@ -408,6 +409,13 @@
       border-color var(--t-fast),
       background var(--t-fast),
       color var(--t-fast);
+  }
+
+  /* 40px tap target (#2288): transparent overlay, visual unchanged. */
+  .energy-btn::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 
   .energy-btn:hover {
@@ -750,8 +758,16 @@
     min-width: 32px;
     min-height: 32px;
     padding: 0;
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  /* 40px tap target (#2288): transparent overlay, visual unchanged. */
+  .triage-btn::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
 </style>

@@ -85,6 +85,16 @@ renderer.code = ({ text, lang }) => {
   }
   return `<pre><code class="hljs language-${language || 'auto'}">${highlighted}</code></pre>`;
 };
+// Markdown-rendered images get lazy loading + async decoding so note bodies
+// with many `/uploads/` images do not eager-load every one (#2296). Delegate
+// to the prototype default — `this` is the parser-wired renderer marked
+// invokes overrides on, so its URL/attribute escaping is preserved — and
+// inject the attributes into the emitted <img>.
+renderer.image = function (token) {
+  return Renderer.prototype.image
+    .call(this, token)
+    .replace('<img ', '<img loading="lazy" decoding="async" ');
+};
 const mdParser = new Marked({ gfm: true, breaks: true });
 mdParser.use({ renderer });
 
@@ -130,7 +140,9 @@ if (typeof window !== 'undefined') {
       'sup',
       'sub',
     ],
-    ALLOWED_ATTR: ['href', 'target', 'src', 'alt', 'class', 'data-title'],
+    // `loading`/`decoding` are emitted by the renderer on <img> (lazy
+    // loading, #2296) and must survive sanitization.
+    ALLOWED_ATTR: ['href', 'target', 'src', 'alt', 'class', 'data-title', 'loading', 'decoding'],
     // http(s)/mailto plus relative URLs only — file:, data:, javascript:
     // and other schemes must never survive into rendered app content.
     ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,

@@ -131,6 +131,20 @@ class TestListConflicts(SyncServiceTestBase):
             self.assertEqual(result[0]["title"], "Note 2")
             self.assertEqual(result[0]["source_path"], "/vault/n2.md")
 
+    def test_listing_is_capped_and_ordered(self) -> None:
+        """#2275 — the conflict list is bounded by MAX_LISTED_CONFLICTS with
+        a deterministic note_id order."""
+        with self.Session() as db:
+            for i in range(5):
+                note = self._create_note(db, f"Conflict {i}", f"/vault/c{i}.md")
+                db.add(SyncState(note_id=note.id, conflict=True))
+            db.commit()
+
+            with patch("services.sync_service.MAX_LISTED_CONFLICTS", 2):
+                result = list_conflicts(db)
+            self.assertEqual(len(result), 2)
+            self.assertEqual(result, sorted(result, key=lambda r: r["note_id"]))
+
     def test_includes_mtime_info(self) -> None:
         with self.Session() as db:
             note = self._create_note(db, "Note", "/vault/n.md")

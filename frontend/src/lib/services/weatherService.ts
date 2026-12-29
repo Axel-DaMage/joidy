@@ -79,7 +79,7 @@ export async function fetchWeather(): Promise<WeatherData | null> {
 
   try {
     const { lat, lon } = await getPosition();
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,is_day&timezone=auto`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,is_day,weather_code&timezone=auto`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Weather API error: ${res.status}`);
     const data = await res.json();

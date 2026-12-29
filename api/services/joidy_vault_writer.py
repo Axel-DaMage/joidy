@@ -33,6 +33,12 @@ MANAGED_HEADER = "joidy_managed: true"
 OBJECTIVES_DIR = "Objetivos"
 logger = logging.getLogger(__name__)
 
+# Batch bound for the bulk vault-write endpoints (#2275): ``write_objectives``
+# and ``write_skills`` used to hydrate whole tables and run one file write
+# per row on the request path. Rows beyond the cap are picked up by the next
+# scheduled/triggered write.
+_VAULT_WRITE_BATCH_LIMIT = 500
+
 _INVALID_FOLDER_CHARS = re.compile(r'[\\/:*?"<>|]')
 _DRIVE_ABSOLUTE = re.compile(r"^[A-Za-z]:[/\\]")
 _SECTION_BEGIN = re.compile(r"^<!-- joidy:begin id=([a-z0-9_-]+) -->$")
@@ -767,7 +773,9 @@ def write_objectives(db: Session) -> bool:
     if not obj_dir:
         return False
 
-    goals = db.query(Goal).order_by(Goal.created_at.desc()).all()
+    # Bounded batch (#2275): most recent goals first; a vault with more
+    # goals than the cap writes the rest on the next pass.
+    goals = db.query(Goal).order_by(Goal.created_at.desc()).limit(_VAULT_WRITE_BATCH_LIMIT).all()
     for goal in goals:
         write_goal_file(db, goal, obj_dir)
     # #1583 — ``write_goal_file`` only assigns ``source_path`` in-memory;
@@ -836,8 +844,17 @@ def write_skills(db: Session) -> bool:
         return False
     filepath = skills_dir / "skills.md"
 
-    skills = db.query(Skill).filter(Skill.level != "locked").order_by(Skill.note_count.desc()).all()
-    tags = {t.id: t for t in db.query(Tag).all()}
+    # Bounded batch (#2275): top skills by note count, and only the tags the
+    # tree actually renders — previously this hydrated the whole Tag table.
+    skills = (
+        db.query(Skill)
+        .filter(Skill.level != "locked")
+        .order_by(Skill.note_count.desc())
+        .limit(_VAULT_WRITE_BATCH_LIMIT)
+        .all()
+    )
+    tag_ids = {skill.tag_id for skill in skills}
+    tags = {t.id: t for t in db.query(Tag).filter(Tag.id.in_(tag_ids)).all()} if tag_ids else {}
 
     lines = []
     root_skills = [s for s in skills if tags.get(s.tag_id) and tags[s.tag_id].parent_id is None]

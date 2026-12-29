@@ -7,6 +7,7 @@ dev stack, the Docker install, or a remote instance.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -42,6 +43,15 @@ _STATUS_EXIT = {
 
 
 _LOCALHOST_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+# Transient-transport retry (#2358): only idempotent methods are retried — a
+# POST/PUT/PATCH/DELETE may have been applied before the connection dropped,
+# so replaying it is unsafe. ConnectError/ReadError/RemoteProtocolError cover
+# "connection reset / api container restarted mid-request"; timeouts keep
+# their dedicated error path and are not retried.
+_IDEMPOTENT_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_RETRYABLE_ERRORS = (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError)
+_RETRY_DELAYS = (0.2, 0.5)  # seconds; up to 3 attempts total
 
 
 def _warn_plain_http_token(base_url: str, token: str | None) -> None:
@@ -91,8 +101,18 @@ class ApiClient:
         req_kwargs: dict[str, Any] = {"params": params, "json": body, "headers": headers}
         if timeout is not None:
             req_kwargs["timeout"] = timeout
+        delays = _RETRY_DELAYS if method.upper() in _IDEMPOTENT_METHODS else ()
         try:
-            response = self._http.request(method, path, **req_kwargs)
+            attempt = 0
+            while True:
+                try:
+                    response = self._http.request(method, path, **req_kwargs)
+                    break
+                except _RETRYABLE_ERRORS:
+                    if attempt >= len(delays):
+                        raise
+                    time.sleep(delays[attempt])
+                    attempt += 1
         except httpx.TimeoutException:
             raise ApiError(
                 f"request to {self.base_url} timed out",

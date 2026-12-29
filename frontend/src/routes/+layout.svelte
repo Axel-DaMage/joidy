@@ -52,7 +52,16 @@
   import { initPushNotifications } from '$lib/push';
   import { logger } from '$lib/utils/logger';
   import { onboarding } from '$lib/stores/onboarding';
-  import { Share2 } from '$lib/icons';
+  import {
+    CloudDownload,
+    RefreshCw,
+    Settings,
+    Share2,
+    Sunrise,
+    Target,
+    TriangleAlert,
+    X,
+  } from '$lib/icons';
   import { initI18n } from '$lib/i18n';
   import { t } from 'svelte-i18n';
   import OnboardingTour from '$lib/components/OnboardingTour.svelte';
@@ -398,7 +407,7 @@
   </div>
 {:else if $setupCheckFailed}
   <div class="boot-screen">
-    <DynamicIcon name="TriangleAlert" size={28} color="var(--warning, #f59e0b)" />
+    <TriangleAlert size={28} color="var(--warning, #f59e0b)" />
     <span class="boot-text">{$t('layout.setupCheckFailed')}</span>
     <button class="btn btn-primary" onclick={checkSetupStatus}>{$t('common.retry')}</button>
   </div>
@@ -460,7 +469,7 @@
           class="btn btn-primary ritual-resume"
           onclick={() => requestStartup()}
         >
-          <DynamicIcon name="Sunrise" size={13} />
+          <Sunrise size={13} />
           {$t('ritual.doStartup')}
         </button>
       {/if}
@@ -506,7 +515,7 @@
 
       {#if $showInstallBanner}
         <div class="pwa-banner" transition:fade={{ duration: 150 }}>
-          <DynamicIcon name="CloudDownload" size={13} />
+          <CloudDownload size={13} />
           <span>{$t('pwa.installPrompt')}</span>
           <div class="pwa-actions">
             <button
@@ -530,7 +539,7 @@
                 localStorage.setItem('joidy-pwa-dismissed', 'true');
               }}
             >
-              <DynamicIcon name="X" size={12} />
+              <X size={12} />
             </button>
           </div>
         </div>
@@ -581,7 +590,7 @@
           title={$t('sync.syncedFromVault', { values: { title: '' } }).trim() ||
             $t('sync.syncingVault')}
         >
-          <DynamicIcon name="RefreshCw" size={12} />
+          <RefreshCw size={12} />
           <span>{$vaultSyncActive ? $t('sync.syncingVault') : $t('sync.syncedVault')}</span>
         </div>
       {/if}
@@ -631,7 +640,7 @@
         style="color: var(--text-muted);"
         onclick={() => window.dispatchEvent(new CustomEvent('joidy:open-settings'))}
       >
-        <DynamicIcon name="Settings" size={14} />
+        <Settings size={14} />
       </button>
     </header>
 
@@ -785,7 +794,7 @@
         aria-label={$t('home.startFocusMode')}
         title={$t('home.focusMode')}
       >
-        <DynamicIcon name="Target" size={14} />
+        <Target size={14} />
       </button>
     </footer>
   </div>

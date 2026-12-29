@@ -45,6 +45,10 @@ def export_notes(
         output.die(f"invalid --format '{fmt}' (allowed: {', '.join(FORMATS)})", output.EXIT_USAGE)
     if f == "zip" and out is None:
         output.die("--out is required for zip exports", output.EXIT_USAGE)
+    # Refuse to clobber an existing file without confirmation — checked before
+    # the (potentially long, EXPORT_TIMEOUT) request so a refusal is cheap.
+    if out is not None and out.exists():
+        output.confirm(f"Overwrite existing file '{out}'?", yes=flags.yes)
     raw_bytes: bytes = client_mod.call(
         flags.client(),
         "GET",
@@ -53,7 +57,16 @@ def export_notes(
         raw=True,
     )
     if out is not None:
-        out.write_bytes(raw_bytes)
+        # Atomic write (#2358): a mid-write kill on a direct write_bytes()
+        # leaves a truncated export indistinguishable from a good one — write
+        # to <out>.tmp and rename over the target only once complete.
+        tmp = out.with_name(f"{out.name}.tmp")
+        try:
+            tmp.write_bytes(raw_bytes)
+            tmp.replace(out)
+        except OSError as exc:
+            tmp.unlink(missing_ok=True)
+            output.die(f"cannot write export to '{out}': {exc}", output.EXIT_ERROR)
         flags.emit({"status": "ok", "format": f, "path": str(out), "bytes": len(raw_bytes)})
         return
     text = raw_bytes.decode("utf-8", errors="replace")
