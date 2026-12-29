@@ -100,6 +100,30 @@ logger = logging.getLogger(__name__)
 # (WEB_CONCURRENCY=1, see Dockerfile) keeps this a single scheduler.
 GOAL_EVALUATION_INTERVAL_SECONDS = 60.0
 
+# How long shutdown waits for an in-flight worker-thread pass to finish
+# before giving up (#2355). A pass writes vault files, so it needs real
+# time; a wedged pass must not stall shutdown either.
+GOAL_EVALUATION_SHUTDOWN_TIMEOUT = 30.0
+
+# Handle to the shielded in-flight pass while one runs. eval_task.cancel()
+# unwinds the loop's awaiter but the worker thread — holding a SessionLocal
+# session and writing vault files — keeps going; lifespan teardown joins it
+# through this handle so shutdown cannot tear a mid-write file (#2355).
+_eval_pass_in_flight: asyncio.Task[None] | None = None
+
+
+async def _await_in_flight_eval_pass() -> None:
+    """Join the shielded in-flight eval pass on shutdown, bounded (#2355)."""
+    in_flight = _eval_pass_in_flight
+    if in_flight is None or in_flight.done():
+        return
+    _, pending = await asyncio.wait({in_flight}, timeout=GOAL_EVALUATION_SHUTDOWN_TIMEOUT)
+    if pending:
+        logger.warning(
+            "Goal evaluation pass still running after %.0fs; shutdown proceeds",
+            GOAL_EVALUATION_SHUTDOWN_TIMEOUT,
+        )
+
 
 async def _goal_evaluation_loop() -> None:
     """Periodically evaluate active goals off the request path (#1519).
@@ -108,12 +132,17 @@ async def _goal_evaluation_loop() -> None:
     accrued while the API was down — then sleeps between passes. The
     sync DB + vault-write work happens in a worker thread so the event
     loop is never blocked; a failed pass is logged and retried next tick.
+    The pass is shielded so a shutdown cancel unwinds this awaiter without
+    interrupting the thread mid-write — teardown joins it via
+    ``_eval_pass_in_flight`` (#2355).
     """
+    global _eval_pass_in_flight
     from services.goal_service import run_goal_evaluation_pass
 
     while True:
         try:
-            await asyncio.to_thread(run_goal_evaluation_pass)
+            _eval_pass_in_flight = asyncio.ensure_future(asyncio.to_thread(run_goal_evaluation_pass))
+            await asyncio.shield(_eval_pass_in_flight)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -121,6 +150,9 @@ async def _goal_evaluation_loop() -> None:
                 "Scheduled goal evaluation failed; retrying in %.0fs",
                 GOAL_EVALUATION_INTERVAL_SECONDS,
             )
+        finally:
+            if _eval_pass_in_flight is not None and _eval_pass_in_flight.done():
+                _eval_pass_in_flight = None
         await asyncio.sleep(GOAL_EVALUATION_INTERVAL_SECONDS)
 
 
@@ -216,7 +248,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # deliveries, and this log tells the operator why.
     telegram_service.warn_if_webhook_unguarded()
 
-    init_db()
+    # Run on a worker thread: init_db() blocks on pg_advisory_lock +
+    # `alembic upgrade head`, and doing it inline froze the event loop for
+    # the whole migration window — /health probes and WebSocket accepts
+    # stalled on every lock-losing worker (#2355). The loop is only
+    # captured afterwards, by websocket.set_main_loop() below.
+    await asyncio.to_thread(init_db)
     logger.info("Database initialization complete")
 
     # Capture the running event loop so sync endpoints (threadpool, no loop)
@@ -268,10 +305,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         eval_task.cancel()
         with suppress(asyncio.CancelledError):
             await eval_task
+        # The shielded worker-thread pass survives the cancel — join it
+        # (bounded) so shutdown cannot tear a mid-write vault file (#2355).
+        await _await_in_flight_eval_pass()
     # Drain tracked WebSocket broadcast sends so a SIGTERM does not abandon
     # one mid-frame (#2353).
     await websocket.drain_broadcasts()
+    # Drain in-flight Google-sync flushes so a SIGTERM does not kill one
+    # mid-write against Google/DB (#2355).
+    from services import task_google_sync
+
+    await task_google_sync.aclose_pending_sync()
     await aclose_http_clients()
+    # Release pooled DB connections instead of leaving them to die by TCP
+    # timeout on restart (#2355). Runs off-loop and last, after every
+    # session-owning drain above has settled.
+    from database import engine
+
+    await asyncio.to_thread(engine.dispose)
 
 
 class CorsSafetyMiddleware(BaseHTTPMiddleware):
