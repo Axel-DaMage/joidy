@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import stat
+import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
@@ -382,6 +383,58 @@ def validate_env_value(key: str, value: str) -> str:
 #     disjoint keys both land.
 
 
+def _env_dir_is_writable(env_file: Path) -> bool:
+    """Whether sibling artifacts can be created next to ``env_file``.
+
+    A single-file bind mount (``./.env:/app/.env`` on installs whose compose
+    project dir is read-only, e.g. the AUR package) leaves the parent
+    directory unwritable for the container user: the env file itself stays
+    writable through the mount, but ``.env.lock``/``.env.tmp``/``.env.bak``
+    cannot be created and the atomic write path cannot run (#2255). Probing
+    with ``mkstemp`` exercises exactly the create+unlink permission the
+    artifacts need; it runs on every call so a chmod fix takes effect
+    without a restart.
+    """
+    try:
+        fd, probe = tempfile.mkstemp(dir=env_file.parent, prefix=env_file.name + ".", suffix=".probe")
+    except OSError:
+        return False
+    os.close(fd)
+    try:
+        os.unlink(probe)
+    except OSError:
+        pass
+    return True
+
+
+def _merge_env_output(lines: list[str], env_vars: dict) -> list[str]:
+    """Merge ``env_vars`` updates into the file's existing lines.
+
+    Keys present in the file but absent from ``env_vars`` keep their line
+    verbatim; keys in ``env_vars`` replace their line or are appended.
+    """
+    remaining = dict(env_vars)
+    output: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            key = stripped.split("=", 1)[0].strip()
+            if key in remaining:
+                output.append(f"{key}={remaining.pop(key)}")
+                continue
+        output.append(line)
+
+    if remaining:
+        if output and output[-1].strip():
+            output.append("")
+        output.extend(f"{key}={value}" for key, value in remaining.items())
+    return output
+
+
+def _render_env(lines: list[str]) -> str:
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
 def write_env(env_vars: dict) -> None:
     """Persist ``env_vars`` while keeping the file's comments and layout.
 
@@ -399,6 +452,16 @@ def write_env(env_vars: dict) -> None:
         _assert_safe_chars(key, str(value))
 
     env_file = get_env_file()
+    if _env_dir_is_writable(env_file):
+        _write_env_atomic(env_file, env_vars)
+    else:
+        _write_env_in_place(env_file, env_vars)
+    # The signature check already invalidates on the next read; dropping the
+    # entry eagerly also covers the same-mtime/same-size corner (#1518).
+    _drop_env_cache(str(env_file))
+
+
+def _write_env_atomic(env_file: Path, env_vars: dict) -> None:
     lock_file = env_file.with_name(env_file.name + ".lock")
     tmp_file = env_file.with_name(env_file.name + ".tmp")
     bak_file = env_file.with_name(env_file.name + ".bak")
@@ -421,21 +484,7 @@ def write_env(env_vars: dict) -> None:
             with open(env_file) as f:
                 lines = f.read().splitlines()
 
-        remaining = dict(env_vars)
-        output: list[str] = []
-        for line in lines:
-            stripped = line.strip()
-            if stripped and not stripped.startswith("#") and "=" in stripped:
-                key = stripped.split("=", 1)[0].strip()
-                if key in remaining:
-                    output.append(f"{key}={remaining.pop(key)}")
-                    continue
-            output.append(line)
-
-        if remaining:
-            if output and output[-1].strip():
-                output.append("")
-            output.extend(f"{key}={value}" for key, value in remaining.items())
+        output = _merge_env_output(lines, env_vars)
 
         # os.open with mode 0o600 so a *new* file is never readable by other
         # users even under a permissive umask (umask can only strip bits),
@@ -444,7 +493,7 @@ def write_env(env_vars: dict) -> None:
         try:
             tmp_fd = os.open(tmp_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, ENV_FILE_MODE)
             with os.fdopen(tmp_fd, "w") as f:
-                f.write("\n".join(output).rstrip("\n") + "\n")
+                f.write(_render_env(output))
                 f.flush()
                 os.fsync(f.fileno())
             _secure_env_file(tmp_file)
@@ -460,7 +509,7 @@ def write_env(env_vars: dict) -> None:
                 # flock above and fsynced; only atomicity is lost, which a
                 # mount point makes impossible by construction.
                 with open(env_file, "w") as f:
-                    f.write("\n".join(output).rstrip("\n") + "\n")
+                    f.write(_render_env(output))
                     f.flush()
                     os.fsync(f.fileno())
         finally:
@@ -475,9 +524,34 @@ def write_env(env_vars: dict) -> None:
                 os.close(dir_fd)
         except OSError:
             pass
-    # The signature check already invalidates on the next read; dropping the
-    # entry eagerly also covers the same-mtime/same-size corner (#1518).
-    _drop_env_cache(str(env_file))
+
+
+def _write_env_in_place(env_file: Path, env_vars: dict) -> None:
+    """Fallback writer for env files whose directory rejects siblings (#2255).
+
+    flock(2) on the env file itself is still sound here: an unwritable
+    directory means the inode can never be unlinked or renamed, so the lock
+    cannot be stranded the way a lock on a replaceable file could be. The
+    merge keeps comments and untouched keys identical to the atomic path.
+    Atomicity and the ``.env.bak`` snapshot are impossible without a
+    writable directory — a kill mid-write can truncate the file — so every
+    use is logged loudly.
+    """
+    logger.warning(
+        "env file directory %s is not writable; writing %s in place (no atomic rename, no .env.bak snapshot)",
+        env_file.parent,
+        env_file,
+    )
+    fd = os.open(env_file, os.O_RDWR | os.O_CREAT, ENV_FILE_MODE)
+    with os.fdopen(fd, "r+") as env_f:
+        fcntl.flock(env_f.fileno(), fcntl.LOCK_EX)
+        output = _merge_env_output(env_f.read().splitlines(), env_vars)
+        env_f.seek(0)
+        env_f.write(_render_env(output))
+        env_f.truncate()
+        env_f.flush()
+        os.fsync(env_f.fileno())
+    _secure_env_file(env_file)
 
 
 def unescape_env_value(value: str) -> str:
