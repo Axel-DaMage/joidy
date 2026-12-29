@@ -90,7 +90,11 @@ joidy/
 │   ├── auth.py
 │   ├── task_status.py
 │   ├── logging_config.py
+│   ├── services/
+│   │   ├── git_conditions.py
+│   │   └── git_service.py
 │   ├── watchers/
+│   │   ├── git_sync_watcher.py
 │   │   └── vault_watcher.py
 │   ├── tasks/
 │   │   ├── joidy_daily_writer.py
@@ -152,7 +156,7 @@ Comandos más comunes. La lista completa y al día está en `make help`.
 | `make db-backup` | Dump de la base de datos (pg_dump) |
 | `make db-restore` | Restaurar un dump: `make db-restore FILE=...` |
 | `make backup-verify` | Verificar backup: dump → restore en DB desechable |
-| `make test` | Suite completa (API + AI service + frontend) |
+| `make test` | Suite completa (API + AI service + worker + CLI + frontend + svelte-check) |
 | `make test-api` | Tests de la API |
 | `make test-ai` | Tests del AI service |
 | `make test-frontend` | Tests unitarios del frontend (vitest) |

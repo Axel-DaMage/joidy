@@ -101,15 +101,16 @@ frontend/src/routes/
 ├── focus/+page.svelte          # Modo Focus v2 y sesiones de concentración
 ├── gmail/+page.svelte          # Cliente Gmail integrado
 ├── goals/
-│   ├── +page.svelte            # Listado de objetivos
+│   ├── +page.svelte            # Listado de objetivos (cola de ejecución vía
+│   │                           # appHeaderTabs + GET /goals/execution-queue)
 │   ├── [id]/+page.svelte       # Detalle y edición de objetivo
-│   ├── ejecucion/+page.svelte  # Cola de ejecución de objetivos
 │   └── review/+page.svelte     # Revisión periódica de objetivos
 ├── graph/+page.svelte          # Grafo de conocimiento (co-ocurrencia de tags)
 ├── manifest.json/+server.ts    # Manifiesto PWA dinámico
 ├── notes/+page.svelte          # Listado y editor TipTap de notas
 ├── offline/+page.svelte        # Vista de respaldo sin conexión
 ├── settings/+page.svelte       # Configuración, integraciones y servicios
+├── shared/[token]/+page.svelte # Nota compartida por enlace público
 ├── skills/+page.svelte         # Árbol de habilidades
 ├── spotify/+page.svelte        # Integración Spotify (dev-gated)
 ├── strava/+page.svelte         # Integración Strava (dev-gated)
@@ -577,7 +578,7 @@ La economía de XP (`api/services/gamification_engine.py` + `api/services/xp_cur
 | API | FastAPI, Pydantic v2 (`pydantic-settings`), SQLAlchemy 2, Alembic, PyJWT, bcrypt |
 | AI Service | FastAPI, httpx/aiohttp, clientes multiproveedor (Gemini/OpenAI/Anthropic/Cohere/Ollama/OpenRouter) |
 | DB | PostgreSQL 16 + `pgvector` |
-| Worker | Python `asyncio`, `watchdog`, `prometheus_client` |
+| Worker | Python `asyncio`, `watchfiles`, `prometheus_client` |
 | DevOps / CLI | Docker Compose, Make, `joidy` CLI (`scripts/joidy.sh`), Prometheus/Grafana opcional |
 
 ## 12. Variables de Entorno
