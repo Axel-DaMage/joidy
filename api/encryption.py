@@ -54,18 +54,41 @@ def decrypt_str(encrypted: str) -> str | None:
         return None
 
 
-def decrypt_str_or_plaintext(value: str) -> str:
-    """Decrypt a Fernet token, or return ``value`` unchanged when it is not
-    valid ciphertext — i.e. a row written before encryption-at-rest landed.
+# Fernet tokens are urlsafe-base64 with a 0x80 version byte — every real
+# ciphertext starts with "gAAAA". Values without the prefix were written
+# before encryption-at-rest landed (legacy plaintext); values *with* it that
+# fail to decrypt are a real failure (rotated SECRET_KEY, corrupt row) and
+# must not be handed to callers as if they were plaintext (#2277).
+_FERNET_TOKEN_PREFIX = "gAAAA"  # noqa: S105 — Fernet version-byte marker, not a credential
+
+
+def decrypt_str_or_plaintext(value: str) -> str | None:
+    """Decrypt a Fernet token, or return ``value`` unchanged when it was never
+    encrypted — i.e. a row written before encryption-at-rest landed.
 
     Legacy plaintext stays readable and is transparently re-encrypted on the
     next write (lazy migration). The migration also encrypts existing rows
     eagerly, so this path is only a safety net.
+
+    A value that *looks* like ciphertext but fails to decrypt (e.g. after
+    ``SECRET_KEY`` rotation) returns ``None`` like :func:`decrypt_str` — a
+    loud failure (logged error + the row reads as missing) instead of
+    silently passing unusable ciphertext to providers (#2277).
     """
+    if not value.startswith(_FERNET_TOKEN_PREFIX):
+        return value
     try:
         return get_fernet().decrypt(value.encode()).decode()
-    except (InvalidToken, RuntimeError):
-        return value
+    except InvalidToken:
+        logger.error(
+            "Failed to decrypt a value that looks like Fernet ciphertext — "
+            "was SECRET_KEY rotated or is the row corrupt? Failing closed."
+        )
+        return None
+    except RuntimeError:
+        # Key unconfigured/placeholder — fail closed like an invalid token.
+        logger.error("SECRET_KEY not configured — cannot decrypt ciphertext; failing closed")
+        return None
 
 
 class EncryptedText(TypeDecorator):

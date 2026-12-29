@@ -21,6 +21,7 @@ from database import Base
 from models.push_subscription import PushSubscription
 from pywebpush import WebPushException
 from services.push_service import send_push_to_user
+from services.url_security import URLValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -123,6 +124,38 @@ class SendPushFailureTest(PushServiceTestBase):
 
         send_push_to_user(db, user_id=1, title="Hi", body="Mixed")
         self.assertEqual(mock_webpush.call_count, 2)
+        db.close()
+
+
+class PushLogRedactionTest(PushServiceTestBase):
+    """#2277: the endpoint URL is bearer-capable — logs must carry only its host."""
+
+    @patch("services.push_service.webpush")
+    def test_failed_push_logs_host_not_full_endpoint(self, mock_webpush):
+        mock_webpush.side_effect = WebPushException("Boom", response=MagicMock())
+        db = self.Session()
+        self._add_subscription(db)
+
+        with self.assertLogs("services.push_service", level="ERROR") as logs:
+            send_push_to_user(db, user_id=1, title="Hi", body="Fail")
+
+        out = "\n".join(logs.output)
+        self.assertIn("fcm.googleapis.com", out)
+        self.assertNotIn("/fcm/send/abc123", out)
+        db.close()
+
+    @patch("services.push_service.validate_public_https_url")
+    def test_skipped_push_logs_host_not_full_endpoint(self, mock_validate):
+        mock_validate.side_effect = URLValidationError("resolves to a non-public address")
+        db = self.Session()
+        self._add_subscription(db)
+
+        with self.assertLogs("services.push_service", level="WARNING") as logs:
+            send_push_to_user(db, user_id=1, title="Hi", body="Skip")
+
+        out = "\n".join(logs.output)
+        self.assertIn("fcm.googleapis.com", out)
+        self.assertNotIn("/fcm/send/abc123", out)
         db.close()
 
 
