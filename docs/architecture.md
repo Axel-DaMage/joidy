@@ -529,7 +529,7 @@ La economía de XP (`api/services/gamification_engine.py` + `api/services/xp_cur
 | `${JOIDY_ENV_FILE:-./.env}:/app/.env` | `api` (rw), `ai-service` (ro), `worker` (ro) | rw / ro | Configuración (solo la API escribe en `.env`) |
 | `${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault` | `api` (rw), `worker` (rw) | rw | Vault de Obsidian (worker `:rw` desde #768 para git sync) |
 | `${JOIDY_BACKUP_DIR:-./data/backups}:/backups` | `backup` | rw | Dumps de `pg_dump` (perfil `backup`) |
-| `./{frontend,api,ai-service,worker}:/app` | Respectivo (solo `docker-compose.dev.yml`) | rw | Hot reload en desarrollo |
+| `./{frontend,api,ai-service,worker,yjs}:/app` | Respectivo (solo `docker-compose.dev.yml`) | rw | Hot reload en desarrollo |
 
 ## 8. Health Checks y Arranque
 
@@ -647,7 +647,7 @@ VAPID_PUBLIC_KEY=               # + VAPID_PRIVATE_KEY, VAPID_CLAIM_EMAIL
 ### 13.2 Autenticación Interna y Aislamiento de Red
 - **API → AI Service:** cabecera `X-Internal-Secret` verificada con `hmac.compare_digest` en `InternalAuthMiddleware` (fail-closed en producción).
 - **Worker → API:** Bearer `INTERNAL_API_TOKEN` aceptado por `get_current_user_or_internal` en `/notes` y `/vault`.
-- **Puertos y sockets:** solo `frontend` y `api` publican puertos en el host, enlazados por defecto a `127.0.0.1` (`BIND_ADDR`). `ai-service` (`:8002`) y `worker` (`:8001`) existen únicamente en la red interna de Compose. El socket del motor de contenedores nunca se monta en la configuración base (`docker-compose.power.yml` es opt-in).
+- **Puertos y sockets:** solo `frontend`, `api` y `yjs` publican puertos en el host (`3000`, `8000` y `8003` por defecto; sobreescribibles con `FRONTEND_PORT`, `API_PORT` e `YJS_PORT`), enlazados por defecto a `127.0.0.1` (`BIND_ADDR`). `ai-service` (`:8002`) y `worker` (`:8001`) existen únicamente en la red interna de Compose. El socket del motor de contenedores nunca se monta en la configuración base (`docker-compose.power.yml` es opt-in).
 
 ### 13.3 Protecciones HTTP y de Datos
 - **Rate Limiting (`RateLimitMiddleware`):** ventana deslizante de 60s con límites diferenciados — 60 req/min sin autenticar, 5000 req/min autenticados, 30 req/min en rutas estrictas (`/auth/login`, `/auth/refresh`, `/config/setup`, `/webhook/*`) — más bloqueo exponencial tras 5 intentos fallidos de login. `X-Forwarded-For` solo se respeta para IPs/CIDRs declarados en `TRUSTED_PROXIES`.
