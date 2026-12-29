@@ -57,7 +57,7 @@ worker/
 ├── tasks/
 │   ├── joidy_daily_writer.py  # Disparador de archivos generados
 │   └── calendar_sync.py       # Disparador de Google Calendar sync (#1134)
-└── tests/                   # Suite pytest
+└── tests/                   # Suite unittest (pytest-compatible)
 ```
 
 ---
@@ -487,7 +487,10 @@ make logs-worker       # tail de logs del worker
 make shell-worker      # shell dentro del contenedor
 make dev-reset         # reset completo (volumes incluidos — borra el event log)
 
-# Tests (suite en worker/tests/):
+# Tests (suite unittest en worker/tests/; gate canónico = job `Worker Unit Tests` de CI):
+make test-worker     # coverage run -m unittest discover -s tests + --fail-under=60
+
+# Runner equivalente (sin el coverage floor):
 docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm worker pytest
 ```
 
