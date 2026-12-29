@@ -335,35 +335,41 @@ See [QUICKSTART.md](QUICKSTART.md) for a step-by-step dev onboarding guide.
 ## Sponsors
 
 Joidy is free and open-source. If it saves you time, you can support ongoing
-development:
-
-<p align="center">
-  <iframe src="https://github.com/sponsors/Axel-DaMage/card" title="Sponsor Axel-DaMage" height="225" width="600" style="border: 0;"></iframe>
-</p>
+development — one-time or monthly, GitHub Sponsors preferred:
 
 <p align="center">
   <a href="https://github.com/sponsors/Axel-DaMage">
-    <img src="https://img.shields.io/badge/Sponsor%20Joidy-GitHub-ea4aaa?style=for-the-badge&logo=github-sponsors&logoColor=white" alt="Sponsor Joidy on GitHub Sponsors">
+    <img src="docs/assets/sponsor-github.svg" height="48" alt="Sponsor Joidy on GitHub Sponsors">
   </a>
   &nbsp;
   <a href="mailto:axel.d4mage@gmail.com">
-    <img src="https://img.shields.io/badge/Email%20directly-axel.d4mage%40gmail.com-10b981?style=for-the-badge" alt="Email Axel-DaMage">
+    <img src="docs/assets/sponsor-email.svg" height="48" alt="Email Axel-DaMage">
   </a>
 </p>
 
-One-time or monthly support is appreciated — GitHub Sponsors is preferred;
-email [axel.d4mage@gmail.com](mailto:axel.d4mage@gmail.com) works for invoicing,
-custom arrangements or questions. Sponsor tiers and recent supporters are shown
-in the card above.
+Email works for invoicing, custom arrangements or questions. Pick a tier on
+the [GitHub Sponsors page](https://github.com/sponsors/Axel-DaMage) — your
+support directly funds servers, AI credits and development time.
 
 ## Contributors
 
 Thanks to everyone who has contributed code, documentation, translations,
 issues and feedback:
 
-[View all contributors →](https://github.com/Axel-DaMage/joidy/graphs/contributors)
+<p align="center">
+  <a href="https://github.com/Axel-DaMage"><img src="https://avatars.githubusercontent.com/u/178504369?v=4" width="56" alt="@Axel-DaMage" title="@Axel-DaMage"><br><sub>@Axel-DaMage</sub></a>&nbsp;&nbsp;
+  <a href="https://github.com/apps/dependabot"><img src="https://avatars.githubusercontent.com/in/29110?v=4" width="56" alt="dependabot[bot]" title="dependabot[bot]"><br><sub>dependabot</sub></a>&nbsp;&nbsp;
+  <a href="https://github.com/apps/devin-ai-integration"><img src="https://avatars.githubusercontent.com/in/811515?v=4" width="56" alt="devin-ai-integration[bot]" title="devin-ai-integration[bot]"><br><sub>devin-ai</sub></a>&nbsp;&nbsp;
+  <a href="https://github.com/VECTORG99"><img src="https://avatars.githubusercontent.com/u/205457455?v=4" width="56" alt="@VECTORG99" title="@VECTORG99"><br><sub>@VECTORG99</sub></a>&nbsp;&nbsp;
+  <a href="https://github.com/hermes-agent"><img src="https://avatars.githubusercontent.com/u/291384122?v=4" width="56" alt="@hermes-agent" title="@hermes-agent"><br><sub>@hermes-agent</sub></a>&nbsp;&nbsp;
+  <a href="https://github.com/Sebithaz-dev"><img src="https://avatars.githubusercontent.com/u/172279538?v=4" width="56" alt="@Sebithaz-dev" title="@Sebithaz-dev"><br><sub>@Sebithaz-dev</sub></a>&nbsp;&nbsp;
+  <a href="https://github.com/forsaker"><img src="https://avatars.githubusercontent.com/u/19659050?v=4" width="56" alt="@forsaker" title="@forsaker"><br><sub>@forsaker</sub></a>
+</p>
 
-AI-assisted contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+<p align="center">
+  <sub>AI-assisted contributions are welcome — see <a href="CONTRIBUTING.md">CONTRIBUTING.md</a>. ·
+  <a href="https://github.com/Axel-DaMage/joidy/graphs/contributors">full contributors graph</a></sub>
+</p>
 
 ## License
 
