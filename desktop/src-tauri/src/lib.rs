@@ -52,6 +52,12 @@ const DEFAULT_SERVER_URL: &str = "http://localhost:3000";
 /// the builder below; wry maps it to a virtual host on Windows, so the same
 /// URL works on every platform. The page needs no IPC — progress and errors
 /// are pushed in with `eval` — so the custom origin requires no capabilities.
+///
+/// This is also the window's initial URL: `app.windows[0].url` in
+/// tauri.conf.json points at `joidy-splash://localhost/index.html` so release
+/// builds never render an attacker-controllable loopback origin before the
+/// runtime is verified (#2312). Keep the config value in sync with
+/// `splash_url()` below.
 const SPLASH_PROTOCOL: &str = "joidy-splash";
 const SPLASH_HTML: &str = include_str!("../splash.html");
 
@@ -81,8 +87,9 @@ fn show_splash_error(window: &Option<tauri::WebviewWindow>, message: &str) {
 fn start_local_runtime(app: &tauri::App) -> tauri::Result<()> {
     let window = app.get_webview_window("main");
     if let Some(window) = &window {
-        // Best-effort: if the splash cannot be shown, the window simply stays
-        // on its initial page until the runtime-ready navigation lands.
+        // Belt-and-suspenders: the window already boots on this URL via
+        // `app.windows[0].url` in tauri.conf.json, so this is normally a
+        // no-op reload — it only matters if the configured URL ever drifts.
         let _ = window.navigate(splash_url());
     }
 
