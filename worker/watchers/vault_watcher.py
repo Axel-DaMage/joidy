@@ -981,18 +981,36 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
 
     await asyncio.gather(*(process_file(filepath) for filepath in to_sync), return_exceptions=True)
 
-    for _attempt in range(2):
-        current_token = await get_auth_token(client)
-        headers = {"X-Request-ID": get_correlation_id()}
-        if current_token:
-            headers["Authorization"] = f"Bearer {current_token}"
-        r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
-        if r.status_code == 401:
-            logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
-            await get_auth_token(client, force=True)
-            continue
-        r.raise_for_status()
-        break
+    # Best-effort derived-data rebuild (#2305): a persistent 4xx/5xx or a
+    # transport error here must not propagate out of watch_vault — it used
+    # to abort the whole watcher before awatch started, and the supervisor
+    # restarting into the same failure turned a non-critical rebuild into
+    # permanent vault-sync death. Log with context and continue; the next
+    # worker start retries the rebuild.
+    try:
+        for _attempt in range(2):
+            current_token = await get_auth_token(client)
+            headers = {"X-Request-ID": get_correlation_id()}
+            if current_token:
+                headers["Authorization"] = f"Bearer {current_token}"
+            r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
+            if r.status_code == 401:
+                logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
+                await get_auth_token(client, force=True)
+                continue
+            if r.status_code >= 400:
+                logger.warning(
+                    "[vault] rebuild-derived failed with HTTP %d; continuing to live watch",
+                    r.status_code,
+                )
+            break
+    except Exception as e:
+        # Exception type only — str(e) can embed request URLs carrying
+        # sensitive params; tracebacks leak the same (#1299, #1301).
+        logger.warning(
+            "[vault] rebuild-derived request failed (%s); continuing to live watch",
+            type(e).__name__,
+        )
 
 
 async def _process_batch(
