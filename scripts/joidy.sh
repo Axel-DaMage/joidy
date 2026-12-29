@@ -287,7 +287,7 @@ dc() { "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"; }
 # container engine (see SECURITY.md § "Gestión de energía").
 POWER_MGMT_ENABLED="${POWER_MANAGEMENT_ENABLED:-}"
 if [ -z "$POWER_MGMT_ENABLED" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-  POWER_MGMT_ENABLED=$(grep -E '^POWER_MANAGEMENT_ENABLED=' "$ENV_FILE" | head -1 | cut -d'=' -f2-)
+  POWER_MGMT_ENABLED=$(grep -E '^POWER_MANAGEMENT_ENABLED=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
 fi
 [ "$POWER_MGMT_ENABLED" = "true" ] || POWER_MGMT_ENABLED="false"
 
@@ -334,7 +334,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   env_lock_acquire "$ENV_FILE"
   CHANGED=0
   # POSTGRES_PASSWORD
-  PG_PW=$(grep -E '^POSTGRES_PASSWORD=' "$ENV_FILE" | cut -d'=' -f2-)
+  PG_PW=$(grep -E '^POSTGRES_PASSWORD=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$PG_PW" ]; then
     NEW_PW=$(generate_secret 24)
     envfile_set_secret POSTGRES_PASSWORD "$NEW_PW" "$ENV_FILE"
@@ -342,7 +342,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     CHANGED=1
   fi
   # SECRET_KEY
-  SK=$(grep -E '^SECRET_KEY=' "$ENV_FILE" | cut -d'=' -f2-)
+  SK=$(grep -E '^SECRET_KEY=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$SK" ] || [ "$SK" = "change_this_to_a_random_secret_key" ]; then
     NEW_SK=$(generate_secret 32)
     envfile_set_secret SECRET_KEY "$NEW_SK" "$ENV_FILE"
@@ -352,7 +352,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   # INTERNAL_SECRET — shared secret for API → ai-service auth (#1277).
   # .env files predating #1277 have no INTERNAL_SECRET line at all, so append
   # it when missing instead of relying on sed substitution alone.
-  IS=$(grep -E '^INTERNAL_SECRET=' "$ENV_FILE" | cut -d'=' -f2-)
+  IS=$(grep -E '^INTERNAL_SECRET=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$IS" ]; then
     NEW_IS=$(generate_secret 32)
     if grep -qE '^#?INTERNAL_SECRET=' "$ENV_FILE"; then
@@ -364,7 +364,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     CHANGED=1
   fi
   # GRAFANA_ADMIN_PASSWORD
-  GRAFANA_PW=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' "$ENV_FILE" | cut -d'=' -f2-)
+  GRAFANA_PW=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$GRAFANA_PW" ]; then
     NEW_GRAFANA_PW=$(generate_secret 24)
     envfile_set_secret GRAFANA_ADMIN_PASSWORD "$NEW_GRAFANA_PW" "$ENV_FILE"
@@ -372,7 +372,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     CHANGED=1
   fi
   # INTERNAL_API_TOKEN — dedicated service credential for worker (#1275)
-  IAT=$(grep -E '^INTERNAL_API_TOKEN=' "$ENV_FILE" | cut -d'=' -f2-)
+  IAT=$(grep -E '^INTERNAL_API_TOKEN=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$IAT" ]; then
     NEW_IAT=$(generate_secret 32)
     if grep -qE '^INTERNAL_API_TOKEN=' "$ENV_FILE"; then
@@ -435,9 +435,9 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   # Skip for Podman: rootless containers already have socket access via UID
   # mapping, so no group_add is needed for access (see the Podman section).
   if [ "$POWER_MGMT_ENABLED" = "true" ] && [ "$CONTAINER_ENGINE" != "podman" ]; then
-    DOCKER_GID_CURRENT=$(grep -E '^DOCKER_GID=' "$ENV_FILE" | cut -d'=' -f2-)
+    DOCKER_GID_CURRENT=$(grep -E '^DOCKER_GID=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
     if [ -z "$DOCKER_GID_CURRENT" ]; then
-      DOCKER_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | cut -d'=' -f2-)
+      DOCKER_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
       [ -z "$DOCKER_SOCK" ] && DOCKER_SOCK="/var/run/docker.sock"
       DETECTED_GID=""
       if [ -S "$DOCKER_SOCK" ]; then
@@ -465,7 +465,7 @@ fi
 # so compose receives an absolute path. The raw value is kept in .env so the
 # UI always shows the clean ~/... form the user typed.
 if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-  VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | head -1 | cut -d'=' -f2-)
+  VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -n "$VAULT_RAW" ]; then
     VAULT_EXPANDED="$VAULT_RAW"
     # Expand leading ~/ or bare ~ to $HOME. The strip pattern must escape the
@@ -537,7 +537,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ "$CONTAINER_ENGINE" = "podman" ]; then
     fi
     # Ensure the env file has the Podman socket path for compose
     if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-      CURRENT_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | cut -d'=' -f2-)
+      CURRENT_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
       if [ "$CURRENT_SOCK" != "$PODMAN_SOCK" ]; then
         if grep -qE '^#?DOCKER_SOCK_PATH=' "$ENV_FILE"; then
           printf 's|^#\\?DOCKER_SOCK_PATH=.*|DOCKER_SOCK_PATH=%s|\n' "$PODMAN_SOCK" | envfile_sed "$ENV_FILE"
@@ -623,12 +623,16 @@ print_access_url() {
 PROFILE_ARGS=()
 profile_args() {
   PROFILE_ARGS=()
-  if [ -n "$ENV_FILE" ] && grep -q '^AI_SERVICE_ENABLED=true' "$ENV_FILE" 2>/dev/null; then
+  local ai_flag=""
+  if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+    ai_flag=$(grep -E '^AI_SERVICE_ENABLED=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-)
+  fi
+  if [ "$ai_flag" = "true" ]; then
     PROFILE_ARGS+=(--profile ai)
   fi
   local backup_flag=""
   if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-    backup_flag=$(grep -E '^BACKUP_ENABLED=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d'=' -f2-)
+    backup_flag=$(grep -E '^BACKUP_ENABLED=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-)
   fi
   if [ "$backup_flag" != "false" ]; then
     PROFILE_ARGS+=(--profile backup)
@@ -657,13 +661,14 @@ power_compose_args() {
 # by our own compose project's containers are reused (idempotent). If no free
 # port is found, abort without running `compose up`.
 
-# Read a setting: env var → .env file → default.
+# Read a setting: env var → .env file → default. tail -1 resolves the last
+# KEY= line, matching env_file.read_env()'s last-wins semantics (#2374).
 read_setting() {
   local var="$1" default="$2" val=""
   if [ -n "${!var:-}" ]; then
     val="${!var}"
   elif [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-    val=$(grep -E "^${var}=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d'=' -f2-)
+    val=$(grep -E "^${var}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-)
   fi
   [ -z "$val" ] && val="$default"
   echo "$val"
