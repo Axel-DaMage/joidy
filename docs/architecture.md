@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/routers/integrations/`), lo que equivale a **43 llamadas `app.include_router(...)` activas** en tiempo de ejecución (con bifurcación `system.router` / `system.disabled_router` según `POWER_MANAGEMENT_ENABLED`).
+La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/routers/integrations/`), lo que equivale a **43 sitios de llamada `app.include_router(...)`** (42 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -262,7 +262,7 @@ api/
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
 │   ├── sync_service.py, sanitizer.py, http_client.py, ...
 │   └── email_providers/         # base.py, gmail.py
-├── models/                      # 24 módulos SQLAlchemy ORM (36 tablas)
+├── models/                      # 26 módulos SQLAlchemy ORM (41 tablas)
 ├── alembic/
 │   ├── env.py
 │   └── versions/                # Migraciones de esquema (make migrate)

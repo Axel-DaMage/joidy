@@ -78,7 +78,13 @@ _UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 def _ensure_upload_dir() -> Path:
     path = Path(settings.upload_dir)
-    path.mkdir(parents=True, exist_ok=True)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        # A misconfigured/unwritable UPLOAD_DIR is an environment failure —
+        # surface a clean 503 instead of a bare 500 stack trace (#2352).
+        logger.error("[upload] cannot create upload dir %s: %s", path, exc)
+        raise HTTPException(status_code=503, detail="upload storage unavailable") from exc
     return path
 
 

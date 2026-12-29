@@ -65,6 +65,15 @@ and [`docs/worker.md`](../docs/worker.md) for the full list — do not duplicate
 
 ## Testing
 
+Canonical runner — mirrors the `Worker Unit Tests` CI job
+(`coverage run -m unittest discover -s tests` + `--fail-under=60`):
+
+```bash
+make test-worker   # from the repo root
+```
+
+Equivalent direct runner (skips the coverage floor):
+
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm worker pytest
 ```
