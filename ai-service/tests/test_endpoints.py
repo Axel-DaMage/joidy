@@ -615,6 +615,44 @@ class TestRagEndpoint:
         assert "error" in body
 
 
+# ── /daily-recap ───────────────────────────────────────────────────────
+
+
+class TestDailyRecapEndpoint:
+    def test_disabled_when_ai_not_configured(self, ai_disabled):
+        resp = _client().post("/daily-recap", json={"date": "2025-01-15"})
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "disabled"
+
+    def test_acquires_shared_rate_limiter(self, ai_enabled):
+        """#2297: /daily-recap must draw from the shared RPM budget like every
+        other provider-bound endpoint — one provider call, so one slot."""
+        resp = _client().post("/daily-recap", json={"date": "2025-01-15"})
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "success"
+        ai_enabled.limiter.acquire.assert_awaited_once_with()
+
+    def test_records_usage_with_operation_name(self, ai_enabled):
+        """#2297: recap calls must land in api_usage so /usage counts spend."""
+        resp = _client().post("/daily-recap", json={"date": "2025-01-15"})
+        assert resp.status_code == 200
+        main.record_usage.assert_called_once()
+        args, kwargs = main.record_usage.call_args
+        assert args[0] == "daily-recap"
+        assert kwargs["input_tokens"] > 0
+
+    def test_disabled_skips_limiter_and_usage(self, ai_disabled, monkeypatch):
+        """The disabled gate must not burn a budget slot or write usage rows."""
+        limiter = SimpleNamespace(acquire=AsyncMock())
+        monkeypatch.setattr(main, "get_limiter", lambda *a, **k: limiter)
+        record = MagicMock()
+        monkeypatch.setattr(main, "record_usage", record)
+        resp = _client().post("/daily-recap", json={"date": "2025-01-15"})
+        assert resp.json()["status"] == "disabled"
+        limiter.acquire.assert_not_awaited()
+        record.assert_not_called()
+
+
 # ── /chat (sanity) ─────────────────────────────────────────────────────
 
 
