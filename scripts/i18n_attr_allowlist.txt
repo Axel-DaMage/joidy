@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Literal i18n attribute allowlist (#2459).
+#
+# aria-label/title/placeholder values in .svelte templates that the prose
+# heuristic in check_i18n.py flags but that are INTENTIONAL technical
+# literals: format examples, env-var names, or defaults mirroring real
+# backend config (localizing them would misrepresent the actual values).
+# Keep a justification comment directly above every entry.
+#
+# Format (one entry per line, sorted):
+#   attr <path-under-frontend/src> <attribute> <exact literal value>
+#
+# This is a ratchet list: stale entries (the literal was edited away) FAIL
+# the gate — remove the line when the literal goes away.
+#
+# Filename-template format example — mirrors the backend default
+# commitMessage "vault sync: {{date}}" (api/routers/vault.py Field default).
+attr lib/components/SettingsVaultGitConditions.svelte placeholder vault sync: &#123;&#123;date&#125;&#125;
