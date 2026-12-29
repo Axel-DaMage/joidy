@@ -60,13 +60,13 @@ export JOIDY_TOKEN=<jwt>
 | Group | Commands |
 |-------|----------|
 | `auth` | `login`, `status`, `token`, `refresh`, `logout` |
-| `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`), `search`, `backlinks`, `similar`, `collaborators`, `shares`, `share`, `share-update`, `unshare` |
-| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `rm` (`delete`) |
+| `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`, or `--path`), `search`, `backlinks`, `similar`, `collaborators`, `shares`, `share`, `share-update`, `unshare`, `rebuild-derived`, `bulk-delete`, `bulk-tag`, `bulk-untag`, `accept-tag`, `source-paths`, `embeddings` (`retry-failed`/`dead-letters`/`reset`/`purge`) |
+| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `rm` (`delete`), `sort`, `resolve-removal`, `review` (`status`/`settings`/`decision`/`complete`), `content` (`get`/`set`) |
 | `streaks` | `ls` (`list`), `get`, `new` (`create`), `edit`, `checkin` (`check-in`), `uncheckin`, `freeze`, `fail`, `history`, `stats`, `categories`, `rm` (`delete`) |
 | `tags` | `ls` (`list`), `new` (`create`), `set-parent`, `tree`, `graph` |
 | `skills` | `ls` (`list`), `tree`, `sync` |
 | `ai` | `chat`, `history`, `clear-history`, `classify`, `cluster`, `daily-recap`, `usage` (`status`) |
-| `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`) |
+| `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`), `setup-status`, `setup` |
 | `sync` | `status`, `conflicts`, `resolve`, `trigger` |
 | `gamification` | `status` (`stats`), `xp`, `history`, `ping`, `pomodoro`, `freeze`, `achievements`, `unlock` |
 | `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` |
