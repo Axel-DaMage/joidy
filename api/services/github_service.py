@@ -318,6 +318,7 @@ async def init_vault_repo(
             r.raise_for_status()
             data = r.json()
             if not isinstance(data, dict):
+                logger.warning("Worker init-repo returned a non-dict response: %s", type(data).__name__)
                 return {
                     "ok": False,
                     "branch": branch,
@@ -337,6 +338,7 @@ async def init_vault_repo(
                 detail = str(err_body["detail"])
         except Exception as parse_exc:
             logger.debug("Could not parse worker error response: %s", type(parse_exc).__name__)
+        logger.warning("Worker init-repo failed: %s", detail)
         return {
             "ok": False,
             "branch": branch,
@@ -347,7 +349,8 @@ async def init_vault_repo(
             "failedStep": "init",
             "detail": detail,
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — transport failures degrade to a structured failure, logged
+        logger.warning("Worker init-repo call failed: %s", type(exc).__name__, exc_info=True)
         return {
             "ok": False,
             "branch": branch,

@@ -84,9 +84,12 @@ _READ_ONLY_VERBS = {
     "completion",
     "logs",
     "doctor",
+    "source-paths",
+    "dead-letters",
+    "setup-status",
 }
 
-_CONFIRM_VERBS = {"rm", "delete", "unlink", "disconnect", "clear-history"}
+_CONFIRM_VERBS = {"rm", "delete", "unlink", "disconnect", "clear-history", "bulk-delete", "purge"}
 
 
 def _arg_placeholder(name: str) -> str:

@@ -60,13 +60,13 @@ export JOIDY_TOKEN=<jwt>
 | Group | Commands |
 |-------|----------|
 | `auth` | `login`, `status`, `token`, `refresh`, `logout` |
-| `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`), `search`, `backlinks`, `similar`, `collaborators`, `shares`, `share`, `share-update`, `unshare` |
-| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `rm` (`delete`) |
+| `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`, or `--path`), `search`, `backlinks`, `similar`, `collaborators`, `shares`, `share`, `share-update`, `unshare`, `rebuild-derived`, `bulk-delete`, `bulk-tag`, `bulk-untag`, `accept-tag`, `source-paths`, `embeddings` (`retry-failed`/`dead-letters`/`reset`/`purge`) |
+| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `rm` (`delete`), `sort`, `resolve-removal`, `review` (`status`/`settings`/`decision`/`complete`), `content` (`get`/`set`) |
 | `streaks` | `ls` (`list`), `get`, `new` (`create`), `edit`, `checkin` (`check-in`), `uncheckin`, `freeze`, `fail`, `history`, `stats`, `categories`, `rm` (`delete`) |
 | `tags` | `ls` (`list`), `new` (`create`), `set-parent`, `tree`, `graph` |
 | `skills` | `ls` (`list`), `tree`, `sync` |
 | `ai` | `chat`, `history`, `clear-history`, `classify`, `cluster`, `daily-recap`, `usage` (`status`) |
-| `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`) |
+| `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`), `setup-status`, `setup` |
 | `sync` | `status`, `conflicts`, `resolve`, `trigger` |
 | `gamification` | `status` (`stats`), `xp`, `history`, `ping`, `pomodoro`, `freeze`, `achievements`, `unlock` |
 | `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` |
@@ -159,6 +159,21 @@ joidy completion bash > ~/.local/share/bash-completion/completions/joidy
 `$JOIDY_STACK_CLI`, `$JOIDY_DIR`, `~/.config/joidy/path`, `/etc/joidy/path`,
 `/usr/share/joidy`, or a shell `joidy` on `PATH`. `joidy status --json` (or
 piped) emits `docker compose ps` as a JSON array.
+
+Global flags are mapped to stack equivalents, never forwarded verbatim:
+
+- `--json` / `--output json` works on commands with a JSON envelope —
+  `status` (JSON array) and `doctor` (object with a `checks` array). On every
+  other stack command it fails with exit `2` rather than being silently
+  ignored.
+- `--no-color` exports `NO_COLOR=1` for the delegated process; `joidy.sh`
+  also suppresses ANSI on its own whenever stdout is not a TTY or `NO_COLOR`
+  is set.
+- `--yes` / `-y` exports `JOIDY_YES=1`, auto-accepting the `up`/`restart`
+  image-pull prompt and the `restore` overwrite guard (same as `--force`).
+- `--jq`, `--api-url`, `--token`, and `--output table|plain` have no stack
+  equivalent and fail with exit `2`. Usage errors from `joidy.sh` itself
+  (unknown commands/options, unexpected arguments) also exit `2`.
 
 ## Development
 

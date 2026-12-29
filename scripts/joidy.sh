@@ -40,12 +40,24 @@
 
 set -e
 
-# Colors
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+# Colors — emitted only on a real terminal and when NO_COLOR is unset
+# (CLI parity rule #1825; pipes and agents must never see ANSI escapes, #2367).
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  RED='\033[0;31m'
+  GREEN='\033[0;32m'
+  YELLOW='\033[0;33m'
+  BLUE='\033[0;34m'
+  NC='\033[0m' # No Color
+else
+  RED=''
+  GREEN=''
+  YELLOW=''
+  BLUE=''
+  NC=''
+fi
+
+# Exit codes (CLI contract — cli/README.md): usage errors exit 2, not 1.
+EXIT_USAGE=2
 
 print_status() {
   echo -e "${BLUE}[$(date +%H:%M:%S)]${NC} $1"
@@ -61,6 +73,21 @@ print_warn() {
 
 print_err() {
   echo -e "${RED}✗${NC} $1"
+}
+
+# Usage errors go to stderr and exit 2 per the CLI contract (cli/README.md),
+# so agents never confuse them with generic failures or parse them as output.
+die_usage() {
+  print_err "$1" >&2
+  [ -n "${2:-}" ] && echo "  Usage: $2" >&2
+  exit "$EXIT_USAGE"
+}
+
+no_extra_args() {
+  # $1 = command name; every remaining arg is unexpected → usage error.
+  local name="$1"
+  shift
+  [ "$#" -eq 0 ] || die_usage "Unknown argument for 'joidy $name': $1" "joidy $name"
 }
 
 # Resolve project directory.
@@ -122,6 +149,75 @@ case "${1:-help}" in
     ;;
 esac
 
+# ─── .env write serialization (#2350) ─────────────────────────────
+# Two processes mutate .env: this CLI (bootstrap secrets, GID/socket
+# persistence) and the API's write_env() (POST /config, /config/setup, OAuth
+# token persistence — api/services/env_file.py). The api container receives
+# ./.env as a SINGLE-FILE bind mount at /app/.env, so a sibling ./.env.lock on
+# the host is a different inode from the container's /app/.env.lock and can
+# never serialize host↔container writes — the .env inode itself is the only
+# lock target both sides share, and write_env() flocks it too. Acquisition
+# order is fixed everywhere: .env.lock first, then .env — no deadlock.
+#
+# Two consequences of that design:
+#   * Mutations MUST stay in place (envfile_sed / printf >> below): a
+#     temp+rename (sed -i) swaps the inode — the container keeps the orphaned
+#     mount and every later write_env() lands where the host never reads it.
+#   * The sibling "<env>.lock" is still created (0600, next to .env): it
+#     serializes against an API running OUTSIDE Docker and any host-side
+#     writer honoring the convention.
+# Reads never take either lock, so `joidy status`/`logs` are never delayed.
+# flock(1) is util-linux (absent on macOS): degrade to unlocked writes with a
+# one-time warning rather than breaking the CLI.
+ENV_LOCK_WAIT=30 # seconds to wait for a held lock before proceeding unlocked
+
+env_lock_acquire() {
+  # $1 = env file to serialize on (defaults to $ENV_FILE). Re-entrant-safe:
+  # each fd is taken at most once per process and released on exit anyway.
+  local target="${1:-${ENV_FILE:-}}"
+  local lock_file
+  [ -n "$target" ] || return 0
+  if ! command -v flock >/dev/null 2>&1; then
+    if [ -z "${ENV_LOCK_WARNED:-}" ]; then
+      ENV_LOCK_WARNED=1
+      print_warn "flock(1) not found — .env writes are not serialized against the API"
+    fi
+    return 0
+  fi
+  lock_file="${target}.lock"
+  if [ -z "${ENV_LOCK_FD_HELD:-}" ]; then
+    # Create the sibling lock 0600 when missing; never delete+recreate an
+    # existing one — that would strand every process holding the old inode.
+    if [ ! -e "$lock_file" ]; then
+      (umask 077; : >>"$lock_file") 2>/dev/null || true
+    fi
+    chmod 600 "$lock_file" 2>/dev/null || true
+    # NOTE: the { ...; } group matters — a bare `exec N<>file 2>/dev/null`
+    # would redirect the WHOLE script's stderr to /dev/null permanently
+    # (exec with only redirections applies them to the shell itself).
+    if { exec 9<>"$lock_file"; } 2>/dev/null || { exec 9<"$lock_file"; } 2>/dev/null; then
+      ENV_LOCK_FD_HELD=1
+      flock -x -w "$ENV_LOCK_WAIT" 9 2>/dev/null \
+        || print_warn "Timed out waiting for $lock_file — continuing unlocked"
+    fi
+  fi
+  if [ -z "${ENV_INODE_FD_HELD:-}" ] && [ -e "$target" ]; then
+    if { exec 8<>"$target"; } 2>/dev/null || { exec 8<"$target"; } 2>/dev/null; then
+      ENV_INODE_FD_HELD=1
+      flock -x -w "$ENV_LOCK_WAIT" 8 2>/dev/null \
+        || print_warn "Timed out waiting for $target — continuing unlocked"
+    fi
+  fi
+  return 0
+}
+
+env_lock_release() {
+  # Closing the fds releases the flocks; safe with nothing held.
+  { exec 9>&-; exec 9<&-; exec 8>&-; exec 8<&-; } 2>/dev/null || true
+  ENV_LOCK_FD_HELD=""
+  ENV_INODE_FD_HELD=""
+}
+
 # ─── .env bootstrap ───────────────────────────────────────────────
 # Bootstrap tiers (#1556): commands that drive the stack get the full
 # bootstrap, which may create .env from .env.example, generate missing
@@ -159,7 +255,10 @@ if [ "$BOOTSTRAP_MODE" != "none" ]; then
     ENV_FILE_ARG=(--env-file "$ENV_FILE")
   elif [ "$BOOTSTRAP_MODE" = "full" ] && [ -f "$PROJECT_DIR/.env.example" ]; then
     if [ -w "$PROJECT_DIR" ]; then
-      # Project dir is writable (git clone) — create .env there
+      # Project dir is writable (git clone) — create .env there. The lock is
+      # taken before the cp so a concurrent write_env() can't be clobbered
+      # by the fresh file (the .env inode lock engages once the file exists).
+      env_lock_acquire "$PROJECT_DIR/.env"
       cp -- "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"
       ENV_FILE="$PROJECT_DIR/.env"
       print_status "Created .env from .env.example"
@@ -167,6 +266,7 @@ if [ "$BOOTSTRAP_MODE" != "none" ]; then
       # Project dir is read-only (AUR install) — use user config dir
       mkdir -p -- "$CONFIG_DIR_JOIDY"
       ENV_FILE="$CONFIG_DIR_JOIDY/.env"
+      env_lock_acquire "$ENV_FILE"
       cp -- "$PROJECT_DIR/.env.example" "$ENV_FILE"
       print_status "Created .env in $CONFIG_DIR_JOIDY (project dir is read-only)"
       ENV_FILE_ARG=(--env-file "$ENV_FILE")
@@ -187,7 +287,7 @@ dc() { "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"; }
 # container engine (see SECURITY.md § "Gestión de energía").
 POWER_MGMT_ENABLED="${POWER_MANAGEMENT_ENABLED:-}"
 if [ -z "$POWER_MGMT_ENABLED" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-  POWER_MGMT_ENABLED=$(grep -E '^POWER_MANAGEMENT_ENABLED=' "$ENV_FILE" | head -1 | cut -d'=' -f2-)
+  POWER_MGMT_ENABLED=$(grep -E '^POWER_MANAGEMENT_ENABLED=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
 fi
 [ "$POWER_MGMT_ENABLED" = "true" ] || POWER_MGMT_ENABLED="false"
 
@@ -202,19 +302,39 @@ generate_secret() {
   fi
 }
 
+# Rewrite $1 through a sed program read from stdin, IN PLACE — never via
+# temp+rename. `sed -i` would swap the inode the api container bind-mounts at
+# /app/.env: the container keeps the orphaned inode (writes the host never
+# sees) and the flock on $ENV_FILE would be stranded on it (#2350). The
+# result is filtered through a temp file so a sed failure never leaves a
+# truncated .env; callers hold env_lock_acquire while this runs.
+envfile_sed() {
+  local file="$1" tmp rc
+  tmp=$(mktemp "${TMPDIR:-/tmp}/joidy-env.XXXXXX") || return 1
+  if sed -f - "$file" >"$tmp"; then
+    if cat -- "$tmp" >"$file"; then rc=0; else rc=1; fi
+  else
+    rc=1
+  fi
+  rm -f -- "$tmp"
+  return "$rc"
+}
+
 # Replace `KEY=...` (optionally commented) in the env file WITHOUT putting the
 # secret on the process argv — `sed -i "s|...|KEY=${SECRET}|"` exposes the
 # value in /proc/<pid>/cmdline and `ps` for anyone on the host while it runs
 # (#1332). The sed program is fed through stdin instead.
 envfile_set_secret() {
   local key="$1" value="$2" file="$3"
-  printf 's|^#\\?%s=.*|%s=%s|\n' "$key" "$key" "$value" | sed -i -f - "$file"
+  printf 's|^#\\?%s=.*|%s=%s|\n' "$key" "$key" "$value" | envfile_sed "$file"
 }
 
 if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+  # Serialize the whole check-then-mutate block against write_env() (#2350).
+  env_lock_acquire "$ENV_FILE"
   CHANGED=0
   # POSTGRES_PASSWORD
-  PG_PW=$(grep -E '^POSTGRES_PASSWORD=' "$ENV_FILE" | cut -d'=' -f2-)
+  PG_PW=$(grep -E '^POSTGRES_PASSWORD=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$PG_PW" ]; then
     NEW_PW=$(generate_secret 24)
     envfile_set_secret POSTGRES_PASSWORD "$NEW_PW" "$ENV_FILE"
@@ -222,7 +342,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     CHANGED=1
   fi
   # SECRET_KEY
-  SK=$(grep -E '^SECRET_KEY=' "$ENV_FILE" | cut -d'=' -f2-)
+  SK=$(grep -E '^SECRET_KEY=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$SK" ] || [ "$SK" = "change_this_to_a_random_secret_key" ]; then
     NEW_SK=$(generate_secret 32)
     envfile_set_secret SECRET_KEY "$NEW_SK" "$ENV_FILE"
@@ -232,7 +352,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   # INTERNAL_SECRET — shared secret for API → ai-service auth (#1277).
   # .env files predating #1277 have no INTERNAL_SECRET line at all, so append
   # it when missing instead of relying on sed substitution alone.
-  IS=$(grep -E '^INTERNAL_SECRET=' "$ENV_FILE" | cut -d'=' -f2-)
+  IS=$(grep -E '^INTERNAL_SECRET=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$IS" ]; then
     NEW_IS=$(generate_secret 32)
     if grep -qE '^#?INTERNAL_SECRET=' "$ENV_FILE"; then
@@ -244,7 +364,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     CHANGED=1
   fi
   # GRAFANA_ADMIN_PASSWORD
-  GRAFANA_PW=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' "$ENV_FILE" | cut -d'=' -f2-)
+  GRAFANA_PW=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$GRAFANA_PW" ]; then
     NEW_GRAFANA_PW=$(generate_secret 24)
     envfile_set_secret GRAFANA_ADMIN_PASSWORD "$NEW_GRAFANA_PW" "$ENV_FILE"
@@ -252,7 +372,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     CHANGED=1
   fi
   # INTERNAL_API_TOKEN — dedicated service credential for worker (#1275)
-  IAT=$(grep -E '^INTERNAL_API_TOKEN=' "$ENV_FILE" | cut -d'=' -f2-)
+  IAT=$(grep -E '^INTERNAL_API_TOKEN=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$IAT" ]; then
     NEW_IAT=$(generate_secret 32)
     if grep -qE '^INTERNAL_API_TOKEN=' "$ENV_FILE"; then
@@ -315,9 +435,9 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   # Skip for Podman: rootless containers already have socket access via UID
   # mapping, so no group_add is needed for access (see the Podman section).
   if [ "$POWER_MGMT_ENABLED" = "true" ] && [ "$CONTAINER_ENGINE" != "podman" ]; then
-    DOCKER_GID_CURRENT=$(grep -E '^DOCKER_GID=' "$ENV_FILE" | cut -d'=' -f2-)
+    DOCKER_GID_CURRENT=$(grep -E '^DOCKER_GID=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
     if [ -z "$DOCKER_GID_CURRENT" ]; then
-      DOCKER_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | cut -d'=' -f2-)
+      DOCKER_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
       [ -z "$DOCKER_SOCK" ] && DOCKER_SOCK="/var/run/docker.sock"
       DETECTED_GID=""
       if [ -S "$DOCKER_SOCK" ]; then
@@ -325,7 +445,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
       fi
       if [ -n "$DETECTED_GID" ]; then
         if grep -qE '^#?DOCKER_GID=' "$ENV_FILE"; then
-          sed -i "s|^#\?DOCKER_GID=.*|DOCKER_GID=${DETECTED_GID}|" "$ENV_FILE"
+          printf 's|^#\\?DOCKER_GID=.*|DOCKER_GID=%s|\n' "$DETECTED_GID" | envfile_sed "$ENV_FILE"
         else
           printf '\nDOCKER_GID=%s\n' "$DETECTED_GID" >>"$ENV_FILE"
         fi
@@ -345,7 +465,7 @@ fi
 # so compose receives an absolute path. The raw value is kept in .env so the
 # UI always shows the clean ~/... form the user typed.
 if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-  VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | head -1 | cut -d'=' -f2-)
+  VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -n "$VAULT_RAW" ]; then
     VAULT_EXPANDED="$VAULT_RAW"
     # Expand leading ~/ or bare ~ to $HOME. The strip pattern must escape the
@@ -417,10 +537,10 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ "$CONTAINER_ENGINE" = "podman" ]; then
     fi
     # Ensure the env file has the Podman socket path for compose
     if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-      CURRENT_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | cut -d'=' -f2-)
+      CURRENT_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
       if [ "$CURRENT_SOCK" != "$PODMAN_SOCK" ]; then
         if grep -qE '^#?DOCKER_SOCK_PATH=' "$ENV_FILE"; then
-          sed -i "s|^#\?DOCKER_SOCK_PATH=.*|DOCKER_SOCK_PATH=${PODMAN_SOCK}|" "$ENV_FILE"
+          printf 's|^#\\?DOCKER_SOCK_PATH=.*|DOCKER_SOCK_PATH=%s|\n' "$PODMAN_SOCK" | envfile_sed "$ENV_FILE"
         else
           printf '\nDOCKER_SOCK_PATH=%s\n' "$PODMAN_SOCK" >>"$ENV_FILE"
         fi
@@ -450,6 +570,10 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     fi
   fi
 fi
+
+# All .env mutations for this invocation are done — release the flock before
+# compose runs so a long `docker compose up` never stalls an API write.
+env_lock_release
 
 # Detect the LAN IP address (exclude loopback, docker, virbr, etc.)
 get_lan_ip() {
@@ -499,12 +623,16 @@ print_access_url() {
 PROFILE_ARGS=()
 profile_args() {
   PROFILE_ARGS=()
-  if [ -n "$ENV_FILE" ] && grep -q '^AI_SERVICE_ENABLED=true' "$ENV_FILE" 2>/dev/null; then
+  local ai_flag=""
+  if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+    ai_flag=$(grep -E '^AI_SERVICE_ENABLED=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-)
+  fi
+  if [ "$ai_flag" = "true" ]; then
     PROFILE_ARGS+=(--profile ai)
   fi
   local backup_flag=""
   if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-    backup_flag=$(grep -E '^BACKUP_ENABLED=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d'=' -f2-)
+    backup_flag=$(grep -E '^BACKUP_ENABLED=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-)
   fi
   if [ "$backup_flag" != "false" ]; then
     PROFILE_ARGS+=(--profile backup)
@@ -533,13 +661,14 @@ power_compose_args() {
 # by our own compose project's containers are reused (idempotent). If no free
 # port is found, abort without running `compose up`.
 
-# Read a setting: env var → .env file → default.
+# Read a setting: env var → .env file → default. tail -1 resolves the last
+# KEY= line, matching env_file.read_env()'s last-wins semantics (#2374).
 read_setting() {
   local var="$1" default="$2" val=""
   if [ -n "${!var:-}" ]; then
     val="${!var}"
   elif [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-    val=$(grep -E "^${var}=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d'=' -f2-)
+    val=$(grep -E "^${var}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-)
   fi
   [ -z "$val" ] && val="$default"
   echo "$val"
@@ -738,7 +867,11 @@ maybe_update_images() {
   [ "${#outdated_images[@]}" -gt 0 ] || return 0
 
   local should_pull=1
-  if [ -t 0 ]; then
+  if [ "${JOIDY_YES:-0}" = "1" ]; then
+    # --yes / -y mapped by the joidy CLI wrapper (#2367): confirmation prompts
+    # are auto-accepted — pull without asking.
+    print_status "Auto-accepting image pull (JOIDY_YES/--yes)."
+  elif [ -t 0 ]; then
     local reply=""
     printf "Pull updated images now? [Y/n] "
     read -r reply || reply="n"
@@ -797,19 +930,27 @@ wait_for_postgres() {
 
 # Probe TCP password auth exactly as api/ai-service do (-h 127.0.0.1 forces
 # the md5/scram path; the local socket is `trust` and would always succeed).
+# The password is piped into the exec over stdin — never placed on argv:
+# `env PGPASSWORD=…` on the command line would leak it into host
+# ps/`/proc/*/cmdline` (#2373). printf is a shell builtin, so the writer side
+# of the pipe spawns no process carrying it either; the `sh -c` script text
+# and psql's argv inside the container stay secret-free (a container
+# process's argv is also host-visible).
 postgres_auth_ok() {
   local pg_user pg_db pg_pw
   pg_user=$(read_setting POSTGRES_USER joidy)
   pg_db=$(read_setting POSTGRES_DB joidy)
   pg_pw=$(read_setting POSTGRES_PASSWORD "")
   [ -n "$pg_pw" ] || return 0
-  dc exec -T postgres env PGPASSWORD="$pg_pw" \
-    psql -h 127.0.0.1 -U "$pg_user" -d "$pg_db" -tAc "SELECT 1" >/dev/null 2>&1
+  printf '%s' "$pg_pw" | dc exec -T postgres \
+    sh -c 'PGPASSWORD=$(cat); export PGPASSWORD; psql -h 127.0.0.1 -U "$1" -d "$2" -tAc "SELECT 1"' \
+    sh "$pg_user" "$pg_db" >/dev/null 2>&1
 }
 
-# Repair: ALTER USER over the local trust socket, then re-probe. The password
-# is embedded in the SQL statement, never on argv beyond the psql -c argument
-# inside the container — single quotes are doubled per SQL literal rules.
+# Repair: ALTER USER over the local trust socket, then re-probe. The SQL —
+# password literal included — is fed to psql on stdin (-f -) instead of a
+# `-c` argument, so it never appears on the host-side argv of the exec or
+# the psql process (#2373); single quotes are doubled per SQL literal rules.
 repair_postgres_auth() {
   local pg_user pg_db pg_pw esc_pw
   pg_user=$(read_setting POSTGRES_USER joidy)
@@ -817,15 +958,15 @@ repair_postgres_auth() {
   pg_pw=$(read_setting POSTGRES_PASSWORD "")
   [ -n "$pg_pw" ] || return 0
   esc_pw=${pg_pw//\'/\'\'}
-  if dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -q \
-      -c "ALTER USER \"$pg_user\" WITH PASSWORD '$esc_pw'" >/dev/null 2>&1 \
+  if printf 'ALTER USER "%s" WITH PASSWORD '\''%s'\'';\n' "$pg_user" "$esc_pw" \
+      | dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -q -f - >/dev/null 2>&1 \
     && postgres_auth_ok; then
     print_ok "POSTGRES_PASSWORD drift repaired (ALTER USER $pg_user) — services can connect now"
     return 0
   fi
   print_err "POSTGRES_PASSWORD auto-repair failed — apply it manually:"
-  echo "  docker exec ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db \\"
-  echo "    -c \"ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD from $ENV_FILE>'\""
+  echo "  docker exec -it ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db"
+  echo "    then run: ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD from $ENV_FILE>';"
   return 1
 }
 
@@ -983,15 +1124,35 @@ cmd_restart() {
 }
 
 cmd_status() {
+  local arg json=0
+  for arg in "$@"; do
+    case "$arg" in
+      --json) json=1 ;;
+      *) die_usage "Unknown option: $arg" "joidy status [--json]" ;;
+    esac
+  done
+  if [ "$json" = "1" ]; then
+    # One JSON object per line, matching `docker compose ps --format json`;
+    # the joidy CLI wrapper collects these into a JSON array for agents.
+    dc ps --format json || return 1
+    return 0
+  fi
   print_status "Joidy service status:"
   echo ""
   dc ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc ps
 }
 
 cmd_logs() {
-  local svc="${1:-}"
-  if [ -n "$svc" ]; then
-    dc logs -f -- "$svc"
+  # Args are service names only — anything starting with '-' would have been
+  # silently treated as a service name before (#2367); report a usage error.
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      -*) die_usage "Unknown option: $arg" "joidy logs [service ...]" ;;
+    esac
+  done
+  if [ "$#" -gt 0 ]; then
+    dc logs -f -- "$@"
   else
     dc logs -f
   fi
@@ -1240,7 +1401,7 @@ cmd_idle_enable() {
   for arg in "$@"; do
     case "$arg" in
       --idle-hibernate-db) hibernate_db=1 ;;
-      *) print_err "Unknown option: $arg"; return 1 ;;
+      *) die_usage "Unknown option: $arg" "joidy idle enable [--idle-hibernate-db]" ;;
     esac
   done
   mkdir -p -- "$IDLE_STATE_DIR"
@@ -1330,16 +1491,14 @@ cmd_idle_status() {
 
 cmd_idle() {
   local sub="${1:-status}"
+  [ "$#" -gt 0 ] && shift
   case "$sub" in
-    enable)  shift; cmd_idle_enable "$@" ;;
-    disable) cmd_idle_disable ;;
-    status)  cmd_idle_status ;;
-    run)     cmd_idle_run ;;  # foreground loop — used by enable/systemd
-    *)
-      print_err "Unknown idle subcommand: $sub"
-      echo "  Usage: joidy idle enable [--idle-hibernate-db] | disable | status" >&2
-      exit 1
-      ;;
+    enable)  cmd_idle_enable "$@" ;;
+    disable) no_extra_args "idle disable" "$@"; cmd_idle_disable ;;
+    status)  no_extra_args "idle status" "$@";  cmd_idle_status ;;
+    run)     no_extra_args "idle run" "$@";     cmd_idle_run ;;  # foreground loop — used by enable/systemd
+    *) die_usage "Unknown idle subcommand: $sub" \
+         "joidy idle enable [--idle-hibernate-db] | disable | status" ;;
   esac
 }
 
@@ -1434,12 +1593,17 @@ cmd_restore() {
   for arg in "$@"; do
     case "$arg" in
       --force|-f) force=1 ;;
-      *) [ -z "$file" ] && file="$arg" ;;
+      -*) die_usage "Unknown option: $arg" "joidy restore <file.dump> [--force]" ;;
+      *) [ -n "$file" ] && die_usage "Unexpected extra argument: $arg" \
+           "joidy restore <file.dump> [--force]"
+         file="$arg" ;;
     esac
   done
+  # --yes / -y from the joidy CLI wrapper maps to the same overwrite
+  # confirmation as --force (#2367).
+  [ "${JOIDY_YES:-0}" = "1" ] && force=1
   if [ -z "$file" ]; then
-    print_err "Usage: joidy restore <file.dump> [--force]"
-    exit 1
+    die_usage "Missing backup file" "joidy restore <file.dump> [--force]"
   fi
   if [ ! -f "$file" ]; then
     print_err "Backup file not found: $file"
@@ -1552,7 +1716,7 @@ cmd_doctor() {
   for arg in "$@"; do
     case "$arg" in
       --json) DOCTOR_JSON=1 ;;
-      *) print_err "Unknown option: $arg"; echo "  Usage: joidy doctor [--json]" >&2; exit 1 ;;
+      *) die_usage "Unknown option: $arg" "joidy doctor [--json]" ;;
     esac
   done
 
@@ -1595,7 +1759,7 @@ cmd_doctor() {
       doctor_check postgres-auth ok "env drift detected and auto-repaired (ALTER USER $pg_user)"
     else
       doctor_check postgres-auth fail "password auth rejected for '$pg_user' and auto-repair failed" \
-        "docker exec ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db -c \"ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD>'\""
+        "docker exec -it ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db — then: ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD>';"
     fi
   else
     doctor_check postgres-auth warn "postgres container not running — auth probe skipped" \
@@ -1762,25 +1926,27 @@ HELP
 }
 
 # Main
+# Commands that take no arguments reject extras with a usage error (exit 2,
+# #2367) — previously they were silently ignored.
 case "${1:-help}" in
-  up)       cmd_up ;;
-  update)   cmd_update ;;
-  down)     cmd_down ;;
-  sleep)    cmd_sleep ;;
-  wake)     cmd_wake ;;
-  restart)  cmd_restart ;;
-  status)   cmd_status ;;
-  pull)     cmd_pull ;;
-  logs)     cmd_logs "${2:-}" ;;
+  up)       shift; no_extra_args up "$@";      cmd_up ;;
+  update)   shift; no_extra_args update "$@";  cmd_update ;;
+  down)     shift; no_extra_args down "$@";    cmd_down ;;
+  sleep)    shift; no_extra_args sleep "$@";   cmd_sleep ;;
+  wake)     shift; no_extra_args wake "$@";    cmd_wake ;;
+  restart)  shift; no_extra_args restart "$@"; cmd_restart ;;
+  status)   shift; cmd_status "$@" ;;
+  pull)     shift; no_extra_args pull "$@";    cmd_pull ;;
+  logs)     shift; cmd_logs "$@" ;;
   idle)     shift; cmd_idle "$@" ;;
-  backup)   cmd_backup ;;
+  backup)   shift; no_extra_args backup "$@";  cmd_backup ;;
   restore)  shift; cmd_restore "$@" ;;
   doctor)   shift; cmd_doctor "$@" ;;
   help|--help|-h) cmd_help ;;
   *)
-    print_err "Unknown command: $1"
-    echo ""
-    cmd_help
-    exit 1
+    print_err "Unknown command: $1" >&2
+    echo "" >&2
+    cmd_help >&2
+    exit "$EXIT_USAGE"
     ;;
 esac

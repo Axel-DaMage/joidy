@@ -29,6 +29,16 @@ API_PORT="${API_PORT:-8000}"
 PROJECT="${JOIDY_E2E_PROJECT:-joidy-e2e-local}"
 COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.e2e-ci.yml)
 
+# GNU vs BSD sed -i (same convention as Makefile's SED_INPLACE and
+# release_bump.sh, #2377): bare `sed -i` breaks on macOS/BSD sed where -i
+# requires a backup-suffix argument.
+if sed --version >/dev/null 2>&1; then
+    SED_INPLACE=(sed -i)
+else
+    SED_INPLACE=(sed -i '')
+fi
+sedi() { "${SED_INPLACE[@]}" "$@"; }
+
 # CLI flag form (equivalent to the SHARD=/KEEP_UP=/ARGS= env vars used by
 # `make e2e-local`). Anything unrecognized is forwarded to playwright.
 PW_ARGS=()
@@ -75,7 +85,7 @@ fi
 # --- .env (CI values, own file — the repo .env is never touched) ----------
 ENV_FILE="$(mktemp /tmp/joidy-e2e-local.XXXXXX.env)"
 cp .env.example "$ENV_FILE"
-sed -i \
+sedi \
     -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=joidy-ci/' \
     -e 's/^INTERNAL_SECRET=.*/INTERNAL_SECRET=joidy-ci-internal/' \
     -e 's/^SECRET_KEY=.*/SECRET_KEY=joidy-ci-secret-key-not-for-production/' \

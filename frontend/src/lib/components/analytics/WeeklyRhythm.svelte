@@ -7,6 +7,7 @@
   import type { AnalyticsOverview } from '$lib/api';
   import { parseLocalDate } from '$lib/utils/date';
   import { locale } from '$lib/stores/locale';
+  import { arrowDelta, focusMark, isActivation } from './chartA11y';
   import { t } from 'svelte-i18n';
 
   // Weekly rhythm (#1499): XP per ISO week (Monday start). Bar height is the
@@ -66,11 +67,26 @@
 
   let wrapEl = $state<HTMLDivElement | null>(null);
   let tip = $state<{ x: number; y: number; w: Week } | null>(null);
-  function onBar(e: MouseEvent, w: Week) {
+  // Roving tabindex (#2289): only one bar is in the Tab order; arrows move it.
+  let focusCol = $state<number | null>(null);
+  function onBar(e: MouseEvent | FocusEvent | KeyboardEvent, w: Week) {
     if (!wrapEl) return;
     const r = wrapEl.getBoundingClientRect();
     const c = (e.currentTarget as HTMLElement).getBoundingClientRect();
     tip = { x: c.left - r.left + c.width / 2, y: c.top - r.top, w };
+  }
+  function onKey(e: KeyboardEvent, i: number, w: Week) {
+    if (isActivation(e)) {
+      e.preventDefault();
+      if (tip?.w === w) tip = null;
+      else onBar(e, w);
+      return;
+    }
+    const delta = arrowDelta(e);
+    if (!delta) return;
+    e.preventDefault();
+    const target = Math.min(weeks.length - 1, Math.max(0, i + delta));
+    focusMark(wrapEl, `.wr-col[data-i="${target}"]`);
   }
 </script>
 
@@ -91,11 +107,27 @@
       <div class="wr-plot">
         <div class="wr-avgline" style:bottom="{(avg / max) * 100}%"></div>
         {#each weeks as w, i (w.start.getTime())}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
             class={['wr-col', { best: i === bestIdx }]}
+            data-i={i}
+            role="button"
+            tabindex={(focusCol ?? weeks.length - 1) === i ? 0 : -1}
+            aria-label={$t('analyticsPage.a11y.weekBar', {
+              values: {
+                date: dayFmt.format(w.start),
+                xp: w.xp.toLocaleString(),
+                count: w.active,
+                total: w.days,
+              },
+            })}
             onmouseenter={(e) => onBar(e, w)}
             onmouseleave={() => (tip = null)}
+            onfocus={(e) => {
+              focusCol = i;
+              onBar(e, w);
+            }}
+            onblur={() => (tip = null)}
+            onkeydown={(e) => onKey(e, i, w)}
           >
             <div
               class="wr-bar"
@@ -173,8 +205,13 @@
     animation-delay: calc(var(--i) * 14ms);
     transition: filter 0.15s;
   }
-  .wr-col:hover .wr-bar {
+  .wr-col:hover .wr-bar,
+  .wr-col:focus-visible .wr-bar {
     background: var(--xp);
+  }
+  .wr-col:focus-visible {
+    outline: 1px solid var(--text-secondary);
+    outline-offset: 1px;
   }
   .wr-axis {
     display: flex;

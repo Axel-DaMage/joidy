@@ -127,14 +127,21 @@ case "$sub" in
     exit 0
     ;;
   exec)
+    # Secrets/SQL reach the container over the exec stdin pipe (#2373) —
+    # drain it into the haystack checked alongside argv (skipped on a TTY,
+    # where `cat` would block) and record it for assertions.
+    stdin_data=""
+    if [ ! -t 0 ]; then stdin_data=$(cat); fi
+    [ -n "$stdin_data" ] && printf 'compose-stdin %s\n' "$stdin_data" >>"$state/events.log"
+    hay="$(printf ' %s' "${args[@]}") ${stdin_data}"
     # Simulated password drift: the TCP auth probe (psql -h 127.0.0.1) fails
     # while pg-auth-drift exists; the documented ALTER USER repair over the
     # trust socket clears the flag so the re-probe succeeds.
-    if printf ' %s' "${args[@]}" | grep -q '127\.0\.0\.1'; then
+    if printf '%s' "$hay" | grep -q '127\.0\.0\.1'; then
       [ -f "$state/pg-auth-drift" ] && exit 1
       exit 0
     fi
-    if printf ' %s' "${args[@]}" | grep -q 'ALTER USER'; then
+    if printf '%s' "$hay" | grep -q 'ALTER USER'; then
       rm -f "$state/pg-auth-drift"
       exit 0
     fi
@@ -611,5 +618,372 @@ if command -v openssl >/dev/null 2>&1; then
   assert_rc 0 "restore of an encrypted dump should succeed"
   assert_contains "Restore complete" "encrypted restore must finish"
 fi
+
+# ─── #2367: ANSI gating + usage-error exit codes ──────────────────
+
+# 27. No ANSI escapes when stdout is not a TTY (piped output).
+reset_state
+run_cli up
+assert_rc 0 "piped joidy up should succeed"
+assert_not_contains "$(printf '\033')" "piped joidy up must not emit ANSI escapes"
+
+# 28. NO_COLOR suppresses ANSI even on a TTY; a bare TTY keeps colors.
+if [ "$HAVE_TTY" -eq 1 ]; then
+  reset_state
+  last_rc=0
+  printf 'n\n' | NO_COLOR=1 JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" script -qefc "bash '$CLI' up" /dev/null \
+    >"$OUT_FILE" 2>&1 || last_rc=$?
+  last_output="$(cat "$OUT_FILE")"
+  assert_rc 0 "NO_COLOR TTY joidy up should succeed"
+  assert_not_contains "$(printf '\033')" "NO_COLOR must suppress ANSI escapes on a TTY"
+
+  reset_state
+  run_cli_tty 'n\n' up
+  assert_rc 0 "TTY joidy up should succeed"
+  assert_contains "$(printf '\033')" "TTY joidy up should emit ANSI colors"
+fi
+
+# 29. Usage errors exit 2 per the CLI contract — unknown commands, unknown
+#     options, and extra args on commands that take none.
+reset_state
+run_cli notacommand
+assert_rc 2 "unknown command must exit 2"
+
+reset_state
+run_cli up --bogus-flag
+assert_rc 2 "joidy up with an unknown option must exit 2"
+
+reset_state
+run_cli up extra-arg
+assert_rc 2 "joidy up with an extra argument must exit 2"
+
+reset_state
+run_cli logs --json
+assert_rc 2 "joidy logs --json must exit 2 (not treat it as a service name)"
+
+reset_state
+run_cli doctor --bogus
+assert_rc 2 "joidy doctor with an unknown option must exit 2"
+
+reset_state
+run_cli idle bogus
+assert_rc 2 "joidy idle with an unknown subcommand must exit 2"
+
+reset_state
+run_cli idle enable --bogus
+assert_rc 2 "joidy idle enable with an unknown option must exit 2"
+
+reset_state
+run_cli restore
+assert_rc 2 "joidy restore without a file must exit 2"
+
+# 30. `joidy status --json` emits machine-readable compose output.
+reset_state
+run_cli status --json
+assert_rc 0 "joidy status --json should succeed"
+assert_not_contains "Joidy service status:" "status --json must not emit the human banner"
+assert_not_contains "$(printf '\033')" "status --json must not emit ANSI escapes"
+
+# 31. `joidy status` rejects unknown options with exit 2.
+reset_state
+run_cli status --bogus
+assert_rc 2 "joidy status with an unknown option must exit 2"
+
+# 32. JOIDY_YES=1 (mapped from --yes) auto-accepts the image-pull prompt
+#     without a TTY — the non-interactive fallback is bypassed.
+reset_state
+last_rc=0
+JOIDY_YES=1 JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+  PATH="$FAKE_BIN:$PATH" bash "$CLI" up </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+last_output="$(cat "$OUT_FILE")"
+assert_rc 0 "joidy up with JOIDY_YES=1 should succeed"
+grep -qx "docker pull $API_IMAGE" "$STATE/events.log" \
+  || fail "JOIDY_YES=1 must auto-accept the image pull prompt"
+assert_not_contains "Pull updated images now?" "JOIDY_YES=1 must not prompt"
+
+# 33. .env mutations keep the inode and create a 0600 sibling lock (#2350).
+#     A single-file bind mount (./.env → /app/.env) pins the inode inside the
+#     api container: a temp+rename (sed -i) would detach the mount AND strand
+#     the flock the API takes on that same inode. Regenerating a commented
+#     INTERNAL_SECRET exercises the envfile_sed path — the inode must survive.
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+INTERNAL_API_TOKEN=test-internal-api-token
+#INTERNAL_SECRET=
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+rm -f "$PROJECT/.env.lock"
+inode_before=$(stat -c '%i' -- "$PROJECT/.env" 2>/dev/null || stat -f '%i' "$PROJECT/.env")
+run_cli up
+assert_rc 0 "joidy up regenerating a commented INTERNAL_SECRET should succeed"
+assert_contains "Generated INTERNAL_SECRET" "joidy up must regenerate the commented key"
+grep -qE '^INTERNAL_SECRET=.+$' "$PROJECT/.env" \
+  || fail "INTERNAL_SECRET must be populated in place"
+inode_after=$(stat -c '%i' -- "$PROJECT/.env" 2>/dev/null || stat -f '%i' "$PROJECT/.env")
+[ "$inode_before" = "$inode_after" ] \
+  || fail ".env mutation must NOT replace the inode (it detaches the container bind mount)"
+if [ -f "$PROJECT/.env.lock" ]; then
+  lock_perms=$(stat -c '%a' -- "$PROJECT/.env.lock" 2>/dev/null || stat -f '%Lp' "$PROJECT/.env.lock")
+  [ "$lock_perms" = "600" ] || fail ".env.lock must be 0600 (got $lock_perms)"
+elif command -v flock >/dev/null 2>&1; then
+  fail ".env.lock must be created next to .env when flock is available"
+fi
+
+# 34. Concurrent writers cannot lose keys (#2350): an API-style writer —
+#     flock on .env.lock then the .env inode (write_env's order) + in-place
+#     append — hammers the file while `joidy up` regenerates secrets and two
+#     parallel `joidy up` runs race on the same missing key.
+if command -v flock >/dev/null 2>&1; then
+  reset_state
+  cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+INTERNAL_API_TOKEN=test-internal-api-token
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+  chmod 600 "$PROJECT/.env"
+
+  envfile_strip_key() {
+    # Remove KEY= lines in place while holding the same locks the writers do.
+    (
+      exec 9<>"$PROJECT/.env.lock" 2>/dev/null || exit 1
+      exec 8<>"$PROJECT/.env" 2>/dev/null || exit 1
+      flock -x 9 && flock -x 8 || exit 1
+      grep -v "^$1=" "$PROJECT/.env" >"$STATE/env.strip" \
+        && cat "$STATE/env.strip" >"$PROJECT/.env"
+    )
+  }
+
+  api_writer_done="$STATE/api-writer-done"
+  rm -f "$api_writer_done" "$STATE/api-writer-count"
+  (
+    i=0
+    while [ ! -f "$api_writer_done" ]; do
+      i=$((i + 1))
+      (
+        exec 9<>"$PROJECT/.env.lock" 2>/dev/null || exit 1
+        exec 8<>"$PROJECT/.env" 2>/dev/null || exit 1
+        flock -x 9 && flock -x 8 || exit 1
+        printf 'API_KEY_%s=v%s\n' "$i" "$i" >>"$PROJECT/.env"
+      ) || exit 1
+    done
+    printf '%s\n' "$i" >"$STATE/api-writer-count"
+  ) &
+  api_writer_pid=$!
+
+  # Serialized regeneration rounds: each up re-adds the stripped key.
+  for round in 1 2 3; do
+    envfile_strip_key 'INTERNAL_SECRET' \
+      || fail "harness strip must hold the lock to stay race-free"
+    run_cli up
+    assert_rc 0 "joidy up round $round must succeed under writer contention"
+  done
+
+  # Two parallel `joidy up` runs both see INTERNAL_SECRET missing — the lock
+  # must serialize them so exactly one append lands.
+  envfile_strip_key 'INTERNAL_SECRET'
+  JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" up </dev/null >"$OUT_FILE.2" 2>&1 &
+  cli_pid_1=$!
+  JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" up </dev/null >"$OUT_FILE.3" 2>&1 &
+  cli_pid_2=$!
+  wait "$cli_pid_1" || fail "first concurrent joidy up failed"
+  wait "$cli_pid_2" || fail "second concurrent joidy up failed"
+
+  touch "$api_writer_done"
+  wait "$api_writer_pid"
+
+  [ "$(grep -cE '^INTERNAL_SECRET=.+$' "$PROJECT/.env")" -eq 1 ] \
+    || fail "INTERNAL_SECRET must appear exactly once after concurrent mutation"
+  n_landed=$(grep -cE '^API_KEY_[0-9]+=v[0-9]+$' "$PROJECT/.env")
+  n_written=$(cat "$STATE/api-writer-count")
+  [ "$n_landed" -eq "$n_written" ] \
+    || fail "lost API-style writes under contention: $n_landed of $n_written landed"
+fi
+
+# 35. Read-only commands never create or take the lock (#2350): `joidy
+#     status` must not leave a .env.lock behind.
+reset_state
+rm -f "$PROJECT/.env.lock"
+run_cli status --json
+assert_rc 0 "joidy status --json should succeed"
+[ ! -e "$PROJECT/.env.lock" ] \
+  || fail "read-only commands must not create .env.lock"
+
+# ─── #2374: duplicated .env keys resolve last-wins in every reader ───
+
+# 36. joidy.sh flag reads: a duplicated flag resolves the LAST KEY= line —
+#     the same answer env_file.read_env() gives the API. BACKUP_ENABLED
+#     false→true re-enables the backup profile; AI_SERVICE_ENABLED true→false
+#     keeps the ai profile off (the old `grep -q ...=true` matched any line).
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+BACKUP_ENABLED=true
+AI_SERVICE_ENABLED=true
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 0 "joidy up with duplicated flags should succeed"
+grep -q -- "--profile backup" "$STATE/events.log" \
+  || fail "last-wins BACKUP_ENABLED=true must re-enable the backup profile"
+if grep -q -- "--profile ai" "$STATE/events.log"; then
+  fail "last-wins AI_SERVICE_ENABLED=false must keep the ai profile off"
+fi
+
+# 37. OBSIDIAN_VAULT_PATH duplicated: the last line wins — a missing final
+#     value must trip the bind-mount guard even though the first line was a
+#     valid vault (first-wins would have started the stack).
+reset_state
+mkdir -p "$HOME_DIR/realvault"
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+OBSIDIAN_VAULT_PATH=~/realvault
+OBSIDIAN_VAULT_PATH=~/missing-vault-xyz
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 1 "joidy up must fail on the missing LAST OBSIDIAN_VAULT_PATH"
+assert_contains "does not exist" "joidy up must report the missing last vault path"
+if grep -q "^compose up" "$STATE/events.log"; then
+  fail "joidy up must not reach compose up — the last vault path is missing"
+fi
+
+# 38. read_setting itself is last-wins: an empty final POSTGRES_PASSWORD= line
+#     is the effective value — read-only `doctor` must flag it even though a
+#     stale non-empty line sits above (first-wins would pass the check).
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=stale-nonempty-first
+POSTGRES_PASSWORD=
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli doctor
+assert_contains "POSTGRES_PASSWORD is empty" \
+  "doctor must read the LAST POSTGRES_PASSWORD line (empty)"
+
+# 39. The same duplicated file resolves identically across every reader
+#     (#2374 AC): api's env_file.read_env(), the Makefile `dotenv` helper,
+#     env_bootstrap.sh's env_key and joidy.sh's read_setting all take the
+#     last KEY= line.
+DUP_ENV="$STATE/dup.env"
+cat >"$DUP_ENV" <<'ENV'
+DUP_PROBE_KEY=first-value
+DUP_PROBE_KEY=last-value
+ENV
+chmod 600 "$DUP_ENV"
+
+if command -v python3 >/dev/null 2>&1; then
+  py_val=$(JOIDY_ENV_FILE="$DUP_ENV" python3 - "$REPO_ROOT" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location(
+    "env_file", sys.argv[1] + "/api/services/env_file.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print(mod.read_env()["DUP_PROBE_KEY"])
+PY
+)
+  [ "$py_val" = "last-value" ] \
+    || fail "env_file.read_env must resolve a duplicate to the last line (got '$py_val')"
+fi
+
+if command -v make >/dev/null 2>&1; then
+  cp "$DUP_ENV" "$STATE/.env"
+  mk_val=$(cd "$STATE" && make -s -f "$REPO_ROOT/Makefile" \
+    --eval='dotenv-probe: ; @echo $(call dotenv,DUP_PROBE_KEY)' dotenv-probe)
+  [ "$mk_val" = "last-value" ] \
+    || fail "Makefile dotenv must resolve a duplicate to the last line (got '$mk_val')"
+  rm -f "$STATE/.env"
+fi
+
+# env_bootstrap.sh's env_key: a non-empty last line is left alone while an
+# empty last line triggers regeneration — both prove last-wins.
+cat >"$STATE/boot.env" <<'ENV'
+POSTGRES_PASSWORD=
+POSTGRES_PASSWORD=boot-last-nonempty
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+ENV
+chmod 600 "$STATE/boot.env"
+boot_out="$(bash "$REPO_ROOT/scripts/env_bootstrap.sh" "$STATE/boot.env" 2>&1)"
+case "$boot_out" in
+  *"Generated POSTGRES_PASSWORD"*)
+    fail "env_bootstrap must see the last (non-empty) POSTGRES_PASSWORD" ;;
+esac
+grep -q '^POSTGRES_PASSWORD=boot-last-nonempty$' "$STATE/boot.env" \
+  || fail "env_bootstrap must not rotate a non-empty last POSTGRES_PASSWORD"
+
+cat >"$STATE/boot-empty.env" <<'ENV'
+POSTGRES_PASSWORD=boot-first-nonempty
+POSTGRES_PASSWORD=
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+ENV
+chmod 600 "$STATE/boot-empty.env"
+boot_out="$(bash "$REPO_ROOT/scripts/env_bootstrap.sh" "$STATE/boot-empty.env" 2>&1)"
+case "$boot_out" in
+  *"Generated POSTGRES_PASSWORD"*) ;;
+  *) fail "env_bootstrap must regenerate when the LAST POSTGRES_PASSWORD is empty" ;;
+esac
+
+# joidy.sh's read_setting on the same duplicated shape: FRONTEND_PORT=3000
+# shadowed by =3999 must surface in the access URL.
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+FRONTEND_PORT=3000
+FRONTEND_PORT=3999
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 0 "joidy up with duplicated FRONTEND_PORT should succeed"
+assert_contains "http://localhost:3999" "joidy up must use the LAST FRONTEND_PORT"
+
+# Restore the vault-less .env for any later additions.
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
 
 echo "joidy CLI update tests passed"

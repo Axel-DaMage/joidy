@@ -32,7 +32,7 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 
 | Endpoints | How they authenticate |
 |-----------|-----------------------|
-| `GET /`, `GET /health`, `GET /health/ready`, `GET /health/cache` | Public |
+| `GET /`, `GET /health`, `GET /health/ready` | Public |
 | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/status` | Public (credentials / refresh token in the body) |
 | `GET /config/setup-status`, `POST /config/setup` | Public; setup is only allowed while no password is configured |
 | `GET /integrations/{google,strava,spotify}/callback`, `GET /integrations/gmail/accounts/callback` | OAuth browser redirects, verified by the signed `state` parameter |
@@ -40,7 +40,7 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 | `GET`/`POST /integrations/strava/webhook` | Strava subscription verify token |
 | `POST /telegram/webhook` | Telegram secret-token header |
 | `POST /webhook/obsidian` | Shared secret, JWT fallback |
-| `WS /ws` | `token` query parameter (WebSocket routes are not in the OpenAPI schema) |
+| `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282) |
 
 Routes under `/notes` and `/vault` also accept the worker's
 `INTERNAL_API_TOKEN` as the Bearer token in place of a user JWT.
@@ -75,7 +75,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/health` | No | Liveness + basic dependency check. | — | — | — |
 | GET | `/health/ready` | No | Comprehensive health check for orchestration (Kubernetes, Docker). | — | — | — |
-| GET | `/health/cache` | No | Cache performance metrics for monitoring. | — | — | — |
+| GET | `/health/cache` | JWT | Cache performance metrics for monitoring. | — | — | — |
 | GET | `/debug` | JWT | Debug endpoint with safe diagnostic information. | — | — | — |
 | GET | `/` | No | Root | — | — | — |
 

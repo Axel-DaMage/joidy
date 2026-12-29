@@ -701,7 +701,10 @@
       "usernameHint": "Connect with just your username to see public repositories, issues and pulls without tokens or OAuth.",
       "advancedCredentials": "Advanced GitHub credentials:",
       "openPatPage": "Open the page to generate a Personal Access Token (PAT) on GitHub",
-      "openOauthApps": "Open GitHub Developer Settings to manage OAuth Apps"
+      "openOauthApps": "Open GitHub Developer Settings to manage OAuth Apps",
+      "patLabel": "Personal Access Token (PAT)",
+      "clientIdLabel": "GitHub OAuth Client ID",
+      "clientSecretLabel": "GitHub OAuth Client Secret"
     },
     "google": {
       "connected": "Google connected successfully",
@@ -721,7 +724,10 @@
       "openConsole": "Open Google Cloud Console — OAuth credentials",
       "configuredShort": "configured",
       "gmailFailed": "Gmail failed: {error}",
-      "redirectHint": "Register this exact URI in your Google Cloud OAuth client (Authorized redirect URIs). Scopes: Calendar, Tasks, Gmail and Contacts (read-only)."
+      "redirectHint": "Register this exact URI in your Google Cloud OAuth client (Authorized redirect URIs). Scopes: Calendar, Tasks, Gmail and Contacts (read-only).",
+      "clientIdLabel": "Google OAuth Client ID",
+      "clientSecretLabel": "Google OAuth Client Secret",
+      "redirectUriLabel": "Redirect URI"
     },
     "services": {
       "statusError": "Could not get the status of the services",
@@ -1365,7 +1371,18 @@
     "pageTitle": "Analytics — Joidy",
     "description": "Consistency, productivity, habits, mood and goals at a glance.",
     "tablistLabel": "Analytics sections",
-    "refresh": "Refresh data"
+    "refresh": "Refresh data",
+    "a11y": {
+      "weekdayBar": "{day}: ~{xp} XP on average",
+      "weekBar": "Week of {date}: {xp} XP, {count} of {total} days active",
+      "matrixCell": "{day} {hour}: {xp} XP",
+      "clockBar": "{hour}: {xp} XP",
+      "moodPoint": "{date}: mood {mood}, {xp} XP",
+      "githubSegment": "{date}, {kind}: {value}",
+      "xpSource": "{label}: {xp} XP, {count} events",
+      "heatmapCell": "{date}: {xp} XP, {count} events",
+      "heatmapCellEmpty": "{date}: no activity"
+    }
   },
   "notesPage": {
     "createNote": "Create note",
@@ -1691,7 +1708,9 @@
     "titlePlaceholder": "Note title...",
     "tagPlaceholder": "+ tag...",
     "dismissSuggestion": "Dismiss suggestion",
-    "previewEmpty": "Write something to see the preview..."
+    "previewEmpty": "Write something to see the preview...",
+    "shareNote": "Share note",
+    "share": "Share"
   },
   "goalEditor": {
     "zenMode": "Zen Mode (Esc to exit)",
@@ -3051,7 +3070,8 @@
     "stepInit": "Initializing Git in vault",
     "stepCommit": "Creating initial commit",
     "stepPush": "Pushing to GitHub",
-    "errorGeneric": "Could not initialize repository."
+    "errorGeneric": "Could not initialize repository.",
+    "initProgress": "Initialization progress"
   },
   "editorStatus": {
     "words": "{count, plural, one {# word} other {# words}}",
@@ -3172,7 +3192,12 @@
     "blue": "Blue",
     "violet": "Violet",
     "pink": "Pink",
-    "slate": "Slate"
+    "slate": "Slate",
+    "default": "Default",
+    "gold": "Gold",
+    "green": "Green",
+    "purple": "Purple",
+    "orange": "Orange"
   },
   "apiErrors": {
     "sessionExpired": "Your session has expired. Please log in again.",

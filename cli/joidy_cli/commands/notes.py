@@ -174,7 +174,18 @@ def edit(
 @notes_app.command("rm")
 def rm(
     ctx: typer.Context,
-    note_id: Annotated[int, typer.Argument(help="Note ID.")],
+    note_id: Annotated[int | None, typer.Argument(help="Note ID.")] = None,
+    path: Annotated[
+        str | None,
+        typer.Option("--path", help="Delete the note whose source_path matches this vault path, instead of an ID."),
+    ] = None,
+    expected_updated_at: Annotated[
+        str | None,
+        typer.Option(
+            "--expected-updated-at",
+            help="Optimistic etag for --path deletes (the note's updated_at); the API refuses with 409 on mismatch.",
+        ),
+    ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -183,7 +194,12 @@ def rm(
     api_url: ApiUrlOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Delete a note (asks for confirmation unless --yes)."""
+    """Delete a note by ID or vault path (asks for confirmation unless --yes).
+
+    ``--path`` deletes atomically by ``source_path`` (no TOCTOU between a
+    lookup and the delete); pair it with ``--expected-updated-at`` for an
+    optimistic-concurrency check.
+    """
     flags = Flags.make(
         ctx,
         json=json,
@@ -194,6 +210,19 @@ def rm(
         api_url=api_url,
         token=token,
     )
+    if path is not None:
+        if note_id is not None:
+            output.die("pass either a note ID or --path, not both", output.EXIT_USAGE)
+        output.confirm(f"Delete note at path '{path}'?", yes=flags.yes)
+        params: dict = {"source_path": path}
+        if expected_updated_at is not None:
+            params["expected_updated_at"] = expected_updated_at
+        flags.emit(client_mod.call(flags.client(), "DELETE", "/notes/by-path", params=params))
+        return
+    if expected_updated_at is not None:
+        output.die("--expected-updated-at requires --path", output.EXIT_USAGE)
+    if note_id is None:
+        output.die("a note ID or --path is required", output.EXIT_USAGE)
     output.confirm(f"Delete note {note_id}?", yes=flags.yes)
     client_mod.call(flags.client(), "DELETE", f"/notes/{note_id}")
     flags.emit({"status": "deleted", "id": note_id})
@@ -431,6 +460,284 @@ def unshare(
     output.confirm(f"Revoke share {share_id} on note {note_id}?", yes=flags.yes)
     client_mod.call(flags.client(), "DELETE", f"/notes/{note_id}/shares/{share_id}")
     flags.emit({"status": "deleted", "note_id": note_id, "share_id": share_id})
+
+
+@notes_app.command("rebuild-derived")
+def rebuild_derived(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Rebuild derived note data (tag co-occurrences, skills) server-side."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "POST", "/notes/rebuild-derived"))
+
+
+@notes_app.command("bulk-delete")
+def bulk_delete(
+    ctx: typer.Context,
+    note_ids: Annotated[list[int], typer.Argument(help="Note IDs to delete (max 500).")],
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Delete many notes in one request (asks for confirmation unless --yes)."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    output.confirm(f"Delete {len(note_ids)} notes?", yes=flags.yes)
+    flags.emit(client_mod.call(flags.client(), "POST", "/notes/bulk-delete", body={"ids": note_ids}))
+
+
+def _require_tags(tags: list[str] | None) -> list[str]:
+    if tags:
+        return tags
+    output.die("at least one --tag is required", output.EXIT_USAGE)
+    raise AssertionError("unreachable")
+
+
+@notes_app.command("bulk-tag")
+def bulk_tag(
+    ctx: typer.Context,
+    note_ids: Annotated[list[int], typer.Argument(help="Note IDs to tag (max 500).")],
+    tag: Annotated[list[str] | None, typer.Option("--tag", help="Tag to add (repeatable, max 50).")] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Add tags to many notes in one request."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    body = {"ids": note_ids, "tags": _require_tags(tag)}
+    flags.emit(client_mod.call(flags.client(), "POST", "/notes/bulk-tag", body=body))
+
+
+@notes_app.command("bulk-untag")
+def bulk_untag(
+    ctx: typer.Context,
+    note_ids: Annotated[list[int], typer.Argument(help="Note IDs to untag (max 500).")],
+    tag: Annotated[list[str] | None, typer.Option("--tag", help="Tag to remove (repeatable, max 50).")] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Remove tags from many notes in one request."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    body = {"ids": note_ids, "tags": _require_tags(tag)}
+    flags.emit(client_mod.call(flags.client(), "POST", "/notes/bulk-untag", body=body))
+
+
+@notes_app.command("accept-tag")
+def accept_tag(
+    ctx: typer.Context,
+    note_id: Annotated[int, typer.Argument(help="Note ID.")],
+    tag: Annotated[str, typer.Option("--tag", help="AI-suggested tag name to accept.")],
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Accept an AI-suggested tag on a note (awards XP)."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "POST", f"/notes/{note_id}/accept-tag", params={"tag_name": tag}))
+
+
+@notes_app.command("source-paths")
+def source_paths(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """List every non-null source_path stored in the notes table."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", "/notes/source-paths"))
+
+
+embeddings_app = typer.Typer(
+    help="Embedding pipeline admin: retry failures and manage the dead-letter queue.",
+    no_args_is_help=True,
+)
+notes_app.add_typer(embeddings_app, name="embeddings")
+
+
+@embeddings_app.command("retry-failed")
+def embeddings_retry_failed(
+    ctx: typer.Context,
+    limit: Annotated[int, typer.Option("--limit", min=1, help="Max failed notes to requeue.")] = 20,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Requeue notes whose embedding generation failed (up to --limit)."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "POST", "/notes/embeddings/retry-failed", params={"limit": limit}))
+
+
+@embeddings_app.command("dead-letters")
+def embeddings_dead_letters(
+    ctx: typer.Context,
+    limit: Annotated[int, typer.Option("--limit", min=1, help="Max entries to return.")] = 50,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """List embedding failures that exceeded the max retry attempts."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", "/notes/embeddings/dead-letters", params={"limit": limit}))
+
+
+@embeddings_app.command("reset")
+def embeddings_dead_letter_reset(
+    ctx: typer.Context,
+    note_id: Annotated[int, typer.Argument(help="Note ID of the dead-letter entry to reset.")],
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Reset one dead-lettered embedding failure so it can be retried."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "POST", f"/notes/embeddings/dead-letters/{note_id}/reset"))
+
+
+@embeddings_app.command("purge")
+def embeddings_dead_letters_purge(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Purge the whole embedding dead-letter queue (asks for confirmation unless --yes)."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    output.confirm("Purge all embedding dead-letter entries?", yes=flags.yes)
+    flags.emit(client_mod.call(flags.client(), "DELETE", "/notes/embeddings/dead-letters"))
 
 
 # Standard verb aliases (hidden from --help to keep output crisp).

@@ -105,13 +105,13 @@
   ];
   // Muted palette aligned with the app's tone (#1658).
   const COLOR_SWATCHES = [
-    { value: null as string | null, label: 'default' },
-    { value: '#c8a96e', label: 'gold' },
-    { value: '#7ba3d4', label: 'blue' },
-    { value: '#6fbf8f', label: 'green' },
-    { value: '#d9534f', label: 'red' },
-    { value: '#a97fd4', label: 'purple' },
-    { value: '#e08c3a', label: 'orange' },
+    { value: null as string | null, labelKey: 'colorNames.default' },
+    { value: '#c8a96e', labelKey: 'colorNames.gold' },
+    { value: '#7ba3d4', labelKey: 'colorNames.blue' },
+    { value: '#6fbf8f', labelKey: 'colorNames.green' },
+    { value: '#d9534f', labelKey: 'colorNames.red' },
+    { value: '#a97fd4', labelKey: 'colorNames.purple' },
+    { value: '#e08c3a', labelKey: 'colorNames.orange' },
   ];
 
   let title = $state('');
@@ -371,13 +371,13 @@
       <div class="editor-row color-row">
         <span class="caption">{$t('calendar.editor.color')}</span>
         <div class="swatches" role="radiogroup" aria-label={$t('calendar.editor.color')}>
-          {#each COLOR_SWATCHES as swatch (swatch.label)}
+          {#each COLOR_SWATCHES as swatch (swatch.labelKey)}
             <button
               type="button"
               class={['swatch', { selected: color === swatch.value }]}
               style={swatch.value ? `background: ${swatch.value};` : ''}
-              title={swatch.label}
-              aria-label={swatch.label}
+              title={$t(swatch.labelKey)}
+              aria-label={$t(swatch.labelKey)}
               aria-checked={color === swatch.value}
               role="radio"
               onclick={() => (color = swatch.value)}

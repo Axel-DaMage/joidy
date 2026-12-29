@@ -146,6 +146,19 @@ def _commit_refresh(db: Session, account: EmailAccount) -> None:
     db.refresh(account)
 
 
+def _expires_in_seconds(value: Any) -> int:
+    """Coerce a token-endpoint ``expires_in`` to seconds, defaulting to 3600.
+
+    Upstream JSON occasionally carries non-numeric values (``"3600s"``, a
+    proxy error shape) — an unguarded ``int()`` would 500 the OAuth callback
+    and every token refresh (#2352).
+    """
+    try:
+        return int(value or 3600)
+    except (TypeError, ValueError):
+        return 3600
+
+
 async def store_gmail_tokens(
     db: Session,
     user_id: int,
@@ -190,7 +203,7 @@ async def store_gmail_tokens(
     if tokens.get("refresh_token"):
         credentials["refresh_token"] = tokens["refresh_token"]
     credentials["token_type"] = tokens.get("token_type") or "Bearer"
-    expires_in = int(tokens.get("expires_in") or 3600)
+    expires_in = _expires_in_seconds(tokens.get("expires_in"))
     credentials["expires_at"] = (datetime.now(UTC) + timedelta(seconds=expires_in)).isoformat()
     if tokens.get("scope"):
         credentials["scope"] = tokens["scope"]
@@ -232,7 +245,7 @@ async def get_account_access_token(db: Session, account: EmailAccount) -> str | 
     if not data or not data.get("access_token"):
         return None
     credentials["access_token"] = data["access_token"]
-    expires_in = int(data.get("expires_in") or 3600)
+    expires_in = _expires_in_seconds(data.get("expires_in"))
     credentials["expires_at"] = (datetime.now(UTC) + timedelta(seconds=expires_in)).isoformat()
     await asyncio.to_thread(_save_credentials, db, account, credentials)
     return str(data["access_token"])

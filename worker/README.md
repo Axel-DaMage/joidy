@@ -5,7 +5,8 @@ Obsidian vault syncing, daily generated-file triggers, periodic Google
 Calendar sync, and vault Git sync (`git_sync`, #768 — auto-commit/push/pull
 against a linked GitHub repo; a no-op unless `GIT_SYNC_ENABLED=true`). The
 worker uses an HTTP-only model against the `api` service
-(no direct database access; `/vault` is mounted read-only `:ro` and all writes
+(no direct database access; `/vault` is mounted read-write `:rw` since #768 so
+`git_sync` can pull and check out remote changes — all *content* writes still
 go through the API). Serves `/metrics` and `/health` on **port 8001** —
 internal compose network only, no host port is published (#1277).
 
@@ -13,7 +14,7 @@ internal compose network only, no host port is published (#1277).
 
 - **Python 3.12**, asyncio
 - `watchfiles` (`watchfiles.awatch`) for filesystem events
-- `httpx` for outbound HTTP calls to the `api` service (HTTP-only client — no direct DB access, vault mounted read-only)
+- `httpx` for outbound HTTP calls to the `api` service (HTTP-only client — no direct DB access, vault mounted `:rw` for git sync, #768)
 - `pydantic-settings` for environment-driven configuration
 - `prometheus-client` + stdlib `http.server` serving `/metrics` and `/health` on internal **port 8001**
 
@@ -21,7 +22,7 @@ internal compose network only, no host port is published (#1277).
 
 - Docker + Docker Compose (recommended)
 - Or Python 3.12 with `requirements-dev.txt` for local dev (`requirements.txt` is runtime-only; the dev file adds pytest/ruff/mypy for tests and lint)
-- `OBSIDIAN_VAULT_PATH` pointing to a host vault (mounted read-only at `/vault`)
+- `OBSIDIAN_VAULT_PATH` pointing to a host vault (mounted read-write at `/vault` since #768 — vault git sync writes `.git`, checkouts and `.gitignore` into it)
 - The `api` service must be reachable at `API_URL` (default `http://api:8000`)
 
 ## Development
@@ -48,7 +49,7 @@ and [`docs/worker.md`](../docs/worker.md) for the full list — do not duplicate
 - `INTERNAL_API_TOKEN` — dedicated service token for worker → API auth
   (`Authorization: Bearer`; required when `APP_ENV=production`)
 - `OBSIDIAN_VAULT_PATH` — host path to the Obsidian vault (supports `~`, expanded by `joidy up`;
-  mounted read-only at `/vault` inside the container, read by the worker via `VAULT_PATH`)
+  mounted read-write `:rw` at `/vault` inside the container since #768, read/watched by the worker via `VAULT_PATH`)
 - `CALENDAR_SYNC_INTERVAL` — seconds between Google Calendar sync triggers (default `900`)
 - `USER_TIMEZONE` / `RITUAL_DAY_CUTOFF_HOUR` — user-local timezone (default `UTC`) and
   rollover hour (default `4`) for scheduling daily generated-file triggers
@@ -63,6 +64,15 @@ and [`docs/worker.md`](../docs/worker.md) for the full list — do not duplicate
   peers like Prometheus can reach it — the port is not published to the host)
 
 ## Testing
+
+Canonical runner — mirrors the `Worker Unit Tests` CI job
+(`coverage run -m unittest discover -s tests` + `--fail-under=60`):
+
+```bash
+make test-worker   # from the repo root
+```
+
+Equivalent direct runner (skips the coverage floor):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm worker pytest
@@ -83,7 +93,9 @@ two-phase graceful shutdown):
   then at each user-local ritual-day cutoff (`RITUAL_DAY_CUTOFF_HOUR` in
   `USER_TIMEZONE`), triggering the API (`POST /vault/write-daily`,
   `/vault/write-objectives`, `/vault/write-skills`) so the API writes the
-  generated vault files. The worker never writes to `/vault`.
+  generated vault files. The worker never writes note *content* to `/vault` —
+  the only direct vault writes come from `git_sync` (`.git`, checkouts,
+  `.gitignore`, #768).
 - **`calendar_sync` (`calendar_sync_loop()`)** — triggers
   `POST /integrations/google/calendar/sync` every `CALENDAR_SYNC_INTERVAL`
   seconds (default `900`, with bounded retry on transient errors) to keep the

@@ -77,6 +77,22 @@ class HelperFunctionsTest(FieldEncryptionTestBase):
         settings.secret_key = "a-different-secret-key"
         self.assertIsNone(decrypt_str(ciphertext))
 
+    def test_decrypt_or_plaintext_wrong_key_fails_closed_and_logs(self) -> None:
+        """#2277: ciphertext that no longer decrypts (e.g. after SECRET_KEY
+        rotation) is a loud failure — None + error log — not a silent
+        ciphertext passthrough to providers."""
+        ciphertext = encrypt_str("secret")
+        settings.secret_key = "a-different-secret-key"
+        with self.assertLogs("encryption", level="ERROR") as logs:
+            self.assertIsNone(decrypt_str_or_plaintext(ciphertext))
+        self.assertIn("Failed to decrypt", "\n".join(logs.output))
+
+    def test_decrypt_or_plaintext_never_encrypted_still_passthrough(self) -> None:
+        """#2277: the never-encrypted path stays silent — only gAAAA-prefixed
+        values that fail to decrypt are treated as a real failure."""
+        with self.assertNoLogs("encryption", level="ERROR"):
+            self.assertEqual(decrypt_str_or_plaintext("ya29.plain-oauth-token"), "ya29.plain-oauth-token")
+
 
 class GoogleTokenEncryptionTest(FieldEncryptionTestBase):
     def test_access_token_is_ciphertext_at_rest(self) -> None:

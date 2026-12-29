@@ -176,7 +176,8 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
         with open_confined_vault_file(full_path, "w", create_parents=True) as f:
             f.write(note.content)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 — vault write is best-effort; the note update already succeeded
+        logger.warning("write_to_vault failed for note %s (%s)", note.id, note.source_path, exc_info=True)
         return False
 
 

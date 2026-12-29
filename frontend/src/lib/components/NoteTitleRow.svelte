@@ -96,13 +96,13 @@
     <button
       class="share-note-btn"
       type="button"
-      title="Share note"
-      aria-label="Share note"
+      title={$t('noteEditor.shareNote')}
+      aria-label={$t('noteEditor.shareNote')}
       data-testid="share-note-btn"
       onclick={onShareClick}
     >
       <Share2 size={14} />
-      <span>Share</span>
+      <span>{$t('noteEditor.share')}</span>
     </button>
   {/if}
 </div>

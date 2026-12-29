@@ -701,7 +701,10 @@
       "usernameHint": "Conecta sólo con tu nombre de usuario para ver repositorios, issues y pulls públicos sin requerir tokens ni OAuth.",
       "advancedCredentials": "Credenciales avanzadas de GitHub:",
       "openPatPage": "Abrir página para generar un Personal Access Token (PAT) en GitHub",
-      "openOauthApps": "Abrir GitHub Developer Settings para gestionar OAuth Apps"
+      "openOauthApps": "Abrir GitHub Developer Settings para gestionar OAuth Apps",
+      "patLabel": "Token de acceso personal (PAT)",
+      "clientIdLabel": "ID de cliente OAuth de GitHub",
+      "clientSecretLabel": "Secreto de cliente OAuth de GitHub"
     },
     "google": {
       "connected": "Google conectado correctamente",
@@ -721,7 +724,10 @@
       "openConsole": "Abrir Google Cloud Console — credenciales OAuth",
       "configuredShort": "configurado",
       "gmailFailed": "Gmail falló: {error}",
-      "redirectHint": "Registra este URI exacto en tu OAuth client de Google Cloud (Authorized redirect URIs). Scopes: Calendar, Tasks, Gmail y Contacts (solo lectura)."
+      "redirectHint": "Registra este URI exacto en tu OAuth client de Google Cloud (Authorized redirect URIs). Scopes: Calendar, Tasks, Gmail y Contacts (solo lectura).",
+      "clientIdLabel": "ID de cliente OAuth de Google",
+      "clientSecretLabel": "Secreto de cliente OAuth de Google",
+      "redirectUriLabel": "URI de redirección"
     },
     "services": {
       "statusError": "No se pudo obtener el estado de los servicios",
@@ -1365,7 +1371,18 @@
     "pageTitle": "Analítica — Joidy",
     "description": "Consistencia, productividad, hábitos, ánimo y objetivos en un solo vistazo.",
     "tablistLabel": "Secciones de analítica",
-    "refresh": "Actualizar datos"
+    "refresh": "Actualizar datos",
+    "a11y": {
+      "weekdayBar": "{day}: ~{xp} XP de media",
+      "weekBar": "Semana del {date}: {xp} XP, {count} de {total} días activos",
+      "matrixCell": "{day} {hour}: {xp} XP",
+      "clockBar": "{hour}: {xp} XP",
+      "moodPoint": "{date}: mood {mood}, {xp} XP",
+      "githubSegment": "{date}, {kind}: {value}",
+      "xpSource": "{label}: {xp} XP, {count} eventos",
+      "heatmapCell": "{date}: {xp} XP, {count} eventos",
+      "heatmapCellEmpty": "{date}: sin actividad"
+    }
   },
   "notesPage": {
     "createNote": "Crear nota",
@@ -1691,7 +1708,9 @@
     "titlePlaceholder": "Título de la nota...",
     "tagPlaceholder": "+ etiqueta...",
     "dismissSuggestion": "Descartar sugerencia",
-    "previewEmpty": "Escribe algo para ver el preview..."
+    "previewEmpty": "Escribe algo para ver el preview...",
+    "shareNote": "Compartir nota",
+    "share": "Compartir"
   },
   "goalEditor": {
     "zenMode": "Modo Zen (Esc para salir)",
@@ -3051,7 +3070,8 @@
     "stepInit": "Inicializando Git en el vault",
     "stepCommit": "Creando commit inicial",
     "stepPush": "Subiendo a GitHub",
-    "errorGeneric": "No se pudo inicializar el repositorio."
+    "errorGeneric": "No se pudo inicializar el repositorio.",
+    "initProgress": "Progreso de la inicialización"
   },
   "editorStatus": {
     "words": "{count, plural, one {# palabra} other {# palabras}}",
@@ -3172,7 +3192,12 @@
     "blue": "Azul",
     "violet": "Violeta",
     "pink": "Rosa",
-    "slate": "Pizarra"
+    "slate": "Pizarra",
+    "default": "Predeterminado",
+    "gold": "Dorado",
+    "green": "Verde",
+    "purple": "Morado",
+    "orange": "Naranja"
   },
   "apiErrors": {
     "sessionExpired": "Sesión expirada. Por favor, vuelve a iniciar sesión.",

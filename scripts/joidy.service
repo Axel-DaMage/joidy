@@ -8,6 +8,7 @@ Description=Joidy Docker Services
 # for git-checkout installs) → /etc/joidy/path (written by the AUR package)
 # → a git checkout at ~/joidy. To install manually:
 #   cp scripts/joidy.service ~/.config/systemd/user/
+#   mkdir -p ~/.config/joidy                        # required: see ConfigurationDirectory below
 #   echo "/path/to/checkout" > ~/.config/joidy/path   # if not ~/joidy
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now joidy
@@ -34,6 +35,14 @@ PrivateTmp=yes
 # state), docker/podman client state and rootless podman storage. If your
 # checkout or JOIDY_DATA_DIR lives outside the listed paths, add it here.
 ProtectSystem=strict
+# ~/.config/joidy must exist BEFORE the sandboxed ExecStart runs: under
+# ProtectHome=read-only, joidy.sh's `mkdir -p ~/.config/joidy` fails on first
+# boot (parent ~/.config is read-only), so a fresh install could never
+# bootstrap .env (#2377). ConfigurationDirectory is created by systemd
+# outside the namespace at service start and stays writable inside it even
+# with ProtectSystem=strict/ProtectHome=read-only. install-autostart.sh also
+# creates it, but the manual-install path documented above did not.
+ConfigurationDirectory=joidy
 ReadWritePaths=-%h/joidy -%h/.config/joidy -%h/.local/share/joidy -%h/.docker
 ReadWritePaths=-%h/.config/containers -%h/.local/share/containers -%h/.cache/containers
 ReadWritePaths=-%t/containers -%t/podman
