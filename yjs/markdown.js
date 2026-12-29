@@ -260,13 +260,18 @@ function parseInline(text, marks = {}) {
     }
 
     // Link — href is sanitized; non-allowlisted schemes keep the label only.
-    if (ch === '[' && (m = rest.match(/^\[((?:\\.|[^\]])*)\]\(([^)\s]*)\)/))) {
-      flush();
-      const href = sanitizeLinkHref(m[2]);
-      const linkMarks = href ? { ...marks, link: { href } } : marks;
-      deltas.push(...parseInline(m[1], linkMarks));
-      i += m[0].length;
-      continue;
+    // Scanned manually: the equivalent regex `(?:\\.|[^\]])*` is ambiguous
+    // (backslash matches both branches) and trips CodeQL js/redos.
+    if (ch === '[') {
+      const linkMatch = matchInlineLink(rest);
+      if (linkMatch) {
+        flush();
+        const href = sanitizeLinkHref(linkMatch.href);
+        const linkMarks = href ? { ...marks, link: { href } } : marks;
+        deltas.push(...parseInline(linkMatch.label, linkMarks));
+        i += linkMatch.length;
+        continue;
+      }
     }
 
     buf += ch;
@@ -274,6 +279,34 @@ function parseInline(text, marks = {}) {
   }
   flush();
   return deltas;
+}
+
+/**
+ * Match `[label](href)` at the start of `rest` (which begins with `[`) without
+ * a regex — strictly linear, no backtracking. Mirrors the original pattern:
+ * label chars are `\x` escapes or anything but an unescaped `]`; href is
+ * `[^)\s]*` terminated by `)`. Returns `{ label, href, length }` or null.
+ */
+function matchInlineLink(rest) {
+  let j = 1;
+  while (j < rest.length) {
+    const c = rest[j];
+    if (c === '\\') {
+      j += 2;
+      continue;
+    }
+    if (c === ']') break;
+    j += 1;
+  }
+  if (j >= rest.length || rest[j + 1] !== '(') return null;
+  const label = rest.slice(1, j);
+  let k = j + 2;
+  while (k < rest.length && rest[k] !== ')') {
+    if (/\s/.test(rest[k])) return null;
+    k += 1;
+  }
+  if (k >= rest.length) return null;
+  return { label, href: rest.slice(j + 2, k), length: k + 1 };
 }
 
 function makeInlineXmlText(text) {
