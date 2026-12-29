@@ -81,8 +81,18 @@ joidy up
 ```bash
 git clone https://github.com/Axel-DaMage/joidy.git && cd joidy
 cp .env.example .env
+bash scripts/env_bootstrap.sh .env   # genera los secretos obligatorios
 docker compose up -d
 ```
+
+El paso `env_bootstrap.sh` es obligatorio: `docker-compose.yml` marca
+`POSTGRES_PASSWORD` e `INTERNAL_SECRET` como `${VAR:?required}`, así que sin
+él `docker compose` aborta en el primer arranque. El script rellena
+`POSTGRES_PASSWORD`, `INTERNAL_SECRET`, `SECRET_KEY` e `INTERNAL_API_TOKEN`
+solo si están vacíos (nunca rota valores existentes) — es el mismo helper que
+usan `make setup` y `joidy up`. Si prefieres generarlos a mano:
+`openssl rand -hex 24` para `POSTGRES_PASSWORD` y `openssl rand -hex 32` para
+`INTERNAL_SECRET`.
 
 Edita `.env` antes de levantar si quieres IA o sync de vault (tabla abajo).
 Abre http://localhost:3000.
@@ -100,7 +110,7 @@ Abre http://localhost:3000.
 
 | Variable | Descripción | Obligatoria |
 |----------|-------------|-------------|
-| `SECRET_KEY` | Firma de sesiones | Se autogenera en `joidy up` / `make setup` |
+| `SECRET_KEY` | Firma de sesiones | Se autogenera en `joidy up` / `make setup` / `env_bootstrap.sh` |
 | `GEMINI_API_KEY` | IA (chat, embeddings, resúmenes) | No — sin ella la IA queda desactivada |
 | `OBSIDIAN_VAULT_PATH` | Ruta a tu vault de Obsidian | No — activa el sync de notas |
 | `GOOGLE_CLIENT_ID` / `SECRET` | Google propio (Gmail + scopes completos) | No — el cliente compartido cubre Calendar/Tasks/Contacts sin configurar nada |
