@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { api } from '$lib/api';
@@ -31,6 +32,7 @@ import { refreshRitual } from '$lib/stores/ritual';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { enter } from '$lib/utils/motion';
   import { logger } from '$lib/utils/logger';
+  import { checkSetupStatus } from '$lib/services/setupCheck';
   import { CircleCheckBig, FolderRoot, Moon, Sparkles, Sun, X } from '$lib/icons';
   import { t } from 'svelte-i18n';
 
@@ -231,9 +233,11 @@ import { refreshRitual } from '$lib/stores/ritual';
     return true;
   }
 
-  // Password policy mirrors POST /config/setup (#1284): minimum 12 chars,
-  // common-password denylist enforced server-side.
-  const MIN_PASSWORD_LENGTH = 12;
+  // Password policy mirrors POST /config/setup: minimum 4 characters only.
+  // Simple/common passwords ("root" and friends) are a valid choice by product
+  // decision for this local-first app — the strength meter below is guidance,
+  // never a gate.
+  const MIN_PASSWORD_LENGTH = 4;
 
   // Lightweight strength score (0-4): rewards length and character variety.
   // Indicator only — the server remains the authority.
@@ -294,6 +298,24 @@ import { refreshRitual } from '$lib/stores/ritual';
       maybeDetectFolders();
     } catch (e) {
       const message = e instanceof Error ? e.message : '';
+      // The POST can fail *after* the server already persisted the setup
+      // (lost response, API restart, a second tab finishing the wizard
+      // first). A plain error would strand the user on the password step
+      // forever — re-probe setup-status: when the password already exists
+      // the wizard is a dead end and the user belongs on the login screen.
+      try {
+        const status = await api.config.setupStatus();
+        if (!status.needs_setup) {
+          showNotification($t('setupWizard.alreadyComplete'), 'info');
+          // Flips needsSetup → the layout unmounts the wizard and renders
+          // the Login screen (the setup check owns that transition).
+          checkSetupStatus();
+          return;
+        }
+      } catch {
+        // The probe itself failed (API unreachable) — fall through to the
+        // generic error; the user can retry once the server is back.
+      }
       showNotification(message || $t('setupWizard.setupError'), 'error');
     } finally {
       loading = false;
@@ -517,7 +539,7 @@ import { refreshRitual } from '$lib/stores/ritual';
   }
 </script>
 
-<div class="setup-wrapper" class:overlay={mode === 'rerun'}>
+<div class={['setup-wrapper', { overlay: mode === 'rerun' }]}>
   <!-- In rerun mode the card is a modal dialog over the app shell: trapped
        focus + Escape → closeOverlay (same path as the X button). In
        first-run 'setup' mode it is the whole document — the trap is
@@ -527,10 +549,10 @@ import { refreshRitual } from '$lib/stores/ritual';
     role={mode === 'rerun' ? 'dialog' : undefined}
     aria-modal={mode === 'rerun' ? 'true' : undefined}
     aria-label={mode === 'rerun' ? $t('setupWizard.dialogLabel') : undefined}
-    use:focusTrap={{
+    {@attach fromAction(focusTrap, () => ({
       onEscape: mode === 'rerun' ? closeOverlay : undefined,
       restoreFocus: mode === 'rerun',
-    }}
+    }))}
   >
     <div class="card-top">
       <div class="logo mono">JOIDY</div>
@@ -592,11 +614,7 @@ import { refreshRitual } from '$lib/stores/ritual';
                   <div class="strength-bar">
                     {#each [0, 1, 2, 3] as i (i)}
                       <span
-                        class="segment"
-                        class:filled={i < passwordScore}
-                        class:weak={passwordScore <= 1}
-                        class:fair={passwordScore === 2}
-                        class:strong={passwordScore >= 3}
+                        class={['segment', { filled: i < passwordScore, weak: passwordScore <= 1, fair: passwordScore === 2, strong: passwordScore >= 3 }]}
                       ></span>
                     {/each}
                   </div>
@@ -832,8 +850,7 @@ import { refreshRitual } from '$lib/stores/ritual';
               <div class="segmented" role="group" aria-labelledby="ob-secondary-label">
                 <button
                   type="button"
-                  class="seg"
-                  class:active={secondaryMode === 'auto'}
+                  class={['seg', { active: secondaryMode === 'auto' }]}
                   onclick={() => {
                     secondaryMode = 'auto';
                     ritualEdited = true;
@@ -842,8 +859,7 @@ import { refreshRitual } from '$lib/stores/ritual';
                 >
                 <button
                   type="button"
-                  class="seg"
-                  class:active={secondaryMode === 'manual'}
+                  class={['seg', { active: secondaryMode === 'manual' }]}
                   onclick={() => {
                     secondaryMode = 'manual';
                     ritualEdited = true;
@@ -880,7 +896,7 @@ import { refreshRitual } from '$lib/stores/ritual';
                   ritualEdited = true;
                 }}
               >
-                <span class="knob" class:on={ritual.startupLock}></span>
+                <span class={['knob', { on: ritual.startupLock }]}></span>
               </button>
             </div>
 
@@ -966,8 +982,7 @@ import { refreshRitual } from '$lib/stores/ritual';
             <div class="theme-options" role="radiogroup" aria-label={$t('setupWizard.appearanceTitle')}>
               <button
                 type="button"
-                class="theme-option"
-                class:active={themeChoice === 'dark'}
+                class={['theme-option', { active: themeChoice === 'dark' }]}
                 role="radio"
                 aria-checked={themeChoice === 'dark'}
                 onclick={() => {
@@ -979,8 +994,7 @@ import { refreshRitual } from '$lib/stores/ritual';
               </button>
               <button
                 type="button"
-                class="theme-option"
-                class:active={themeChoice === 'light'}
+                class={['theme-option', { active: themeChoice === 'light' }]}
                 role="radio"
                 aria-checked={themeChoice === 'light'}
                 onclick={() => {
@@ -1370,7 +1384,7 @@ import { refreshRitual } from '$lib/stores/ritual';
 
   .btn-primary {
     background: var(--xp);
-    color: #000;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .btn-primary:hover:not(:disabled) {

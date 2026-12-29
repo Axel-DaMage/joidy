@@ -15,6 +15,7 @@ import { queueNotificationIfActive } from '$lib/stores/focusMode';
 import { recordNotification } from '$lib/stores/notifications';
 import { createVaultSyncBurst } from '$lib/utils/vaultSyncBurst';
 import { isLocalNoteEcho } from '$lib/utils/localNoteEcho';
+import { applyVaultGitWsState } from '$lib/stores/vaultGit';
 import { logger } from '$lib/utils/logger';
 
 // Vault sync indicator state (#73) — consumed by the layout's header pill.
@@ -207,6 +208,8 @@ export function initWebSocketClient(): () => void {
           vaultSyncTimeout = setTimeout(() => {
             vaultSyncPulse.set(false);
           }, 2000);
+        } else if (msg.type === 'vault.git.status') {
+          applyVaultGitWsState(msg.state);
         } else if (msg.type === 'pong') {
           // Keepalive reply — not a user-facing notification.
         } else if (typeof msg.type === 'string') {
@@ -263,6 +266,13 @@ export function initWebSocketClient(): () => void {
   };
 
   const handleOnline = () => {
+    // Same readyState guard as handleVisibilityChange: `online` can fire
+    // while a socket is still alive (brief network flap, captive-portal
+    // recovery) — connecting unconditionally leaked a second live socket
+    // and doubled every toast/refetch (#2152).
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
     logger.info('[layout] Back online, reconnecting WebSocket...');
     if (wsReconnectTimeout) clearTimeout(wsReconnectTimeout);
     wsRetryDelay = 1000;

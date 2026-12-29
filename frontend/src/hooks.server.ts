@@ -1,5 +1,9 @@
 import type { Handle } from '@sveltejs/kit/hooks';
-import { augmentCspWithApiPort, augmentCspWithApiUrl } from '$lib/utils/apiBase';
+import {
+  augmentCspWithApiPort,
+  augmentCspWithApiUrl,
+  augmentCspWithWsUrl,
+} from '$lib/utils/apiBase';
 
 /**
  * HTTP security headers for the frontend (issue #1283, audit F-11).
@@ -29,9 +33,18 @@ export const handle: Handle = async ({ event, resolve }) => {
     // runtime, so patch it into connect-src/img-src here (#1487, #1582).
     const csp = response.headers.get('Content-Security-Policy');
     if (csp) {
-      const augmented = augmentCspWithApiPort(
+      let augmented = augmentCspWithApiPort(
         augmentCspWithApiUrl(csp, process.env.PUBLIC_API_URL),
         process.env.PUBLIC_API_PORT
+      );
+      // Caveat (#771): the collab WS origin a *guest* connects to may come
+      // from the DB-backed `public_url` setting, which this server-side hook
+      // cannot read. `ws(s)://<public_url host>:<YJS_PORT>` is still covered
+      // by the PUBLIC_YJS_PORT augmentation, but a split-host collab domain
+      // REQUIRES the PUBLIC_YJS_URL env so connect-src whitelists it.
+      augmented = augmentCspWithApiPort(
+        augmentCspWithWsUrl(augmented, process.env.PUBLIC_YJS_URL),
+        process.env.PUBLIC_YJS_PORT
       );
       response.headers.set('Content-Security-Policy', augmented);
     }

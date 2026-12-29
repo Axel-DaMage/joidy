@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { scaleQuantize } from 'd3';
+  import { scaleQuantize } from 'd3-scale';
   import { Clock } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
@@ -83,8 +83,7 @@
       {#each SCOPES as s (s)}
         <button
           type="button"
-          class="clk-scope-btn"
-          class:active={scope === s}
+          class={['clk-scope-btn', { active: scope === s }]}
           onclick={() => (scope = s)}>{$t(`analyticsPage.clock.${s}`)}</button
         >
       {/each}
@@ -108,14 +107,14 @@
         <circle cx={C} cy={C} r={R0 - 8} class="clk-face" />
 
         {#each TICK_HOURS as h (h)}
-          {@const p = point(h, LABEL_R)}
+          {const p = $derived(point(h, LABEL_R))}
           <text x={p.x} y={p.y + 3} class="tick" text-anchor="middle">{fmtHour(h)}</text>
         {/each}
 
         {#each hours as count, h (h)}
-          {@const trackEnd = point(h, R0 + MAX_LEN)}
-          {@const barEnd = point(h, R0 + barLen(count))}
-          {@const barStart = point(h, R0)}
+          {const trackEnd = $derived(point(h, R0 + MAX_LEN))}
+          {const barEnd = $derived(point(h, R0 + barLen(count)))}
+          {const barStart = $derived(point(h, R0))}
           <line
             x1={barStart.x}
             y1={barStart.y}

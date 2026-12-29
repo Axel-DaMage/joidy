@@ -197,33 +197,13 @@ describe('themeMode store (#1270)', () => {
     expect(localStorage.getItem('joidy-theme-mode')).toBe('dark');
   });
 
-  it('migrates the legacy joidy-dark-mode key on first init', async () => {
+  it('ignores a stale joidy-dark-mode key — default mode applies', async () => {
     localStorage.setItem('joidy-dark-mode', 'false');
     vi.resetModules();
     const fresh = await import('./settings');
-    // First subscription triggers lazy init + migration.
-    expect(get(fresh.themeMode)).toBe('light');
-    expect(localStorage.getItem('joidy-theme-mode')).toBe('light');
-    expect(localStorage.getItem('joidy-dark-mode')).toBeNull();
-  });
-
-  it('migrates legacy joidy-dark-mode=true to dark', async () => {
-    localStorage.setItem('joidy-dark-mode', 'true');
-    vi.resetModules();
-    const fresh = await import('./settings');
+    // The retired boolean key is not consulted; the default wins.
     expect(get(fresh.themeMode)).toBe('dark');
-    expect(localStorage.getItem('joidy-theme-mode')).toBe('dark');
-    expect(localStorage.getItem('joidy-dark-mode')).toBeNull();
-  });
-
-  it('an explicit joidy-theme-mode value wins over the legacy key', async () => {
-    localStorage.setItem('joidy-theme-mode', 'light');
-    localStorage.setItem('joidy-dark-mode', 'true');
-    vi.resetModules();
-    const fresh = await import('./settings');
-    expect(get(fresh.themeMode)).toBe('light');
-    // Legacy key is left untouched when no migration is needed.
-    expect(localStorage.getItem('joidy-dark-mode')).toBe('true');
+    expect(localStorage.getItem('joidy-theme-mode')).toBeNull();
   });
 
   it('showFrontmatter.set persists', () => {

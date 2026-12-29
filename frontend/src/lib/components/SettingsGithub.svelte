@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { onMount, onDestroy } from 'svelte';
-  import { SlidersHorizontal } from '$lib/icons';
+  import { FolderGit2, SlidersHorizontal } from '$lib/icons';
   // Lucide dropped brand icons, so DynamicIcon name="Github" never resolved —
   // it pulled the full ~855 kB lucide chunk just to render a Circle fallback
   // (#1543). Phosphor ships the real GitHub mark; import it directly (#257).
   import { GithubLogoIcon } from 'phosphor-svelte';
+  import CreateRepoModal from './CreateRepoModal.svelte';
   import SettingsGithubAdvanced from './SettingsGithubAdvanced.svelte';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
@@ -37,6 +39,7 @@
   let githubUsernameInput = $state('');
   let githubConnectingUsername = $state(false);
   let showAdvancedGithub = $state(false);
+  let showCreateRepoModal = $state(false);
 
   onMount(async () => {
     await checkGithubStatus();
@@ -70,7 +73,7 @@
   async function connectGithubByUsername() {
     const trimmed = (githubUsernameInput || '').trim();
     if (!trimmed) {
-      githubAuthError = 'Ingresa un nombre de usuario de GitHub';
+      githubAuthError = $t('settings.github.usernameRequired');
       return;
     }
     githubConnectingUsername = true;
@@ -80,13 +83,13 @@
       systemConfig.github_username = trimmed;
       await checkGithubStatus();
       if (githubConnected) {
-        showNotification(`GitHub conectado con @${githubUsername || trimmed}`, 'success');
+        showNotification($t('settings.github.connectedAs', { values: { username: githubUsername || trimmed } }), 'success');
         window.dispatchEvent(new CustomEvent('joidy:github-connected'));
       } else {
-        githubAuthError = `No se encontró el usuario @${trimmed} en GitHub`;
+        githubAuthError = $t('settings.github.userNotFound', { values: { username: trimmed } });
       }
     } catch (e) {
-      githubAuthError = e instanceof Error ? e.message : 'Error al conectar con usuario de GitHub';
+      githubAuthError = e instanceof Error ? e.message : $t('settings.github.connectError');
     } finally {
       githubConnectingUsername = false;
     }
@@ -121,7 +124,7 @@
       }
       await pollGithubDeviceCode();
     } catch (e) {
-      githubAuthError = e instanceof Error ? e.message : 'Error iniciando autenticación con GitHub';
+      githubAuthError = e instanceof Error ? e.message : $t('settings.github.authStartError');
       githubAuthLoading = false;
     }
   }
@@ -132,29 +135,29 @@
       return;
     }
     if (Date.now() >= githubExpiresAt) {
-      githubAuthError = 'El código de verificación expiró. Intenta de nuevo.';
+      githubAuthError = $t('settings.github.codeExpired');
       githubAuthLoading = false;
       return;
     }
     try {
       const result = await api.github.pollDeviceCode(githubPollToken);
       if (result.status === 'authorized') {
-        await api.config.update({ github_token: result.access_token, github_username: '' });
+        // Backend persists GITHUB_TOKEN server-side during the OAuth exchange (#2144 / #2189).
         await checkGithubStatus();
         clearGithubAuth();
-        showNotification('GitHub conectado correctamente', 'success');
+        showNotification($t('settings.github.connected'), 'success');
         // Notify other components (e.g. the dashboard) to refresh GitHub data
         // without requiring a manual page reload.
         window.dispatchEvent(new CustomEvent('joidy:github-connected'));
         return;
       }
       if (result.status === 'denied') {
-        githubAuthError = 'Acceso denegado. No se concedieron permisos.';
+        githubAuthError = $t('settings.github.accessDenied');
         githubAuthLoading = false;
         return;
       }
       if (result.status === 'expired') {
-        githubAuthError = 'El código expiró. Intenta de nuevo.';
+        githubAuthError = $t('settings.github.codeExpired');
         githubAuthLoading = false;
         return;
       }
@@ -169,7 +172,7 @@
         clearTimeout(githubPollTimer);
         githubPollTimer = null;
       }
-      githubAuthError = e instanceof Error ? e.message : 'Error verificando autorización de GitHub';
+      githubAuthError = e instanceof Error ? e.message : $t('settings.github.authVerifyError');
       githubAuthLoading = false;
     }
   }
@@ -182,7 +185,7 @@
     }
     await api.config.update({ github_token: '', github_username: '' });
     await checkGithubStatus();
-    showNotification('GitHub desconectado', 'info');
+    showNotification($t('settings.github.disconnected'), 'info');
     window.dispatchEvent(new CustomEvent('joidy:github-disconnected'));
   }
 </script>
@@ -192,29 +195,37 @@
   <div class="row-label">
     <GithubLogoIcon size={13} />
     <span>GitHub</span>
-    <span class="intg-status" class:on={githubConnected} class:off={!githubConnected}>
-      <span class="dot"></span>{githubConnected ? 'Conectado' : 'No conectado'}
+    <span class={['intg-status', { on: githubConnected, off: !githubConnected }]}>
+      <span class="dot"></span>{githubConnected ? $t('settings.status.connected') : $t('settings.status.disconnected')}
     </span>
   </div>
   {#if githubAuthLoading}
     <span class="mono" style="font-size:12px; color: var(--text-muted);">
       {#if githubUserCode}
-        Código: <code
+        {$t('settings.github.code')} <code
           style="margin-left:4px; color: var(--accent); font-weight:600; letter-spacing:0.05em;"
           >{githubUserCode}</code
         >
       {:else}
-        Conectando…
+        {$t('settings.github.connecting')}
       {/if}
     </span>
   {:else if githubConnected}
-    <div style="display:flex; align-items:center; gap:8px;">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
       <span class="mono" style="font-size:12px; color: var(--xp);">@{githubUsername}</span>
-      <button class="intg-btn ghost" onclick={disconnectGithub}>Desconectar</button>
+      <button
+        type="button"
+        class="intg-btn"
+        onclick={() => (showCreateRepoModal = true)}
+      >
+        <FolderGit2 size={12} />
+        <span>{$t('createRepo.button')}</span>
+      </button>
+      <button class="intg-btn ghost" onclick={disconnectGithub}>{$t('settings.status.disconnect')}</button>
     </div>
   {:else}
     <button class="intg-btn" onclick={startGithubAuth} disabled={githubAuthLoading}
-      >Conectar OAuth</button
+      >{$t('settings.github.connectOauth')}</button
     >
   {/if}
 </div>
@@ -226,8 +237,8 @@
       type="text"
       class="setting-input mono"
       style="font-size: 12px; padding: 6px 10px; flex: 1;"
-      placeholder="Tu usuario de GitHub (ej: torvalds)"
-      aria-label="Usuario de GitHub"
+      placeholder={$t('settings.github.usernamePlaceholder')}
+      aria-label={$t('settings.github.usernameLabel')}
       autocomplete="off"
       bind:value={githubUsernameInput}
       onkeydown={(e) => {
@@ -240,12 +251,11 @@
       onclick={connectGithubByUsername}
       disabled={githubConnectingUsername || !githubUsernameInput.trim()}
     >
-      {githubConnectingUsername ? 'Verificando…' : 'Conectar usuario'}
+      {githubConnectingUsername ? $t('settings.github.verifying') : $t('settings.github.connectUser')}
     </button>
   </div>
   <p class="hint" style="margin-top: 4px;">
-    Conecta sólo con tu nombre de usuario para ver repositorios, issues y pulls públicos sin
-    requerir tokens ni OAuth.
+    {$t('settings.github.usernameHint')}
   </p>
 {/if}
 
@@ -265,8 +275,8 @@
     <SlidersHorizontal size={11} />
     <span
       >{showAdvancedGithub
-        ? 'Ocultar configuración avanzada'
-        : 'Configuración avanzada (Tokens / OAuth App)'}</span
+        ? $t('settings.github.hideAdvanced')
+        : $t('settings.github.showAdvanced')}</span
     >
   </button>
 </div>
@@ -274,6 +284,18 @@
 {#if showAdvancedGithub}
   <SettingsGithubAdvanced bind:systemConfig {isConfigured} />
 {/if}
+
+<CreateRepoModal
+  open={showCreateRepoModal}
+  username={githubUsername}
+  onClose={() => (showCreateRepoModal = false)}
+  onSuccess={(res) => {
+    showNotification(
+      res.pushed ? $t('createRepo.successPushed') : $t('createRepo.successCommitted'),
+      'success'
+    );
+  }}
+/>
 
 <style>
   .row {

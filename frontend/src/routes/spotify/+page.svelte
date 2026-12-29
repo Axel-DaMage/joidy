@@ -288,7 +288,7 @@
     </div>
   {:else}
     {#if sectionNotice}
-      <div class="sp-notice" class:premium={sectionNotice === 'premium'} role="status">
+      <div class={['sp-notice', { premium: sectionNotice === 'premium' }]} role="status">
         {#if sectionNotice === 'premium'}
           <Crown size={14} />
           <span>{$t('spotify.premiumRequired')}</span>
@@ -403,12 +403,12 @@
   .chip-btn.primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .chip-btn.primary:hover:not(:disabled) {
-    opacity: 0.9;
-    color: #fff;
+    border-color: var(--text-primary);
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .chip-btn.danger:hover:not(:disabled) {
@@ -444,7 +444,7 @@
     gap: 10px;
     padding: 36px 20px;
     border: 1px dashed var(--border);
-    border-radius: var(--r-lg, 12px);
+    border-radius: var(--r);
     color: var(--text-muted);
     text-align: center;
   }
@@ -517,7 +517,7 @@
 
   .sp-card-skel {
     height: 220px;
-    border-radius: var(--r-lg, 12px);
+    border-radius: var(--r);
     background: var(--elevated);
     animation: sp-pulse 1.2s ease-in-out infinite;
   }

@@ -192,13 +192,10 @@
     consumeCreateDeepLink(page.url);
 
     // Shared with the notes list (#1673): the pref lives under
-    // `joidy.notes.panelWidth`; the legacy notesUi blob is the fallback.
-    const savedPanelWidth = loadPref<number | undefined>(
-      'notes',
-      'panelWidth',
-      loadUserSettings().notesUi?.panelWidth,
-      { isValid: (v) => Number.isFinite(Number(v)) }
-    );
+    // `joidy.notes.panelWidth`.
+    const savedPanelWidth = loadPref<number | undefined>('notes', 'panelWidth', undefined, {
+      isValid: (v) => Number.isFinite(Number(v)),
+    });
     if (savedPanelWidth !== undefined) {
       panelWidth = Number(savedPanelWidth);
     }
@@ -606,7 +603,9 @@
   @media (max-width: 768px) {
     .streaks-layout {
       grid-template-columns: 1fr;
-      grid-template-rows: auto;
+      /* Detail pane takes the leftover viewport space so its content
+         scrolls internally instead of being clipped by the page (#2088). */
+      grid-template-rows: auto minmax(0, 1fr);
     }
 
     .resize-handle.static {

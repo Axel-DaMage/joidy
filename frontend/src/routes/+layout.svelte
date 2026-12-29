@@ -17,11 +17,14 @@
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import FocusMode from '$lib/components/FocusMode.svelte';
   import Toast from '$lib/components/Toast.svelte';
+  import UpdateToast from '$lib/components/UpdateToast.svelte';
   import StatusBarGitHub from '$lib/components/StatusBarGitHub.svelte';
   import StatusBarTimers from '$lib/components/StatusBarTimers.svelte';
   import Login from '$lib/components/Login.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
   import NotificationCenter from '$lib/components/NotificationCenter.svelte';
+  import GoogleReconnectBanner from '$lib/components/GoogleReconnectBanner.svelte';
+  import { initGoogleSessionWatch } from '$lib/stores/googleSession';
   import { isAuthenticated } from '$lib/stores/session';
   import { appHeaderTabs } from '$lib/stores/appHeader';
   import {
@@ -71,7 +74,7 @@
     ritualDoStartupAvailable,
     ritualTakeoverOpen,
   } from '$lib/stores/ritual';
-  import OfflineIndicator from '$lib/components/OfflineIndicator.svelte';
+
   import AlertOverlay from '$lib/components/timers/AlertOverlay.svelte';
   import { initOfflineSync } from '$lib/stores/offlineSync';
   import ShareAchievementModal from '$lib/components/ShareAchievementModal.svelte';
@@ -266,10 +269,9 @@
   // Level-milestone share CTA (#1513): dashboard-only, driven by the
   // hasUnsharedMilestone store from levelShare.
   const showShareLevelCta = $derived(page.url.pathname === '/' && $hasUnsharedMilestone);
+  const isSharedNoteRoute = $derived(page.url.pathname.startsWith('/shared/'));
 
   let mounted = $state(false);
-  let showConnectedPill = $state(false);
-  let pillTimeout: ReturnType<typeof setTimeout> | null = null;
 
   onMount(() => {
     mounted = true;
@@ -296,6 +298,10 @@
     devMode.init();
     const cleanupConnection = initConnectionStore();
     const cleanupOfflineSync = initOfflineSync();
+    // Google grant watch (#2237): detects connected → disconnected (Testing
+    // consent refresh tokens die after ~7 days) and raises the reconnect
+    // banner consumed by <GoogleReconnectBanner />.
+    const cleanupGoogleSession = initGoogleSessionWatch();
     // Stale-chunk recovery (#1459): a deploy replaces hashed bundles while
     // open tabs still request the old ones — auto-reload once, then prompt.
     const cleanupChunkRecovery = initChunkErrorRecovery();
@@ -343,7 +349,6 @@
       // late in-flight response would trigger, #1488).
       cleanupSetupCheck();
 
-      if (pillTimeout) clearTimeout(pillTimeout);
       if (cleanupTheme) cleanupTheme();
       if (cleanupPalettes) cleanupPalettes();
       if (cleanupKeyboard) cleanupKeyboard();
@@ -351,6 +356,7 @@
       cleanupFocusTracking();
       cleanupRitual();
       if (cleanupOfflineSync) cleanupOfflineSync();
+      cleanupGoogleSession();
       cleanupChunkRecovery();
       if (cleanupUsage) cleanupUsage();
       if ($isAuthenticated) {
@@ -360,15 +366,26 @@
     };
   });
 
+  // Connectivity feedback is a one-shot toast per transition, not a standing
+  // pill: joidy is designed to run fully offline, so a persistent "you are
+  // offline" banner is noise. The toast fires only on the true→false /
+  // false→true edges (never on a cold load that is already offline), and the
+  // wasOffline latch is still cleared for any consumer of the connection
+  // store (#1305 latch semantics preserved).
+  let prevOnline = $state<boolean | null>(null);
   $effect(() => {
-    if ($isOnline && $wasOffline) {
-      showConnectedPill = true;
-      wasOffline.set(false);
-      if (pillTimeout) clearTimeout(pillTimeout);
-      pillTimeout = setTimeout(() => {
-        showConnectedPill = false;
-      }, 4000);
+    const online = $isOnline;
+    if (prevOnline === null) {
+      prevOnline = online;
+      return;
     }
+    if (prevOnline && !online) {
+      showNotification($t('layout.offlineNotice'), 'info');
+    } else if (!prevOnline && online) {
+      showNotification($t('layout.onlineNotice'), 'success');
+      wasOffline.set(false);
+    }
+    prevOnline = online;
   });
 </script>
 
@@ -385,6 +402,9 @@
     <span class="boot-text">{$t('layout.setupCheckFailed')}</span>
     <button class="btn btn-primary" onclick={checkSetupStatus}>{$t('common.retry')}</button>
   </div>
+{:else if isSharedNoteRoute}
+  {@render children?.()}
+  <Toast />
 {:else if $needsSetup}
   <SetupWizard />
   <Toast />
@@ -459,7 +479,7 @@
           onkeydown={onHeaderTabKeydown}
         >
           {#each $appHeaderTabs.tabs as tab (tab.id)}
-            {@const Icon = tab.icon}
+            {const Icon = $derived(tab.icon)}
             {#if tab.href}
               <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- tab.href is a dynamic route string; resolve() only accepts route literals -->
               <a class="header-tab" href={tab.href}>
@@ -468,9 +488,8 @@
             {:else}
               <button
                 type="button"
-                class="header-tab"
+                class={['header-tab', { active: $appHeaderTabs.activeId === tab.id }]}
                 role="tab"
-                class:active={$appHeaderTabs.activeId === tab.id}
                 aria-selected={$appHeaderTabs.activeId === tab.id}
                 tabindex={$appHeaderTabs.activeId === tab.id ? 0 : -1}
                 onclick={() => $appHeaderTabs?.onSelect(tab.id)}
@@ -517,25 +536,6 @@
         </div>
       {/if}
 
-      {#if $showUpdateBanner && $waitingWorker}
-        <div class="pwa-banner" transition:fade={{ duration: 150 }}>
-          <DynamicIcon name="RefreshCw" size={13} />
-          <span>{$t('pwa.updateAvailable')}</span>
-          <div class="pwa-actions">
-            <button class="pwa-btn pwa-install" onclick={() => applyServiceWorkerUpdate()}
-              >{$t('pwa.update')}</button
-            >
-            <button
-              class="pwa-btn pwa-dismiss"
-              aria-label={$t('pwa.closeUpdateNotice')}
-              onclick={() => showUpdateBanner.set(false)}
-            >
-              <DynamicIcon name="X" size={12} />
-            </button>
-          </div>
-        </div>
-      {/if}
-
       {#if !$appHeaderTabs}
         <div style="flex:1;"></div>
       {/if}
@@ -548,8 +548,7 @@
                 {#each control.options as opt (opt.id)}
                   <button
                     type="button"
-                    class="header-segmented-btn"
-                    class:active={control.activeId === opt.id}
+                    class={['header-segmented-btn', { active: control.activeId === opt.id }]}
                     aria-pressed={control.activeId === opt.id}
                     title={opt.title}
                     onclick={() => control.onSelect(opt.id)}>{opt.label}</button
@@ -557,11 +556,10 @@
                 {/each}
               </div>
             {:else}
-              {@const ActionIcon = control.icon}
+              {const ActionIcon = $derived(control.icon)}
               <button
                 type="button"
-                class="header-action"
-                class:spinning={control.spinning}
+                class={['header-action', { spinning: control.spinning }]}
                 title={control.title}
                 aria-label={control.title}
                 disabled={control.disabled}
@@ -578,9 +576,7 @@
       <!-- Vault sync indicator (#73) -->
       {#if $vaultSyncActive || $vaultSyncPulse}
         <div
-          class="vault-sync-indicator"
-          class:syncing={$vaultSyncActive}
-          class:pulse={$vaultSyncPulse}
+          class={['vault-sync-indicator', { syncing: $vaultSyncActive, pulse: $vaultSyncPulse }]}
           transition:fade={{ duration: 150 }}
           title={$t('sync.syncedFromVault', { values: { title: '' } }).trim() ||
             $t('sync.syncingVault')}
@@ -590,21 +586,9 @@
         </div>
       {/if}
 
-      <!-- Connectivity Indicator — announced via a status live region (#1269) -->
-      {#if !$isOnline}
-        <div class="connectivity-pill offline" role="status" transition:fade={{ duration: 150 }}>
-          <span class="pulse-dot red"></span>
-          <span>{$t('status.offline')}</span>
-        </div>
-      {:else if showConnectedPill}
-        <div class="connectivity-pill online" role="status" transition:fade={{ duration: 150 }}>
-          <span class="pulse-dot green"></span>
-          <span>{$t('status.online')}</span>
-        </div>
-      {/if}
+
       <span
-        class="mono"
-        style="font-size:13px; color: var(--xp); display: flex; align-items: center; gap: 8px;"
+        class="mono header-xp"
       >
         <span>
           {$totalXP.toLocaleString()}
@@ -622,7 +606,7 @@
           </span>
         </span>
         <span
-          style="font-size:11px; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;"
+          style="font-size:11px; color: var(--text-primary); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; border-radius: var(--r);"
           >{$t('common.level')} {$globalLevel}</span
         >
         {#if showShareLevelCta}
@@ -643,12 +627,17 @@
         class="btn btn-ghost btn-icon"
         title={$t('common.settings')}
         aria-label={$t('common.settings')}
+        data-tour="settings"
         style="color: var(--text-muted);"
         onclick={() => window.dispatchEvent(new CustomEvent('joidy:open-settings'))}
       >
         <DynamicIcon name="Settings" size={14} />
       </button>
     </header>
+
+    <!-- Google session-expired reconnect (#2237): self-hides unless the
+         grant watch saw a live connection drop. -->
+    <GoogleReconnectBanner />
 
     <!-- Sidebar -->
     <nav class="app-sidebar">
@@ -657,14 +646,11 @@
           <div class="nav-separator" aria-hidden="true"></div>
         {/if}
         {#if status === 'ready' || $devMode}
-          {@const active =
-            page.url.pathname === href || (page.url.pathname.startsWith(href) && href !== '/')}
+          {const active =
+            $derived(page.url.pathname === href || (page.url.pathname.startsWith(href) && href !== '/'))}
           <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- navItems[] hrefs are already wrapped in resolve() above -->
           <a {href}
-            class="nav-item"
-            class:active
-            class:nav-dev={status === 'dev'}
-            class:nav-placeholder={status === 'placeholder'}
+            class={['nav-item', { active, 'nav-dev': status === 'dev', 'nav-placeholder': status === 'placeholder' }]}
             title={label}
             aria-current={active ? 'page' : undefined}
           >
@@ -672,7 +658,7 @@
             {#if status === 'dev'}
               <span class="nav-dev-dot" title={$t('status.requiresDevMode')}></span>
             {:else if status === 'placeholder'}
-              <!-- Pronto badge removed -->
+              <!-- No status badge for placeholder routes. -->
             {/if}
             <span class="tooltip">{label}</span>
           </a>
@@ -696,19 +682,25 @@
 
     <!-- Status bar -->
     <footer class="app-statusbar">
-      <button
-        type="button"
-        class="statusbar-version-btn"
-        title={$t('layout.testNotification')}
-        aria-label={$t('layout.testNotification')}
-        onclick={() => {
-          showNotification($t('layout.testNotifInfo'), 'info');
-          // intentional: one-shots target the notification store, not
-          // component state — safe to outlive the layout (#1003)
-          setTimeout(() => showNotification($t('layout.testNotifSuccess'), 'success'), 600);
-          setTimeout(() => showNotification($t('layout.testNotifLevel'), 'level'), 1200);
-        }}>joidy v{__APP_VERSION__}{#if $devMode && __GIT_SHA__}&nbsp;<span class="mono">({__GIT_SHA__})</span>{/if}</button
-      >
+      <!-- #2087 — the version is display-only text; the click-to-test-
+           notifications easter egg only exists while dev mode is on. -->
+      {#if $devMode}
+        <button
+          type="button"
+          class="statusbar-version-btn"
+          title={$t('layout.testNotification')}
+          aria-label={$t('layout.testNotification')}
+          onclick={() => {
+            showNotification($t('layout.testNotifInfo'), 'info');
+            // intentional: one-shots target the notification store, not
+            // component state — safe to outlive the layout (#1003)
+            setTimeout(() => showNotification($t('layout.testNotifSuccess'), 'success'), 600);
+            setTimeout(() => showNotification($t('layout.testNotifLevel'), 'level'), 1200);
+          }}>joidy v{__APP_VERSION__}{#if __GIT_SHA__}&nbsp;<span class="mono">({__GIT_SHA__})</span>{/if}</button
+        >
+      {:else}
+        <span class="statusbar-version">joidy v{__APP_VERSION__}</span>
+      {/if}
 
       <!-- #1662 — every status-bar pill is a real link: nothing in the
            footer stays dead. Each lands on its canonical view. -->
@@ -726,18 +718,15 @@
           aria-label="{$currentDate} — {$t('layout.openCalendar')}">{$currentDate}</a
         >
         <a
-          href={resolve('/goals/ejecucion')}
-          class="status-pill status-tasks status-nav"
-          class:has-pending={$pendingTasks > 0}
-          class:is-completed={$pendingTasks === 0}
+          href={resolve('/goals')}
+          class={['status-pill status-tasks status-nav', { 'has-pending': $pendingTasks > 0, 'is-completed': $pendingTasks === 0 }]}
           title={$t('layout.openTasks')}
           aria-label="{$pendingTasks} {$t('common.tasks')} — {$t('layout.openTasks')}"
           >{$pendingTasks} {$t('common.tasks')}</a
         >
         <a
           href="{resolve('/streaks')}{$topStreak ? `?streak=${$topStreak.id}` : ''}"
-          class="status-pill status-streak status-nav tier-{$streakTier}"
-          class:has-pending={$pendingStreaks > 0}
+          class={[['status-pill status-streak status-nav tier-', $streakTier].join(''), { 'has-pending': $pendingStreaks > 0 }]}
           title={$t('layout.openStreaks')}
           aria-label="{$t('status.streakDays', {
             values: { days: $displayStreak },
@@ -774,9 +763,7 @@
       <!-- Mini global Pomodoro — links to the timers view (#1662) -->
       <a
         href={resolve('/timers')}
-        class="mini-pomo"
-        class:is-running={$running}
-        class:is-break={$phase !== 'work'}
+        class={['mini-pomo', { 'is-running': $running, 'is-break': $phase !== 'work' }]}
         title={$t('layout.globalTimer')}
         aria-label="{$t('layout.globalTimer')} — {$t('layout.openTimers')}"
       >
@@ -785,7 +772,7 @@
             $secondsLeft % 60
           ).padStart(2, '0')}</span
         >
-        <span class="p-dot" class:beat={$running}></span>
+        <span class={['p-dot', { beat: $running }]}></span>
       </a>
 
       <!-- Live timers/stopwatch/alarm widget (#1661) -->
@@ -816,27 +803,35 @@
     <SetupWizard mode="rerun" onClose={closeSetupWizard} />
   {/if}
   <ConflictResolutionModal />
-  <OfflineIndicator />
   <ShareAchievementModal />
   {/if}
 {/if}
 
-<!-- Stale-chunk prompt (#1459): shown when a lazy import failed after the
-     guarded auto-reload was already spent. Top-level so it overlays every
-     branch — boot screen, setup wizard, login and the app shell. -->
-{#if $chunkUpdateAvailable}
-  <div class="chunk-update-banner" role="alert" transition:fade={{ duration: 150 }}>
-    <DynamicIcon name="RefreshCw" size={13} />
-    <span>{$t('pwa.updateAvailable')}</span>
-    <button class="btn btn-primary chunk-reload-btn" onclick={() => window.location.reload()}>
-      {$t('common.reload')}
-    </button>
-    <button
-      class="chunk-dismiss"
-      aria-label={$t('common.close')}
-      onclick={() => chunkUpdateAvailable.set(false)}
-    >
-      <DynamicIcon name="X" size={12} />
-    </button>
+<!-- Update notifications (#2087): the SW update CTA and the stale-chunk
+     prompt (#1459) share one sticky stack anchored bottom-left, above the
+     status bar. Top-level so they overlay every branch — boot screen, setup
+     wizard, login and the app shell. Dismissal is session-only (in-memory
+     store flags); a new waiting-SW event re-shows the update toast. -->
+{#if ($showUpdateBanner && $waitingWorker) || $chunkUpdateAvailable}
+  <div class="update-toast-stack">
+    {#if $showUpdateBanner && $waitingWorker}
+      <UpdateToast
+        message={$t('pwa.updateAvailable')}
+        actionLabel={$t('pwa.update')}
+        onAction={() => applyServiceWorkerUpdate()}
+        dismissLabel={$t('pwa.closeUpdateNotice')}
+        onDismiss={() => showUpdateBanner.set(false)}
+      />
+    {/if}
+    {#if $chunkUpdateAvailable}
+      <UpdateToast
+        role="alert"
+        message={$t('pwa.staleChunk')}
+        actionLabel={$t('common.reload')}
+        onAction={() => window.location.reload()}
+        dismissLabel={$t('common.close')}
+        onDismiss={() => chunkUpdateAvailable.set(false)}
+      />
+    {/if}
   </div>
 {/if}

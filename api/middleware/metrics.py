@@ -4,10 +4,11 @@ Prometheus-compatible metrics middleware and endpoint.
 
 import time
 from collections import defaultdict, deque
+from typing import Any
 
 from fastapi import Request
 from prometheus_client import Counter, Histogram
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
 http_requests_total = Counter(
@@ -22,13 +23,19 @@ http_request_duration = Histogram(
     ["method", "path"],
 )
 
+ai_service_failures_total = Counter(
+    "ai_service_failures_total",
+    "Total AI-service request failures handled via graceful degradation",
+    ["endpoint", "error_type"],
+)
+
 
 # Methods we keep as distinct label values; anything else folds into OTHER so
 # a request spray cannot mint unbounded metric series (#1323).
 _KNOWN_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 
-def _route_roots(app) -> frozenset[str]:
+def _route_roots(app: Any) -> frozenset[str]:
     """First path segments of every registered route.
 
     Used as the label whitelist: paths that don't map to a real route (404
@@ -75,7 +82,7 @@ class MetricsCollector:
         status: int,
         duration_ms: float,
         known_roots: frozenset[str] | None = None,
-    ):
+    ) -> None:
         """Record a request."""
         # Normalize path for grouping
         normalized_path = self._normalize_path(path, known_roots)
@@ -137,7 +144,7 @@ class MetricsCollector:
 
         return result
 
-    def reset(self):
+    def reset(self) -> None:
         """Reset all metrics."""
         self.request_counts.clear()
         self.request_times.clear()
@@ -152,12 +159,12 @@ def get_metrics_collector() -> MetricsCollector:
 
 
 class MetricsMiddleware(BaseHTTPMiddleware):
-    def __init__(self, app):
+    def __init__(self, app: Any) -> None:
         super().__init__(app)
         # Lazily resolved on the first request, when request.app is available.
         self._known_roots: frozenset[str] | None = None
 
-    async def dispatch(self, request: Request, call_next) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         start_time = time.perf_counter()
         response: Response = await call_next(request)
         duration = time.perf_counter() - start_time

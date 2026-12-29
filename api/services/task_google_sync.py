@@ -7,23 +7,29 @@ no custom color is set). Done tasks render transparent. Google Tasks were
 considered but rejected: the OAuth flow only holds ``tasks.readonly`` and
 Tasks never appear in the calendar grid anyway.
 
-The mirror is best-effort and one-directional (joidy → Google): failures
-(Google down, missing re-consent, revoked token) are logged and swallowed
-so task CRUD never breaks. ``google_event_id`` on the task row tracks the
-remote copy; a 404 on patch means the remote event is gone and a fresh one
-is created.
+The mirror is one-directional (joidy → Google) and never breaks task CRUD.
+Each change is flagged ``google_sync_pending`` before Google is contacted and
+unflagged once it lands, so whatever fails (Google down, revoked token)
+waits for ``flush_pending``: it runs right after reconnecting and on every
+periodic calendar sync. Deleted tasks queue their event id in
+``google_event_deletions``. ``google_event_id`` tracks the remote copy; a 404
+on patch means the remote event is gone and a fresh one is created.
 """
 
 import asyncio
+import hashlib
 import logging
 from datetime import timedelta
 from typing import Any
 
 import httpx
+from database import SessionLocal
 from models.calendar_task import CalendarTask, CalendarTaskPriority
+from models.google_calendar_sync import GoogleCalendarSyncState
+from models.google_event_deletion import GoogleEventDeletion
 from services import google_calendar_service as gcs
 from services import google_service as gs
-from services.google_token_service import get_valid_access_token
+from services.google_token_service import get_stored_token, get_valid_access_token
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -71,9 +77,110 @@ def _event_payload(task: CalendarTask) -> dict[str, Any]:
 async def _access_token(db: Session) -> str | None:
     try:
         return await get_valid_access_token(db)
-    except Exception as exc:  # token refresh failures must not break CRUD
-        logger.warning("[google] Task publish: token unavailable: %s", exc)
+    except Exception:  # token refresh failures must not break CRUD
+        logger.warning("[google] Best-effort task publish: token unavailable", exc_info=True)
         return None
+
+
+def _is_gone(exc: httpx.HTTPStatusError) -> bool:
+    return exc.response.status_code in (404, 410)
+
+
+def _is_rejected(exc: Exception) -> bool:
+    """Google refused this particular payload; sending it again cannot help."""
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return False
+    code = exc.response.status_code
+    return 400 <= code < 500 and code not in (401, 403, 408, 429)
+
+
+def _new_event_id(task: CalendarTask) -> str:
+    """Stable id for the task's event (Google accepts ``[a-v0-9]``).
+
+    Retrying a create whose response was lost then hits 409 instead of
+    leaving a duplicate in the calendar.
+    """
+    seed = f"{task.id}:{task.created_at.isoformat()}"
+    return "jd" + hashlib.sha256(seed.encode()).hexdigest()[:40]
+
+
+async def _create(token: str, task: CalendarTask, payload: dict[str, Any]) -> str | None:
+    event_id = _new_event_id(task)
+    try:
+        created = await gs.create_event(token, PUBLISH_CALENDAR_ID, {**payload, "id": event_id})
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 409:
+            raise
+        # Already created by an earlier attempt, or deleted in Google (deleted
+        # ids stay reserved): bring it to the current state.
+        try:
+            await gs.patch_event(token, PUBLISH_CALENDAR_ID, event_id, {**payload, "status": "confirmed"})
+            return event_id
+        except httpx.HTTPStatusError as patch_exc:
+            if not _is_gone(patch_exc):
+                raise
+        created = await gs.create_event(token, PUBLISH_CALENDAR_ID, payload)
+    return created.get("id") if isinstance(created, dict) else None
+
+
+async def _delete_remote(token: str, event_id: str) -> None:
+    try:
+        await gs.delete_event(token, PUBLISH_CALENDAR_ID, event_id)
+    except httpx.HTTPStatusError as exc:
+        if not _is_gone(exc):
+            raise
+
+
+async def _push(db: Session, token: str, task_id: int) -> None:
+    """Send the task's current state to Google and clear its pending flag.
+
+    The row stays locked during the request so an edit and a flush running at
+    the same time cannot leave the older version in Google.
+    """
+    task = db.query(CalendarTask).filter(CalendarTask.id == task_id).populate_existing().with_for_update().one_or_none()
+    if task is None:
+        return
+    try:
+        if task.date is None:
+            event_id = _remote_id(task)
+            if event_id:
+                await _delete_remote(token, event_id)
+            task.google_event_id = None
+        else:
+            payload = _event_payload(task)
+            patched = False
+            if task.google_event_id:
+                try:
+                    await gs.patch_event(token, PUBLISH_CALENDAR_ID, task.google_event_id, payload)
+                    patched = True
+                except httpx.HTTPStatusError as exc:
+                    if not _is_gone(exc):
+                        raise
+            if not patched:
+                task.google_event_id = await _create(token, task, payload)
+            # Published again: an older queued deletion of this event is void.
+            db.query(GoogleEventDeletion).filter(GoogleEventDeletion.google_event_id == task.google_event_id).delete()
+        task.google_sync_pending = False
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        if not _is_rejected(exc):
+            raise
+        logger.warning("[google] Google rejected task %s, not retrying", task_id, exc_info=True)
+        db.query(CalendarTask).filter(CalendarTask.id == task_id).update({"google_sync_pending": False})
+        db.commit()
+
+
+def _remote_id(task: CalendarTask) -> str | None:
+    """Event to delete upstream. A pending task without id may still have one:
+    its create can have succeeded with the response lost."""
+    return task.google_event_id or (_new_event_id(task) if task.google_sync_pending else None)
+
+
+def _is_mirroring(db: Session) -> bool:
+    """Google is, or was, linked. Without this, connecting for the first time
+    would upload the user's whole task history."""
+    return get_stored_token(db) is not None or db.query(GoogleCalendarSyncState.id).first() is not None
 
 
 async def _sync_async(db: Session, task: CalendarTask) -> None:
@@ -81,51 +188,120 @@ async def _sync_async(db: Session, task: CalendarTask) -> None:
     if not token:
         return
     try:
-        if task.date is None:
-            if task.google_event_id:
-                await gs.delete_event(token, PUBLISH_CALENDAR_ID, task.google_event_id)
-                task.google_event_id = None
-                db.commit()
-            return
-
-        payload = _event_payload(task)
-        if task.google_event_id:
-            try:
-                await gs.patch_event(token, PUBLISH_CALENDAR_ID, task.google_event_id, payload)
-                return
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code != 404:
-                    raise
-                # Remote copy was deleted in Google — recreate below.
-                task.google_event_id = None
-        created = await gs.create_event(token, PUBLISH_CALENDAR_ID, payload)
-        new_id = created.get("id") if isinstance(created, dict) else None
-        if new_id:
-            task.google_event_id = new_id
-            db.commit()
-    except Exception as exc:
-        logger.warning("[google] Task publish failed for task %s: %s", task.id, exc)
+        await _push(db, token, task.id)
+    except Exception:
+        logger.warning("[google] Task %s not published, queued for retry", task.id, exc_info=True)
 
 
 def sync_task(db: Session, task: CalendarTask) -> None:
-    """Best-effort mirror of ``task`` into Google Calendar (sync wrapper)."""
+    """Mirror ``task`` into Google Calendar, or leave it queued (sync wrapper)."""
     try:
+        if (task.date is None and not _remote_id(task)) or not _is_mirroring(db):
+            return
+        task.google_sync_pending = True
+        db.commit()
         asyncio.run(_sync_async(db, task))
-    except Exception as exc:
-        logger.warning("[google] Task publish crashed for task %s: %s", task.id, exc)
+    except Exception:
+        logger.exception("[google] Task publish crashed for task %s", task.id)
 
 
-async def _unpublish_async(db: Session, task: CalendarTask) -> None:
+async def _unpublish_async(db: Session, event_id: str) -> bool:
     token = await _access_token(db)
-    if token and task.google_event_id:
-        await gs.delete_event(token, PUBLISH_CALENDAR_ID, task.google_event_id)
+    if not token:
+        return False
+    await _delete_remote(token, event_id)
+    return True
 
 
 def unpublish_task(db: Session, task: CalendarTask) -> None:
-    """Remove the mirrored Google event for ``task`` (best-effort)."""
-    if not task.google_event_id:
+    """Remove the mirrored Google event for ``task``, or queue its deletion.
+
+    The queued row is committed by the caller together with its own change.
+    """
+    event_id = _remote_id(task)
+    if not event_id:
         return
     try:
-        asyncio.run(_unpublish_async(db, task))
-    except Exception as exc:
-        logger.warning("[google] Task unpublish failed for task %s: %s", task.id, exc)
+        deleted = asyncio.run(_unpublish_async(db, event_id))
+    except Exception:
+        logger.warning("[google] Event of task %s not deleted, queued for retry", task.id, exc_info=True)
+        deleted = False
+    if not deleted:
+        db.merge(GoogleEventDeletion(google_event_id=event_id))
+    task.google_event_id = None
+    task.google_sync_pending = False
+
+
+# Keeps one flush well inside the worker's 60s request timeout.
+FLUSH_BATCH = 50
+
+
+async def _flush_async(db: Session, limit: int) -> int:
+    token = await _access_token(db)
+    if not token:
+        return 0
+    done = 0
+    try:
+        # Deletions first: a republished task can reuse the id being deleted.
+        for row in db.query(GoogleEventDeletion).order_by(GoogleEventDeletion.created_at).limit(limit).all():
+            try:
+                await _delete_remote(token, row.google_event_id)
+            except httpx.HTTPStatusError as exc:
+                if not _is_rejected(exc):
+                    raise
+                logger.warning("[google] Google rejected deleting %s, not retrying", row.google_event_id)
+            db.delete(row)
+            db.commit()
+            done += 1
+        pending = (
+            db.query(CalendarTask.id)
+            .filter(CalendarTask.google_sync_pending.is_(True))
+            .order_by(CalendarTask.date, CalendarTask.id)
+            .limit(limit - done)
+            .all()
+        )
+        for (task_id,) in pending:
+            await _push(db, token, task_id)
+            done += 1
+    except Exception:
+        # Google is unreachable again: the rest stays queued.
+        db.rollback()
+        logger.warning("[google] Pending sync interrupted after %d change(s)", done, exc_info=True)
+    return done
+
+
+def pending_count(db: Session) -> int:
+    tasks = db.query(CalendarTask).filter(CalendarTask.google_sync_pending.is_(True)).count()
+    return tasks + db.query(GoogleEventDeletion).count()
+
+
+def flush_pending(db: Session, limit: int = FLUSH_BATCH) -> int:
+    """Send queued changes to Google; returns how many went through.
+
+    Runs its own event loop: call it from a worker thread.
+    """
+    if not pending_count(db):
+        return 0
+    done = asyncio.run(_flush_async(db, limit))
+    if done:
+        logger.info("[google] Sent %d pending calendar change(s)", done)
+    return done
+
+
+def _flush_all() -> None:
+    try:
+        with SessionLocal() as db:
+            while flush_pending(db) == FLUSH_BATCH:
+                pass
+    except Exception:
+        logger.exception("[google] Pending sync after connecting failed")
+
+
+_background: set[asyncio.Task[None]] = set()
+
+
+def flush_in_background() -> None:
+    """Drain the queue without delaying the request that just connected Google."""
+    task = asyncio.create_task(asyncio.to_thread(_flush_all))
+    _background.add(task)
+    task.add_done_callback(_background.discard)

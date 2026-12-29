@@ -8,6 +8,13 @@ on:
   schedule:
     - cron: '30 3 * * 1'
 
+# Same semantics as ci.yml (#1261/#1464): cancel in-flight runs only for
+# pull_request; pushes and the weekly schedule queue so every merge keeps
+# its CodeQL signal.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   actions: read
   contents: read
@@ -17,6 +24,7 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -26,13 +34,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Step-level gate (#2031): `Analyze (<language>)` are required checks,
+      # and a matrix job skipped by a job-level `if` never expands its name,
+      # so those contexts would stay pending. The job runs and reports
+      # success with the analysis skipped. The weekly schedule always scans.
+      - name: Detect docs-only changes
+        id: scope
+        uses: ./.github/actions/detect-docs-only
+
       - name: Initialize CodeQL
+        if: steps.scope.outputs.docs_only != 'true'
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
 
       - name: Perform CodeQL analysis
+        if: steps.scope.outputs.docs_only != 'true'
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}

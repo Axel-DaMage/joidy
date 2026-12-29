@@ -175,3 +175,36 @@ def test_post_config_unrelated_keys_do_not_create_managed_folders(client: TestCl
     assert resp.status_code == 200
     for name in ("Diario", "Objetivos", "Habilidades"):
         assert not (vault / name).exists()
+
+
+# ── public_url (#771) ─────────────────────────────────────────────────────
+# DB-backed setting (system_config) — not an .env key: share links and the
+# guest collab WebSocket URL derive from it without a container restart.
+
+
+def test_public_url_roundtrip(client: TestClient):
+    """POST persists a normalized value; "" clears it back to un-configured."""
+    resp = client.get("/config")
+    assert resp.status_code == 200
+    assert resp.json()["public_url"] is None
+
+    resp = client.post("/config", json={"public_url": "https://notes.example.com/"})
+    assert resp.status_code == 200
+
+    resp = client.get("/config")
+    assert resp.status_code == 200
+    assert resp.json()["public_url"] == "https://notes.example.com"
+    assert "public_url" in resp.json()["configured_keys"]
+
+    resp = client.post("/config", json={"public_url": ""})
+    assert resp.status_code == 200
+
+    resp = client.get("/config")
+    assert resp.json()["public_url"] is None
+
+
+def test_public_url_rejects_non_http_urls(client: TestClient):
+    """Only absolute http(s) URLs are accepted — no typos or exfil schemes."""
+    for bad in ("notaurl", "ftp://x.example", "javascript:alert(1)", "https://user:pw@x.example"):
+        resp = client.post("/config", json={"public_url": bad})
+        assert resp.status_code == 400, f"expected 400 for {bad!r}"

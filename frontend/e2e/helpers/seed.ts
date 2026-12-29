@@ -26,7 +26,6 @@ const TEST_PASSWORD = process.env.JOIDY_TEST_PASSWORD ?? 'root';
  */
 const SEED_NOTES = [
   {
-    // notes.spec.ts searches 'Track Aws' and expects a match.
     title: 'Track Aws E2E',
     content: 'Nota sembrada para la suite E2E. Cubre la búsqueda de notas.',
     tags: ['e2e-seed', 'aws'],
@@ -47,8 +46,7 @@ const SEED_NOTES = [
 
 const SEED_GOALS = [
   {
-    // 'G1' is the search term used by goals.spec.ts; the description feeds
-    // the word/char stats shown in the goal editor toolbar.
+    // Goal data for the analytics slides.
     title: 'E2E G1 Seed Goal',
     description:
       'Objetivo sembrado para la suite E2E con suficiente texto para las estadísticas del editor.',
@@ -63,7 +61,6 @@ const SEED_GOALS = [
 
 const SEED_STREAKS = [
   {
-    // streaks.spec.ts filters by 'Drink' and expects this exact name.
     name: 'Drink Water',
     emoji: '💧',
     description: 'Racha sembrada para E2E.',

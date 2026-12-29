@@ -320,12 +320,6 @@
         visibilityListenerAttached = true;
       }
 
-      // NOTE: a `.minimap('#graph-minimap', ...)` chain used to be appended here,
-      // but `force-graph` (>=1.48) does not expose a `minimap()` method, so the
-      // call threw `TypeError: ...minimap is not a function` and left the graph
-      // stuck on "Cargando grafo de conocimiento..." (#201). The minimap can be
-      // re-implemented as a separate <canvas> overlay in a follow-up.
-
       applyStyling();
       rebuildGraph();
       loaded = true;
@@ -600,7 +594,7 @@
   .node-list-btn:hover,
   .node-list-btn:focus-visible {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     outline: none;
   }
 </style>

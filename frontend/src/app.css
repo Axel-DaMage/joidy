@@ -530,9 +530,11 @@ body.zen-mode-active .app-shell {
 }
 
 .btn-primary {
-  /* Full accent trio: the gradient is the user's whole palette, not just
-     the primary (#1655). Solid --xp when only one color is picked. */
-  background: var(--accent-gradient);
+  /* Solid primary + its computed contrast text (white/black per palette
+     luminance). The old full-accent-trio gradient (#1655) read as two
+     competing colors with a mismatched border — superseded on request.
+     Border keeps the --xp hue so it fuses with the fill (no seam). */
+  background: var(--xp);
   color: var(--xp-contrast-text, var(--bg));
   border-color: var(--xp);
 }
@@ -551,14 +553,19 @@ body.zen-mode-active .app-shell {
   border-color: var(--border);
 }
 
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Anchors styled as buttons keep button chrome, not link styling. */
 a.btn {
   text-decoration: none;
 }
 
 .btn-icon {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   display: flex;
   align-items: center;
@@ -567,9 +574,7 @@ a.btn {
 
 /* ── Integration rows (Settings → Integraciones) ─────────────────────────────
    Shared primitives so every provider row looks identical: a status chip with
-   a colored dot, and compact mono buttons (primary = accent, .ghost = outline).
-   Local per-component copies of link-btn/configured-badge were removed in
-   favor of these. */
+   a colored dot, and compact mono buttons (primary = accent, .ghost = outline). */
 .intg-status {
   display: inline-flex;
   align-items: center;
@@ -900,12 +905,14 @@ textarea.input {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
+/* Omit `forwards` so no transform lingers after the fade — a lingering
+   transform traps `position: fixed` modal backdrops inside the tab (#2056). */
 .fade-in {
-  animation: fadeIn var(--t-slow) ease-out forwards;
+  animation: fadeIn var(--t-slow) ease-out;
 }
 
 /* ── Motion system (#1657) ──────────────────────────────────────────────────────
@@ -1121,7 +1128,7 @@ textarea.input {
     border-bottom: 1px solid var(--border);
   }
   .app-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--header-h) 1fr auto;
     grid-template-areas:
       'header'
@@ -1132,12 +1139,13 @@ textarea.input {
   .app-sidebar {
     flex-direction: row;
     justify-content: space-around;
+    justify-content: safe space-around;
     align-items: center;
     border-right: none;
     border-top: 1px solid var(--border);
     padding: var(--s2) 0;
     gap: 0;
-    overflow: visible;
+    overflow-x: auto;
   }
 
   .app-main {
@@ -1152,9 +1160,13 @@ textarea.input {
     display: none;
   }
 
+  /* Touch-friendly nav targets (WCAG 2.5.5 — 44px minimum) */
   .nav-item {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex-shrink: 0;
   }
 
   /* The rail becomes an evenly-spaced bottom bar — no bottom pinning or
@@ -1221,15 +1233,8 @@ textarea.input {
 
   /* Hide non-essential header elements on very small screens */
   .pwa-banner,
-  .vault-sync-indicator,
-  .connectivity-pill {
+  .vault-sync-indicator {
     display: none;
-  }
-
-  /* Touch-friendly nav targets (44px minimum) */
-  .nav-item {
-    width: 44px;
-    height: 44px;
   }
 }
 
@@ -1271,6 +1276,41 @@ textarea.input {
   }
   .app-statusbar {
     display: none;
+  }
+}
+
+/* ── Coarse pointer (touch) tap targets (#2055, WCAG 2.5.5 — 44×44px) ────────
+   Desktop fine-pointer keeps the denser 36px nav rail; touch devices widen
+   the rail proportionally so 44px targets keep the same 6px side breathing
+   room without clipping or layout shift. */
+@media (pointer: coarse) {
+  :root {
+    --sidebar-w: 56px;
+  }
+
+  .nav-item {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex-shrink: 0;
+  }
+
+  .btn-icon {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* On coarse pointers where the sidebar is a vertical left rail (tablets or
+   landscape phones), allow vertical scrolling so 44px items never clip when
+   Dev Mode adds extra routes — without affecting fine-pointer tooltip overflow. */
+@media (pointer: coarse) and (min-width: 769px),
+  (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  .app-sidebar {
+    overflow-y: auto;
   }
 }
 

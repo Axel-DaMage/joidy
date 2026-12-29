@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -22,6 +22,7 @@ from models.github import (
 from pydantic import BaseModel, Field
 from services import github_service as gh_svc
 from services import oauth_state
+from services.env_file import validate_env_value, write_env
 from services.http_client import http_client
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -112,6 +113,40 @@ class CreateCommentRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=65536)
 
 
+_INIT_REPO_NAME_RE = r"^[a-z0-9]([a-z0-9-])*[a-z0-9]$"
+_BRANCH_NAME_RE = r"^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+
+
+class InitVaultRepoRequest(BaseModel):
+    name: str = Field(
+        ...,
+        min_length=2,
+        max_length=100,
+        pattern=_INIT_REPO_NAME_RE,
+        description="Repository name (lowercase alphanumeric and hyphens, no spaces)",
+    )
+    description: str | None = Field(default=None, max_length=350)
+    private: bool = Field(default=True, description="Create a private repository (default: true)")
+    org: str | None = Field(default=None, max_length=100, description="Optional GitHub organization login")
+    branch: str = Field(
+        default="main",
+        min_length=1,
+        max_length=200,
+        pattern=_BRANCH_NAME_RE,
+        description="Initial branch name (default: main)",
+    )
+    commit_message: str = Field(
+        default="Initial commit from Joidy",
+        min_length=1,
+        max_length=500,
+        description="Initial commit message",
+    )
+    auto_push: bool = Field(
+        default=True,
+        description="Push initial commit to GitHub; false creates repo and local commit without pushing",
+    )
+
+
 def _headers(optional: bool = False) -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
@@ -132,28 +167,28 @@ async def _fetch(url: str, params: dict | None = None, optional_auth: bool = Fal
             headers=_headers(optional=optional_auth),
             params=params or {},
         )
-        r.raise_for_status()
+        gh_svc.check_response(r)
         return r.json()
 
 
-async def _post(url: str, data: dict | None = None) -> dict:
+async def _post(url: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
     async with http_client(timeout=30.0) as client:
         r = await client.post(f"{GITHUB_API}{url}", headers=_headers(), json=data)
-        r.raise_for_status()
-        return r.json()
+        gh_svc.check_response(r)
+        return dict(r.json())
 
 
-async def _patch(url: str, data: dict) -> dict:
+async def _patch(url: str, data: dict[str, Any]) -> dict[str, Any]:
     async with http_client(timeout=30.0) as client:
         r = await client.patch(f"{GITHUB_API}{url}", headers=_headers(), json=data)
-        r.raise_for_status()
-        return r.json()
+        gh_svc.check_response(r)
+        return dict(r.json())
 
 
 async def _delete(url: str) -> None:
     async with http_client(timeout=30.0) as client:
         r = await client.delete(f"{GITHUB_API}{url}", headers=_headers())
-        r.raise_for_status()
+        gh_svc.check_response(r)
 
 
 # ── Upstream response cache (#1512) ──────────────────────────────────────
@@ -214,12 +249,14 @@ def _search_query(filter_: str, state: str, item_type: str, login: str) -> str:
     return q
 
 
-async def _search_issues(query: str, per_page: int) -> dict:
-    return await _cached_fetch(
-        f"search:{query}:{per_page}",
-        "/search/issues",
-        {"q": query, "per_page": per_page, "sort": "created", "order": "desc"},
-        optional_auth=not settings.github_token,
+async def _search_issues(query: str, per_page: int, sort: str = "created") -> dict[str, Any]:
+    return dict(
+        await _cached_fetch(
+            f"search:{query}:{per_page}:{sort}",
+            "/search/issues",
+            {"q": query, "per_page": per_page, "sort": sort, "order": "desc"},
+            optional_auth=not settings.github_token,
+        )
     )
 
 
@@ -232,17 +269,20 @@ async def _github_login() -> str | None:
     """Resolve the login used for search qualifiers, cached for 5 min."""
     if settings.github_token:
         user = await _cached_fetch("user", "/user", ttl=300.0)
-        return user.get("login")
+        login = user.get("login")
+        return str(login) if login is not None else None
     return settings.github_username or None
 
 
 @router.get("/status")
-async def github_status():
+async def github_status() -> Any:
     if settings.github_token:
         try:
             user = await _cached_fetch("user", "/user", ttl=60.0)
             return {"connected": True, "username": user.get("login")}
-        except Exception:
+        except Exception as e:
+            if isinstance(e, HTTPException) and e.status_code == 428:
+                raise  # missing read:org → surface the re-auth signal (#766)
             return {"connected": False, "username": None}
 
     if settings.github_username:
@@ -254,14 +294,16 @@ async def github_status():
                 optional_auth=True,
             )
             return {"connected": True, "username": user.get("login") or settings.github_username}
-        except Exception:
+        except Exception as e:
+            if isinstance(e, HTTPException) and e.status_code == 428:
+                raise  # missing read:org → surface the re-auth signal (#766)
             return {"connected": False, "username": None}
 
     return {"connected": False, "username": None}
 
 
 @router.get("/user")
-async def get_current_user():
+async def get_current_user() -> Any:
     if settings.github_token:
         return await _fetch("/user")
     if settings.github_username:
@@ -298,7 +340,7 @@ async def list_repos(
     per_page: int = Query(30, ge=1, le=100),
     sort: str = Query("updated", pattern="^(created|updated|pushed|full_name)$"),
     is_dark: bool = Query(True, description="Usar colores claros para tema oscuro"),
-):
+) -> Any:
     if settings.github_token:
         repos = await _cached_fetch(
             f"repos:{page}:{per_page}:{sort}",
@@ -325,6 +367,7 @@ async def list_repos(
                 "private": r.get("private", False),
                 "url": r["html_url"],
                 "default_branch": r.get("default_branch", "main"),
+                "stargazers_count": r.get("stargazers_count", 0),
                 "updated_at": r["updated_at"],
                 "color": get_repo_color(r["full_name"], is_dark),
             }
@@ -334,7 +377,7 @@ async def list_repos(
 
 
 @router.get("/repos/{owner}/{repo}")
-async def get_repo(owner: str, repo: str):
+async def get_repo(owner: str, repo: str) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     return await _fetch(f"/repos/{owner}/{repo}", optional_auth=True)
 
@@ -343,14 +386,21 @@ async def get_repo(owner: str, repo: str):
 async def add_repo_to_db(
     db: Session = Depends(get_db),
     full_name: str = Query(..., max_length=201, description="owner/repo"),
-):
+) -> Any:
     owner, name = _repo_full_name_parts(full_name)
 
     try:
         gh_repo = await _fetch(f"/repos/{owner}/{name}")
+    except HTTPException:
+        raise  # upstream-mapped errors (428/403/404/429) keep their envelope
     except Exception:
         raise HTTPException(status_code=404, detail="Repo not found") from None
 
+    return await asyncio.to_thread(_add_repo_row, db, full_name, name, gh_repo)
+
+
+def _add_repo_row(db: Session, full_name: str, name: str, gh_repo: dict) -> dict:
+    """Dedup-check + insert a tracked repo — runs off the event loop."""
     existing = db.execute(select(GitHubRepo).where(GitHubRepo.full_name == full_name)).scalar_one_or_none()
     if existing:
         raise HTTPException(status_code=400, detail="Repo already tracked")
@@ -375,7 +425,7 @@ def list_repos_in_db(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-):
+) -> Any:
     repos = db.execute(select(GitHubRepo).offset(offset).limit(limit)).scalars().all()
     return {
         "repos": [
@@ -384,6 +434,8 @@ def list_repos_in_db(
                 "name": r.name,
                 "full_name": r.full_name,
                 "status": r.status.value,
+                "org_id": r.org_id,
+                "removed": r.removed,
                 "last_synced_at": r.last_synced_at.isoformat() if r.last_synced_at else None,
             }
             for r in repos
@@ -392,7 +444,7 @@ def list_repos_in_db(
 
 
 @router.delete("/repos/db/{repo_id}")
-def remove_repo_from_db(repo_id: int, db: Session = Depends(get_db)):
+def remove_repo_from_db(repo_id: int, db: Session = Depends(get_db)) -> Any:
     repo = db.get(GitHubRepo, repo_id)
     if not repo:
         raise HTTPException(status_code=404, detail="Repo not found")
@@ -406,6 +458,223 @@ def remove_repo_from_db(repo_id: int, db: Session = Depends(get_db)):
     db.commit()
 
     return {"status": "deleted", "repo_id": repo_id}
+
+
+# ── Organizations (#766) ────────────────────────────────────────────────
+# Org browsing needs the read:org scope; tokens minted before #766 get a
+# 428 + reauth_required signal from the X-OAuth-Scopes check inside
+# github_service instead of a silent downgrade.
+
+
+def _upsert_org_commit(db: Session, data: dict) -> None:
+    """Best-effort org upsert + commit — runs off the event loop."""
+    gh_svc.upsert_org(db, data)
+    db.commit()
+
+
+def _org_shape(o: dict) -> dict:
+    """Map a ``/user/orgs`` or ``/orgs/{org}`` payload to the org shape."""
+    avatar = o.get("avatar_url")
+    return {
+        "login": o["login"],
+        "id": o["id"],
+        # Both spellings: avatar_url keeps the snake_case convention of the
+        # sibling endpoints; avatarUrl matches the #766 contract verbatim.
+        "avatar_url": avatar,
+        "avatarUrl": avatar,
+        "name": o.get("name"),
+        "description": o.get("description"),
+        "url": o.get("html_url") or o.get("url"),
+    }
+
+
+@router.get("/orgs")
+async def list_orgs(db: Session = Depends(get_db)) -> Any:
+    """List the organizations the authenticated GitHub user belongs to."""
+    orgs = await gh_svc.get_orgs()
+    try:
+        await asyncio.to_thread(gh_svc.sync_orgs_to_db, db, orgs)
+    except Exception:
+        logger.warning("github_orgs sync failed", exc_info=True)
+    return {"orgs": [_org_shape(o) for o in orgs]}
+
+
+@router.get("/orgs/{org}")
+async def get_org_details(org: str, db: Session = Depends(get_db)) -> Any:
+    """Details for a single organization."""
+    org = _repo_part(org)
+    data = await gh_svc.get_org(org)
+    try:
+        await asyncio.to_thread(_upsert_org_commit, db, data)
+    except Exception:
+        logger.warning("github_orgs upsert failed", exc_info=True)
+    org_shape = _org_shape(data)
+    org_shape.update(
+        {
+            "html_url": data.get("html_url"),
+            "blog": data.get("blog"),
+            "location": data.get("location"),
+            "email": data.get("email"),
+            "public_repos": data.get("public_repos"),
+            "created_at": data.get("created_at"),
+            "updated_at": data.get("updated_at"),
+        }
+    )
+    return {"org": org_shape}
+
+
+@router.get("/orgs/{org}/repos")
+async def list_org_repos(
+    org: str,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(30, ge=1, le=100),
+    type: str = Query("all", pattern="^(all|public|private|forks|sources|member)$"),
+    sort: str = Query("updated", pattern="^(created|updated|pushed|full_name)$"),
+    is_dark: bool = Query(True, description="Usar colores claros para tema oscuro"),
+    db: Session = Depends(get_db),
+) -> Any:
+    """Repos of an org — same repo shape as ``GET /repos``, pass-through pagination."""
+    org = _repo_part(org)
+    repos = await gh_svc.get_org_repos(org, page=page, per_page=per_page, type_=type, sort=sort)
+    try:
+        # Stale-flagging is only safe once the org's entire repo set has been
+        # seen: a short first page means no later pages exist.
+        await asyncio.to_thread(
+            gh_svc.sync_repos_to_db, db, repos, org_login=org, complete=(page == 1 and len(repos) < per_page)
+        )
+    except Exception:
+        logger.warning("github_repos sync failed for org %s", org, exc_info=True)
+    return {
+        "repos": [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "full_name": r["full_name"],
+                "description": r.get("description"),
+                "private": r.get("private", False),
+                "url": r["html_url"],
+                "default_branch": r.get("default_branch", "main"),
+                "stargazers_count": r.get("stargazers_count", 0),
+                "updated_at": r["updated_at"],
+                "color": get_repo_color(r["full_name"], is_dark),
+            }
+            for r in repos
+        ]
+    }
+
+
+@router.get("/orgs/{org}/repos/{repo}/branches")
+async def list_org_repo_branches(
+    org: str,
+    repo: str,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(30, ge=1, le=100),
+) -> Any:
+    """Branch list for an org repo."""
+    org, repo = _repo_part(org), _repo_part(repo)
+    branches = await gh_svc.get_org_repo_branches(org, repo, page=page, per_page=per_page)
+    return {
+        "branches": [
+            {
+                "name": b["name"],
+                "protected": b.get("protected", False),
+                "commit_sha": b.get("commit", {}).get("sha"),
+            }
+            for b in branches
+        ]
+    }
+
+
+@router.post("/vault/init-repo")
+async def init_vault_repo_endpoint(
+    payload: InitVaultRepoRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Create a GitHub repo, initialize git in the vault, commit, and push (#770).
+
+    When ``auto_push`` is false, creates the GitHub repo and local commit
+    without pushing. When GitHub repo creation succeeds but local git init or
+    push fails, leaves the created repo in place and returns ``partial: true``
+    with the failed step in ``detail`` (no destructive auto-delete).
+    """
+    if ".." in payload.branch or payload.branch.endswith(("/", ".lock")):
+        raise HTTPException(status_code=422, detail="Invalid branch name")
+
+    org = _repo_part(payload.org.strip()) if payload.org and payload.org.strip() else None
+
+    created = await gh_svc.create_repo(
+        name=payload.name,
+        description=payload.description,
+        private=payload.private,
+        org=org,
+    )
+    clear_github_cache()
+
+    repo_url = created.get("html_url") or ""
+    clone_url = created.get("clone_url") or (f"{repo_url}.git" if repo_url else "")
+    full_name = created.get("full_name") or (f"{org}/{payload.name}" if org else payload.name)
+
+    try:
+        gh_svc.sync_repos_to_db(db, [created], org_login=org, complete=False)
+    except Exception:
+        logger.warning("github_repos sync failed after create_repo for %s", full_name, exc_info=True)
+
+    init_result = await gh_svc.init_vault_repo(
+        clone_url,
+        payload.branch,
+        commit_message=payload.commit_message,
+        auto_push=payload.auto_push,
+        token=settings.github_token or None,
+    )
+
+    if not init_result.get("ok"):
+        return {
+            "ok": False,
+            "partial": True,
+            "repoUrl": repo_url,
+            "cloneUrl": clone_url,
+            "fullName": full_name,
+            "branch": init_result.get("branch") or payload.branch,
+            "commitSha": init_result.get("commitSha"),
+            "pushed": False,
+            "remote": init_result.get("remote") or "origin",
+            "gitignoreCreated": bool(init_result.get("gitignoreCreated", False)),
+            "failedStep": init_result.get("failedStep") or "init",
+            "detail": init_result.get("detail") or "Vault git initialization failed",
+        }
+
+    try:
+        from models.vault_git import VaultGitLink
+
+        from routers.vault import DEFAULT_VAULT_ID, _notify_worker_reload
+
+        link = db.query(VaultGitLink).filter(VaultGitLink.vault_id == DEFAULT_VAULT_ID).first()
+        if link is None:
+            link = VaultGitLink(vault_id=DEFAULT_VAULT_ID, repo_url=clone_url)
+            db.add(link)
+        else:
+            link.repo_url = clone_url
+        link.branch = init_result.get("branch") or payload.branch
+        link.auth_ref = "env:GITHUB_TOKEN"
+        db.commit()
+        await _notify_worker_reload()
+    except Exception:
+        logger.warning("vault_git_link update failed after init-repo for %s", full_name, exc_info=True)
+
+    return {
+        "ok": True,
+        "partial": False,
+        "repoUrl": repo_url,
+        "cloneUrl": clone_url,
+        "fullName": full_name,
+        "branch": init_result.get("branch") or payload.branch,
+        "commitSha": init_result.get("commitSha"),
+        "pushed": bool(init_result.get("pushed", False)),
+        "remote": init_result.get("remote") or "origin",
+        "gitignoreCreated": bool(init_result.get("gitignoreCreated", False)),
+        "failedStep": None,
+        "detail": init_result.get("detail") or "",
+    }
 
 
 async def _run_item_searches(
@@ -430,7 +699,7 @@ async def get_my_issues(
     state: str = Query("open", pattern="^(open|closed|all)$"),
     per_page: int = Query(30, le=100),
     filter: str = Query("created", pattern="^(all|created|assigned)$"),
-):
+) -> Any:
     empty = {
         "issues": [],
         "stats": {"total": 0, "open": 0, "closed": 0},
@@ -471,7 +740,9 @@ async def get_my_issues(
             "filter": filter,
         }
     except Exception as e:
-        logger.warning("Error in get_my_issues: %s", type(e).__name__)
+        if isinstance(e, HTTPException) and e.status_code == 428:
+            raise  # missing read:org → surface the re-auth signal (#766)
+        logger.exception("Error in get_my_issues")
         return empty
 
 
@@ -480,7 +751,7 @@ async def get_my_pulls(
     state: str = Query("open", pattern="^(open|closed|all)$"),
     per_page: int = Query(30, le=100),
     filter: str = Query("created", pattern="^(all|created|assigned)$"),
-):
+) -> Any:
     empty = {
         "pulls": [],
         "stats": {"total": 0, "open": 0, "closed": 0, "draft": 0},
@@ -522,8 +793,77 @@ async def get_my_pulls(
             "filter": filter,
         }
     except Exception as e:
-        logger.warning("Error in get_my_pulls: %s", type(e).__name__)
+        if isinstance(e, HTTPException) and e.status_code == 428:
+            raise  # missing read:org → surface the re-auth signal (#766)
+        logger.exception("Error in get_my_pulls")
         return empty
+
+
+@router.get("/activity")
+async def get_github_activity(since: str = Query(..., min_length=10)) -> Any:
+    """PRs/issues that changed state (closed/merged) at/after `since`.
+
+    Backs the status-bar digest pill. Unlike /issues|/pulls — which list the
+    newest *created* items for one filter — this searches `involves:` (covers
+    authored, assigned, mentioned and commented items, i.e. the user's own
+    merged PRs too) with a `closed:>=` qualifier sorted by update, so state
+    changes on older items are actually visible. `closed:` is date-granular,
+    so the client still filters by exact timestamp.
+    """
+    try:
+        login = await _github_login()
+        if not login:
+            return {"prs": [], "issues": []}
+
+        try:
+            day = datetime.fromisoformat(since.replace("Z", "+00:00")).date().isoformat()
+        except ValueError:
+            day = (datetime.now(UTC) - timedelta(days=1)).date().isoformat()
+
+        pr_q = f"type:pr involves:{login} is:closed closed:>={day}"
+        issue_q = f"type:issue involves:{login} is:closed closed:>={day}"
+        pr_res, issue_res = await asyncio.gather(
+            _search_issues(pr_q, 50, sort="updated"),
+            _search_issues(issue_q, 50, sort="updated"),
+        )
+    except Exception as e:
+        if isinstance(e, HTTPException) and e.status_code == 428:
+            raise  # missing read:org → surface the re-auth signal (#766)
+        logger.exception("Error in get_github_activity")
+        raise HTTPException(status_code=502, detail="GitHub activity unavailable") from e
+
+    return {
+        "prs": [
+            {
+                "id": p["id"],
+                "number": p["number"],
+                "title": p["title"],
+                "repo": _item_repo(p),
+                "url": p["html_url"],
+                "state": p["state"],
+                "draft": p.get("draft", False),
+                "merged_at": p.get("pull_request", {}).get("merged_at"),
+                "closed_at": p.get("closed_at"),
+                "updated_at": p["updated_at"],
+                "author": p.get("user", {}).get("login", ""),
+            }
+            for p in pr_res.get("items", [])
+        ],
+        "issues": [
+            {
+                "id": i["id"],
+                "number": i["number"],
+                "title": i["title"],
+                "repo": _item_repo(i),
+                "url": i["html_url"],
+                "state": i["state"],
+                "closed_at": i.get("closed_at"),
+                "updated_at": i["updated_at"],
+                "author": i.get("user", {}).get("login", ""),
+            }
+            for i in issue_res.get("items", [])
+        ],
+    }
 
 
 @router.get("/repos/{owner}/{repo}/issues")
@@ -532,7 +872,7 @@ async def get_repo_issues(
     repo: str,
     state: str = Query("open", pattern="^(open|closed|all)$"),
     per_page: int = Query(30, le=100),
-):
+) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     issues = await _fetch(
         f"/repos/{owner}/{repo}/issues",
@@ -559,7 +899,7 @@ async def get_repo_issues(
 
 
 @router.get("/repos/{owner}/{repo}/issues/{issue_number}")
-async def get_issue(owner: str, repo: str, issue_number: int):
+async def get_issue(owner: str, repo: str, issue_number: int) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     issue = await _fetch(f"/repos/{owner}/{repo}/issues/{issue_number}")
     return {
@@ -582,7 +922,7 @@ async def create_issue(
     owner: str,
     repo: str,
     request: CreateIssueRequest,
-):
+) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     data: dict[str, Any] = {"title": request.title}
     if request.body:
@@ -609,7 +949,7 @@ async def update_issue(
     body: str | None = Query(None, max_length=65536),
     state: str | None = Query(None, pattern="^(open|closed)$"),
     labels: list[str] | None = Query(None, max_length=20),
-):
+) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     data: dict[str, Any] = {}
     if title is not None:
@@ -631,14 +971,14 @@ async def update_issue(
 
 
 @router.post("/repos/{owner}/{repo}/issues/{issue_number}/close")
-async def close_issue(owner: str, repo: str, issue_number: int):
+async def close_issue(owner: str, repo: str, issue_number: int) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     issue = await _patch(f"/repos/{owner}/{repo}/issues/{issue_number}", {"state": "closed"})
     return {"number": issue["number"], "state": issue["state"]}
 
 
 @router.get("/repos/{owner}/{repo}/issues/{issue_number}/comments")
-async def get_comments(owner: str, repo: str, issue_number: int):
+async def get_comments(owner: str, repo: str, issue_number: int) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     comments = await _fetch(f"/repos/{owner}/{repo}/issues/{issue_number}/comments")
     return {
@@ -660,7 +1000,7 @@ async def add_comment(
     repo: str,
     issue_number: int,
     request: CreateCommentRequest,
-):
+) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     comment = await _post(f"/repos/{owner}/{repo}/issues/{issue_number}/comments", {"body": request.body})
     return {"id": comment["id"], "body": comment["body"]}
@@ -672,7 +1012,7 @@ async def get_pulls(
     repo: str,
     state: str = Query("open", pattern="^(open|closed|all)$"),
     per_page: int = Query(30, le=100),
-):
+) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     pulls = await _fetch(
         f"/repos/{owner}/{repo}/pulls",
@@ -702,7 +1042,7 @@ async def get_commits(
     repo: str,
     per_page: int = Query(30, le=100),
     sha: str | None = Query(None, max_length=128, pattern=r"^[A-Za-z0-9_./-]+$"),
-):
+) -> Any:
     owner, repo = _repo_part(owner), _repo_part(repo)
     params: dict[str, Any] = {"per_page": per_page}
     if sha:
@@ -730,7 +1070,7 @@ def get_items_in_db(
     goal_id: int | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-):
+) -> Any:
     query = select(GitHubItem)
     if repo_id:
         query = query.where(GitHubItem.repo_id == repo_id)
@@ -761,7 +1101,7 @@ def link_goal(
     item_id: int,
     goal_id: int = Query(...),
     db: Session = Depends(get_db),
-):
+) -> Any:
     item = db.get(GitHubItem, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Item not found in DB")
@@ -773,7 +1113,7 @@ def link_goal(
 
 
 @router.delete("/db/items/{item_id}/link-goal")
-def unlink_goal(item_id: int, db: Session = Depends(get_db)):
+def unlink_goal(item_id: int, db: Session = Depends(get_db)) -> Any:
     item = db.get(GitHubItem, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Item not found in DB")
@@ -789,7 +1129,7 @@ def get_events(
     db: Session = Depends(get_db),
     repo_id: int | None = Query(None),
     limit: int = Query(50, le=100),
-):
+) -> Any:
     query = select(GitHubEvent).order_by(GitHubEvent.created_at.desc()).limit(limit)
     if repo_id:
         query = query.where(GitHubEvent.repo_id == repo_id)
@@ -832,7 +1172,7 @@ async def receive_webhook(
     db: Session = Depends(get_db),
     x_github_event: str | None = Header(None),
     x_hub_signature_256: str | None = Header(None),
-):
+) -> Any:
     """Receive webhook events from GitHub.
 
     Mounted without the router-level JWT dependency (``webhook_router`` —
@@ -856,7 +1196,7 @@ async def receive_webhook(
     if isinstance(payload.get("sender"), dict):
         sender = payload["sender"].get("login", "")
 
-    secret = _webhook_secret_for(db, repo_full_name)
+    secret = await asyncio.to_thread(_webhook_secret_for, db, repo_full_name)
     if not secret or not x_hub_signature_256:
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
     expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -873,14 +1213,16 @@ async def receive_webhook(
         # creation): acknowledge without recording a bogus event.
         return {"status": "ignored", "event_type": event_type}
 
-    event = gh_svc.process_webhook_event(db, repo_full_name, gh_event_type, action, sender, payload)
+    event = await asyncio.to_thread(
+        gh_svc.process_webhook_event, db, repo_full_name, gh_event_type, action, sender, payload
+    )
 
     return {"status": "received", "event_id": event.id if event else None}
 
 
 @router.post("/sync/repo/{repo_id}")
-async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
-    repo = db.get(GitHubRepo, repo_id)
+async def sync_repo(repo_id: int, db: Session = Depends(get_db)) -> Any:
+    repo = await asyncio.to_thread(db.get, GitHubRepo, repo_id)
     if not repo:
         raise HTTPException(status_code=404, detail="Repo not found")
 
@@ -891,14 +1233,22 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
 
     try:
         gh_issues = await _fetch(f"/repos/{owner}/{name}/issues", {"state": "all", "per_page": 100})
+    except HTTPException:
+        raise  # upstream-mapped errors (428/403/404/429) keep their envelope
     except Exception:
         raise HTTPException(status_code=502, detail="GitHub API error") from None
 
+    return await asyncio.to_thread(_apply_issue_sync, db, repo, gh_issues)
+
+
+def _apply_issue_sync(db: Session, repo: GitHubRepo, gh_issues: list) -> dict:
+    """Upsert the fetched issues into ``github_items`` and stamp the repo's
+    ``last_synced_at`` — runs off the event loop."""
     synced_count = 0
     for issue_data in gh_issues:
         external_id = issue_data["id"]
         existing = db.execute(
-            select(GitHubItem).where(GitHubItem.repo_id == repo_id, GitHubItem.external_id == external_id)
+            select(GitHubItem).where(GitHubItem.repo_id == repo.id, GitHubItem.external_id == external_id)
         ).scalar_one_or_none()
 
         labels_str = ",".join([lbl["name"] for lbl in issue_data.get("labels", [])])
@@ -911,7 +1261,7 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
             existing.updated_at = datetime.now(UTC)
         else:
             item = GitHubItem(
-                repo_id=repo_id,
+                repo_id=repo.id,
                 external_id=external_id,
                 item_type=GitHubItemType.ISSUE,
                 number=issue_data["number"],
@@ -932,7 +1282,7 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
     db.commit()
 
     return {
-        "repo_id": repo_id,
+        "repo_id": repo.id,
         "synced": synced_count,
         "last_synced_at": repo.last_synced_at.isoformat(),
     }
@@ -943,19 +1293,56 @@ async def sync_repo(repo_id: int, db: Session = Depends(get_db)):
 # control of private repositories AND GitHub Actions — far beyond what this
 # integration needs. Private repos remain reachable via a manually
 # configured GITHUB_TOKEN PAT with the scopes the user chooses.
+# ``read:org`` (#766) is read-only: it lists the user's organization
+# memberships and lets the integration browse org repositories. Tokens minted
+# before #766 lack it — the X-OAuth-Scopes check in github_service answers
+# 428 + reauth_required on the next call so the user re-authorizes.
 GITHUB_OAUTH_SCOPES = [
     "public_repo",
     "read:user",
     "user:email",
+    "read:org",
 ]
+
+# Human-readable docs surfaced by GET /oauth/scopes.
+_GITHUB_SCOPE_DESCRIPTIONS = {
+    "public_repo": "Read/write access to public repositories",
+    "read:user": "Read the authenticated user's profile",
+    "user:email": "Read the authenticated user's email addresses",
+    "read:org": "Read organization membership and organization repositories",
+}
 
 # GitHub device codes expire ~15 min after issuance; the sealed poll token
 # minted alongside them shares that bound.
 DEVICE_CODE_TTL_SECONDS = 900
 
 
+def _persist_github_token(access_token: str | None) -> None:
+    """Persist an OAuth-minted token server-side (#2144).
+
+    The token lands in GITHUB_TOKEN through the same locked ``write_env``
+    path as POST /config (key-validated first, atomic rename on disk), and
+    the in-memory setting updates so services pick it up without a restart.
+    The raw token never leaves the backend — echoing it to the browser
+    parked a long-lived credential in localStorage, one DOM-XSS away from
+    exfiltration.
+    """
+    if not access_token:
+        raise HTTPException(status_code=502, detail="GitHub did not return an access token")
+    try:
+        stored = validate_env_value("GITHUB_TOKEN", access_token)
+        write_env({"GITHUB_TOKEN": stored})
+    except ValueError as exc:
+        logger.exception("Refusing to persist the GitHub OAuth token")
+        raise HTTPException(status_code=502, detail="Failed to store the GitHub token") from exc
+    settings.github_token = stored
+    # A new credential must not keep serving responses cached under the
+    # previous identity/scope.
+    clear_github_cache()
+
+
 @router.get("/oauth/device/start")
-async def start_device_flow():
+async def start_device_flow() -> Any:
     """
     Inicia el Device Flow de OAuth para GitHub.
     Retorna el device_code y user_code para que el usuario autorice.
@@ -989,7 +1376,8 @@ async def start_device_flow():
             pass
         raise HTTPException(status_code=400, detail=error_msg) from None
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed to communicate with GitHub: {str(e)}") from e
+        logger.exception("Failed to communicate with GitHub")
+        raise HTTPException(status_code=502, detail="Failed to communicate with GitHub") from e
 
     if data.get("error"):
         raise HTTPException(
@@ -1021,7 +1409,7 @@ async def start_device_flow():
 
 
 @router.post("/oauth/device/polling")
-async def poll_device_code(payload: DevicePollRequest):
+async def poll_device_code(payload: DevicePollRequest) -> Any:
     """
     Hace polling del device_code para obtener el token de acceso.
     Usuario debe autorizar en otro dispositivo first.
@@ -1065,7 +1453,8 @@ async def poll_device_code(payload: DevicePollRequest):
             pass
         raise HTTPException(status_code=400, detail=error_msg) from None
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed to communicate with GitHub: {str(e)}") from e
+        logger.exception("Failed to communicate with GitHub")
+        raise HTTPException(status_code=502, detail="Failed to communicate with GitHub") from e
 
     error = data.get("error")
     if error == "authorization_pending":
@@ -1079,15 +1468,13 @@ async def poll_device_code(payload: DevicePollRequest):
     elif error:
         return {"status": "error", "message": data.get("error_description") or error}
 
-    access_token = data.get("access_token")
-    token_type = data.get("token_type", "bearer")
-    scope = data.get("scope", "")
+    # #2144: persist server-side; only non-secret metadata goes to the browser.
+    _persist_github_token(data.get("access_token"))
 
     return {
         "status": "authorized",
-        "access_token": access_token,
-        "token_type": token_type,
-        "scope": scope,
+        "token_type": data.get("token_type", "bearer"),
+        "scope": data.get("scope", ""),
     }
 
 
@@ -1095,7 +1482,7 @@ async def poll_device_code(payload: DevicePollRequest):
 
 
 @router.get("/oauth/web/start")
-def start_web_flow():
+def start_web_flow() -> Any:
     """
     Inicia el Web Flow de OAuth para GitHub.
     Redirige al usuario a la página de autorización de GitHub.
@@ -1130,11 +1517,12 @@ async def oauth_callback(
     code: str = Query(..., description="Authorization code from GitHub"),
     state: str | None = Query(None, description="State parameter for CSRF protection"),
     error: str | None = Query(None, description="Error from GitHub"),
-):
+) -> Any:
     """
     Callback endpoint para el Web Flow de GitHub OAuth.
     GitHub redirige aquí tras la autorización del usuario.
-    Intercambia el código por un access_token.
+    Intercambia el código por un access_token, que se persiste en
+    GITHUB_TOKEN server-side — nunca se devuelve al navegador (#2144).
     """
     if error:
         raise HTTPException(status_code=400, detail=f"OAuth error: {error}")
@@ -1174,20 +1562,18 @@ async def oauth_callback(
             status_code=400, detail=f"Token exchange failed: {data.get('error_description', data['error'])}"
         )
 
-    access_token = data.get("access_token")
-    token_type = data.get("token_type", "bearer")
-    scope = data.get("scope", "")
+    # #2144: persist server-side; only non-secret metadata goes to the browser.
+    _persist_github_token(data.get("access_token"))
 
     return {
         "status": "authorized",
-        "access_token": access_token,
-        "token_type": token_type,
-        "scope": scope,
+        "token_type": data.get("token_type", "bearer"),
+        "scope": data.get("scope", ""),
     }
 
 
 @router.post("/oauth/revoke")
-async def revoke_token(payload: RevokeTokenRequest | None = None):
+async def revoke_token(payload: RevokeTokenRequest | None = None) -> Any:
     """
     Revoca el token de acceso GitHub configurado.
 
@@ -1222,8 +1608,11 @@ async def revoke_token(payload: RevokeTokenRequest | None = None):
 
 
 @router.get("/oauth/scopes")
-def list_oauth_scopes():
+def list_oauth_scopes() -> Any:
     """
-    Lista los scopes disponibles para OAuth.
+    Lista los scopes solicitados durante OAuth (incluye read:org, #766).
     """
-    return {"scopes": GITHUB_OAUTH_SCOPES}
+    return {
+        "scopes": GITHUB_OAUTH_SCOPES,
+        "descriptions": {s: _GITHUB_SCOPE_DESCRIPTIONS[s] for s in GITHUB_OAUTH_SCOPES},
+    }

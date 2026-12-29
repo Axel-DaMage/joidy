@@ -39,14 +39,14 @@
   {#if items.length === 0}
     <span class="ip-empty">{$t('analyticsPage.insightsEmpty')}</span>
   {:else}
-    <ul class="ip-list" class:roomy={!methodOpen}>
-      {#each items as item, i (item.key + JSON.stringify(item.values ?? {}))}
-        {@const Icon = insightIcon(item.icon)}
+    <ul class={['ip-list', { roomy: !methodOpen }]}>
+      {#each items as item, i (item.id ?? item.key)}
+        {const Icon = $derived(insightIcon(item.icon))}
         <li class="ip-item" style:--c={toneColor(item.tone)} style:--i={i}>
           <span class="ip-icon" aria-hidden="true"><Icon size={18} /></span>
           <div class="ip-body">
             {#if item.stat}<span class="ip-stat">{item.stat}</span>{/if}
-            <span class="ip-text" class:lead={!item.stat}
+            <span class={['ip-text', { lead: !item.stat }]}
               >{$t(`analyticsPage.insights.${item.key}`, { values: item.values })}</span
             >
             {#if item.meter !== undefined}
@@ -61,7 +61,7 @@
   {/if}
 
   {#if methodKey}
-    <div class="ip-method" class:closed={!methodOpen}>
+    <div class={['ip-method', { closed: !methodOpen }]}>
       <button
         type="button"
         class="ip-method-head"

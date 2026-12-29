@@ -11,10 +11,10 @@ import logging
 from calendar import monthrange
 from datetime import UTC, datetime, time, timedelta
 from datetime import date as date_type
-from typing import cast
+from typing import Any, cast
 
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from models.calendar_task import (
     CalendarTask,
     CalendarTaskPriority,
@@ -126,7 +126,9 @@ def _adjust_goal_progress(db: Session, task: CalendarTask, delta: float) -> None
     """
     if task.goal_id is None:
         return
-    goal = db.get(Goal, task.goal_id)
+    # Row lock (#2138): current_value is read-modify-write — concurrent task
+    # toggles against the same goal must serialize on the goal row.
+    goal = db.query(Goal).filter(Goal.id == task.goal_id).with_for_update().first()
     if goal is None:
         return
     if goal.measurement_type != GoalMeasurement.COUNT or goal.tag_id is not None:
@@ -276,6 +278,8 @@ class CalendarTaskOut(BaseModel):
     goal_title: str | None = None
     source: CalendarTaskSource
     google_event_id: str | None
+    # Changes not in Google yet; sent automatically once it is reachable.
+    google_sync_pending: bool = False
     color: str | None
     recurrence: CalendarTaskRecurrence
     reminder_minutes: int | None
@@ -315,6 +319,7 @@ def _task_out(task: CalendarTask) -> CalendarTaskOut:
         goal_title=task.goal.title if task.goal is not None else None,
         source=task.source,
         google_event_id=task.google_event_id,
+        google_sync_pending=task.google_sync_pending,
         color=task.color,
         recurrence=task.recurrence,
         reminder_minutes=task.reminder_minutes,
@@ -340,8 +345,10 @@ def list_tasks(
     end: str | None = None,
     date: str | None = None,
     unscheduled: bool = False,
+    limit: int = Query(default=500, ge=1, le=2000),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-):
+) -> Any:
     query = db.query(CalendarTask)
     if unscheduled:
         query = query.filter(CalendarTask.date.is_(None))
@@ -355,13 +362,16 @@ def list_tasks(
     if end:
         query = query.filter(CalendarTask.date <= _parse_date(end))
     query = query.order_by(CalendarTask.date.asc(), CalendarTask.start_time.asc().nullslast(), CalendarTask.id.asc())
+    # Bounded listing (#2019): the unfiltered query used to return every
+    # task ever created. ``offset`` lets callers page past the default cap.
+    items = query.options(joinedload(CalendarTask.goal)).offset(offset).limit(limit).all()
     # joinedload: _task_out reads task.goal.title for goal_title — avoids an
     # N+1 on range listings (#goal-planning-calendar).
-    return [_task_out(t) for t in query.options(joinedload(CalendarTask.goal)).all()]
+    return [_task_out(t) for t in items]
 
 
 @router.get("/tasks/execution-queue", response_model=list[CalendarTaskOut])
-def execution_queue(date: str | None = None, db: Session = Depends(get_db)):
+def execution_queue(date: str | None = None, db: Session = Depends(get_db)) -> Any:
     """Open tasks for ``date`` (default: today) in execution order (#1234).
 
     Ordering: priority URGENT > HIGH > MEDIUM > LOW, then start_time
@@ -385,7 +395,7 @@ def execution_queue(date: str | None = None, db: Session = Depends(get_db)):
 
 
 @router.post("/tasks", response_model=CalendarTaskOut, status_code=201)
-def create_task(body: CalendarTaskCreate, db: Session = Depends(get_db)):
+def create_task(body: CalendarTaskCreate, db: Session = Depends(get_db)) -> Any:
     _validate_times(body.start_time, body.end_time)
     if body.goal_id is not None and not db.get(Goal, body.goal_id):
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -416,7 +426,7 @@ _GOOGLE_SYNCED_FIELDS = {"title", "date", "start_time", "end_time", "color", "pr
 
 
 @router.patch("/tasks/{task_id}", response_model=CalendarTaskOut)
-def update_task(task_id: int, body: CalendarTaskUpdate, db: Session = Depends(get_db)):
+def update_task(task_id: int, body: CalendarTaskUpdate, db: Session = Depends(get_db)) -> Any:
     task = _get_or_404(db, task_id)
     data = body.model_dump(exclude_unset=True)
     was_done = task.done
@@ -461,7 +471,7 @@ def update_task(task_id: int, body: CalendarTaskUpdate, db: Session = Depends(ge
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: int, db: Session = Depends(get_db)):
+def delete_task(task_id: int, db: Session = Depends(get_db)) -> None:
     task = _get_or_404(db, task_id)
     task_google_sync.unpublish_task(db, task)
     db.delete(task)
@@ -469,7 +479,7 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/tasks/{task_id}/done", response_model=CalendarTaskOut)
-def toggle_done(task_id: int, db: Session = Depends(get_db)):
+def toggle_done(task_id: int, db: Session = Depends(get_db)) -> Any:
     task = _get_or_404(db, task_id)
     was_done = task.done
     task.done = not task.done
@@ -490,7 +500,7 @@ class CalendarTaskDuplicateIn(BaseModel):
 
 
 @router.post("/tasks/{task_id}/duplicate", response_model=CalendarTaskOut, status_code=201)
-def duplicate_task(task_id: int, body: CalendarTaskDuplicateIn | None = None, db: Session = Depends(get_db)):
+def duplicate_task(task_id: int, body: CalendarTaskDuplicateIn | None = None, db: Session = Depends(get_db)) -> Any:
     """Clone a task into a fresh JOIDY row (#1658).
 
     The copy is always a plain joidy task: it never carries ``google_event_id``
@@ -579,7 +589,7 @@ def day_metrics(
     end: str,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
-):
+) -> Any:
     """Aggregate per-day Joidy metrics over ``[start, end]`` (#1658).
 
     Sources: ``xp_events`` (XP + goals + pomodoro count), ``notes`` (created),

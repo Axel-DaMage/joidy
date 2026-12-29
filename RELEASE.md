@@ -97,6 +97,26 @@ release flow does not own it.
 
 For minor/major releases, `CHANGELOG.md` section management (moving `[Unreleased]` to a versioned section) should still be done manually before triggering the release.
 
+## Updating installed stacks (#1967)
+
+Docker images (`d4mag3/joidy-*`) are published separately from the AUR /
+Homebrew / git packages, so upgrading the package alone does not swap the
+images used by already-created containers. The CLI handles this end to end:
+
+- `joidy update` — pulls the latest active-profile images and runs
+  `compose up -d --force-recreate` to apply them in one step. The AUR
+  `post_upgrade` message points users here after `yay -Syu joidy`.
+- `joidy up` and `joidy restart` — compare each locally present image's
+  `RepoDigest` with the registry manifest digest (`docker buildx imagetools
+  inspect`) before starting. Updated images prompt for confirmation on an
+  interactive TTY; non-interactive or offline runs warn and fall back to
+  local images without aborting startup. Set `JOIDY_SKIP_UPDATE_CHECK=1` to
+  skip the check.
+- `joidy restart` recreates containers (`up -d --force-recreate`) instead of
+  `compose restart`, so a previously pulled image is always applied.
+- `joidy pull` remains the explicit "pull only" command and no longer prints
+  "Pull complete" when the pull failed.
+
 ## Changelog format
 
 `CHANGELOG.md` follows the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with these sections:

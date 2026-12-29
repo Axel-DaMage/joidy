@@ -26,7 +26,21 @@ from pathlib import Path
 
 from . import output
 
-STACK_COMMANDS = ("up", "down", "restart", "sleep", "wake", "status", "logs", "backup", "restore", "idle", "pull")
+STACK_COMMANDS = (
+    "up",
+    "update",
+    "down",
+    "restart",
+    "sleep",
+    "wake",
+    "status",
+    "logs",
+    "backup",
+    "restore",
+    "idle",
+    "doctor",
+    "pull",
+)
 
 
 def _project_dir_candidates() -> list[Path]:
@@ -51,15 +65,23 @@ def project_dir() -> Path | None:
 
 
 def find_stack_cli() -> Path | None:
-    """Locate the bash stack CLI without mistaking this Python entry point for it."""
+    """Locate the stack CLI (joidy.sh on POSIX, joidy.ps1 on Windows)."""
     explicit = os.environ.get("JOIDY_STACK_CLI")
     if explicit:
         return Path(explicit) if Path(explicit).exists() else None
 
+    script_names = ("joidy.ps1", "joidy.sh") if sys.platform == "win32" else ("joidy.sh",)
+
     for candidate in _project_dir_candidates():
-        script = candidate / "scripts" / "joidy.sh"
-        if script.is_file():
-            return script
+        for sname in script_names:
+            script = candidate / "scripts" / sname
+            if script.is_file():
+                return script
+
+    if sys.platform == "win32":
+        local_ps1 = Path.home() / ".local" / "bin" / "joidy.ps1"
+        if local_ps1.is_file():
+            return local_ps1
 
     aur = Path("/usr/share/joidy/scripts/joidy.sh")
     if aur.is_file():
@@ -89,12 +111,31 @@ def run(argv: list[str]) -> int:
             "stack CLI not found — set JOIDY_STACK_CLI or JOIDY_DIR, or create ~/.config/joidy/path",
             output.EXIT_USAGE,
         )
+    if script.suffix.lower() == ".ps1":
+        shell = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
+        cmd = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *argv]
+    else:
+        cmd = [str(script), *argv]
     try:
-        proc = subprocess.run([str(script), *argv], check=False)  # noqa: S603
+        proc = subprocess.run(cmd, check=False)  # noqa: S603
     except OSError as exc:
         output.die(f"failed to run stack CLI {script}: {exc}", output.EXIT_ERROR)
         return output.EXIT_ERROR  # unreachable
     return proc.returncode
+
+
+def _resolve_env_file(proj: Path) -> Path | None:
+    """Locate the compose ``.env`` file, matching ``scripts/joidy.sh`` resolution."""
+    if (proj / ".env").is_file():
+        return proj / ".env"
+    cfg_dir = os.environ.get("JOIDY_CONFIG_DIR")
+    if cfg_dir and (Path(cfg_dir) / ".env").is_file():
+        return Path(cfg_dir) / ".env"
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    user_cfg = Path(xdg) / "joidy" if xdg else Path.home() / ".config" / "joidy"
+    if (user_cfg / ".env").is_file():
+        return user_cfg / ".env"
+    return None
 
 
 def status_json() -> None:
@@ -105,9 +146,14 @@ def status_json() -> None:
             "Joidy project dir not found — set JOIDY_DIR or create ~/.config/joidy/path",
             output.EXIT_USAGE,
         )
+    cmd = ["docker", "compose"]
+    env_file = _resolve_env_file(proj)
+    if env_file is not None and env_file != proj / ".env":
+        cmd.extend(["--env-file", str(env_file)])
+    cmd.extend(["ps", "--format", "json"])
     try:
         proc = subprocess.run(  # noqa: S603
-            ["docker", "compose", "ps", "--format", "json"],  # noqa: S607
+            cmd,
             cwd=proj,
             check=False,
             capture_output=True,

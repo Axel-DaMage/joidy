@@ -116,9 +116,7 @@
 {/if}
 
 <div
-  class="unscheduled-tray"
-  class:collapsed={trayCollapsed}
-  class:drop-target={trayDropActive}
+  class={['unscheduled-tray', { collapsed: trayCollapsed, 'drop-target': trayDropActive }]}
   role="region"
   aria-label={$t('calendar.unscheduled')}
   ondragover={onTrayDragOver}
@@ -145,9 +143,7 @@
       <div class="tray-items">
         {#each unscheduledTasks as task (task.id)}
           <div
-            class="tray-task"
-            class:done={task.done}
-            class:dragging={draggedTaskId === task.id}
+            class={['tray-task', { done: task.done, dragging: draggedTaskId === task.id }]}
             role="button"
             tabindex="-1"
             draggable="true"
@@ -155,8 +151,7 @@
             ondragend={onTaskDragEnd}
           >
             <button
-              class="done-btn"
-              class:checked={task.done}
+              class={['done-btn', { checked: task.done }]}
               onclick={() => onToggleDone(task)}
               aria-label={$t('calendar.toggleDone')}
             >
@@ -411,13 +406,13 @@
     color: var(--text-muted);
   }
   .prio-medium {
-    color: var(--accent);
+    color: var(--xp-text);
   }
   .prio-high {
-    color: #e08c3a;
+    color: var(--warning);
   }
   .prio-urgent {
-    color: #d9534f;
+    color: var(--error);
   }
 
   .recur-icon {
@@ -428,7 +423,7 @@
   .done-btn {
     background: transparent;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r);
     width: 18px;
     height: 18px;
     display: flex;
@@ -446,7 +441,7 @@
   .done-btn.checked {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .quick-submit {

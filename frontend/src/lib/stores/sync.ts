@@ -1,4 +1,5 @@
-import { writable } from 'svelte/store';
+import { writable, get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { browser } from '$app/env';
 import { api } from '$lib/api';
 import { showNotification } from './notifications';
@@ -63,7 +64,7 @@ function createSyncStore() {
       const newConflicts = data.conflicts.filter((c) => !notifiedConflictIds.has(c.note_id));
       if (newConflicts.length > 0) {
         showNotification(
-          `${newConflicts.length} conflicto(s) de sincronización pendiente(s)`,
+          get(t)('conflict.pending', { values: { count: newConflicts.length } }),
           'info'
         );
       }
@@ -80,16 +81,23 @@ function createSyncStore() {
     resolution: ConflictResolution,
     mergedContent?: string
   ): Promise<boolean> {
+    // 'merge' without content posts a malformed request — refuse it
+    // client-side (#2151). The modal already gates its resolve button the
+    // same way; this is the store-level backstop.
+    if (resolution === 'merge' && !mergedContent?.trim()) {
+      showNotification(get(t)('conflict.resolveError'), 'error');
+      return false;
+    }
     try {
       await api.sync.resolve(noteId, resolution, mergedContent);
       update(s => ({
         ...s,
         conflicts: s.conflicts.filter(c => c.note_id !== noteId),
       }));
-      showNotification('Conflicto resuelto', 'success');
+      showNotification(get(t)('conflict.resolved'), 'success');
       return true;
     } catch {
-      showNotification('Error al resolver conflicto', 'error');
+      showNotification(get(t)('conflict.resolveError'), 'error');
       return false;
     }
   }

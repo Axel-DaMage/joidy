@@ -19,6 +19,18 @@ from tasks import joidy_daily_writer
 
 logger = logging.getLogger(__name__)
 
+# Bounded retry for transient API/network failures inside calendar_sync_loop (#2048).
+SYNC_MAX_ATTEMPTS = 3
+SYNC_INITIAL_BACKOFF = 2.0  # seconds; exponential backoff: 2s, 4s
+
+
+def _is_transient_error(exc: Exception) -> bool:
+    """Return True for network/transport errors, 429s, and 5xx responses."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        return code == 429 or code >= 500
+    return isinstance(exc, (httpx.HTTPError, OSError))
+
 
 async def trigger_calendar_sync() -> bool:
     """Ask the API to sync Google Calendars once. Returns True on success."""
@@ -51,11 +63,35 @@ async def trigger_calendar_sync() -> bool:
         return True
 
 
-async def calendar_sync_loop():
+async def _run_sync_with_retry(
+    max_attempts: int = SYNC_MAX_ATTEMPTS,
+    initial_backoff: float = SYNC_INITIAL_BACKOFF,
+) -> bool:
+    """Run ``trigger_calendar_sync`` with bounded exponential backoff on transient failures."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            return await trigger_calendar_sync()
+        except Exception as exc:
+            if not _is_transient_error(exc):
+                logger.error("[calendar] Sync failed (non-retryable): %s", exc)
+                return False
+            if attempt >= max_attempts:
+                logger.error("[calendar] Sync failed after %d attempts: %s", max_attempts, exc)
+                return False
+            backoff = initial_backoff * (2 ** (attempt - 1))
+            logger.warning(
+                "[calendar] Sync attempt %d/%d failed: %s — retrying in %.1fs",
+                attempt,
+                max_attempts,
+                exc,
+                backoff,
+            )
+            await asyncio.sleep(backoff)
+    return False
+
+
+async def calendar_sync_loop() -> None:
     """Trigger a Google Calendar sync periodically (first run after one interval)."""
     while True:
         await asyncio.sleep(settings.calendar_sync_interval)
-        try:
-            await trigger_calendar_sync()
-        except Exception as e:
-            logger.error("[calendar] Sync failed: %s", e)
+        await _run_sync_with_retry()

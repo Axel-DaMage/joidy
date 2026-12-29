@@ -2,6 +2,8 @@
 // PUBLIC_API_PORT → VITE_API_URL → hostname:8000, see utils/apiBase.ts,
 // #1487/#1582); SSR uses INTERNAL_API_URL (Docker internal network) when set,
 // otherwise it uses the runtime API URL/port for the native desktop bundle.
+import { get } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { browser } from '$app/env';
 import { PUBLIC_API_PORT, PUBLIC_API_URL } from '$app/env/public';
 import { showNotification } from './stores/notifications';
@@ -56,6 +58,25 @@ if (browser) {
 // In-flight request dedup: identical GET requests share the same promise so
 // multiple components asking for the same resource at once fire one fetch (#350).
 const inflight = new Map<string, Promise<unknown>>();
+
+/**
+ * Dedup key for a GET request: path + caller-supplied headers (sorted so the
+ * key is order-stable). Callers with different header overrides — e.g. a
+ * per-account token — must not share a promise. Returns null when the caller
+ * passes an AbortSignal: an aborted consumer must not kill a request other
+ * callers still await (#2151).
+ */
+function getDedupKey(path: string, opts?: RequestOptions): string | null {
+  if (opts?.signal) return null;
+  const headers = opts?.headers;
+  const headerKey = headers
+    ? Object.keys(headers)
+        .sort()
+        .map((k) => `${k}:${headers[k]}`)
+        .join('|')
+    : '';
+  return `GET ${path} ${headerKey}`;
+}
 
 export interface RequestOptions {
   silent?: boolean;
@@ -115,9 +136,9 @@ async function req<T>(
 
   // Dedup identical concurrent GETs (safe — GET is idempotent). Non-GET
   // requests are never deduped to avoid swallowing mutations.
-  if (method === 'GET') {
-    const key = `GET ${path}`;
-    const existing = inflight.get(key);
+  const dedupKey = method === 'GET' ? getDedupKey(path, opts) : null;
+  if (dedupKey) {
+    const existing = inflight.get(dedupKey);
     if (existing) return existing as Promise<T>;
   }
 
@@ -156,7 +177,7 @@ async function req<T>(
         if (!isHandlingLogout) {
           isHandlingLogout = true;
           session.logout();
-          showNotification('Sesión expirada. Por favor, vuelve a iniciar sesión.', 'error');
+          showNotification(get(t)('apiErrors.sessionExpired'), 'error');
         }
         throw new Error(`API ${method} ${path} → 401 Unauthorized`);
       }
@@ -165,17 +186,24 @@ async function req<T>(
         const raw = await res.text().catch(() => res.statusText);
         // Parse JSON error bodies to extract a human-readable message instead
         // of showing raw JSON like {"detail":"VAPID not configured"} (#252).
-        let userMsg = raw || res.statusText || 'Error desconocido';
+        let userMsg = raw || res.statusText || get(t)('apiErrors.unknown');
         try {
           const parsed = JSON.parse(raw);
-          userMsg = parsed.detail || parsed.message || parsed.error || raw;
+          // detail may be a structured object (e.g. the GitHub re-auth signal:
+          // {reauth_required, required_scope, message}, #766) — prefer its
+          // human-readable message over dumping JSON at the user.
+          const detail = parsed.detail;
+          userMsg =
+            typeof detail === 'string'
+              ? detail
+              : (detail?.message ?? parsed.message ?? parsed.error ?? raw);
         } catch {
           /* not JSON, use raw text */
         }
 
         // Map non-actionable server errors to friendlier messages
         if (res.status === 502 || res.status === 503) {
-          userMsg = 'El servicio no está disponible temporalmente.';
+          userMsg = get(t)('apiErrors.unavailable');
         }
 
         if (!silent) {
@@ -186,13 +214,21 @@ async function req<T>(
         // the message string (#45).
         const err = new Error(
           `API ${method} ${path} → ${res.status}: ${raw}`
-        ) as Error & { status?: number };
+        ) as Error & { status?: number; reauthRequired?: boolean };
         err.status = res.status;
+        // GitHub answers 428 when the stored token predates the read:org
+        // scope — callers route the user through OAuth re-auth (#766).
+        if (res.status === 428) err.reauthRequired = true;
         throw err;
       }
 
-      if (res.status === 204) return undefined as T;
-      return res.json();
+      // Guard the success-path parse: a 2xx may legitimately have an empty
+      // body (204/205) or a non-JSON body (a proxy's HTML error page) —
+      // res.json() on those throws a bare SyntaxError that skips the
+      // friendly error mapping (#2151). Empty resolves to undefined; a
+      // 204 that still carries a body gets parsed rather than dropped.
+      const text = await res.text();
+      return (text ? JSON.parse(text) : undefined) as T;
     } catch (error) {
       // AbortError is expected when a component unmounts mid-request — don't
       // show a network error notification for it (#350).
@@ -204,16 +240,15 @@ async function req<T>(
           err.message.includes('Failed to fetch') ||
           err.message.includes('fetch failed'))
       ) {
-        showNotification('Error de red. No se pudo conectar con el servidor.', 'error');
+        showNotification(get(t)('apiErrors.network'), 'error');
       }
       throw error;
     }
   };
 
-  if (method === 'GET') {
-    const key = `GET ${path}`;
-    const p = exec().finally(() => inflight.delete(key));
-    inflight.set(key, p);
+  if (dedupKey) {
+    const p = exec().finally(() => inflight.delete(dedupKey));
+    inflight.set(dedupKey, p);
     return p;
   }
 
@@ -231,6 +266,45 @@ function spotifyOpts(token?: string | null): RequestOptions {
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
+
+export interface NoteShare {
+  id: number;
+  note_id: number;
+  share_token: string;
+  role: 'viewer' | 'editor';
+  label: string | null;
+  created_at: string | null;
+  expires_at: string | null;
+  expired: boolean;
+  /** Absolute share link built from the server's ``public_url`` setting;
+   *  null when unconfigured — fall back to window.location.origin. */
+  share_url: string | null;
+}
+
+export interface CollaboratorInfo {
+  id: string;
+  name: string;
+  color: string;
+  role: 'owner' | 'editor' | 'viewer';
+}
+
+export interface SharedNoteResponse {
+  note: {
+    id: number;
+    title: string;
+    content: string;
+    tags: string[];
+    created_at: string | null;
+    updated_at: string | null;
+  };
+  role: 'viewer' | 'editor';
+  share_token: string;
+  label: string | null;
+  /** Guest-facing Yjs WebSocket base URL derived server-side
+   *  (PUBLIC_YJS_URL → public_url → null); null means "use the
+   *  browser-hostname fallback" (#771 remote collaborators). */
+  collab_ws_url: string | null;
+}
 
 export interface Note {
   id: number;
@@ -614,6 +688,8 @@ export interface GmailAttachmentMeta {
   mime_type: string | null;
   size: number | null;
   part_id: string | null;
+  /** Content-ID header (angle brackets stripped) — matches cid: image refs. */
+  content_id: string | null;
 }
 
 export interface GmailMessage extends GmailMessageSummary {
@@ -667,6 +743,18 @@ export interface GmailMessageActionResult {
   label_ids: string[];
 }
 
+/** users.labels resource (#2090) — backs the mailbox rail in /gmail. */
+export interface GmailLabel {
+  id: string | null;
+  name: string | null;
+  /** Gmail labelType: "system" or "user". */
+  type: string | null;
+  messages_total: number | null;
+  messages_unread: number | null;
+  threads_total: number | null;
+  threads_unread: number | null;
+}
+
 export interface CalendarEvent {
   google_id: string;
   calendar_id: string;
@@ -710,6 +798,8 @@ export interface CalendarTask {
   goal_title: string | null;
   source: 'JOIDY' | 'GOOGLE';
   google_event_id: string | null;
+  /** Not in Google yet; the API sends it once Google is reachable. */
+  google_sync_pending: boolean;
   color: string | null;
   recurrence: CalendarTaskRecurrence;
   /** Minutes before start_time to remind at; null = no reminder. */
@@ -1479,6 +1569,31 @@ export const api = {
         limit,
         threshold,
       }),
+    collaborators: (id: number) =>
+      req<{
+        note_id: number;
+        collaborators: CollaboratorInfo[];
+        count: number;
+        yjs_available: boolean;
+      }>('GET', `/notes/${id}/collaborators`),
+    listShares: (id: number) =>
+      req<{ note_id: number; shares: NoteShare[] }>('GET', `/notes/${id}/shares`),
+    createShare: (
+      id: number,
+      data: { role: 'viewer' | 'editor'; label?: string | null; expires_at?: string | null }
+    ) => req<NoteShare>('POST', `/notes/${id}/shares`, data),
+    updateShare: (
+      id: number,
+      shareId: number,
+      data: { role?: 'viewer' | 'editor'; label?: string | null }
+    ) => req<NoteShare>('PATCH', `/notes/${id}/shares/${shareId}`, data),
+    deleteShare: (id: number, shareId: number) =>
+      req<{ status: string; note_id: number; share_id: number }>(
+        'DELETE',
+        `/notes/${id}/shares/${shareId}`
+      ),
+    getShared: (shareToken: string) =>
+      req<SharedNoteResponse>('GET', `/notes/shared/${encodeURIComponent(shareToken)}`),
   },
 
   tags: {
@@ -1578,11 +1693,6 @@ export const api = {
     streak: () => req<{ current_streak: number; best_streak: number }>('GET', '/goals/streak'),
     resolveRemoval: (id: number, action: 'delete' | 'manual' | 'cancel') =>
       req<Goal | { status: string }>('POST', `/goals/${id}/resolve-removal`, { action }),
-    executionQueue: (context: 'auto' | 'morning' | 'night' = 'auto') =>
-      req<{ context: GoalContext; generated_at: string; items: Goal[] }>(
-        'GET',
-        `/goals/execution-queue?context=${context}`
-      ),
     getContent: (id: number) =>
       req<{
         title: string;
@@ -1716,8 +1826,9 @@ export const api = {
 
   // ── Gmail API (#42) — native Gmail client.
   // Errors: 401/403 → Google reconnect (scope bump), 404, 429, 413 attachment.
-  // `accountId` scopes any call to one connected mailbox's credentials (#1659);
-  // omitting it keeps the legacy shared-Google-connection behavior.
+  // `accountId` scopes any call to one connected mailbox's credentials (#1659).
+  // `status` also accepts no accountId for the aggregate view used by Settings
+  // (connected flag + the full accounts list); data calls are always scoped.
   gmail: {
     status: (accountId?: number) =>
       req<GmailStatus>(
@@ -1754,6 +1865,12 @@ export const api = {
       if (params.accountId) qs.set('account_id', String(params.accountId));
       return req<GmailMessageList>('GET', `/integrations/gmail/messages?${qs.toString()}`, undefined, { providerAuth: true });
     },
+    /** Mailbox labels (system + user) with unread counters (#2090). Older
+     * backends 404 — callers degrade gracefully (no user labels / counts). */
+    labels: (accountId?: number) =>
+      req<GmailLabel[]>(
+        'GET',
+        `/integrations/gmail/labels${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     get: (id: string, accountId?: number) =>
       req<GmailMessage>(
         'GET',
@@ -1787,6 +1904,15 @@ export const api = {
       req<GmailMessageActionResult>(
         'POST',
         `/integrations/gmail/messages/${encodeURIComponent(id)}/unread${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    /** Star toggle (#2090) — absent on older backends (404 → hide the control). */
+    star: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/star${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
+    unstar: (id: string, accountId?: number) =>
+      req<GmailMessageActionResult>(
+        'POST',
+        `/integrations/gmail/messages/${encodeURIComponent(id)}/unstar${accountId ? `?account_id=${accountId}` : ''}`, undefined, { providerAuth: true }),
     watchStatus: (accountId?: number) =>
       req<{ configured: boolean; state: GmailWatchState | null }>(
         'GET',
@@ -1861,22 +1987,33 @@ export const api = {
       handlers: ChatStreamHandlers,
       signal?: AbortSignal
     ): Promise<ChatJsonResult> => {
-      const token = getToken();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const doFetch = () => {
+        const token = getToken();
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        return fetch(`${BASE}/ai/chat/stream`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ messages, session_id: sessionId }),
+          signal,
+        });
+      };
 
-      const res = await fetch(`${BASE}/ai/chat/stream`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ messages, session_id: sessionId }),
-        signal,
-      });
+      let res = await doFetch();
+
+      // Mirror req()'s 401 flow: an access token that expired mid-request gets
+      // one silent refresh + retry before the session is declared dead —
+      // previously a still-valid refresh token force-logged the user out
+      // mid-conversation (#2149).
+      if (res.status === 401 && (await refreshAccessToken())) {
+        res = await doFetch();
+      }
 
       if (res.status === 401) {
         if (!isHandlingLogout) {
           isHandlingLogout = true;
           session.logout();
-          showNotification('Sesión expirada. Por favor, vuelve a iniciar sesión.', 'error');
+          showNotification(get(t)('apiErrors.sessionExpired'), 'error');
         }
         throw new Error('API POST /ai/chat/stream → 401 Unauthorized');
       }
@@ -1978,13 +2115,215 @@ export const api = {
         undefined,
         opts
       ),
-    repos: (opts?: RequestOptions) =>
-      req<{ repos: { id: number; name: string; full_name: string; color: string }[] }>(
-        'GET',
-        '/integrations/github/repos',
+    // State changes (closed/merged) since a timestamp — backs the status-bar
+    // digest pill. `involves:` + `closed:>=` server-side so the user's own
+    // merged PRs and older items are covered, unlike the assigned lists.
+    activity: (
+      since: string,
+      opts?: RequestOptions
+    ) =>
+      req<{
+        prs: {
+          id: number;
+          number: number;
+          title: string;
+          repo: string;
+          url: string;
+          state: string;
+          draft: boolean;
+          merged_at?: string | null;
+          closed_at?: string | null;
+          updated_at: string;
+          author?: string;
+        }[];
+        issues: {
+          id: number;
+          number: number;
+          title: string;
+          repo: string;
+          url: string;
+          state: string;
+          closed_at?: string | null;
+          updated_at: string;
+          author?: string;
+        }[];
+      }>('GET', `/integrations/github/activity?since=${encodeURIComponent(since)}`,
         undefined,
         opts
       ),
+    repos: (optsOrPage?: RequestOptions | number, perPage: number = 30, opts?: RequestOptions) => {
+      const isPage = typeof optsOrPage === 'number';
+      const page = isPage ? optsOrPage : 1;
+      const reqOpts = isPage ? opts : optsOrPage;
+      const query = isPage ? `?page=${page}&per_page=${perPage}` : '';
+      return req<{
+        repos: {
+          id: number;
+          name: string;
+          full_name: string;
+          description?: string | null;
+          private?: boolean;
+          url?: string;
+          default_branch?: string;
+          stargazers_count?: number;
+          updated_at?: string;
+          color: string;
+        }[];
+      }>('GET', `/integrations/github/repos${query}`, undefined, reqOpts);
+    },
+    // GitHub Organizations (#766): org endpoints answer 428 with
+    // {detail: {reauth_required: true}} when the stored token predates the
+    // read:org scope — callers should route through the OAuth flow again.
+    orgs: (opts?: RequestOptions) =>
+      req<{
+        orgs: {
+          login: string;
+          id: number;
+          avatar_url: string | null;
+          avatarUrl: string | null;
+          name: string | null;
+          description: string | null;
+          url: string | null;
+        }[];
+      }>('GET', '/integrations/github/orgs', undefined, opts),
+    orgDetails: (org: string, opts?: RequestOptions) =>
+      req<{
+        org: {
+          login: string;
+          id: number;
+          name: string | null;
+          description: string | null;
+          avatar_url: string | null;
+          avatarUrl: string | null;
+          html_url: string | null;
+          blog: string | null;
+          location: string | null;
+          public_repos?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+      }>('GET', `/integrations/github/orgs/${encodeURIComponent(org)}`, undefined, opts),
+    orgRepos: (org: string, page: number = 1, perPage: number = 30, opts?: RequestOptions) =>
+      req<{
+        repos: {
+          id: number;
+          name: string;
+          full_name: string;
+          description: string | null;
+          private: boolean;
+          url: string;
+          default_branch: string;
+          stargazers_count?: number;
+          updated_at: string;
+          color: string;
+        }[];
+      }>(
+        'GET',
+        `/integrations/github/orgs/${encodeURIComponent(org)}/repos?page=${page}&per_page=${perPage}`,
+        undefined,
+        opts
+      ),
+    orgRepoBranches: (org: string, repo: string, opts?: RequestOptions) =>
+      req<{ branches: { name: string; protected: boolean; commit_sha: string | null }[] }>(
+        'GET',
+        `/integrations/github/orgs/${encodeURIComponent(org)}/repos/${encodeURIComponent(repo)}/branches`,
+        undefined,
+        opts
+      ),
+    // Vault Git Sync (#768 / #769): links a GitHub repo as the vault remote
+    // and exposes manual pull/push/commit triggers + status.
+    vault: {
+      link: (repoUrl: string, branch?: string | null, opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          } | null;
+        }>(
+          'POST',
+          '/vault/git/link',
+          { repo_url: repoUrl, branch: branch ?? null },
+          opts
+        ),
+      unlink: (opts?: RequestOptions) =>
+        req<{ ok: boolean; detail: string; lastSync: null }>(
+          'DELETE',
+          '/vault/git/link',
+          undefined,
+          opts
+        ),
+      status: (opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          linked: boolean;
+          repo_url: string | null;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          };
+          worker?: Record<string, unknown>;
+        }>('GET', '/vault/git/status', undefined, opts),
+      pull: (opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          } | null;
+        }>('POST', '/vault/git/pull', undefined, opts),
+      push: (opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          } | null;
+        }>('POST', '/vault/git/push', undefined, opts),
+      commit: (message?: string, opts?: RequestOptions) =>
+        req<{
+          ok: boolean;
+          detail: string;
+          lastSync: {
+            branch: string | null;
+            ahead: number;
+            behind: number;
+            dirty: boolean;
+            conflict_state: string | null;
+            last_commit_at: string | null;
+            last_push_at: string | null;
+            last_pull_at: string | null;
+          } | null;
+        }>('POST', '/vault/git/commit', message ? { message } : {}, opts),
+    },
     startDeviceAuth: () =>
       req<{
         poll_token: string;
@@ -1996,7 +2335,7 @@ export const api = {
       }>('GET', '/integrations/github/oauth/device/start'),
     pollDeviceCode: (pollToken: string) =>
       req<
-        | { status: 'authorized'; access_token: string; token_type: string; scope: string }
+        | { status: 'authorized'; token_type: string; scope: string }
         | { status: 'pending' | 'slowdown' | 'expired' | 'denied'; message: string }
       >('POST', '/integrations/github/oauth/device/polling', { poll_token: pollToken }),
     startWebFlow: () =>
@@ -2005,19 +2344,38 @@ export const api = {
         '/integrations/github/oauth/web/start'
       ),
     oauthCallback: (code: string, state?: string) =>
-      req<{ status: string; access_token: string; token_type: string; scope: string }>(
+      req<{ status: string; token_type: string; scope: string }>(
         'GET',
         `/integrations/github/oauth/callback?code=${encodeURIComponent(code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`
       ),
     revoke: () => req<{ status: string }>('POST', '/integrations/github/oauth/revoke'),
+    initVaultRepo: (payload: {
+      name: string;
+      description?: string;
+      private?: boolean;
+      org?: string;
+      branch?: string;
+      commit_message?: string;
+      auto_push?: boolean;
+    }) =>
+      req<{
+        ok: boolean;
+        partial: boolean;
+        repoUrl: string;
+        cloneUrl: string;
+        fullName: string;
+        branch: string;
+        commitSha: string | null;
+        pushed: boolean;
+        remote: string;
+        gitignoreCreated: boolean;
+        failedStep: string | null;
+        detail: string;
+      }>('POST', '/integrations/github/vault/init-repo', payload),
   },
 
   google: {
     authUrl: () => req<{ url: string }>('GET', '/integrations/google/auth'),
-    connect: (code: string) =>
-      req<{ status: string; scope: string | null }>('POST', '/integrations/google/connect', {
-        code,
-      }),
     status: () => req<{ connected: boolean }>('GET', '/integrations/google/status'),
     disconnect: () => req<{ status: string }>('POST', '/integrations/google/disconnect'),
     gmail: (maxResults = 10) =>
@@ -2238,7 +2596,12 @@ export const api = {
         embedding_model: string | null;
         app_env: string | null;
         vault_inbox_folder: string | null;
+        public_url: string | null;
         ritual_day_cutoff_hour: string | null;
+        git_sync_enabled: string | null;
+        git_sync_commit_interval: string | null;
+        git_sync_push_interval: string | null;
+        git_sync_merge_strategy: string | null;
         configured_keys: string[];
       }>('GET', '/config', undefined, opts),
     update: (data: {
@@ -2246,6 +2609,7 @@ export const api = {
       obsidian_vault_path?: string;
       daily_notes_folder?: string;
       vault_inbox_folder?: string;
+      public_url?: string;
       vault_objectives_folder?: string;
       vault_skills_folder?: string;
       github_token?: string;
@@ -2263,6 +2627,10 @@ export const api = {
       telegram_bot_token?: string;
       telegram_allowed_user_id?: string;
       ritual_day_cutoff_hour?: string;
+      git_sync_enabled?: string;
+      git_sync_commit_interval?: string;
+      git_sync_push_interval?: string;
+      git_sync_merge_strategy?: string;
     }) =>
       req<{
         status: string;
@@ -2659,4 +3027,108 @@ export const api = {
     exportRules: () => req<FocusRulesExportDto>('GET', '/focus/rules/export', undefined, { silent: true }),
     importRules: (payload: unknown) => req<FocusRuleSetDto>('POST', '/focus/rules/import', payload),
   },
+  vaultGit: {
+    getConditions: (vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'GET',
+        `/vault/git/conditions?vault_id=${encodeURIComponent(vaultId)}`,
+        undefined,
+        { silent: true }
+      ),
+    updateConditions: (data: GitSyncConditionsPatch, vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'PUT',
+        `/vault/git/conditions?vault_id=${encodeURIComponent(vaultId)}`,
+        data
+      ),
+    resetConditions: (vaultId = 'default') =>
+      req<GitSyncConditions>(
+        'POST',
+        `/vault/git/conditions/reset?vault_id=${encodeURIComponent(vaultId)}`,
+        {}
+      ),
+    getStatus: (vaultId = 'default') =>
+      req<VaultGitStatusResponse>(
+        'GET',
+        `/vault/git/status?vault_id=${encodeURIComponent(vaultId)}`,
+        undefined,
+        { silent: true }
+      ),
+    getGitignore: () =>
+      req<VaultGitignoreResponse>('GET', '/vault/git/gitignore', undefined, { silent: true }),
+    updateGitignore: (data: { content: string }) =>
+      req<VaultGitignoreResponse>('PUT', '/vault/git/gitignore', data),
+  },
 };
+
+export interface AutoCommitConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onChanges: number | null;
+  onSave: boolean;
+  onIdleSec: number | null;
+}
+
+export interface AutoPushConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onCommit: boolean;
+  onCommits: number | null;
+}
+
+export interface AutoPullConditions {
+  enabled: boolean;
+  intervalMin: number | null;
+  onStartup: boolean;
+  beforePush: boolean;
+}
+
+export interface GitSyncConditions {
+  autoCommit: AutoCommitConditions;
+  autoPush: AutoPushConditions;
+  autoPull: AutoPullConditions;
+  commitMessage: string;
+  ignoreObsidianGitConfig: boolean;
+}
+
+export interface GitSyncConditionsPatch {
+  autoCommit?: Partial<AutoCommitConditions>;
+  autoPush?: Partial<AutoPushConditions>;
+  autoPull?: Partial<AutoPullConditions>;
+  commitMessage?: string;
+  ignoreObsidianGitConfig?: boolean;
+}
+
+export interface VaultGitignoreResponse {
+  content: string;
+  exists: boolean;
+}
+
+export interface VaultGitSchedule {
+  next_commit_in_sec: number | null;
+  next_push_in_sec: number | null;
+  pending_changes: number;
+  pending_commits: number;
+}
+
+export interface VaultGitStatusResponse {
+  ok: boolean;
+  linked: boolean;
+  repo_url: string | null;
+  detail: string;
+  lastSync: {
+    branch: string | null;
+    ahead: number;
+    behind: number;
+    dirty: boolean;
+    conflict_state: string | null;
+    last_commit_at: string | null;
+    last_push_at: string | null;
+    last_pull_at: string | null;
+  };
+  worker?: {
+    enabled?: boolean;
+    obsidian_git_detected?: boolean;
+    schedule?: VaultGitSchedule;
+  };
+}

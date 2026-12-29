@@ -5,6 +5,7 @@ export interface SystemConfig {
   obsidian_vault_path: string;
   daily_notes_folder: string;
   vault_inbox_folder: string;
+  public_url: string;
   vault_objectives_folder: string;
   vault_skills_folder: string;
   github_token: string;
@@ -20,4 +21,8 @@ export interface SystemConfig {
   embedding_model: string;
   telegram_bot_token: string;
   telegram_allowed_user_id: string;
+  git_sync_enabled: string;
+  git_sync_commit_interval: string;
+  git_sync_push_interval: string;
+  git_sync_merge_strategy: string;
 }

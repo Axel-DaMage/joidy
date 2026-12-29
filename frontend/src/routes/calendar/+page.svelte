@@ -12,7 +12,6 @@
   import { showNotification } from '$lib/stores/notifications';
   import { appHeaderTabs } from '$lib/stores/appHeader';
   import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
-  import { requestNotificationPermission } from '$lib/utils/taskReminders';
   import {
     buildItemsByDay,
     loadCalendarPrefs,
@@ -33,9 +32,7 @@
   import CalendarToolbar from '$lib/components/calendar/CalendarToolbar.svelte';
   import PlannerRail from '$lib/components/calendar/PlannerRail.svelte';
   import LockedGoalsRail from '$lib/components/calendar/LockedGoalsRail.svelte';
-  import DayDetailPanel, {
-    type QuickAddPayload,
-  } from '$lib/components/calendar/DayDetailPanel.svelte';
+  import DayDetailPanel from '$lib/components/calendar/DayDetailPanel.svelte';
   import EventEditor from '$lib/components/calendar/EventEditor.svelte';
   import { CalendarDays, CalendarRange, CalendarClock, ListTodo, Calendar, RefreshCw, Settings } from '$lib/icons';
   import EmptyState from '$lib/components/EmptyState.svelte';
@@ -151,11 +148,13 @@
   const editor = createEventEditor({
     data,
     getDefaultDate: () => selectedDay ?? todayKey,
-    getAnchorKey: () => anchorKey,
+    // Ritual blocks land on the day the user sees selected, not on the
+    // persisted navigation cursor.
+    getAnchorKey: () => (locked ? (selectedDay ?? todayKey) : anchorKey),
   });
   const dnd = createCalendarDnd({
     data,
-    onLockedGoalDrop: (goal) => editor.openForGoal(goal),
+    onLockedGoalDrop: (goal, startTime) => editor.openForGoal(goal, startTime),
   });
   const plan = createPlanSuggestions({
     data,
@@ -338,27 +337,7 @@
     persistPrefs();
   }
 
-  // ── Quick-add handlers (forms live in DayDetailPanel / PlannerRail) ────────
-  async function quickAddTask(payload: QuickAddPayload): Promise<boolean> {
-    if (!selectedDay) return false;
-    try {
-      await data.createTask({
-        title: payload.title,
-        date: selectedDay,
-        start_time: payload.time ? `${payload.time}:00` : null,
-        priority: payload.priority,
-        recurrence: payload.recurrence,
-        reminder_minutes: payload.reminder,
-      });
-      if (payload.reminder !== null) void requestNotificationPermission();
-      return true;
-    } catch (e) {
-      logger.error(e);
-      showNotification($t('calendar.taskAddError'), 'error');
-      return false;
-    }
-  }
-
+  // ── Quick-add handlers (the form lives in PlannerRail) ────────
   async function addUnscheduled(title: string): Promise<boolean> {
     try {
       await data.createTask({ title, date: null });
@@ -464,9 +443,21 @@
   });
 
   onMount(() => {
+    // Entering the page always lands on today: the persisted cursor/selected
+    // day only matter for in-session navigation — a selection saved days ago
+    // must not greet the user on return. A ?date= deep-link still wins
+    // because consumeDateParam runs right after.
+    if (!locked) {
+      anchorKey = currentDayKey();
+      selectedDay = currentDayKey();
+    }
     // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
     // consume a direct-load deep-link here (same caveat as routes/notes).
     consumeDateParam(page.url);
+    // Stale-while-revalidate: paint the last fetched slice for this range
+    // before the network round-trips so re-entry never flashes a blank
+    // loading state; refresh() below revalidates in the background.
+    data.hydrateFromCache();
     void (async () => {
       await data.refresh();
       await data.loadAuxiliary();
@@ -553,7 +544,7 @@
     <div class="planner-body">
       <!-- Left rail: calendar filters + unscheduled tray (normal mode), or
            the ritual's chosen-goal placement list (locked mode, #1812). -->
-      <aside class="planner-rail" class:locked-rail={locked}>
+      <aside class={['planner-rail', { 'locked-rail': locked }]}>
         {#if locked}
           <LockedGoalsRail
             goals={lockedGoals}
@@ -618,12 +609,14 @@
               key,
               label: `${$t(`calendar.weekDays.${(parseLocalDate(key).getDay() + 6) % 7}`)} ${parseLocalDate(key).getDate()}`,
             }))}
+            draggedTask={dnd.task}
             {...gridProps}
           />
         {:else if currentView === 'day'}
           <TimeGrid
             columns={[{ key: anchorKey, label: rangeLabel }]}
             showHeader={false}
+            draggedTask={dnd.task}
             {...gridProps}
           />
         {:else if currentView === 'agenda'}
@@ -645,6 +638,7 @@
             {todayKey}
             {selectedDay}
             metricsByDay={metricsMap}
+            {itemsByDay}
             onSelectDay={(key) => {
               selectedDay = key;
               jumpToMonth(parseLocalDate(key).getMonth(), key);
@@ -670,8 +664,7 @@
         onRemoveTask={(task) => void data.removeTask(task)}
         onRemoveGoogleEvent={(event) => void data.removeGoogleEvent(event)}
         onGoalFromEvent={(seed) => (goalFromEventSeed = seed)}
-        onQuickAdd={quickAddTask}
-        onOpenFullEditor={() => editor.openCreate()}
+        onCreate={() => editor.openCreate(selectedDay)}
       />
     </div>
 
@@ -686,6 +679,7 @@
       initialTitle={editor.initialTitle}
       goals={locked ? lockedGoals : data.goals}
       connected={data.status?.connected ?? false}
+      googleDisconnected={data.status?.connected === false && (data.status.calendars > 0 || data.status.cached_events > 0)}
       saving={editor.saving}
       onClose={editor.close}
       onSaveTask={editor.saveTask}

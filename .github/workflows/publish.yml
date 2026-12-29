@@ -21,11 +21,12 @@ jobs:
   docker:
     name: Docker Hub
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
       matrix:
-        service: [api, frontend, ai-service, worker]
+        service: [api, frontend, ai-service, worker, yjs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -74,6 +75,7 @@ jobs:
   homebrew:
     name: Homebrew
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     if: github.event_name == 'release' || inputs.version != ''
     permissions:
       contents: read
@@ -145,6 +147,7 @@ jobs:
   sbom:
     name: SBOM & Third-Party Notices
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: docker
     permissions:
       contents: write # gh release upload
@@ -177,7 +180,7 @@ jobs:
 
       # oras reads the docker config written by docker/login-action above,
       # so no separate registry login is needed for `oras attach`.
-      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
         with:
           version: '1.3.6'
 
@@ -270,6 +273,7 @@ jobs:
   sign:
     name: Cosign keyless image signing
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: docker
     # No `if` gate: whatever the docker job pushed gets signed — release
     # tags on `release`, :latest on a bare dispatch. The digest logic
@@ -281,7 +285,7 @@ jobs:
       id-token: write
     strategy:
       matrix:
-        service: [api, frontend, ai-service, worker]
+        service: [api, frontend, ai-service, worker, yjs]
     env:
       VERSION: ${{ inputs.version || github.ref_name }}
       DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}

@@ -14,6 +14,7 @@ import logging
 import re
 import sqlite3
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,6 +73,30 @@ _fingerprints: dict[str, _Fingerprint] = {}
 # Set by the worker's signal handler to trigger a graceful two-phase shutdown:
 # stop accepting new filesystem events, then let in-flight writes finish (#371).
 shutdown_event: asyncio.Event = asyncio.Event()
+
+# Optional listeners notified of every raw vault change (including non-.md
+# paths) — the git sync watcher uses this to trigger debounced commits (#768).
+# Listener exceptions are swallowed so a bad listener can never break the
+# watch loop or its crash-recovery guarantees.
+_vault_event_listeners: list[Callable[[str, Change], None]] = []
+
+
+def register_vault_event_listener(listener: Callable[[str, Change], None]) -> None:
+    """Register ``listener(path, change_type)`` for every raw vault event.
+
+    Idempotent: supervised task restarts re-register the same listener, so
+    duplicates are skipped instead of multiplying notifications.
+    """
+    if listener not in _vault_event_listeners:
+        _vault_event_listeners.append(listener)
+
+
+def _notify_vault_event_listeners(path: str, change_type: Change) -> None:
+    for listener in _vault_event_listeners:
+        try:
+            listener(path, change_type)
+        except Exception:
+            logger.warning("[vault] Vault event listener raised on %s", _log_name(path), exc_info=False)
 
 
 async def _get_file_lock(path: str) -> asyncio.Lock:
@@ -881,7 +906,7 @@ async def _fetch_known_source_paths(client: httpx.AsyncClient) -> set[str] | Non
     return None
 
 
-async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str):
+async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) -> None:
     """On startup, import all user-editable .md files."""
     # Same validation as live events: skips dirs named *.md and symlinks
     # (Obsidian does not index them either) and anything resolving outside
@@ -930,7 +955,7 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str):
 
     semaphore = asyncio.Semaphore(BATCH_CONCURRENCY)
 
-    async def process_file(filepath: Path):
+    async def process_file(filepath: Path) -> None:
         async with semaphore:
             await import_or_update_note(filepath, client, token, bulk_import=True)
 
@@ -956,7 +981,7 @@ async def _process_batch(
     token: str,
     event_log: PersistentEventLog,
     in_flight: set[asyncio.Task] | None = None,
-):
+) -> None:
     """Process one deduped batch of vault events.
 
     Shared by the live consumer and by startup replay (#1302): events
@@ -1026,7 +1051,7 @@ async def _process_batch(
     # initial_scan uses for the same reason.
     semaphore = asyncio.Semaphore(BATCH_CONCURRENCY)
 
-    async def process(path: str, change_type: Change):
+    async def process(path: str, change_type: Change) -> None:
         async with semaphore:
             # Re-validate queued paths: the awatch producer filters events
             # before enqueue, but persisted replays and direct queue
@@ -1082,7 +1107,7 @@ async def _process_batch(
                         type(exc).__name__,
                     )
 
-    async def process_rename(old_path: str, new_path: str):
+    async def process_rename(old_path: str, new_path: str) -> None:
         async with semaphore:
             if not _is_valid_vault_path(new_path, Change.added, _vault_root()):
                 logger.warning("[vault] Skipping invalid rename target %s", _log_name(new_path))
@@ -1136,7 +1161,7 @@ async def _consume_vault_events(
     client: httpx.AsyncClient,
     token: str,
     event_log: PersistentEventLog,
-):
+) -> None:
     _in_flight: set[asyncio.Task] = set()
     while True:
         if shutdown_event.is_set():
@@ -1205,7 +1230,7 @@ def _replay_pending_events(
     return accepted
 
 
-async def watch_vault():
+async def watch_vault() -> None:
     set_correlation_id(f"worker-{uuid.uuid4().hex[:12]}")
     vault_path = Path(settings.vault_path)
     if not vault_path.exists():
@@ -1260,6 +1285,7 @@ async def watch_vault():
                             break
                         retry_delay = 1.0
                         for change_type, path in changes:
+                            _notify_vault_event_listeners(path, change_type)
                             if not _is_valid_vault_path(path, change_type, vault_path):
                                 continue
                             event_log.add(path, change_type)

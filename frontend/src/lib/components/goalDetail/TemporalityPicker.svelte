@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import type { Goal } from '$lib/api';
 
   const TEMPORALITIES: Goal['temporality'][] = ['DAILY', 'WEEKLY', 'MONTHLY', 'ANNUAL', 'ONEOFF'];
@@ -12,8 +13,8 @@
 
 <div class="ng-freq-grid">
   {#each TEMPORALITIES as temp (temp)}
-    <button class="ng-freq-btn" class:active={value === temp} onclick={() => value = temp}>
-      {temp === 'DAILY' ? 'Diario' : temp === 'WEEKLY' ? 'Semanal' : temp === 'MONTHLY' ? 'Mensual' : temp === 'ANNUAL' ? 'Anual' : 'Único'}
+    <button class={['ng-freq-btn', { active: value === temp }]} onclick={() => value = temp}>
+      {$t(`goalsPage.temporality.${temp}`)}
     </button>
   {/each}
 </div>
@@ -30,7 +31,7 @@
     font-size: 12px;
     background: var(--surface-hover);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
     transition: all 0.2s;

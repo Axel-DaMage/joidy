@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from 'svelte-i18n';
   import { History } from '$lib/icons';
   import { evaluateExpression } from '$lib/utils/mathEval';
 
@@ -82,12 +83,49 @@
     }
     evaluateCalc();
   }
+
+  function backspaceCalc() {
+    calcInput = calcInput.slice(0, -1);
+    evaluateCalc();
+  }
+
+  // Type-to-calculate: digits and operators feed the expression from anywhere
+  // on the dashboard — no need to click the input first. Skipped while an
+  // editable element (or the calc input itself) has focus so native typing
+  // and the dashboard search keep working.
+  function isEditable(el: Element | null): boolean {
+    return (
+      el instanceof HTMLElement &&
+      (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+    );
+  }
+
+  function handleGlobalKeydown(e: KeyboardEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (isEditable(document.activeElement)) return;
+    const k = e.key;
+    if (/^[0-9.+\-*/()%^!]$/.test(k) || k === '=') {
+      e.preventDefault();
+      addCalc(k === '=' ? '=' : k);
+    } else if (k === 'Enter') {
+      e.preventDefault();
+      addCalc('=');
+    } else if (k === 'Backspace') {
+      e.preventDefault();
+      backspaceCalc();
+    } else if (k === 'Escape' || k === 'c' || k === 'C') {
+      e.preventDefault();
+      addCalc('AC');
+    }
+  }
 </script>
+
+<svelte:window onkeydown={handleGlobalKeydown} />
 
 <div class="scientific-calc">
   <div class="calc-display">
     <div class="calc-history"><History size={10} /></div>
-    <input class="calc-input" bind:value={calcInput} oninput={evaluateCalc} placeholder="0" aria-label="Calculator" />
+    <input class="calc-input" bind:value={calcInput} oninput={evaluateCalc} placeholder="0" aria-label={$t('notesPage.calculator')} />
     <div class="calc-res">{calcResult}</div>
   </div>
   <div class="calc-grid">
@@ -232,7 +270,7 @@
   }
   .calc-btn.equals {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     font-weight: 700;
   }
   .calc-btn.equals:hover {

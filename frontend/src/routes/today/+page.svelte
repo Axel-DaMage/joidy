@@ -146,22 +146,24 @@
 </svelte:head>
 
 <div class="today-page">
-  <header class="today-head" aria-label={$t('today.title')}>
-    <span class="today-date">{formatDate(new Date())}</span>
-  </header>
-
   <div class="today-grid">
     <!-- Ritual status (#1807) — graceful placeholder while the backend is
          absent (ritualLoadState 'unavailable'). -->
     <section class="panel card" aria-label={$t('today.ritual.title')} in:rise>
       <header class="panel-head">
-        <Sunrise size={15} strokeWidth={1.8} />
-        <h2>{$t('today.ritual.title')}</h2>
-        {#if $ritualSession}
-          <span class="ritual-badge" data-status={$ritualSession.session.startup_status}>
-            {$t(`today.ritual.status.${$ritualSession.session.startup_status}`)}
-          </span>
-        {/if}
+        <span class="head-side head-left"></span>
+        <span class="head-center">
+          <Sunrise size={15} strokeWidth={1.8} />
+          <h2>{$t('today.ritual.title')}</h2>
+          <span class="head-meta today-date">{formatDate(new Date())}</span>
+        </span>
+        <span class="head-side head-right">
+          {#if $ritualSession}
+            <span class="ritual-badge" data-status={$ritualSession.session.startup_status}>
+              {$t(`today.ritual.status.${$ritualSession.session.startup_status}`)}
+            </span>
+          {/if}
+        </span>
       </header>
 
       {#if $ritualLoadState === 'unavailable'}
@@ -169,14 +171,12 @@
       {:else if !$ritualSession}
         <p class="muted">{$t('today.ritual.loading')}</p>
       {:else}
-        {@const s = $ritualSession.session}
+        {const s = $derived($ritualSession.session)}
         {#if s.closed_at}
           <p class="muted">{$t('today.ritual.closed')}</p>
         {:else if s.startup_status === 'completed'}
           <p class="muted">{$t('today.ritual.completed')}</p>
-        {:else if s.startup_status === 'skipped'}
-          <p class="muted">{$t('today.ritual.skipped')}</p>
-        {:else}
+        {:else if s.startup_status !== 'skipped'}
           <p class="muted">{$t(`today.ritual.${s.startup_status}`)}</p>
         {/if}
         {#if $ritualDoStartupAvailable}
@@ -191,14 +191,20 @@
     <!-- Streaks — at-risk / grace indication + inline check-in. -->
     <section class="panel card" aria-label={$t('today.streaks.title')} in:rise={{ delay: staggerDelay(1) }}>
       <header class="panel-head">
-        <Flame size={15} strokeWidth={1.8} />
-        <h2>{$t('today.streaks.title')}</h2>
-        {#if activeStreakCount > 0}
-          <span class="head-meta">{$t('streakList.todayProgress', { values: { done: doneCount, total: activeStreakCount } })}</span>
-        {/if}
-        <a class="head-link" href={resolve('/streaks')}>
-          {$t('today.viewAll')}<ArrowRight size={12} />
-        </a>
+        <span class="head-side head-left">
+          {#if activeStreakCount > 0}
+            <span class="head-meta">{$t('streakList.todayProgress', { values: { done: doneCount, total: activeStreakCount } })}</span>
+          {/if}
+        </span>
+        <span class="head-center">
+          <Flame size={15} strokeWidth={1.8} />
+          <h2>{$t('today.streaks.title')}</h2>
+        </span>
+        <span class="head-side head-right">
+          <a class="head-link" href={resolve('/streaks')}>
+            {$t('today.viewAll')}<ArrowRight size={12} />
+          </a>
+        </span>
       </header>
 
       {#if loading}
@@ -208,7 +214,7 @@
       {:else}
         <ul class="streak-list">
           {#each streakList as s, i (s.id)}
-            {@const health = streakHealth(s)}
+            {const health = $derived(streakHealth(s))}
             <li class="streak-row m-rise" style={staggerStyle(i, { step: 40 })}>
               <StreakIcon name={s.icon || s.emoji} size={18} color={s.color || undefined} />
               <div class="streak-main">
@@ -244,8 +250,12 @@
     <!-- Quick capture — inline note creation, no navigation (#1309 widget). -->
     <section class="panel card" aria-label={$t('today.capture.title')} in:rise={{ delay: staggerDelay(2) }}>
       <header class="panel-head">
-        <PenLine size={15} strokeWidth={1.8} />
-        <h2>{$t('today.capture.title')}</h2>
+        <span class="head-side head-left"></span>
+        <span class="head-center">
+          <PenLine size={15} strokeWidth={1.8} />
+          <h2>{$t('today.capture.title')}</h2>
+        </span>
+        <span class="head-side head-right"></span>
       </header>
       <QuickCaptureWidget />
     </section>
@@ -254,14 +264,20 @@
          top active goals as the plain fallback. -->
     <section class="panel card" aria-label={$t('today.goals.title')} in:rise={{ delay: staggerDelay(3) }}>
       <header class="panel-head">
-        <Target size={15} strokeWidth={1.8} />
-        <h2>{$t('today.goals.title')}</h2>
-        {#if goalSelection.goals.length > 0}
-          <span class="head-meta">{$t(`today.goals.source.${goalSelection.source}`)}</span>
-        {/if}
-        <a class="head-link" href={resolve('/goals')}>
-          {$t('today.viewAll')}<ArrowRight size={12} />
-        </a>
+        <span class="head-side head-left">
+          {#if goalSelection.goals.length > 0}
+            <span class="head-meta">{$t(`today.goals.source.${goalSelection.source}`)}</span>
+          {/if}
+        </span>
+        <span class="head-center">
+          <Target size={15} strokeWidth={1.8} />
+          <h2>{$t('today.goals.title')}</h2>
+        </span>
+        <span class="head-side head-right">
+          <a class="head-link" href={resolve('/goals')}>
+            {$t('today.viewAll')}<ArrowRight size={12} />
+          </a>
+        </span>
       </header>
 
       {#if loading}
@@ -291,20 +307,11 @@
   .today-page {
     display: flex;
     flex-direction: column;
-    gap: var(--s3);
+    gap: var(--s2);
     padding: var(--s3);
     box-sizing: border-box;
     height: 100%;
     overflow-y: auto;
-  }
-  .today-head {
-    display: flex;
-    align-items: baseline;
-    gap: var(--s2);
-  }
-  .today-date {
-    font-size: 12px;
-    color: var(--text-muted);
   }
 
   /* Mobile-first: single column; two balanced columns on wider screens.
@@ -313,7 +320,7 @@
   .today-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--s3);
+    gap: var(--s2);
     align-items: stretch;
   }
   @media (min-width: 900px) {
@@ -326,18 +333,40 @@
   }
 
   .panel {
-    padding: var(--s3);
+    padding: var(--s2) var(--s3);
     display: flex;
     flex-direction: column;
-    gap: var(--s3);
+    gap: var(--s2);
     min-width: 0;
     min-height: 0;
   }
+  /* Three-zone header: side meta left, icon+title centered, actions right —
+     the equal 1fr side tracks keep the title truly centered. */
   .panel-head {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    column-gap: var(--s2);
+    color: var(--text-secondary);
+  }
+  .head-side {
     display: flex;
     align-items: center;
     gap: var(--s2);
-    color: var(--text-secondary);
+    min-width: 0;
+  }
+  .head-left {
+    justify-content: flex-start;
+  }
+  .head-right {
+    justify-content: flex-end;
+  }
+  .head-center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    min-width: 0;
   }
   .panel-head h2 {
     margin: 0;
@@ -345,22 +374,43 @@
     font-weight: 600;
     letter-spacing: 0.01em;
     color: var(--text-primary);
+    white-space: nowrap;
   }
   .head-meta {
     font-size: 11px;
     color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
   .head-link {
-    margin-left: auto;
     display: inline-flex;
     align-items: center;
     gap: 4px;
     font-size: 11px;
     color: var(--text-muted);
     text-decoration: none;
+    white-space: nowrap;
   }
   .head-link:hover {
     color: var(--text-primary);
+  }
+  /* The date lives inside the ritual panel header — the standalone page
+     header row is gone so the grid owns the full viewport height. */
+  .today-date {
+    font-weight: 400;
+  }
+  /* Quick capture fills its panel's remaining vertical space: the widget is
+     content-sized by default, which left dead space under the textarea. */
+  .panel :global(.quick-capture) {
+    flex: 1;
+    min-height: 0;
+  }
+  .panel :global(.quick-capture > textarea) {
+    flex: 1;
+    min-height: 44px;
+    max-height: none;
   }
   .muted {
     margin: 0;
@@ -384,7 +434,8 @@
     border-color: var(--xp, #8bc34a);
   }
   .ritual-cta {
-    align-self: flex-start;
+    align-self: center;
+    margin-top: auto;
     display: inline-flex;
     align-items: center;
     gap: 6px;

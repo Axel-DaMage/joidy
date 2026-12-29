@@ -99,7 +99,7 @@
     gap: 12px;
     padding: 12px 14px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--surface);
     cursor: pointer;
     transition:

@@ -114,6 +114,34 @@ class TestAuthAndSecret:
             assert ts.verify_webhook_secret("wrong") is False
             assert ts.verify_webhook_secret(None) is False
 
+    def test_webhook_unguarded_when_nothing_set(self):
+        """#2143: neither guard configured → the webhook must be refused."""
+        with (
+            mock.patch.object(settings, "telegram_webhook_secret", ""),
+            mock.patch.object(settings, "telegram_allowed_user_id", ""),
+        ):
+            assert ts.webhook_guards_configured() is False
+
+    def test_webhook_guarded_by_either_guard(self):
+        with (
+            mock.patch.object(settings, "telegram_webhook_secret", ""),
+            mock.patch.object(settings, "telegram_allowed_user_id", "42"),
+        ):
+            assert ts.webhook_guards_configured() is True
+        with (
+            mock.patch.object(settings, "telegram_webhook_secret", "s3cret"),
+            mock.patch.object(settings, "telegram_allowed_user_id", ""),
+        ):
+            assert ts.webhook_guards_configured() is True
+
+    def test_webhook_unguarded_on_invalid_allowlist(self):
+        """A malformed TELEGRAM_ALLOWED_USER_ID is no guard at all (#2143)."""
+        with (
+            mock.patch.object(settings, "telegram_webhook_secret", ""),
+            mock.patch.object(settings, "telegram_allowed_user_id", "abc"),
+        ):
+            assert ts.webhook_guards_configured() is False
+
 
 # ── Command handling ──────────────────────────────
 
@@ -357,6 +385,28 @@ class TestWebhookRouter:
         with mock.patch.object(settings, "telegram_bot_token", ""):
             resp = client.post("/telegram/webhook", json=_update("/status"))
         assert resp.status_code == 503
+
+    def test_webhook_503_when_no_guards_configured(self, client):
+        """#2143: bot token alone must NOT open the unauthenticated write path."""
+        with (
+            mock.patch.object(settings, "telegram_bot_token", "fake-token"),
+            mock.patch.object(settings, "telegram_allowed_user_id", ""),
+            mock.patch.object(settings, "telegram_webhook_secret", ""),
+        ):
+            resp = client.post("/telegram/webhook", json=_update("/status"))
+        assert resp.status_code == 503
+
+    def test_webhook_processes_with_allowlist_guard_only(self, client):
+        """#2143: TELEGRAM_ALLOWED_USER_ID alone counts as a configured guard."""
+        with (
+            mock.patch.object(settings, "telegram_bot_token", "fake-token"),
+            mock.patch.object(settings, "telegram_allowed_user_id", "42"),
+            mock.patch.object(settings, "telegram_webhook_secret", ""),
+            mock.patch.object(ts, "send_message", new=mock.AsyncMock(return_value=True)),
+        ):
+            resp = client.post("/telegram/webhook", json=_update("/status", user_id=42))
+        assert resp.status_code == 200
+        assert resp.json()["handled"] is True
 
     def test_webhook_rejects_bad_secret(self, client):
         with (

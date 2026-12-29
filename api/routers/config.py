@@ -1,12 +1,14 @@
 import ipaddress
+import logging
 import os
 import secrets
+from typing import Any
 
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from services import inbox_service
+from services import collab_service, inbox_service
 from services.auth_service import get_current_user, hash_password
 from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
     ENV_FILE,
@@ -23,6 +25,8 @@ from services.joidy_vault_writer import (
     validate_managed_folder,
 )
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/config", tags=["config"])
 
@@ -52,6 +56,10 @@ CONFIG_KEYS = {
     "app_env": "APP_ENV",
     "ai_service_enabled": "AI_SERVICE_ENABLED",
     "ritual_day_cutoff_hour": "RITUAL_DAY_CUTOFF_HOUR",
+    "git_sync_enabled": "GIT_SYNC_ENABLED",
+    "git_sync_commit_interval": "GIT_SYNC_COMMIT_INTERVAL",
+    "git_sync_push_interval": "GIT_SYNC_PUSH_INTERVAL",
+    "git_sync_merge_strategy": "GIT_SYNC_MERGE_STRATEGY",
 }
 
 # Keys where an empty string is a deliberate "clear" request (e.g. the GitHub
@@ -62,11 +70,14 @@ CONFIG_KEYS = {
 # "field left blank" for them — they must stay non-clearable.
 # ``vault_inbox_folder`` is not an .env key — it lives in ``system_config``
 # (#1811); "" resets it to the default managed inbox folder.
+# ``public_url`` is also DB-backed (``system_config``, #771); "" un-configures
+# the public base URL used for share links and guest collab WebSockets.
 CLEARABLE_KEYS = {
     "github_token",
     "github_username",
     "daily_notes_folder",
     "vault_inbox_folder",
+    "public_url",
     # Public (non-secret) value, so "" is an unambiguous "clear the topic"
     # request — the Gmail push-watch settings row uses it to un-configure
     # Pub/Sub without editing .env (#1897).
@@ -101,6 +112,10 @@ PUBLIC_KEYS = {
     "app_env": True,
     "ai_service_enabled": True,
     "ritual_day_cutoff_hour": True,
+    "git_sync_enabled": True,
+    "git_sync_commit_interval": True,
+    "git_sync_push_interval": True,
+    "git_sync_merge_strategy": True,
 }
 
 
@@ -135,6 +150,11 @@ class ConfigResponse(BaseModel):
     app_env: str | None = None
     ritual_day_cutoff_hour: str | None = None
     vault_inbox_folder: str | None = None
+    public_url: str | None = None
+    git_sync_enabled: str | None = None
+    git_sync_commit_interval: str | None = None
+    git_sync_push_interval: str | None = None
+    git_sync_merge_strategy: str | None = None
     configured_keys: list[str]
 
 
@@ -145,6 +165,7 @@ class ConfigUpdate(BaseModel):
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
     vault_inbox_folder: str | None = None
+    public_url: str | None = None
     github_token: str | None = None
     github_username: str | None = None
     github_client_id: str | None = None
@@ -163,10 +184,14 @@ class ConfigUpdate(BaseModel):
     telegram_webhook_secret: str | None = None
     secret_key: str | None = None
     ritual_day_cutoff_hour: str | None = None
+    git_sync_enabled: str | None = None
+    git_sync_commit_interval: str | None = None
+    git_sync_push_interval: str | None = None
+    git_sync_merge_strategy: str | None = None
 
 
 @router.get("", response_model=ConfigResponse, dependencies=[Depends(get_current_user)])
-def get_config(db: Session = Depends(get_db)):
+def get_config(db: Session = Depends(get_db)) -> Any:
     env_vars = read_env()
     configured = []
     response_data = {}
@@ -193,11 +218,18 @@ def get_config(db: Session = Depends(get_db)):
     if stored_inbox is not None and stored_inbox.strip():
         configured.append("vault_inbox_folder")
 
+    # Public base URL (#771): DB-backed setting used to build absolute share
+    # links and the guest collab WebSocket URL. Absent by default — share
+    # links then fall back to the browser's own origin.
+    response_data["public_url"] = collab_service.get_public_url(db)
+    if response_data["public_url"]:
+        configured.append("public_url")
+
     return ConfigResponse(**response_data, configured_keys=configured)
 
 
 @router.post("", dependencies=[Depends(get_current_user)])
-def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
+def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     env_vars = read_env()
 
     update_data = update.model_dump(exclude_none=True)
@@ -207,6 +239,39 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
     # setting (pydantic reads "" as set). Only CLEARABLE_KEYS accept "" as a
     # deliberate clear (#1304).
     update_data = {k: v for k, v in update_data.items() if k in CLEARABLE_KEYS or (v or "").strip()}
+
+    # Validate git_sync_* settings before any side-effecting updates (such as
+    # vault_inbox_folder rename) so invalid values fail the whole request cleanly.
+    truthy_bools = {"1", "true", "yes", "on", "t", "y"}
+    falsy_bools = {"0", "false", "no", "off", "f", "n"}
+    for interval_key in ("git_sync_commit_interval", "git_sync_push_interval"):
+        if interval_key in update_data:
+            stripped = update_data[interval_key].strip()
+            if not (stripped.isascii() and stripped.isdigit()) or int(stripped) < 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid value for '{interval_key}': must be a positive integer",
+                )
+            update_data[interval_key] = str(int(stripped))
+    if "git_sync_enabled" in update_data:
+        normalized = update_data["git_sync_enabled"].strip().strip("'\"").lower()
+        if normalized in truthy_bools:
+            update_data["git_sync_enabled"] = "true"
+        elif normalized in falsy_bools:
+            update_data["git_sync_enabled"] = "false"
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid value for 'git_sync_enabled': must be a boolean ('true' or 'false')",
+            )
+    if "git_sync_merge_strategy" in update_data:
+        normalized = update_data["git_sync_merge_strategy"].strip().strip("'\"").lower()
+        if normalized not in ("merge", "rebase"):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid value for 'git_sync_merge_strategy': must be 'merge' or 'rebase'",
+            )
+        update_data["git_sync_merge_strategy"] = normalized
 
     # Managed vault inbox folder (#1811): DB-backed (system_config), not .env.
     # Apply — incl. the disk rename/adopt/create matrix — BEFORE touching
@@ -221,6 +286,15 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
         except InboxConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    # Public base URL for share links / guest collab (#771): DB-backed like
+    # vault_inbox_folder — changing it must not require a container restart.
+    if "public_url" in update_data:
+        raw_public_url = update_data.pop("public_url")
+        try:
+            collab_service.set_public_url(db, raw_public_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     # Detect vault path change — Docker bind mounts are immutable, so changing
     # OBSIDIAN_VAULT_PATH requires recreating the worker/api containers for the
     # new path to take effect (#784).
@@ -233,6 +307,12 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
         "vault_objectives_folder": "Objetivos",
         "vault_skills_folder": "Habilidades",
     }
+    # Only the keys actually being changed go to write_env (#2142): it
+    # re-reads the file under an exclusive lock and preserves every line it
+    # was not asked to touch, so two concurrent writers updating disjoint
+    # keys both land — passing the whole read_env() snapshot would rewrite
+    # sibling updates with stale values.
+    persisted_updates: dict[str, str] = {}
     for short_key, env_key in CONFIG_KEYS.items():
         if short_key in update_data:
             value = update_data[short_key]
@@ -247,17 +327,21 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
                 try:
                     env_vars[env_key] = validate_env_value(env_key, value)
                 except ValueError as exc:
-                    raise HTTPException(status_code=400, detail=f"Invalid value for '{short_key}': {exc}") from exc
+                    logger.warning("Invalid config value rejected for '%s'", short_key)
+                    raise HTTPException(status_code=400, detail=f"Invalid value for '{short_key}'") from exc
                 # Keep the in-memory update below in sync with the persisted
                 # (possibly normalized) value.
                 update_data[short_key] = env_vars[env_key]
+                persisted_updates[env_key] = env_vars[env_key]
 
     try:
-        write_env(env_vars)
+        if persisted_updates:
+            write_env(persisted_updates)
     except ValueError as exc:
         # A key already on disk can fail the universal safety check (#1312) —
         # fail closed rather than round-trip a poisoned value.
-        raise HTTPException(status_code=400, detail=f"Refusing to persist .env: {exc}") from exc
+        logger.exception("Refusing to persist .env due to invalid value")
+        raise HTTPException(status_code=400, detail="Refusing to persist configuration: invalid value") from exc
 
     # Update in-memory settings so services see the new values immediately
     for short_key, value in update_data.items():
@@ -301,11 +385,24 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)):
             "Cambios en la IA: reinicia el servicio de IA para aplicarlos "
             "(docker compose restart ai-service o el botón de Servicios)."
         )
+    git_sync_keys = {
+        "git_sync_enabled",
+        "git_sync_commit_interval",
+        "git_sync_push_interval",
+        "git_sync_merge_strategy",
+    }
+    if git_sync_keys & update_data.keys():
+        result["requires_restart"] = True
+        git_sync_notice = (
+            "Vault Git Sync settings updated: restart the worker service to apply them (docker compose restart worker)."
+        )
+        existing_reason = result.get("restart_reason")
+        result["restart_reason"] = f"{existing_reason} {git_sync_notice}" if existing_reason else git_sync_notice
     return result
 
 
 @router.get("/keys", dependencies=[Depends(get_current_user)])
-def get_available_keys():
+def get_available_keys() -> Any:
     return {
         "keys": [
             {
@@ -338,6 +435,10 @@ def get_key_description(key: str) -> str:
         "secret_key": "Session signing secret key",
         "app_env": "Application environment (development/production)",
         "ritual_day_cutoff_hour": "Local hour (0-23) at which the ritual day rolls over (default 4)",
+        "git_sync_enabled": "Enable automated vault git sync in the worker (true/false)",
+        "git_sync_commit_interval": "Seconds between automatic vault git commits (default 30)",
+        "git_sync_push_interval": "Seconds between automatic vault git pushes (default 300)",
+        "git_sync_merge_strategy": "Git pull strategy for vault sync (merge or rebase)",
     }
     return descriptions.get(key, "")
 
@@ -349,7 +450,7 @@ class GamificationConfig(BaseModel):
 
 
 @router.get("/gamification", response_model=GamificationConfig, dependencies=[Depends(get_current_user)])
-def get_gamification_config():
+def get_gamification_config() -> Any:
     from services.gamification_engine import (
         PLANT_STAGES,
         STREAK_MILESTONES,
@@ -360,7 +461,7 @@ def get_gamification_config():
     return GamificationConfig(
         xp_table=xp_table,
         plant_stages=[{"stage": i, "name": name, "xp_required": xp} for i, (xp, name) in enumerate(PLANT_STAGES)],
-        streak_milestones=STREAK_MILESTONES,
+        streak_milestones=sorted(STREAK_MILESTONES),
     )
 
 
@@ -369,124 +470,14 @@ class SetupRequest(BaseModel):
     obsidian_vault_path: str | None = None
 
 
-# Password policy for first-boot setup (#1284). The master password is the
-# single credential protecting the whole dataset, so a weak one defeats the
-# entire auth model. Dependency-free denylist: the most common passwords and
-# their trivially extended (≥12 char) variants.
-_SETUP_MIN_PASSWORD_LENGTH = 12
-
-_COMMON_SETUP_PASSWORDS = frozenset(
-    {
-        # Classic top-passwords lists (most are < 12 chars and already blocked
-        # by the length rule, but the denylist must also catch them after a
-        # suffix/prefix is appended).
-        "password",
-        "123456",
-        "123456789",
-        "12345678",
-        "1234567890",
-        "12345",
-        "1234567",
-        "1234",
-        "qwerty",
-        "abc123",
-        "111111",
-        "football",
-        "monkey",
-        "letmein",
-        "dragon",
-        "baseball",
-        "iloveyou",
-        "trustno1",
-        "sunshine",
-        "master",
-        "welcome",
-        "shadow",
-        "ashley",
-        "michael",
-        "ninja",
-        "mustang",
-        "password1",
-        "123123",
-        "admin",
-        "admin123",
-        "superman",
-        "batman",
-        "login",
-        "princess",
-        "qwerty123",
-        "qwertyuiop",
-        "starwars",
-        "whatever",
-        "freedom",
-        "hello",
-        "charlie",
-        "donald",
-        "123qwe",
-        "123321",
-        "654321",
-        "555555",
-        "7777777",
-        "888888",
-        "jordan",
-        "zxcvbnm",
-        "asdfgh",
-        "hunter",
-        "buster",
-        "soccer",
-        "harley",
-        "ranger",
-        "jessica",
-        "pepper",
-        "daniel",
-        "banana",
-        "hockey",
-        "killer",
-        "george",
-        "computer",
-        "michelle",
-        "passw0rd",
-        "p@ssw0rd",
-        "changeme",
-        "secret",
-        "letmein123",
-        # Common ≥12-character variants that would pass the length rule alone.
-        "password123",
-        "password1234",
-        "password12345",
-        "qwerty123456",
-        "qwerty1234567",
-        "administrator",
-        "administrator1",
-        "1q2w3e4r5t",
-        "1q2w3e4r5t6y",
-        "123456789012",
-        "1234567890123",
-        "12345678901234",
-        "1234567891011",
-        "iloveyou123",
-        "iloveyou1234",
-        "welcome123",
-        "welcome1234",
-        "changeme123",
-        "changeme1234",
-        "letmein1234",
-        "abc123456789",
-        "abcd12345678",
-        "supersecret",
-        "supersecret1",
-        "secret1234",
-        "joidyjoidy12",
-        "admin123456",
-        "admin1234567",
-        "root12345678",
-        "test12345678",
-        "user12345678",
-        "guest1234567",
-        "default12345",
-        "trustno11234",
-    }
-)
+# Password policy for first-boot setup. The #1284 hardening (12-char minimum +
+# common-password denylist + single-char-repeat rejection) was deliberately
+# relaxed by product decision: Joidy is a local-first, single-user app and the
+# owner explicitly wants simple passwords ("root" and friends) to be a valid
+# choice. The setup wizard's strength meter stays as guidance; the only hard
+# rule left is the minimum length, which just guards against empty or
+# accidental submissions.
+_SETUP_MIN_PASSWORD_LENGTH = 4
 
 # Headers that make the reported client address untrusted for the setup
 # lockdown (#1292). Uvicorn runs with ``--proxy-headers
@@ -562,40 +553,46 @@ def _is_local_setup_client(request: Request) -> bool:
 
 
 def _validate_setup_password(password: str) -> None:
-    """Enforce the first-boot password policy (#1284)."""
+    """Enforce the first-boot password policy (minimum length only).
+
+    Simple/common passwords are accepted by product decision — see the
+    ``_SETUP_MIN_PASSWORD_LENGTH`` comment for the rationale.
+    """
     if not password or len(password) < _SETUP_MIN_PASSWORD_LENGTH:
         raise HTTPException(
             status_code=400,
             detail=f"Password must be at least {_SETUP_MIN_PASSWORD_LENGTH} characters long",
         )
-    if password.lower() in _COMMON_SETUP_PASSWORDS or len(set(password)) == 1:
-        raise HTTPException(
-            status_code=400,
-            detail="Password is too common or predictable — choose a stronger passphrase",
-        )
 
 
-def _setup_is_complete(env_vars: dict) -> bool:
-    """True when ANY part of the auth config already exists (#1292).
+def _password_configured(env_vars: dict) -> bool:
+    """True when a real master password already exists (#1292, reworked).
 
-    Checking both keys used to be required to refuse re-setup, which let a
-    partial-config state (e.g. only SECRET_KEY present) allow re-setup to
-    overwrite AUTH_PASSWORD — a password takeover. Persisted file values and
-    process env (settings) are both consulted; placeholders don't count.
+    Only ``AUTH_PASSWORD`` (persisted file or process env) marks setup as
+    done. ``SECRET_KEY`` alone must NOT block first-boot setup: install.sh,
+    ``joidy up`` and the desktop runtime all pre-write a real SECRET_KEY
+    before the wizard ever runs, so the old "any key present" guard 403'd
+    every first attempt and its error told non-technical users to edit or
+    delete ``.env`` — a dead end they could not escape (the user stayed
+    stuck with no way in and no way out).
+
+    The password-takeover protection of #1292 is preserved: once a real
+    ``AUTH_PASSWORD`` exists, re-setup is still refused regardless of
+    anything else. A lone SECRET_KEY guards no password — with no
+    ``AUTH_PASSWORD`` the auth layer is disabled and no tokens can have been
+    signed under that key, so rotating it during setup is safe.
     """
     return any(
         _configured(value)
         for value in (
             env_vars.get("AUTH_PASSWORD"),
-            env_vars.get("SECRET_KEY"),
             settings.auth_password,
-            settings.secret_key,
         )
     )
 
 
 @router.get("/setup-status")
-def setup_status():
+def setup_status() -> Any:
     env_vars = read_env()
     # needs_setup stays False only once BOTH keys are genuinely configured;
     # placeholder values from .env.example don't count as configured.
@@ -605,7 +602,7 @@ def setup_status():
 
 
 @router.post("/setup")
-def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get_db)):
+def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get_db)) -> Any:
     # First-boot endpoint — restricted to the machine hosting the service
     # (#1292). Remote clients racing a fresh deployment to claim the instance
     # get a 403, as do requests carrying forwarding headers (the reported
@@ -618,15 +615,16 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
 
     env_vars = read_env()
 
-    # Reject when setup is even partially done — prevents re-setup and
-    # password-takeover attacks (#1292).
-    if _setup_is_complete(env_vars):
+    # Reject when a master password already exists — prevents re-setup and
+    # password-takeover attacks (#1292). The message leads with the login
+    # screen: the old ".env surgery" wording stranded non-technical users.
+    if _password_configured(env_vars):
         raise HTTPException(
             status_code=403,
             detail=(
-                "Setup already completed. Use the settings page to change "
-                "configuration, or remove AUTH_PASSWORD/SECRET_KEY from .env "
-                "to re-run setup."
+                "Setup already completed. Log in with the password you chose "
+                "during setup. (Advanced: re-running setup requires manually "
+                "removing AUTH_PASSWORD from .env.)"
             ),
         )
 
@@ -640,7 +638,8 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
         try:
             vault_path = validate_env_value("OBSIDIAN_VAULT_PATH", req.obsidian_vault_path)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid obsidian_vault_path: {exc}") from exc
+            logger.warning("Invalid obsidian_vault_path rejected during setup")
+            raise HTTPException(status_code=400, detail="Invalid obsidian_vault_path") from exc
 
     env_vars["AUTH_PASSWORD"] = hash_password(req.auth_password)
     if vault_path:
@@ -655,10 +654,20 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     if not env_vars.get("INTERNAL_API_TOKEN"):
         env_vars["INTERNAL_API_TOKEN"] = secrets.token_urlsafe(32)
 
+    # Persist only the keys setup owns (#2142): write_env preserves every
+    # other line under the write lock, so a concurrent POST /config no
+    # longer gets clobbered by this snapshot.
+    persisted = {
+        key: env_vars[key]
+        for key in ("AUTH_PASSWORD", "OBSIDIAN_VAULT_PATH", "SECRET_KEY", "INTERNAL_API_TOKEN")
+        if key in env_vars
+    }
+
     try:
-        write_env(env_vars)
+        write_env(persisted)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=f"Refusing to persist .env: {exc}") from exc
+        logger.exception("Refusing to persist .env during setup due to invalid value")
+        raise HTTPException(status_code=400, detail="Refusing to persist configuration: invalid value") from exc
 
     # Reload settings in memory (best-effort — the authoritative source is
     # now the .env file, which every worker reads via get_persisted()).

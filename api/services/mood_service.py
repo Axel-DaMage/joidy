@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from models.mood_entry import MoodEntry
 from services.timezone_utils import get_logical_today
 from sqlalchemy import case, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 
@@ -14,13 +15,24 @@ def _today() -> date:
     return get_logical_today()
 
 
+def _mood_for_day(db: Session, user_id: int, day: date) -> MoodEntry | None:
+    return db.query(MoodEntry).filter(MoodEntry.user_id == user_id, MoodEntry.entry_date == day).first()
+
+
 def create_or_update_mood(db: Session, user_id: int, score: int, note: str | None = None) -> MoodEntry:
-    """Create or update today's mood entry for a user (upsert by date)."""
+    """Create or update today's mood entry for a user (upsert by date).
+
+    Exactly-once under concurrency (#2139): ``uq_mood_entry_user_date`` is
+    the backstop for the select-then-insert — a concurrent double-submit
+    that loses the race rolls back, re-reads the winner's row and applies
+    this call's values instead of surfacing an IntegrityError 500.
+    """
     today = _today()
-    entry = db.query(MoodEntry).filter(MoodEntry.user_id == user_id, MoodEntry.entry_date == today).first()
+    entry = _mood_for_day(db, user_id, today)
     if entry:
         entry.score = score
         entry.note = note
+        db.commit()
     else:
         entry = MoodEntry(
             user_id=user_id,
@@ -29,7 +41,18 @@ def create_or_update_mood(db: Session, user_id: int, score: int, note: str | Non
             entry_date=today,
         )
         db.add(entry)
-    db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            entry = _mood_for_day(db, user_id, today)
+            if entry is None:
+                # Constraint fired but no row — not a duplicate-day
+                # conflict; surface the real error.
+                raise
+            entry.score = score
+            entry.note = note
+            db.commit()
     db.refresh(entry)
     return entry
 

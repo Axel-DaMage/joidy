@@ -1,4 +1,5 @@
 import { writable, get, derived } from 'svelte/store';
+import { t } from 'svelte-i18n';
 import { api } from '$lib/api';
 import { getToken } from '$lib/stores/session';
 import { logger } from '$lib/utils/logger';
@@ -265,12 +266,12 @@ export function advance(natural = false) {
     const done = get(pomodorosDone) + 1;
     pomodorosDone.set(done);
     phase.set(done % 4 === 0 ? 'longBreak' : 'break');
-    showNotification('¡Pomodoro completado! Hora de descansar.', 'success');
-    showSystemNotification('¡Pomodoro completado! 🍅', 'Hora de descansar.');
+    showNotification(get(t)('pomodoro.workDone'), 'success');
+    showSystemNotification(get(t)('pomodoro.workDoneTitle'), get(t)('pomodoro.workDoneBody'));
   } else {
     phase.set('work');
-    showNotification('¡Descanso terminado! A trabajar.', 'info');
-    showSystemNotification('¡Descanso terminado! ⚡', 'A trabajar.');
+    showNotification(get(t)('pomodoro.breakDone'), 'info');
+    showSystemNotification(get(t)('pomodoro.breakDoneTitle'), get(t)('pomodoro.breakDoneBody'));
   }
 
   secondsLeft.set(get(totalSec));

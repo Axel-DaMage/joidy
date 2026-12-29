@@ -73,6 +73,7 @@ vi.mock('./DynamicIcon.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsAppearance.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsAdvanced.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsVault.svelte', () => ({ default: () => null }));
+vi.mock('./SettingsVaultGitConditions.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsGithub.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsApp.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsSession.svelte', () => ({ default: () => null }));
@@ -226,5 +227,28 @@ describe('SettingsPanel — gate desktopOnly de la sección Escritorio', () => {
     isTauriMock.mockReturnValue(true);
     const { getByText } = render(SettingsPanel, { onClose: vi.fn() });
     await waitFor(() => expect(getByText('settings.nav.desktop')).toBeTruthy());
+  });
+});
+
+// #772 — Git Sync vive como sección propia del rail (/settings#git-sync),
+// no dentro de Vault.
+describe('SettingsPanel — sección Git Sync', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cleanup();
+    apiMock.config.get.mockResolvedValue({ configured_keys: [] });
+  });
+
+  it('expone «Git Sync» como entrada propia del rail', async () => {
+    const { getByText, queryByText } = render(SettingsPanel, {
+      section: 'git-sync',
+      onClose: vi.fn(),
+    });
+    await waitFor(() => expect(getByText('settings.nav.git-sync')).toBeTruthy());
+    // Git Sync tiene sus propios botones de guardado; el footer global de /config no debe aparecer ni dispararse con Ctrl+S.
+    expect(queryByText('common.save')).toBeNull();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(apiMock.config.update).not.toHaveBeenCalled();
   });
 });

@@ -572,7 +572,7 @@
     gap: 8px;
     padding: 8px 12px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r);
     background: var(--surface);
     color: var(--text-secondary);
     font-size: 12px;
@@ -584,7 +584,7 @@
 
   .link-btn {
     background: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
     border: none;
     padding: 5px 12px;
     border-radius: var(--r);

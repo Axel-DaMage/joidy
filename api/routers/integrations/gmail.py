@@ -3,8 +3,7 @@
 Dedicated Gmail API surface over the shared Google OAuth connection managed
 by ``routers/integrations/google.py`` — every call proxies to
 gmail.googleapis.com with the stored (auto-refreshed) access token. This is
-the only mail ingest path: the former push-based ``/emails`` inbox fed by
-the external automation hub was removed (#1508).
+the sole mail ingest path.
 
 Reads need ``gmail.readonly``; label mutations (archive/trash/unread) need
 ``gmail.modify``; sending needs ``gmail.send``/``gmail.modify``. Tokens
@@ -13,23 +12,25 @@ granted before the scope bump provably lacking a capability answer 403
 pattern as contacts (#43) and calendar write-back (#1233).
 
 Token transport (#1461): read endpoints honor an explicit access-token
-override via the ``X-Google-Token`` header only — never a ``?token=`` query
-param, where credentials would leak into logs (same hardening as
+server-side from each account's own stored credentials — never a
+``?token=`` query param, where credentials would leak into logs (same hardening as
 ``X-Spotify-Token``/``X-Strava-Token``, #1372).
 """
 
+import asyncio
 import logging
+from typing import Any
 
 import httpx
+from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from models.email_account import PLACEHOLDER_EMAIL, PROVIDER_GMAIL, EmailAccount
 from pydantic import BaseModel, Field
 from services import email_account_service as eas
 from services import gmail_service as gms
 from services import google_service as gs
-from services import google_token_service as gts
 from services import oauth_flow, oauth_state
 from services.auth_service import get_current_user
 from sqlalchemy.orm import Session
@@ -57,6 +58,7 @@ class GmailAttachmentMetaOut(BaseModel):
     mime_type: str | None = None
     size: int | None = None
     part_id: str | None = None
+    content_id: str | None = None
 
 
 class GmailMessageSummaryOut(BaseModel):
@@ -117,6 +119,19 @@ class GmailMessageActionOut(BaseModel):
     label_ids: list[str] = Field(default_factory=list)
 
 
+class GmailLabelOut(BaseModel):
+    """users.labels resource (#2090) — backs the mailbox rail in the UI."""
+
+    id: str | None = None
+    name: str | None = None
+    # Gmail labelType: "system" or "user".
+    type: str | None = None
+    messages_total: int | None = None
+    messages_unread: int | None = None
+    threads_total: int | None = None
+    threads_unread: int | None = None
+
+
 class GmailHistoryMessageRef(BaseModel):
     id: str | None = None
     thread_id: str | None = None
@@ -142,6 +157,12 @@ class GmailHistoryOut(BaseModel):
     records: list[GmailHistoryRecord] = Field(default_factory=list)
 
 
+class GmailCapabilitiesOut(BaseModel):
+    read: bool | None = None
+    modify: bool | None = None
+    send: bool | None = None
+
+
 class GmailWatchStateOut(BaseModel):
     topic_name: str | None = None
     history_id: str | None = None
@@ -151,22 +172,15 @@ class GmailWatchStateOut(BaseModel):
 
 class GmailWatchStatusOut(BaseModel):
     configured: bool
-    state: dict | None = None
+    state: GmailWatchStateOut | None = None
 
 
 class GmailWatchOut(GmailWatchStateOut):
     pass
 
 
-class GmailStatusOut(BaseModel):
-    connected: bool
-    # None = unknown (legacy token row without a stored scope string).
-    gmail_read: bool | None = None
-    gmail_modify: bool | None = None
-    gmail_send: bool | None = None
-    watch: GmailWatchStatusOut
-    # Connected per-account mailboxes (#1659) — serialized email_accounts rows.
-    accounts: list[dict] = Field(default_factory=list)
+class GmailWatchStopOut(BaseModel):
+    status: str
 
 
 class EmailAccountOut(BaseModel):
@@ -181,8 +195,19 @@ class EmailAccountOut(BaseModel):
     last_sync_at: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
-    capabilities: dict | None = None
-    watch: dict | None = None
+    capabilities: GmailCapabilitiesOut | None = None
+    watch: GmailWatchStatusOut | None = None
+
+
+class GmailStatusOut(BaseModel):
+    connected: bool
+    # None = unknown (legacy token row without a stored scope string).
+    gmail_read: bool | None = None
+    gmail_modify: bool | None = None
+    gmail_send: bool | None = None
+    watch: GmailWatchStatusOut
+    # Connected per-account mailboxes (#1659) — serialized email_accounts rows.
+    accounts: list[EmailAccountOut] = Field(default_factory=list)
 
 
 class EmailAccountPatchIn(BaseModel):
@@ -200,15 +225,22 @@ class GmailAuthUrl(BaseModel):
 
 
 async def _resolve_account(db: Session, user_id: int, account_id: int | None) -> EmailAccount | None:
-    """Load and validate an account_id → gmail ``email_accounts`` row.
+    """Load the target gmail ``email_accounts`` row.
 
-    ``__pending__`` addresses left by the migration are resolved through
-    users.getProfile on first use (best-effort inside this call)."""
+    ``account_id=None`` resolves to the user's first active gmail account —
+    the single-mailbox default the UI selects anyway; the legacy shared
+    ``google_tokens`` fallback is gone (#2246). ``__pending__`` addresses
+    left by the migration are resolved through users.getProfile on first
+    use (best-effort inside this call)."""
     if account_id is None:
-        return None
-    account = eas.get_account(db, user_id, account_id)
-    if account is None or account.provider != PROVIDER_GMAIL or not account.is_active:
-        raise HTTPException(status_code=404, detail="Cuenta de correo no encontrada")
+        accounts = await asyncio.to_thread(eas.list_accounts, db, user_id, provider=PROVIDER_GMAIL)
+        account = next((a for a in accounts if a.is_active), None)
+        if account is None:
+            return None
+    else:
+        account = await asyncio.to_thread(eas.get_account, db, user_id, account_id)
+        if account is None or account.provider != PROVIDER_GMAIL or not account.is_active:
+            raise HTTPException(status_code=404, detail="Cuenta de correo no encontrada")
     await eas.resolve_pending_profile(db, account)
     return account
 
@@ -228,49 +260,20 @@ async def _account_token(db: Session, account: EmailAccount, capability: str) ->
     return token
 
 
-def _require_capability(capability: str) -> oauth_flow.CapabilityCheck:
-    """Build the stored-token gate that 403s when the Google grant lacks
-    ``capability`` — the client can then prompt a reconnect."""
-
-    def check(db: Session) -> None:
-        try:
-            gms.require_capability(db, capability)
-        except gms.GmailReconsentRequired as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-
-    return check
-
-
-async def _read_token(token: str | None, db: Session, account: EmailAccount | None = None) -> str:
-    """Resolve the access token for read calls: an explicit ``X-Google-Token``
-    header wins, else the account's credentials (#1659), else the
-    stored/auto-refreshed shared Google token (same semantics as google.py).
-    The override arrives by header only — credentials never travel in the
-    query string (#1461)."""
-    if account is not None and token is None:
+async def _read_token(db: Session, account: EmailAccount | None) -> str:
+    """Access token for read calls from the account's own credentials."""
+    if account is not None:
         return await _account_token(db, account, "read")
-    return await oauth_flow.resolve_access_token(
-        db,
-        header_token=token,
-        get_stored=gts.get_valid_access_token,
-        not_connected_detail="Google no está conectado",
-        check_capability=_require_capability("read"),
-    )
+    raise HTTPException(status_code=401, detail="Google no está conectado")
 
 
-async def _scoped_token(db: Session, capability: str, account: EmailAccount | None = None) -> str:
-    """Resolve the token for mutating calls — account credentials when scoped
-    (#1659), else the shared stored token — plus a proactive scope check so
-    under-scoped grants fail before hitting Google."""
+async def _scoped_token(db: Session, capability: str, account: EmailAccount | None) -> str:
+    """Access token for mutating calls from the account's own credentials —
+    plus a proactive scope check so under-scoped grants fail before
+    hitting Google."""
     if account is not None:
         return await _account_token(db, account, capability)
-    return await oauth_flow.resolve_access_token(
-        db,
-        header_token=None,
-        get_stored=gts.get_valid_access_token,
-        not_connected_detail="Google no está conectado",
-        check_capability=_require_capability(capability),
-    )
+    raise HTTPException(status_code=401, detail="Google no está conectado")
 
 
 def _parse_label_ids(value: str | None) -> list[str] | None:
@@ -329,34 +332,35 @@ async def gmail_status(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Connection state, per-capability scope flags and watch registration.
 
-    With ``account_id`` the flags describe that account's own OAuth grant
-    (#1659); otherwise they describe the shared Google connection. The
-    ``accounts`` list always carries every connected gmail mailbox.
+    ``account_id=None`` resolves to the user's first active gmail account.
+    The ``accounts`` list always carries every connected gmail mailbox.
     """
     uid = user or 1
     account = await _resolve_account(db, uid, account_id)
-    if account is not None:
-        caps = eas.account_capabilities(account)
-        account_connected = await eas.get_account_access_token(db, account) is not None
+    if account is None:
         return {
-            "connected": account_connected,
-            "gmail_read": caps["read"],
-            "gmail_modify": caps["modify"],
-            "gmail_send": caps["send"],
-            "watch": {"configured": gms.watch_configured(), "state": gms.get_watch_state(db, account)},
-            "accounts": _gmail_accounts_payload(db, uid),
+            "connected": False,
+            "gmail_read": None,
+            "gmail_modify": None,
+            "gmail_send": None,
+            "watch": {"configured": gms.watch_configured(), "state": None},
+            "accounts": [],
         }
-    caps = gms.gmail_capabilities(db)
+    caps = eas.account_capabilities(account)
+    account_connected = await eas.get_account_access_token(db, account) is not None
     return {
-        "connected": await gts.has_valid_connection(db),
+        "connected": account_connected,
         "gmail_read": caps["read"],
         "gmail_modify": caps["modify"],
         "gmail_send": caps["send"],
-        "watch": {"configured": gms.watch_configured(), "state": gms.get_watch_state(db)},
-        "accounts": _gmail_accounts_payload(db, uid),
+        "watch": {
+            "configured": gms.watch_configured(),
+            "state": await asyncio.to_thread(gms.get_watch_state, account),
+        },
+        "accounts": await asyncio.to_thread(_gmail_accounts_payload, db, uid),
     }
 
 
@@ -369,17 +373,17 @@ async def gmail_status(
 async def list_gmail_accounts(
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Connected gmail mailboxes — each carries its own credentials, sync
     cursor and watch state. Credentials are never serialized."""
-    accounts = eas.list_accounts(db, user or 1, provider=PROVIDER_GMAIL)
+    accounts = await asyncio.to_thread(eas.list_accounts, db, user or 1, provider=PROVIDER_GMAIL)
     for account in accounts:
         await eas.resolve_pending_profile(db, account)
     return [eas.serialize_account(a) for a in accounts]
 
 
 @router.get("/accounts/auth", response_model=GmailAuthUrl, dependencies=[Depends(get_current_user)])
-def gmail_account_auth_url():
+def gmail_account_auth_url(request: Request) -> Any:
     """OAuth consent URL for connecting an ADDITIONAL gmail mailbox.
 
     Same Google consent screen and same registered ``google_redirect_uri``
@@ -387,10 +391,17 @@ def gmail_account_auth_url():
     the grant: ``/integrations/google/callback`` dispatches gmail-purpose
     states to ``handle_gmail_connect_callback``, where the tokens land on a
     new ``email_accounts`` row instead of the shared ``google_tokens`` row
-    (#1659)."""
+    (#1659). Public-client mode (#2235) mirrors the shared /auth endpoint:
+    derived loopback redirect_uri + PKCE params sealed in the state.
+    """
     try:
-        state = oauth_state.generate_state("gmail")
-        url = gs.get_auth_url(state=state)
+        redirect_uri = settings.google_redirect_uri or oauth_flow.derive_redirect_uri(
+            str(request.base_url), "/integrations/google/callback"
+        )
+        verifier, challenge = gs.generate_pkce()
+        extra = gs.seal_flow_params(verifier, redirect_uri)
+        state = oauth_state.generate_state("gmail", extra=extra)
+        url = gs.get_auth_url(state=state, redirect_uri=redirect_uri, code_challenge=challenge)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"url": url}
@@ -402,7 +413,7 @@ async def gmail_account_callback(
     error: str = "",
     state: str = "",
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Browser-redirect OAuth callback for an additional gmail mailbox —
     mounted on ``callback_router`` (no JWT): the redirect carries no
     Authorization header, protection is the signed ``state`` (#1280).
@@ -437,8 +448,17 @@ async def handle_gmail_connect_callback(code: str, error: str, state: str, db: S
             ok=False, message="Estado OAuth inválido o expirado", status_code=403, provider="gmail"
         )
 
+    # PKCE flow params (#2235) sealed in the state by the auth endpoint —
+    # a state without them is stale/forged and rejected outright.
+    extra = oauth_state.get_state_extra(state, "gmail")
+    verifier, redirect_uri = gs.open_flow_params(extra) if extra else (None, None)
+    if not verifier or not redirect_uri:
+        return oauth_flow.callback_page(
+            ok=False, message="Estado OAuth inválido o expirado", status_code=403, provider="gmail"
+        )
+
     try:
-        tokens = await gs.exchange_code(code)
+        tokens = await gs.exchange_code(code, redirect_uri=redirect_uri, code_verifier=verifier)
     except httpx.HTTPStatusError:
         return oauth_flow.callback_page(ok=False, message="Intercambio de token con Google falló", provider="gmail")
     except RuntimeError:
@@ -464,7 +484,7 @@ def patch_gmail_account(
     body: EmailAccountPatchIn,
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Rename or activate/deactivate a connected mailbox."""
     account = eas.get_account(db, user or 1, account_id)
     if account is None or account.provider != PROVIDER_GMAIL:
@@ -479,12 +499,12 @@ async def disconnect_gmail_account(
     account_id: int,
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> None:
     """Disconnect one mailbox: drops the account row and its credentials.
 
     Synced messages keep their ``account`` label (account_id → NULL). An
     active users.watch registration is stopped best-effort first."""
-    account = eas.get_account(db, user or 1, account_id)
+    account = await asyncio.to_thread(eas.get_account, db, user or 1, account_id)
     if account is None or account.provider != PROVIDER_GMAIL:
         raise HTTPException(status_code=404, detail="Cuenta de correo no encontrada")
     if account.watch_state:
@@ -492,9 +512,13 @@ async def disconnect_gmail_account(
             token = await eas.get_account_access_token(db, account)
             if token:
                 await gms.request_stop_watch(token)
-        except Exception as exc:  # noqa: BLE001 — disconnect must not fail on a dead watch
-            logger.warning("[gmail] users.stop failed while disconnecting account %s: %s", account_id, exc)
-    eas.delete_account(db, account)
+        except Exception:  # noqa: BLE001 — disconnect must not fail on a dead watch
+            logger.warning(
+                "[gmail] Best-effort users.stop failed while disconnecting account %s",
+                account_id,
+                exc_info=True,
+            )
+    await asyncio.to_thread(eas.delete_account, db, account)
 
 
 @router.get("/messages", response_model=GmailMessageListOut)
@@ -505,15 +529,14 @@ async def list_gmail_messages(
     max_results: int = Query(default=50, ge=1, le=500),
     page_token: str | None = Query(default=None, max_length=2048),
     account_id: int | None = Query(default=None, ge=1, description="email_accounts id (#1659)"),
-    google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """List message summaries. ``q`` accepts Gmail search operators; ``since``
     is the polling-friendly incremental filter (maps to ``after:<epoch>``).
     ``account_id`` scopes the call to one connected mailbox's credentials."""
     account = await _resolve_account(db, user or 1, account_id)
-    access_token = await _read_token(google_token, db, account)
+    access_token = await _read_token(db, account)
     try:
         return await gms.list_messages(
             access_token,
@@ -531,6 +554,26 @@ async def list_gmail_messages(
         raise _google_http_error(exc) from exc
 
 
+@router.get("/labels", response_model=list[GmailLabelOut])
+async def list_gmail_labels(
+    account_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: int | None = Depends(get_current_user),
+) -> Any:
+    """Mailbox labels (system + user) with message/unread counters — the data
+    source for the client's left mailbox rail (#2090)."""
+    account = await _resolve_account(db, user or 1, account_id)
+    access_token = await _read_token(db, account)
+    try:
+        return await gms.list_labels(access_token)
+    except gms.GmailReconsentRequired as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except gms.GmailValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        raise _google_http_error(exc) from exc
+
+
 # Declared before the /{message_id} routes so "send" can never be captured
 # as a message id on the POST verb.
 @router.post("/messages/send", response_model=GmailSendOut)
@@ -539,7 +582,7 @@ async def send_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Compose and send an email (RFC822 built server-side; optional
     base64 attachments up to the configured caps). ``account_id`` sends
     from that mailbox's own grant (#1659)."""
@@ -559,13 +602,12 @@ async def send_gmail_message(
 async def get_gmail_message(
     message_id: str,
     account_id: int | None = Query(default=None, ge=1),
-    google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Full message detail: headers, text/html bodies, attachment metadata."""
     account = await _resolve_account(db, user or 1, account_id)
-    access_token = await _read_token(google_token, db, account)
+    access_token = await _read_token(db, account)
     try:
         return await gms.get_message(access_token, message_id)
     except gms.GmailReconsentRequired as exc:
@@ -581,14 +623,13 @@ async def get_gmail_attachment(
     message_id: str,
     attachment_id: str,
     account_id: int | None = Query(default=None, ge=1),
-    google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Download one attachment as standard base64 (JSON). Pair ``attachment_id``
     with the message's ``attachments[]`` metadata for filename/mime type."""
     account = await _resolve_account(db, user or 1, account_id)
-    access_token = await _read_token(google_token, db, account)
+    access_token = await _read_token(db, account)
     try:
         return await gms.get_attachment(access_token, message_id, attachment_id)
     except gms.GmailReconsentRequired as exc:
@@ -608,7 +649,7 @@ async def _modify_labels(
     remove: list[str],
     account_id: int | None = None,
     user_id: int | None = None,
-):
+) -> Any:
     """Shared label-mutation path for archive/trash/untrash/read/unread."""
     account = await _resolve_account(db, user_id or 1, account_id)
     access_token = await _scoped_token(db, "modify", account)
@@ -628,7 +669,7 @@ async def archive_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Archive: remove the INBOX label."""
     return await _modify_labels(db, message_id, add=[], remove=[gms.LABEL_INBOX], account_id=account_id, user_id=user)
 
@@ -639,7 +680,7 @@ async def trash_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Move to trash: add TRASH, drop INBOX."""
     return await _modify_labels(
         db, message_id, add=[gms.LABEL_TRASH], remove=[gms.LABEL_INBOX], account_id=account_id, user_id=user
@@ -652,7 +693,7 @@ async def untrash_gmail_message(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Restore from trash: remove TRASH, re-add INBOX."""
     return await _modify_labels(
         db, message_id, add=[gms.LABEL_INBOX], remove=[gms.LABEL_TRASH], account_id=account_id, user_id=user
@@ -665,7 +706,7 @@ async def mark_gmail_message_read(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Mark as read: remove the UNREAD label."""
     return await _modify_labels(db, message_id, add=[], remove=[gms.LABEL_UNREAD], account_id=account_id, user_id=user)
 
@@ -676,9 +717,31 @@ async def mark_gmail_message_unread(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Mark as unread: add the UNREAD label."""
     return await _modify_labels(db, message_id, add=[gms.LABEL_UNREAD], remove=[], account_id=account_id, user_id=user)
+
+
+@router.post("/messages/{message_id}/star", response_model=GmailMessageActionOut)
+async def star_gmail_message(
+    message_id: str,
+    account_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: int | None = Depends(get_current_user),
+) -> Any:
+    """Star: add the STARRED label."""
+    return await _modify_labels(db, message_id, add=[gms.LABEL_STARRED], remove=[], account_id=account_id, user_id=user)
+
+
+@router.post("/messages/{message_id}/unstar", response_model=GmailMessageActionOut)
+async def unstar_gmail_message(
+    message_id: str,
+    account_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: int | None = Depends(get_current_user),
+) -> Any:
+    """Unstar: remove the STARRED label."""
+    return await _modify_labels(db, message_id, add=[], remove=[gms.LABEL_STARRED], account_id=account_id, user_id=user)
 
 
 # ---------------------------------------------------------------------------
@@ -692,7 +755,7 @@ async def register_gmail_watch(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Register Gmail push notifications on the configured Pub/Sub topic —
     per account when ``account_id`` is given (#1659): the registration and
     its historyId cursor land on that row's ``watch_state``/``sync_cursor``.
@@ -700,11 +763,14 @@ async def register_gmail_watch(
     503 when ``GOOGLE_GMAIL_PUBSUB_TOPIC`` is unset — the polling paths
     (``GET /messages?since=`` and ``GET /history``) remain available."""
     account = await _resolve_account(db, user or 1, account_id)
-    access_token = await _scoped_token(db, "read", account)
+    if account is None:
+        raise HTTPException(status_code=401, detail="Google no está conectado")
+    access_token = await _account_token(db, account, "read")
     try:
         return await gms.register_watch(db, access_token, label_ids=_parse_label_ids(label_ids), account=account)
     except gms.GmailWatchNotConfigured as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        logger.warning("[gmail] watch requested but GOOGLE_GMAIL_PUBSUB_TOPIC is not configured")
+        raise HTTPException(status_code=503, detail="Gmail push notifications are not configured") from exc
     except gms.GmailReconsentRequired as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except gms.GmailValidationError as exc:
@@ -718,21 +784,26 @@ async def gmail_watch_status(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Whether push is configured plus the last watch registration (if any)."""
     account = await _resolve_account(db, user or 1, account_id)
-    return {"configured": gms.watch_configured(), "state": gms.get_watch_state(db, account)}
+    return {
+        "configured": gms.watch_configured(),
+        "state": await asyncio.to_thread(gms.get_watch_state, account) if account is not None else None,
+    }
 
 
-@router.delete("/watch")
+@router.delete("/watch", response_model=GmailWatchStopOut)
 async def stop_gmail_watch(
     account_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Stop push notifications (users.stop) and clear the stored state."""
     account = await _resolve_account(db, user or 1, account_id)
-    access_token = await _scoped_token(db, "read", account)
+    if account is None:
+        raise HTTPException(status_code=401, detail="Google no está conectado")
+    access_token = await _account_token(db, account, "read")
     try:
         return await gms.stop_watch(db, access_token, account=account)
     except gms.GmailReconsentRequired as exc:
@@ -748,14 +819,13 @@ async def gmail_history(
     max_results: int = Query(default=100, ge=1, le=500),
     label_id: str | None = Query(default=None, max_length=128),
     account_id: int | None = Query(default=None, ge=1),
-    google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: int | None = Depends(get_current_user),
-):
+) -> Any:
     """Incremental mailbox changes since ``start_history_id`` — the polling
     counterpart of users.watch for detecting new mail."""
     account = await _resolve_account(db, user or 1, account_id)
-    access_token = await _read_token(google_token, db, account)
+    access_token = await _read_token(db, account)
     try:
         return await gms.get_history(
             access_token,

@@ -12,10 +12,10 @@ import json
 import logging
 import os
 import re
-import shutil
 import tempfile
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 from config import settings
 from models.gamification import StreakRecord, UserStats
@@ -31,7 +31,6 @@ MANAGED_HEADER = "joidy_managed: true"
 # Backwards-compatible name used by tests and older callers; this is now only
 # the default, not a hard-coded location.
 OBJECTIVES_DIR = "Objetivos"
-LEGACY_GENERATED_DIR = "_joidy"
 logger = logging.getLogger(__name__)
 
 _INVALID_FOLDER_CHARS = re.compile(r'[\\/:*?"<>|]')
@@ -40,7 +39,7 @@ _SECTION_BEGIN = re.compile(r"^<!-- joidy:begin id=([a-z0-9_-]+) -->$")
 _SECTION_END = "<!-- joidy:end -->"
 
 
-def _serialize_value(value):
+def _serialize_value(value: Any) -> Any:
     """Serialize a metadata value for frontmatter.
 
     SQLAlchemy enums render as ``GoalTemporality.DAILY`` via f-strings; write
@@ -55,7 +54,7 @@ def _serialize_value(value):
     return value
 
 
-def _normalize_enum_value(value):
+def _normalize_enum_value(value: Any) -> Any:
     """Accept legacy frontmatter values like ``GoalTemporality.DAILY``
     (written before enum serialization was fixed) and return ``DAILY``."""
     if isinstance(value, str) and "." in value:
@@ -63,7 +62,7 @@ def _normalize_enum_value(value):
     return value
 
 
-def _frontmatter_scalar(value) -> str:
+def _frontmatter_scalar(value: Any) -> str:
     """Render ``value`` as a safe single-line frontmatter scalar.
 
     Values are written as raw ``key: value`` lines and parsed back with a
@@ -74,7 +73,7 @@ def _frontmatter_scalar(value) -> str:
     return str(_serialize_value(value)).replace("\r", " ").replace("\n", " ")
 
 
-def _frontmatter_key(key) -> str | None:
+def _frontmatter_key(key: Any) -> str | None:
     """Return ``key`` if it is a safe frontmatter key, else ``None``.
 
     Keys come from code-owned dicts, but a malformed one (``:`` or a line
@@ -87,7 +86,7 @@ def _frontmatter_key(key) -> str | None:
     return k
 
 
-def _parse_frontmatter_int(value) -> int | None:
+def _parse_frontmatter_int(value: Any) -> int | None:
     """Best-effort ``int`` for frontmatter scalars ("12", 12, "None")."""
     if value is None or value == "None":
         return None
@@ -269,67 +268,6 @@ def _write_generated_note(path: Path, *, title: str, frontmatter: dict, sections
     content = _render_generated_document(title=title, frontmatter=frontmatter, sections=sections, existing=existing)
     _atomic_write_text(path, content)
     return True
-
-
-def _retire_legacy_file(src: Path, target_dir: Path) -> None:
-    """Move one legacy generated file without ever overwriting user content."""
-    if not src.exists() or not src.is_file():
-        return
-    target = target_dir / src.name
-    if target.exists():
-        stem, suffix = src.stem, src.suffix
-        n = 1
-        while target.exists():
-            target = target_dir / f"{stem}-joidy-{n}{suffix}"
-            n += 1
-    try:
-        content = src.read_text(encoding="utf-8")
-        if "joidy_generated:" not in content:
-            if "joidy_managed: true" in content:
-                content = content.replace("joidy_managed: true", "joidy_generated: true\njoidy_managed: true", 1)
-            elif content.startswith("---"):
-                content = content.replace("---\n", "---\njoidy_generated: true\n", 1)
-        tmp = src.with_name(src.name + ".migrating")
-        tmp.write_text(content, encoding="utf-8")
-        shutil.move(str(tmp), str(target))
-        src.unlink(missing_ok=True)
-        logger.info("Migrated generated vault file %s -> %s", src, target)
-    except OSError:
-        logger.exception("Failed to migrate generated vault file %s", src)
-
-
-def migrate_legacy_generated_files() -> None:
-    """Move legacy generated files into the configured real-vault folders.
-
-    Idempotent and non-destructive: collisions are renamed with a suffix, and
-    the legacy directory is removed only when it is completely empty.
-    """
-    vault = get_vault_path()
-    if not vault:
-        return
-    legacy = vault / LEGACY_GENERATED_DIR
-    if not legacy.exists() or not legacy.is_dir():
-        return
-    daily_dir = get_daily_dir()
-    skills_dir = get_skills_dir()
-    legacy_daily = legacy / "daily"
-    if daily_dir and legacy_daily.exists():
-        for src in sorted(legacy_daily.glob("*.md")):
-            _retire_legacy_file(src, daily_dir)
-    skills_src = legacy / "skills.md"
-    if skills_dir and skills_src.exists():
-        _retire_legacy_file(skills_src, skills_dir)
-    # Remove only empty directories; any unmigrated or user-created content is
-    # left exactly where it was.
-    for directory in sorted((p for p in legacy.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
-        try:
-            directory.rmdir()
-        except OSError:
-            pass
-    try:
-        legacy.rmdir()
-    except OSError:
-        pass
 
 
 def get_objectives_dir() -> Path | None:
@@ -586,7 +524,6 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     The note is machine-owned only inside explicit section markers. Regeneration
     is idempotent and atomic, and user text outside those markers is preserved.
     """
-    migrate_legacy_generated_files()
     daily_dir = get_daily_dir()
     if not daily_dir:
         return False
@@ -704,22 +641,30 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
         plan_text += "\n\nStartup en curso."
 
     # Progress is derived from current goal state and pomodoro XP events whose
-    # UTC timestamps map onto this cutoff-aware ritual day.
+    # UTC timestamps map onto this cutoff-aware ritual day. The day filter
+    # runs in SQL as an indexed ``created_at`` range — the cutoff-aware
+    # bounds of ``today`` in naive UTC — instead of loading every
+    # ``pomodoro_completed`` row ever written and filtering in Python (#2016).
+    from services.gamification_engine import _logical_day_bounds_utc
+
     planned_goals = list(goals.values())
     done_goals = [g for g in planned_goals if g.is_completed]
     pomodoro_count = 0
     focus_minutes = 0
-    events = db.query(XPEvent).filter(XPEvent.event_type == "pomodoro_completed").all()
-    for event in events:
-        created = event.created_at
-        if created is None:
-            continue
-        aware = created.replace(tzinfo=UTC) if created.tzinfo is None else created
-        if get_logical_today(aware) != today:
-            continue
+    start_utc, end_utc = _logical_day_bounds_utc(today)
+    pomodoro_rows = (
+        db.query(XPEvent.metadata_json)
+        .filter(
+            XPEvent.event_type == "pomodoro_completed",
+            XPEvent.created_at >= start_utc,
+            XPEvent.created_at < end_utc,
+        )
+        .all()
+    )
+    for (metadata_json,) in pomodoro_rows:
         pomodoro_count += 1
         try:
-            metadata = json.loads(event.metadata_json or "{}")
+            metadata = json.loads(metadata_json or "{}")
             focus_minutes += int(metadata.get("duration_minutes") or 0)
         except (ValueError, TypeError):
             pass
@@ -879,7 +824,6 @@ def slugify(text: str) -> str:
 
 
 def write_skills(db: Session) -> bool:
-    migrate_legacy_generated_files()
     skills_dir = get_skills_dir()
     if not skills_dir:
         return False
@@ -932,19 +876,19 @@ def _get_top_tags_week(db: Session) -> list:
     return results
 
 
-def _format_note_list(notes) -> str:
+def _format_note_list(notes: list[Any]) -> str:
     if not notes:
         return "- (ninguna nota creada hoy)"
     return "\n".join(f"- {n.title}" for n in notes)
 
 
-def _format_tag_list(tags) -> str:
+def _format_tag_list(tags: list[tuple[str, Any]]) -> str:
     if not tags:
         return "- (sin actividad esta semana)"
     return "\n".join(f"- {name}" for name, _ in tags)
 
 
-def _format_goals(goals, db, checked: bool) -> str:
+def _format_goals(goals: list[Goal], db: Session, checked: bool) -> str:
     if not goals:
         return "- (ninguno)"
     check = "x" if checked else " "
@@ -964,7 +908,9 @@ def _goal_progress(goal: Goal, db: Session) -> str:
     return ""
 
 
-def _write_skill_children(parent_id: int, skills, tags, lines, indent: int) -> None:
+def _write_skill_children(
+    parent_id: int, skills: list[Skill], tags: dict[int, Tag], lines: list[str], indent: int
+) -> None:
     children = [s for s in skills if tags.get(s.tag_id) and tags[s.tag_id].parent_id == parent_id]
     prefix = "  " * indent + "↳ "
     for skill in children:

@@ -148,6 +148,215 @@ export function sanitizeEmailHtml(html: string | null | undefined): string {
   });
 }
 
+// ── Sandboxed frame rendering ────────────────────────────────────────────────
+//
+// Body HTML renders inside a sandboxed <iframe> (opaque-ish origin via
+// blob: URL) instead of {@html}. That buys back what the strict {@html}
+// profile had to strip — <style>/<link> blocks, inline style/class, real
+// email layout — while scripts stay dead (no allow-scripts) and remote
+// images load under the app CSP img-src policy.
+
+const EMAIL_FRAME_ALLOWED_TAGS = [...EMAIL_ALLOWED_TAGS, 'style'];
+const EMAIL_FRAME_ALLOWED_ATTR = [
+  ...EMAIL_ALLOWED_ATTR,
+  'style',
+  'class',
+  'id',
+  'srcset',
+];
+
+/** Minimal reset so unstyled fragments inherit sane defaults inside the
+ * frame; senders' own CSS does the heavy lifting on top. */
+const FRAME_RESET_CSS =
+  'html,body{margin:0;padding:0}' +
+  'body{background:#fff;color:#202124;' +
+  'font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
+  'word-wrap:break-word;overflow-wrap:break-word}' +
+  'img{max-width:100%;height:auto}' +
+  'table{border-collapse:collapse;max-width:100%}' +
+  'a{color:#1a0dab}' +
+  'pre{white-space:pre-wrap;word-wrap:break-word}';
+
+/**
+ * Sanitize inbound email HTML for the sandboxed frame. Same DOMPurify
+ * pipeline as {@link sanitizeEmailHtml} but keeps the presentational
+ * attributes email clients rely on (`style`, `class`, `id`, `<style>`).
+ * Everything active-content related stays stripped; the frame's sandbox
+ * attribute is the second line of defence.
+ */
+export function sanitizeEmailFrameHtml(
+  html: string | null | undefined,
+): string {
+  if (!html) return '';
+  if (typeof window === 'undefined') return '';
+  if (!relHookRegistered) {
+    relHookRegistered = true;
+    DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+      if (node.localName === 'a' && node.hasAttribute('target')) {
+        node.setAttribute('rel', 'noopener noreferrer');
+      }
+    });
+  }
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: EMAIL_FRAME_ALLOWED_TAGS,
+    ALLOWED_ATTR: EMAIL_FRAME_ALLOWED_ATTR,
+  });
+}
+
+/**
+ * Extract sender `<style>` blocks from raw email HTML for injection into the
+ * frame document's <head>. DOMPurify drops them: full-document mail carries
+ * its CSS inside `<head>` (a forbidden element whose contents are removed),
+ * so class-based layouts would render unstyled without this pass.
+ *
+ * The CSS text is sanitized just enough to keep it inside a raw-text
+ * `<style>` element: `</` is escaped so it can never close the tag early,
+ * and legacy active-content functions are stripped. The frame is sandboxed
+ * without allow-scripts and the app CSP (`style-src 'self' 'unsafe-inline'`)
+ * blocks remote `@import`, so remaining CSS is presentational only.
+ */
+export function extractEmailFrameCss(html: string | null | undefined): string {
+  if (!html) return '';
+  const blocks: string[] = [];
+  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+    const css = m[1]
+      .replace(/<\//g, '<\\/')
+      .replace(/expression\s*\(/gi, '')
+      .replace(/(?:java|vb)script\s*:/gi, '')
+      .replace(/-moz-binding/gi, '')
+      .replace(/behavior\s*:/gi, '');
+    if (css.trim()) blocks.push(css);
+  }
+  return blocks.join('\n');
+}
+
+/**
+ * Wrap sanitized body HTML into a full document for the frame. All anchors
+ * are forced to `target="_blank" rel="noopener noreferrer"` — the frame is
+ * sandboxed without allow-top-navigation, so links must open a new tab.
+ * `extraCss` carries the sender's own stylesheet blocks (see
+ * {@link extractEmailFrameCss}); it is appended after the reset so sender
+ * rules win on equal specificity.
+ */
+export function buildEmailFrameDocument(
+  bodyHtml: string,
+  extraCss = '',
+): string {
+  const doc = new DOMParser().parseFromString(
+    `<body>${bodyHtml}</body>`,
+    'text/html',
+  );
+  doc.querySelectorAll('a').forEach((a) => {
+    a.setAttribute('target', '_blank');
+    a.setAttribute('rel', 'noopener noreferrer');
+  });
+  const body = doc.body.innerHTML;
+  return (
+    '<!doctype html><html><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<base target="_blank">' +
+    `<style>${FRAME_RESET_CSS}</style>` +
+    (extraCss ? `<style>${extraCss}</style>` : '') +
+    '</head><body>' +
+    body +
+    '</body></html>'
+  );
+}
+
+/** Fetcher for one attachment payload (api.gmail.attachment in practice). */
+export type InlineImageFetcher = (
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+  attachment: GmailAttachmentMeta,
+) => Promise<{ data_base64: string }>;
+
+const MAX_INLINE_IMAGES = 8;
+
+function normalizeCid(ref: string): string {
+  return ref
+    .trim()
+    .replace(/^cid:/i, '')
+    .replace(/^<+|>+$/g, '')
+    .trim();
+}
+
+/**
+ * Rewrite `cid:` image references in sanitized email HTML to blob: object
+ * URLs fetched through the attachments endpoint. Returns the rewritten HTML
+ * plus every object URL created — the caller MUST revoke them on teardown.
+ * Unmatched cids are left untouched (they render as broken images, same as
+ * before); fetch failures degrade the same way instead of failing the body.
+ */
+export async function resolveInlineImages(
+  html: string,
+  attachments: GmailAttachmentMeta[],
+  fetcher: InlineImageFetcher,
+): Promise<{ html: string; objectUrls: string[] }> {
+  if (typeof window === 'undefined' || !html || !attachments.length) {
+    return { html, objectUrls: [] };
+  }
+  // Content-ID matching is technically case-sensitive but real-world senders
+  // vary — index case-insensitively, first attachment wins.
+  const byCid = new Map<string, GmailAttachmentMeta>();
+  for (const att of attachments) {
+    if (att.content_id && att.attachment_id && !byCid.has(att.content_id.toLowerCase())) {
+      byCid.set(att.content_id.toLowerCase(), att);
+    }
+  }
+  if (!byCid.size) return { html, objectUrls: [] };
+
+  const doc = new DOMParser().parseFromString(
+    `<body>${html}</body>`,
+    'text/html',
+  );
+  const targets: { el: Element; attr: string; cid: string }[] = [];
+  doc.querySelectorAll('[src],[background]').forEach((el) => {
+    for (const attr of ['src', 'background'] as const) {
+      const value = el.getAttribute(attr);
+      if (value && /^cid:/i.test(value.trim())) {
+        targets.push({ el, attr, cid: normalizeCid(value) });
+      }
+    }
+  });
+  if (!targets.length) return { html, objectUrls: [] };
+
+  // One fetch per unique cid — a logo repeated 10× costs a single download.
+  const uniqueCids = [...new Set(targets.map((t) => t.cid))].slice(
+    0,
+    MAX_INLINE_IMAGES,
+  );
+  const urlByCid = new Map<string, string>();
+  const objectUrls: string[] = [];
+  await Promise.all(
+    uniqueCids.map(async (cid) => {
+      const att = byCid.get(cid.toLowerCase());
+      if (!att) return;
+      try {
+        const data = await fetcher(att);
+        const blob = base64ToBlob(
+          data.data_base64,
+          att.mime_type || 'application/octet-stream',
+        );
+        const url = URL.createObjectURL(blob);
+        urlByCid.set(cid, url);
+        objectUrls.push(url);
+      } catch {
+        // Missing/forbidden attachment → leave the cid: ref as-is.
+      }
+    }),
+  );
+
+  let rewritten = 0;
+  for (const { el, attr, cid } of targets) {
+    const url = urlByCid.get(cid);
+    if (url) {
+      el.setAttribute(attr, url);
+      rewritten++;
+    }
+  }
+  if (!rewritten) return { html, objectUrls };
+  return { html: doc.body.innerHTML, objectUrls };
+}
+
 // ── Addresses ────────────────────────────────────────────────────────────────
 
 export interface ParsedAddress {
@@ -268,11 +477,16 @@ function triggerBrowserDownload(blob: Blob, filename: string): void {
 export async function downloadGmailAttachment(
   message: GmailMessage,
   attachment: GmailAttachmentMeta,
+  accountId?: number | null,
 ): Promise<void> {
   if (!message.id || !attachment.attachment_id) {
     throw new Error('Attachment reference missing');
   }
-  const data = await api.gmail.attachment(message.id, attachment.attachment_id);
+  const data = await api.gmail.attachment(
+    message.id,
+    attachment.attachment_id,
+    accountId ?? undefined,
+  );
   const blob = base64ToBlob(
     data.data_base64,
     attachment.mime_type || 'application/octet-stream',

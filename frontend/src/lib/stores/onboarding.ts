@@ -4,13 +4,28 @@ import { api } from '$lib/api';
 
 const ONBOARDING_KEY = 'joidy-onboarding-complete';
 
+/**
+ * How a step advances (#2222 guided tour):
+ * - `'target'` — the user must click/tap the spotlighted element itself
+ *   (driver.js-style). The Next button is hidden while the target exists;
+ *   a missing target falls back to a centered card with Next enabled.
+ * - `'next'` — pure info step; advances via the Next button only. A
+ *   spotlighted target (if any) stays clickable but doesn't advance.
+ * - `'click'` — any click outside the card advances.
+ */
+export type StepAdvance = 'target' | 'next' | 'click';
+
 export interface OnboardingStep {
   id: string;
   /** i18n key prefix, e.g. "onboarding.welcome" — title/content resolved via $t(). */
   titleKey: string;
   contentKey: string;
+  /** i18n key for the "tap X to continue" instruction shown on target steps. */
+  hintKey?: string;
   /** CSS selector for the element to spotlight. null = centered (no target). */
   target: string | null;
+  /** Advance model for this step. Default: 'next'. */
+  advanceOn?: StepAdvance;
 }
 
 export const ONBOARDING_STEPS: OnboardingStep[] = [
@@ -18,37 +33,53 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     id: 'welcome',
     titleKey: 'onboarding.welcome.title',
     contentKey: 'onboarding.welcome.content',
-    target: null,
+    hintKey: 'onboarding.welcome.hint',
+    // Spotlight the real "Today" nav entry so the tour is interactive from
+    // step 1 (#2222). The rail is always mounted post-auth.
+    target: 'a.nav-item[href="/today"]',
+    advanceOn: 'target',
   },
   {
     id: 'notes',
     titleKey: 'onboarding.notes.title',
     contentKey: 'onboarding.notes.content',
+    hintKey: 'onboarding.notes.hint',
     target: 'a.nav-item[href="/notes"]',
+    advanceOn: 'target',
   },
   {
     id: 'tags',
     titleKey: 'onboarding.tags.title',
     contentKey: 'onboarding.tags.content',
+    hintKey: 'onboarding.tags.hint',
     target: 'a.nav-item[href="/graph"]',
+    advanceOn: 'target',
   },
   {
     id: 'goals',
     titleKey: 'onboarding.goals.title',
     contentKey: 'onboarding.goals.content',
+    hintKey: 'onboarding.goals.hint',
     target: 'a.nav-item[href="/goals"]',
+    advanceOn: 'target',
   },
   {
     id: 'streaks',
     titleKey: 'onboarding.streaks.title',
     contentKey: 'onboarding.streaks.content',
+    hintKey: 'onboarding.streaks.hint',
     target: 'a.nav-item[href="/streaks"]',
+    advanceOn: 'target',
   },
   {
     id: 'obsidian',
     titleKey: 'onboarding.obsidian.title',
     contentKey: 'onboarding.obsidian.content',
-    target: null,
+    hintKey: 'onboarding.obsidian.hint',
+    // Spotlight the real header Settings gear — tapping it finishes the
+    // tour while opening that same settings panel (#2222).
+    target: '[data-tour="settings"]',
+    advanceOn: 'target',
   },
 ];
 
@@ -122,11 +153,6 @@ function createOnboardingStore() {
       set({ completed: true, currentStep: 0, active: false });
     },
     completeTour() {
-      markCompleted();
-      set({ completed: true, currentStep: 0, active: false });
-    },
-    /** Legacy alias kept for backwards compatibility. */
-    skip() {
       markCompleted();
       set({ completed: true, currentStep: 0, active: false });
     },

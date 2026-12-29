@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import type { GmailAttachmentMeta, GmailMessage } from '$lib/api';
+  import { api, type GmailAttachmentMeta, type GmailMessage } from '$lib/api';
   import {
-    sanitizeEmailHtml,
+    sanitizeEmailFrameHtml,
+    extractEmailFrameCss,
+    buildEmailFrameDocument,
+    resolveInlineImages,
     senderLabel,
     formatEmailDate,
     formatBytes,
@@ -11,13 +15,17 @@
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
-  import { ArrowLeft, Archive, Trash2, ArchiveRestore, MailOpen, Reply, Paperclip, Download } from '$lib/icons';
+  import { ArrowLeft, Archive, Trash2, ArchiveRestore, MailOpen, Reply, ArrowRight, Star, Paperclip, Download } from '$lib/icons';
 
   interface Props {
     message: GmailMessage;
     canModify: boolean;
     canSend: boolean;
+    /** Star endpoint exists on this backend — interactive star control. */
+    canStar?: boolean;
     loading?: boolean;
+    /** Show the "back to list" button — mobile full-screen reader only (#2090). */
+    showBack?: boolean;
     onBack: () => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onArchive: (message: GmailMessage) => void;
@@ -28,33 +36,128 @@
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onToggleRead: (message: GmailMessage) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onToggleStar?: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onReply: (message: GmailMessage) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onForward?: (message: GmailMessage) => void;
+    /** Account context for attachment fetches (multi-account inboxes). */
+    accountId?: number | null;
   }
 
   const {
     message,
     canModify,
     canSend,
+    canStar = false,
     loading = false,
+    showBack = true,
     onBack,
     onArchive,
     onTrash,
     onUntrash,
     onToggleRead,
+    onToggleStar,
     onReply,
+    onForward,
+    accountId = null,
   }: Props = $props();
 
   const inTrash = $derived((message.label_ids || []).includes('TRASH'));
   const isUnread = $derived((message.label_ids || []).includes('UNREAD'));
+  const isStarred = $derived((message.label_ids || []).includes('STARRED'));
 
   /**
-   * body_html is RAW sender-controlled HTML — sanitize before {@html}.
-   * sanitizeEmailHtml returns '' without a DOM (SSR safety) and strips
-   * scripts, handlers, javascript: URLs, style/class and active embeds.
+   * body_html is RAW sender-controlled HTML — sanitize before it enters the
+   * frame document. It renders inside a sandboxed iframe (no allow-scripts)
+   * via a blob: URL, which restores the formatting remote mail relies on
+   * (inline styles, <style> blocks, tables) that the {@html} profile had to
+   * strip. The `for` tag prevents a stale frame from the previous message
+   * flashing while the new document is being assembled.
    */
-  const sanitizedHtml = $derived(sanitizeEmailHtml(message.body_html));
-  const hasHtml = $derived(!!sanitizedHtml);
+  const frameBodyHtml = $derived(sanitizeEmailFrameHtml(message.body_html));
+  // Sender <style> blocks live in the raw HTML's <head>, which DOMPurify
+  // strips — recover them separately so class-based mail keeps its layout.
+  const frameCss = $derived(extractEmailFrameCss(message.body_html));
+  const hasHtml = $derived(!!frameBodyHtml);
   const hasText = $derived(!!message.body_text?.trim());
+
+  let frameSrc = $state<{ for: string; url: string } | null>(null);
+  let frameEl = $state<HTMLIFrameElement | undefined>(undefined);
+  let frameObserver: ResizeObserver | undefined;
+  let committedUrl: string | null = null;
+  let committedCidUrls: string[] = [];
+
+  function revokeCommitted(): void {
+    if (committedUrl) URL.revokeObjectURL(committedUrl);
+    committedUrl = null;
+    for (const u of committedCidUrls) URL.revokeObjectURL(u);
+    committedCidUrls = [];
+  }
+
+  $effect(() => {
+    const body = frameBodyHtml;
+    const css = frameCss;
+    const messageId = message.id;
+    const attachments = message.attachments ?? [];
+    if (!body || !messageId) {
+      frameSrc = null;
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const resolved = await resolveInlineImages(body, attachments, (att) =>
+        api.gmail.attachment(messageId, att.attachment_id!, accountId ?? undefined),
+      );
+      if (cancelled) {
+        for (const u of resolved.objectUrls) URL.revokeObjectURL(u);
+        return;
+      }
+      const doc = buildEmailFrameDocument(resolved.html, css);
+      const url = URL.createObjectURL(
+        new Blob([doc], { type: 'text/html' }),
+      );
+      if (cancelled) {
+        URL.revokeObjectURL(url);
+        for (const u of resolved.objectUrls) URL.revokeObjectURL(u);
+        return;
+      }
+      revokeCommitted();
+      committedUrl = url;
+      committedCidUrls = resolved.objectUrls;
+      frameSrc = { for: body, url };
+    })();
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  onDestroy(() => {
+    frameObserver?.disconnect();
+    revokeCommitted();
+    frameSrc = null;
+  });
+
+  /** Grow the iframe to the rendered document height; ResizeObserver keeps
+   * it in sync as late-loading images finish inside the frame. */
+  function handleFrameLoad(): void {
+    const doc = frameEl?.contentDocument;
+    if (!doc?.documentElement || !frameEl) return;
+    const apply = () => {
+      const h = Math.max(
+        doc.documentElement?.scrollHeight ?? 0,
+        doc.body?.scrollHeight ?? 0,
+      );
+      if (h > 0) frameEl!.style.height = `${h + 2}px`;
+    };
+    apply();
+    frameObserver?.disconnect();
+    if (typeof ResizeObserver !== 'undefined' && doc.body) {
+      frameObserver = new ResizeObserver(apply);
+      frameObserver.observe(doc.body);
+      frameObserver.observe(doc.documentElement);
+    }
+  }
 
   const subject = $derived(message.headers?.subject || $t('gmail.noSubject'));
   const fromLabel = $derived(senderLabel(message.headers));
@@ -69,7 +172,7 @@
     if (!key || downloading.has(key)) return;
     downloading.add(key);
     try {
-      await downloadGmailAttachment(message, att);
+      await downloadGmailAttachment(message, att, accountId);
     } catch (e) {
       logger.error(e);
       showNotification($t('gmail.downloadError'), 'error');
@@ -81,11 +184,27 @@
 
 <div class="gmail-view">
   <div class="gmail-view-toolbar">
-    <button class="back-btn" onclick={onBack}>
-      <ArrowLeft size={15} /> {$t('gmail.back')}
-    </button>
-    {#if canModify}
+    {#if showBack}
+      <button class="back-btn" onclick={onBack}>
+        <ArrowLeft size={15} /> {$t('gmail.back')}
+      </button>
+    {:else}
+      <span class="toolbar-spacer" aria-hidden="true"></span>
+    {/if}
+    {#if canModify || canSend}
       <div class="gmail-view-actions">
+        {#if canModify && canStar && onToggleStar}
+          <button
+            class={['star-toggle', { starred: isStarred }]}
+            onclick={() => onToggleStar(message)}
+            title={isStarred ? $t('gmail.unstar') : $t('gmail.star')}
+            aria-label={isStarred ? $t('gmail.unstar') : $t('gmail.star')}
+            aria-pressed={isStarred}
+          >
+            <Star size={14} />
+          </button>
+        {/if}
+        {#if canModify}
         <button onclick={() => onToggleRead(message)} title={isUnread ? $t('gmail.markRead') : $t('gmail.markUnread')}>
           <MailOpen size={14} /> {isUnread ? $t('gmail.markRead') : $t('gmail.markUnread')}
         </button>
@@ -101,10 +220,16 @@
             <Trash2 size={14} /> {$t('gmail.trash')}
           </button>
         {/if}
+        {/if}
         {#if canSend}
           <button onclick={() => onReply(message)}>
             <Reply size={14} /> {$t('gmail.reply')}
           </button>
+          {#if onForward}
+            <button class="fwd-btn" onclick={() => onForward(message)}>
+              <ArrowRight size={14} /> {$t('gmail.forward')}
+            </button>
+          {/if}
         {/if}
       </div>
     {/if}
@@ -144,10 +269,20 @@
 
       <div class="gmail-body">
         {#if hasHtml}
-          <!-- body_html is raw sender HTML — rendered only after DOMPurify
-               sanitization in sanitizeEmailHtml; never render it raw. -->
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
-          {@html sanitizedHtml}
+          {#if frameSrc !== null && frameSrc.for === frameBodyHtml}
+            <!-- Sandboxed frame: scripts never run; links escape via
+                 allow-popups-to-escape-sandbox and open a real new tab. -->
+            <iframe
+              bind:this={frameEl}
+              class="gmail-frame"
+              title={subject}
+              sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+              src={frameSrc.url}
+              onload={handleFrameLoad}
+            ></iframe>
+          {:else}
+            <div class="gmail-frame-loading caption">{$t('gmail.loading')}</div>
+          {/if}
         {:else if hasText}
           <pre class="gmail-text">{message.body_text}</pre>
         {:else}
@@ -166,7 +301,7 @@
           </div>
           <ul>
             {#each message.attachments as att (att.attachment_id ?? att.filename ?? att.part_id)}
-              {@const key = att.attachment_id || att.filename || ''}
+              {const key = $derived(att.attachment_id || att.filename || '')}
               <li class="attachment-item">
                 <span class="attachment-name" title={att.filename || ''}>
                   {att.filename || $t('gmail.noSubject')}
@@ -249,6 +384,19 @@
     border-color: var(--accent);
   }
 
+  .gmail-view-actions .star-toggle.starred {
+    color: var(--xp, #c8a96e);
+    border-color: var(--xp, #c8a96e);
+  }
+
+  .gmail-view-actions .star-toggle.starred :global(svg) {
+    fill: currentColor;
+  }
+
+  .toolbar-spacer {
+    flex: 0 0 auto;
+  }
+
   .loading-state {
     text-align: center;
     padding: 24px 0;
@@ -310,31 +458,18 @@
     overflow-x: auto;
   }
 
-  /* {@html} content is NOT scoped by Svelte — style it via :global. */
-  .gmail-body :global(p) {
-    margin: 0 0 0.8em;
+  .gmail-frame {
+    display: block;
+    width: 100%;
+    min-height: 60px;
+    border: 0;
+    background: #fff;
+    border-radius: var(--r);
   }
-  .gmail-body :global(a) {
-    color: var(--accent);
-  }
-  .gmail-body :global(img) {
-    max-width: 100%;
-    height: auto;
-  }
-  .gmail-body :global(table) {
-    border-collapse: collapse;
-    max-width: 100%;
-  }
-  .gmail-body :global(blockquote) {
-    margin: 0.5em 0;
-    padding-left: 12px;
-    border-left: 3px solid var(--border);
-    color: var(--text-secondary);
-  }
-  .gmail-body :global(pre),
-  .gmail-body :global(code) {
-    font-family: var(--font-mono, monospace);
-    font-size: 0.9em;
+
+  .gmail-frame-loading {
+    padding: 12px 0;
+    color: var(--text-muted);
   }
 
   .gmail-text {
@@ -389,7 +524,7 @@
     gap: 10px;
     padding: 6px 8px;
     border: 1px solid var(--border);
-    border-radius: var(--r-lg);
+    border-radius: var(--r);
     background: var(--elevated, transparent);
   }
 

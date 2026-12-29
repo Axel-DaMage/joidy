@@ -1,6 +1,6 @@
 import json
+import logging
 import os
-import re
 
 from config import settings
 from models.note import EmbeddingFailure, Note, NoteEmbedding, NoteLink, NoteTag, Tag
@@ -17,9 +17,11 @@ from services.tag_graph import (
     rebuild_tag_cooccurrences,
     sync_tag_cooccurrences_for_tags,
 )
-from services.vault_paths import normalize_source_path, resolve_confined_source_path
-from sqlalchemy import insert
+from services.vault_paths import normalize_source_path, open_confined_vault_file, resolve_confined_source_path
+from sqlalchemy import func, insert
 from sqlalchemy.orm import Session, selectinload
+
+logger = logging.getLogger(__name__)
 
 # Provenance reserved for ingested (pre-existing) content — the notes router
 # already clamps these to "joidy" for non-internal callers (#1332). Content
@@ -54,33 +56,28 @@ def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
 
     Deletion reversal must reconcile with the ledger rather than assume flat
     values: imported notes (zero award) revert zero, and notes awarded under a
-    different XP table revert what they were really granted. Rows without
-    ``note_id`` in ``metadata_json`` (e.g. ``tag_added`` events written before
-    #1828) cannot be attributed and are not reverted.
+    different XP table revert what they were really granted. Attribution goes
+    through the indexed ``XPEvent.note_id`` column (#2016) — populated on
+    insert from ``metadata_json.note_id`` and backfilled for historical
+    rows — so this is a grouped index lookup, not a LIKE scan. Rows without
+    attribution (e.g. ``tag_added`` events written before #1828) cannot be
+    reconciled and are not reverted.
     """
     from models.gamification import XPEvent
 
-    awarded: dict[int, int] = {}
     if not note_ids:
-        return awarded
+        return {}
     rows = (
-        db.query(XPEvent.xp, XPEvent.metadata_json)
+        db.query(XPEvent.note_id, func.sum(XPEvent.xp))
         .filter(
+            XPEvent.note_id.in_(note_ids),
             (XPEvent.event_type.in_(_REVERSIBLE_XP_EVENT_TYPES)) | XPEvent.event_type.like("streak_milestone_%"),
             XPEvent.xp > 0,
-            XPEvent.metadata_json.like('%"note_id":%'),
         )
+        .group_by(XPEvent.note_id)
         .all()
     )
-    for xp, metadata_json in rows:
-        try:
-            metadata = json.loads(metadata_json)
-        except (TypeError, ValueError):
-            continue
-        note_id = metadata.get("note_id") if isinstance(metadata, dict) else None
-        if note_id in note_ids:
-            awarded[note_id] = awarded.get(note_id, 0) + xp
-    return awarded
+    return {note_id: int(total or 0) for note_id, total in rows if note_id is not None}
 
 
 def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
@@ -88,7 +85,9 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
 
     ``streak_freeze_earned`` rows are note-attributed like the milestone XP
     they accompany — a churned milestone must not leave its shield behind.
-    Returns the number of shields revoked.
+    Attribution uses the indexed ``note_id`` column (#2016); only the
+    ``granted`` count still comes out of ``metadata_json``. Returns the
+    number of shields revoked.
     """
     from models.gamification import UserStats, XPEvent
 
@@ -98,7 +97,7 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
         db.query(XPEvent.metadata_json)
         .filter(
             XPEvent.event_type == "streak_freeze_earned",
-            XPEvent.metadata_json.like('%"note_id":%'),
+            XPEvent.note_id.in_(note_ids),
         )
         .all()
     )
@@ -108,11 +107,13 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
             metadata = json.loads(metadata_json)
         except (TypeError, ValueError):
             continue
-        if isinstance(metadata, dict) and metadata.get("note_id") in note_ids:
+        if isinstance(metadata, dict):
             revoke += int(metadata.get("granted") or 0)
     if not revoke:
         return 0
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    # Row lock (#2138): the freeze counters are read-modify-write — serialize
+    # against concurrent process_event awards on the shared stats row.
+    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
     if stats:
         stats.streak_freezes = max(0, (stats.streak_freezes or 0) - revoke)
         stats.streak_freezes_earned = max(0, (stats.streak_freezes_earned or 0) - revoke)
@@ -160,17 +161,14 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
         full_path = resolve_confined_source_path(note.source_path)
         if full_path is None:
             return False
-        if os.path.exists(full_path):
-            try:
-                current = open(full_path, encoding="utf-8").read()
-            except Exception:
-                current = None
-            if current is not None and current == note.content:
-                return True
-        parent = os.path.dirname(full_path)
-        if parent and not os.path.isdir(parent):
-            os.makedirs(parent, exist_ok=True)
-        with open(full_path, "w", encoding="utf-8") as f:
+        try:
+            with open_confined_vault_file(full_path, "r") as f:
+                current: str | None = f.read()
+        except (FileNotFoundError, UnicodeDecodeError):
+            current = None
+        if current is not None and current == note.content:
+            return True
+        with open_confined_vault_file(full_path, "w", create_parents=True) as f:
             f.write(note.content)
         return True
     except Exception:
@@ -209,12 +207,40 @@ def get_or_create_tag(db: Session, name: str) -> Tag:
     return tag
 
 
+def _extract_wikilink_titles(content: str) -> list[str]:
+    """Extract unique WikiLink target titles from ``[[Title]]`` / ``[[Title|Alias]]`` in O(n) time."""
+    if not content or "[[" not in content:
+        return []
+    titles: set[str] = set()
+    pos = 0
+    length = len(content)
+    while pos < length:
+        start = content.find("[[", pos)
+        if start == -1:
+            break
+        close_bracket = content.find("]", start + 2)
+        if close_bracket == -1:
+            break
+        if close_bracket + 1 < length and content[close_bracket + 1] == "]":
+            inner = content[start + 2 : close_bracket]
+            if "|" in inner:
+                target_part, alias_part = inner.split("|", 1)
+                target = target_part.strip() if alias_part else ""
+            else:
+                target = inner.strip()
+            if target:
+                titles.add(target)
+            pos = close_bracket + 2
+        else:
+            pos = close_bracket + 1
+    return list(titles)
+
+
 def sync_note_links(db: Session, source_note_id: int, content: str) -> None:
     """Parse WikiLinks and update note_links table for a note."""
     db.query(NoteLink).filter(NoteLink.source_note_id == source_note_id).delete()
 
-    links = re.findall(r"\[\[\s*([^\]|]+?)\s*(?:\|[^\]]+)?\]\]", content)
-    unique_titles = list({title.strip() for title in links})
+    unique_titles = _extract_wikilink_titles(content)
     if not unique_titles:
         db.flush()
         return
@@ -243,7 +269,7 @@ def create_note(
     from_vault: bool = False,
     sync_goals: bool = True,
     xp_eligible: bool = True,
-):
+) -> tuple[Note, GamificationResult]:
     title = sanitize_title(title)
     content = sanitize_content(content)
     tags = [sanitize_tag(t) for t in tags if sanitize_tag(t)]
@@ -345,7 +371,7 @@ def update_note(
     source: str | None = None,
     rebuild_derived_data: bool = True,
     from_vault: bool = False,
-):
+) -> tuple[Note | None, GamificationResult | None]:
     note = db.query(Note).filter(Note.id == note_id).first()
     if note is None:
         return None, None
@@ -397,6 +423,10 @@ def update_note(
             gami = no_award_result(db)
 
     if content is not None:
+        # Invalidate any persisted CRDT snapshot so the next collaborative
+        # session initializes from this newer Markdown if no live Yjs room is
+        # open (#771). Live rooms receive notify_yjs_external_update below.
+        note.crdt_state = None
         sync_note_links(db, note.id, content)
         sync_goals_from_note(db, note.id, content)
     if tags is not None:
@@ -413,6 +443,13 @@ def update_note(
 
         update_local_mtime(db, note.id)
         db.commit()
+    if content is not None:
+        try:
+            from services.collab_service import notify_yjs_external_update
+
+            notify_yjs_external_update(note.id, note.content)
+        except Exception as exc:
+            logger.debug("Best-effort Yjs external update failed for note %s: %s", note.id, exc)
     invalidate_cache_groups("notes")
 
     # Broadcast a vault_synced event when the update came from Obsidian so the
@@ -451,7 +488,9 @@ def delete_note(db: Session, note_id: int) -> bool:
     # flat guess — so create→edit→delete cycles net zero too.
     from models.gamification import UserStats, XPEvent
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    # Row lock (#2138): the XP revert is read-modify-write on the shared
+    # stats row — serialize against concurrent process_event awards.
+    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
     if stats:
         xp_to_revert = _note_xp_awards_by_note(db, {note_id}).get(note_id, 0)
         if xp_to_revert:
@@ -599,7 +638,9 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
     # (equivalent to the sequential per-note ``max(0, total - xp)`` updates).
     from models.gamification import UserStats, XPEvent
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    # Row lock (#2138): same read-modify-write hazard as delete_note — the
+    # aggregated revert must serialize against concurrent awards.
+    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
     if stats:
         awards = _note_xp_awards_by_note(db, set(deleted_ids))
         total_revert = sum(awards.values())
@@ -643,7 +684,7 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
     return len(deleted_ids)
 
 
-def accept_ai_tag(db: Session, note_id: int, tag_name: str):
+def accept_ai_tag(db: Session, note_id: int, tag_name: str) -> tuple[Tag | None, GamificationResult | None]:
     note = db.query(Note).filter(Note.id == note_id).first()
     if note is None:
         return None, None

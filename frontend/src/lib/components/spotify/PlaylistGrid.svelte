@@ -109,7 +109,7 @@
   {:else}
     <div class="pl-grid">
       {#each playlists as pl, i (pl.id ?? i)}
-        <div class="pl-card" class:expanded={expandedId === pl.id}>
+        <div class={['pl-card', { expanded: expandedId === pl.id }]}>
           <button class="pl-main" onclick={() => playPlaylist(pl)} title={$t('spotify.playPlaylist')}>
             <span class="pl-img">
               {#if pl.image_url}
@@ -175,7 +175,7 @@
   .pl-section {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--r-lg, 12px);
+    border-radius: var(--r);
     padding: 14px;
     display: flex;
     flex-direction: column;

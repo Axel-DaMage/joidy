@@ -222,8 +222,11 @@ habituales:
   `makepkg` lo verifica automáticamente.
 - **Homebrew**: `publish.yml` actualiza la fórmula con la URL y el `sha256`
   del tarball de la release.
-- **Actualización en el host**: `joidy pull` (descarga las últimas imágenes)
-  / reinstalación según [INSTALL.md](../INSTALL.md#actualización).
+- **Actualización en el host**: `joidy update` (descarga las últimas imágenes
+  y recrea los contenedores) o reinstalación según
+  [INSTALL.md](../INSTALL.md#actualización). El paquete AUR avisa tras cada
+  actualización; `joidy up`/`joidy restart` comparan digests y, en terminal
+  interactiva, ofrecen aplicar imágenes nuevas.
 
 No existe mecanismo de actualización automática: el operador decide cuándo
 actualizar. Para un software autoalojado esto es coherente; el requisito
@@ -248,7 +251,7 @@ Estados: ✅ implementado · ⚠️ parcial/pendiente de merge · ❌ ausente.
 | **Identificación de licencias** | ✅ Hecho | [LICENSE](../LICENSE) con el texto completo AGPL-3.0 ([#1383](https://github.com/Axel-DaMage/joidy/issues/1383) cerrada vía #1413; migrado de GPL-3.0 a AGPL-3.0 por la decisión del mantenedor en [#1396](https://github.com/Axel-DaMage/joidy/issues/1396)); `NOTICE` con identificador SPDX `AGPL-3.0-or-later`; etiqueta OCI `licenses`; campo `license` SPDX en manifiestos (`pyproject.toml`, `cli/pyproject.toml`, `aur/PKGBUILD` — [#1388](https://github.com/Axel-DaMage/joidy/issues/1388) cerrada vía #1429); anotación REUSE masiva en `REUSE.toml` + gate `reuse lint` en CI y pre-commit (`.github/workflows/reuse.yml`, PR [#1429](https://github.com/Axel-DaMage/joidy/pull/1429) fusionado) — [#1384](https://github.com/Axel-DaMage/joidy/issues/1384) **cerrada**: el repositorio es REUSE 3.0 compliant vía `REUSE.toml` en lugar de cabeceras SPDX por archivo | — |
 | **Cifrado de datos en reposo** (Parte I.2.e) | ✅ Hecho | Sección «Cifrado de datos en reposo» de [SECURITY.md](../SECURITY.md) (#1286, #1329): Fernet (AES-128-CBC + HMAC) vía `EncryptedText` (`api/encryption.py`), migración `f8a9b0c1d2e3`, excepciones documentadas; `BACKUP_ENCRYPTION_KEY` cifra volcados (`*.dump.enc`, AES-256-CBC/PBKDF2) | — |
 | **Registro y monitorización** (Parte I.2.l) | ⚠️ Parcial | `/metrics` Prometheus en la API ([docs/MONITORING.md](MONITORING.md), `docker-compose.monitoring.yml` con Prometheus + Grafana); `/metrics` y `/health` en worker; rate limiting con logging. **No existe un log de auditoría de seguridad dedicado** (accesos, eventos de autenticación) | Evaluar si un audit log dedicado aporta; documentar retención |
-| **Mecanismo de actualización** (Parte I.2.c, Parte II.7–8) | ⚠️ Parcial | `joidy pull`/`joidy up` ([scripts/joidy.sh](../scripts/joidy.sh)); releases en todos los canales; `docker-compose.release.yml` pineado; sin auto-actualización (modelo pull del operador). Las actualizaciones son gratuitas y sin demora | Documentar como decisión de diseño; reevaluar si se añade auto-update |
+| **Mecanismo de actualización** (Parte I.2.c, Parte II.7–8) | ⚠️ Parcial | `joidy update`/`joidy pull`/`joidy up`/`joidy restart` ([scripts/joidy.sh](../scripts/joidy.sh)); releases en todos los canales; `docker-compose.release.yml` pineado; sin auto-actualización (modelo pull del operador: la descarga de imágenes nuevas requiere confirmación en TTY o `joidy update`). Las actualizaciones son gratuitas y sin demora | Documentar como decisión de diseño; reevaluar si se añade auto-update |
 | **Periodo de soporte ≥5 años** (Art. 13.8, solo si aplica) | ❌ No implementado | Política actual: solo la última release recibe fixes, sin backports (SECURITY.md). Compatible con Art. 13.10 pero no con un periodo de soporte formal de 5 años | Decisión consciente del proyecto; si el CRA aplicara, valorar publicar EOL/source-available handoff (considerando 61) |
 
 \* Los estados reflejan el repositorio a fecha 2026-12-19. Los PRs de

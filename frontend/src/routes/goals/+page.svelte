@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { Zap, Pencil, Inbox, Clock, Calendar } from '$lib/icons';
+  import { Pencil, Inbox, Clock, Calendar } from '$lib/icons';
   import {
     api,
     type Goal,
@@ -14,6 +14,7 @@
     type Note,
   } from '$lib/api';
   import {
+    goPlanningToday,
     jumpToPlanningDay,
     loadAssignmentsForDate,
     planningSelectedDay,
@@ -26,7 +27,7 @@
   import EditorTab from '$lib/components/goals/EditorTab.svelte';
   import OrphanGoalsModal from '$lib/components/goals/OrphanGoalsModal.svelte';
   import DeleteGoalDialog from '$lib/components/goals/DeleteGoalDialog.svelte';
-  import { inboxCount } from '$lib/utils/goalTriage';
+  import { inboxCount, inboxTabVisible } from '$lib/utils/goalTriage';
   import { localDayKey } from '$lib/utils/date';
   import {
     HISTORY_DEFAULT_RANGE,
@@ -34,12 +35,12 @@
   } from '$lib/utils/goalsHistory';
   import {
     ISO_DAY,
-    TEMPORALITY_LABELS,
     VALID_TABS,
     deduplicateGoals,
     getGoalColor,
     restoreGoalsUserSettings,
     restoreGoalsViewPrefs,
+    temporalityLabels,
     type GoalsPoolFilter,
     type GoalsTab,
   } from '$lib/utils/goalsDerived';
@@ -48,7 +49,7 @@
     setCachedData,
     patchUserSettings,
   } from '$lib/utils/userSettings';
-  import { savePref, removePref } from '$lib/utils/persistedState';
+  import { savePref } from '$lib/utils/persistedState';
   import { logger } from '$lib/utils/logger';
   import { isCreateIntent } from '$lib/utils/deepLinkIntent';
   import { t } from 'svelte-i18n';
@@ -65,20 +66,28 @@
       activeId: currentTab,
       onSelect: (id) => {
         if (id === 'editor' || id === 'inbox' || id === 'planning' || id === 'history') {
+          // Entering the planning surface always lands on today — the
+          // persisted selection only matters inside the session.
+          if (id === 'planning' && currentTab !== 'planning') goPlanningToday();
           currentTab = id;
         }
       },
       tabs: [
-        { id: 'exec', label: $t('executionPage.tabLabel'), icon: Zap, href: resolve('/goals/ejecucion') },
-        { id: 'editor', label: 'Editor', icon: Pencil },
-        {
-          id: 'inbox',
-          label: $t('goalsPage.inboxTab'),
-          icon: Inbox,
-          badge: inboxBadgeCount,
-        },
-        { id: 'planning', label: 'Planificación', icon: Clock },
-        { id: 'history', label: 'Historial', icon: Calendar },
+        { id: 'editor', label: $t('goalEditor.tabEditor'), icon: Pencil },
+        // Auto-hide (#2089): the Inbox tab only exists while there are
+        // captures to triage — an empty inbox gets no header entry.
+        ...(inboxTabVisible(goals)
+          ? [
+              {
+                id: 'inbox',
+                label: $t('goalsPage.inboxTab'),
+                icon: Inbox,
+                badge: inboxBadgeCount,
+              },
+            ]
+          : []),
+        { id: 'planning', label: $t('goalsPage.tabPlanning'), icon: Clock },
+        { id: 'history', label: $t('goalsPage.tabHistory'), icon: Calendar },
       ],
     });
   });
@@ -93,6 +102,10 @@
   // Energy-context filter for the editor list (#1200); persisted in goalsUi.
   let goalContextFilter = $state<GoalContext | null>(null);
   const inboxBadgeCount = $derived(inboxCount(goals));
+  // Gate for the inbox auto-hide flip (#2089): `?tab=inbox` deep links and
+  // the persisted tab must survive the initial goals fetch — until the list
+  // has loaded once we can't tell "empty" from "not yet arrived".
+  let goalsLoaded = $state(false);
   // Weekly goal review (#1817) — null until the status call lands; the
   // editor-tab banner shows only while `due`. EditorTab owns the skip
   // action and writes the completed-cycle status back through the bind.
@@ -127,9 +140,9 @@
   // (#1271). Feed/stats logic lives in $lib/utils/goalsHistory.ts.
   let selectedHistoryDate = $state<string | null>(localDayKey(new Date()));
   let historyStateFilter = $state<HistoryStateFilter>('ALL');
-  let historyGoalFilter = $state<number | null>(null);
   let historyRangeDays = $state<number>(HISTORY_DEFAULT_RANGE);
 
+  let isLoading = $state(true);
   let loadError = $state('');
 
   onMount(() => {
@@ -143,21 +156,16 @@
 
     void (async () => {
     // Restore UI state immediately to prevent flash. All view prefs live
-    // under the `joidy.goals.*` namespace (device-level, survives logout);
-    // the legacy `goals.*` keys are migrated on first read (#1673). The
-    // restore reads live in $lib/utils/goalsDerived (#1271).
+    // under the `joidy.goals.*` namespace (device-level, survives logout).
+    // The restore reads live in $lib/utils/goalsDerived (#1271).
     try {
       const prefs = restoreGoalsViewPrefs();
-      // Analytics moved to its own page (#1499) — migrate the legacy tab.
-      if (prefs.savedTab === 'analytics') {
-        removePref('goals', 'tab');
-        void goto(resolve('/analytics'), { replaceState: true });
-      } else if (prefs.savedTab && (VALID_TABS as readonly string[]).includes(prefs.savedTab)) {
+      if (prefs.savedTab && (VALID_TABS as readonly string[]).includes(prefs.savedTab)) {
         currentTab = prefs.savedTab as GoalsTab;
       }
       // Planning selection, view and cursor restore through the shared
       // planning-calendar store (#1660) — it hydrates `joidy.calendar.*`
-      // with `joidy.goals.*`/legacy-key migration (#1673).
+      // (#1673).
       if (prefs.historyDate) selectedHistoryDate = prefs.historyDate;
       poolFilter = prefs.poolFilter;
       poolOpen = prefs.poolOpen;
@@ -172,7 +180,10 @@
 
     const cachedGoals = getCachedData<Goal[]>('goals');
     const cachedTags = getCachedData<TagType[]>('tags');
-    if (cachedGoals) goals = deduplicateGoals(cachedGoals);
+    if (cachedGoals) {
+      goals = deduplicateGoals(cachedGoals);
+      isLoading = false;
+    }
     if (cachedTags) tags = cachedTags;
 
     // Restore persisted UI state (pins, editor filter and search) from localStorage
@@ -188,9 +199,6 @@
       goalContextFilter = saved.editorContextFilter;
       if (saved.historyState) {
         historyStateFilter = saved.historyState;
-      }
-      if (saved.historyGoalId !== null) {
-        historyGoalFilter = saved.historyGoalId;
       }
       if (saved.historyRangeDays !== null) {
         historyRangeDays = saved.historyRangeDays;
@@ -216,9 +224,12 @@
       setCachedData('tags', tags);
     } catch (e) {
       if (goals.length === 0) {
-        loadError = 'No se pudo cargar los objetivos.';
+        loadError = $t('goalsPage.loadError');
         logger.error('[goals] onMount failed:', e);
       }
+    } finally {
+      goalsLoaded = true;
+      isLoading = false;
     }
 
     // Weekly review banner (#1817) — independent fetch so an outage can
@@ -231,6 +242,10 @@
 
     })();
 
+    // Entering the planning surface always lands on today — a selection
+    // persisted days ago must not greet the user on return. Runs before
+    // consumeDeepLinkParams so a ?date= deep-link still wins.
+    if (currentTab === 'planning') goPlanningToday();
     // Kit 3: the initial 'enter' navigation never reaches afterNavigate —
     // consume a direct-load deep-link here (same caveat as routes/notes).
     // Runs after the pref restore above so the URL param wins over the
@@ -316,6 +331,15 @@
     savePref('goals', 'tab', currentTab);
   });
 
+  // Inbox auto-hide (#2089): once the goals list has loaded, an emptied inbox
+  // (fresh deep link, or the last capture triaged away) drops the user back
+  // on the editor instead of a dead view.
+  $effect(() => {
+    if (goalsLoaded && currentTab === 'inbox' && !inboxTabVisible(goals)) {
+      currentTab = 'editor';
+    }
+  });
+
   $effect(() => {
     // The store already persists the selection to `joidy.calendar.selectedDay`
     // (#1660/#1673) — this page just keeps the assignment buckets warm.
@@ -350,7 +374,6 @@
     patchUserSettings({
       goalsUi: {
         historyState: historyStateFilter,
-        historyGoalId: historyGoalFilter,
         historyRangeDays,
       },
     });
@@ -427,17 +450,15 @@
     }
     const tabParam = url.searchParams.get('tab');
     const dateParam = url.searchParams.get('date');
-    if (tabParam === 'analytics') {
-      // Analytics moved to its own page (#1499) — redirect legacy links.
-      lastDeepLinkHref = url.href;
-      void goto(resolve('/analytics'), { replaceState: true });
-      return;
-    }
     const validTab = tabParam !== null && (VALID_TABS as readonly string[]).includes(tabParam);
     const validDate = dateParam !== null && ISO_DAY.test(dateParam);
     if (!validTab && !validDate && !wantsNew) return;
     lastDeepLinkHref = url.href;
-    if (validTab) currentTab = tabParam as GoalsTab;
+    if (validTab) {
+      currentTab = tabParam as GoalsTab;
+      // ?tab=planning without a date is still an "enter" — land on today.
+      if (tabParam === 'planning' && !validDate) goPlanningToday();
+    }
     if (validDate && dateParam) selectPlanningDay(dateParam);
     if (dateParam !== null || wantsNew) stripDeepLinkParams(url, ['date', 'new']);
   }
@@ -467,15 +488,20 @@
 
 
   <div
-    class="goals-body framed"
-    class:full-width={currentTab === 'history' ||
+    class={['goals-body framed', { 'full-width': currentTab === 'history' ||
       currentTab === 'planning' ||
       currentTab === 'inbox' ||
-      currentTab === 'editor'}
+      currentTab === 'editor' }]}
   >
     {#if currentTab === 'inbox'}
       <div class="tab-content fade-in">
-        <GoalInbox bind:goals onOpen={openGoalEditor} {getGoalColor} />
+        <GoalInbox
+          bind:goals
+          loading={isLoading}
+          onOpen={openGoalEditor}
+          {getGoalColor}
+          onCapture={toggleNewGoalForm}
+        />
       </div>
     {/if}
     {#if currentTab === 'planning'}
@@ -504,10 +530,9 @@
           {todayIso}
           bind:selectedHistoryDate
           bind:historyStateFilter
-          bind:historyGoalFilter
           bind:historyRangeDays
           {getGoalColor}
-          {TEMPORALITY_LABELS}
+          TEMPORALITY_LABELS={temporalityLabels($t)}
           onOpen={openGoalEditor}
         />
       </div>
@@ -518,6 +543,7 @@
           bind:goals
           {tags}
           {notes}
+          loading={isLoading}
           bind:query={goalSearchQuery}
           bind:filter={goalFilterState}
           bind:contextFilter={goalContextFilter}
@@ -631,7 +657,8 @@
      while its two columns live in components/goals/HistoryTab.svelte (#1271). */
   .history-layout {
     display: grid;
-    grid-template-columns: minmax(240px, 260px) 1fr;
+    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     gap: var(--s3);
     align-items: stretch;
     flex: 1;
@@ -641,7 +668,7 @@
 
   @media (max-width: 1100px) {
     .history-layout {
-      grid-template-columns: minmax(220px, 240px) 1fr;
+      grid-template-columns: 260px minmax(0, 1fr);
     }
   }
 

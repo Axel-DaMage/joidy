@@ -9,7 +9,7 @@ Covers:
   denylisted path, plus the no-oracle generic error string;
 - ``POST/PUT /notes`` — router-level ``source_path`` validation (``.obsidian``
   outside-vault, clobbering an unclaimed existing file);
-- ``POST /webhook/obsidian`` + ``/legacy`` — conflict-flag writes are
+- ``POST /webhook/obsidian`` — conflict-flag writes are
   fail-closed unless ``OBSIDIAN_WEBHOOK_SECRET`` is configured and presented.
 """
 
@@ -23,7 +23,11 @@ from models.note import Note
 from models.sync_state import SyncState
 from services.note_service import write_to_vault
 from services.sync_service import resolve_conflict
-from services.vault_paths import normalize_source_path, resolve_confined_source_path
+from services.vault_paths import (
+    normalize_source_path,
+    open_confined_vault_file,
+    resolve_confined_source_path,
+)
 
 
 @pytest.fixture
@@ -613,70 +617,6 @@ def test_put_note_symlink_alias_of_other_notes_file_rejected(client: TestClient,
 # ── Obsidian webhooks — conflict-flag writes fail closed (#1314) ──────────────
 
 
-def _note_with_local_mtime(db_session, source_path="/vault/n.md"):
-    """Create a note + SyncState(local_mtime) with an auto-assigned id —
-    collision-proof against rows leaked by earlier tests in the session."""
-    note = Note(title="N", content="", source="obsidian", source_path=source_path)
-    db_session.add(note)
-    db_session.flush()
-    db_session.add(
-        SyncState(
-            note_id=note.id,
-            local_mtime=datetime.fromtimestamp(1_600_000_000, tz=UTC).replace(tzinfo=None),
-            conflict=False,
-        )
-    )
-    db_session.commit()
-    return note.id
-
-
-def test_legacy_webhook_conflict_fail_closed_without_secret(client: TestClient, db_session, monkeypatch):
-    """Without OBSIDIAN_WEBHOOK_SECRET the legacy endpoint updates bookkeeping
-    but can never arm ``conflict=True`` (#1314)."""
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "")
-    monkeypatch.setattr(settings, "auth_password", "")
-    note_id = _note_with_local_mtime(db_session)
-
-    resp = client.post(
-        "/webhook/obsidian/legacy",
-        json={"note_id": note_id, "path": "/vault/n.md", "remote_mtime": 1_700_000_000},
-    )
-
-    assert resp.status_code == 200
-    assert resp.json()["conflict"] is False
-    sync = db_session.query(SyncState).filter_by(note_id=note_id).first()
-    assert sync.conflict is False
-    # …mtime bookkeeping still runs — only the flag write is gated.
-    assert sync.remote_mtime is not None
-
-
-def test_legacy_webhook_conflict_allowed_with_secret(client: TestClient, db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "s3cr3t")
-    note_id = _note_with_local_mtime(db_session)
-
-    resp = client.post(
-        "/webhook/obsidian/legacy?secret=s3cr3t",
-        json={"note_id": note_id, "path": "/vault/n.md", "remote_mtime": 1_700_000_000},
-    )
-
-    assert resp.status_code == 200
-    assert resp.json()["conflict"] is True
-    assert db_session.query(SyncState).filter_by(note_id=note_id).first().conflict is True
-
-
-def test_legacy_webhook_conflict_still_blocked_by_wrong_secret(client: TestClient, db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "s3cr3t")
-    note_id = _note_with_local_mtime(db_session)
-
-    resp = client.post(
-        "/webhook/obsidian/legacy?secret=wrong",
-        json={"note_id": note_id, "path": "/vault/n.md", "remote_mtime": 1_700_000_000},
-    )
-
-    assert resp.status_code == 401
-    assert db_session.query(SyncState).filter_by(note_id=note_id).first().conflict is False
-
-
 def test_webhook_conflict_fail_closed_without_secret(client: TestClient, db_session, monkeypatch):
     """The modern endpoint is gated identically: a mtime-forged update can't
     arm a conflict when no webhook secret is configured (#1314)."""
@@ -708,8 +648,9 @@ def test_webhook_conflict_allowed_with_secret(client: TestClient, db_session, mo
     monkeypatch.setattr(settings, "obsidian_webhook_secret", "s3cr3t")
 
     created = client.post(
-        "/webhook/obsidian?secret=s3cr3t",
+        "/webhook/obsidian",
         json={"event": "create", "path": "/vault/gated2.md", "content": "orig", "mtime": 1_600_000_000},
+        headers={"X-Webhook-Secret": "s3cr3t"},
     )
     assert created.status_code == 200
     note_id = created.json()["note_id"]
@@ -719,8 +660,9 @@ def test_webhook_conflict_allowed_with_secret(client: TestClient, db_session, mo
     db_session.commit()
 
     resp = client.post(
-        "/webhook/obsidian?secret=s3cr3t",
+        "/webhook/obsidian",
         json={"event": "update", "path": "/vault/gated2.md", "content": "remote", "mtime": 1_600_000_000},
+        headers={"X-Webhook-Secret": "s3cr3t"},
     )
 
     assert resp.status_code == 200
@@ -754,3 +696,137 @@ def test_webhook_legit_path_accepted(client: TestClient, db_session, monkeypatch
     )
     assert resp.status_code == 200
     assert resp.json()["action"] == "created"
+
+
+# ── Symlink TOCTOU hardening via dir_fd + O_NOFOLLOW (#2148) ──────────────────
+
+
+def test_open_confined_refuses_swapped_leaf_symlink(vault, tmp_path):
+    """If a leaf file is replaced by a symlink after resolve_confined_source_path,
+    open_confined_vault_file refuses it via O_NOFOLLOW."""
+    outside = tmp_path / "outside.md"
+    outside.write_text("original")
+    target = vault / "note.md"
+    target.write_text("in-vault")
+    resolved = resolve_confined_source_path(str(target))
+    assert resolved is not None
+
+    # Simulate TOCTOU swap after validation.
+    target.unlink()
+    target.symlink_to(outside)
+
+    with pytest.raises(OSError):
+        open_confined_vault_file(resolved, "r")
+    with pytest.raises(OSError):
+        open_confined_vault_file(resolved, "w")
+    assert outside.read_text() == "original"
+
+
+def test_open_confined_refuses_swapped_parent_dir_symlink(vault, tmp_path):
+    """If an intermediate directory is swapped for a symlink after validation,
+    dir_fd + O_NOFOLLOW refuses the traversal."""
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    outside_file = outside_dir / "note.md"
+    outside_file.write_text("original")
+
+    sub = vault / "sub"
+    sub.mkdir()
+    target = sub / "note.md"
+    target.write_text("in-vault")
+    resolved = resolve_confined_source_path(str(target))
+    assert resolved is not None
+
+    # Simulate TOCTOU swap of the parent directory.
+    target.unlink()
+    sub.rmdir()
+    sub.symlink_to(outside_dir)
+
+    with pytest.raises(OSError):
+        open_confined_vault_file(resolved, "r")
+    with pytest.raises(OSError):
+        open_confined_vault_file(resolved, "w", create_parents=True)
+    assert outside_file.read_text() == "original"
+
+
+def test_write_to_vault_refuses_symlink_toctou_between_resolve_and_open(db_session, vault, tmp_path, monkeypatch):
+    """write_to_vault fails closed if a symlink is planted after resolve_confined_source_path."""
+    outside = tmp_path / "outside.md"
+    outside.write_text("original")
+    target = vault / "race.md"
+    target.write_text("old")
+    note = _note_with_path(db_session, str(target), content="pwned")
+
+    import services.note_service as ns
+
+    real_resolve = ns.resolve_confined_source_path
+
+    def _resolve_then_swap(path, **kwargs):
+        res = real_resolve(path, **kwargs)
+        target.unlink()
+        target.symlink_to(outside)
+        return res
+
+    monkeypatch.setattr(ns, "resolve_confined_source_path", _resolve_then_swap)
+
+    assert write_to_vault(note) is False
+    assert outside.read_text() == "original"
+
+
+def test_keep_remote_refuses_symlink_toctou_between_resolve_and_open(db_session, vault, tmp_path, monkeypatch):
+    """resolve_conflict(keep_remote) fails closed if a symlink is planted after resolve_confined_source_path."""
+    outside = tmp_path / "outside-secret.md"
+    outside.write_text("SECRET-DATA")
+    target = vault / "race.md"
+    target.write_text("legit")
+    note = _conflicted_note(db_session, str(target))
+
+    import services.sync_service as ss
+
+    real_resolve = ss.resolve_confined_source_path
+
+    def _resolve_then_swap(path, **kwargs):
+        res = real_resolve(path, **kwargs)
+        target.unlink()
+        target.symlink_to(outside)
+        return res
+
+    monkeypatch.setattr(ss, "resolve_confined_source_path", _resolve_then_swap)
+
+    result = resolve_conflict(db_session, note.id, "keep_remote")
+
+    assert result["status"] == "error"
+    assert result["message"] == "Cannot read remote vault file"
+    db_session.refresh(note)
+    assert note.content == "local content"
+
+
+def test_write_to_vault_overwrites_non_utf8_existing_file(db_session, vault):
+    """Existing vault files with invalid UTF-8 bytes must not block write_to_vault's no-op check."""
+    target = vault / "legacy.md"
+    target.write_bytes(b"\xff\xfeinvalid utf-8")
+    note = _note_with_path(db_session, str(target), content="clean utf-8")
+
+    assert write_to_vault(note) is True
+    assert target.read_text(encoding="utf-8") == "clean utf-8"
+
+
+def test_open_confined_traverses_execute_only_directory(vault):
+    """Searchable (0o111) parent directories remain traversable via O_PATH."""
+    sub = vault / "searchable"
+    sub.mkdir()
+    target = sub / "note.md"
+    target.write_text("hello", encoding="utf-8")
+    resolved = resolve_confined_source_path(str(target))
+    assert resolved is not None
+
+    sub.chmod(0o111)
+    try:
+        with open_confined_vault_file(resolved, "r") as f:
+            assert f.read() == "hello"
+        with open_confined_vault_file(resolved, "w") as f:
+            f.write("updated")
+        with open_confined_vault_file(resolved, "r") as f:
+            assert f.read() == "updated"
+    finally:
+        sub.chmod(0o755)

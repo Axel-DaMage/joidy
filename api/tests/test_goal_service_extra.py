@@ -9,10 +9,15 @@ fail configs, and streak computation. DB state is asserted directly.
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi import HTTPException
 from models.goal import Goal, GoalFailConfig, GoalMeasurement, GoalState, GoalTemporality
 from models.note import Note, NoteTag, Tag
 from services import goal_service as svc
+from services.exceptions import (
+    GoalParentCycleError,
+    GoalParentNotFoundError,
+    GoalSelfParentError,
+    InvalidGoalParent,
+)
 from services.timezone_utils import get_local_today
 
 
@@ -42,21 +47,24 @@ def test_validate_parent_none_and_valid(db_session):
 
 def test_validate_parent_self_cycle_missing(db_session):
     goal = _goal(db_session)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(GoalSelfParentError) as exc:
         svc.validate_goal_parent(db_session, goal_id=goal.id, parent_id=goal.id)
-    assert exc.value.status_code == 400
+    assert isinstance(exc.value, InvalidGoalParent)
+    assert exc.value.detail == "Un goal no puede ser su propio padre"
 
     # Cycle: a → b → a
     a = _goal(db_session, title="a")
     b = _goal(db_session, title="b", parent_id=a.id)
     a.parent_id = b.id
     db_session.flush()
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(GoalParentCycleError) as exc:
         svc.validate_goal_parent(db_session, goal_id=a.id, parent_id=b.id)
+    assert isinstance(exc.value, InvalidGoalParent)
     assert "Ciclo" in exc.value.detail
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(GoalParentNotFoundError) as exc:
         svc.validate_goal_parent(db_session, goal_id=None, parent_id=999999)
+    assert isinstance(exc.value, InvalidGoalParent)
     assert "no existe" in exc.value.detail
 
 

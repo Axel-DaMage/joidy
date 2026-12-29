@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 # Stub sqlite_vec before importing any app modules
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from database import Base
@@ -219,6 +219,7 @@ class TestUpdateNote(NoteServiceTestBase):
                 content="New " * 50,
                 rebuild_derived_data=False,
             )
+            assert updated is not None
             self.assertEqual(updated.title, "Updated Title")
             self.assertIsNotNone(gami)
 
@@ -245,6 +246,7 @@ class TestUpdateNote(NoteServiceTestBase):
                 tags=["new-tag-a", "new-tag-b"],
                 rebuild_derived_data=False,
             )
+            assert updated is not None
             tag_names = sorted([nt.tag.name for nt in updated.tags])
             self.assertEqual(tag_names, ["new-tag-a", "new-tag-b"])
 
@@ -299,6 +301,27 @@ class TestSyncNoteLinks(NoteServiceTestBase):
 
             links = db.query(NoteLink).filter(NoteLink.source_note_id == source.id).all()
             self.assertEqual(len(links), 1)
+
+    def test_wikilinks_whitespace_edge_cases_and_adversarial_redos(self) -> None:
+        import time
+
+        from services.note_service import _extract_wikilink_titles
+
+        self.assertEqual(
+            sorted(_extract_wikilink_titles("[[  Alpha  ]] [[Beta|b]] [[a] [[Gamma]] [[]] [[|x]] [[EmptyAlias|]]")),
+            ["Alpha", "Beta", "Gamma"],
+        )
+
+        # Adversarial ReDoS payloads that triggered polynomial backtracking on the old regex
+        for payload in (
+            "[[" + " " * 50_000,
+            "[[" + "\\|" * 25_000,
+            "[[ " * 10_000 + "]]",
+        ):
+            t0 = time.perf_counter()
+            _extract_wikilink_titles(payload)
+            elapsed = time.perf_counter() - t0
+            self.assertLess(elapsed, 0.5, f"WikiLink parser took too long ({elapsed:.3f}s)")
 
 
 class TestListBacklinks(NoteServiceTestBase):

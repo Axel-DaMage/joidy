@@ -35,8 +35,8 @@ runs:
         sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=joidy-ci/' .env
         sed -i 's/^INTERNAL_SECRET=.*/INTERNAL_SECRET=joidy-ci-internal/' .env
         sed -i 's/^SECRET_KEY=.*/SECRET_KEY=joidy-ci-secret-key-not-for-production/' .env
-        # Caller-specific lines (e2e sets AUTH_PASSWORD here — plaintext is
-        # supported by verify_password; bcrypt prefix optional).
+        # Caller-specific lines (e2e sets AUTH_PASSWORD here — it must be a
+        # $$-escaped bcrypt hash; plaintext no longer authenticates, #2246).
         if [ -n "$EXTRA_ENV" ]; then
           printf '%s\n' "$EXTRA_ENV" >> .env
         fi
@@ -76,18 +76,22 @@ runs:
         if [ -n "${{ inputs.extra-compose-file }}" ]; then
           EXTRA_F="-f ${{ inputs.extra-compose-file }}"
         fi
-        docker compose -f docker-compose.yml -f docker-compose.dev.yml $EXTRA_F up -d --no-build postgres api ai-service worker frontend
+        docker compose -f docker-compose.yml -f docker-compose.dev.yml $EXTRA_F up -d --no-build postgres api ai-service worker yjs frontend
 
     - name: Verify API health
       shell: bash
       run: |
-        for i in $(seq 1 60); do
+        # Poll every 0.5s with a 60s upper bound (120 x 0.5s): cuts polling
+        # tail latency without weakening the readiness timeout (#2136).
+        for i in $(seq 1 120); do
           if curl -fsS http://localhost:8000/health; then
-            echo "API is healthy"
+            echo "API is healthy (attempt $i/120)"
             exit 0
           fi
-          echo "Attempt $i/60: API not ready yet..."
-          sleep 1
+          if [ $((i % 4)) -eq 1 ]; then
+            echo "Attempt $i/120: API not ready yet..."
+          fi
+          sleep 0.5
         done
         echo "::error::API did not become healthy within 60 seconds"
         docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --tail=100 api

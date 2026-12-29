@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { scaleLinear, max } from 'd3';
+  import { max } from 'd3-array';
+  import { scaleLinear } from 'd3-scale';
   import { Smile } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
@@ -144,8 +145,7 @@
               cx={x(pt.mx)}
               cy={y(pt.xp)}
               r="4"
-              class="mp-dot"
-              class:hovered={tip?.pt === pt}
+              class={['mp-dot', { hovered: tip?.pt === pt }]}
               style:--i={i}
               onmouseenter={(e) => onDot(e, pt)}
               onmousemove={(e) => onDot(e, pt)}

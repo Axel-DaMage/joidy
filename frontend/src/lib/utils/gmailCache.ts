@@ -39,8 +39,8 @@ interface StatusCacheEntry {
 
 function cacheKey(accountId: number | null, labelFilter?: string): string {
   return labelFilter === undefined
-    ? String(accountId ?? 'legacy')
-    : `${accountId ?? 'legacy'}:${labelFilter}`;
+    ? String(accountId ?? 'none')
+    : `${accountId ?? 'none'}:${labelFilter}`;
 }
 
 function readMap<T>(key: string): Record<string, T> {

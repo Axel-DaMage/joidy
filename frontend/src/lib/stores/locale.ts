@@ -4,8 +4,7 @@ import { browser } from '$app/env';
 /**
  * Configurable UI locale (#370).
  *
- * Previously the app hardcoded `'es-CL'` / `'es'` in every date/time/sort call,
- * coupling the UI to a single locale. This store:
+ * This store:
  *   - detects the browser language on first load,
  *   - lets the user override it (persisted to localStorage),
  *   - exposes a synchronous `getLocale()` for use in non-reactive `.ts` utils.

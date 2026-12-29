@@ -243,7 +243,7 @@ self.addEventListener('push', (event) => {
 
     const title = data.title || 'Joidy';
     await self.registration.showNotification(title, {
-      body: data.body || 'Nueva notificación',
+      body: data.body,
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
       vibrate: [200, 100, 200],

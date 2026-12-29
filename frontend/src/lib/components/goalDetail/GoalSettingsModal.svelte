@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { api, type Goal, type Tag as TagType, type Note } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { suggestEmoji, suggestIcon, suggestIconKey } from '$lib/utils/iconSuggest';
@@ -77,7 +78,7 @@
   let editFailIcon = $state(failIsEmoji ? 'Activity' : failVal);
   // #1092 — la elección manual del usuario no se sobreescribe; el valor ya
   // guardado cuenta como manual, así que solo se usa la sugerencia si se
-  // pulsa "usar sugerencia".
+  // pulsa "{$t('goalsPage.useSuggestion')}".
   let editFailEmojiManual = $state(true);
   let editFailIconManual = $state(true);
   let savingSettings = $state(false);
@@ -146,7 +147,7 @@
     aria-modal="true"
     aria-labelledby="goal-settings-heading"
     tabindex="-1"
-    use:focusTrap={{ initialFocus: '#edit-goal-title', onEscape: onClose }}
+    {@attach fromAction(focusTrap, () => ({ initialFocus: '#edit-goal-title', onEscape: onClose }))}
     onclick={(e) => e.stopPropagation()}
   >
     <div class="goal-settings-header">
@@ -183,18 +184,18 @@
               <span class="label" style="margin:0;">{$t('goalDetail.failIconEmoji')}</span>
               <div style="display:flex; align-items:center; gap:8px;">
                 {#if editHasSuggestion && (editUseFailIcon ? editFailIcon !== editSuggestedIcon : editFailEmoji !== editSuggestedEmoji)}
-                  <button type="button" class="icon-suggest-btn" onclick={useFailSuggestion}>usar sugerencia</button>
+                  <button type="button" class="icon-suggest-btn" onclick={useFailSuggestion}>{$t('goalsPage.useSuggestion')}</button>
                 {/if}
                 <div class="icon-toggle-row">
-                  <button class="icon-type-btn" class:selected={!editUseFailIcon} onclick={() => editUseFailIcon = false}>{$t('goalDetail.emoji')}</button>
-                  <button class="icon-type-btn" class:selected={editUseFailIcon} onclick={() => editUseFailIcon = true}>{$t('goalDetail.icon')}</button>
+                  <button class={['icon-type-btn', { selected: !editUseFailIcon }]} onclick={() => editUseFailIcon = false}>{$t('goalDetail.emoji')}</button>
+                  <button class={['icon-type-btn', { selected: editUseFailIcon }]} onclick={() => editUseFailIcon = true}>{$t('goalDetail.icon')}</button>
                 </div>
               </div>
             </div>
             {#if !editUseFailIcon}
               <div class="emoji-grid ng-large-grid">
                 {#each EMOJIS as e (e)}
-                  <button class="emoji-btn" class:selected={editFailEmoji === e} onclick={() => { editFailEmoji = e; editFailEmojiManual = true; }}>{e}</button>
+                  <button class={['emoji-btn', { selected: editFailEmoji === e }]} onclick={() => { editFailEmoji = e; editFailEmojiManual = true; }}>{e}</button>
                 {/each}
               </div>
             {:else}
@@ -208,7 +209,7 @@
             <span class="label">{$t('goalDetail.identityColor')}</span>
             <div class="color-presets ng-expanded-presets">
               {#each COLOR_PRESETS as c (c.hex)}
-                <button class="color-dot" class:selected={editColor === c.hex} aria-pressed={editColor === c.hex} style="background: {c.hex}; color: {c.hex};" onclick={() => editColor = c.hex} title={c.name} aria-label={c.name}></button>
+                <button class={['color-dot', { selected: editColor === c.hex }]} aria-pressed={editColor === c.hex} style="background: {c.hex}; color: {c.hex};" onclick={() => editColor = c.hex} title={$t(c.nameKey)} aria-label={$t(c.nameKey)}></button>
               {/each}
               <div class="color-custom" style="background: {editColor};">
                 <input type="color" bind:value={editColor} class="color-picker" aria-label={$t('goalsPage.goalColor')} />
@@ -272,9 +273,9 @@
               <select id="edit-goal-tag" class="input w-full" bind:value={editTagId}>
                 <option value={null}>{$t('goalDetail.manualUpdate')}</option>
                 {#each notes as n (n.id)}
-                  {@const tagId = tags.find(t => t.name === n.title)?.id}
+                  {const tagId = $derived(tags.find(t => t.name === n.title)?.id)}
                   {#if tagId}
-                    <option value={tagId}>{n.title} (Auto-rastreo)</option>
+                    <option value={tagId}>{n.title} ({$t('goalsPage.autoTracking')})</option>
                   {/if}
                 {/each}
               </select>
@@ -295,7 +296,7 @@
                   {editFailEmoji}
                 {/if}
               </span>
-              {editTitle || 'Nombre del objetivo...'}
+              {editTitle || $t('goalsPage.previewGoalName')}
             </div>
           </div>
         </div>
@@ -307,7 +308,7 @@
       <div class="new-goal-actions">
         <button class="btn btn-ghost" onclick={onClose}>{$t('goalDetail.cancel')}</button>
         <button class="btn btn-primary" onclick={saveSettings} disabled={savingSettings || !editTitle.trim()}>
-          {savingSettings ? 'Guardando...' : 'Guardar cambios'}
+          {savingSettings ? $t('common.saving') : $t('goalDetail.saveChanges')}
         </button>
       </div>
     </div>
@@ -335,7 +336,7 @@
     height: calc(100vh - 40px);
     max-height: calc(100vh - 40px);
     width: min(720px, 100%);
-    border-radius: 16px;
+    border-radius: var(--r);
     overflow: hidden;
   }
 
@@ -365,7 +366,7 @@
     align-items: center;
     justify-content: center;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
@@ -389,7 +390,7 @@
     height: 32px;
     background: var(--hover);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -511,7 +512,7 @@
     gap: 12px;
     padding: 12px;
     background: var(--surface-hover);
-    border-radius: 8px;
+    border-radius: var(--r);
     border: 1px solid var(--border);
   }
 
@@ -519,13 +520,13 @@
   .icon-type-btn {
     flex: 1; padding: 4px 12px; font-size: 11px; font-family: var(--font-mono);
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 4px; color: var(--text-muted); cursor: pointer;
+    border-radius: var(--r); color: var(--text-muted); cursor: pointer;
     transition: all 0.15s;
   }
   .icon-type-btn.selected { border-color: var(--text-primary); color: var(--text-primary); }
   .icon-suggest-btn {
     padding: 4px 10px; font-size: 10px; font-family: var(--font-mono);
-    background: transparent; border: 1px solid var(--border); border-radius: 4px;
+    background: transparent; border: 1px solid var(--border); border-radius: var(--r);
     color: var(--text-muted); cursor: pointer; transition: all 0.15s;
   }
   .icon-suggest-btn:hover { color: var(--text-primary); border-color: var(--text-primary); }
@@ -551,7 +552,7 @@
     font-size: 16px;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: var(--r);
     cursor: pointer;
     transition: all 0.2s;
   }
@@ -583,7 +584,7 @@
   .color-custom {
     width: 24px;
     height: 24px;
-    border-radius: 4px;
+    border-radius: var(--r);
     overflow: hidden;
     border: 1px solid var(--border);
     position: relative;

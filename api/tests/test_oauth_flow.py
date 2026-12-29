@@ -25,7 +25,7 @@ from sqlalchemy.orm import sessionmaker
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 from config import settings
@@ -360,6 +360,79 @@ class HasUsableRefreshTokenTest(OAuthFlowTestBase):
     def test_row_with_undecryptable_refresh_token(self) -> None:
         row = types.SimpleNamespace(refresh_token_encrypted="corrupted-ciphertext")
         self.assertFalse(oauth_tokens.has_usable_refresh_token(row))
+
+
+class StateExtraTest(OAuthFlowTestBase):
+    """Signed-state ``extra`` segment for sealed flow params (#2235)."""
+
+    def test_extra_roundtrips_through_state(self) -> None:
+        state = oauth_state.generate_state("google", extra="blob123")
+        self.assertTrue(oauth_state.verify_state(state, "google"))
+        self.assertEqual(oauth_state.get_state_extra(state, "google"), "blob123")
+
+    def test_state_without_extra_returns_empty(self) -> None:
+        state = oauth_state.generate_state("google")
+        self.assertTrue(oauth_state.verify_state(state, "google"))
+        self.assertEqual(oauth_state.get_state_extra(state, "google"), "")
+
+    def test_tampered_extra_fails_verification(self) -> None:
+        state = oauth_state.generate_state("google", extra="blob123")
+        head, _, sig = state.rpartition(".")
+        forged = head.replace("blob123", "evil99") + "." + sig
+        self.assertIsNone(oauth_state.get_state_extra(forged, "google"))
+        self.assertFalse(oauth_state.verify_state(forged, "google"))
+
+    def test_extra_rejected_for_foreign_provider(self) -> None:
+        state = oauth_state.generate_state("google", extra="blob123")
+        self.assertIsNone(oauth_state.get_state_extra(state, "gmail"))
+
+    def test_legacy_four_part_state_still_verifies(self) -> None:
+        # States minted before the extra segment existed keep working.
+        state = oauth_state.generate_state("strava")
+        self.assertEqual(len(state.split(".")), 4)
+        self.assertTrue(oauth_state.verify_state(state, "strava"))
+        self.assertEqual(oauth_state.get_state_extra(state, "strava"), "")
+
+    def test_derive_redirect_uri_normalizes_localhost(self) -> None:
+        # Google installed-app loopback redirects require an IP literal.
+        self.assertEqual(
+            oauth_flow.derive_redirect_uri("http://localhost:8000/", "/integrations/google/callback"),
+            "http://127.0.0.1:8000/integrations/google/callback",
+        )
+        self.assertEqual(
+            oauth_flow.derive_redirect_uri("http://192.168.1.10:8000/", "/cb"),
+            "http://192.168.1.10:8000/cb",
+        )
+
+
+class GooglePkceFlowParamsTest(OAuthFlowTestBase):
+    """PKCE pair + sealed flow params for the public-client flow (#2235)."""
+
+    def test_seal_open_roundtrip(self) -> None:
+        from services import google_service as gs
+
+        sealed = gs.seal_flow_params("verifier-abc", "http://127.0.0.1:8000/integrations/google/callback")
+        self.assertNotIn("verifier-abc", sealed)  # ciphertext, not plaintext
+        self.assertEqual(
+            gs.open_flow_params(sealed),
+            ("verifier-abc", "http://127.0.0.1:8000/integrations/google/callback"),
+        )
+
+    def test_open_flow_params_rejects_garbage(self) -> None:
+        from services import google_service as gs
+
+        self.assertEqual(gs.open_flow_params("not-a-fernet"), (None, None))
+
+    def test_pkce_challenge_is_s256_of_verifier(self) -> None:
+        import base64
+        import hashlib
+
+        from services import google_service as gs
+
+        verifier, challenge = gs.generate_pkce()
+        expected = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        self.assertEqual(challenge, expected)
+        self.assertGreaterEqual(len(verifier), 43)
 
 
 if __name__ == "__main__":

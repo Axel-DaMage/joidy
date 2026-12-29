@@ -18,6 +18,10 @@ use uuid::Uuid;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// Bundled services reported through the boot progress callback, in start
+/// order: PGlite database, AI service, API, worker, frontend.
+const SERVICE_STAGES: usize = 5;
+
 #[derive(Default)]
 pub struct RuntimeState {
     services: Mutex<Option<DesktopRuntime>>,
@@ -46,7 +50,14 @@ pub struct DesktopRuntime {
 }
 
 impl DesktopRuntime {
-    pub fn start(app: &AppHandle) -> Result<(Self, tauri::Url), String> {
+    /// Boot the bundled services. `on_progress` is invoked once per service
+    /// right before it starts: `(services_ready, services_total, stage_key)`.
+    /// Stage keys are stable identifiers (`database`, `ai-service`, `api`,
+    /// `worker`, `frontend`) the splash page maps to localized labels.
+    pub fn start<F>(app: &AppHandle, on_progress: F) -> Result<(Self, tauri::Url), String>
+    where
+        F: Fn(usize, usize, &str),
+    {
         let resources = app
             .path()
             .resource_dir()
@@ -108,6 +119,8 @@ impl DesktopRuntime {
             children: Vec::new(),
         };
 
+        let mut ready = 0;
+        on_progress(ready, SERVICE_STAGES, "database");
         let pglite_log = open_log(&logs_dir.join("pglite.log")).map_err(io_error)?;
         let mut pglite_command = Command::new(&node);
         pglite_command
@@ -134,6 +147,7 @@ impl DesktopRuntime {
             pglite_control_port,
             "/health",
         )?;
+        ready += 1;
 
         let service_env = [
             ("APP_ENV", "development".to_string()),
@@ -154,6 +168,7 @@ impl DesktopRuntime {
         let ai_url = format!("http://127.0.0.1:{ai_port}");
         let worker_url = format!("http://127.0.0.1:{worker_port}");
         let api_url = format!("http://127.0.0.1:{api_port}");
+        on_progress(ready, SERVICE_STAGES, "ai-service");
         runtime.start_service(
             "ai-service",
             &resources,
@@ -162,6 +177,7 @@ impl DesktopRuntime {
             ai_port,
             None,
         )?;
+        ready += 1;
 
         let mut api_env = service_env.to_vec();
         api_env.extend([
@@ -174,6 +190,7 @@ impl DesktopRuntime {
                 format!("http://127.0.0.1:{frontend_port}"),
             ),
         ]);
+        on_progress(ready, SERVICE_STAGES, "api");
         runtime.start_service(
             "api",
             &resources,
@@ -182,6 +199,7 @@ impl DesktopRuntime {
             api_port,
             Some("/health/ready"),
         )?;
+        ready += 1;
 
         let mut worker_env = service_env.to_vec();
         worker_env.extend([
@@ -193,6 +211,7 @@ impl DesktopRuntime {
                 database_dir.join("vault_events.db").display().to_string(),
             ),
         ]);
+        on_progress(ready, SERVICE_STAGES, "worker");
         runtime.start_service(
             "worker",
             &resources,
@@ -201,7 +220,9 @@ impl DesktopRuntime {
             worker_port,
             None,
         )?;
+        ready += 1;
 
+        on_progress(ready, SERVICE_STAGES, "frontend");
         let frontend_dir = resources.join("frontend");
         let frontend_origin = format!("http://127.0.0.1:{frontend_port}");
         let frontend_log = open_log(&logs_dir.join("frontend.log")).map_err(io_error)?;
@@ -305,6 +326,12 @@ fn sidecar_path(resources: &Path, name: &str) -> PathBuf {
 
 /// Place each spawned service in its own process group so a graceful stop can
 /// signal the whole tree (Node/Python child processes included).
+///
+/// On Windows the services are console binaries spawned by a GUI-subsystem
+/// parent: without `CREATE_NO_WINDOW` Windows allocates a fresh console for
+/// every one of them and a row of CMD windows pops up in the user's face on
+/// every launch. The child stdio is already redirected to the log files, so
+/// nothing is lost by hiding the consoles.
 fn configure_process_group(command: &mut Command) {
     #[cfg(unix)]
     {
@@ -315,7 +342,8 @@ fn configure_process_group(command: &mut Command) {
     {
         use std::os::windows::process::CommandExt as _;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
 }
 

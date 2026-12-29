@@ -33,6 +33,7 @@ from models.focus import (
     FocusSession,
 )
 from services.timezone_utils import get_logical_today, get_user_tz
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -331,7 +332,7 @@ def finish_session(
     status: str,
     elapsed_seconds: int,
     pomodoros_done: int | None = None,
-):
+) -> tuple[FocusSession, Any]:
     """Close a session; clean completions award ``focus_clean_session`` XP.
 
     Idempotent: finishing an already-finished session returns it unchanged
@@ -379,9 +380,9 @@ def list_sessions(db: Session, user_id: int, limit: int, offset: int) -> tuple[l
     return items, total
 
 
-def _session_logical_day(session: FocusSession) -> date | None:
+def _session_logical_day(started_at: datetime | None, ended_at: datetime | None) -> date | None:
     """Logical (cutoff-aware) day a session belongs to, for streaks/heatmap."""
-    anchor = session.ended_at or session.started_at
+    anchor = ended_at or started_at
     if anchor is None:
         return None
     return get_logical_today(_as_utc(anchor))
@@ -409,20 +410,56 @@ def _focus_streak(days: set[date], today: date) -> tuple[int, int]:
 
 
 def get_stats(db: Session, user_id: int) -> dict[str, Any]:
-    """Aggregated focus stats: totals, streaks, per-day heatmap, best hours."""
-    sessions = db.query(FocusSession).filter(FocusSession.user_id == user_id).all()
+    """Aggregated focus stats: totals, streaks, per-day heatmap, best hours.
 
-    finished = [s for s in sessions if s.status != FOCUS_ACTIVE]
-    completed = [s for s in finished if s.status == FOCUS_COMPLETED]
-    total_seconds = sum(s.elapsed_seconds or 0 for s in finished)
-    total_distractions = sum(s.distraction_count or 0 for s in sessions)
-    clean = sum(1 for s in completed if not s.distraction_count)
+    Scalar counters come from SQL ``GROUP BY``/``SUM`` aggregates and the
+    day/hour buckets iterate a projected column query — the endpoint no
+    longer hydrates every ``FocusSession`` ORM row (#2019).
+    """
+    user_filter = FocusSession.user_id == user_id
+    finished_filter = (user_filter) & (FocusSession.status != FOCUS_ACTIVE)
+
+    status_counts = dict(
+        db.query(FocusSession.status, func.count()).filter(user_filter).group_by(FocusSession.status).all()
+    )
+    total_sessions = sum(status_counts.values())
+    completed_n = status_counts.get(FOCUS_COMPLETED, 0)
+    abandoned_n = status_counts.get(FOCUS_ABANDONED, 0)
+    active_n = total_sessions - sum(n for status, n in status_counts.items() if status != FOCUS_ACTIVE)
+
+    total_seconds = db.query(func.coalesce(func.sum(FocusSession.elapsed_seconds), 0)).filter(finished_filter).scalar()
+    total_distractions = (
+        db.query(func.coalesce(func.sum(FocusSession.distraction_count), 0)).filter(user_filter).scalar()
+    )
+    # ``not s.distraction_count`` in Python == NULL or 0.
+    clean = (
+        db.query(func.count())
+        .filter(
+            finished_filter,
+            FocusSession.status == FOCUS_COMPLETED,
+            or_(FocusSession.distraction_count.is_(None), FocusSession.distraction_count == 0),
+        )
+        .scalar()
+    )
+
+    # Only the columns the buckets read — projected rows, not ORM objects.
+    finished_rows = (
+        db.query(
+            FocusSession.status,
+            FocusSession.elapsed_seconds,
+            FocusSession.distraction_count,
+            FocusSession.started_at,
+            FocusSession.ended_at,
+        )
+        .filter(finished_filter)
+        .all()
+    )
 
     by_day: dict[str, dict[str, Any]] = {}
     by_hour: dict[int, dict[str, Any]] = {}
     focus_days: set[date] = set()
-    for s in finished:
-        day = _session_logical_day(s)
+    for s in finished_rows:
+        day = _session_logical_day(s.started_at, s.ended_at)
         if day is None:
             continue
         if s.status == FOCUS_COMPLETED:
@@ -441,17 +478,17 @@ def get_stats(db: Session, user_id: int) -> dict[str, Any]:
         hb["minutes"] += round((s.elapsed_seconds or 0) / 60)
 
     current_streak, longest_streak = _focus_streak(focus_days, get_logical_today())
-    decided = len(completed) + sum(1 for s in finished if s.status == FOCUS_ABANDONED)
+    decided = completed_n + abandoned_n
 
     return {
-        "total_sessions": len(sessions),
-        "active_sessions": len(sessions) - len(finished),
-        "completed_sessions": len(completed),
-        "abandoned_sessions": sum(1 for s in finished if s.status == FOCUS_ABANDONED),
+        "total_sessions": total_sessions,
+        "active_sessions": active_n,
+        "completed_sessions": completed_n,
+        "abandoned_sessions": abandoned_n,
         "clean_sessions": clean,
         "total_minutes": round(total_seconds / 60, 1),
         "total_distractions": total_distractions,
-        "completion_rate": round(len(completed) / decided, 3) if decided else 0.0,
+        "completion_rate": round(completed_n / decided, 3) if decided else 0.0,
         "current_streak": current_streak,
         "longest_streak": longest_streak,
         "by_day": [by_day[k] for k in sorted(by_day)],

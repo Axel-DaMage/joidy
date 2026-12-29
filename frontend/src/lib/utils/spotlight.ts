@@ -1,16 +1,22 @@
 /**
- * Spotlight utility — creates a dark overlay with a cutout that highlights
- * a target element without blocking interaction with it.
+ * Spotlight utility — highlights a target element with a pointer-blocking
+ * overlay whose only hole is a cutout around that element (#2222).
  *
- * The overlay uses four absolutely-positioned rectangles around the target's
- * bounding box so that pointer events pass through the cutout to the element
- * underneath, while the rest of the screen is dimmed and click-blocked.
+ * Four absolutely-positioned dim rectangles surround the target's bounding
+ * box: pointer events pass through the cutout to the real element, while
+ * every other click lands on a dim block and is swallowed — the tour stays
+ * strictly guided (driver.js-style). The scrim is kept light (0.32) so the
+ * app remains discernible behind it; a step whose target is missing renders
+ * a full-screen dim instead, degrading to a centered card rather than a
+ * dead-end.
  */
 
 import { browser } from '$app/env';
 
 const SPOTLIGHT_ID = 'joidy-spotlight-overlay';
-const SPOTLIGHT_PADDING = 8;
+/** Padding around the target bounds — also the hit-test margin for the
+ *  click-to-advance gate in OnboardingTour. */
+export const SPOTLIGHT_PADDING = 8;
 
 interface SpotlightRect {
   top: number;
@@ -24,8 +30,8 @@ let currentSelector: string | null = null;
 let rafId: number | null = null;
 
 /**
- * Compute the four rectangles that make up the dimmed overlay around the
- * target element's bounding box (with padding).
+ * Compute the cutout rectangle around the target element's bounding box
+ * (with padding, clamped to the viewport).
  */
 function computeRects(target: DOMRect): SpotlightRect {
   const pad = SPOTLIGHT_PADDING;
@@ -37,8 +43,10 @@ function computeRects(target: DOMRect): SpotlightRect {
 }
 
 /**
- * Build (or rebuild) the overlay DOM with the four dim rectangles positioned
- * around the current target.
+ * Build (or rebuild) the overlay DOM: four dim rectangles that leave a
+ * transparent hole around the target, plus a highlight ring. The container
+ * is pointer-transparent; each dim block re-enables pointer events so
+ * clicks outside the cutout are absorbed.
  */
 function renderOverlay(selector: string): void {
   if (!browser) return;
@@ -47,7 +55,9 @@ function renderOverlay(selector: string): void {
   let overlay = document.getElementById(SPOTLIGHT_ID) as HTMLDivElement | null;
 
   if (!target) {
-    // No target — render a full-screen dim without a cutout (centered step).
+    // No visible target — render a full-screen dim (still light) so the
+    // rest of the UI stays blocked while the step degrades to a centered
+    // card with its Next fallback (#2222).
     if (!overlay) {
       overlay = document.createElement('div');
       overlay.id = SPOTLIGHT_ID;
@@ -68,8 +78,6 @@ function renderOverlay(selector: string): void {
   }
 
   // Four rectangles leave a transparent hole around the target.
-  // pointer-events: none on the container, but each dim block re-enables
-  // pointer events so clicks outside the cutout are absorbed.
   overlay.innerHTML = `
     <div class="joidy-spotlight-dim" style="left:0; top:0; right:0; height:${rects.top}px;"></div>
     <div class="joidy-spotlight-dim" style="left:0; top:${rects.top}px; width:${rects.left}px; height:${rects.bottom - rects.top}px;"></div>
@@ -80,6 +88,10 @@ function renderOverlay(selector: string): void {
 }
 
 function scheduleRender(selector: string): void {
+  if (typeof requestAnimationFrame !== 'function') {
+    renderOverlay(selector);
+    return;
+  }
   if (rafId !== null) cancelAnimationFrame(rafId);
   rafId = requestAnimationFrame(() => {
     rafId = null;
@@ -90,6 +102,8 @@ function scheduleRender(selector: string): void {
 /**
  * Highlights the element matching `selector` with a spotlight cutout.
  * Re-positions on window resize/scroll. Safe to call repeatedly.
+ * Pass `null` (or a selector that matches nothing) for a step with no
+ * visible target — the whole viewport stays dimmed and click-blocked.
  */
 export function highlightElement(selector: string | null): void {
   if (!browser) return;
@@ -102,7 +116,6 @@ export function highlightElement(selector: string | null): void {
   currentSelector = selector;
 
   if (!selector) {
-    // Centered step — full dim, no cutout.
     scheduleRender('__none__');
   } else {
     scheduleRender(selector);
@@ -115,6 +128,21 @@ export function highlightElement(selector: string | null): void {
     window.addEventListener('resize', resizeHandler);
     window.addEventListener('scroll', resizeHandler, true);
   }
+}
+
+/**
+ * Hit-test used by the tour's capture-phase click gate (#2222): true when
+ * (x, y) falls inside the element's padded cutout bounds. Using the same
+ * padding as the visual cutout keeps "what looks clickable" and "what
+ * actually responds" aligned.
+ */
+export function isInsideTarget(selector: string, x: number, y: number): boolean {
+  if (!browser) return false;
+  const el = document.querySelector<HTMLElement>(selector);
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  const pad = SPOTLIGHT_PADDING;
+  return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
 }
 
 /**

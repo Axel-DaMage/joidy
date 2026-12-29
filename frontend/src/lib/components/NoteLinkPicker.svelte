@@ -148,8 +148,7 @@
             id="{uid}-opt-{i}"
             role="option"
             aria-selected={value === note.id}
-            class="nlp-option"
-            class:active={i === highlight}
+            class={['nlp-option', { active: i === highlight }]}
             onpointerdown={() => pick(note)}
             onclick={() => pick(note)}
             onkeydown={(e) => {
@@ -173,8 +172,7 @@
             id="{uid}-create"
             role="option"
             aria-selected="false"
-            class="nlp-option nlp-create"
-            class:active={highlight >= results.length}
+            class={['nlp-option nlp-create', { active: highlight >= results.length }]}
             onpointerdown={create}
             onclick={create}
             onkeydown={(e) => {
@@ -205,7 +203,7 @@
     padding: 8px 12px;
     background: var(--surface-hover);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     color: var(--text-muted);
   }
   .nlp-input-row:focus-within {
@@ -234,7 +232,7 @@
     overflow-y: auto;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   }
   .nlp-option {

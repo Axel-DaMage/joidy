@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { Search, FilePen, Plus, Box, Calculator, Calendar, History, PenTool } from '$lib/icons';
                 import DynamicIcon from './DynamicIcon.svelte';
   import QuickCaptureWidget from './QuickCaptureWidget.svelte';
@@ -41,8 +42,8 @@
   {#if $showEditor}
     {#key $editingNew ? ($isMomentary ? 'momentary' : 'new') : $selectedNote?.id}
       {#if $NoteEditorComp}
-        <svelte:component
-          this={$NoteEditorComp}
+        {const NoteEditor = $derived($NoteEditorComp)}
+        <NoteEditor
           note={$editorNote}
           momentary={$isMomentary}
           initialTitle={$dailyInitialTitle}
@@ -89,31 +90,31 @@
         <!-- Quick Note Area -->
         <div class="dash-widget quick-note-widget">
           <div class="dash-widget-title">
-            <PenTool size={13} /> Acciones Rápidas
+            <PenTool size={13} /> {$t('notesPage.quickActions')}
           </div>
           <div class="dash-action-buttons">
             <button class="dash-btn primary-dash-btn" onclick={() => openNew()}>
-              <FilePen size={16} /> Crear nota nueva
+              <FilePen size={16} /> {$t('notesPage.createNewNote')}
             </button>
             <button
               class={`dash-btn secondary-dash-btn daily-note-btn ${$dailyNotesConfigured ? '' : 'daily-note-muted'}`}
               onclick={openDaily}
             >
               <span class="daily-note-main">
-                <Calendar size={16} /> Nota Diaria
+                <Calendar size={16} /> {$t('notesPage.dailyNote')}
               </span>
               <span class="daily-note-hint">{$t('notesPage.configureDailyNote')}</span>
             </button>
             <button class="dash-btn secondary-dash-btn momentary-btn" onclick={openMomentary}>
-              <Plus size={16} /> Nota Momentánea
+              <Plus size={16} /> {$t('notesPage.momentaryNote')}
             </button>
           </div>
 
           <div class="dash-divider"></div>
-          <div class="dash-widget-title"><History size={13} /> Recientes</div>
+          <div class="dash-widget-title"><History size={13} /> {$t('notesPage.recent')}</div>
           <div class="recent-list">
             {#each $notes.slice(0, 3) as note (note.id)}
-              {@const vis = getNoteVisual(note)}
+              {const vis = $derived(getNoteVisual(note))}
               <button class="recent-item" onclick={() => openNote(note)}>
                 <DynamicIcon
                   name={vis.icon}
@@ -121,7 +122,7 @@
                   color={vis.color || 'var(--text-muted)'}
                   pack={vis.pack}
                 />
-                <span class="recent-name" use:autoScrollTitle={note.title}>
+                <span class="recent-name" {@attach fromAction(autoScrollTitle, () => note.title)}>
                   <span class="recent-name-text">{note.title}</span>
                 </span>
                 <span class="recent-time">{new Date(note.updated_at).toLocaleDateString($locale)}</span>
@@ -132,7 +133,7 @@
 
         <div class="dash-widget">
           <div class="dash-widget-title" style="margin-bottom: 5px;">
-            <Calculator size={13} /> Calculadora
+            <Calculator size={13} /> {$t('notesPage.calculator')}
           </div>
           <ScientificCalculator />
         </div>
@@ -350,7 +351,7 @@
     padding: 8px 12px;
     background: var(--bg);
     border: 1px solid var(--border-light);
-    border-radius: 6px;
+    border-radius: var(--r);
     cursor: pointer;
     transition: all var(--t-fast);
     text-align: left;

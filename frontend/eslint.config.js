@@ -2,6 +2,8 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
+import noHardcodedBorderRadius from './eslint-rules/no-hardcoded-border-radius.js';
+import noHardcodedDesignValues from './eslint-rules/no-hardcoded-design-values.js';
 
 export default tseslint.config(
 	// Global ignores
@@ -72,7 +74,10 @@ export default tseslint.config(
 			}
 		},
 		rules: {
-			// Keep style issues as warnings rather than errors
+			// Pre-existing debt is downgraded to `'warn'` and ratcheted by
+			// `eslint-baseline.txt` (`npm run lint` runs `--max-warnings=<baseline>`,
+			// #2042): increases fail CI; reductions pass and can be locked in with
+			// `npm run lint:update-baseline`.
 			// `_`-prefixed/pure `_` names are the conventional throwaway marker
 			// (e.g. `{#each items as _, i}` or `.map((_, i) => ...)`)
 			'no-unused-vars': [
@@ -139,6 +144,79 @@ export default tseslint.config(
 			// inside .svelte files. Pre-existing debt stays a warning so CI
 			// fails only on NEW error-severity findings — fix and tighten.
 			'svelte/no-navigation-without-resolve': 'warn'
+		}
+	},
+
+	// Panel Border Standard gate (#2046)
+	{
+		files: ['**/*.svelte'],
+		plugins: {
+			joidy: {
+				rules: {
+					'no-hardcoded-border-radius': noHardcodedBorderRadius,
+					'no-hardcoded-design-values': noHardcodedDesignValues
+				}
+			}
+		},
+		rules: {
+			'joidy/no-hardcoded-border-radius': 'error',
+			// Design token gate (#2118): px radii on unbordered elements, hex
+			// colors outside token definitions, sub-40px tap targets. 'warn' +
+			// the eslint-baseline.txt ratchet pins existing debt — any NEW
+			// violation pushes the warning count over the ceiling and fails CI.
+			'joidy/no-hardcoded-design-values': 'warn'
+		}
+	},
+
+	// UTC day-key guard (#1306, #2150): `toISOString()` is UTC, so
+	// `.slice(0, 10)` / `.split('T')[0]` drift a day off the local date near
+	// midnight — day bucketing must go through localDayKey(). Test fixtures
+	// are exempt: they build fake UTC payloads on purpose.
+	{
+		files: ['src/**/*.{ts,js,svelte}'],
+		ignores: ['**/*.test.*', '**/*.spec.*'],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector:
+						"CallExpression[callee.object.callee.property.name='toISOString'][callee.property.name='slice'][arguments.0.value=0][arguments.1.value=10]",
+					message:
+						'toISOString().slice(0, 10) yields the UTC day — use localDayKey() from $lib/utils/date (#1306, #2150).'
+				},
+				{
+					selector:
+						"CallExpression[callee.object.callee.property.name='toISOString'][callee.property.name='split'][arguments.0.value='T']",
+					message:
+						"toISOString().split('T')[0] yields the UTC day — use localDayKey() from $lib/utils/date (#1306, #2150)."
+				}
+			]
+		}
+	},
+
+	// UTC day-key guard (#1306, #2150): `toISOString()` is UTC, so
+	// `.slice(0, 10)` / `.split('T')[0]` drift a day off the local date near
+	// midnight — day bucketing must go through localDayKey(). Test fixtures
+	// are exempt: they build fake UTC payloads on purpose.
+	{
+		files: ['src/**/*.{ts,js,svelte}'],
+		ignores: ['**/*.test.*', '**/*.spec.*'],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector:
+						"CallExpression[callee.object.callee.property.name='toISOString'][callee.property.name='slice'][arguments.0.value=0][arguments.1.value=10]",
+					message:
+						'toISOString().slice(0, 10) yields the UTC day — use localDayKey() from $lib/utils/date (#1306, #2150).'
+				},
+				{
+					selector:
+						"CallExpression[callee.object.callee.property.name='toISOString'][callee.property.name='split'][arguments.0.value='T']",
+					message:
+						"toISOString().split('T')[0] yields the UTC day — use localDayKey() from $lib/utils/date (#1306, #2150)."
+				}
+			]
 		}
 	},
 

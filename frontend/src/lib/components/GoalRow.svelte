@@ -80,12 +80,7 @@
 </script>
 
 <div
-  class="grow"
-  class:completed={isDone}
-  class:failed={goal.state === 'FAILED'}
-  class:paused={goal.state === 'PAUSED'}
-  class:archived={goal.state === 'CANCELLED'}
-  class:selected
+  class={['grow', { completed: isDone, failed: goal.state === 'FAILED', paused: goal.state === 'PAUSED', archived: goal.state === 'CANCELLED', selected }]}
   style="--goal-color: {goalColor}"
 >
   <button
@@ -110,11 +105,7 @@
         <span class="grow-title">{goal.title}</span>
         {#if showStateChip}
           <span
-            class="grow-state"
-            class:completed={resolvedState === 'COMPLETED'}
-            class:failed={resolvedState === 'FAILED'}
-            class:paused={resolvedState === 'PAUSED'}
-            class:archived={resolvedState === 'CANCELLED'}
+            class={['grow-state', { completed: resolvedState === 'COMPLETED', failed: resolvedState === 'FAILED', paused: resolvedState === 'PAUSED', archived: resolvedState === 'CANCELLED' }]}
             >{ctx.STATE_LABELS[resolvedState] || resolvedState}</span
           >
         {/if}
@@ -127,7 +118,7 @@
           <span class="gm-chip gm-prio" title={goalPriorityLabel(goal.priority)}>{goalPriorityLabel(goal.priority)}</span>
         {/if}
         {#if contextMeta}
-          {@const CtxIcon = contextMeta.icon}
+          {const CtxIcon = $derived(contextMeta.icon)}
           <span
             class="gm-chip gm-ctx"
             title="{$t(`goalsPage.${contextMeta.key}`)} — {$t(`goalsPage.${contextMeta.key}Hint`)}"
@@ -172,8 +163,7 @@
     <span class="grow-secondary">
       {#if ctx.onFail && canFail}
         <button
-          class="grow-act grow-fail"
-          class:failed={goal.state === 'FAILED'}
+          class={['grow-act grow-fail', { failed: goal.state === 'FAILED' }]}
           onclick={(e) => {
             e.stopPropagation();
             ctx.onFail?.(goal.id);
@@ -186,8 +176,7 @@
       {/if}
       {#if ctx.onArchive && canArchive}
         <button
-          class="grow-act grow-archive"
-          class:archived={goal.state === 'CANCELLED'}
+          class={['grow-act grow-archive', { archived: goal.state === 'CANCELLED' }]}
           onclick={(e) => {
             e.stopPropagation();
             ctx.onArchive?.(goal.id);
@@ -218,8 +207,7 @@
         </button>
       {/if}
       <button
-        class="grow-act grow-pin"
-        class:pinned
+        class={['grow-act grow-pin', { pinned }]}
         onclick={(e) => {
           e.stopPropagation();
           ctx.onTogglePin(goal.id);
@@ -326,7 +314,7 @@
     flex-shrink: 0;
     width: 34px;
     height: 34px;
-    border-radius: 8px;
+    border-radius: var(--r);
     background: color-mix(in srgb, var(--goal-color) 18%, transparent);
     border: 1px solid color-mix(in srgb, var(--goal-color) 30%, transparent);
     box-shadow: inset 0 0 12px color-mix(in srgb, var(--goal-color) 8%, transparent);
@@ -412,7 +400,7 @@
     font-family: var(--font-mono);
     color: var(--text-muted);
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: var(--r);
     background: var(--surface-hover);
     border: 1px solid transparent;
     max-width: 140px;
@@ -490,7 +478,7 @@
   .grow-act {
     width: 26px;
     height: 26px;
-    border-radius: 6px;
+    border-radius: var(--r);
     border: 1px solid var(--border);
     background: var(--elevated, var(--surface));
     color: var(--text-secondary);
@@ -538,7 +526,7 @@
   .grow-fail.failed {
     background: var(--error, #ef4444);
     border-color: var(--error, #ef4444);
-    color: #fff;
+    color: var(--surface);
   }
   .grow-archive:hover {
     color: var(--warning, #f59e0b);
@@ -549,8 +537,8 @@
     color: var(--warning, #f59e0b);
   }
   .grow-delete:hover {
-    color: #ef4444;
-    border-color: #ef4444;
+    color: var(--error);
+    border-color: var(--error);
   }
   .grow-pin.pinned {
     color: var(--accent);

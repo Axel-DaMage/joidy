@@ -8,7 +8,6 @@ import P_Apple from 'phosphor-svelte/lib/Orange';
 import P_Archive from 'phosphor-svelte/lib/Archive';
 import P_ArchiveRestore from 'phosphor-svelte/lib/Archive';
 import P_ArrowDown from 'phosphor-svelte/lib/ArrowDown';
-import P_ArrowDownToLine from 'phosphor-svelte/lib/ArrowLineDown';
 import P_ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
 import P_ArrowRight from 'phosphor-svelte/lib/ArrowRight';
 import P_ArrowUp from 'phosphor-svelte/lib/ArrowUp';
@@ -63,7 +62,6 @@ import P_CodeXml from 'phosphor-svelte/lib/Code';
 import P_Coffee from 'phosphor-svelte/lib/Coffee';
 import P_Copy from 'phosphor-svelte/lib/Copy';
 import P_CornerDownLeft from 'phosphor-svelte/lib/ArrowElbowDownLeft';
-import P_Crosshair from 'phosphor-svelte/lib/Crosshair';
 import P_Crown from 'phosphor-svelte/lib/Crown';
 import P_Database from 'phosphor-svelte/lib/Database';
 import P_Download from 'phosphor-svelte/lib/Download';
@@ -108,7 +106,6 @@ import P_Heading2 from 'phosphor-svelte/lib/TextHTwo';
 import P_Heading3 from 'phosphor-svelte/lib/TextHThree';
 import P_Heart from 'phosphor-svelte/lib/Heart';
 import P_HeartPulse from 'phosphor-svelte/lib/Heartbeat';
-import P_Hexagon from 'phosphor-svelte/lib/Hexagon';
 import P_History from 'phosphor-svelte/lib/ClockCounterClockwise';
 import P_Hourglass from 'phosphor-svelte/lib/Hourglass';
 import P_House from 'phosphor-svelte/lib/House';
@@ -130,7 +127,6 @@ import P_ListMusic from 'phosphor-svelte/lib/Playlist';
 import P_ListOrdered from 'phosphor-svelte/lib/ListNumbers';
 import P_ListPlus from 'phosphor-svelte/lib/ListPlus';
 import P_ListTodo from 'phosphor-svelte/lib/ListChecks';
-import P_Loader from 'phosphor-svelte/lib/CircleNotch';
 import P_LoaderCircle from 'phosphor-svelte/lib/CircleNotch';
 import P_Lock from 'phosphor-svelte/lib/Lock';
 import P_LogOut from 'phosphor-svelte/lib/SignOut';
@@ -150,7 +146,6 @@ import P_Network from 'phosphor-svelte/lib/Network';
 import P_NotebookPen from 'phosphor-svelte/lib/Notebook';
 import P_Package from 'phosphor-svelte/lib/Package';
 import P_Palette from 'phosphor-svelte/lib/Palette';
-import P_PanelsTopLeft from 'phosphor-svelte/lib/Sidebar';
 import P_Paperclip from 'phosphor-svelte/lib/Paperclip';
 import P_PartyPopper from 'phosphor-svelte/lib/Confetti';
 import P_Pause from 'phosphor-svelte/lib/Pause';
@@ -162,7 +157,6 @@ import P_Pencil from 'phosphor-svelte/lib/Pencil';
 import P_Percent from 'phosphor-svelte/lib/Percent';
 import P_Phone from 'phosphor-svelte/lib/Phone';
 import P_Pin from 'phosphor-svelte/lib/PushPin';
-import P_PinOff from 'phosphor-svelte/lib/PushPinSlash';
 import P_Plane from 'phosphor-svelte/lib/Airplane';
 import P_Play from 'phosphor-svelte/lib/Play';
 import P_Plug from 'phosphor-svelte/lib/Plug';
@@ -194,11 +188,9 @@ import P_Smile from 'phosphor-svelte/lib/Smiley';
 import P_Snowflake from 'phosphor-svelte/lib/Snowflake';
 import P_Sparkles from 'phosphor-svelte/lib/Sparkle';
 import P_Sprout from 'phosphor-svelte/lib/Plant';
-import P_Square from 'phosphor-svelte/lib/Square';
 import P_SquareCheckBig from 'phosphor-svelte/lib/CheckSquare';
 import P_SquarePen from 'phosphor-svelte/lib/NotePencil';
 import P_Star from 'phosphor-svelte/lib/Star';
-import P_StickyNote from 'phosphor-svelte/lib/Note';
 import P_Strikethrough from 'phosphor-svelte/lib/TextStrikethrough';
 import P_Sun from 'phosphor-svelte/lib/Sun';
 import P_SunMoon from 'phosphor-svelte/lib/SunHorizon';
@@ -233,7 +225,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Archive: P_Archive,
   ArchiveRestore: P_ArchiveRestore,
   ArrowDown: P_ArrowDown,
-  ArrowDownToLine: P_ArrowDownToLine,
   ArrowLeft: P_ArrowLeft,
   ArrowRight: P_ArrowRight,
   ArrowUp: P_ArrowUp,
@@ -288,7 +279,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Coffee: P_Coffee,
   Copy: P_Copy,
   CornerDownLeft: P_CornerDownLeft,
-  Crosshair: P_Crosshair,
   Crown: P_Crown,
   Database: P_Database,
   Download: P_Download,
@@ -333,7 +323,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Heading3: P_Heading3,
   Heart: P_Heart,
   HeartPulse: P_HeartPulse,
-  Hexagon: P_Hexagon,
   History: P_History,
   Hourglass: P_Hourglass,
   House: P_House,
@@ -355,7 +344,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   ListOrdered: P_ListOrdered,
   ListPlus: P_ListPlus,
   ListTodo: P_ListTodo,
-  Loader: P_Loader,
   LoaderCircle: P_LoaderCircle,
   Lock: P_Lock,
   LogOut: P_LogOut,
@@ -375,7 +363,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   NotebookPen: P_NotebookPen,
   Package: P_Package,
   Palette: P_Palette,
-  PanelsTopLeft: P_PanelsTopLeft,
   Paperclip: P_Paperclip,
   PartyPopper: P_PartyPopper,
   Pause: P_Pause,
@@ -387,7 +374,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Percent: P_Percent,
   Phone: P_Phone,
   Pin: P_Pin,
-  PinOff: P_PinOff,
   Plane: P_Plane,
   Play: P_Play,
   Plug: P_Plug,
@@ -419,11 +405,9 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Snowflake: P_Snowflake,
   Sparkles: P_Sparkles,
   Sprout: P_Sprout,
-  Square: P_Square,
   SquareCheckBig: P_SquareCheckBig,
   SquarePen: P_SquarePen,
   Star: P_Star,
-  StickyNote: P_StickyNote,
   Strikethrough: P_Strikethrough,
   Sun: P_Sun,
   SunMoon: P_SunMoon,

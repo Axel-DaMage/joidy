@@ -1,38 +1,611 @@
-"""Endpoints for triggering generated vault file writes."""
+"""Endpoints for triggering generated vault file writes and vault git sync (#768)."""
 
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import secrets
+import stat
+from datetime import datetime
+from typing import IO, Any
+from urllib.parse import urlparse
+
+import httpx
 from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from models.config import SystemConfig
+from models.vault_git import VaultGitLink, VaultGitSyncState
+from pydantic import BaseModel, ConfigDict, Field
+from services.auth_service import verify_internal_token
+from services.http_client import internal_headers
 from services.joidy_vault_writer import restore_goals_from_vault, write_daily, write_objectives, write_skills
 from services.timezone_utils import get_logical_today
+from services.url_security import URLValidationError, validate_public_https_url
 from sqlalchemy.orm import Session
+
+from routers import websocket
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vault", tags=["vault"])
 
+DEFAULT_VAULT_ID = "default"
+# Slightly above the worker's own git-op timeout so its 504 surfaces first.
+_WORKER_GIT_TIMEOUT = 130.0
+
 
 @router.post("/write-daily")
-def trigger_write_daily(db: Session = Depends(get_db)):
+def trigger_write_daily(db: Session = Depends(get_db)) -> Any:
     ok = write_daily(db)
     folder = settings.daily_notes_folder or "Diario"
     return {"status": "ok" if ok else "no_vault", "file": f"{folder}/{get_logical_today().isoformat()}.md"}
 
 
 @router.post("/write-objectives")
-def trigger_write_objectives(db: Session = Depends(get_db)):
+def trigger_write_objectives(db: Session = Depends(get_db)) -> Any:
     ok = write_objectives(db)
     return {"status": "ok" if ok else "no_vault"}
 
 
 @router.post("/write-skills")
-def trigger_write_skills(db: Session = Depends(get_db)):
+def trigger_write_skills(db: Session = Depends(get_db)) -> Any:
     ok = write_skills(db)
     return {"status": "ok" if ok else "no_vault"}
 
 
 @router.post("/restore-goals")
-def trigger_restore_goals(db: Session = Depends(get_db)):
+def trigger_restore_goals(db: Session = Depends(get_db)) -> Any:
     """Restore goals from joidy_managed files in Objetivos/ (#504)."""
     try:
         return restore_goals_from_vault(db)
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Vault not ready: {e}")
+    except Exception:
+        logger.exception("Failed to restore goals from vault")
+        raise HTTPException(status_code=503, detail="Vault not ready")
+
+
+# ── Vault Git Sync (#768) ────────────────────────────────────────────────
+
+
+class VaultGitLinkRequest(BaseModel):
+    repo_url: str = Field(max_length=500)
+    branch: str | None = Field(default=None, max_length=200)
+    vault_id: str = Field(default=DEFAULT_VAULT_ID, max_length=100)
+
+
+class VaultGitCommitRequest(BaseModel):
+    message: str | None = Field(default=None, max_length=500)
+    vault_id: str = Field(default=DEFAULT_VAULT_ID, max_length=100)
+
+
+class AutoCommitConditions(BaseModel):
+    """Commit trigger settings (#772). Disabled = enabled: false (never 0)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = True
+    intervalMin: int | None = Field(default=15, ge=1)
+    onChanges: int | None = Field(default=5, ge=1)
+    onSave: bool = False
+    onIdleSec: int | None = Field(default=None, ge=1)
+
+
+class AutoPushConditions(BaseModel):
+    """Push trigger settings (#772). Disabled = enabled: false (never 0)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = True
+    intervalMin: int | None = Field(default=60, ge=1)
+    onCommit: bool = False
+    onCommits: int | None = Field(default=None, ge=1)
+
+
+class AutoPullConditions(BaseModel):
+    """Pull trigger settings (#772). Disabled = enabled: false (never 0)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = True
+    intervalMin: int | None = Field(default=None, ge=1)
+    onStartup: bool = True
+    beforePush: bool = True
+
+
+class GitSyncConditions(BaseModel):
+    """Per-vault automated commit/push/pull trigger conditions (#772).
+
+    Defaults: commit on 5 changes or 15min idle/interval, push hourly (60min).
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    autoCommit: AutoCommitConditions = Field(default_factory=AutoCommitConditions)
+    autoPush: AutoPushConditions = Field(default_factory=AutoPushConditions)
+    autoPull: AutoPullConditions = Field(default_factory=AutoPullConditions)
+    commitMessage: str = Field(default="vault sync: {{date}}", min_length=1, max_length=500)
+    ignoreObsidianGitConfig: bool = False
+
+
+class VaultGitignorePayload(BaseModel):
+    """Vault-root ``.gitignore`` content edited from Git Sync settings."""
+
+    content: str = Field(max_length=20000)
+
+
+_UNLINKED_CONDITIONS_PREFIX = "vault_git_conditions:"
+
+
+def _unlinked_conditions_key(vault_id: str) -> str:
+    return f"{_UNLINKED_CONDITIONS_PREFIX}{vault_id}"
+
+
+def _read_raw_conditions(db: Session, vault_id: str) -> dict | None:
+    """Read raw stored conditions dict (may include private ``_explicit`` key)."""
+    link = _get_link(db, vault_id)
+    if link is not None and isinstance(link.conditions, dict):
+        return dict(link.conditions)
+    row = db.query(SystemConfig).filter(SystemConfig.key == _unlinked_conditions_key(vault_id)).first()
+    if row is not None and row.value:
+        try:
+            parsed = json.loads(str(row.value))
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            logger.debug("Unreadable fallback conditions for vault %s", vault_id)
+    return None
+
+
+def _parse_conditions(raw: dict | None) -> tuple[GitSyncConditions, set[str]]:
+    """Split a raw stored dict into a validated ``GitSyncConditions`` + explicit field set."""
+    if not raw:
+        return GitSyncConditions(), set()
+    explicit = set(raw.get("_explicit") or [])
+    clean = {k: v for k, v in raw.items() if k != "_explicit"}
+    return GitSyncConditions.model_validate(clean), explicit
+
+
+def _merge_conditions(
+    existing: GitSyncConditions,
+    existing_explicit: set[str],
+    incoming: GitSyncConditions,
+) -> tuple[GitSyncConditions, set[str]]:
+    """Merge fields explicitly present in ``incoming`` onto ``existing`` and
+    record their dotted paths as user-explicit so they beat obsidian-git."""
+    merged = existing.model_dump()
+    explicit = set(existing_explicit)
+
+    for section in ("autoCommit", "autoPush", "autoPull"):
+        if section in incoming.model_fields_set:
+            sub = getattr(incoming, section)
+            sub_dump = sub.model_dump()
+            for field in sub.model_fields_set:
+                merged[section][field] = sub_dump[field]
+                explicit.add(f"{section}.{field}")
+
+    for top_field in ("commitMessage", "ignoreObsidianGitConfig"):
+        if top_field in incoming.model_fields_set:
+            merged[top_field] = getattr(incoming, top_field)
+            explicit.add(top_field)
+
+    return GitSyncConditions.model_validate(merged), explicit
+
+
+def _write_raw_conditions(db: Session, vault_id: str, conditions: GitSyncConditions, explicit: set[str]) -> None:
+    """Persist conditions in ``vault_git_link.conditions`` (or SystemConfig fallback if unlinked)."""
+    stored = conditions.model_dump()
+    stored["_explicit"] = sorted(explicit)
+    link = _get_link(db, vault_id)
+    if link is not None:
+        link.conditions = stored
+        fallback = db.query(SystemConfig).filter(SystemConfig.key == _unlinked_conditions_key(vault_id)).first()
+        if fallback is not None:
+            db.delete(fallback)
+    else:
+        key = _unlinked_conditions_key(vault_id)
+        row = db.query(SystemConfig).filter(SystemConfig.key == key).first()
+        serialized = json.dumps(stored)
+        if row is None:
+            db.add(SystemConfig(key=key, value=serialized))
+        else:
+            row.value = serialized
+    db.commit()
+
+
+def _open_vault_dir_fd() -> int:
+    vault = settings.obsidian_vault_path
+    if not vault:
+        raise PermissionError("Vault path is not configured")
+    vault_real = os.path.realpath(vault)
+    if not os.path.isdir(vault_real):
+        raise PermissionError("Vault path is not a directory")
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    return os.open(vault_real, dir_flags)
+
+
+def _open_vault_gitignore_read() -> IO[str]:
+    """Open the vault-root ``.gitignore`` for reading without following a leaf symlink."""
+    dir_fd = _open_vault_dir_fd()
+    try:
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        file_fd = os.open(".gitignore", os.O_RDONLY | nofollow, dir_fd=dir_fd)
+    finally:
+        os.close(dir_fd)
+
+    try:
+        if not stat.S_ISREG(os.fstat(file_fd).st_mode):
+            raise PermissionError(".gitignore is not a regular file")
+        return os.fdopen(file_fd, "r", encoding="utf-8")
+    except BaseException:
+        os.close(file_fd)
+        raise
+
+
+def _write_vault_gitignore_atomic(content: str) -> None:
+    """Atomically replace the vault-root ``.gitignore`` without following a leaf symlink."""
+    dir_fd = _open_vault_dir_fd()
+    tmp_name: str | None = None
+    try:
+        try:
+            existing = os.lstat(".gitignore", dir_fd=dir_fd)
+        except FileNotFoundError:
+            existing = None
+        if existing is not None and not stat.S_ISREG(existing.st_mode):
+            raise PermissionError(".gitignore is not a regular file")
+
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        tmp_name = f".gitignore.tmp.{secrets.token_hex(8)}"
+        file_fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o666, dir_fd=dir_fd)
+        try:
+            f = os.fdopen(file_fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(file_fd)
+            raise
+        with f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, ".gitignore", src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name, dir_fd=dir_fd)
+        os.close(dir_fd)
+
+
+def _vault_gitignore_unavailable(exc: Exception) -> HTTPException:
+    logger.warning("Vault .gitignore unavailable: %s", type(exc).__name__)
+    return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Vault not ready")
+
+
+class VaultGitStateReport(BaseModel):
+    """State the worker pushes after every git transition (#768)."""
+
+    vault_id: str = Field(default=DEFAULT_VAULT_ID, max_length=100)
+    enabled: bool | None = None
+    linked: bool | None = None
+    branch: str | None = Field(default=None, max_length=200)
+    ahead: int = 0
+    behind: int = 0
+    dirty: bool = False
+    conflict_state: str | None = Field(default=None, max_length=50)
+    detail: str | None = Field(default=None, max_length=2000)
+    last_commit_at: datetime | None = None
+    last_push_at: datetime | None = None
+    last_pull_at: datetime | None = None
+
+
+def _require_internal(request: Request) -> None:
+    """Gate internal-only endpoints to the worker's INTERNAL_API_TOKEN.
+
+    The router-level dependency already lets user JWTs through
+    (``get_current_user_or_internal``), so endpoints that resolve git
+    credentials or accept worker state must re-check the service token —
+    a user token must not read the GitHub PAT (#768).
+    """
+    auth = request.headers.get("authorization") or ""
+    scheme, _, token = auth.partition(" ")
+    if scheme.lower() != "bearer" or not verify_internal_token(token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Internal service token required")
+
+
+def _get_link(db: Session, vault_id: str) -> VaultGitLink | None:
+    return db.query(VaultGitLink).filter(VaultGitLink.vault_id == vault_id).first()
+
+
+def _get_state(db: Session, vault_id: str) -> VaultGitSyncState | None:
+    return db.query(VaultGitSyncState).filter(VaultGitSyncState.vault_id == vault_id).first()
+
+
+def _repo_host_allowed(url: str) -> bool:
+    """True when ``url``'s host is inside ``GIT_SYNC_ALLOWED_HOSTS`` (exact
+    or subdomain match). Public-HTTPS alone is not sufficient: the worker
+    attaches GITHUB_TOKEN to remote calls, so a link to an arbitrary public
+    host would exfiltrate the PAT (#768 review)."""
+    host = (urlparse(url).hostname or "").lower()
+    allowed = [h.strip().lower() for h in settings.git_sync_allowed_hosts.split(",") if h.strip()]
+    return any(host == h or host.endswith(f".{h}") for h in allowed)
+
+
+def _resolve_git_token(link: VaultGitLink) -> str | None:
+    """Resolve the credential referenced by ``link.auth_ref``.
+
+    Only ``env:GITHUB_TOKEN`` exists today; the column leaves room for
+    per-link credential sources later without a schema change.
+    """
+    if link.auth_ref == "env:GITHUB_TOKEN":
+        return settings.github_token or None
+    return None
+
+
+def _db_state_payload(db: Session, vault_id: str) -> dict:
+    """``_state_payload`` fed by the two sync lookups — runs off the event loop."""
+    return _state_payload(_get_link(db, vault_id), _get_state(db, vault_id))
+
+
+def _state_payload(link: VaultGitLink | None, st: VaultGitSyncState | None) -> dict:
+    """Shape the ``{ok, detail, lastSync}`` response required by #768."""
+    return {
+        "ok": True,
+        "linked": link is not None,
+        "repo_url": link.repo_url if link else None,
+        "detail": (st.detail if st and st.detail else "") or "",
+        "lastSync": {
+            "branch": st.branch if st else None,
+            "ahead": st.commits_ahead if st else 0,
+            "behind": st.commits_behind if st else 0,
+            "dirty": st.dirty if st else False,
+            "conflict_state": st.conflict_state if st else None,
+            "last_commit_at": st.last_commit_at.isoformat() if st and st.last_commit_at else None,
+            "last_push_at": st.last_push_at.isoformat() if st and st.last_push_at else None,
+            "last_pull_at": st.last_pull_at.isoformat() if st and st.last_pull_at else None,
+        },
+    }
+
+
+async def _worker_git(path: str, payload: dict | None = None, timeout: float = _WORKER_GIT_TIMEOUT) -> dict:
+    """Best-effort call into the worker's internal git control surface."""
+    headers = internal_headers()
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        if payload is None:
+            r = await client.get(f"{settings.worker_url}{path}", headers=headers)
+        else:
+            r = await client.post(f"{settings.worker_url}{path}", json=payload, headers=headers)
+        r.raise_for_status()
+        return dict(r.json())
+
+
+async def _notify_worker_reload() -> None:
+    """Wake the worker's git-sync loop after link changes (best-effort)."""
+    try:
+        await _worker_git("/git/reload", payload={}, timeout=5.0)
+    except Exception as exc:
+        logger.debug("Worker git reload notify failed: %s", type(exc).__name__)
+
+
+@router.post("/git/link", status_code=status.HTTP_201_CREATED)
+async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(get_db)) -> Any:
+    """Link a GitHub repo as the vault's git remote (#768).
+
+    One active link per vault — re-linking replaces the previous row.
+    """
+    try:
+        repo_url = validate_public_https_url(payload.repo_url.strip())
+    except URLValidationError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid repo_url: {exc}") from exc
+    if not _repo_host_allowed(repo_url):
+        raise HTTPException(status_code=422, detail="Invalid repo_url: host is not in GIT_SYNC_ALLOWED_HOSTS")
+    last_sync = await asyncio.to_thread(_link_vault_row, db, payload, repo_url)
+    await _notify_worker_reload()
+    return {
+        "ok": True,
+        "detail": "linked",
+        "lastSync": last_sync,
+    }
+
+
+def _link_vault_row(db: Session, payload: "VaultGitLinkRequest", repo_url: str) -> Any:
+    """Upsert the vault→repo link row and return the ``lastSync`` payload —
+    runs off the event loop."""
+    link = _get_link(db, payload.vault_id)
+    if link is None:
+        link = VaultGitLink(vault_id=payload.vault_id, repo_url=repo_url)
+        # Migrate any conditions configured before the repo was linked (#772).
+        fallback = db.query(SystemConfig).filter(SystemConfig.key == _unlinked_conditions_key(payload.vault_id)).first()
+        if fallback is not None and fallback.value:
+            try:
+                parsed = json.loads(str(fallback.value))
+                if isinstance(parsed, dict):
+                    link.conditions = parsed
+            except Exception:
+                logger.debug("Ignoring unreadable fallback conditions for vault %s", payload.vault_id)
+            db.delete(fallback)
+        db.add(link)
+    else:
+        link.repo_url = repo_url
+    link.branch = payload.branch or None
+    link.auth_ref = "env:GITHUB_TOKEN"
+    db.commit()
+    return _db_state_payload(db, payload.vault_id)["lastSync"]
+
+
+@router.delete("/git/link")
+async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
+    """Remove the vault's git link; the worker stops syncing on next check."""
+    await asyncio.to_thread(_unlink_vault_row, db, vault_id)
+    await _notify_worker_reload()
+    return {"ok": True, "detail": "unlinked", "lastSync": None}
+
+
+def _unlink_vault_row(db: Session, vault_id: str) -> None:
+    """Delete the vault→repo link + its sync state — runs off the event loop."""
+    link = _get_link(db, vault_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="no vault git link")
+    db.delete(link)
+    state = _get_state(db, vault_id)
+    if state is not None:
+        db.delete(state)
+    db.commit()
+
+
+@router.get("/git/status")
+async def vault_git_status(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
+    """Stored git-sync state (branch, ahead/behind, dirty, conflict)."""
+    payload = await asyncio.to_thread(_db_state_payload, db, vault_id)
+    try:
+        live = await _worker_git("/git/status", timeout=5.0)
+    except Exception:
+        live = None
+    if isinstance(live, dict):
+        payload["worker"] = live
+    return payload
+
+
+async def _proxy_git_op(path: str, payload: dict | None = None) -> dict:
+    try:
+        result = await _worker_git(path, payload=payload or {})
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=exc.response.status_code, detail="worker git operation failed") from exc
+    except Exception as exc:
+        logger.exception("Worker git operation %s unreachable", path)
+        raise HTTPException(status_code=503, detail="Worker unreachable") from exc
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=502, detail="unexpected worker response")
+    return {"ok": bool(result.get("ok")), "detail": result.get("detail") or "", "lastSync": result.get("lastSync")}
+
+
+@router.post("/git/pull")
+async def vault_git_pull() -> Any:
+    """Manual pull trigger — proxied to the worker (#768)."""
+    return await _proxy_git_op("/git/pull")
+
+
+@router.post("/git/push")
+async def vault_git_push() -> Any:
+    """Manual push trigger — proxied to the worker (#768)."""
+    return await _proxy_git_op("/git/push")
+
+
+@router.post("/git/commit")
+async def vault_git_commit(payload: VaultGitCommitRequest | None = None) -> Any:
+    """Manual commit trigger — proxied to the worker (#768)."""
+    return await _proxy_git_op("/git/commit", {"message": payload.message if payload else None})
+
+
+@router.get("/git/conditions", response_model=GitSyncConditions)
+def get_vault_git_conditions(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> GitSyncConditions:
+    """Return per-vault git-sync trigger conditions; always 200 (#772)."""
+    conditions, _ = _parse_conditions(_read_raw_conditions(db, vault_id))
+    return conditions
+
+
+@router.put("/git/conditions", response_model=GitSyncConditions)
+async def update_vault_git_conditions(
+    payload: GitSyncConditions,
+    vault_id: str = DEFAULT_VAULT_ID,
+    db: Session = Depends(get_db),
+) -> GitSyncConditions:
+    """Update per-vault git-sync trigger conditions; always 200 (#772)."""
+    existing, existing_explicit = _parse_conditions(_read_raw_conditions(db, vault_id))
+    merged, explicit = _merge_conditions(existing, existing_explicit, payload)
+    _write_raw_conditions(db, vault_id, merged, explicit)
+    await _notify_worker_reload()
+    return merged
+
+
+@router.post("/git/conditions/reset", response_model=GitSyncConditions)
+async def reset_vault_git_conditions(
+    vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)
+) -> GitSyncConditions:
+    """Reset per-vault git-sync trigger conditions to defaults; always 200 (#772)."""
+    link = _get_link(db, vault_id)
+    if link is not None:
+        link.conditions = None
+    fallback = db.query(SystemConfig).filter(SystemConfig.key == _unlinked_conditions_key(vault_id)).first()
+    if fallback is not None:
+        db.delete(fallback)
+    db.commit()
+    await _notify_worker_reload()
+    return GitSyncConditions()
+
+
+@router.get("/git/gitignore")
+def get_vault_gitignore() -> Any:
+    """Read the vault-root ``.gitignore`` for the Git Sync settings editor."""
+    try:
+        with _open_vault_gitignore_read() as f:
+            content = f.read()
+    except FileNotFoundError:
+        return {"content": "", "exists": False}
+    except OSError as exc:
+        raise _vault_gitignore_unavailable(exc) from exc
+    return {"content": content, "exists": True}
+
+
+@router.put("/git/gitignore")
+def update_vault_gitignore(payload: VaultGitignorePayload) -> Any:
+    """Write the vault-root ``.gitignore`` from the Git Sync settings editor."""
+    if "\x00" in payload.content:
+        raise HTTPException(status_code=422, detail="Invalid .gitignore content")
+    try:
+        _write_vault_gitignore_atomic(payload.content)
+    except OSError as exc:
+        raise _vault_gitignore_unavailable(exc) from exc
+    return {"content": payload.content, "exists": True}
+
+
+@router.get("/git/internal/link", dependencies=[Depends(_require_internal)])
+def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
+    """Worker-facing link lookup: repo coordinates, resolved auth token, and conditions."""
+    link = _get_link(db, vault_id)
+    if link is None:
+        raw = _read_raw_conditions(db, vault_id)
+        conditions, explicit = _parse_conditions(raw)
+        return {
+            "linked": False,
+            "conditions": conditions.model_dump() if raw is not None else None,
+            "explicit_fields": sorted(explicit),
+        }
+    conditions, explicit = _parse_conditions(link.conditions if isinstance(link.conditions, dict) else None)
+    return {
+        "linked": True,
+        "repo_url": link.repo_url,
+        "branch": link.branch,
+        "token": _resolve_git_token(link),
+        "conditions": conditions.model_dump() if link.conditions is not None else None,
+        "explicit_fields": sorted(explicit),
+    }
+
+
+@router.post("/git/internal/state", dependencies=[Depends(_require_internal)])
+def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends(get_db)) -> Any:
+    """Worker-facing sync-state report: persisted + broadcast as
+    ``vault.git.status`` (and ``notify_git_conflict`` on conflicts) over WebSocket (#768, #772)."""
+    st = _get_state(db, payload.vault_id)
+    if st is None:
+        st = VaultGitSyncState(vault_id=payload.vault_id)
+        db.add(st)
+    st.branch = payload.branch
+    st.commits_ahead = payload.ahead
+    st.commits_behind = payload.behind
+    st.dirty = payload.dirty
+    st.conflict_state = payload.conflict_state
+    st.detail = payload.detail
+    st.last_commit_at = payload.last_commit_at
+    st.last_push_at = payload.last_push_at
+    st.last_pull_at = payload.last_pull_at
+    db.commit()
+    last_sync = _state_payload(None, st)["lastSync"]
+    websocket.broadcast_vault_git_status({"vault_id": payload.vault_id, "state": last_sync})
+    if payload.conflict_state == "conflict":
+        websocket.broadcast_git_conflict(
+            {
+                "vault_id": payload.vault_id,
+                "detail": payload.detail or "git pull conflict detected",
+                "state": last_sync,
+            }
+        )
+    return {"ok": True}

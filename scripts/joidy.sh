@@ -13,11 +13,13 @@
 #     export JOIDY_DIR="$HOME/Documents/Repos/Joidy"
 #
 # Usage:
-#   joidy up       Start all services (detached)
+#   joidy up       Start all services (detached; checks for updated images)
 #   joidy down     Stop all services
 #   joidy sleep    Stop heavy services (ai-service, worker)
 #   joidy wake     Restart heavy services from hibernation
-#   joidy restart  Restart all services
+#   joidy restart  Recreate all containers (applies updated images)
+#   joidy update   Pull latest images and recreate all containers
+#   joidy pull     Pull latest images without recreating containers
 #   joidy status   Show service status
 #   joidy logs     Tail logs (all services)
 #   joidy logs api Tail logs for a specific service
@@ -27,6 +29,8 @@
 #   joidy idle status   Watcher state, last activity, time until sleep
 #   joidy backup   Write a compressed pg_dump to the backups dir
 #   joidy restore <file> [--force]   Restore a dump into the database
+#   joidy doctor [--json]            Check env/stack health, report documented
+#                                    failure modes and their fix status
 #   joidy help     Show this help message
 #
 # Port fallback: if a service's host port is already bound by a foreign
@@ -100,7 +104,7 @@ cd -- "$PROJECT_DIR"
 CONTAINER_ENGINE="docker"
 DOCKER_CMD=(docker compose)
 case "${1:-help}" in
-  up|down|sleep|wake|restart|status|pull|logs|idle|backup|restore)
+  up|down|sleep|wake|restart|update|status|pull|logs|idle|backup|restore|doctor)
     if command -v docker-compose &>/dev/null; then
       DOCKER_CMD=(docker-compose)
     elif command -v docker &>/dev/null; then
@@ -128,13 +132,13 @@ esac
 # bootstrap entirely (install.sh supports installing Docker after the CLI).
 BOOTSTRAP_MODE=none
 case "${1:-help}" in
-  up|down|sleep|wake|restart|pull|backup|restore)
+  up|down|sleep|wake|restart|update|pull|backup|restore)
     BOOTSTRAP_MODE=full ;;
   idle)
     # `joidy idle status` only reads watcher state — the other subcommands
     # (enable/disable/run) need the full bootstrap.
     if [ "${2:-}" = "status" ]; then BOOTSTRAP_MODE=ro; else BOOTSTRAP_MODE=full; fi ;;
-  status|logs)
+  status|logs|doctor)
     BOOTSTRAP_MODE=ro ;;
 esac
 
@@ -344,9 +348,11 @@ if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
   VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | head -1 | cut -d'=' -f2-)
   if [ -n "$VAULT_RAW" ]; then
     VAULT_EXPANDED="$VAULT_RAW"
-    # Expand leading ~/ or bare ~ to $HOME
+    # Expand leading ~/ or bare ~ to $HOME. The strip pattern must escape the
+    # tilde too (${VAULT_RAW#\~/}) — an unescaped ~ in a parameter-expansion
+    # pattern is itself tilde-expanded and fails to match a literal '~'.
     case "$VAULT_RAW" in
-      \~/*) VAULT_EXPANDED="${HOME}/${VAULT_RAW#~/}" ;;
+      \~/*) VAULT_EXPANDED="${HOME}/${VAULT_RAW#\~/}" ;;
       \~)   VAULT_EXPANDED="$HOME" ;;
     esac
     if [ "$VAULT_EXPANDED" != "$VAULT_RAW" ]; then
@@ -623,15 +629,225 @@ resolve_ports() {
   return 0
 }
 
-cmd_pull() {
-  print_status "Pulling latest Joidy images..."
-  profile_args
-  dc "${PROFILE_ARGS[@]}" pull || print_warn "Could not pull latest images, using local/cached images."
-  print_ok "Pull complete."
+# ─── Automatic image update detection (#1967) ─────────────────────
+# `joidy up` / `joidy restart` compare each locally present image's
+# RepoDigest against the registry's current digest before starting. Only
+# when a newer image exists does joidy ask before pulling (interactive TTY);
+# non-interactive or offline runs warn and keep local images, avoiding a
+# surprise multi-GB download on every start. Startup never breaks.
+# Set JOIDY_SKIP_UPDATE_CHECK=1 to skip the check entirely.
+normalize_image_repo() {
+  local ref="$1"
+  ref="${ref#docker.io/}"
+  ref="${ref#index.docker.io/}"
+  ref="${ref#registry-1.docker.io/}"
+  ref="${ref#library/}"
+  printf '%s\n' "$ref"
 }
 
-cmd_up() {
-  print_status "Starting Joidy services..."
+image_repo() {
+  local ref="$1"
+  ref="${ref%%@*}"
+  case "${ref##*/}" in
+    *:*) ref="${ref%:*}" ;;
+  esac
+  printf '%s\n' "$ref"
+}
+
+local_image_digest() {
+  local image="$1" repo line digest lrepo
+  repo="$(normalize_image_repo "$(image_repo "$image")")"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    digest="${line##*@}"
+    [ "$digest" != "$line" ] || continue
+    lrepo="$(normalize_image_repo "${line%@*}")"
+    if [ "$lrepo" = "$repo" ]; then
+      printf '%s\n' "$digest"
+      return 0
+    fi
+  done < <(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" 2>/dev/null || true)
+  return 0
+}
+
+remote_image_digest() {
+  local image="$1" timeout_s out=""
+  timeout_s="${JOIDY_UPDATE_CHECK_TIMEOUT:-10}"
+  case "$timeout_s" in ''|*[!0-9]*) timeout_s=10 ;; esac
+  if command -v timeout >/dev/null 2>&1; then
+    out=$(timeout "$timeout_s" docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image" 2>/dev/null) || return 1
+  elif command -v gtimeout >/dev/null 2>&1; then
+    out=$(gtimeout "$timeout_s" docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image" 2>/dev/null) || return 1
+  else
+    out=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image" 2>/dev/null) || return 1
+  fi
+  out="${out%%$'\n'*}"
+  case "$out" in
+    sha256:*) printf '%s\n' "$out" ;;
+    *) return 1 ;;
+  esac
+}
+
+maybe_update_images() {
+  [ "${JOIDY_SKIP_UPDATE_CHECK:-0}" = "1" ] && return 0
+  [ "$CONTAINER_ENGINE" = "docker" ] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+
+  local images_raw images image local_digest
+  profile_args
+  power_compose_args
+  images_raw=$(dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" config --images 2>/dev/null || true)
+  [ -n "$images_raw" ] || return 0
+  # Deduplicate; skip digest-pinned images (compose already pins the exact
+  # digest, so they can never drift to a "newer" tag).
+  images=$(printf '%s\n' "$images_raw" | awk 'NF && $0 !~ /@sha256:/ && !seen[$0]++')
+  [ -n "$images" ] || return 0
+
+  local candidate_images=() candidate_locals=()
+  while IFS= read -r image; do
+    [ -n "$image" ] || continue
+    local_digest=$(local_image_digest "$image")
+    [ -n "$local_digest" ] || continue
+    candidate_images+=("$image")
+    candidate_locals+=("$local_digest")
+  done <<< "$images"
+  [ "${#candidate_images[@]}" -gt 0 ] || return 0
+
+  if ! docker buildx version >/dev/null 2>&1; then
+    print_warn "Image update check skipped: docker buildx is not available — using local images."
+    return 0
+  fi
+
+  local outdated_images=()
+  local remote_digest idx=0
+  while [ "$idx" -lt "${#candidate_images[@]}" ]; do
+    image="${candidate_images[$idx]}"
+    local_digest="${candidate_locals[$idx]}"
+    idx=$((idx + 1))
+    if ! remote_digest=$(remote_image_digest "$image"); then
+      print_warn "Could not check $image for updates (offline or registry unavailable) — using local image."
+      continue
+    fi
+    if [ "$remote_digest" != "$local_digest" ]; then
+      outdated_images+=("$image")
+      print_warn "Updated image available: $image"
+      echo "    local:  $local_digest"
+      echo "    remote: $remote_digest"
+    fi
+  done
+  [ "${#outdated_images[@]}" -gt 0 ] || return 0
+
+  local should_pull=1
+  if [ -t 0 ]; then
+    local reply=""
+    printf "Pull updated images now? [Y/n] "
+    read -r reply || reply="n"
+    case "$reply" in
+      n|N|no|NO|No|nO) should_pull=0 ;;
+    esac
+  else
+    # Non-interactive (pipes, cron, CI): never start an unexpected download —
+    # keep local images and tell the caller how to apply the update (#1967).
+    echo "Non-interactive stdin — using local images."
+    should_pull=0
+  fi
+  if [ "$should_pull" -ne 1 ]; then
+    print_warn "Skipped image pull — continuing with local images. Run 'joidy update' to apply."
+    return 0
+  fi
+
+  idx=0
+  while [ "$idx" -lt "${#outdated_images[@]}" ]; do
+    image="${outdated_images[$idx]}"
+    idx=$((idx + 1))
+    print_status "Pulling updated image: $image"
+    if docker pull "$image"; then
+      print_ok "Updated $image"
+    else
+      print_warn "Could not pull $image — keeping the local image."
+    fi
+  done
+  return 0
+}
+
+# ─── POSTGRES_PASSWORD drift self-heal (#2121) ──────────────────
+# The DB password is only written into postgres_data at initdb. When the
+# CLI's .env and the repo's .env drift (or the env file was regenerated after
+# the volume was created), services die on startup with
+#   FATAL: password authentication failed for user "joidy"
+# and the documented manual repair (AGENTS.md § System Install) is an
+# ALTER USER over the local trust socket. Detect the drift by exercising the
+# same TCP password-auth path the services use; on failure apply the
+# documented repair automatically.
+
+# Wait (bounded) for postgres to accept connections on the local socket.
+wait_for_postgres() {
+  local pg_user pg_db tries=0
+  pg_user=$(read_setting POSTGRES_USER joidy)
+  pg_db=$(read_setting POSTGRES_DB joidy)
+  while [ "$tries" -lt 30 ]; do
+    if dc exec -T postgres pg_isready -U "$pg_user" -d "$pg_db" >/dev/null 2>&1; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    sleep 1
+  done
+  return 1
+}
+
+# Probe TCP password auth exactly as api/ai-service do (-h 127.0.0.1 forces
+# the md5/scram path; the local socket is `trust` and would always succeed).
+postgres_auth_ok() {
+  local pg_user pg_db pg_pw
+  pg_user=$(read_setting POSTGRES_USER joidy)
+  pg_db=$(read_setting POSTGRES_DB joidy)
+  pg_pw=$(read_setting POSTGRES_PASSWORD "")
+  [ -n "$pg_pw" ] || return 0
+  dc exec -T postgres env PGPASSWORD="$pg_pw" \
+    psql -h 127.0.0.1 -U "$pg_user" -d "$pg_db" -tAc "SELECT 1" >/dev/null 2>&1
+}
+
+# Repair: ALTER USER over the local trust socket, then re-probe. The password
+# is embedded in the SQL statement, never on argv beyond the psql -c argument
+# inside the container — single quotes are doubled per SQL literal rules.
+repair_postgres_auth() {
+  local pg_user pg_db pg_pw esc_pw
+  pg_user=$(read_setting POSTGRES_USER joidy)
+  pg_db=$(read_setting POSTGRES_DB joidy)
+  pg_pw=$(read_setting POSTGRES_PASSWORD "")
+  [ -n "$pg_pw" ] || return 0
+  esc_pw=${pg_pw//\'/\'\'}
+  if dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -q \
+      -c "ALTER USER \"$pg_user\" WITH PASSWORD '$esc_pw'" >/dev/null 2>&1 \
+    && postgres_auth_ok; then
+    print_ok "POSTGRES_PASSWORD drift repaired (ALTER USER $pg_user) — services can connect now"
+    return 0
+  fi
+  print_err "POSTGRES_PASSWORD auto-repair failed — apply it manually:"
+  echo "  docker exec ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db \\"
+  echo "    -c \"ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD from $ENV_FILE>'\""
+  return 1
+}
+
+# Detect + repair drift after `compose up`. Never fatal: a not-yet-ready or
+# unreachable postgres is reported as a warning and the stack keeps coming up.
+heal_postgres_auth() {
+  if ! wait_for_postgres; then
+    print_warn "postgres did not become ready in 30s — skipping password-drift check"
+    return 0
+  fi
+  if postgres_auth_ok; then
+    return 0
+  fi
+  print_warn "postgres rejected the current POSTGRES_PASSWORD — env drift detected"
+  print_warn "(the postgres_data volume was initialized with a different password)"
+  repair_postgres_auth || true
+}
+
+# Shared `compose up -d` path for up/restart/update: resolves free host ports,
+# active profiles and the optional power overlay. Extra args are forwarded to
+# `compose up` (e.g. --force-recreate).
+compose_up_stack() {
   resolve_ports
   profile_args
   power_compose_args
@@ -641,10 +857,46 @@ cmd_up() {
     print_warn "POWER_MANAGEMENT_ENABLED=true but docker-compose.power.yml not found in $PROJECT_DIR"
     print_warn "The socket will NOT be mounted and Settings → Servicios will show Docker as unavailable."
   fi
-  dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d
+  dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d "$@"
+  heal_postgres_auth
+}
+
+cmd_pull() {
+  print_status "Pulling latest Joidy images..."
+  profile_args
+  if dc "${PROFILE_ARGS[@]}" pull; then
+    print_ok "Pull complete."
+    return 0
+  fi
+  print_warn "Could not pull latest images, using local/cached images."
+  return 1
+}
+
+cmd_up() {
+  print_status "Starting Joidy services..."
+  maybe_update_images
+  compose_up_stack
   print_status "Waiting for services to stabilize..."
   sleep 5
   cmd_status
+  print_access_url
+}
+
+cmd_update() {
+  print_status "Updating Joidy..."
+  local pull_ok=1
+  if ! cmd_pull; then
+    pull_ok=0
+  fi
+  compose_up_stack --force-recreate
+  print_status "Waiting for services to stabilize..."
+  sleep 5
+  cmd_status
+  if [ "$pull_ok" -eq 1 ]; then
+    print_ok "Update complete — containers recreated with the latest images."
+  else
+    print_warn "Update complete — containers recreated with local/cached images (registry unreachable)."
+  fi
   print_access_url
 }
 
@@ -704,9 +956,9 @@ cmd_wake() {
 }
 
 cmd_restart() {
-  print_status "Restarting all Joidy services..."
-  profile_args
-  dc "${PROFILE_ARGS[@]}" restart
+  print_status "Restarting all Joidy services (recreating containers)..."
+  maybe_update_images
+  compose_up_stack --force-recreate
   print_ok "All services restarted."
   print_access_url
 }
@@ -1221,18 +1473,187 @@ cmd_restore() {
   print_warn "Restart the services so they pick up the restored state: joidy restart"
 }
 
+# ─── joidy doctor (#2121) ───────────────────────────────────────
+# Bundles the documented failure modes into one diagnostic pass: env-file
+# resolution/permissions, POSTGRES_PASSWORD presence and live auth drift
+# (auto-repaired exactly like `joidy up`), data-dir existence/ownership,
+# dev-artifact writability and worktree staleness.
+# Exit code: 0 when every check is ok or only informational warnings were
+# found, 1 when something needs the operator. `--json` emits one object with
+# a `checks` array ({check, status, detail, fix}) for scripts/agents.
+DOCTOR_JSON=0
+DOCTOR_FAILED=0
+DOCTOR_RESULTS=()
+
+doctor_check() {
+  # $1 name, $2 status(ok|warn|fail), $3 detail, $4 fix hint (optional)
+  local name="$1" status="$2" detail="$3" fix="${4:-}"
+  [ "$status" = "fail" ] && DOCTOR_FAILED=1
+  if [ "$DOCTOR_JSON" = "1" ]; then
+    local d f
+    d=${detail//\\/\\\\}; d=${d//\"/\\\"}
+    f=${fix//\\/\\\\}; f=${f//\"/\\\"}
+    DOCTOR_RESULTS+=("{\"check\":\"$name\",\"status\":\"$status\",\"detail\":\"$d\",\"fix\":\"$f\"}")
+    return 0
+  fi
+  case "$status" in
+    ok)   print_ok "$name: $detail" ;;
+    warn) print_warn "$name: $detail" ;;
+    fail) print_err "$name: $detail" ;;
+  esac
+  [ -n "$fix" ] && echo "    fix: $fix"
+  return 0
+}
+
+cmd_doctor() {
+  DOCTOR_JSON=0
+  DOCTOR_FAILED=0
+  DOCTOR_RESULTS=()
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --json) DOCTOR_JSON=1 ;;
+      *) print_err "Unknown option: $arg"; echo "  Usage: joidy doctor [--json]" >&2; exit 1 ;;
+    esac
+  done
+
+  [ "$DOCTOR_JSON" = "0" ] && print_status "Joidy doctor — checking documented failure modes"
+
+  # 1. env file resolution + permissions (#1281: secrets file must be 600).
+  if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+    doctor_check env-file ok "$ENV_FILE"
+    local perms
+    perms=$(stat -c '%a' -- "$ENV_FILE" 2>/dev/null || stat -f '%Lp' "$ENV_FILE" 2>/dev/null || true)
+    if [ "$perms" = "600" ]; then
+      doctor_check env-perms ok "owner-only (600)"
+    else
+      doctor_check env-perms warn "permissions ${perms:-unknown} — secrets file should be 600" \
+        "any mutating joidy command (e.g. joidy up) tightens it automatically"
+    fi
+  else
+    doctor_check env-file fail "no .env resolved (looked in $PROJECT_DIR and $CONFIG_DIR_JOIDY)" \
+      "run 'joidy up' once — it creates .env from .env.example with generated secrets"
+  fi
+
+  # 2. POSTGRES_PASSWORD presence — compose refuses to start without it (:?).
+  local pg_pw pg_user pg_db
+  pg_pw=$(read_setting POSTGRES_PASSWORD "")
+  pg_user=$(read_setting POSTGRES_USER joidy)
+  pg_db=$(read_setting POSTGRES_DB joidy)
+  if [ -n "$pg_pw" ]; then
+    doctor_check postgres-password ok "set"
+  else
+    doctor_check postgres-password fail "POSTGRES_PASSWORD is empty — compose refuses to start (POSTGRES_PASSWORD:?)" \
+      "run 'joidy up' to generate one, or add it to ${ENV_FILE:-$PROJECT_DIR/.env}"
+  fi
+
+  # 3. Live password-auth drift — the self-heal from `joidy up` applies here
+  # too so `joidy doctor` reports the fix status, not just the failure.
+  if dc ps postgres 2>/dev/null | grep -qE 'Up|running'; then
+    if postgres_auth_ok; then
+      doctor_check postgres-auth ok "TCP password auth works for '$pg_user'"
+    elif repair_postgres_auth; then
+      doctor_check postgres-auth ok "env drift detected and auto-repaired (ALTER USER $pg_user)"
+    else
+      doctor_check postgres-auth fail "password auth rejected for '$pg_user' and auto-repair failed" \
+        "docker exec ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db -c \"ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD>'\""
+    fi
+  else
+    doctor_check postgres-auth warn "postgres container not running — auth probe skipped" \
+      "start the stack first (joidy up or make dev)"
+  fi
+
+  # 4. data dir: existence, writability, expected subdirs, foreign-owned
+  # entries (the classic root-owned bind-mount artifact from AGENTS.md).
+  if [ -d "$JOIDY_DATA_DIR" ]; then
+    if [ -w "$JOIDY_DATA_DIR" ]; then
+      doctor_check data-dir ok "$JOIDY_DATA_DIR writable"
+    else
+      doctor_check data-dir fail "$JOIDY_DATA_DIR not writable by uid $(id -u)" \
+        "sudo chown -R $(id -u):$(id -g) $JOIDY_DATA_DIR"
+    fi
+    local sub missing=""
+    for sub in db uploads vault backups logs; do
+      [ -d "$JOIDY_DATA_DIR/$sub" ] || missing="$missing $sub"
+    done
+    if [ -z "$missing" ]; then
+      doctor_check data-subdirs ok "db uploads vault backups logs present"
+    else
+      doctor_check data-subdirs warn "missing:${missing}" \
+        "any mutating joidy command (e.g. joidy up) creates them"
+    fi
+    local foreign
+    foreign=$(find "$JOIDY_DATA_DIR" -mindepth 1 -maxdepth 2 ! -user "$(id -u)" -print -quit 2>/dev/null || true)
+    if [ -z "$foreign" ]; then
+      doctor_check data-ownership ok "top-level entries owned by uid $(id -u)"
+    else
+      doctor_check data-ownership fail "foreign-owned entry: $foreign" \
+        "sudo chown -R $(id -u):$(id -g) $JOIDY_DATA_DIR"
+    fi
+  else
+    doctor_check data-dir warn "$JOIDY_DATA_DIR does not exist yet" \
+      "created on the next 'joidy up'"
+  fi
+
+  # 5. Dev artifacts a root-run container can leave behind (#886 notes):
+  # root-owned node_modules/.svelte-kit crash npm/svelte-kit with EACCES.
+  local art
+  for art in frontend/node_modules frontend/.svelte-kit; do
+    if [ -d "$PROJECT_DIR/$art" ]; then
+      if [ -w "$PROJECT_DIR/$art" ]; then
+        doctor_check "dev-artifact:$art" ok "writable"
+      else
+        doctor_check "dev-artifact:$art" fail "not writable (root-owned — npm/svelte-kit sync crash with EACCES)" \
+          "make fix-permissions, or sudo chown -R $(id -u):$(id -g) $art"
+      fi
+    fi
+  done
+
+  # 6. Worktree staleness — read-only check against the local upstream ref
+  # (no fetch; a stale ref is still the best signal available offline).
+  if git -C "$PROJECT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+    local behind
+    behind=$(git -C "$PROJECT_DIR" rev-list --count 'HEAD..@{upstream}' 2>/dev/null || true)
+    if [ -z "$behind" ]; then
+      doctor_check worktree ok "no upstream configured (detached or local-only branch)"
+    elif [ "$behind" = "0" ]; then
+      doctor_check worktree ok "up to date with upstream"
+    else
+      doctor_check worktree warn "$behind commit(s) behind upstream (local refs — run 'git fetch' to be sure)" \
+        "git pull --ff-only, then rebuild images (AGENTS.md § Docker Rebuild After Pull)"
+    fi
+  fi
+
+  if [ "$DOCTOR_JSON" = "1" ]; then
+    if [ "${#DOCTOR_RESULTS[@]}" -gt 0 ]; then
+      printf '{"checks":[%s]}\n' "$(printf '%s\n' "${DOCTOR_RESULTS[@]}" | paste -sd, -)"
+    else
+      printf '{"checks":[]}\n'
+    fi
+  else
+    echo ""
+    if [ "$DOCTOR_FAILED" = "1" ]; then
+      print_err "doctor found problems — apply the fixes above"
+    else
+      print_ok "doctor: all checks passed"
+    fi
+  fi
+  return "$DOCTOR_FAILED"
+}
+
 cmd_help() {
   cat <<'HELP'
 joidy — Manage the Joidy Docker stack
 
 Usage:
-  joidy up         Start all services (detached)
+  joidy up         Start all services (detached; checks for updated images)
+  joidy update     Pull latest images and recreate all containers
   joidy down       Stop all services
   joidy sleep      Stop heavy services (ai-service, worker) — hibernation
   joidy wake       Restart heavy services from hibernation
-  joidy restart    Restart all services
+  joidy restart    Recreate all containers (applies updated images)
   joidy status     Show service status
-  joidy pull       Pull latest images
+  joidy pull       Pull latest images (without recreating containers)
   joidy logs       Tail logs (all services)
   joidy logs api   Tail logs for a specific service
   joidy idle enable [--idle-hibernate-db]
@@ -1244,7 +1665,19 @@ Usage:
   joidy backup     Write a compressed pg_dump to the backups dir
   joidy restore <file> [--force]  Restore a dump into the database
                    (refuses to overwrite a live DB without --force)
+  joidy doctor [--json]  Diagnose documented failure modes (env drift,
+                   postgres auth, data dirs/ownership, worktree staleness)
+                   and auto-repair what `joidy up` would repair
   joidy help       Show this help message
+
+Image updates: `joidy up` and `joidy restart` compare each image's local
+digest with the registry's current digest. If a newer image exists you are
+prompted before pulling in an interactive TTY; non-interactive or offline runs
+warn and continue with local images (startup never breaks). `joidy restart`
+recreates containers instead of restarting them in place, so a pulled image is
+always applied. `joidy update` pulls and recreates every container in one step
+(used after upgrading the AUR package). Set JOIDY_SKIP_UPDATE_CHECK=1 to skip
+the automatic digest check.
 
 Idle watchdog: `joidy idle enable` detaches a watcher that polls established
 HTTP connections on the published ports (frontend/api/ai-service/worker),
@@ -1292,6 +1725,7 @@ HELP
 # Main
 case "${1:-help}" in
   up)       cmd_up ;;
+  update)   cmd_update ;;
   down)     cmd_down ;;
   sleep)    cmd_sleep ;;
   wake)     cmd_wake ;;
@@ -1302,6 +1736,7 @@ case "${1:-help}" in
   idle)     shift; cmd_idle "$@" ;;
   backup)   cmd_backup ;;
   restore)  shift; cmd_restore "$@" ;;
+  doctor)   shift; cmd_doctor "$@" ;;
   help|--help|-h) cmd_help ;;
   *)
     print_err "Unknown command: $1"

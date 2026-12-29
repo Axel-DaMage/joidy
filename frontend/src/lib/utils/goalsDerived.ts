@@ -1,7 +1,7 @@
 // Shared derivations + persisted-pref restore for the /goals surface (#1271).
 // Everything here is framework-free (no runes, no Svelte imports) so the page
-// and the extracted tab components (EditorTab/PlanningTab/HistoryTab) share
-// the exact same logic the monolith page used to own inline.
+// and its tab components (EditorTab/PlanningTab/HistoryTab) share the same
+// derivation logic.
 import type { Goal, GoalContext } from '$lib/api';
 import { assignedIdsForDate, getNormalizedDate } from '$lib/stores/planningCalendar';
 import { TEMPORALITY_COLORS } from '$lib/utils/goalColors';
@@ -33,27 +33,34 @@ export type GoalsPoolFilter = (typeof VALID_POOL_FILTERS)[number];
 
 export const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-export const TEMPORALITY_LABELS: Record<string, string> = {
-  ONEOFF: 'Indefinido',
-  DAILY: 'Diario',
-  WEEKLY: 'Semanal',
-  MONTHLY: 'Mensual',
-  ANNUAL: 'Anual',
-};
+type Translate = (_id: string) => string;
 
-export const STATE_LABELS: Record<string, string> = {
-  INBOX: 'Inbox',
-  ACTIVE: 'Activo',
-  PAUSED: 'Pausado',
-  COMPLETED: 'Completado',
-  FAILED: 'Fallido',
-  CANCELLED: 'Cancelado',
-};
+/** Goal list/history wording: ONEOFF reads as open-ended, unlike the pickers. */
+export function temporalityLabels(t: Translate): Record<string, string> {
+  return {
+    ONEOFF: t('goalsPage.temporalityOpenEnded'),
+    DAILY: t('goalsPage.temporality.DAILY'),
+    WEEKLY: t('goalsPage.temporality.WEEKLY'),
+    MONTHLY: t('goalsPage.temporality.MONTHLY'),
+    ANNUAL: t('goalsPage.temporality.ANNUAL'),
+  };
+}
 
-export function formatFailConfig(config: string): string {
-  if (config === 'STATIC') return 'Estático';
-  if (config === 'ROLLOVER') return 'Traspaso';
-  if (config === 'SNOWBALL') return 'Acumulativo';
+export function stateLabels(t: Translate): Record<string, string> {
+  return {
+    INBOX: t('goalsPage.states.INBOX'),
+    ACTIVE: t('goalsPage.states.ACTIVE'),
+    PAUSED: t('goalsPage.states.PAUSED'),
+    COMPLETED: t('goalsPage.states.COMPLETED'),
+    FAILED: t('goalsPage.states.FAILED'),
+    CANCELLED: t('goalsPage.states.CANCELLED'),
+  };
+}
+
+export function formatFailConfig(config: string, t: Translate): string {
+  if (config === 'STATIC') return t('goalsPage.static');
+  if (config === 'ROLLOVER') return t('goalsPage.rollover');
+  if (config === 'SNOWBALL') return t('goalsPage.snowball');
   return config;
 }
 
@@ -197,7 +204,7 @@ export function buildUpcomingWeek(
 
 // ── Persisted-view-pref restore (#1673) ──
 // All view prefs live under the `joidy.goals.*` namespace (device-level,
-// survives logout); the legacy `goals.*` keys are migrated on first read.
+// survives logout).
 // Split in two so the page keeps its original try/catch isolation: the
 // device-level prefs block and the userSettings blob block were separate
 // `try` scopes in the monolith page.
@@ -212,11 +219,8 @@ export interface GoalsViewPrefs {
 
 export function restoreGoalsViewPrefs(): GoalsViewPrefs {
   return {
-    savedTab: loadPref<string | null>('goals', 'tab', null, {
-      legacyKey: 'goals.currentTab',
-    }),
+    savedTab: loadPref<string | null>('goals', 'tab', null),
     historyDate: loadPref<string | null>('goals', 'historyDate', null, {
-      legacyKey: 'goals.selectedHistoryDate',
       isValid: (v) => typeof v === 'string' && ISO_DAY.test(v),
     }),
     poolFilter: loadPref<GoalsPoolFilter>('goals', 'poolFilter', 'recent', {
@@ -238,7 +242,6 @@ export interface GoalsUserSettingsPrefs {
   editorSearch: string | undefined;
   editorContextFilter: GoalContext | null;
   historyState: HistoryStateFilter | null;
-  historyGoalId: number | null;
   historyRangeDays: number | null;
 }
 
@@ -248,40 +251,19 @@ export function restoreGoalsUserSettings(): GoalsUserSettingsPrefs {
   const pinnedGoalIds =
     saved?.pinnedGoalIds && Array.isArray(saved.pinnedGoalIds) ? saved.pinnedGoalIds : null;
 
-  // Editor filters are device-level view prefs (#1673) — the legacy
-  // goalsUi blob value is the fallback while the pref is unmigrated.
-  const legacyFilter =
-    saved &&
-    (saved.editorFilter === null ||
-      (typeof saved.editorFilter === 'string' &&
-        (VALID_EDITOR_FILTERS as readonly string[]).includes(saved.editorFilter)))
-      ? saved.editorFilter
-      : undefined;
-  const editorFilter = loadPref<string | null>(
-    'goals',
-    'editorFilter',
-    legacyFilter ?? null,
-    {
-      isValid: (v) =>
-        v === null ||
-        (typeof v === 'string' && (VALID_EDITOR_FILTERS as readonly string[]).includes(v)),
-    }
-  );
+  // Editor filters are device-level view prefs (#1673).
+  const editorFilter = loadPref<string | null>('goals', 'editorFilter', null, {
+    isValid: (v) =>
+      v === null ||
+      (typeof v === 'string' && (VALID_EDITOR_FILTERS as readonly string[]).includes(v)),
+  });
 
   const editorSearch = typeof saved?.editorSearch === 'string' ? saved.editorSearch : undefined;
 
-  const legacyContext =
-    saved &&
-    (saved.editorContextFilter === null ||
-      saved.editorContextFilter === 'ANY' ||
-      saved.editorContextFilter === 'MORNING' ||
-      saved.editorContextFilter === 'NIGHT')
-      ? saved.editorContextFilter
-      : undefined;
   const editorContextFilter = loadPref<GoalContext | null>(
     'goals',
     'editorContextFilter',
-    (legacyContext ?? null) as GoalContext | null,
+    null,
     {
       isValid: (v) => v === null || v === 'ANY' || v === 'MORNING' || v === 'NIGHT',
     }
@@ -293,7 +275,6 @@ export function restoreGoalsUserSettings(): GoalsUserSettingsPrefs {
     savedHistState && (HISTORY_STATE_FILTERS as readonly string[]).includes(savedHistState)
       ? (savedHistState as HistoryStateFilter)
       : null;
-  const historyGoalId = typeof saved?.historyGoalId === 'number' ? saved.historyGoalId : null;
   const historyRangeDays =
     typeof saved?.historyRangeDays === 'number' &&
     (HISTORY_RANGE_OPTIONS as readonly number[]).includes(saved.historyRangeDays)
@@ -306,7 +287,6 @@ export function restoreGoalsUserSettings(): GoalsUserSettingsPrefs {
     editorSearch,
     editorContextFilter,
     historyState,
-    historyGoalId,
     historyRangeDays,
   };
 }

@@ -1,4 +1,4 @@
-.PHONY: help setup dev dev-d dev-reset prod stop restart logs logs-api logs-ai logs-worker build clean backup restore db-backup db-restore backup-verify sbom shell-api shell-worker migrate db-health test-api test-ai test-frontend test-frontend-e2e test-frontend-check test lint lint-api fix-permissions install-deps doctor start
+.PHONY: help setup dev dev-d dev-reset prod stop restart logs logs-api logs-ai logs-worker build clean backup restore db-backup db-restore backup-verify sbom api-docs shell-api shell-worker migrate db-health test-api test-ai test-worker test-cli test-frontend test-frontend-e2e e2e-local test-frontend-check test lint lint-api docs-check fix-permissions install-deps doctor start version-check icon-check check
 
 COMPOSE_PROJECT ?= joidy
 DOCKER_COMPOSE := $(shell command -v docker-compose >/dev/null 2>&1 && echo "docker-compose" || (command -v docker >/dev/null 2>&1 && echo "docker compose" || (command -v podman-compose >/dev/null 2>&1 && echo "podman-compose" || (command -v podman >/dev/null 2>&1 && echo "podman compose" || echo "docker compose"))))
@@ -48,8 +48,8 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(YELLOW)Windows Users:$(NC)"
-	@echo "  Use start.ps1 instead of make start"
-	@echo "  Run: powershell -ExecutionPolicy Bypass -File start.ps1"
+	@echo "  Use scripts/start.ps1 instead of make start"
+	@echo "  Run: powershell -ExecutionPolicy Bypass -File scripts/start.ps1"
 	@echo "────────────────────────────────────────────────────"
 
 setup: ## First-time setup: copy .env, create data directories
@@ -69,59 +69,36 @@ setup: ## First-time setup: copy .env, create data directories
 		echo "$(GREEN)✓$(NC) .env already exists"; \
 		echo "  Run 'make doctor' to check your configuration"; \
 	fi
-	@POSTGRES_PASSWORD=$(call env_key,POSTGRES_PASSWORD); \
-	if [ -z "$$POSTGRES_PASSWORD" ]; then \
-		NEW_PW=$$(openssl rand -hex 24 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(24))" 2>/dev/null || echo "dev_pw_$$(date +%s)"); \
-		$(SED_INPLACE) "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$$NEW_PW|" .env; \
-		echo "$(GREEN)✓$(NC) Generated POSTGRES_PASSWORD"; \
-	fi
-	@INTERNAL_SECRET=$(call env_key,INTERNAL_SECRET); \
-	if [ -z "$$INTERNAL_SECRET" ]; then \
-		NEW_IS=$$(openssl rand -hex 32 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "dev_internal_$$(date +%s)"); \
-		if grep -qE '^\#?INTERNAL_SECRET=' .env; then \
-			$(SED_INPLACE) "s|^\#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
-		else \
-			printf '\nINTERNAL_SECRET=%s\n' "$$NEW_IS" >> .env; \
-		fi; \
-		echo "$(GREEN)✓$(NC) Generated INTERNAL_SECRET"; \
-	fi
-	@INTERNAL_API_TOKEN=$(call env_key,INTERNAL_API_TOKEN); \
-	if [ -z "$$INTERNAL_API_TOKEN" ]; then \
-		NEW_TOKEN=$$(openssl rand -hex 32 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "dev_tok_$$(date +%s)"); \
-		if grep -qE '^INTERNAL_API_TOKEN=' .env; then \
-			$(SED_INPLACE) "s|^INTERNAL_API_TOKEN=.*|INTERNAL_API_TOKEN=$$NEW_TOKEN|" .env; \
-		else \
-			echo "INTERNAL_API_TOKEN=$$NEW_TOKEN" >> .env; \
-		fi; \
-		echo "$(GREEN)✓$(NC) Generated INTERNAL_API_TOKEN"; \
-	fi
-	@chmod 600 .env 2>/dev/null || true
+	@bash scripts/env_bootstrap.sh .env
 	@echo ""
 	@echo "Or use 'make start' for a guided setup + start!"
 	@echo "────────────────────────────────────────────────────"
 
 dev: ## Start all services in development mode (with hot reload)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
-	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build
 
 dev-d: ## Start all services in development mode (detached)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
-	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build -d
 
 dev-reset: ## Recreate all services in development mode from scratch (one command)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
-	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai down --remove-orphans --volumes
-	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
-	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build -d --force-recreate --remove-orphans --wait
 	@echo "✓ Services recreated. Use 'make logs' to follow output."
 
@@ -131,9 +108,10 @@ dev-reset: ## Recreate all services in development mode from scratch (one comman
 # case: project name + ai/backup profile flags read from .env.
 prod: ## Start all services in production mode (prefer `joidy up` for port fallback + power mgmt)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
-	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	export OBSIDIAN_VAULT_PATH; \
 	PROFILES=""; \
 	if [ "$(call env_key,AI_SERVICE_ENABLED)" = "true" ]; then PROFILES="$$PROFILES --profile ai"; fi; \
 	if [ "$(call env_key,BACKUP_ENABLED)" != "false" ]; then PROFILES="$$PROFILES --profile backup"; fi; \
@@ -195,6 +173,9 @@ db-restore: ## Restore a database dump: make db-restore FILE=data/backups/joidy-
 backup-verify: ## Round-trip test: dump → restore into throwaway DB → health check (needs a running stack)
 	COMPOSE_PROJECT_NAME=$(COMPOSE_PROJECT) bash scripts/backup_verify.sh
 
+api-docs: ## Regenerate the endpoint index in docs/api.md from the API's OpenAPI schema (#1999)
+	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -v "$(CURDIR)/docs:/docs" api python scripts/gen_api_reference.py --doc /docs/api.md
+
 sbom: ## Generate SPDX + CycloneDX SBOMs and THIRD-PARTY-NOTICES for all services into ./sbom/
 	bash scripts/generate_sbom.sh --mode source --out-dir sbom
 	python3 scripts/generate_notices.py --output sbom/THIRD-PARTY-NOTICES.txt sbom/*.cdx.json
@@ -223,18 +204,53 @@ test-frontend: ## Run frontend unit tests (vitest) inside Docker
 test-frontend-e2e: ## Run frontend E2E tests (Playwright) — requires the dev stack running (make dev)
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm frontend npx playwright test
 
+e2e-local: ## Reproduce the CI e2e stack locally (docker-compose.e2e-ci.yml + same env/health gating). Usage: make e2e-local [SHARD=1/4] [KEEP_UP=1] [ARGS="--grep x"]
+	bash scripts/e2e-local.sh
+
 test-frontend-check: ## Run frontend typechecking (svelte-check) inside Docker
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm frontend npm run check
 
-test: test-api test-ai test-frontend test-frontend-check ## Run all unit/typecheck suites (API + AI service + Frontend). E2E is separate: make test-frontend-e2e (needs make dev running)
+test-worker: ## Run worker unit tests via coverage (mirrors worker-tests.yml: unittest discover + --fail-under=60)
+	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm worker sh -c "cd /app && python -m coverage run -m unittest discover -s tests -v && python -m coverage report -m --fail-under=60"
+
+test-cli: ## Run CLI unit tests on the host (isolated .venv-cli; mirrors the cli-tests CI job)
+	@if [ ! -x .venv-cli/bin/python ]; then \
+		echo "Creating .venv-cli..."; \
+		python3 -m venv .venv-cli || { echo "python3 -m venv failed — install your distro's python3-venv package"; exit 1; }; \
+	fi
+	@.venv-cli/bin/python -m pip install -q -e './cli[test]'
+	.venv-cli/bin/python -m pytest cli/tests -v
+
+version-check: ## Assert all version strings match VERSION (same as the CI version-consistency job)
+	bash scripts/release_bump.sh --check "$$(cat VERSION)"
+
+icon-check: ## Verify generated icon sets are fresh — regen then diff (no CI job; see AGENTS.md icon convention)
+	@if ! git rev-parse --git-dir >/dev/null 2>&1; then \
+		echo "icon-check: not a git checkout — skipped"; \
+	elif python3 frontend/scripts/generate_icon_sets.py >/dev/null 2>&1 \
+		&& git diff --quiet -- frontend/src/lib/icons/; then \
+		echo "$(GREEN)✓$(NC) icon sets are fresh"; \
+	else \
+		echo "$(RED)✗$(NC) generated icon sets are stale or regen failed"; \
+		echo "  run: python3 frontend/scripts/generate_icon_sets.py"; \
+		git status --short -- frontend/src/lib/icons/ 2>/dev/null | head -10; \
+		exit 1; \
+	fi
+
+test: test-api test-ai test-worker test-cli test-frontend test-frontend-check ## Run every suite CI gates on (API + AI + worker + CLI + frontend + svelte-check). E2E is separate: make test-frontend-e2e
+
+check: lint test version-check icon-check ## Pre-PR gate: lint + all test suites + version consistency + icon freshness
 
 lint-api: ## Docker fallback: compileall syntax check in each backend container (prefer `make lint`)
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm api python -m compileall -q /app || (echo "Syntax errors found in api"; exit 1)
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm ai-service python -m compileall -q /app || (echo "Syntax errors found in ai-service"; exit 1)
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm worker python -m compileall -q /app || (echo "Syntax errors found in worker"; exit 1)
 
-lint: ## Lint like CI on the host (no Docker): compileall + ruff + ruff format --check + mypy + bandit + frontend svelte-check
+lint: ## Lint like CI on the host (no Docker): compileall + ruff + ruff format --check + mypy + bandit + frontend svelte-check + docs-check
 	bash scripts/lint.sh
+
+docs-check: ## Check docs for broken links/paths, env-var drift and locale key parity
+	python3 scripts/check_docs.py
 
 fix-permissions: ## Clean Docker artifacts and fix project permissions (no sudo needed since #886)
 	bash scripts/fix-permissions.sh
@@ -391,6 +407,7 @@ start: ## 🚀 Quick start: setup + start all services
 		exit 1; \
 	fi
 	@echo "Step 1: Setting up environment..."
+	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
 	@if [ ! -f .env ]; then \
 		cp .env.example .env; \
@@ -428,43 +445,11 @@ start: ## 🚀 Quick start: setup + start all services
 			echo "  ✓ Updated OBSIDIAN_VAULT_PATH in .env"; \
 		fi; \
 	fi
-	@SECRET_KEY=$(call env_key,SECRET_KEY); \
-	if [ -z "$$SECRET_KEY" ] || [ "$$SECRET_KEY" = "change_this_to_a_random_secret_key" ]; then \
-		NEW_SECRET=$$(openssl rand -hex 32 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "dev_secret_$$(date +%s)"); \
-		$(SED_INPLACE) "s|^SECRET_KEY=.*|SECRET_KEY=$$NEW_SECRET|" .env; \
-		echo "  ✓ Generated new SECRET_KEY"; \
-	fi
-	@POSTGRES_PASSWORD=$(call env_key,POSTGRES_PASSWORD); \
-	if [ -z "$$POSTGRES_PASSWORD" ]; then \
-		NEW_PW=$$(openssl rand -hex 24 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(24))" 2>/dev/null || echo "dev_pw_$$(date +%s)"); \
-		$(SED_INPLACE) "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$$NEW_PW|" .env; \
-		echo "  ✓ Generated new POSTGRES_PASSWORD"; \
-	fi
-	@INTERNAL_SECRET=$(call env_key,INTERNAL_SECRET); \
-	if [ -z "$$INTERNAL_SECRET" ]; then \
-		NEW_IS=$$(openssl rand -hex 32 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "dev_internal_$$(date +%s)"); \
-		if grep -qE '^\#?INTERNAL_SECRET=' .env; then \
-			$(SED_INPLACE) "s|^\#?INTERNAL_SECRET=.*|INTERNAL_SECRET=$$NEW_IS|" .env; \
-		else \
-			printf '\nINTERNAL_SECRET=%s\n' "$$NEW_IS" >> .env; \
-		fi; \
-		echo "  ✓ Generated new INTERNAL_SECRET"; \
-	fi
-	@INTERNAL_API_TOKEN=$(call env_key,INTERNAL_API_TOKEN); \
-	if [ -z "$$INTERNAL_API_TOKEN" ]; then \
-		NEW_TOKEN=$$(openssl rand -hex 32 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || echo "dev_tok_$$(date +%s)"); \
-		if grep -qE '^INTERNAL_API_TOKEN=' .env; then \
-			$(SED_INPLACE) "s|^INTERNAL_API_TOKEN=.*|INTERNAL_API_TOKEN=$$NEW_TOKEN|" .env; \
-		else \
-			echo "INTERNAL_API_TOKEN=$$NEW_TOKEN" >> .env; \
-		fi; \
-		echo "  ✓ Generated new INTERNAL_API_TOKEN"; \
-	fi
-	@chmod 600 .env 2>/dev/null || true
+	@bash scripts/env_bootstrap.sh .env
 	@echo ""
 	@echo "Step 2: Starting services..."
-	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
-	case "$$OBSIDIAN_VAULT_PATH" in ~/*) export OBSIDIAN_VAULT_PATH="$(HOME)/$${OBSIDIAN_VAULT_PATH#~/}";; ~) export OBSIDIAN_VAULT_PATH="$(HOME)";; esac; \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	export OBSIDIAN_VAULT_PATH; \
 	$(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 	@echo ""
 	@echo "── $(GREEN)Joidy is running!$(NC) ───────────────────────────────"

@@ -4,6 +4,7 @@
   import { Sparkles } from '$lib/icons';
   import AiDisclosure from './AiDisclosure.svelte';
   import { ritualClosedToday } from '$lib/stores/ritual';
+  import { localDayKey } from '$lib/utils/date';
   import { t } from 'svelte-i18n';
 
   let recap = $state<{
@@ -14,10 +15,10 @@
   let loading = $state(true);
   let dismissed = $state(false);
 
-  // #1813 — the manual Close day flow is the end-of-day trigger. The recap no
-  // longer appears just because a fixed clock time (previously 20:00) passed.
+  // #1813 — triggered by the manual Close day flow rather than a fixed clock time.
   const STORAGE_KEY = 'joidy-daily-recap-dismissed';
-  const today = new Date().toISOString().slice(0, 10);
+  // Local day key — toISOString() is UTC and drifts a day near midnight (#2150).
+  const today = localDayKey(new Date());
   let recapRequested = false;
 
   onMount(() => {

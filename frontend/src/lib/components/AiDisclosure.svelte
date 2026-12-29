@@ -18,7 +18,7 @@
     'https://github.com/Axel-DaMage/joidy/blob/development/docs/ai-transparency.md';
 </script>
 
-<p class="ai-disclosure" class:compact role="note">
+<p class={['ai-disclosure', { compact }]} role="note">
   <span class="ai-disclosure-icon"
     ><Sparkles size={compact ? 11 : 13} aria-hidden="true" /></span
   >
@@ -50,7 +50,7 @@
     line-height: 1.4;
     color: var(--text-muted);
     border: 1px dashed var(--border);
-    border-radius: var(--r-md, 5px);
+    border-radius: var(--r);
     background: var(--surface);
   }
   .ai-disclosure.compact {

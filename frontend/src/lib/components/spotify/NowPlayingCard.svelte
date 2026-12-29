@@ -198,8 +198,7 @@
     <div class="np-controls">
       <div class="np-indicators">
         <span
-          class="np-indicator"
-          class:active={playback.shuffle_state}
+          class={['np-indicator', { active: playback.shuffle_state }]}
           title={$t('spotify.shuffle')}
           aria-label={$t('spotify.shuffle')}
         ><Shuffle size={14} /></span>
@@ -209,8 +208,7 @@
           >
         {:else}
           <span
-            class="np-indicator"
-            class:active={playback.repeat_state === 'context'}
+            class={['np-indicator', { active: playback.repeat_state === 'context' }]}
             title={playback.repeat_state === 'context' ? $t('spotify.repeatContext') : $t('spotify.repeatOff')}
             aria-label={playback.repeat_state === 'context' ? $t('spotify.repeatContext') : $t('spotify.repeatOff')}
             ><Repeat size={14} /></span
@@ -257,7 +255,7 @@
     </div>
 
     {#if notice}
-      <div class="np-notice" class:premium={notice === 'premium'} role="status">
+      <div class={['np-notice', { premium: notice === 'premium' }]} role="status">
         {#if notice === 'premium'}
           <Crown size={13} />
           <span>{$t('spotify.premiumRequired')}</span>
@@ -315,7 +313,7 @@
   .np-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--r-lg, 12px);
+    border-radius: var(--r);
     padding: 16px;
     display: flex;
     flex-direction: column;
@@ -503,20 +501,20 @@
     width: 44px;
     height: 44px;
     background: var(--accent);
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .np-btn-main:hover:not(:disabled) {
     background: var(--accent);
     opacity: 0.9;
-    color: #fff;
+    color: var(--xp-contrast-text, var(--bg));
   }
 
   .np-spinner {
     width: 16px;
     height: 16px;
-    border: 2px solid rgba(255, 255, 255, 0.4);
-    border-top-color: #fff;
+    border: 2px solid color-mix(in srgb, currentColor 40%, transparent);
+    border-top-color: currentColor;
     border-radius: 50%;
     animation: np-spin 0.8s linear infinite;
   }

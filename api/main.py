@@ -1,9 +1,11 @@
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC
 from pathlib import Path
 from time import perf_counter
+from typing import Any
 
 from config import settings
 from database import init_db
@@ -21,6 +23,7 @@ from routers import (
     analytics,
     auth,
     calendar_tasks,
+    collaboration,
     config,
     export,
     focus,
@@ -49,20 +52,36 @@ from routers import (
     websocket,
 )
 from routers.integrations import contacts, github, gmail, google, spotify, strava
+from services import telegram_service
 from services.auth_service import (
     _effective_auth_password,
     get_current_user,
     get_current_user_or_internal,
     verify_token,
-    warn_if_plaintext_auth_password,
+    warn_if_unusable_auth_password,
 )
 from services.env_file import env_file_permissions, get_env_file, get_persisted
+from services.exceptions import (
+    AuthenticationError,
+    ConflictError,
+    DomainError,
+    ForbiddenError,
+    GoalNotFound,
+    GoalParentCycleError,
+    GoalParentNotFoundError,
+    GoalSelfParentError,
+    InvalidGoalParent,
+    ResourceNotFoundError,
+    UnprocessableDomainError,
+    ValidationError,
+)
 from services.http_client import aclose_http_clients, http_client
 from services.response_cache import get_cache_stats
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.staticfiles import StaticFiles
+from starlette.types import Scope
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +120,7 @@ async def _goal_evaluation_loop() -> None:
 
 
 class RequestTimingMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         start = perf_counter()
         response: Response = await call_next(request)
         duration_ms = (perf_counter() - start) * 1000
@@ -117,7 +136,7 @@ class RequestTimingMiddleware(BaseHTTPMiddleware):
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging()
 
     # Security guard (#647): refuse to boot in production without an
@@ -183,10 +202,14 @@ async def lifespan(app: FastAPI):
             get_env_file(),
         )
 
-    # Startup warning (#1265): a plaintext AUTH_PASSWORD silently works via
-    # the backward-compat path in verify_password — flag it so prod auth is
-    # never running on a raw .env string unnoticed.
-    warn_if_plaintext_auth_password()
+    # Startup warning (#2246): AUTH_PASSWORD is bcrypt-only — a non-bcrypt
+    # value locks everyone out, so flag it at boot instead of at login time.
+    warn_if_unusable_auth_password()
+
+    # Startup warning (#2143): a configured Telegram bot with no webhook
+    # guards is an unauthenticated write path — the endpoint refuses all
+    # deliveries, and this log tells the operator why.
+    telegram_service.warn_if_webhook_unguarded()
 
     init_db()
     logger.info("Database initialization complete")
@@ -251,7 +274,7 @@ class CorsSafetyMiddleware(BaseHTTPMiddleware):
     echoed back if it matches the allowlist.
     """
 
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         try:
             response = await call_next(request)
         except Exception:
@@ -317,6 +340,45 @@ app = FastAPI(
     ],
 )
 
+# Transport translation table for service-layer domain exceptions (#2049).
+# Resolved along ``type(exc).__mro__`` so specific domain errors win over
+# generic semantic bases while keeping ``services/exceptions.py`` HTTP-free.
+DOMAIN_EXCEPTION_STATUS_MAP: dict[type[DomainError], int] = {
+    # Goal domain (reference implementation, #2049)
+    GoalNotFound: 404,
+    GoalSelfParentError: 400,
+    GoalParentCycleError: 400,
+    GoalParentNotFoundError: 400,
+    InvalidGoalParent: 400,
+    # Reusable semantic bases for incremental service migrations
+    ResourceNotFoundError: 404,
+    ValidationError: 400,
+    ConflictError: 409,
+    UnprocessableDomainError: 422,
+    AuthenticationError: 401,
+    ForbiddenError: 403,
+}
+
+
+def resolve_domain_error_status(exc: DomainError) -> int:
+    """Map a ``DomainError`` instance to its HTTP status code via MRO lookup."""
+    for cls in type(exc).__mro__:
+        if issubclass(cls, DomainError) and cls in DOMAIN_EXCEPTION_STATUS_MAP:
+            return DOMAIN_EXCEPTION_STATUS_MAP[cls]
+    return 500
+
+
+@app.exception_handler(DomainError)
+async def domain_error_exception_handler(request: Request, exc: DomainError) -> Response:
+    """Translate transport-agnostic service ``DomainError``s into HTTP responses."""
+    status_code = resolve_domain_error_status(exc)
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": exc.detail},
+        headers=exc.headers,
+    )
+
+
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(RequestTimingMiddleware)
 app.add_middleware(RateLimitMiddleware)
@@ -350,6 +412,9 @@ app.add_middleware(RequestIdMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(notes.router, dependencies=[Depends(get_current_user_or_internal)])
+app.include_router(collaboration.shared_router)
+app.include_router(collaboration.router, dependencies=[Depends(get_current_user)])
+app.include_router(collaboration.internal_router)
 app.include_router(config.router)
 app.include_router(metrics.router, dependencies=[Depends(get_current_user)])
 app.include_router(mood.router, dependencies=[Depends(get_current_user)])
@@ -451,7 +516,7 @@ class SafeStaticFiles(StaticFiles):
     _INLINE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"})
 
     @staticmethod
-    def _unauthorized(scope) -> Response | None:
+    def _unauthorized(scope: Scope) -> Response | None:
         """Return a 401 response unless the request carries a valid token."""
         if not _effective_auth_password():
             # Dev bypass, mirroring get_current_user: no AUTH_PASSWORD means
@@ -479,7 +544,7 @@ class SafeStaticFiles(StaticFiles):
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    async def get_response(self, path: str, scope):
+    async def get_response(self, path: str, scope: Scope) -> Response:
         denied = self._unauthorized(scope)
         if denied is not None:
             return denied
@@ -496,7 +561,7 @@ if _uploads_available:
 
 
 @app.get("/health")
-def health():
+def health() -> Any:
     """Liveness + basic dependency check.
 
     Unlike ``/health/ready`` (which performs a full readiness probe including
@@ -527,7 +592,7 @@ def health():
 
 
 @app.get("/health/ready")
-async def health_ready():
+async def health_ready() -> Any:
     """Comprehensive health check for orchestration (Kubernetes, Docker)."""
     from database import engine
     from sqlalchemy import text
@@ -583,13 +648,13 @@ async def health_ready():
 
 
 @app.get("/health/cache")
-def health_cache():
+def health_cache() -> dict[str, Any]:
     """Cache performance metrics for monitoring."""
     return get_cache_stats()
 
 
 @app.get("/debug", dependencies=[Depends(get_current_user)])
-def debug_info():
+def debug_info() -> dict[str, Any]:
     """Debug endpoint with safe diagnostic information.
 
     Disabled in production — exposes internal counts and cache stats that
@@ -600,7 +665,7 @@ def debug_info():
     import sys
     from datetime import datetime
 
-    debug_data = {
+    debug_data: dict[str, Any] = {
         "timestamp": datetime.now(UTC).isoformat(),
         "python_version": sys.version,
     }
@@ -622,13 +687,14 @@ def debug_info():
             """)
             ).fetchone()
 
-            debug_data["database"] = {
-                "notes": result[0],
-                "tags": result[1],
-                "skills": result[2],
-                "goals": result[3],
-                "embedding_failures": result[4],
-            }
+            if result is not None:
+                debug_data["database"] = {
+                    "notes": result[0],
+                    "tags": result[1],
+                    "skills": result[2],
+                    "goals": result[3],
+                    "embedding_failures": result[4],
+                }
     except Exception:
         debug_data["database"] = {"error": "unavailable"}
 
@@ -680,5 +746,5 @@ def debug_info():
 
 
 @app.get("/")
-def root():
+def root() -> dict[str, str]:
     return {"name": "Joidy API", "version": "0.1.0", "docs": "/docs"}

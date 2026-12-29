@@ -1,15 +1,21 @@
 <script lang="ts">
   import DynamicIcon from './DynamicIcon.svelte';
   import NoteIconSettingsModal from './NoteIconSettingsModal.svelte';
+  import CollabPresence from './CollabPresence.svelte';
+  import { Share2 } from '$lib/icons';
   import { extractFrontmatter, getFileIcon } from '$lib/utils/fileTree';
   import { updateFrontmatterInContent } from '$lib/utils/noteContent';
   import { t } from 'svelte-i18n';
   import type { Note } from '$lib/api';
+  import type { CollabStatus, CollabUser } from '$lib/utils/collab';
 
   interface Props {
     note: Note | null;
     title: string;
     content: string;
+    collaborators?: CollabUser[];
+    collabStatus?: CollabStatus;
+    onShareClick?: () => void;
     triggerAutosave: () => void;
     onContentChange: () => void;
     handleSave: () => void;
@@ -20,6 +26,9 @@
     note,
     title = $bindable(),
     content = $bindable(),
+    collaborators = [],
+    collabStatus = 'disabled',
+    onShareClick = undefined,
     triggerAutosave,
     onContentChange,
     handleSave,
@@ -42,8 +51,8 @@
   const noteIconPack = $derived(iconMeta.pack || undefined);
 
   function pickIcon(ic: string) {
-    // Note: iconPack frontmatter is no longer written — icon names are
-    // canonical lucide names and the pack is purely a render-time concern.
+    // Write only the canonical lucide icon name; the active icon pack is
+    // resolved at render time.
     updateFrontmatterMany([
       ['icon', ic],
     ]);
@@ -67,8 +76,8 @@
 <div class="title-row">
   <button
     class="note-icon-btn"
-    title="Personalizar icono"
-    aria-label="Personalizar icono"
+    title={$t('noteEditor.customizeIcon')}
+    aria-label={$t('noteEditor.customizeIcon')}
     type="button"
     onclick={() => (showIconSettings = true)}
   >
@@ -77,11 +86,25 @@
   <input
     class="title-input"
     bind:value={title}
-    placeholder="Título de la nota..."
+    placeholder={$t('noteEditor.titlePlaceholder')}
     aria-label={$t('noteEditor.titleLabel')}
     onkeydown={(e) => e.key === 'Enter' && handleSave()}
     oninput={triggerAutosave}
   />
+  <CollabPresence {collaborators} status={collabStatus} />
+  {#if note && onShareClick}
+    <button
+      class="share-note-btn"
+      type="button"
+      title="Share note"
+      aria-label="Share note"
+      data-testid="share-note-btn"
+      onclick={onShareClick}
+    >
+      <Share2 size={14} />
+      <span>Share</span>
+    </button>
+  {/if}
 </div>
 
 <NoteIconSettingsModal
@@ -100,7 +123,7 @@
     width: 28px;
     height: 28px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r);
     background: var(--surface);
     color: var(--text-muted);
     cursor: pointer;
@@ -139,5 +162,24 @@
     padding: 20px 24px 12px;
     border-bottom: 1px solid var(--border-light, var(--border));
     flex-shrink: 0;
+  }
+
+  .share-note-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .share-note-btn:hover {
+    background: var(--elevated);
   }
 </style>

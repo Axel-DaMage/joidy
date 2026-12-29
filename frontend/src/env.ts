@@ -28,4 +28,15 @@ export const variables = defineEnvVars({
     description:
       'Full public URL of the API for reverse-proxy/TLS deployments (overrides PUBLIC_API_PORT).',
   },
+  // Real-time Yjs collaboration server port & full-URL escape hatch (#771).
+  PUBLIC_YJS_PORT: {
+    public: true,
+    schema: (value) => value || undefined,
+    description: 'Host port the Yjs WebSocket server is published on (default 8003).',
+  },
+  PUBLIC_YJS_URL: {
+    public: true,
+    schema: (value) => value || undefined,
+    description: 'Full public ws(s)/http(s) URL of the Yjs server (overrides PUBLIC_YJS_PORT).',
+  },
 });

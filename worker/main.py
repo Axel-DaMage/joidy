@@ -10,12 +10,15 @@ import contextlib
 import logging
 import signal
 import sys
+from collections.abc import Callable, Coroutine
+from typing import Any
 
 from logging_config import setup_logging
-from metrics_server import start_metrics_server
+from metrics_server import set_main_loop, start_metrics_server
 from task_status import mark_crashed, mark_stopped, record_activity, record_start
 from tasks.calendar_sync import calendar_sync_loop
 from tasks.joidy_daily_writer import schedule_daily_writes
+from watchers.git_sync_watcher import watch_git_sync
 from watchers.vault_watcher import shutdown_event, watch_vault
 
 logger = logging.getLogger(__name__)
@@ -48,7 +51,7 @@ async def _heartbeat(name: str) -> None:
         await asyncio.sleep(HEARTBEAT_INTERVAL)
 
 
-async def _supervise(name: str, coro_factory) -> None:
+async def _supervise(name: str, coro_factory: Callable[[], Coroutine[Any, Any, Any]]) -> None:
     """Run a background task with restart-on-crash semantics.
 
     Replaces the old ``asyncio.gather(..., return_exceptions=True)`` pattern
@@ -119,23 +122,29 @@ async def _supervise(name: str, coro_factory) -> None:
             await heartbeat
 
 
-async def main():
+async def main() -> None:
     global _shutdown_requested
-    _shutdown_requested = asyncio.Event()
+    shutdown_requested = asyncio.Event()
+    _shutdown_requested = shutdown_requested
     setup_logging()
     logger.info("[worker] Joidy Worker starting...")
 
     # Start the Prometheus metrics server so the worker is scrapable (#406).
-    # It also serves /health, which reflects task liveness from task_status.
+    # It also serves /health, which reflects task liveness from task_status,
+    # and the vault git-sync control endpoints (#768) — those dispatch work
+    # back onto this event loop, so it must be registered before serving.
+    set_main_loop(asyncio.get_running_loop())
     start_metrics_server()
 
     tasks = [
         asyncio.create_task(_supervise("vault_watcher", watch_vault), name="vault_watcher"),
         asyncio.create_task(_supervise("daily_writer", schedule_daily_writes), name="daily_writer"),
         asyncio.create_task(_supervise("calendar_sync", calendar_sync_loop), name="calendar_sync"),
+        # Vault Git Sync (#768): exits cleanly when GIT_SYNC_ENABLED=false.
+        asyncio.create_task(_supervise("git_sync", watch_git_sync), name="git_sync"),
     ]
 
-    def shutdown(sig):
+    def shutdown(sig: signal.Signals) -> None:
         # Two-phase graceful shutdown (#371):
         # Phase 1: signal the watcher to stop accepting new filesystem events
         # (shutdown_event) so it can drain its in-memory queue. We do NOT
@@ -147,8 +156,8 @@ async def main():
             if task.get_name() != "vault_watcher":
                 task.cancel()
 
-    async def wait_for_shutdown_request():
-        await _shutdown_requested.wait()
+    async def wait_for_shutdown_request() -> None:
+        await shutdown_requested.wait()
         shutdown(signal.SIGTERM)
 
     shutdown_waiter = asyncio.create_task(wait_for_shutdown_request())
@@ -161,7 +170,7 @@ async def main():
             )
     else:
         for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, lambda s=sig: shutdown(s))
+            loop.add_signal_handler(sig, shutdown, sig)
 
     try:
         # No return_exceptions=True: _supervise catches and records crashes so

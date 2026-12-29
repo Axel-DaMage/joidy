@@ -1,24 +1,22 @@
 <script lang="ts">
   // Goal Editor — container component (#935). Owns the shared `goalEditor`
-  // store and orchestrates the responsive three-pane layout:
-  //   ≥1200px    editor | live preview | properties
-  //   768–1199px editor (or preview) stacked over the properties panel
+  // store and orchestrates the responsive two-pane layout:
+  //   ≥1200px    editor | properties
+  //   768–1199px editor stacked over the properties panel
   //   <768px     single column with a tab bar to switch panes
-  // Panes (GoalEditorContent / GoalEditorPreview / GoalPropertiesPanel) read
-  // and write the store directly — no prop drilling past one level.
-  import { onDestroy, onMount } from 'svelte';
-  import { Eye, EyeOff, Save, Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
+  // Panes (GoalEditorContent / GoalPropertiesPanel) read and write the store
+  // directly — no prop drilling past one level.
+  import { onDestroy } from 'svelte';
+  import { Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
                           import 'highlight.js/styles/github-dark.css';
   import { api, type Goal, type GoalContext, type Note, type Tag as TagType } from '$lib/api';
   import { t } from 'svelte-i18n';
   import { logger } from '$lib/utils/logger';
   import { createTimerRegistry } from '$lib/utils/timer';
-  import { loadDraft, persistDraft, clearDraft } from '$lib/utils/noteDrafts';
   import { goalEditor, type GoalEditorPane } from '$lib/stores/goalEditor.svelte';
-  import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
   import GoalEditorContent from './GoalEditorContent.svelte';
-  import GoalEditorPreview from './GoalEditorPreview.svelte';
   import GoalPropertiesPanel from './GoalPropertiesPanel.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
 
   const timers = createTimerRegistry();
 
@@ -91,7 +89,6 @@
     const id = goal?.id ?? null;
     if (id !== lastGoalId) {
       lastGoalId = id;
-      goalEditor.previewMode = false;
       goalEditor.mobilePane = 'editor';
       goalEditor.deleteConfirm = false;
       goalEditor.saved = false;
@@ -132,56 +129,16 @@
     }
   }
 
-  // ── Autosave & drafts (#1129) ──────────────────────────────────────────────
+  // ── Autosave ───────────────────────────────────────────────────────────────
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
-  let showRecoveryPrompt = $state(false);
-  let recoveredDraft = $state<{ title: string; content: string; tags: string[] } | null>(null);
-
-  const draftKey = $derived(goal ? `joidy-goal-draft-${goal.id}` : null);
-
-  function saveDraft() {
-    if (!draftKey) return;
-    // Persist even with an empty title: content typed before the goal is
-    // titled must survive a reload (recovered via the banner).
-    persistDraft(draftKey, {
-      title: goalEditor.title.trim(),
-      content: goalEditor.content,
-      tags: [],
-    });
-  }
 
   function triggerAutosave() {
     goalEditor.hasUnsavedChanges = true;
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(() => {
-      saveDraft();
       if (goalEditor.title.trim()) handleSave();
       else goalEditor.hasUnsavedChanges = false;
     }, AUTOSAVE_DELAY);
-  }
-
-  onMount(() => {
-    const draft = loadDraft(draftKey);
-    if (draft && draft.content !== goalEditor.content) {
-      recoveredDraft = draft;
-      showRecoveryPrompt = true;
-    }
-  });
-
-  function applyDraft() {
-    if (recoveredDraft) {
-      goalEditor.title = recoveredDraft.title;
-      goalEditor.content = recoveredDraft.content;
-      showRecoveryPrompt = false;
-      recoveredDraft = null;
-      triggerAutosave();
-    }
-  }
-
-  function dismissDraft() {
-    showRecoveryPrompt = false;
-    recoveredDraft = null;
-    if (draftKey) clearDraft(draftKey);
   }
 
   // Browser-level guard: warn before closing the tab with unsaved work.
@@ -192,12 +149,7 @@
   }
 
   function handleDeleteClick() {
-    if (!goalEditor.deleteConfirm) {
-      goalEditor.deleteConfirm = true;
-      timers.timeout(() => (goalEditor.deleteConfirm = false), 3000);
-      return;
-    }
-    onDelete?.();
+    goalEditor.deleteConfirm = true;
   }
 
   // ── Zen mode (#270): sync with body class to hide layout chrome ────────────
@@ -211,13 +163,20 @@
     if (typeof document !== 'undefined') document.body.classList.remove('zen-mode-active');
     timers.clearAll();
     clearTimeout(autosaveTimer);
-    saveDraft();
   });
 
-  const wordCount = $derived(
-    goalEditor.content.trim() ? goalEditor.content.trim().split(/\s+/).length : 0
-  );
+  // charCount is O(1) — instant. wordCount splits the whole document per
+  // keystroke; as a display stat it trails typing by 200ms instead of adding
+  // GC pressure to the hot path (same pattern as NoteEditor).
   const charCount = $derived(goalEditor.content.length);
+  let wordCount = $state(0);
+  $effect(() => {
+    const text = goalEditor.content;
+    const timer = setTimeout(() => {
+      wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+    }, 200);
+    return () => clearTimeout(timer);
+  });
 
   async function handleSave() {
     if (!goalEditor.title.trim()) return;
@@ -225,28 +184,16 @@
     onSave?.({ title: goalEditor.title.trim(), content: goalEditor.content });
     goalEditor.saving = false;
     goalEditor.saved = true;
-    if (draftKey) clearDraft(draftKey);
     goalEditor.hasUnsavedChanges = false;
     timers.timeout(() => (goalEditor.saved = false), 2000);
   }
 
   // ── Pane switching ─────────────────────────────────────────────────────────
-  function togglePreview() {
-    goalEditor.previewMode = !goalEditor.previewMode;
-    // Keep the mobile tab in sync so Ctrl+P is useful below 768px too.
-    goalEditor.mobilePane = goalEditor.mobilePane === 'preview' ? 'editor' : 'preview';
-  }
-
-  function showEditorPane() {
-    goalEditor.previewMode = false;
-    goalEditor.mobilePane = 'editor';
-  }
-
   function handleGoalUpdate(updated: Goal) {
     onGoalUpdate?.({ goal: updated });
   }
 
-  const PANE_ORDER: GoalEditorPane[] = ['editor', 'preview', 'properties'];
+  const PANE_ORDER: GoalEditorPane[] = ['editor', 'properties'];
 
   function onTablistKeydown(e: KeyboardEvent) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -264,11 +211,8 @@
       e.preventDefault();
       handleSave();
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
-      e.preventDefault();
-      togglePreview();
-    }
     if (e.key === 'Escape') {
+      if (goalEditor.deleteConfirm) return;
       e.preventDefault();
       e.stopPropagation();
       if (goalEditor.zenMode) {
@@ -282,13 +226,7 @@
 
 <svelte:window onkeydown={onKeydown} onbeforeunload={handleBeforeUnload} />
 
-<div class="editor-shell" class:zen-mode={goalEditor.zenMode}>
-  <NoteRecoveryBanner
-    bind:show={showRecoveryPrompt}
-    onApply={applyDraft}
-    onDismiss={dismissDraft}
-  />
-
+<div class={['editor-shell', { 'zen-mode': goalEditor.zenMode }]}>
   {#if !goalEditor.zenMode}
     <div class="toolbar">
       <div class="toolbar-left">
@@ -301,8 +239,7 @@
           >
             {#each CONTEXT_OPTIONS as ctx (ctx)}
               <button
-                class="context-chip"
-                class:active={goalContext === ctx}
+                class={['context-chip', { active: goalContext === ctx }]}
                 role="radio"
                 aria-checked={goalContext === ctx}
                 disabled={goalEditor.contextSaving}
@@ -320,12 +257,11 @@
       </div>
 
       <div class="toolbar-right">
-        <span class="stat">{wordCount} palabras</span>
-        <span class="stat">{charCount} caracteres</span>
+        <span class="stat">{$t('editorStatus.words', { values: { count: wordCount } })}</span>
+        <span class="stat">{$t('editorStatus.characters', { values: { count: charCount } })}</span>
 
         <button
-          class="toolbar-btn icon-only"
-          class:active={goalEditor.zenMode}
+          class={['toolbar-btn icon-only', { active: goalEditor.zenMode }]}
           aria-pressed={goalEditor.zenMode}
           onclick={() => (goalEditor.zenMode = !goalEditor.zenMode)}
           title={$t('goalEditor.zenMode')}
@@ -335,38 +271,24 @@
         </button>
 
         <button
-          class="toolbar-btn preview-toggle"
-          class:active={goalEditor.previewMode}
-          aria-pressed={goalEditor.previewMode}
-          onclick={togglePreview}
-          title={$t('goalEditor.togglePreview')}
-        >
-          {#if goalEditor.previewMode}<EyeOff size={14} />{:else}<Eye size={14} />{/if}
-          <span>{goalEditor.previewMode ? 'Editor' : 'Vista previa'}</span>
-        </button>
-
-        <button
-          class="toolbar-btn complete-btn"
-          class:completed={goal?.is_completed}
+          class={['toolbar-btn complete-btn', { completed: goal?.is_completed }]}
           onclick={() => onComplete?.()}
-          title={goal?.is_completed ? 'Marcar como pendiente' : 'Completar objetivo'}
+          title={goal?.is_completed ? $t('goalEditor.markPending') : $t('goalsPage.completeGoal')}
         >
           <CheckCircle2 size={14} />
-          <span>{goal?.is_completed ? 'Completado' : 'Completar'}</span>
+          <span>{goal?.is_completed ? $t('goalsPage.completed') : $t('goalsPage.complete')}</span>
         </button>
 
-        <button
-          class="toolbar-btn save-btn"
-          class:saved={goalEditor.saved}
-          onclick={handleSave}
-          disabled={goalEditor.saving || !goalEditor.title.trim()}
-          title={$t('goalEditor.save')}
-        >
-          <Save size={14} />
-          <span class="save-status"
-            >{goalEditor.saved ? 'Guardado' : goalEditor.saving ? '...' : 'Guardar'}</span
-          >
-        </button>
+        <!-- Autosave status — saving is automatic (2s debounce, Ctrl+S forces
+             an immediate flush); the button it replaces was a redundant manual
+             affordance. Same states as the note editor toolbar. -->
+        {#if goalEditor.saving}
+          <span class={['save-state', { saving: goalEditor.saving }]} title={$t('editorStatus.saving')}>{$t('editorStatus.saving')}</span>
+        {:else if goalEditor.saved}
+          <span class="save-state saved" title={$t('editorStatus.savedHint')}>{$t('editorStatus.saved')}</span>
+        {:else if goalEditor.hasUnsavedChanges}
+          <span class="unsaved-indicator" title={$t('editorStatus.unsavedHint')}>·</span>
+        {/if}
 
         <button
           class="toolbar-btn"
@@ -378,13 +300,14 @@
         </button>
 
         <button
+          type="button"
           class="toolbar-btn delete-btn"
-          class:confirming={goalEditor.deleteConfirm}
           onclick={handleDeleteClick}
-          title={goalEditor.deleteConfirm ? 'Haz clic de nuevo para eliminar' : 'Eliminar objetivo'}
+          title={$t('goalCard.delete')}
+          aria-label={$t('goalCard.delete')}
         >
           <Trash2 size={14} />
-          <span>{goalEditor.deleteConfirm ? '¿Eliminar?' : 'Eliminar'}</span>
+          <span>{$t('common.delete')}</span>
         </button>
 
         <button
@@ -422,8 +345,7 @@
       type="button"
       role="tab"
       id="goal-tab-editor"
-      class="pane-tab"
-      class:active={goalEditor.mobilePane === 'editor'}
+      class={['pane-tab', { active: goalEditor.mobilePane === 'editor' }]}
       aria-selected={goalEditor.mobilePane === 'editor'}
       aria-controls="goal-pane-editor"
       tabindex={goalEditor.mobilePane === 'editor' ? 0 : -1}
@@ -435,23 +357,8 @@
     <button
       type="button"
       role="tab"
-      id="goal-tab-preview"
-      class="pane-tab"
-      class:active={goalEditor.mobilePane === 'preview'}
-      aria-selected={goalEditor.mobilePane === 'preview'}
-      aria-controls="goal-pane-preview"
-      tabindex={goalEditor.mobilePane === 'preview' ? 0 : -1}
-      onclick={() => (goalEditor.mobilePane = 'preview')}
-    >
-      <Eye size={13} />
-      <span>{$t('goalEditor.tabPreview')}</span>
-    </button>
-    <button
-      type="button"
-      role="tab"
       id="goal-tab-properties"
-      class="pane-tab"
-      class:active={goalEditor.mobilePane === 'properties'}
+      class={['pane-tab', { active: goalEditor.mobilePane === 'properties' }]}
       aria-selected={goalEditor.mobilePane === 'properties'}
       aria-controls="goal-pane-properties"
       tabindex={goalEditor.mobilePane === 'properties' ? 0 : -1}
@@ -464,7 +371,7 @@
 
   <!-- Responsive pane grid: columns/rows are driven by media queries; which
        pane is visible below 768px is driven by data-pane. -->
-  <div class="panes" data-pane={goalEditor.mobilePane} class:preview-mode={goalEditor.previewMode}>
+  <div class="panes" data-pane={goalEditor.mobilePane}>
     <div
       class="pane pane-editor"
       id="goal-pane-editor"
@@ -472,16 +379,7 @@
       aria-labelledby="goal-tab-editor"
       aria-label={$t('goalEditor.editorPaneLabel')}
     >
-      <GoalEditorContent onInput={triggerAutosave} />
-    </div>
-    <div
-      class="pane pane-preview"
-      id="goal-pane-preview"
-      role="tabpanel"
-      aria-labelledby="goal-tab-preview"
-      aria-label={$t('goalEditor.previewPaneLabel')}
-    >
-      <GoalEditorPreview onRequestEdit={showEditorPane} />
+      <GoalEditorContent onInput={triggerAutosave} onSave={handleSave} />
     </div>
     <div
       class="pane pane-properties"
@@ -494,6 +392,18 @@
     </div>
   </div>
 </div>
+
+<ConfirmDialog
+  open={goalEditor.deleteConfirm}
+  title={$t('goalCard.delete')}
+  message={$t('goalEditor.deleteConfirmMessage', {
+    values: { title: goalEditor.title || goal?.title || '' },
+  })}
+  confirmLabel={$t('common.delete')}
+  danger
+  onConfirm={() => onDelete?.()}
+  onClose={() => (goalEditor.deleteConfirm = false)}
+/>
 
 <style>
   .editor-shell {
@@ -545,7 +455,7 @@
     gap: 3px;
     padding: 3px;
     background: var(--surface-hover);
-    border-radius: 8px;
+    border-radius: var(--r);
     border: 1px solid var(--border);
   }
 
@@ -555,7 +465,7 @@
     gap: 4px;
     padding: 3px 9px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--r);
     background: transparent;
     color: var(--text-muted);
     font-size: 11px;
@@ -609,51 +519,59 @@
     cursor: default;
   }
 
-  .save-btn {
-    border-color: var(--accent);
-    color: var(--accent);
+  .save-state {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+    white-space: nowrap;
   }
-  .save-btn:hover {
-    background: var(--accent);
-    color: var(--accent-contrast-text, var(--bg));
+  .save-state.saving {
+    color: var(--text-secondary);
   }
-  .save-btn.saved {
-    background: var(--success);
-    border-color: var(--success);
-    color: var(--text-primary);
+  .save-state.saved {
+    color: var(--success);
   }
 
   .complete-btn {
-    border-color: var(--success, #22c55e);
-    color: var(--success, #22c55e);
+    border-color: var(--success);
+    color: var(--success);
   }
   .complete-btn:hover {
-    background: color-mix(in srgb, var(--success, #22c55e) 15%, transparent);
+    background: color-mix(in srgb, var(--success) 15%, transparent);
+    color: color-mix(in srgb, var(--success) 60%, var(--text-primary));
   }
   .complete-btn.completed {
-    background: var(--success, #22c55e);
-    color: #ffffff;
+    background: var(--success);
+    color: var(--surface);
   }
 
   .delete-btn {
-    border-color: color-mix(in srgb, #ef4444 50%, var(--border));
-    color: #ef4444;
+    border-color: color-mix(in srgb, var(--error) 50%, var(--border));
+    color: var(--error);
   }
   .delete-btn:hover {
-    background: color-mix(in srgb, #ef4444 15%, transparent);
-    border-color: #ef4444;
-  }
-  .delete-btn.confirming {
-    background: #ef4444;
-    color: #ffffff;
-    border-color: #ef4444;
-    font-weight: 600;
+    background: color-mix(in srgb, var(--error) 15%, transparent);
+    color: color-mix(in srgb, var(--error) 60%, var(--text-primary));
+    border-color: var(--error);
   }
 
-  .save-status {
-    display: inline-block;
-    min-width: 58px;
-    text-align: center;
+  /* Unsaved-changes dot — same pulse as the note editor toolbar. */
+  .unsaved-indicator {
+    color: var(--warning);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1;
+    animation: pulse-dot 1.5s ease-in-out infinite;
+  }
+
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.3;
+    }
   }
 
   .title-input:focus-visible {
@@ -729,12 +647,12 @@
   }
 
   /* ── Responsive pane grid ──
-     ≥1200px (default): three columns — editor | live preview | properties */
+     ≥1200px (default): two columns — editor | properties. */
   .panes {
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(260px, 320px);
+    grid-template-columns: minmax(0, 1.6fr) minmax(260px, 320px);
   }
 
   .pane {
@@ -745,39 +663,30 @@
     overflow: hidden;
   }
 
-  .pane-preview {
+  /* Divider between editor and properties at the two-column breakpoint. */
+  .pane-properties {
     border-left: 1px solid var(--border-light, var(--border));
-    border-right: 1px solid var(--border-light, var(--border));
   }
 
   /* Zen mode focuses on writing: editor pane only. */
   .editor-shell.zen-mode .panes {
     grid-template-columns: 1fr;
   }
-  .editor-shell.zen-mode .pane-preview,
   .editor-shell.zen-mode .pane-properties,
   .editor-shell.zen-mode .pane-tabs {
     display: none;
   }
 
-  /* 768–1199px: editor (or preview) stacked over the properties panel */
+  /* 768–1199px: editor stacked over the properties panel */
   @media (min-width: 768px) and (max-width: 1199px) {
     .panes {
       grid-template-columns: 1fr;
       grid-template-rows: minmax(0, 1fr) auto;
     }
-    .panes:not(.preview-mode) .pane-preview {
-      display: none;
-    }
-    .panes.preview-mode .pane-editor {
-      display: none;
-    }
-    .pane-preview {
-      border: none;
-    }
     .pane-properties {
       max-height: 42%;
       border-top: 1px solid var(--border);
+      border-left: none;
     }
   }
 
@@ -790,27 +699,14 @@
       display: none;
     }
     .panes[data-pane='editor'] .pane-editor,
-    .panes[data-pane='preview'] .pane-preview,
     .panes[data-pane='properties'] .pane-properties {
       display: flex;
     }
-    .pane-preview {
-      border: none;
+    .pane-properties {
+      border-left: none;
     }
     .pane-tabs {
       display: flex;
-    }
-    /* The tabs replace the toolbar preview toggle on mobile. */
-    .preview-toggle {
-      display: none;
-    }
-  }
-
-  /* ≥1200px the live preview is a dedicated always-on pane — the toggle that
-     swaps editor↔preview only makes sense below that breakpoint. */
-  @media (min-width: 1200px) {
-    .preview-toggle {
-      display: none;
     }
   }
 </style>

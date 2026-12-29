@@ -1,9 +1,9 @@
 import json
+import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from fastapi import HTTPException
 from models.goal import (
     Goal,
     GoalFailConfig,
@@ -13,8 +13,17 @@ from models.goal import (
 )
 from models.note import Note, NoteTag
 from repositories import ConfigRepository, GoalRepository
+from services.exceptions import (
+    GoalNotFound,
+    GoalParentCycleError,
+    GoalParentNotFoundError,
+    GoalSelfParentError,
+)
 from services.timezone_utils import get_local_now, get_local_today
+from sqlalchemy import func
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 
 def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None) -> None:
@@ -28,7 +37,7 @@ def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None
     if parent_id is None:
         return
     if goal_id is not None and parent_id == goal_id:
-        raise HTTPException(status_code=400, detail="Un goal no puede ser su propio padre")
+        raise GoalSelfParentError()
 
     visited: set[int] = set()
     if goal_id is not None:
@@ -36,11 +45,11 @@ def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None
     current: int | None = parent_id
     while current is not None:
         if current in visited:
-            raise HTTPException(status_code=400, detail="Ciclo detectado en jerarquía de goals")
+            raise GoalParentCycleError()
         visited.add(current)
         parent = db.query(Goal).filter(Goal.id == current).first()
         if not parent:
-            raise HTTPException(status_code=400, detail="Parent goal no existe")
+            raise GoalParentNotFoundError()
         current = parent.parent_id
 
 
@@ -72,24 +81,71 @@ def _parse_fail_config(text: str) -> GoalFailConfig:
     return GoalFailConfig.STATIC
 
 
+def _is_word_token(token: str) -> bool:
+    return bool(token) and all(ch.isalnum() or ch == "_" for ch in token)
+
+
+def _extract_goal_line_parts(line: str) -> tuple[str, str | None, str | None] | None:
+    """Extract ``(title, period, fail_mode)`` from a ``# Objetivo:`` line in O(n) time."""
+    n = len(line)
+    pos = 0
+    while pos < n:
+        idx = line.find("#", pos)
+        if idx == -1:
+            return None
+        j = idx + 1
+        while j < n and line[j] in (" ", "\t"):
+            j += 1
+        if line[j : j + 9].lower() == "objetivo:":
+            raw_rest = line[j + 9 :]
+            fail_mode: str | None = None
+            period: str | None = None
+
+            if raw_rest and not raw_rest[-1].isspace():
+                parts = raw_rest.rsplit(None, 1)
+                if len(parts) == 2 and parts[1].startswith("%") and _is_word_token(parts[1][1:]):
+                    fail_mode = parts[1][1:]
+                    raw_rest = parts[0].rstrip(" \t")
+                elif (
+                    len(parts) == 1
+                    and raw_rest[:1] in (" ", "\t")
+                    and parts[0].startswith("%")
+                    and _is_word_token(parts[0][1:])
+                ):
+                    fail_mode = parts[0][1:]
+                    raw_rest = ""
+
+            if raw_rest and not raw_rest[-1].isspace():
+                parts = raw_rest.rsplit(None, 1)
+                if len(parts) == 2 and parts[1].startswith("@") and _is_word_token(parts[1][1:]):
+                    period = parts[1][1:]
+                    raw_rest = parts[0].rstrip(" \t")
+                elif (
+                    len(parts) == 1
+                    and raw_rest[:1] in (" ", "\t")
+                    and parts[0].startswith("@")
+                    and _is_word_token(parts[0][1:])
+                ):
+                    period = parts[0][1:]
+                    raw_rest = ""
+
+            title = raw_rest.strip() or "Unnamed Goal"
+            return title, period, fail_mode
+        pos = idx + 1
+    return None
+
+
 def parse_goals_from_content(content: str) -> list[dict]:
     """
     Parses lines like: # Objetivo: [Meta] [Unidad] @Periodo %Modo_Falla
     Returns a list of dicts with extracted data.
     """
     goals = []
-    # Regex explanation:
-    # # Objetivo:\s+ matches the prefix
-    # (.*?)\s* matches the title (Meta + Unidad) lazily
-    # (?:@(\w+))? optionally matches @Periodo
-    # (?:\s+%(\w+))? optionally matches %Modo_Falla
-    pattern = r"#\s*Objetivo:\s*(.*?)(?:\s+@(\w+))?(?:\s+%(\w+))?(?=$|\n|\r)"
-    matches = re.finditer(pattern, content, re.IGNORECASE)
-
-    for match in matches:
-        title = match.group(1).strip() if match.group(1) else "Unnamed Goal"
-        period = match.group(2)
-        fail_mode = match.group(3)
+    for line in content.splitlines():
+        extracted = _extract_goal_line_parts(line)
+        if extracted is None:
+            continue
+        title, period, fail_mode = extracted
 
         # Simple heuristic to extract numbers from title for target_value
         # Example: "5 notas", target = 5. "10 pages", target = 10.
@@ -104,9 +160,9 @@ def parse_goals_from_content(content: str) -> list[dict]:
         goals.append(
             {
                 "title": title,
-                "temporality": _parse_temporality(period),
+                "temporality": _parse_temporality(period or ""),
                 "has_explicit_temporality": period is not None,
-                "fail_config": _parse_fail_config(fail_mode),
+                "fail_config": _parse_fail_config(fail_mode or ""),
                 "target_value": target_value,
                 "measurement_type": measurement_type,
                 "state": GoalState.ACTIVE,
@@ -115,13 +171,37 @@ def parse_goals_from_content(content: str) -> list[dict]:
     return goals
 
 
-def sync_goals_from_note(db: Session, note_id: int, content: str):
+_GOAL_FILE_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---", re.DOTALL)
+_JOIDY_MANAGED_FRONTMATTER = re.compile(r"^joidy_managed:[ \t]*true[ \t]*$", re.MULTILINE | re.IGNORECASE)
+
+
+def _is_joidy_goal_file(content: str) -> bool:
+    """True when ``content`` is a joidy-managed goal file (``joidy_managed: true``
+    frontmatter).
+
+    Those files are machine-owned artifacts: the ``# Objetivo:`` line inside
+    them is joidy's own note template (``create_goal`` seeds the linked note
+    with it and ``write_goal_file`` copies it into ``Objetivos/``), not a user
+    goal declaration. Parsing them through ``sync_goals_from_note`` spawned
+    duplicate ghost goals — the note a goal file indexes is not the note the
+    goal is linked to, so the title match never hit and every vault
+    (re)import or file move created a fresh all-defaults goal. The real goal
+    is tracked via the file's ``goal_id`` frontmatter
+    (``restore_goals_from_vault``), never via marker parsing.
+    """
+    m = _GOAL_FILE_FRONTMATTER.match(content or "")
+    return m is not None and bool(_JOIDY_MANAGED_FRONTMATTER.search(m.group(1)))
+
+
+def sync_goals_from_note(db: Session, note_id: int, content: str) -> None:
     """
     Syncs the parsed goals into the database for a specific note.
     - Creates new ones if not found.
     - Deactivates or drops old ones? For safety, we just add missing ones.
     (Bidirectional implies keeping them in sync, for now we will recreate or update based on title)
     """
+    if _is_joidy_goal_file(content):
+        return
     parsed_goals = parse_goals_from_content(content)
 
     # Get existing goals linked to this note
@@ -227,7 +307,7 @@ def get_bulk_goal_progress(goals: list[Goal], db: Session) -> dict[int, float]:
     return result
 
 
-def evaluate_active_goals(db: Session):
+def evaluate_active_goals(db: Session) -> None:
     """Apply time-based goal state transitions for every active goal.
 
     Side effects: marks expired goals COMPLETED/FAILED, rolls ROLLOVER
@@ -291,7 +371,7 @@ def run_goal_evaluation_pass() -> None:
         evaluate_active_goals(db)
 
 
-def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: float | None = None):
+def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: float | None = None) -> None:
     if progress is None:
         progress = get_goal_progress(goal, db)
 
@@ -350,10 +430,8 @@ def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: floa
             write_goal_file(db, goal, obj_dir)
             if new_goal:
                 write_goal_file(db, new_goal, obj_dir)
-    except Exception as e:
-        import logging
-
-        logging.getLogger(__name__).warning("Failed to write updated goal file: %s", e)
+    except Exception:
+        logger.exception("Failed to write updated goal file")
 
 
 def get_goal_streak(db: Session) -> dict:
@@ -362,21 +440,21 @@ def get_goal_streak(db: Session) -> dict:
     completed daily goal, counting backwards from today.
     Also returns the best (longest) streak ever.
     """
-    completed_daily = (
-        db.query(Goal)
+    # Fetch only the distinct completion dates instead of hydrating every
+    # completed daily Goal row (#2019). ``func.date`` on the naive DateTime
+    # column matches ``completed_at.date()`` exactly on both dialects;
+    # Postgres returns ``date`` objects, sqlite returns ISO strings.
+    rows = (
+        db.query(func.date(Goal.completed_at))
         .filter(
             Goal.temporality == GoalTemporality.DAILY,
             Goal.state == GoalState.COMPLETED,
             Goal.completed_at.isnot(None),
         )
+        .distinct()
         .all()
     )
-
-    # Build set of dates with completions
-    completion_dates: set = set()
-    for g in completed_daily:
-        if g.completed_at is not None:
-            completion_dates.add(g.completed_at.date())
+    completion_dates = {row[0] if isinstance(row[0], date) else date.fromisoformat(str(row[0])) for row in rows}
 
     if not completion_dates:
         return {"current_streak": 0, "best_streak": 0}
@@ -503,7 +581,7 @@ def record_goal_review_decision(db: Session, goal_id: int) -> dict[str, Any]:
     """Mark ``goal_id`` as decided in the current cycle (resumability)."""
     goal = db.query(Goal).filter(Goal.id == goal_id).first()
     if goal is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
+        raise GoalNotFound()
 
     state = get_goal_review_state(db)
     scheduled = _scheduled_review_date(state["review_weekday"], get_local_today())

@@ -9,8 +9,17 @@
   import { highlightMarkdown } from '$lib/utils/markdownHighlight';
   import { t } from 'svelte-i18n';
   import type { Note } from '$lib/api';
+  import type { CollabStatus, CollabUser } from '$lib/utils/collab';
 
   interface Props {
+    noteId?: number | null;
+    collabEnabled?: boolean;
+    shareToken?: string | null;
+    readOnly?: boolean;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onCollaboratorsChange?: (users: CollabUser[]) => void;
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    onCollabStatusChange?: (status: CollabStatus) => void;
     content: string;
     tags: string[];
     previousContentTags: string[];
@@ -32,6 +41,12 @@
 
   /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
   let {
+    noteId = null,
+    collabEnabled = false,
+    shareToken = null,
+    readOnly = false,
+    onCollaboratorsChange = undefined,
+    onCollabStatusChange = undefined,
     content = $bindable(),
     tags = $bindable(),
     previousContentTags = $bindable(),
@@ -55,6 +70,24 @@
   let backdropEl = $state<HTMLElement | undefined>();
   let lineGutterEl = $state<HTMLElement | undefined>();
   let vimCaretEl = $state<HTMLElement | undefined>();
+  let isCollabLive = $state(false);
+  let hasCollabSynced = $state(false);
+
+  $effect(() => {
+    void noteId;
+    isCollabLive = false;
+    hasCollabSynced = false;
+  });
+
+  function handleCollabStatusChange(status: CollabStatus) {
+    isCollabLive = status === 'live';
+    if (status === 'live') {
+      hasCollabSynced = true;
+    } else if (status === 'disabled') {
+      hasCollabSynced = false;
+    }
+    onCollabStatusChange?.(status);
+  }
 
   function syncScroll() {
     if (backdropEl && textareaEl) {
@@ -256,7 +289,13 @@
       tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',
       frontmatter: rawFrontmatter,
     });
-    onContentChange();
+    // Once Yjs collaboration has synced for this note, the Y.Doc owns content
+    // persistence (and buffers offline edits for CRDT merge on reconnect);
+    // firing REST content autosave would clear note.crdt_state and duplicate
+    // or clobber concurrent edits (#771).
+    if (!isCollabLive && !hasCollabSynced) {
+      onContentChange();
+    }
   }
 
   // Editor syntax highlight: update on the next animation frame instead of the
@@ -305,15 +344,24 @@
 <div class="content-area">
   {#if previewMode}
     <NoteEditorPreview {visibleEditorContent} {tags} {backlinks} {similarNotes} bind:previewMode />
-  {:else if wysiwygMode}
-    <WysiwygEditor
-      bind:this={wysiwygRef}
-      content={wysiwygContent}
-      placeholder="Escribe algo... (Ctrl+S para guardar)"
-      onContentChange={handleWysiwygChange}
-      onSave={handleSave}
-    />
-  {:else}
+  {/if}
+  {#if wysiwygMode}
+    <div class={['wysiwyg-host', { hidden: previewMode }]}>
+      <WysiwygEditor
+        bind:this={wysiwygRef}
+        {noteId}
+        {collabEnabled}
+        {shareToken}
+        {readOnly}
+        {onCollaboratorsChange}
+        onCollabStatusChange={handleCollabStatusChange}
+        content={wysiwygContent}
+        placeholder={$t('noteEditor.visualPlaceholder')}
+        onContentChange={handleWysiwygChange}
+        onSave={handleSave}
+      />
+    </div>
+  {:else if !previewMode}
     <div class="editor-container">
       <div class="line-gutter" bind:this={lineGutterEl} aria-hidden="true">
         <pre class="line-numbers">{lineNumbersText}</pre>
@@ -329,8 +377,7 @@
         </div>
       {/if}
       <textarea
-        class="content-textarea"
-        class:vim-normal={vimActive && $vimEditorMode === 'normal'}
+        class={['content-textarea', { 'vim-normal': vimActive && $vimEditorMode === 'normal' }]}
         bind:this={textareaEl}
         value={visibleEditorContent}
         oninput={updateVisibleContent}
@@ -338,7 +385,7 @@
         onclick={syncVimCaret}
         onkeyup={syncVimCaret}
         onscroll={syncScroll}
-        placeholder="Escribe en markdown... (Ctrl+S para guardar, Ctrl+P para preview)"
+        placeholder={$t('noteEditor.markdownPlaceholder')}
         aria-label={$t('noteEditor.contentLabel')}
         spellcheck="false"></textarea>
     </div>
@@ -351,6 +398,17 @@
     flex: 1;
     overflow: hidden;
     display: flex;
+  }
+
+  .wysiwyg-host {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .wysiwyg-host.hidden {
+    display: none;
   }
 
   .editor-container {
@@ -465,7 +523,7 @@
 
   .vim-caret-layer :global(.vim-block) {
     background: var(--xp, var(--accent));
-    color: var(--bg);
+    color: var(--xp-contrast-text, var(--bg));
     border-radius: 1px;
   }
 

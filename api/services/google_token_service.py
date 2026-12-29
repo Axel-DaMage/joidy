@@ -11,12 +11,14 @@ through ``services.oauth_tokens`` (#1530); this module keeps only the
 ``GoogleToken``-specific lifecycle.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from config import settings
 from models.google_token import GoogleToken
+from services.google_service import effective_client_id as gs_effective_client_id
 from services.http_client import http_client
 from services.oauth_tokens import (
     access_token_fresh,
@@ -83,24 +85,28 @@ async def refresh_access_token(refresh_token: str) -> dict[str, Any] | None:
     on failure. Shared by the single ``google_tokens`` row and per-account
     Gmail credentials on ``email_accounts`` (#1659).
     """
-    if not settings.google_client_id or not settings.google_client_secret:
-        logger.warning("[google] Cannot refresh: client credentials not configured")
+    # Public clients (Google "Desktop app" type) have no client_secret —
+    # the refresh grant authenticates with client_id alone (#2235).
+    client_id = gs_effective_client_id()
+    if not client_id:
+        logger.warning("[google] Cannot refresh: client_id not configured")
         return None
 
     payload = {
-        "client_id": settings.google_client_id,
-        "client_secret": settings.google_client_secret,
+        "client_id": client_id,
         "refresh_token": refresh_token,
         "grant_type": "refresh_token",
     }
+    if settings.google_client_secret:
+        payload["client_secret"] = settings.google_client_secret
 
     try:
         async with http_client(timeout=30.0) as client:
             r = await client.post(GOOGLE_TOKEN_URL, data=payload)
             r.raise_for_status()
             return cast(dict[str, Any], r.json())
-    except Exception as e:
-        logger.error("[google] Token refresh failed: %s", e)
+    except Exception:
+        logger.exception("[google] Token refresh failed")
         return None
 
 
@@ -109,7 +115,7 @@ async def get_valid_access_token(db: Session) -> str | None:
 
     Returns None if not connected or refresh fails.
     """
-    row = get_stored_token(db)
+    row = await asyncio.to_thread(get_stored_token, db)
     if not row or not row.refresh_token_encrypted:
         return None
 
@@ -131,7 +137,7 @@ async def get_valid_access_token(db: Session) -> str | None:
 
     row.access_token = new_access
     row.expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
-    db.commit()
+    await asyncio.to_thread(db.commit)
 
     return new_access
 

@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import 'highlight.js/styles/github-dark.css';
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
   import NoteTagsBar from './NoteTagsBar.svelte';
   import NoteEditorContent from './NoteEditorContent.svelte';
   import NoteTitleRow from './NoteTitleRow.svelte';
-  import NoteRecoveryBanner from './NoteRecoveryBanner.svelte';
+  import NoteShareModal from './NoteShareModal.svelte';
   import PromptDialog from './PromptDialog.svelte';
+  import type { CollabStatus, CollabUser } from '$lib/utils/collab';
   import { fetchAISuggestions } from '$lib/stores/notes';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
   import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
@@ -14,13 +15,11 @@
   import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
   import { computeFormatEdit, applyWysiwygFormat, insertTextAt } from '$lib/utils/markdownFormat';
   import { UndoHistory } from '$lib/utils/undoHistory';
-  import { loadDraft, persistDraft, clearDraft } from '$lib/utils/noteDrafts';
   import { handleEditorKeydown } from '$lib/utils/editorKeys';
   import { t } from 'svelte-i18n';
   import type WysiwygEditor from './WysiwygEditor.svelte';
 
   const AUTOSAVE_DELAY = 2000;
-  const DRAFT_PREFIX = 'joidy-draft-';
 
   interface NoteEditorProps {
     note?: Note | null;
@@ -60,36 +59,62 @@
   // new array reference every run, the read re-triggers the effect, and it
   // never converges. Wrap the writes in untrack() so only `note` is a
   // dependency — user edits to content/tags no longer reset the editor.
+  //
+  // syncedNoteId guards refetches of the SAME note: once the user has
+  // unsaved work, a refreshed `note` object must not clobber the editor back
+  // to server state.
+  let syncedNoteId = $state<number | null>(null);
   $effect(() => {
     const n = note;
-    if (!n) return;
+    if (!n) {
+      syncedNoteId = null;
+      return;
+    }
     untrack(() => {
-      title = n.title ?? initialTitle;
-      content = n.content ?? '';
-      tags = [...(n.tags || [])];
-      previousContentTags = extractTagsFromContent(content);
-      for (const t of previousContentTags) {
-        if (!tags.includes(t)) tags.push(t);
+      const sameNote = syncedNoteId === n.id;
+      if (sameNote && hasUnsavedChanges) return;
+      const nextTitle = n.title ?? initialTitle;
+      const nextContent = n.content ?? '';
+      const nextTags = [...(n.tags || [])];
+      for (const t of extractTagsFromContent(nextContent)) {
+        if (!nextTags.includes(t)) nextTags.push(t);
       }
+      // Identical refetch (e.g. selectedNote refreshed after autosave):
+      // skip the writes so the undo history is not reset under the user.
+      if (
+        sameNote &&
+        title === nextTitle &&
+        content === nextContent &&
+        sameTags(tags, nextTags)
+      ) {
+        syncedNoteId = n.id;
+        return;
+      }
+      title = nextTitle;
+      content = nextContent;
+      tags = nextTags;
+      previousContentTags = extractTagsFromContent(content);
       history.reset(content || '');
+      syncedNoteId = n.id;
     });
   });
   let saving = $state(false);
   let saved = $state(false);
   let previewMode = $state(false);
-  let wysiwygMode = $state(false);
+  // Rendered markdown is the default editing surface (Obsidian-style): the
+  // WYSIWYG pane shows formatted content while typing; the toolbar toggle
+  // still drops to the raw textarea per session when needed.
+  let wysiwygMode = $state(true);
   let wysiwygRef = $state<WysiwygEditor | undefined>();
   let contentRef = $state<NoteEditorContent | undefined>();
   let textareaEl = $state<HTMLTextAreaElement | undefined>();
   let aiTimeout: ReturnType<typeof setTimeout>;
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   let hasUnsavedChanges = $state(false);
-  let showRecoveryPrompt = $state(false);
-  let recoveredDraft = $state<{ title: string; content: string; tags: string[] } | null>(null);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
-
-  // New notes (note === null) also get a draft slot so untitled content is never lost (#1129). It is cleared in handleSave once the note is created with a real title.
-  const draftKey = $derived(note ? `${DRAFT_PREFIX}${note.id}` : `${DRAFT_PREFIX}new`);
+  let collaborators = $state<CollabUser[]>([]);
+  let collabStatus = $state<CollabStatus>('disabled');
+  let shareModalOpen = $state(false);
 
   const history = new UndoHistory();
 
@@ -114,9 +139,11 @@
   let backlinks = $state<Note[]>([]);
   let similarNotes = $state<{ note: Note; score: number }[]>([]);
 
-  // Fetch backlinks and semantically similar notes on mount or when note changes
+  // Fetch backlinks and semantically similar notes on mount or when note changes.
+  // Momentary notes carry a synthetic id (-1) — hitting /notes/-1/* 404s and
+  // pops a "note not found" toast, so they are excluded entirely.
   $effect(() => {
-    if (note) {
+    if (note && !momentary) {
       api.notes
         .backlinks(note.id)
         .then((res) => (backlinks = res))
@@ -150,85 +177,70 @@
     })()
   );
 
-  // Cheap computations stay on visibleEditorContent (instant feedback)
-  const wordCount = $derived(
-    visibleEditorContent.trim() ? visibleEditorContent.trim().split(/\s+/).length : 0
-  );
+  // charCount is O(1) — instant feedback. wordCount splits the whole document
+  // per keystroke (~2k string allocations for a 12KB note); it is a display
+  // stat, so it trails typing by 200ms instead of adding GC pressure to the
+  // hot path.
   const charCount = $derived(visibleEditorContent.length);
+  let wordCount = $state(0);
+  $effect(() => {
+    const text = visibleEditorContent;
+    const timer = setTimeout(() => {
+      wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+    }, 200);
+    return () => clearTimeout(timer);
+  });
+
+  let pendingTagSync = false;
+
+  function handleCollabStatusChange(status: CollabStatus) {
+    collabStatus = status;
+    if (status === 'live' && pendingTagSync && note && !momentary) {
+      pendingTagSync = false;
+      api.notes.update(note.id, { tags }).catch(() => {
+        pendingTagSync = true;
+      });
+    }
+  }
+
+  function onTagsChange() {
+    if (note && !momentary && collabStatus !== 'disabled') {
+      // Persist metadata-only tag updates when collaboration is active or
+      // temporarily offline so we never queue a stale full-body REST save (#771).
+      if (collabStatus === 'offline') {
+        pendingTagSync = true;
+        return;
+      }
+      pendingTagSync = false;
+      api.notes.update(note.id, { tags }).catch(() => {
+        pendingTagSync = true;
+      });
+      return;
+    }
+    onContentChange();
+  }
 
   function onContentChange() {
     triggerAutosave();
-    if (!note || content.length < 20) return;
+    if (!note || momentary || content.length < 20) return;
     clearTimeout(aiTimeout);
     aiTimeout = setTimeout(() => {
       if (note) fetchAISuggestions(note.id, content, tags);
     }, 2000);
   }
 
-  function saveDraft() {
-    if (!draftKey) return;
-    // Persist even with an empty title (#1129): content typed before the note
-    // is titled must survive a reload (recovered via the banner).
-    persistDraft(draftKey, { title: title.trim(), content, tags });
+  function sameTags(a: string[], b: string[]): boolean {
+    return a.length === b.length && a.every((t) => b.includes(t));
   }
 
   function triggerAutosave() {
     hasUnsavedChanges = true;
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(() => {
-      saveDraft();
       if (title.trim()) handleSave();
       else hasUnsavedChanges = false;
     }, AUTOSAVE_DELAY);
   }
-
-  onMount(() => {
-    const draft = loadDraft(draftKey);
-    if (!draft || draft.content === content) return;
-    // A draft older than the server note means a vault sync or another device
-    // already moved past it — offering it back would resurrect stale content
-    // and is what made the recovery banner appear for nothing (#1947). Only
-    // genuinely newer drafts (crash before the autosave landed) earn the prompt.
-    const serverUpdated = note ? Date.parse(note.updated_at) : NaN;
-    if (draft.savedAt > 0 && !Number.isNaN(serverUpdated) && draft.savedAt < serverUpdated) {
-      clearDraft(draftKey);
-      return;
-    }
-    recoveredDraft = draft;
-    showRecoveryPrompt = true;
-  });
-
-  function applyDraft() {
-    if (recoveredDraft) {
-      title = recoveredDraft.title;
-      content = recoveredDraft.content;
-      tags = recoveredDraft.tags;
-      showRecoveryPrompt = false;
-      recoveredDraft = null;
-      triggerAutosave();
-    }
-  }
-
-  function dismissDraft() {
-    showRecoveryPrompt = false;
-    recoveredDraft = null;
-    if (draftKey) clearDraft(draftKey);
-  }
-
-  onDestroy(() => {
-    clearTimeout(aiTimeout);
-    clearTimeout(autosaveTimer);
-    history.clear();
-    clearTimeout(savedTimer);
-    // Only re-persist what the server does not have yet: an unconditional
-    // write here resurrected drafts handleSave had just cleared (e.g. the
-    // `joidy-draft-new` slot after note creation), making the recovery
-    // banner reappear for notes that were already saved (#1947). Untitled
-    // notes keep their draft slot (#1129) as long as there is content.
-    if (draftKey && (hasUnsavedChanges || content !== (note?.content ?? ''))) {
-      saveDraft();
-    }
-  });
 
   // Browser-level guard (#1129): warn before closing the tab with unsaved work.
   function handleBeforeUnload(e: BeforeUnloadEvent) {
@@ -246,7 +258,6 @@
     onSave?.({ title: title.trim(), content, tags });
     saving = false;
     saved = true;
-    clearDraft(draftKey);
     hasUnsavedChanges = false;
     clearTimeout(savedTimer);
     savedTimer = setTimeout(() => (saved = false), 2000);
@@ -306,6 +317,7 @@
   }
 
   function formatMarkdown(type: string) {
+    if (previewMode) return;
     if (wysiwygMode && wysiwygRef) {
       if (type === 'link') {
         linkDialogUrl = '';
@@ -353,13 +365,7 @@
 
 <svelte:window onkeydown={onKeydown} onbeforeunload={handleBeforeUnload} />
 
-<div class="editor-shell" class:zen-mode={zenMode}>
-  <NoteRecoveryBanner
-    bind:show={showRecoveryPrompt}
-    onApply={applyDraft}
-    onDismiss={dismissDraft}
-  />
-
+<div class={['editor-shell', { 'zen-mode': zenMode }]}>
   <!-- Toolbar -->
   <NoteEditorToolbar
     {note}
@@ -374,10 +380,8 @@
     {saving}
     {saved}
     {hasUnsavedChanges}
-    {title}
     {formatMarkdown}
     {insertAtCursor}
-    {handleSave}
     vimMode={vimBadgeMode}
     onPrev={() => onPrev?.()}
     onNext={() => onNext?.()}
@@ -386,14 +390,28 @@
   />
 
   <!-- Title -->
-  <NoteTitleRow {note} bind:title bind:content {triggerAutosave} {onContentChange} {handleSave} />
+  <NoteTitleRow
+    {note}
+    bind:title
+    bind:content
+    {collaborators}
+    {collabStatus}
+    onShareClick={() => (shareModalOpen = true)}
+    {triggerAutosave}
+    {onContentChange}
+    {handleSave}
+  />
 
   <!-- Tags bar -->
-  <NoteTagsBar bind:tags bind:content bind:previousContentTags />
+  <NoteTagsBar bind:tags bind:content bind:previousContentTags {onTagsChange} />
 
   <!-- Content area -->
   <NoteEditorContent
     bind:this={contentRef}
+    noteId={note?.id ?? null}
+    collabEnabled={Boolean(note?.id) && !momentary}
+    onCollaboratorsChange={(users) => (collaborators = users)}
+    onCollabStatusChange={handleCollabStatusChange}
     bind:content
     bind:tags
     bind:previousContentTags
@@ -422,6 +440,13 @@
     confirmLabel={$t('noteEditor.linkUrlInsert')}
     onSubmit={(url) => wysiwygRef?.setLink(url)}
     onClose={() => (linkDialogOpen = false)}
+  />
+
+  <NoteShareModal
+    open={shareModalOpen}
+    noteId={note?.id ?? null}
+    noteTitle={title}
+    onClose={() => (shareModalOpen = false)}
   />
 </div>
 

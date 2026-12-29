@@ -1,14 +1,20 @@
 <script lang="ts">
   /**
-   * Agenda/schedule view (#1658): chronological day rows with pills for
-   * events/tasks and a per-day metrics strip (progressive disclosure).
+   * Agenda/schedule view (#1658, rebuilt #2091): a chronological schedule
+   * list — leading time column, full-width item rows, empty days collapsed,
+   * week group separators, today auto-anchored on mount. Day containers are
+   * not interactive (no nested buttons): only item rows and day headers are.
    */
   import type { CalendarDayMetrics, PlanSuggestion } from '$lib/api';
   import type { DayItem } from './types';
+  import { addDays, weekDayKeys } from './types';
   import DayBadges from './DayBadges.svelte';
-  import { Lock, Repeat, Sparkles } from '$lib/icons';
-      import { t } from 'svelte-i18n';
+  import DayItemCard from './DayItemCard.svelte';
+  import { Sparkles } from '$lib/icons';
+  import { t } from 'svelte-i18n';
   import { locale } from '$lib/stores/locale';
+  import { parseLocalDate } from '$lib/utils/date';
+  import { onMount, tick } from 'svelte';
 
   const {
     days,
@@ -38,83 +44,112 @@
     taskTitle: (taskId: number) => string;
   } = $props();
 
-  function priorityClass(item: DayItem): string {
-    if (item.kind !== 'task') return '';
-    return `prio prio-${item.task.priority.toLowerCase()}`;
+  // ── Week grouping + empty-day collapse ───────────────────────────────────
+  // Days arrive sorted and consecutive; group them by their Monday key so
+  // each group gets one separator header. Days with neither items nor plan
+  // suggestions render nothing at all (#2091).
+  interface AgendaDay {
+    date: Date;
+    key: string;
+    items: DayItem[];
+  }
+  interface AgendaWeek {
+    weekKey: string;
+    days: AgendaDay[];
+  }
+
+  const groups = $derived.by(() => {
+    const out: AgendaWeek[] = [];
+    for (const day of days) {
+      if (day.items.length === 0 && (planByDay.get(day.key) ?? []).length === 0) continue;
+      const weekKey = weekDayKeys(day.key)[0];
+      const last = out[out.length - 1];
+      if (last && last.weekKey === weekKey) last.days.push(day);
+      else out.push({ weekKey, days: [day] });
+    }
+    return out;
+  });
+
+  const todayWeekKey = $derived(weekDayKeys(todayKey)[0]);
+  const nextWeekKey = $derived(addDays(todayWeekKey, 7));
+
+  function weekRange(weekKey: string): string {
+    const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+    return [weekKey, addDays(weekKey, 6)]
+      .map((k) => parseLocalDate(k).toLocaleDateString($locale, opts))
+      .join(' – ');
+  }
+
+  // ── Today anchor: scroll the today's section (or its week header) to the
+  // top of the scroller on mount (#2091).
+  let scroller: HTMLElement | undefined = $state(undefined);
+  onMount(async () => {
+    await tick();
+    const target =
+      scroller?.querySelector(`[data-day="${todayKey}"]`) ??
+      scroller?.querySelector(`[data-week="${todayWeekKey}"]`);
+    target?.scrollIntoView({ block: 'start' });
+  });
+
+  function openItem(dayKey: string, item: DayItem): void {
+    // onSelectDay toggles: opening an item must not deselect its day.
+    if (dayKey !== selectedDay) onSelectDay(dayKey);
+    onOpenItem(item);
   }
 </script>
 
-<div class="agenda-view">
-  {#each days as day (day.key)}
-    <div
-      class="agenda-day-row"
-      class:today={day.key === todayKey}
-      class:selected={selectedDay === day.key}
-      role="button"
-      tabindex="0"
-      onclick={() => onSelectDay(day.key)}
-      onkeydown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelectDay(day.key);
-        }
-      }}
-    >
-      <div class="agenda-date-badge">
-        <span class="day-num">{day.date.getDate()}</span>
-        <span class="caption"
-          >{day.date.toLocaleDateString($locale, {
-            weekday: 'short',
-            month: 'short',
-          })}</span
+<div class="agenda-view" bind:this={scroller}>
+  {#if groups.length === 0}
+    <span class="caption agenda-empty">{$t('calendar.noEventsRange')}</span>
+  {/if}
+  {#each groups as group (group.weekKey)}
+    <section class="agenda-week">
+      <h3 class="agenda-week-head" data-week={group.weekKey}>
+        {#if group.weekKey === todayWeekKey}
+          <span>{$t('calendar.thisWeek')}</span>
+        {:else if group.weekKey === nextWeekKey}
+          <span>{$t('calendar.nextWeek')}</span>
+        {/if}
+        <span class="label">{weekRange(group.weekKey)}</span>
+      </h3>
+      {#each group.days as day (day.key)}
+        <div
+          class={['agenda-day', { today: day.key === todayKey, selected: selectedDay === day.key }]}
+          data-day={day.key}
         >
-        {#if showMetrics}
-          <DayBadges metrics={metricsByDay.get(day.key)} />
-        {/if}
-      </div>
-      <div class="agenda-day-items">
-        {#if day.items.length === 0 && (planByDay.get(day.key) ?? []).length === 0}
-          <span class="caption empty-agenda-day">{$t('calendar.noEventsDay')}</span>
-        {:else}
-          {#each day.items as item (item.id)}
-            <button
-              class="agenda-item-pill {priorityClass(item)}"
-              class:done={item.kind === 'task' && item.task.done}
-              title={item.location ? `${item.label} · ${item.location}` : item.label}
-              onclick={(e) => {
-                e.stopPropagation();
-                onOpenItem(item);
-              }}
-            >
-              {#if item.kind === 'google'}
-                <Lock size={9} class="lock-icon" />
-                <span class="chip-time caption">{item.allDay ? $t('calendar.allDay') : item.time}</span>
-                <span class="pill-title">{item.label}</span>
-              {:else}
-                <span class="priority-dot {priorityClass(item)}"></span>
-                {#if item.time}<span class="chip-time caption">{item.time}</span>{/if}
-                {#if item.task.recurrence !== 'NONE'}<Repeat size={9} class="recur-icon" />{/if}
-                <span class="pill-title">{item.label}</span>
-              {/if}
-            </button>
-          {/each}
-          {#each planByDay.get(day.key) ?? [] as sugg (sugg.task_id)}
-            <button
-              class="agenda-item-pill chip-ghost"
-              title={sugg.rationale || $t('calendar.planAcceptHint')}
-              onclick={(e) => {
-                e.stopPropagation();
-                onAcceptSuggestion(sugg);
-              }}
-            >
-              <Sparkles size={9} class="lock-icon" />
-              <span class="chip-time caption">{sugg.start_time}</span>
-              <span class="pill-title">{taskTitle(sugg.task_id)}</span>
-            </button>
-          {/each}
-        {/if}
-      </div>
-    </div>
+          <button
+            class="agenda-day-head"
+            onclick={() => onSelectDay(day.key)}
+            aria-pressed={selectedDay === day.key}
+          >
+            <span class="day-num">{day.date.getDate()}</span>
+            <span class="label">{day.date.toLocaleDateString($locale, { weekday: 'short' })}</span>
+            {#if day.key === todayKey}
+              <span class="today-tag label">{$t('calendar.today')}</span>
+            {/if}
+            {#if showMetrics}
+              <DayBadges metrics={metricsByDay.get(day.key)} />
+            {/if}
+          </button>
+          <div class="agenda-items">
+            {#each day.items as item (item.id)}
+              <DayItemCard {item} onOpen={() => openItem(day.key, item)} />
+            {/each}
+            {#each planByDay.get(day.key) ?? [] as sugg (sugg.task_id)}
+              <button
+                class="item-ghost"
+                title={sugg.rationale || $t('calendar.planAcceptHint')}
+                onclick={() => onAcceptSuggestion(sugg)}
+              >
+                <span class="agenda-time">{sugg.start_time}</span>
+                <Sparkles size={11}  />
+                <span class="agenda-title">{taskTitle(sugg.task_id)}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/each}
+    </section>
   {/each}
 </div>
 
@@ -122,139 +157,107 @@
   .agenda-view {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--s4);
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding-right: 4px;
+    padding-right: var(--s1);
   }
 
-  .agenda-day-row {
+  .agenda-empty {
+    padding: var(--s2) 0;
+  }
+
+  .agenda-week-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--elevated, rgba(255, 255, 255, 0.02));
-    cursor: pointer;
-    transition: all var(--t-fast) ease;
-  }
-
-  .agenda-day-row:hover {
-    background: var(--hover);
-  }
-
-  .agenda-day-row.today {
-    border-color: var(--xp);
-    background: color-mix(in srgb, var(--xp) 10%, transparent);
-  }
-
-  .agenda-day-row.selected {
-    border-color: var(--xp);
-    box-shadow: 0 0 0 1px var(--xp);
-  }
-
-  .agenda-date-badge {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-width: 56px;
-    padding: 4px;
-    border-radius: calc(var(--r) * 0.6);
+    align-items: baseline;
+    gap: var(--s2);
+    margin: 0;
+    padding: var(--s1) var(--s1) var(--s2);
     background: var(--surface);
-    border: 1px solid var(--border);
-    flex-shrink: 0;
-    gap: 2px;
-  }
-
-  .agenda-date-badge .day-num {
-    font-size: 15px;
-    font-weight: 700;
-    line-height: 1;
-  }
-
-  .agenda-date-badge .caption {
-    font-size: 10px;
-    text-transform: capitalize;
-  }
-
-  .agenda-day-items {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-    flex: 1;
-    min-height: 28px;
-  }
-
-  .empty-agenda-day {
-    font-style: italic;
-    opacity: 0.5;
-  }
-
-  .agenda-item-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    font-size: 11px;
-    max-width: 260px;
-    cursor: pointer;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+    font-weight: 600;
     color: var(--text-primary);
   }
 
-  .agenda-item-pill.done {
-    opacity: 0.55;
-    text-decoration: line-through;
+  .agenda-day {
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1fr);
+    gap: var(--s2);
+    padding: var(--s2) 0;
+    border-bottom: 1px solid var(--border-light);
+    /* keeps the today anchor clear of the sticky week header */
+    scroll-margin-top: 36px;
   }
 
-  .pill-title {
+  .agenda-day-head {
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: var(--s2) var(--s1);
+    border: 1px solid transparent;
+    border-radius: var(--r);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .agenda-day-head:hover {
+    background: var(--hover);
+  }
+
+  .agenda-day.selected .agenda-day-head {
+    border-color: var(--xp);
+  }
+
+  .day-num {
+    font-family: var(--font-mono);
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--text-primary);
+  }
+
+  .agenda-day.today .day-num,
+  .today-tag {
+    color: var(--xp);
+  }
+
+  .agenda-items {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    min-width: 0;
+  }
+
+  .item-ghost {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s2_5) var(--s3);
+    border: 1px dashed var(--accent);
+    border-radius: var(--r);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .agenda-time {
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .agenda-title {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .chip-time {
-    font-size: 9px;
-    opacity: 0.75;
-    flex-shrink: 0;
-  }
-
-  .lock-icon,
-  .recur-icon {
-    flex-shrink: 0;
-    opacity: 0.6;
-  }
-
-  .priority-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: currentColor;
-  }
-
-  .prio-low {
-    color: var(--text-muted);
-  }
-  .prio-medium {
-    color: var(--accent);
-  }
-  .prio-high {
-    color: #e08c3a;
-  }
-  .prio-urgent {
-    color: #d9534f;
-  }
-
-  .chip-ghost {
-    border: 1px dashed var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    color: var(--accent);
   }
 </style>

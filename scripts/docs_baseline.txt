@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Documentation drift baseline (#2000) — the ratchet list.
+#
+# Pre-existing documentation debt (tracked by #1986–#2008) pinned so CI fails
+# immediately on NEW drift while existing debt burns down incrementally.
+#
+# Format (one canonical entry per line, sorted):
+#   link <doc-path> -> <relative-target>
+#   path <doc-path> -> <path-reference>
+#   env <ENV_VAR_NAME>
+#
+# The list can only SHRINK: CI fails if an entry is added (new drift) and also
+# fails if a baselined issue is fixed without tightening this file.
+#
+# After fixing documented debt, regenerate this file:
+#     python3 scripts/check_docs.py --update
+path docs/I18N.md -> frontend/src/lib/i18n/

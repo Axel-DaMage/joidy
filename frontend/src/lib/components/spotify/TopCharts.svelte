@@ -99,8 +99,7 @@
   <div class="tc-header">
     <div class="tc-tabs" role="tablist">
       <button
-        class="tc-tab"
-        class:active={kind === 'artists'}
+        class={['tc-tab', { active: kind === 'artists' }]}
         role="tab"
         aria-selected={kind === 'artists'}
         onclick={() => pickKind('artists')}
@@ -108,8 +107,7 @@
         <Users size={13} /> {$t('spotify.topArtists')}
       </button>
       <button
-        class="tc-tab"
-        class:active={kind === 'tracks'}
+        class={['tc-tab', { active: kind === 'tracks' }]}
         role="tab"
         aria-selected={kind === 'tracks'}
         onclick={() => pickKind('tracks')}
@@ -120,8 +118,7 @@
     <div class="tc-ranges">
       {#each TIME_RANGES as r (r.value)}
         <button
-          class="tc-range"
-          class:active={timeRange === r.value}
+          class={['tc-range', { active: timeRange === r.value }]}
           onclick={() => pickRange(r.value)}>{$t(`spotify.${r.labelKey}`)}</button
         >
       {/each}
@@ -196,7 +193,7 @@
   .top-charts {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--r-lg, 12px);
+    border-radius: var(--r);
     padding: 14px;
     display: flex;
     flex-direction: column;

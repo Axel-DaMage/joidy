@@ -1,10 +1,48 @@
-# CI-only compose override (frontend-e2e job): bind-mount the runner's
-# node_modules into the frontend container instead of the anonymous volume.
-# The e2e job runs `npm ci` on the host before boot anyway — reusing it
-# skips the image->volume copy AND lets `vite optimize` pre-warm
-# node_modules/.vite so the dev server is ready in seconds.
+# CI-only compose override (frontend-e2e job and `make e2e-local`):
+# 1. Bind-mount the runner's node_modules into the frontend container instead
+#    of the anonymous volume so compose up skips the image->volume copy.
+# 2. Tighten container healthcheck polling intervals (without weakening upper
+#    bounds — retries are scaled up to keep >= 30s-60s ceilings) so depends_on
+#    gating (postgres -> api/ai-service/worker -> frontend) clears in ~1-2s
+#    instead of waiting on 5s-10s production intervals (#2136).
 services:
+  postgres:
+    healthcheck:
+      # Force TCP (-h 127.0.0.1) so pg_isready cannot match the temporary
+      # Unix-socket-only server used during fresh-volume initdb.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+      start_period: 5s
+
+  api:
+    healthcheck:
+      interval: 1s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+
+  ai-service:
+    healthcheck:
+      interval: 1s
+      timeout: 5s
+      retries: 60
+      start_period: 15s
+
+  worker:
+    healthcheck:
+      interval: 1s
+      timeout: 5s
+      retries: 60
+      start_period: 15s
+
   frontend:
     volumes:
       - ./frontend:/app
       - ./frontend/node_modules:/app/node_modules
+    healthcheck:
+      interval: 2s
+      timeout: 10s
+      retries: 30
+      start_period: 30s

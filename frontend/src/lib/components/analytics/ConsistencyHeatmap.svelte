@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { SvelteDate } from 'svelte/reactivity';
-  import { scaleQuantize } from 'd3';
+  import { scaleQuantize } from 'd3-scale';
   import { CalendarCheck } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
@@ -141,7 +141,7 @@
 <ChartCard title={$t('analyticsPage.slides.consistency')}>
   {#snippet icon()}<CalendarCheck size={13} />{/snippet}
 
-  <div class="hm-wrap" class:settled bind:clientWidth={wrapW} bind:clientHeight={wrapH}>
+  <div class={['hm-wrap', { settled }]} bind:clientWidth={wrapW} bind:clientHeight={wrapH}>
     <!-- Hover tooltip is a pointer enhancement; cells are not focusable on purpose
          (hundreds of tab stops) — the summary label + insights carry the same data. -->
     <!-- svelte-ignore a11y_mouse_events_have_key_events -->
@@ -164,7 +164,7 @@
         <div class="hm-week" style:--col={wi}>
           <span class="hm-month">{week.monthLabel}</span>
           {#each week.cells as cell (cell.key)}
-            <div class="hm-cell lv{levelOf(cell)}" class:future={cell.future} data-k={cell.key}></div>
+            <div class={['hm-cell', `lv${levelOf(cell)}`, { future: cell.future }]} data-k={cell.key}></div>
           {/each}
         </div>
       {/each}

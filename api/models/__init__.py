@@ -10,6 +10,7 @@ from .github import *
 from .goal import *
 from .google_calendar_event import *
 from .google_calendar_sync import *
+from .google_event_deletion import *
 from .google_token import *
 from .integration_token import *
 from .mood_entry import *
@@ -22,3 +23,4 @@ from .skill import *
 from .sync_state import *
 from .telegram_event import *
 from .usage_event import *
+from .vault_git import *

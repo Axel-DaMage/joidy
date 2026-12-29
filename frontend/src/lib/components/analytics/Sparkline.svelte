@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { scaleLinear, line, area, curveMonotoneX } from 'd3';
+  import { scaleLinear } from 'd3-scale';
+  import { line, area, curveMonotoneX } from 'd3-shape';
 
   // Tiny area sparkline used inside the KPI rail. Fills its container.
   const { values = [], color = 'var(--xp)' }: { values?: number[]; color?: string } = $props();

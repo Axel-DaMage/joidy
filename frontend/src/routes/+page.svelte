@@ -30,6 +30,7 @@
     clearGithubCache,
     type GithubCache,
   } from '$lib/utils/githubCache';
+  import { loadPref } from '$lib/utils/persistedState';
 
   import { logger } from '$lib/utils/logger';
 
@@ -227,9 +228,12 @@
     }
 
     const savedUserSettings = loadUserSettings();
-    const savedNotesUi = savedUserSettings.notesUi;
-    if (savedNotesUi?.panelWidth !== undefined) {
-      panelWidth = Number(savedNotesUi.panelWidth);
+    // Notes-list panel width, shared with the notes/streaks pages (#1673).
+    const savedPanelWidth = loadPref<number | undefined>('notes', 'panelWidth', undefined, {
+      isValid: (v) => Number.isFinite(Number(v)),
+    });
+    if (savedPanelWidth !== undefined) {
+      panelWidth = Number(savedPanelWidth);
     }
     const savedActivityTab = savedUserSettings.dashboard?.activityTab;
     if (savedActivityTab) {
@@ -330,9 +334,10 @@
     window.addEventListener('joidy:github-disconnected', refreshGithubFromEvent);
   });
 
-  // #1512 — without this, every SPA navigation back to `/` stacked another
-  // listener pair and connect events re-fetched the GitHub fan-out N times.
+  // #1512, #2024 — without this, every SPA navigation back to `/` stacked
+  // another listener set (beforeunload + github connect/disconnect).
   onDestroy(() => {
+    window.removeEventListener('beforeunload', handleBeforeUnload);
     window.removeEventListener('joidy:github-connected', refreshGithubFromEvent);
     window.removeEventListener('joidy:github-disconnected', refreshGithubFromEvent);
   });
@@ -398,11 +403,11 @@
   {:else if wid === 'pomodoro'}
     <PomodoroWidget />
   {:else if wid === 'quick-capture'}
-    <!-- quick-capture widget moved to notes page -->
+    <!-- Ignored if present in a persisted layout. -->
   {:else if wid === 'mood-tracker'}
     <MoodWidget />
   {:else if wid === 'recent-notes'}
-    <!-- recent-notes widget removed from dashboard per user request -->
+    <!-- Ignored if present in a persisted layout. -->
   {:else if wid === 'github-issues'}
     <GithubWidget
       accentColor={$accentColors[1]}

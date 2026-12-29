@@ -5,26 +5,26 @@ The callback persists the refresh token (encrypted) so users stay
 connected across restarts and returns a tiny HTML page that closes
 the popup window (#42 — one-click setup from Settings, GitHub-style).
 
-Token transport (#1461): data endpoints honor an explicit access-token
-override via the ``X-Google-Token`` header only — never a ``?token=`` query
-param, where credentials would leak into logs (same hardening as
-``X-Spotify-Token``/``X-Strava-Token``, #1372).
+Access tokens are resolved server-side from the stored, auto-refreshed
+grant — credentials never travel in query params or headers (#1461).
 """
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import Any
 
 import httpx
+from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from models.google_calendar_event import GoogleCalendarEvent
 from pydantic import BaseModel, Field
 from services import gmail_service as gms
 from services import google_calendar_service as gcs
 from services import google_service as gs
 from services import google_token_service as gts
-from services import oauth_flow, oauth_state
+from services import oauth_flow, oauth_state, task_google_sync
 from services.auth_service import get_current_user, get_current_user_or_internal
 from sqlalchemy.orm import Session
 
@@ -37,25 +37,23 @@ class GoogleAuthUrl(BaseModel):
     url: str
 
 
-class GoogleTokenResponse(BaseModel):
-    access_token: str
-    refresh_token: str | None = None
-    expires_in: int
-    token_type: str
-    scope: str | None = None
-
-
-class GoogleConnectCallback(BaseModel):
-    code: str
-    scope: str | None = None
-
-
 @router.get("/auth", response_model=GoogleAuthUrl, dependencies=[Depends(get_current_user)])
-def get_google_auth_url():
-    """Return the Google OAuth consent URL with a signed CSRF ``state`` (#1280)."""
+def get_google_auth_url(request: Request) -> Any:
+    """Return the Google OAuth consent URL with a signed CSRF ``state`` (#1280).
+
+    Public-client mode (#2235): when ``GOOGLE_REDIRECT_URI`` is not
+    configured, the redirect URI is derived from the incoming request
+    (loopback IP literal) and PKCE params ride inside the signed state —
+    a Google "Desktop app" client needs no client_secret at all.
+    """
     try:
-        state = oauth_state.generate_state("google")
-        url = gs.get_auth_url(state=state)
+        redirect_uri = settings.google_redirect_uri or oauth_flow.derive_redirect_uri(
+            str(request.base_url), "/integrations/google/callback"
+        )
+        verifier, challenge = gs.generate_pkce()
+        extra = gs.seal_flow_params(verifier, redirect_uri)
+        state = oauth_state.generate_state("google", extra=extra)
+        url = gs.get_auth_url(state=state, redirect_uri=redirect_uri, code_challenge=challenge)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"url": url}
@@ -67,7 +65,7 @@ async def google_oauth_callback(
     error: str = "",
     state: str = "",
     db: Session = Depends(get_db),
-):
+) -> Any:
     """Handle the OAuth callback from Google.
 
     This is hit by a browser redirect (no Bearer header available), so it must
@@ -84,6 +82,15 @@ async def google_oauth_callback(
         from routers.integrations.gmail import handle_gmail_connect_callback
 
         return await handle_gmail_connect_callback(code=code, error=error, state=state, db=db)
+    # PKCE flow params (#2235): the auth endpoint always seals the verifier
+    # and the exact redirect_uri inside the signed state — a state without
+    # them is stale/forged and rejected rather than exchanged without PKCE.
+    extra = oauth_state.get_state_extra(state, "google")
+    verifier, redirect_uri = gs.open_flow_params(extra) if extra else (None, None)
+    if not verifier or not redirect_uri:
+        return oauth_flow.callback_page(
+            ok=False, message="Estado OAuth inválido o expirado", status_code=403, provider="google"
+        )
     return await oauth_flow.run_callback(
         provider="google",
         provider_label="Google",
@@ -91,7 +98,7 @@ async def google_oauth_callback(
         error=error,
         state=state,
         db=db,
-        exchange=gs.exchange_code,
+        exchange=lambda c: gs.exchange_code(c, redirect_uri=redirect_uri, code_verifier=verifier),
         persist=_persist_tokens,
     )
 
@@ -99,7 +106,8 @@ async def google_oauth_callback(
 async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
     """Persist the exchanged Google tokens (refresh token encrypted) —
     extracted from the callback for the shared OAuth flow (#1530)."""
-    gts.store_tokens(
+    await asyncio.to_thread(
+        gts.store_tokens,
         db,
         access_token=tokens.get("access_token", ""),
         refresh_token=tokens.get("refresh_token"),
@@ -107,39 +115,11 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
         token_type=tokens.get("token_type", "Bearer"),
         scope=tokens.get("scope"),
     )
-
-
-@router.post("/connect")
-async def google_connect(
-    payload: GoogleConnectCallback,
-    db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
-):
-    """Exchange OAuth code and persist tokens in the database.
-
-    The refresh token is encrypted before storage.
-    """
-    try:
-        tokens = await gs.exchange_code(payload.code)
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(status_code=exc.response.status_code, detail="Google token exchange failed")
-    except RuntimeError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-    gts.store_tokens(
-        db,
-        access_token=tokens.get("access_token", ""),
-        refresh_token=tokens.get("refresh_token"),
-        expires_in=tokens.get("expires_in", 3600),
-        token_type=tokens.get("token_type", "Bearer"),
-        scope=tokens.get("scope"),
-    )
-
-    return {"status": "connected", "scope": tokens.get("scope")}
+    task_google_sync.flush_in_background()
 
 
 @router.get("/status", dependencies=[Depends(get_current_user)])
-async def google_status(db: Session = Depends(get_db)):
+async def google_status(db: Session = Depends(get_db)) -> Any:
     """Check if Google integration can produce a usable access token."""
     connected = await gts.has_valid_connection(db)
     return {"connected": connected}
@@ -149,7 +129,7 @@ async def google_status(db: Session = Depends(get_db)):
 def google_disconnect(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Disconnect Google integration — removes stored tokens."""
     gts.clear_tokens(db)
     return {"status": "disconnected"}
@@ -157,13 +137,12 @@ def google_disconnect(
 
 @router.get("/calendars")
 async def get_google_calendars(
-    google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
-    """List Google Calendars. Uses the stored token unless ``X-Google-Token`` overrides it."""
+) -> Any:
+    """List Google Calendars. Uses the stored token."""
     try:
-        return await gs.list_calendars(await _access_token(google_token, db))
+        return await gs.list_calendars(await _access_token(db))
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Google API error")
 
@@ -171,41 +150,38 @@ async def get_google_calendars(
 @router.get("/calendars/{calendar_id}/events")
 async def get_google_calendar_events(
     calendar_id: str,
-    google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
-    """List events from a Google Calendar. Uses the stored token unless ``X-Google-Token`` overrides it."""
+) -> Any:
+    """List events from a Google Calendar. Uses the stored token."""
     try:
-        return await gs.list_events(await _access_token(google_token, db), calendar_id)
+        return await gs.list_events(await _access_token(db), calendar_id)
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Google API error")
 
 
 @router.get("/tasks")
 async def get_google_task_lists(
-    google_token: str | None = Header(default=None, alias="X-Google-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
-    """List Google Tasks lists. Uses the stored token unless ``X-Google-Token`` overrides it."""
+) -> Any:
+    """List Google Tasks lists. Uses the stored token."""
     try:
-        return await gs.list_task_lists(await _access_token(google_token, db))
+        return await gs.list_task_lists(await _access_token(db))
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Google API error")
 
 
 @router.get("/gmail")
 async def get_google_gmail_messages(
-    google_token: str | None = Header(default=None, alias="X-Google-Token"),
     max_results: int = Query(default=10, ge=1, le=500),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
-    """List recent Gmail message summaries. Uses the stored token unless
-    ``X-Google-Token`` overrides it. Bare id/threadId stubs are hydrated with
-    real metadata fields — same fix as the dedicated gmail router (#1458)."""
-    access_token = await _access_token(google_token, db)
+) -> Any:
+    """List recent Gmail message summaries. Bare id/threadId stubs are
+    hydrated with real metadata fields — same fix as the dedicated gmail
+    router (#1458)."""
+    access_token = await _access_token(db)
     try:
         stubs = await gs.list_gmail_messages(access_token, max_results)
         return await gms.hydrate_message_stubs(access_token, [m for m in stubs if isinstance(m, dict)])
@@ -215,14 +191,13 @@ async def get_google_gmail_messages(
 
 @router.get("/contacts")
 async def get_google_contacts(
-    google_token: str | None = Header(default=None, alias="X-Google-Token"),
     page_size: int = 50,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
-    """List Google Contacts. Uses the stored token unless ``X-Google-Token`` overrides it."""
+) -> Any:
+    """List Google Contacts. Uses the stored token."""
     try:
-        return await gs.list_contacts(await _access_token(google_token, db), page_size)
+        return await gs.list_contacts(await _access_token(db), page_size)
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Google API error")
 
@@ -257,9 +232,10 @@ class GoogleCalendarSyncResult(BaseModel):
 async def google_calendar_status(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Sync status: last run, cached calendars and event count."""
-    status = gcs.get_sync_status(db)
+    status = await asyncio.to_thread(gcs.get_sync_status, db)
+    status["pending_changes"] = await asyncio.to_thread(task_google_sync.pending_count, db)
     status["connected"] = await gts.has_valid_connection(db)
     return status
 
@@ -268,9 +244,11 @@ async def google_calendar_status(
 async def google_calendar_sync(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user_or_internal),
-):
-    """Sync all selected Google Calendars into the local cache."""
+) -> Any:
+    """Send queued task changes to Google, then sync all selected calendars
+    into the local cache."""
     try:
+        await asyncio.to_thread(task_google_sync.flush_pending, db)
         return await gcs.sync_all(db)
     except RuntimeError as exc:
         raise HTTPException(status_code=401, detail=str(exc))
@@ -285,7 +263,7 @@ def google_calendar_events(
     calendar_id: str | None = Query(default=None),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Read cached calendar events. Served locally — no Google API call."""
     events: list[GoogleCalendarEvent] = gcs.get_cached_events(db, start, end, calendar_id)
     colors = gcs.effective_colors(db, events)
@@ -307,13 +285,10 @@ def google_calendar_events(
     ]
 
 
-async def _access_token(token: str | None, db: Session) -> str:
-    """Resolve the access token: an explicit ``X-Google-Token`` header wins,
-    else the stored/auto-refreshed token. The override arrives by header
-    only — credentials never travel in the query string (#1461)."""
+async def _access_token(db: Session) -> str:
+    """Resolve the stored/auto-refreshed Google access token."""
     return await oauth_flow.resolve_access_token(
         db,
-        header_token=token,
         get_stored=gts.get_valid_access_token,
         not_connected_detail="Google no está conectado",
     )
@@ -346,9 +321,9 @@ async def google_calendar_create_event(
     body: GoogleEventWriteIn,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Create a Google Calendar event from joidy (write-back, #1233)."""
-    token = await _access_token(None, db)
+    token = await _access_token(db)
     try:
         created = await gcs.create_google_event(
             db,
@@ -382,9 +357,9 @@ async def google_calendar_update_event(
     calendar_id: str = Query(default="primary"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Patch a Google Calendar event from joidy (write-back, #1233)."""
-    token = await _access_token(None, db)
+    token = await _access_token(db)
     patch = body.model_dump(exclude_unset=True, exclude_none=True)
     # Translate joidy field names to Google's payload keys (#1658).
     if "color_id" in patch:
@@ -412,9 +387,9 @@ async def google_calendar_delete_event(
     calendar_id: str = Query(default="primary"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
-):
+) -> Any:
     """Delete a Google Calendar event from joidy (write-back, #1233)."""
-    token = await _access_token(None, db)
+    token = await _access_token(db)
     try:
         await gcs.delete_google_event(db, token, calendar_id, google_event_id)
     except gcs.GoogleReconsentRequired as exc:

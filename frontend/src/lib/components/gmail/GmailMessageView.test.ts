@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, cleanup } from '@testing-library/svelte';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, cleanup, waitFor } from '@testing-library/svelte';
 import type { GmailMessage } from '$lib/api';
 import GmailMessageView from './GmailMessageView.svelte';
 
@@ -11,6 +11,21 @@ vi.mock('$lib/utils/gmail', async (importOriginal) => {
     ...actual,
     downloadGmailAttachment: vi.fn().mockResolvedValue(undefined),
   };
+});
+
+// jsdom lacks working object-URL plumbing (vitest's shim throws on jsdom
+// Blobs) — stub it unconditionally so the frame pipeline can run.
+const realCreateObjectURL = URL.createObjectURL;
+const realRevokeObjectURL = URL.revokeObjectURL;
+
+beforeEach(() => {
+  URL.createObjectURL = vi.fn(() => 'blob:mock-frame');
+  URL.revokeObjectURL = vi.fn();
+});
+
+afterEach(() => {
+  URL.createObjectURL = realCreateObjectURL;
+  URL.revokeObjectURL = realRevokeObjectURL;
 });
 
 function makeMessage(overrides: Partial<GmailMessage> = {}): GmailMessage {
@@ -67,7 +82,7 @@ describe('GmailMessageView', () => {
     );
   });
 
-  it('sanitizes hostile body_html before rendering (XSS)', () => {
+  it('renders body_html inside a sandboxed iframe, never as {@html}', async () => {
     const { container } = renderView(
       makeMessage({
         body_html:
@@ -76,10 +91,17 @@ describe('GmailMessageView', () => {
           '<a href="javascript:window.__pwned=1">bad</a>',
       }),
     );
+    const frame = await waitFor(() => {
+      const el = container.querySelector('iframe.gmail-frame');
+      expect(el).not.toBeNull();
+      return el as HTMLIFrameElement;
+    });
+    expect(frame.getAttribute('sandbox')).not.toContain('allow-scripts');
+    // Nothing sender-controlled lands in the app DOM itself.
     expect(container.querySelector('script')).toBeNull();
     expect(container.innerHTML).not.toContain('onerror');
     expect(container.innerHTML).not.toContain('javascript:');
-    expect(container.querySelector('.gmail-body')?.innerHTML).toContain('safe');
+    expect(container.innerHTML).not.toContain('>safe<');
   });
 
   it('lists attachments with download buttons', () => {
@@ -92,11 +114,74 @@ describe('GmailMessageView', () => {
             mime_type: 'application/pdf',
             size: 2048,
             part_id: '1',
+            content_id: null,
           },
         ],
       }),
     );
     expect(getByText('factura.pdf')).toBeTruthy();
     expect(getByText('2.0 KB')).toBeTruthy();
+  });
+
+  it('hides the back button when showBack=false (desktop reading pane)', () => {
+    const { container } = render(GmailMessageView, {
+      message: makeMessage(),
+      canModify: true,
+      canSend: true,
+      showBack: false,
+      onBack: () => {},
+      onArchive: () => {},
+      onTrash: () => {},
+      onUntrash: () => {},
+      onToggleRead: () => {},
+      onReply: () => {},
+    });
+    expect(container.querySelector('.back-btn')).toBeNull();
+    cleanup();
+
+    const withBack = renderView(makeMessage());
+    expect(withBack.container.querySelector('.back-btn')).not.toBeNull();
+  });
+
+  it('renders an interactive star only when canStar and onToggleStar are set (#2090)', () => {
+    const withStar = render(GmailMessageView, {
+      message: makeMessage({ label_ids: ['INBOX', 'STARRED'] }),
+      canModify: true,
+      canSend: true,
+      canStar: true,
+      showBack: true,
+      onBack: () => {},
+      onArchive: () => {},
+      onTrash: () => {},
+      onUntrash: () => {},
+      onToggleRead: () => {},
+      onToggleStar: () => {},
+      onReply: () => {},
+    });
+    expect(withStar.container.querySelector('.star-toggle')).not.toBeNull();
+    cleanup();
+
+    const withoutStar = renderView(makeMessage({ label_ids: ['INBOX', 'STARRED'] }));
+    expect(withoutStar.container.querySelector('.star-toggle')).toBeNull();
+  });
+
+  it('offers a forward action only when onForward is provided', () => {
+    const { container } = render(GmailMessageView, {
+      message: makeMessage(),
+      canModify: true,
+      canSend: true,
+      onBack: () => {},
+      onArchive: () => {},
+      onTrash: () => {},
+      onUntrash: () => {},
+      onToggleRead: () => {},
+      onReply: () => {},
+      onForward: () => {},
+    });
+    expect(container.querySelector('.fwd-btn')).not.toBeNull();
+    cleanup();
+
+    const without = renderView(makeMessage());
+    expect(without.container.querySelector('.fwd-btn')).toBeNull();
   });
 });

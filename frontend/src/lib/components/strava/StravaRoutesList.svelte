@@ -71,7 +71,7 @@
   {:else}
     <div class="routes-grid">
       {#each routes as route (route.id)}
-        {@const d = routePath(route)}
+        {const d = $derived(routePath(route))}
         <div class="route-card">
           <div class="route-map">
             {#if d}
@@ -128,7 +128,7 @@
     gap: 10px;
     padding: 10px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r);
     background: var(--surface);
     align-items: center;
   }
@@ -137,7 +137,7 @@
     flex-shrink: 0;
     width: 120px;
     height: 56px;
-    border-radius: 8px;
+    border-radius: var(--r);
     border: 1px solid var(--border-light);
     background: var(--bg);
     overflow: hidden;

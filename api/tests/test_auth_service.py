@@ -10,7 +10,7 @@ from unittest import mock
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 import jwt
@@ -26,11 +26,10 @@ from services.auth_service import (
     create_refresh_token,
     get_current_user_id,
     hash_password,
-    is_plaintext_stored_password,
     verify_internal_token,
     verify_password,
     verify_token,
-    warn_if_plaintext_auth_password,
+    warn_if_unusable_auth_password,
 )
 
 
@@ -41,10 +40,12 @@ class PasswordTest(unittest.TestCase):
         self.assertTrue(verify_password("s3cret", h))
         self.assertFalse(verify_password("wrong", h))
 
-    def test_verify_plaintext_backward_compat(self):
-        # Stored plaintext (legacy) still verifies with exact match.
-        self.assertTrue(verify_password("plain", "plain"))
+    def test_verify_plaintext_rejected(self):
+        # #2246: the deprecated plaintext fallback is gone — a non-bcrypt
+        # stored value authenticates nobody, not even an exact match.
+        self.assertFalse(verify_password("plain", "plain"))
         self.assertFalse(verify_password("plain", "other"))
+        self.assertFalse(verify_password("", ""))
 
     def test_stored_hash_is_not_a_password(self):
         # Regression for #1275 (pass-the-hash): the stored bcrypt hash must
@@ -73,10 +74,12 @@ class EscapedBcryptStoredPasswordTest(unittest.TestCase):
         self.assertFalse(verify_password(escaped.replace("$$", "$"), escaped))
         self.assertFalse(verify_password("wrong", escaped))
 
-    def test_is_plaintext_false_for_escaped_bcrypt(self):
-        self.assertFalse(is_plaintext_stored_password(self._escaped()))
+    def test_escaped_bcrypt_counts_as_bcrypt(self):
+        from services.auth_service import _stored_password_is_bcrypt
 
-    def test_no_plaintext_warning_for_escaped_bcrypt(self):
+        self.assertTrue(_stored_password_is_bcrypt(self._escaped()))
+
+    def test_no_unusable_warning_for_escaped_bcrypt(self):
         escaped = self._escaped()
         with (
             mock.patch(
@@ -85,13 +88,14 @@ class EscapedBcryptStoredPasswordTest(unittest.TestCase):
             ),
             self.assertNoLogs("services.auth_service", level="WARNING"),
         ):
-            warn_if_plaintext_auth_password()
+            warn_if_unusable_auth_password()
 
 
-class PlaintextPasswordWarningTest(unittest.TestCase):
-    """#1265: a plaintext AUTH_PASSWORD must produce a loud startup warning.
+class UnusablePasswordWarningTest(unittest.TestCase):
+    """#2246: a non-bcrypt AUTH_PASSWORD must produce a loud startup warning —
+    it cannot authenticate anyone now that verify_password is bcrypt-only.
 
-    The lifespan calls ``warn_if_plaintext_auth_password`` at boot; these
+    The lifespan calls ``warn_if_unusable_auth_password`` at boot; these
     tests cover the helper directly so the warning contract is pinned
     without booting the app.
     """
@@ -104,10 +108,10 @@ class PlaintextPasswordWarningTest(unittest.TestCase):
             ),
             self.assertLogs("services.auth_service", level="WARNING") as logs,
         ):
-            warn_if_plaintext_auth_password()
+            warn_if_unusable_auth_password()
         self.assertTrue(
-            any("PLAINTEXT" in line for line in logs.output),
-            f"expected a plaintext warning, got: {logs.output}",
+            any("bcrypt" in line for line in logs.output),
+            f"expected an unusable-password warning, got: {logs.output}",
         )
 
     def test_bcrypt_stored_value_does_not_warn(self):
@@ -119,7 +123,7 @@ class PlaintextPasswordWarningTest(unittest.TestCase):
             ),
             self.assertNoLogs("services.auth_service", level="WARNING"),
         ):
-            warn_if_plaintext_auth_password()
+            warn_if_unusable_auth_password()
 
     def test_unset_password_does_not_warn(self):
         with (
@@ -129,12 +133,14 @@ class PlaintextPasswordWarningTest(unittest.TestCase):
             ),
             self.assertNoLogs("services.auth_service", level="WARNING"),
         ):
-            warn_if_plaintext_auth_password()
+            warn_if_unusable_auth_password()
 
-    def test_is_plaintext_stored_password(self):
-        self.assertTrue(is_plaintext_stored_password("hunter2"))
-        self.assertFalse(is_plaintext_stored_password(""))
-        self.assertFalse(is_plaintext_stored_password(hash_password("s3cret")))
+    def test_stored_password_is_bcrypt(self):
+        from services.auth_service import _stored_password_is_bcrypt
+
+        self.assertFalse(_stored_password_is_bcrypt("hunter2"))
+        self.assertFalse(_stored_password_is_bcrypt(""))
+        self.assertTrue(_stored_password_is_bcrypt(hash_password("s3cret")))
 
 
 class TokenTest(unittest.TestCase):

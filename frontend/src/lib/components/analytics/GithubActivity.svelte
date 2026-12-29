@@ -1,11 +1,13 @@
 <script lang="ts">
   import { SvelteDate } from 'svelte/reactivity';
-  import { scaleBand, scaleLinear, stack, max, type SeriesPoint } from 'd3';
+  import { max } from 'd3-array';
+  import { scaleBand, scaleLinear } from 'd3-scale';
+  import { stack, type SeriesPoint } from 'd3-shape';
   import { GitPullRequest } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import ChartTooltip from './ChartTooltip.svelte';
   import type { AnalyticsOverview } from '$lib/api';
-  import { parseLocalDate } from '$lib/utils/date';
+  import { parseLocalDate, localDayKey } from '$lib/utils/date';
   import { getLocale } from '$lib/stores/locale';
   import { t } from 'svelte-i18n';
 
@@ -56,7 +58,7 @@
     return GHOST.map(([pushes, pull_requests, issues, comments], i) => {
       const d = new SvelteDate(monday);
       d.setDate(monday.getDate() - (GHOST.length - 1 - i) * 7);
-      return { week_start: d.toISOString().slice(0, 10), pushes, pull_requests, issues, comments };
+      return { week_start: localDayKey(d), pushes, pull_requests, issues, comments };
     });
   });
   const weeks = $derived(showGhost ? ghostWeeks : real);
@@ -146,7 +148,7 @@
         height={H}
         role="img"
         aria-label={$t('analyticsPage.slides.github')}
-        class:ghost={showGhost}
+        class={{ ghost: showGhost }}
       >
         {#each yTicks as tv (tv)}
           <line x1={M.left} x2={W - M.right} y1={y(tv)} y2={y(tv)} class="grid-line" />
@@ -155,10 +157,10 @@
         <line x1={M.left} x2={W - M.right} y1={H - M.bottom} y2={H - M.bottom} class="axis" />
 
         {#each series as s (s.key)}
-          {@const key = s.key as (typeof KEYS)[number]}
+          {const key = $derived(s.key as (typeof KEYS)[number])}
           {#each s as seg (seg.data.week_start)}
-            {@const i = weeks.indexOf(seg.data)}
-            {@const p = seg as SeriesPoint<WeekRow>}
+            {const i = $derived(weeks.indexOf(seg.data))}
+            {const p = $derived(seg as SeriesPoint<WeekRow>)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <rect
               x={x(i)}

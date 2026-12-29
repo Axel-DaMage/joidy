@@ -76,8 +76,7 @@
       </div>
       <div class="header-actions">
         <button
-          class="header-action-btn"
-          class:active={showArchived}
+          class={['header-action-btn', { active: showArchived }]}
           onclick={onToggleArchive}
           title={showArchived ? $t('streakList.showActive') : $t('streakList.showArchived')}
           aria-label={showArchived
@@ -103,11 +102,17 @@
     </div>
   </div>
 
-  <div class="list-body">
+  <div class="list-body" aria-busy={loading}>
     {#if error}
       <div class="error-msg">{error}</div>
     {:else if loading}
-      <div class="empty-state mono">{$t('streakList.loading')}</div>
+      <div class="list-skeleton" role="status">
+        <span class="visually-hidden">{$t('streakList.loading')}</span>
+        {#each [0, 1, 2, 3, 4] as i (i)}
+          <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
+          <div class="streak-skeleton-row m-skeleton" aria-hidden="true"></div>
+        {/each}
+      </div>
     {:else if filteredStreaks.length === 0}
       <EmptyState
         message={$t('streakList.emptyMessage')}
@@ -174,7 +179,7 @@
     width: 32px; height: 32px;
     display: flex; align-items: center; justify-content: center;
     background: var(--xp); color: var(--xp-contrast-text, var(--bg));
-    border: 1px solid var(--xp); border-radius: 8px;
+    border: 1px solid var(--xp); border-radius: var(--r);
     cursor: pointer;
   }
   .new-btn:hover { opacity: 0.85; transform: scale(1.05); }
@@ -183,7 +188,7 @@
     width: 32px; height: 32px;
     display: flex; align-items: center; justify-content: center;
     background: var(--surface); color: var(--text-primary);
-    border: 1px solid var(--border); border-radius: 8px;
+    border: 1px solid var(--border); border-radius: var(--r);
     cursor: pointer; transition: all 0.15s;
   }
   .header-action-btn:hover { background: var(--elevated); border-color: var(--text-muted); transform: scale(1.05); }
@@ -193,7 +198,7 @@
     display: flex; align-items: center; gap: 8px;
     padding: 6px 10px;
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 6px; color: var(--text-muted);
+    border-radius: var(--r); color: var(--text-muted);
     transition: border-color 0.15s;
   }
   .search-row:focus-within { border-color: var(--text-muted); }
@@ -215,5 +220,16 @@
   .streak-slot {
     flex-shrink: 0;
     min-width: 0;
+  }
+  .list-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* Gradient sweep + border-radius come from the shared `m-skeleton`
+     utility (app.css); this class only keeps the geometry. */
+  .streak-skeleton-row {
+    height: 54px;
+    flex-shrink: 0;
   }
 </style>

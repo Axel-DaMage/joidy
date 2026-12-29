@@ -16,7 +16,7 @@ from time import monotonic
 from typing import Any
 
 from config import settings
-from models.gamification import StreakRecord, UserStats, XPEvent
+from models.gamification import UserStats, XPEvent
 from repositories import ConfigRepository, StreakRecordRepository, UserStatsRepository, XPEventRepository
 from services.response_cache import invalidate_cache_groups
 from services.timezone_utils import get_logical_today, get_ritual_cutoff_hour, get_user_tz
@@ -121,7 +121,7 @@ def load_config_from_db(db: Session) -> dict[str, str]:
     try:
         config = ConfigRepository(db).get_all_as_dict()
     except Exception:
-        logger.warning("Failed to load system_config from DB, using defaults")
+        logger.warning("Failed to load system_config from DB, using defaults", exc_info=True)
         return {}
     _db_config_cache = (now, config)
     return config
@@ -421,7 +421,13 @@ class GamificationResult:
 
 
 def _get_or_create_stats(db: Session) -> UserStats:
-    return UserStatsRepository(db).get_or_create()
+    # Row lock (#2138): every mutation of the shared UserStats row goes
+    # through this read, so concurrent process_event / consume_streak_freeze
+    # calls serialize on SELECT ... FOR UPDATE instead of silently losing
+    # each other's deltas. All ledger writes (total_xp, streak fields,
+    # freeze counters, StreakRecord rows) commit inside the same
+    # transaction while the lock is held, so they are covered transitively.
+    return UserStatsRepository(db).get_or_create(for_update=True)
 
 
 def level_snapshot(total_xp: int, db: Session | None = None) -> tuple[int, int | None, float]:
@@ -541,9 +547,8 @@ def _below_substance_floor(event_type: str, metadata: dict, cfg: EconomyConfig) 
 
     - ``note_created`` / creation-time ``tag_added``: ``content_length`` of
       the note. Trivial notes mint nothing — and neither do their tags.
-    - ``note_edited``: ``delta_chars`` (``abs`` content-length change). The
-      edit-delta rule used to live in ``note_service``; it is enforced here
-      so every caller shares one threshold.
+    - ``note_edited``: ``delta_chars`` (``abs`` content-length change). Enforced
+      here so every caller shares one threshold.
 
     Events that do not carry the metadata (e.g. ``tag_added`` from the tags
     router) are not floored — substance only applies where it was measured.
@@ -658,9 +663,8 @@ def process_event(
     if dedup_key is not None and xp_events.find_by_dedup_key(event_type, dedup_key) is not None:
         return _result_from_stats(stats, "Evento ya registrado", db)
 
-    # Endgame cap (#1828): the old 60k hard ceiling is gone — progression is
-    # bounded by the level curve instead, and only the max level stops
-    # further awards.
+    # Endgame cap (#1828): progression is bounded by the level curve; only
+    # reaching max_level stops further awards.
     if level_snapshot(stats.total_xp, db)[0] >= cfg.max_level:
         return _result_from_stats(stats, "¡Nivel máximo alcanzado! 🌟", db)
 
@@ -718,10 +722,12 @@ def process_event(
             trigger_note_id = metadata.get("note_id")
             attributed_meta = {"note_id": trigger_note_id} if trigger_note_id is not None else {}
             # Record activity for this day; the first-of-day daily bonus is
-            # the "first meaningful event" reward.
-            existing = StreakRecordRepository(db).get_today()
-            if not existing:
-                StreakRecordRepository(db).add(StreakRecord(activity_date=today, xp_earned=xp))
+            # the "first meaningful event" reward. get_or_create_today is
+            # race-safe (#2139): a concurrent insert under the unique
+            # activity_date constraint yields the winner's row and skips
+            # the bonus instead of raising IntegrityError.
+            _record, created_today = StreakRecordRepository(db).get_or_create_today(xp_earned=xp)
+            if created_today:
                 daily_xp = xp_for("daily_activity", db, 15)
                 stats.total_xp += daily_xp
                 xp += daily_xp
@@ -772,8 +778,8 @@ def process_event(
             broadcast_xp_gained(xp, stats.total_xp, level=new_level)
         if streak_changed:
             broadcast_streak_updated(new_streak)
-    except Exception as e:
-        logger.error(f"Failed to broadcast gamification event: {e}")
+    except Exception:
+        logger.exception("Failed to broadcast gamification event")
 
     return GamificationResult(
         xp_awarded=xp,
@@ -841,8 +847,8 @@ def consume_streak_freeze(db: Session) -> dict:
     stats.streak_freezes = stock - 1
     stats.streak_freezes_used = (stats.streak_freezes_used or 0) + 1
     stats.last_activity_date = today
-    if not StreakRecordRepository(db).get_today():
-        StreakRecordRepository(db).add(StreakRecord(activity_date=today, xp_earned=0))
+    # Race-safe under the activity_date unique constraint (#2139).
+    StreakRecordRepository(db).get_or_create_today(xp_earned=0)
     XPEventRepository(db).add(
         XPEvent(
             event_type="streak_freeze_consumed",

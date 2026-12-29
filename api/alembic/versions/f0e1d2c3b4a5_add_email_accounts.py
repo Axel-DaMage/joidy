@@ -74,7 +74,7 @@ def _maybe_decrypt(fernet: Fernet, value: str | None) -> str | None:
         return value
 
 
-def _migrate_google_token(conn, fernet: Fernet) -> None:
+def _migrate_google_token(conn: sa.Connection, fernet: Fernet) -> None:
     """Copy the single google_tokens row into a gmail email_accounts row and
     move the legacy gmail_watch_state config onto it."""
     row = (

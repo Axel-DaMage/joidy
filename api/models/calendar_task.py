@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from enum import Enum as PyEnum
 
 from database import Base
@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     Time,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -52,8 +53,8 @@ class CalendarTask(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
-    start_time: Mapped[datetime | None] = mapped_column(Time, nullable=True)
-    end_time: Mapped[datetime | None] = mapped_column(Time, nullable=True)
+    start_time: Mapped[time | None] = mapped_column(Time, nullable=True)
+    end_time: Mapped[time | None] = mapped_column(Time, nullable=True)
     priority: Mapped[CalendarTaskPriority] = mapped_column(
         Enum(CalendarTaskPriority, name="calendar_task_priority"),
         nullable=False,
@@ -68,6 +69,8 @@ class CalendarTask(Base):
         default=CalendarTaskSource.JOIDY,
     )
     google_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # True while Google has not received the latest state of this task.
+    google_sync_pending: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     color: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # Recurring tasks (#1238): completing a scheduled non-goal task spawns the
     # next occurrence. NONE disables spawning entirely.
@@ -100,6 +103,7 @@ class CalendarTask(Base):
         Index("ix_calendar_tasks_done", "done"),
         Index("ix_calendar_tasks_start_time", "start_time"),
         Index("ix_calendar_tasks_created_at", "created_at"),
+        Index("ix_calendar_tasks_google_sync_pending", "google_sync_pending"),
     )
 
     def __repr__(self) -> str:  # pragma: no cover

@@ -767,3 +767,135 @@ def test_ai_chat_stream_upstream_error_event_marks_session(mock_client_cls, clie
     assert session is not None
     assert [m["role"] for m in session.messages] == ["user", "assistant"]
     assert session.messages[1].get("error") is True
+
+
+# --- AI-service failure observability (#2048) --------------------------------
+
+
+@patch("routers.ai.http_client")
+def test_ai_classify_failure_logs_warning_with_correlation_id_and_increments_metric(
+    mock_client_cls, client: TestClient, caplog
+):
+    """#2048: /ai/classify graceful degradation must emit a WARNING with the
+    correlation ID and increment ``ai_service_failures_total`` while preserving
+    the 200 unavailable UX contract."""
+    import logging
+
+    import httpx
+    from middleware.metrics import ai_service_failures_total
+
+    mock_instance = MagicMock()
+    mock_instance.post = AsyncMock(side_effect=httpx.ConnectError("ai-service down"))
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_client_cls.return_value = mock_instance
+
+    before = ai_service_failures_total.labels(endpoint="classify", error_type="ConnectError")._value.get()
+    cid = "cid-classify-2048"
+
+    with caplog.at_level(logging.WARNING, logger="routers.ai"):
+        resp = client.post(
+            "/ai/classify",
+            json={"note_id": 42, "content": "test note", "existing_tags": []},
+            headers={"X-Request-ID": cid},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "unavailable", "note_id": 42, "suggestions": []}
+    assert any(
+        r.levelno == logging.WARNING and cid in r.getMessage() and "/classify" in r.getMessage() for r in caplog.records
+    )
+    after = ai_service_failures_total.labels(endpoint="classify", error_type="ConnectError")._value.get()
+    assert after == before + 1
+
+    metrics_resp = client.get("/metrics")
+    assert metrics_resp.status_code == 200
+    assert "ai_service_failures_total" in metrics_resp.text
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload", "endpoint_label", "expected_key", "expected_value"),
+    [
+        ("GET", "/ai/usage", None, "usage", "ai_status", "unavailable"),
+        ("POST", "/ai/cluster", None, "cluster", "error", "AI service unreachable"),
+        ("POST", "/ai/daily-recap", None, "daily-recap", "status", "unavailable"),
+        (
+            "POST",
+            "/ai/plan-suggest",
+            {"week_start": "2026-04-06", "week_end": "2026-04-12"},
+            "plan-suggest",
+            "reason",
+            "unavailable",
+        ),
+    ],
+)
+@patch("routers.ai.http_client")
+def test_ai_degraded_endpoints_log_warning_and_increment_metric(
+    mock_client_cls,
+    client: TestClient,
+    caplog,
+    method: str,
+    path: str,
+    payload: dict | None,
+    endpoint_label: str,
+    expected_key: str,
+    expected_value: str,
+):
+    """#2048: every gracefully-degrading AI route logs a WARNING with correlation
+    ID and increments ``ai_service_failures_total``."""
+    import logging
+
+    import httpx
+    from middleware.metrics import ai_service_failures_total
+
+    mock_instance = MagicMock()
+    mock_instance.get = AsyncMock(side_effect=httpx.ReadTimeout("timed out"))
+    mock_instance.post = AsyncMock(side_effect=httpx.ReadTimeout("timed out"))
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_client_cls.return_value = mock_instance
+
+    before = ai_service_failures_total.labels(endpoint=endpoint_label, error_type="ReadTimeout")._value.get()
+    cid = f"cid-{endpoint_label}-2048"
+
+    with caplog.at_level(logging.WARNING, logger="routers.ai"):
+        if method == "GET":
+            resp = client.get(path, headers={"X-Request-ID": cid})
+        else:
+            resp = client.post(path, json=payload, headers={"X-Request-ID": cid})
+
+    assert resp.status_code == 200
+    assert resp.json()[expected_key] == expected_value
+    assert any(
+        r.levelno == logging.WARNING and cid in r.getMessage() and f"/{endpoint_label}" in r.getMessage()
+        for r in caplog.records
+    )
+    after = ai_service_failures_total.labels(endpoint=endpoint_label, error_type="ReadTimeout")._value.get()
+    assert after == before + 1
+
+
+@patch("routers.ai.http_client")
+def test_ai_chat_stream_non_200_logs_warning_and_increments_metric(mock_client_cls, client: TestClient, caplog):
+    """#2048: non-200 upstream response on /ai/chat/stream logs WARNING + metric."""
+    import logging
+
+    from middleware.metrics import ai_service_failures_total
+
+    mock_client_cls.side_effect = _mock_streaming_httpx([], status_code=503)
+    before = ai_service_failures_total.labels(endpoint="chat/stream", error_type="HTTPStatusError")._value.get()
+    cid = "cid-stream-2048"
+
+    with caplog.at_level(logging.WARNING, logger="routers.ai"):
+        resp = client.post(
+            "/ai/chat/stream",
+            json={"messages": [{"role": "user", "content": "hola"}]},
+            headers={"X-Request-ID": cid},
+        )
+
+    assert resp.status_code == 200
+    assert "event: error" in resp.text
+    assert any(
+        r.levelno == logging.WARNING and cid in r.getMessage() and "503" in r.getMessage() for r in caplog.records
+    )
+    after = ai_service_failures_total.labels(endpoint="chat/stream", error_type="HTTPStatusError")._value.get()
+    assert after == before + 1

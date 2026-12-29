@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/joidy-mark.svg" alt="Joidy" width="72">
+</p>
+
 # Joidy - Documentación Completa
 
 ## Metadata
@@ -31,7 +35,7 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | # | Documento | Descripción |
 |---|-----------|-------------|
 | 1 | [Arquitectura](architecture.md) | Visión general del sistema, servicios, base de datos y comunicación |
-| 2 | [API Reference](api.md) | Endpoints completos, modelos de datos, códigos de respuesta |
+| 2 | [API Reference](api.md) | Autenticación, índice de endpoints generado desde OpenAPI, códigos de respuesta |
 | 3 | [Base de Datos](database.md) | Esquema de tablas, modelos ORM, migraciones, índices |
 | 4 | [Frontend](frontend.md) | Rutas, componentes, stores, API client, estilos |
 | 5 | [Worker](worker.md) | Vault watcher, daily writer, tareas asíncronas |
@@ -46,7 +50,7 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | # | Documento | Descripción |
 |---|-----------|-------------|
 | 11 | [Accesibilidad](A11Y.md) | Criterios WCAG 2.1 AA, patrones a11y aplicados en el frontend |
-| 12 | [Internacionalización](I18N.md) | Estado actual del i18n y estrategia para multi-idioma |
+| 12 | [Internacionalización](I18N.md) | svelte-i18n: catálogos `locales/<lang>/common.json`, claves y cómo añadir idiomas |
 | 13 | [Guía de Estilo](STYLE_GUIDE.md) | Convenciones de código para frontend y backend |
 | 14 | [Monitoring](MONITORING.md) | Métricas Prometheus, endpoint `/metrics`, Grafana |
 | 15 | [Comunidad](COMMUNITY.md) | Canales de participación, contribuciones, código de conducta |
@@ -58,7 +62,7 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 19 | [ADRs](adr/README.md) | Índice de Architecture Decision Records (0001–0006) |
+| 19 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
 
 ---
 
@@ -73,7 +77,7 @@ make start
 ### Windows
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File start.ps1
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 ```
 
 ---

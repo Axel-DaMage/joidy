@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     ai_service_url: str = "http://ai-service:8002"
     ai_service_enabled: bool = True  # Set to false in production to skip AI calls
     worker_url: str = "http://worker:8001"
+    yjs_url: str = "http://yjs:8003"
     secret_key: str = ""
     internal_secret: str = ""  # Shared secret for API → ai-service auth
     internal_api_token: str = ""  # Dedicated service token for worker → API auth (#1275)
@@ -42,6 +43,12 @@ class Settings(BaseSettings):
     # Per-repo secrets generated during webhook setup take precedence; when
     # neither is configured the webhook endpoint fails closed (#1318).
     github_webhook_secret: str = ""
+
+    # Vault Git Sync (#768): comma-separated allowlist of git remote hosts; a
+    # bare entry also matches its subdomains. Enforced at link time here and
+    # again by the worker before every remote op — the worker hands
+    # GITHUB_TOKEN to the remote, so the host must be pinned (PAT leak).
+    git_sync_allowed_hosts: str = "github.com"
 
     # AI & Embeddings
     embedding_retry_max_attempts: int = 8
@@ -92,8 +99,10 @@ class Settings(BaseSettings):
     strava_client_id: str = ""
     strava_client_secret: str = ""
     strava_redirect_uri: str = ""
-    # Verify token for the Strava webhook subscription handshake (#44).
-    # Empty = /integrations/strava/webhook disabled (404).
+    # Shared secret for the Strava webhook (#44): must be a random string.
+    # It verifies the GET subscription handshake AND rides as ?token=<value>
+    # in the registered callback URL so POST events can be authenticated
+    # (#2143). Empty = /integrations/strava/webhook disabled (404).
     strava_webhook_verify_token: str = ""
 
     # Spotify OAuth (Playback, Playlists, Top tracks)

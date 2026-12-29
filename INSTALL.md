@@ -93,7 +93,8 @@ Abre http://localhost:3000 — la primera vez tarda ~2 min mientras descarga las
 joidy up       # Iniciar todos los servicios
 joidy down     # Detener todos los servicios
 joidy logs     # Ver logs en tiempo real
-joidy pull     # Actualizar imágenes y reiniciar
+joidy update   # Descargar imágenes nuevas y recrear contenedores
+joidy pull     # Solo descargar imágenes (sin recrear)
 joidy status   # Estado de los contenedores
 joidy help     # Lista completa de comandos
 ```
@@ -166,14 +167,28 @@ yay -S joidy
 paru -S joidy
 ```
 
+Tras actualizar el paquete (`yay -Syu joidy`), ejecuta `joidy update` para
+descargar las nuevas imágenes Docker y recrear los contenedores del stack.
+
 ---
 
 ## Actualización
 
 ```bash
-joidy pull   # Actualiza imágenes Docker y reinicia
-# O manualmente:
-cd ~/joidy && git pull && docker compose pull && docker compose up -d
+joidy update   # Descarga las últimas imágenes y recrea los contenedores
+```
+
+`joidy up` y `joidy restart` también comprueban los digests local/remoto y
+aplican imágenes nuevas: en una terminal interactiva preguntan antes de
+descargar; sin TTY o sin red avisan y continúan con las imágenes locales sin
+romper el arranque. `joidy restart` recrea los contenedores (no solo los
+reinicia), así que aplica cualquier imagen ya descargada. Usa
+`JOIDY_SKIP_UPDATE_CHECK=1 joidy up` para omitir la comprobación automática.
+
+O manualmente:
+
+```bash
+cd ~/joidy && git pull && docker compose pull && docker compose up -d --force-recreate
 ```
 
 ---

@@ -7,9 +7,9 @@ function updateOnlineStatus() {
   const online = navigator.onLine;
   isOnline.set(online);
   // wasOffline latches true on disconnect and is only cleared by the
-  // consumer (the "back online" pill in +layout.svelte). Setting it from
-  // the same tick as isOnline left it already false when the pill's guard
-  // evaluated, so it never displayed (#1305).
+  // consumer (+layout.svelte, on the back-online edge). Setting it from
+  // the same tick as isOnline left it already false when the consumer's
+  // guard evaluated, so the transition never fired (#1305).
   if (!online) wasOffline.set(true);
 }
 

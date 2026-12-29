@@ -328,6 +328,8 @@ step "Installing joidy CLI..."
 LOCAL_BIN="$HOME/.local/bin"
 CONFIG_DIR="$HOME/.config/joidy"
 JOIDY_SCRIPT="$DIR/scripts/joidy.sh"
+CLI_VENV="$DIR/.venv-cli"
+CLI_BIN="$CLI_VENV/bin/joidy"
 
 mkdir -p -- "$LOCAL_BIN" "$CONFIG_DIR"
 
@@ -335,10 +337,47 @@ mkdir -p -- "$LOCAL_BIN" "$CONFIG_DIR"
 echo "$DIR" > "$CONFIG_DIR/path"
 ok "Project path saved to $CONFIG_DIR/path"
 
-# (Re)create symlink — -f replaces any stale previous install
-ln -sf -- "$JOIDY_SCRIPT" "$LOCAL_BIN/joidy"
 chmod +x -- "$JOIDY_SCRIPT"
-ok "Installed 'joidy' CLI → $LOCAL_BIN/joidy"
+
+# Install the agent-native Python CLI into an isolated venv when Python >= 3.11
+# is available; fall back cleanly to scripts/joidy.sh otherwise so lifecycle
+# commands (`joidy up|down|status|logs|...`) always work.
+find_python311() {
+  local cand
+  for cand in python3.13 python3.12 python3.11 python3; do
+    if command -v "$cand" &>/dev/null \
+      && "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PYTHON_CLI_INSTALLED=0
+if [ "${JOIDY_NO_PYTHON_CLI:-0}" != "1" ] && [ -f "$DIR/cli/pyproject.toml" ]; then
+  PY_BIN="$(find_python311 || true)"
+  if [ -n "$PY_BIN" ]; then
+    if "$PY_BIN" -m venv "$CLI_VENV" >/dev/null 2>&1 \
+      && "$CLI_VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$DIR/cli" >/dev/null 2>&1 \
+      && [ -x "$CLI_BIN" ]; then
+      ln -sf -- "$CLI_BIN" "$LOCAL_BIN/joidy"
+      PYTHON_CLI_INSTALLED=1
+      ok "Installed Python 'joidy' CLI → $LOCAL_BIN/joidy (delegates stack commands to scripts/joidy.sh)"
+    else
+      rm -rf -- "$CLI_VENV"
+      warn "Could not install Python CLI into $CLI_VENV — falling back to scripts/joidy.sh"
+    fi
+  else
+    warn "Python 3.11+ not found — installing bash stack CLI (install Python 3.11+ and re-run for full agent CLI)"
+  fi
+fi
+
+if [ "$PYTHON_CLI_INSTALLED" = "0" ]; then
+  # (Re)create symlink — -f replaces any stale previous install
+  ln -sf -- "$JOIDY_SCRIPT" "$LOCAL_BIN/joidy"
+  ok "Installed 'joidy' CLI → $LOCAL_BIN/joidy"
+fi
 
 # ── PATH setup ────────────────────────────────────────────────────────────────
 ensure_path() {

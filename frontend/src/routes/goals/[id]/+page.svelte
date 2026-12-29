@@ -103,7 +103,7 @@
         goalContent = goal?.description || '';
       }
     } catch (e) {
-      loadError = e instanceof Error ? e.message : 'Error al cargar objetivo';
+      loadError = e instanceof Error ? e.message : $t('goalDetail.loadError');
     } finally {
       loading = false;
     }

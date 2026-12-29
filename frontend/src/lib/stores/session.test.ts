@@ -12,7 +12,7 @@ vi.mock('$lib/utils/indexedDB', () => ({
   clearUserData: clearUserDataMock,
 }));
 
-import { session, SESSION_RESET_EVENT } from './session';
+import { session, getToken, getRefreshToken, SESSION_RESET_EVENT } from './session';
 
 const USER_SESSION = {
   id: 'u1',
@@ -38,9 +38,6 @@ const PURGED_KEYS = [
   'joidy-weather-cache',
   'joidy-graph-color-groups',
   'joidy-folder-meta',
-  'goals.currentTab',
-  'goals.selectedPlanningDate',
-  'goals.historyView',
 ] as const;
 
 // Device-level prefs that must survive logout.
@@ -115,5 +112,51 @@ describe('session.logout() — user data purge (#1325)', () => {
     session.logout();
     expect(localStorage.getItem('joidy-theme-mode')).toBe('light');
     expect(get(session)).toBeNull();
+  });
+});
+
+describe('getToken/getRefreshToken — in-memory read (#2151)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    session.logout();
+    clearUserDataMock.mockClear();
+  });
+
+  it('reads tokens from the session store without touching localStorage', () => {
+    session.login({ ...USER_SESSION, refreshToken: 'rt-1' });
+    const spy = vi.spyOn(localStorage, 'getItem');
+    try {
+      expect(getToken()).toBe('jwt-abc');
+      expect(getRefreshToken()).toBe('rt-1');
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('prefers the in-memory session over a stale localStorage blob', () => {
+    session.login({ ...USER_SESSION, token: 'mem-tok', refreshToken: 'mem-rt' });
+    // A stale direct write must not shadow the live session.
+    localStorage.setItem(
+      'joidy_session',
+      JSON.stringify({ token: 'stale', refreshToken: 'stale-rt' })
+    );
+    expect(getToken()).toBe('mem-tok');
+    expect(getRefreshToken()).toBe('mem-rt');
+  });
+
+  it('falls back to localStorage when the store holds no session (cold start)', () => {
+    localStorage.setItem(
+      'joidy_session',
+      JSON.stringify({ token: 'ls-tok', refreshToken: 'ls-rt' })
+    );
+    expect(getToken()).toBe('ls-tok');
+    expect(getRefreshToken()).toBe('ls-rt');
+  });
+
+  it('returns null when neither store nor storage hold a session', () => {
+    expect(getToken()).toBeNull();
+    expect(getRefreshToken()).toBeNull();
   });
 });

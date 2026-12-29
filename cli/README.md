@@ -3,12 +3,14 @@
 Interactive terminal client and **agent-native interface** for the Joidy API
 (Python + Typer). One binary, two operating modes:
 
-- **Interactive** — bare `joidy` on a TTY opens a guided picker for notes,
-  goals, streaks, auth and stack status.
-- **Script/agent** — every command accepts flags for all inputs, emits JSON
-  on stdout, writes errors to stderr, and never prompts when stdin/stdout is
-  not a TTY. `joidy commands --json` returns the machine-readable command
-  tree — the CLI equivalent of MCP tool discovery.
+- **Interactive** — bare `joidy` on a TTY opens a guided picker with colors,
+  spinners, and prompts.
+- **Script/agent** — every command accepts flags for all inputs, supports
+  `--json` / `--output json|table|plain` / `--jq`, emits JSON by default when
+  piped, writes structured JSON errors to stderr when in JSON mode, and never
+  blocks on prompts when stdin/stdout is not a TTY. `joidy commands --json`
+  (or `joidy --commands-json`) dynamically introspects the live command tree —
+  the CLI equivalent of MCP tool discovery.
 
 ## Install
 
@@ -25,25 +27,56 @@ joidy --help
 
 > The Python `joidy` entry point coexists with the bash stack CLI
 > (`scripts/joidy.sh`): whichever comes first on `PATH` wins for `joidy`,
-> and the data-plane commands `up/down/status/logs` forward to the bash
-> script, so no functionality is lost either way.
+> and the lifecycle commands `up/update/down/restart/sleep/wake/status/logs/
+> pull/backup/restore/idle/doctor` forward to `scripts/joidy.sh`, so no
+> functionality is lost either way.
 
 ## Auth
 
 ```bash
-joidy auth login                  # prompts for the API password
+joidy auth login                              # prompts for the API password
 printf 'pw' | joidy auth login --password -   # non-interactive
-joidy auth status                 # API URL, token source, reachability
+joidy auth status                             # API URL, token source, reachability
+joidy auth token                              # print active bearer token (exit 3 if none)
+joidy auth refresh                            # refresh and store a fresh JWT
 joidy auth logout
 ```
 
-The JWT is stored in `~/.config/joidy/config.toml` (mode 0600). Environment
+The JWT is stored in `~/.config/joidy/config.toml` (mode `0600`). Environment
 variables override the file — this is how agents target any instance:
 
 ```bash
 export JOIDY_API_URL=http://localhost:8000   # or a remote instance
 export JOIDY_TOKEN=<jwt>
 ```
+
+## Command groups
+
+| Group | Commands |
+|-------|----------|
+| `auth` | `login`, `status`, `token`, `refresh`, `logout` |
+| `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`), `search`, `backlinks`, `similar` |
+| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `rm` (`delete`) |
+| `streaks` | `ls` (`list`), `get`, `new` (`create`), `edit`, `checkin` (`check-in`), `freeze`, `fail`, `history`, `stats`, `categories`, `rm` (`delete`) |
+| `tags` | `ls` (`list`), `new` (`create`), `set-parent`, `tree`, `graph` |
+| `skills` | `ls` (`list`), `tree`, `sync` |
+| `ai` | `chat`, `history`, `clear-history`, `classify`, `cluster`, `daily-recap`, `usage` (`status`) |
+| `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`) |
+| `sync` | `status`, `conflicts`, `resolve`, `trigger` |
+| `gamification` | `status` (`stats`), `xp`, `history`, `ping`, `pomodoro`, `freeze`, `achievements`, `unlock` |
+| `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` |
+| `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `write-daily`, `write-objectives`, `write-skills`, `restore-goals` |
+| `inbox` | `ls` (`list`), `triage` |
+| `ritual` | `today`, `shortlist`, `step`, `complete`, `skip`, `close` |
+| `focus` | `ls` (`list`), `start`, `event`, `finish`, `stats`, `rules` |
+| `calendar` | `ls` (`list`), `queue`, `new` (`create`), `edit`, `done`, `rm` (`delete`), `metrics` |
+| `planning` | `get`, `set` |
+| `mood` | `today`, `log` (`set`), `history`, `stats` |
+| `folders` | `ls` (`list`), `new` (`create`), `rm` (`delete`) |
+| `analytics` | `dashboard`, `overview`, `usage`, `stats`, `activity` |
+| `export` | `notes` (`--format markdown\|html\|zip`) |
+| `system` / top-level | `up`, `update`, `down`, `restart`, `sleep`, `wake`, `status`, `logs`, `pull`, `backup`, `restore`, `idle`, `doctor` |
+| meta | `commands`, `completion <bash\|zsh\|fish>`, `--commands-json` |
 
 ## Examples
 
@@ -52,22 +85,28 @@ export JOIDY_TOKEN=<jwt>
 ```bash
 joidy                              # interactive picker
 joidy notes ls
+joidy notes search "spaced repetition"
 joidy notes new --title "Idea" --content "try X" --tag ideas
 joidy goals new --title "Read 30m" --temporality DAILY --target 30
 joidy goals ls --state ACTIVE      # ACTIVE = current period instances
 joidy goals done 12                # completes the current period instance
 joidy streaks checkin 3 --mood 4
-joidy streaks history 3 --days 30
+joidy gamification status
 ```
 
 ### Agents / scripts
 
 ```bash
-# discovery — stable JSON schema, no scraping needed
+# discovery — dynamically introspected JSON schema, no scraping needed
+joidy --commands-json | jq '.commands[].command'
 joidy commands --json | jq '.commands[].path'
 
 # capture a note from a file (content "-" = stdin)
 cat daily.md | joidy notes new --title "Daily" --content - --json
+
+# output modes: json, table, or plain (tab-separated)
+joidy goals ls --output plain
+joidy goals ls --output table --no-color
 
 # client-side field selection (JMESPath, like `gh --jq`/`aws --query`)
 joidy goals ls --json --jq '[?state==`ACTIVE`].id'
@@ -76,18 +115,23 @@ joidy streaks ls --jq '[].{id: id, name: name, streak: current_streak}'
 # fully non-interactive mutation
 joidy notes rm 7 --yes
 
-# completion
+# completion (dynamically generated from the command tree)
 joidy completion bash > ~/.local/share/bash-completion/completions/joidy
 ```
 
 ## Conventions (stable contract)
 
-- **Output**: `--json` on every command; JSON is also the default whenever
-  stdout is not a TTY. `--jq <expr>` applies a JMESPath filter.
+- **Output**: `--json` (shorthand for `--output json`) on every command; JSON
+  is also the default whenever stdout is not a TTY. `--output table` renders a
+  terminal-width-aware table; `--output plain` emits tab-separated lines.
+  `--jq <expr>` applies a JMESPath filter. `--no-color` and `NO_COLOR` disable
+  ANSI colors.
 - **Prompts**: skipped when non-interactive; required values error out with
-  exit 2 instead of blocking. Destructive ops (`rm`) require `--yes` when
-  stdin is not a TTY.
-- **Errors**: human-readable text on stderr only; stdout stays parseable.
+  exit `2` instead of blocking. Destructive ops (`rm`, `unlink`, `disconnect`,
+  `clear-history`) require `--yes` when stdin is not a TTY.
+- **Errors**: written to stderr only so stdout stays parseable. When `--json`,
+  `--output json`, or `--jq` is active, stderr emits a structured JSON object:
+  `{"error": {"code": "...", "exit_code": N, "message": "...", "hint": "..."}}`.
 - **Exit codes**:
 
   | code | meaning |
@@ -105,11 +149,11 @@ joidy completion bash > ~/.local/share/bash-completion/completions/joidy
 
 ## Stack management
 
-`joidy up|down|restart|sleep|wake|status|logs` (also under `joidy system`)
-forwards to `scripts/joidy.sh`, resolved via `$JOIDY_STACK_CLI`, `$JOIDY_DIR`,
-`~/.config/joidy/path`, `/etc/joidy/path`, `/usr/share/joidy`, or a shell
-`joidy` on `PATH`. `joidy status --json` (or piped) emits
-`docker compose ps` as a JSON array.
+`joidy up|update|down|restart|sleep|wake|status|logs|pull|backup|restore|idle|doctor`
+(also under `joidy system`) forwards to `scripts/joidy.sh`, resolved via
+`$JOIDY_STACK_CLI`, `$JOIDY_DIR`, `~/.config/joidy/path`, `/etc/joidy/path`,
+`/usr/share/joidy`, or a shell `joidy` on `PATH`. `joidy status --json` (or
+piped) emits `docker compose ps` as a JSON array.
 
 ## Development
 

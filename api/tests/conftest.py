@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 # #409), so this stub is a no-op there.
 if "sqlite_vec" not in sys.modules:
     _stub = types.ModuleType("sqlite_vec")
-    _stub.load = lambda _conn: None  # type: ignore
+    _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
 # Hermeticity against a populated .env (#991): services.env_file re-reads the
@@ -86,6 +86,7 @@ os.environ.setdefault("SECRET_KEY", "joidy-test-secret-key-not-for-production")
 #   http_client explicitly.
 os.environ["POWER_MANAGEMENT_ENABLED"] = "true"
 os.environ["AI_SERVICE_URL"] = "http://127.0.0.1:1"
+os.environ["YJS_URL"] = "http://127.0.0.1:1"
 
 # The dev container exports UPLOAD_DIR=/data/uploads — a root-owned dir the
 # uid-1000 test process cannot write, so every upload endpoint 500'd
@@ -521,3 +522,19 @@ def client_no_auth():
 
     app.dependency_overrides.clear()
     app.dependency_overrides.update(original_overrides)
+
+
+@pytest.fixture
+def query_counter():
+    """Return the :func:`tests.query_counter.count_queries` context manager."""
+    from tests.query_counter import count_queries
+
+    return count_queries
+
+
+@pytest.fixture
+def assert_num_queries():
+    """Return the :func:`tests.query_counter.assert_max_queries` context manager."""
+    from tests.query_counter import assert_max_queries
+
+    return assert_max_queries

@@ -1,6 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   sanitizeEmailHtml,
+  sanitizeEmailFrameHtml,
+  extractEmailFrameCss,
+  buildEmailFrameDocument,
+  resolveInlineImages,
   parseAddress,
   senderLabel,
   formatEmailDate,
@@ -64,6 +68,164 @@ describe('sanitizeEmailHtml', () => {
     );
     expect(out).toContain('<img');
     expect(out).not.toContain('<iframe');
+  });
+});
+
+describe('sanitizeEmailFrameHtml', () => {
+  it('keeps email presentational markup that {@html} had to strip', () => {
+    const out = sanitizeEmailFrameHtml(
+      '<div style="color:red" class="m">x</div><style>p{color:blue}</style>',
+    );
+    expect(out).toContain('style=');
+    expect(out).toContain('class=');
+    expect(out).toContain('<style>');
+  });
+
+  it('still strips scripts, handlers and javascript: URLs', () => {
+    const out = sanitizeEmailFrameHtml(
+      '<p onclick="x()">a</p><script>alert(1)</script>' +
+        '<a href="javascript:alert(1)">b</a><iframe src="https://e.x"></iframe>',
+    );
+    expect(out).not.toContain('<script');
+    expect(out).not.toContain('onclick');
+    expect(out).not.toContain('javascript:');
+    expect(out).not.toContain('<iframe');
+    expect(out).toContain('<p>a</p>');
+  });
+});
+
+describe('extractEmailFrameCss', () => {
+  it('recovers <style> blocks that DOMPurify drops inside <head>', () => {
+    const raw =
+      '<html><head><style>td.header{color:#fff}</style></head>' +
+      '<body><table><tr><td class="header">x</td></tr></table></body></html>';
+    const css = extractEmailFrameCss(raw);
+    expect(css).toContain('td.header{color:#fff}');
+    // Sanity: the fragment pipeline indeed loses it — this is why the
+    // extractor exists.
+    expect(sanitizeEmailFrameHtml(raw)).not.toContain('<style');
+  });
+
+  it('escapes </ sequences so CSS text cannot form an end tag', () => {
+    const css = extractEmailFrameCss('<style>a::after{content:"</div>"}</style>');
+    expect(css).not.toContain('</');
+    expect(css).toContain('<\\/div');
+  });
+
+  it('truncates at an inner </style so breakout content never reaches the frame', () => {
+    const css = extractEmailFrameCss(
+      '<style>a{content:"</style><script>alert(1)</script>"}</style>',
+    );
+    expect(css).not.toContain('script');
+    expect(css).not.toContain('</style');
+  });
+
+  it('strips legacy active-content CSS functions', () => {
+    const css = extractEmailFrameCss(
+      '<style>a{width:expression(alert(1));background:url(javascript:x);-moz-binding:url(x);behavior:url(y)}</style>',
+    );
+    expect(css).not.toContain('expression(');
+    expect(css).not.toContain('javascript:');
+    expect(css).not.toContain('-moz-binding');
+    expect(css).not.toContain('behavior:');
+  });
+
+  it('returns empty string for missing or style-less input', () => {
+    expect(extractEmailFrameCss(null)).toBe('');
+    expect(extractEmailFrameCss('<p>no styles</p>')).toBe('');
+  });
+});
+
+describe('buildEmailFrameDocument', () => {
+  it('wraps body HTML and forces safe link targets', () => {
+    const doc = buildEmailFrameDocument(
+      '<p>hi</p><a href="https://x.test">l</a><a href="https://y.test" target="_self">m</a>',
+    );
+    expect(doc).toContain('<!doctype html>');
+    expect(doc).toContain('<base target="_blank">');
+    expect(doc).toContain('<p>hi</p>');
+    const anchors = doc.match(/<a [^>]*>/g) ?? [];
+    expect(anchors).toHaveLength(2);
+    for (const a of anchors) {
+      expect(a).toContain('target="_blank"');
+      expect(a).toContain('rel="noopener noreferrer"');
+    }
+  });
+
+  it('injects sender CSS after the reset so sender rules win', () => {
+    const doc = buildEmailFrameDocument('<p class="x">hi</p>', '.x{color:red}');
+    const resetIdx = doc.indexOf('word-wrap:break-word');
+    const senderIdx = doc.indexOf('.x{color:red}');
+    expect(senderIdx).toBeGreaterThan(resetIdx);
+    expect(doc.indexOf('<style>', doc.indexOf('</style>'))).toBeGreaterThan(-1);
+  });
+
+  it('omits the extra style tag when no sender CSS exists', () => {
+    const doc = buildEmailFrameDocument('<p>hi</p>');
+    expect(doc.match(/<style>/g)).toHaveLength(1);
+  });
+});
+
+describe('resolveInlineImages', () => {
+  const att = {
+    attachment_id: 'ATT1',
+    filename: null,
+    mime_type: 'image/png',
+    size: 10,
+    part_id: '1',
+    content_id: 'logo@cid',
+  };
+
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  let urlCounter = 0;
+
+  beforeEach(() => {
+    urlCounter = 0;
+    // jsdom does not implement object URLs — stub both directions.
+    URL.createObjectURL = vi.fn(() => `blob:inline-${++urlCounter}`);
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  afterEach(() => {
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+  });
+
+  it('rewrites cid: srcs to blob URLs fetched via the attachment endpoint', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ data_base64: btoa('png') });
+    const html = '<p>x</p><img src="cid:logo@cid" alt="logo">';
+    const out = await resolveInlineImages(html, [att], fetcher);
+    expect(out.html).toContain('src="blob:inline-1"');
+    expect(out.objectUrls).toEqual(['blob:inline-1']);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(att);
+  });
+
+  it('fetches each unique cid once and leaves unknown cids untouched', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ data_base64: btoa('png') });
+    const html =
+      '<img src="cid:logo@cid"><img src="cid:logo@cid"><img src="cid:missing">';
+    const out = await resolveInlineImages(html, [att], fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(out.html.match(/blob:inline-1/g)).toHaveLength(2);
+    expect(out.html).toContain('src="cid:missing"');
+  });
+
+  it('matches content ids case-insensitively', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ data_base64: btoa('png') });
+    const html = '<img src="cid:LOGO@CID">';
+    const out = await resolveInlineImages(html, [att], fetcher);
+    expect(out.html).toContain('src="blob:inline-1"');
+  });
+
+  it('returns input untouched when there are no cid references', async () => {
+    const fetcher = vi.fn();
+    const html = '<img src="https://x.test/a.png">';
+    const out = await resolveInlineImages(html, [att], fetcher);
+    expect(out.html).toBe(html);
+    expect(out.objectUrls).toEqual([]);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
 

@@ -12,8 +12,13 @@ it is used, and when (if ever) it leaves your machine.
   a PostgreSQL database inside your own Docker deployment and your Obsidian
   vault on your own filesystem.
 - **Zero telemetry.** Joidy collects no analytics, no crash reports, and no
-  usage statistics. Nothing is sent to the project maintainer or to any
-  Joidy-operated server — there is no Joidy-operated server.
+  usage statistics. Nothing is sent to the project maintainer, and no
+  Joidy-operated server processes your application data.
+- **Shared Google sign-in (optional).** Unless you configure your own Google
+  OAuth client, Joidy uses a public OAuth client registered by the project
+  maintainer so connecting Google takes one click. The maintainer operates
+  only the client registration — authorization happens directly between Google
+  and your instance, and no Joidy server ever sees your tokens or data.
 - **No sale, no ads.** Your data is never sold, rented, or used for
   advertising.
 - **Third parties only on your request.** External services (Google, Gemini,
@@ -46,17 +51,36 @@ Joidy stores the following user data, all of it inside your own deployment:
 Each integration is **disabled until you configure it**. When enabled, Joidy
 requests only the scopes listed below.
 
-### Google (Calendar, Tasks, Gmail, Contacts)
+### Google (Calendar, Tasks, Contacts; Gmail with your own client)
 
-Configured via `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Joidy requests:
+Joidy supports two ways to connect Google:
 
-| Scope | Purpose |
-|-------|---------|
-| `https://www.googleapis.com/auth/calendar.events` | Create, update and delete events on your calendars (write-back from Joidy tasks) |
-| `https://www.googleapis.com/auth/calendar.readonly` | Read your calendar list and events |
-| `https://www.googleapis.com/auth/tasks.readonly` | Read your Google Tasks lists |
-| `https://www.googleapis.com/auth/gmail.readonly` | Read your Gmail message metadata and content |
-| `https://www.googleapis.com/auth/contacts.readonly` | Read your Google Contacts |
+- **Shared client (default, zero-config):** unless you set
+  `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, Joidy uses a public OAuth
+  client ("Desktop app" type, PKCE) registered by the project maintainer under
+  the app name "Joidy". The consent screen is operated by the maintainer, but
+  the OAuth flow runs entirely between Google and your instance — tokens are
+  delivered directly to your API and stored Fernet-encrypted in your own
+  database. The maintainer never receives, stores, or can access your tokens
+  or Google data. The shared client requests only the non-restricted scopes
+  below (Calendar, Tasks, Contacts); **Gmail is not available on the shared
+  client**.
+- **Your own client (BYO):** create an OAuth client in your own Google Cloud
+  project and set `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in `.env`. This
+  unlocks the full scope set including Gmail, under your own consent screen,
+  quotas and verification status.
+
+Scopes requested:
+
+| Scope | Shared client | Your own client | Purpose |
+|-------|---------------|-----------------|---------|
+| `https://www.googleapis.com/auth/calendar.events` | yes | yes | Create, update and delete events on your calendars (write-back from Joidy tasks) |
+| `https://www.googleapis.com/auth/calendar.readonly` | yes | yes | Read your calendar list and events |
+| `https://www.googleapis.com/auth/tasks.readonly` | yes | yes | Read your Google Tasks lists |
+| `https://www.googleapis.com/auth/contacts` | yes | yes | Read and manage your Google Contacts |
+| `https://www.googleapis.com/auth/gmail.readonly` | no | yes | Read your Gmail message metadata and content |
+| `https://www.googleapis.com/auth/gmail.send` | no | yes | Send Gmail messages from Joidy |
+| `https://www.googleapis.com/auth/gmail.modify` | no | yes | Archive, trash and mark messages (label changes) |
 
 **Google API Services User Data Policy — Limited Use disclosure:** data
 obtained through Google APIs is used exclusively to provide the user-facing
@@ -107,6 +131,19 @@ are the third-party API calls listed above, each of which:
 
 Each third-party processor handles that data under its own privacy policy
 (Google, GitHub, Telegram, Spotify, Strava, your chosen AI provider).
+
+- **Google consent screen:** when using the shared client, Google's
+  authorization page shows "Joidy", an OAuth client operated by the project
+  maintainer. The maintainer operates only the client registration in Google
+  Cloud — your tokens and Google data never transit any Joidy-operated
+  infrastructure.
+
+### Hosted website
+
+The public project site (<https://joidy-web.vercel.app>) is a static landing
+page hosted on Vercel. It may collect privacy-preserving, cookieless analytics
+(Vercel Analytics / Speed Insights — page views and performance metrics only).
+It has no access to your self-hosted instance or its data.
 
 ## 4. Retention and deletion
 
