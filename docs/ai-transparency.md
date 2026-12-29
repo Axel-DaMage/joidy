@@ -113,11 +113,27 @@ Modelos por defecto (`.env.example`, `ai-service/config.py`):
 
 Comportamientos relevantes para privacidad:
 
-- **Fallback a Ollama (#568):** si el proveedor primario falla (key
-  inválida, cuota, red) y `OLLAMA_BASE_URL` está configurado, el cliente
-  envuelve las llamadas en `FallbackLLMClient`/`FallbackEmbeddingClient`
-  y reintenta contra Ollama local (`llama3` / `nomic-embed-text`). El
-  contenido viaja entonces a tu propio host — nunca a un tercero extra.
+- **Cadena de failover del LLM (#568, #1460):** el cliente LLM es una
+  cadena multi-proveedor (`FallbackLLMClient`). Si el proveedor de
+  `LLM_MODEL` falla (key inválida, cuota, red, 5xx), la llamada se
+  reintenta contra **cada otro proveedor configurado** en el orden
+  `_LLM_FALLBACK_ORDER` (gemini → openai → anthropic → openrouter →
+  cohere → ollama), siempre con Ollama al final. Consecuencia de
+  privacidad: **si tienes varias API keys de nube configuradas, un fallo
+  del primario envía el contenido (notas, chat, clasificación) a otro
+  tercero de nube — no a tu host local.** Ollama solo recibe tráfico LLM
+  cuando es el único proveedor restante o cuando todos los anteriores
+  también fallan. Además, el failover es *sticky*: un proveedor que falla
+  con error de salud (timeout, conexión, 408/429, 5xx) queda en cooldown
+  de 60 s y el tráfico va directo al siguiente de la cadena (#1538);
+  un error de request (4xx de entrada) solo desvía esa llamada (#1628).
+- **Fallback de embeddings — solo primario → Ollama (#568):** el path de
+  embeddings sí mantiene una cadena de dos proveedores
+  (`FallbackEmbeddingClient`): si el proveedor de `EMBEDDING_MODEL` falla
+  y `OLLAMA_BASE_URL` está configurado, reintenta contra Ollama local
+  (`nomic-embed-text`). No hay failover a otra nube porque los vectores
+  de distintos proveedores tienen dimensiones incompatibles y mezclarlos
+  corrompería `note_embeddings` (#1460).
 - **`OLLAMA_BASE_URL` siempre cuenta como "disponible"** si está definida
   (aunque el servidor no responda): `available_providers` refleja
   *configuración*, no reachability. `/health` reporta
