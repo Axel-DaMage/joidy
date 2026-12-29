@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { get } from 'svelte/store';
 
-const { apiMock, alertsMock, notifMock, gamificationMock } = vi.hoisted(() => ({
+const { apiMock, alertsMock, notifMock, gamificationMock, getTokenMock } = vi.hoisted(() => ({
   apiMock: {
     userSettings: {
       get: vi.fn(),
@@ -18,11 +18,16 @@ const { apiMock, alertsMock, notifMock, gamificationMock } = vi.hoisted(() => ({
   },
   notifMock: { showNotification: vi.fn() },
   gamificationMock: { applyStats: vi.fn(), showXPGain: vi.fn() },
+  getTokenMock: vi.fn<() => string | null>(() => 'test-token'),
 }));
 
 // Mock $app/env so `browser` is true (jsdom provides the storage APIs).
 vi.mock('$app/env', () => ({ browser: true, dev: false }));
 vi.mock('$lib/api', () => ({ api: apiMock }));
+vi.mock('./session', () => ({
+  getToken: getTokenMock,
+  SESSION_RESET_EVENT: 'joidy:session-reset',
+}));
 vi.mock('$lib/utils/clockAlerts', () => alertsMock);
 vi.mock('./notifications', () => notifMock);
 vi.mock('./gamification', () => gamificationMock);
@@ -93,6 +98,7 @@ describe('timers store (#969)', () => {
     vi.clearAllMocks();
     apiMock.userSettings.get.mockResolvedValue({ key: 'alarms', value: null });
     apiMock.userSettings.set.mockResolvedValue({ key: 'alarms', value: [] });
+    getTokenMock.mockReturnValue('test-token');
     // The engine is session-scoped; tests drive ticks explicitly via onTick.
     initTimersEngine();
     alarms.set([]);
@@ -292,6 +298,43 @@ describe('timers store (#969)', () => {
       expect.arrayContaining([expect.objectContaining({ label: 'Test alarm' })])
     );
     expect(localStorage.getItem('joidy-alarms-cache-v1')).toContain('Test alarm');
+  });
+
+  it('clears the alarms store and cancels a pending debounced persist on session reset (#2284)', () => {
+    saveAlarm(makeAlarm(nextMinute()));
+    // The debounce (400ms) is still pending when the reset lands.
+    vi.advanceTimersByTime(200);
+    window.dispatchEvent(new Event('joidy:session-reset'));
+
+    expect(get(alarms)).toHaveLength(0);
+    vi.advanceTimersByTime(500);
+    expect(apiMock.userSettings.set).not.toHaveBeenCalled();
+  });
+
+  it('skips the debounced alarm persist once credentials are gone (#2284)', () => {
+    saveAlarm(makeAlarm(nextMinute()));
+    // Token vanished between scheduling and firing — the write must not go
+    // out against a dead session (the post-logout 401 path).
+    getTokenMock.mockReturnValue(null);
+    vi.advanceTimersByTime(500);
+    expect(apiMock.userSettings.set).not.toHaveBeenCalled();
+  });
+
+  it('drops timers, stopwatch and the active alert on session reset (#2284)', () => {
+    addTimer('Tea', 60_000);
+    startStopwatch();
+    const target = nextMinute();
+    saveAlarm(makeAlarm(target));
+    onTick(target.getTime());
+    expect(get(activeAlert)).not.toBeNull();
+
+    window.dispatchEvent(new Event('joidy:session-reset'));
+
+    expect(get(timers)).toHaveLength(0);
+    expect(get(stopwatch).running).toBe(false);
+    expect(get(stopwatch).laps).toHaveLength(0);
+    expect(get(activeAlert)).toBeNull();
+    expect(get(alarms)).toHaveLength(0);
   });
 
   it('fires a one-shot alarm at its minute and disables it', () => {

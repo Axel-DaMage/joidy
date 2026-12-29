@@ -27,7 +27,10 @@ const { apiMock, getTokenMock } = vi.hoisted(() => ({
 
 vi.mock('$lib/api', () => ({ api: apiMock }));
 
-vi.mock('$lib/stores/session', () => ({ getToken: getTokenMock }));
+vi.mock('$lib/stores/session', () => ({
+  getToken: getTokenMock,
+  SESSION_RESET_EVENT: 'joidy:session-reset',
+}));
 
 vi.mock('$lib/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), log: vi.fn(), debug: vi.fn() },
@@ -121,6 +124,32 @@ describe('focus session sync (#1912)', () => {
     startFocusMode('7', 50);
     await flush();
     expect(apiMock.focus.startSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the sync context on session reset — a new session mints a fresh client id (#2284)', async () => {
+    startFocusMode('7', 25);
+    await flush();
+    const firstClientId = apiMock.focus.startSession.mock.calls[0][0].client_session_id;
+    expect(typeof firstClientId).toBe('string');
+
+    window.dispatchEvent(new Event('joidy:session-reset'));
+    await flush();
+
+    // Live session state is gone — and no finish POST was enqueued against
+    // dead credentials.
+    expect(get(sessionClientId)).toBeNull();
+    expect(get(isActive)).toBe(false);
+    expect(get(distractionCount)).toBe(0);
+    expect(localStorage.getItem(SESSION_RECORD_KEY)).toBeNull();
+    expect(apiMock.focus.finishSession).not.toHaveBeenCalled();
+
+    // The next session must NOT resume the previous account's client id.
+    apiMock.focus.startSession.mockClear();
+    startFocusMode('7', 25);
+    await flush();
+    expect(apiMock.focus.startSession).toHaveBeenCalledTimes(1);
+    const nextClientId = apiMock.focus.startSession.mock.calls[0][0].client_session_id;
+    expect(nextClientId).not.toBe(firstClientId);
   });
 
   it('reuses a persisted client_session_id so a retried start dedupes server-side', async () => {

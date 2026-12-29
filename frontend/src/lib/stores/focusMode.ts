@@ -2,6 +2,7 @@ import { writable, get } from 'svelte/store';
 import { t } from 'svelte-i18n';
 import { logger } from '$lib/utils/logger';
 import { api, type FocusEventType, type FocusSessionStatus } from '$lib/api';
+import { SESSION_RESET_EVENT } from './session';
 import {
   phase, running, secondsLeft, pomodorosDone, totalSec,
   workMins, startTimer, stopTimer, resetTimer, setSessionWorkMinutes,
@@ -573,4 +574,38 @@ export function confirmAbandon(): string | null {
   pendingAbandonTarget.set(null);
   stopFocusMode({ status: 'abandoned' });
   return target;
+}
+
+// ── Session reset (#2284) ────────────────────────────────────────────────────
+
+/**
+ * Drop every per-user piece of focus-session state on logout/session reset:
+ * the persisted record (ACTIVE_SESSION_KEY is also in USER_DATA_KEYS), the
+ * sync context — so a queued sync job can never attach events/finish to the
+ * previous account's server session — and the live UI state, so the next
+ * user can't inherit an in-flight focus session. Unlike stopFocusMode() this
+ * enqueues no finish call: with credentials gone it would only 401.
+ */
+function resetFocusSessionState() {
+  sessionCtx = null;
+  sessionClientId.set(null);
+  sessionStartPath = null;
+  clearActiveSessionRecord();
+  resetDistractionState();
+  isActive.set(false);
+  focusSession.set({
+    startTime: null,
+    duration: get(config).duration,
+    noteId: null,
+    xpEarned: 0,
+  });
+  queuedNotifications.set([]);
+  abandonConfirmOpen.set(false);
+  pendingAbandonTarget.set(null);
+  distractionCount.set(0);
+  deactivateZenMode();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(SESSION_RESET_EVENT, resetFocusSessionState);
 }
