@@ -14,7 +14,9 @@
 #
 # Optional env: COMPOSE_PROJECT_NAME — compose project to exec into
 # (Makefile passes -p $(COMPOSE_PROJECT); set this when your stack runs under
-# a non-default project name).
+# a non-default project name). BACKUP_VERIFY_TIMEOUT / BACKUP_VERIFY_LONG_TIMEOUT
+# bound each `compose exec` (default 120s / 300s) so a wedged daemon fails
+# instead of hanging (#2349).
 
 set -euo pipefail
 
@@ -78,9 +80,31 @@ esac
 
 # ${arr[@]+...}: keep `"$@"`-safe expansion on bash 3.2 (macOS), where an empty
 # array under `set -u` would otherwise abort.
-dc_exec() {
-  "${DOCKER_CMD[@]}" ${ENV_FILE_ARG[@]+"${ENV_FILE_ARG[@]}"} exec -T postgres "$@"
+# Non-interactive compose execs get a deadline so a wedged daemon fails fast
+# instead of hanging `make backup-verify` forever (#2349). Degradation ladder
+# matches scripts/joidy.sh: coreutils `timeout` → `gtimeout` (macOS
+# coreutils) → unbounded when neither exists.
+#   BACKUP_VERIFY_TIMEOUT       per-exec ceiling, default 120s — health-check
+#                               queries (incl. the batched row-count UNION)
+#                               are heavier than a bare `ps` probe
+#   BACKUP_VERIFY_LONG_TIMEOUT  dump/restore ceiling, default 300s
+DC_EXEC_TIMEOUT="${BACKUP_VERIFY_TIMEOUT:-120}"
+DC_EXEC_LONG_TIMEOUT="${BACKUP_VERIFY_LONG_TIMEOUT:-300}"
+
+dc_exec_timed() {
+  local budget="$1"; shift
+  case "$budget" in ''|*[!0-9]*) budget=60 ;; esac
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$budget" "${DOCKER_CMD[@]}" ${ENV_FILE_ARG[@]+"${ENV_FILE_ARG[@]}"} exec -T postgres "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then
+    gtimeout "$budget" "${DOCKER_CMD[@]}" ${ENV_FILE_ARG[@]+"${ENV_FILE_ARG[@]}"} exec -T postgres "$@"
+  else
+    "${DOCKER_CMD[@]}" ${ENV_FILE_ARG[@]+"${ENV_FILE_ARG[@]}"} exec -T postgres "$@"
+  fi
 }
+
+dc_exec()      { dc_exec_timed "$DC_EXEC_TIMEOUT" "$@"; }
+dc_exec_long() { dc_exec_timed "$DC_EXEC_LONG_TIMEOUT" "$@"; }
 
 if ! dc_exec pg_isready -U "$PGUSER" -d "$PGDATABASE" >/dev/null 2>&1; then
   echo "ERROR: the 'postgres' service is not running (start it with 'joidy up' or 'make dev')" >&2
@@ -101,7 +125,7 @@ echo ""
 
 # ─── 1. Dump ──────────────────────────────────────────────────────
 echo "[1/4] pg_dump -Fc $PGDATABASE → temp archive"
-dc_exec pg_dump -Fc -U "$PGUSER" -d "$PGDATABASE" > "$TMP_DIR/joidy.dump"
+dc_exec_long pg_dump -Fc -U "$PGUSER" -d "$PGDATABASE" > "$TMP_DIR/joidy.dump"
 if [ "$(head -c 5 -- "$TMP_DIR/joidy.dump")" != "PGDMP" ]; then
   echo "ERROR: dump is not a valid pg_dump custom-format archive" >&2
   exit 1
@@ -112,7 +136,7 @@ echo "      archive: $(du -h -- "$TMP_DIR/joidy.dump" | cut -f1)"
 echo "[2/4] pg_restore → $TEST_DB"
 dc_exec psql -U "$PGUSER" -d postgres -qc "DROP DATABASE IF EXISTS \"${TEST_DB}\""
 dc_exec psql -U "$PGUSER" -d postgres -qc "CREATE DATABASE \"${TEST_DB}\""
-dc_exec pg_restore -U "$PGUSER" -d "$TEST_DB" --no-owner --no-privileges < "$TMP_DIR/joidy.dump"
+dc_exec_long pg_restore -U "$PGUSER" -d "$TEST_DB" --no-owner --no-privileges < "$TMP_DIR/joidy.dump"
 
 # ─── 3. Health checks ────────────────────────────────────────────
 echo "[3/4] health checks on restored database"

@@ -54,6 +54,30 @@ STACK_COMMANDS = (
     "pull",
 )
 
+# Deadline (seconds) for the Python-side ``docker compose ps`` in
+# ``status_json`` — a wedged daemon must fail fast, not hang ``joidy
+# status --json`` forever (#2349).
+STATUS_PS_TIMEOUT = 15.0
+
+# Per-command ceilings (seconds) for delegated stack commands that must
+# terminate (#2349). Deliberately absent — kept unbounded:
+#   * ``logs``        always tails (``dc logs -f``)
+#   * ``idle``        ``idle run`` is a foreground watchdog loop (systemd)
+#   * ``up``/``update``/``restart``/``pull``  wait on image pulls and the
+#     interactive pull prompt — network-bound, not engine-bound
+# ``backup``/``restore`` exceed joidy.sh's own pg_dump/pg_restore deadline
+# (JOIDY_BACKUP_TIMEOUT / JOIDY_RESTORE_TIMEOUT, default 300s) so the inner
+# timeout fires first and reports the clearer message.
+STACK_RUN_TIMEOUTS: dict[str, float] = {
+    "status": 30.0,
+    "doctor": 120.0,
+    "down": 300.0,
+    "sleep": 120.0,
+    "wake": 120.0,
+    "backup": 360.0,
+    "restore": 360.0,
+}
+
 
 def _project_dir_candidates() -> list[Path]:
     candidates: list[Path] = []
@@ -137,8 +161,24 @@ def run(argv: list[str], *, env: dict[str, str] | None = None) -> int:
         cmd = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *argv]
     else:
         cmd = [str(script), *argv]
+    # Bounded commands get a ceiling so a wedged engine fails with
+    # EXIT_SERVER instead of hanging forever (#2349); streaming/pulling
+    # commands get timeout=None and stay unbounded.
+    timeout = STACK_RUN_TIMEOUTS.get(argv[0]) if argv else None
     try:
-        proc = subprocess.run(cmd, check=False, env={**os.environ, **env} if env else None)  # noqa: S603
+        proc = subprocess.run(  # noqa: S603
+            cmd,
+            check=False,
+            env={**os.environ, **env} if env else None,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        output.die(
+            f"`joidy {argv[0]}` timed out after {timeout:g}s — the container engine is not responding",
+            output.EXIT_SERVER,
+            hint="Check `docker info` — a wedged daemon makes every compose call block.",
+        )
+        return output.EXIT_SERVER  # unreachable
     except OSError as exc:
         output.die(f"failed to run stack CLI {script}: {exc}", output.EXIT_ERROR)
         return output.EXIT_ERROR  # unreachable
@@ -278,10 +318,17 @@ def status_json() -> None:
             check=False,
             capture_output=True,
             text=True,
+            timeout=STATUS_PS_TIMEOUT,
         )
     except FileNotFoundError:
         output.die("docker is not installed or not on PATH", output.EXIT_SERVER)
         return  # unreachable
+    except subprocess.TimeoutExpired:
+        output.die(
+            f"docker compose ps timed out after {STATUS_PS_TIMEOUT:g}s — the container engine is not responding",
+            output.EXIT_SERVER,
+            hint="Check `docker info` — a wedged daemon makes every compose call block.",
+        )
     if proc.returncode != 0:
         output.die(f"docker compose ps failed: {proc.stderr.strip()}", output.EXIT_SERVER)
     # `compose ps --format json` emits one JSON object per line; compose plugin

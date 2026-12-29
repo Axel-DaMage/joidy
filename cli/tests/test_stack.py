@@ -7,7 +7,11 @@ and unsupported ones fail with exit 2 instead of reaching joidy.sh verbatim.
 
 from __future__ import annotations
 
+import json
+import subprocess
+
 import pytest
+import typer
 from joidy_cli import stack
 
 from tests.conftest import output_json
@@ -215,3 +219,108 @@ def test_stack_positional_and_command_flags_preserved(invoke, monkeypatch):
         (["idle", "enable", "--idle-hibernate-db"], {}),
         (["restore", "x.dump", "--force"], {}),
     ]
+
+
+# ─── #2349: docker/compose subprocess timeouts ────────────────────
+
+
+def _fake_stack_cli(monkeypatch, tmp_path):
+    """Point find_stack_cli at a stub script; return the script path."""
+    script = tmp_path / "joidy.sh"
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setenv("JOIDY_STACK_CLI", str(script))
+    return script
+
+
+def test_status_json_passes_timeout_to_compose_ps(invoke, monkeypatch, tmp_path):
+    """`docker compose ps` must run under a deadline — a wedged daemon
+    otherwise hangs `joidy status --json` forever (#2349)."""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    monkeypatch.setenv("JOIDY_DIR", str(proj))
+    captured: list[dict] = []
+
+    class FakeProc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        captured.append(kwargs)
+        return FakeProc()
+
+    monkeypatch.setattr(stack.subprocess, "run", fake_run)
+    result = invoke("status", "--json")
+    assert result.exit_code == 0, result.output
+    assert captured[0]["timeout"] == stack.STATUS_PS_TIMEOUT
+
+
+def test_status_json_timeout_emits_structured_error(invoke, monkeypatch, tmp_path):
+    """Timeout → exit 5 with a JSON error envelope, never a traceback."""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    monkeypatch.setenv("JOIDY_DIR", str(proj))
+
+    def wedged(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+
+    monkeypatch.setattr(stack.subprocess, "run", wedged)
+    result = invoke("status", "--json")
+    assert result.exit_code == 5, result.output
+    err_lines = [ln for ln in (getattr(result, "stderr", "") or "").splitlines() if ln.strip()]
+    payload = json.loads(err_lines[-1])["error"]
+    assert payload["code"] == "server_error"
+    assert payload["exit_code"] == 5
+    assert "timed out" in payload["message"]
+
+
+def test_run_bounded_commands_pass_timeout(monkeypatch, tmp_path):
+    """Delegated bounded commands get their STACK_RUN_TIMEOUTS ceiling."""
+    _fake_stack_cli(monkeypatch, tmp_path)
+    captured: list[dict] = []
+
+    class FakeProc:
+        returncode = 0
+
+    def fake_run(cmd, **kwargs):
+        captured.append(kwargs)
+        return FakeProc()
+
+    monkeypatch.setattr(stack.subprocess, "run", fake_run)
+    for command in ("status", "doctor", "down", "sleep", "wake", "backup", "restore"):
+        assert stack.run([command]) == 0
+        assert captured[-1]["timeout"] == stack.STACK_RUN_TIMEOUTS[command]
+
+
+def test_run_streaming_commands_stay_unbounded(monkeypatch, tmp_path):
+    """`logs -f`, `idle run` and image pulls legitimately run forever —
+    they must not get a deadline (#2349)."""
+    _fake_stack_cli(monkeypatch, tmp_path)
+    captured: list[dict] = []
+
+    class FakeProc:
+        returncode = 0
+
+    def fake_run(cmd, **kwargs):
+        captured.append(kwargs)
+        return FakeProc()
+
+    monkeypatch.setattr(stack.subprocess, "run", fake_run)
+    for argv in (["logs"], ["idle", "run"], ["up"], ["update"], ["pull"], ["restart"]):
+        assert stack.run(argv) == 0
+        assert captured[-1]["timeout"] is None
+
+
+def test_run_timeout_dies_server_error(monkeypatch, tmp_path):
+    """A delegated command hitting the deadline dies with EXIT_SERVER."""
+    _fake_stack_cli(monkeypatch, tmp_path)
+
+    def wedged(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+
+    monkeypatch.setattr(stack.subprocess, "run", wedged)
+    with pytest.raises(typer.Exit) as exc_info:
+        stack.run(["backup"])
+    assert exc_info.value.exit_code == 5
