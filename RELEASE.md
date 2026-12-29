@@ -60,8 +60,8 @@ per-file `sed` edits (which shipped wrong versions three times: #753, #754,
 | `aur/PKGBUILD` | `pkgver` (`-` → `_` for pre-releases) and `sha256sums` reset to `SKIP` |
 | `aur/.SRCINFO` | **Regenerated** via `makepkg --printsrcinfo` — never hand-edited |
 | `docker-compose.release.yml` | pinned `d4mag3/joidy-*` image tags |
-| `README.md` | `JOIDY-vX.Y.Z` badge + pinned installer URLs |
-| `INSTALL.md`, `scripts/install.sh`, `scripts/install.ps1` | pinned installer URLs (template refs like `${TAG}` are preserved) |
+| `README.md`, `README.en.md` | `JOIDY-vX.Y.Z` badge + `alt` text + pinned installer URLs |
+| `QUICKSTART.md`, `INSTALL.md`, `scripts/install.sh`, `scripts/install.ps1` | pinned installer URLs (template refs like `${TAG}` are preserved) |
 | `docs/index.md`, `docs/api.md`, `docs/architecture.md`, `docs/troubleshooting.md` | metadata `version` (+ `last_updated` in troubleshooting) |
 | `desktop/src-tauri/tauri.conf.json` | top-level `"version"` — the value the updater manifest reports (#1911) |
 | `desktop/src-tauri/Cargo.toml` | `[package] version` |

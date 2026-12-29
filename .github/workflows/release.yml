@@ -244,8 +244,8 @@ jobs:
           # scripts/release_bump.sh regenerates every dependent —
           # VERSION itself, pyproject.toml, frontend package.json +
           # lockfile, aur/PKGBUILD + makepkg-generated .SRCINFO,
-          # docker-compose.release.yml, README badge, pinned installer
-          # URLs, docs metadata, CHANGELOG compare link — and verifies
+          # docker-compose.release.yml, README badges + alt text, pinned
+          # installer URLs, docs metadata, CHANGELOG compare link — and verifies
           # they all agree before returning. No more per-file seds.
           bash scripts/release_bump.sh "$VERSION"
           git diff --stat
