@@ -986,4 +986,83 @@ AI_SERVICE_ENABLED=false
 ENV
 chmod 600 "$PROJECT/.env"
 
+# 40. A non-numeric port dies with a clear validation error instead of a
+#     silent port-0 probe (API_PORT=abc) or an arithmetic crash under set -e
+#     (API_PORT="80 00") — and never reaches `compose up` (#2358).
+reset_state
+last_rc=0
+API_PORT=abc JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+  PATH="$FAKE_BIN:$PATH" bash "$CLI" up </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+last_output="$(cat "$OUT_FILE")"
+assert_rc 1 "joidy up with API_PORT=abc must fail"
+assert_contains "Invalid API_PORT" "joidy up must report the non-numeric API_PORT"
+if grep -q "^compose up" "$STATE/events.log"; then
+  fail "joidy up must not reach compose up with an invalid API_PORT"
+fi
+
+reset_state
+last_rc=0
+API_PORT="80 00" JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+  PATH="$FAKE_BIN:$PATH" bash "$CLI" up </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+last_output="$(cat "$OUT_FILE")"
+assert_rc 1 "joidy up with API_PORT='80 00' must fail"
+assert_contains "Invalid API_PORT" "joidy up must report the non-numeric API_PORT"
+if grep -q "^compose up" "$STATE/events.log"; then
+  fail "joidy up must not reach compose up with an invalid API_PORT"
+fi
+
+reset_state
+last_rc=0
+FRONTEND_PORT=xyz JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+  PATH="$FAKE_BIN:$PATH" bash "$CLI" up </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+last_output="$(cat "$OUT_FILE")"
+assert_rc 1 "joidy up with FRONTEND_PORT=xyz must fail"
+assert_contains "Invalid FRONTEND_PORT" "joidy up must report the non-numeric FRONTEND_PORT"
+
+# 41. `doctor --json` output stays parseable when a check detail carries
+#     control characters — a newline+tab inside JOIDY_DIR surfaces in the
+#     env-file detail (#2358).
+if command -v python3 >/dev/null 2>&1; then
+  reset_state
+  BAD_PROJ="$TMP/proj"$'\n\t'"ect"
+  mkdir -p "$BAD_PROJ"
+  cp "$PROJECT/docker-compose.yml" "$BAD_PROJ/docker-compose.yml"
+  cp "$PROJECT/.env" "$BAD_PROJ/.env"
+  last_rc=0
+  JOIDY_DIR="$BAD_PROJ" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" doctor --json </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+  last_output="$(cat "$OUT_FILE")"
+  assert_contains '"check":"env-file"' "doctor --json must emit the env-file check"
+  tail -1 "$OUT_FILE" | python3 -c 'import json,sys; json.loads(sys.stdin.read())' \
+    || fail "doctor --json must emit parseable JSON with control chars in details"
+fi
+
+# 42. The idle watcher's poll sleep is interruptible — TERM removes the pid
+#     file within ~1s, not after the full poll interval (#2358). A bin shim
+#     restores the real `sleep` (the suite's fake exits instantly).
+reset_state
+REALBIN="$TMP/realbin"
+mkdir -p "$REALBIN"
+printf '#!/usr/bin/env bash\nexec /usr/bin/sleep "$@"\n' >"$REALBIN/sleep"
+chmod +x "$REALBIN/sleep"
+IDLE_DIR_T="$PROJECT/data/idle"
+JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+  JOIDY_IDLE_POLL_SECONDS=60 PATH="$REALBIN:$FAKE_BIN:$PATH" \
+  bash "$CLI" idle run </dev/null >>"$TMP/idle-watcher.log" 2>&1 &
+watcher_pid=$!
+for _ in $(seq 1 50); do
+  [ -f "$IDLE_DIR_T/watcher.pid" ] && break
+  sleep 0.1
+done
+[ -f "$IDLE_DIR_T/watcher.pid" ] \
+  || { kill -9 "$watcher_pid" 2>/dev/null; fail "idle run must write watcher.pid"; }
+kill -TERM "$watcher_pid"
+for _ in $(seq 1 50); do
+  [ -f "$IDLE_DIR_T/watcher.pid" ] || break
+  sleep 0.1
+done
+[ ! -f "$IDLE_DIR_T/watcher.pid" ] \
+  || { kill -9 "$watcher_pid" 2>/dev/null; fail "TERM must interrupt the watcher poll sleep within ~1s"; }
+wait "$watcher_pid" 2>/dev/null || true
+
 echo "joidy CLI update tests passed"
