@@ -1,13 +1,144 @@
-# Joidy — Quick Start / Dev Onboarding
+# Joidy — Quick Start
 
-Guía simplificada para poner en marcha Joidy en local y entender los
-servicios principales.
+El camino más corto depende de tu sistema. Todas las opciones dejan Joidy
+corriendo en `http://localhost:3000`.
+
+## Elige tu instalación
+
+| Plataforma | Opción más fácil | Requiere |
+|------------|------------------|----------|
+| **Windows** | App de escritorio (`Joidy_*-setup.exe` / `.msi`) | Docker Desktop + WSL2 |
+| **Linux** | AppImage / `.deb` o paquete **AUR** | Docker |
+| **Arch Linux** | `yay -S joidy` (AUR) | Docker |
+| **Linux / macOS** | Script de instalación (`curl … install.sh`) | Docker |
+| **macOS** | Homebrew | Docker |
+| **Cualquier** | Manual: `git clone` + `docker compose up` | Docker + Git |
+
+> **Nota importante:** la app de escritorio es un *cliente delgado* — es la
+> interfaz bonita, pero el backend (API, base de datos, workers) sigue siendo
+> el stack Docker. Instala primero el backend con `joidy up` y luego abre la app.
+
+## Opción 1 — App de escritorio (la más visual)
+
+Descarga desde [Releases](https://github.com/Axel-DaMage/joidy/releases):
+
+| Plataforma | Artefacto |
+|------------|-----------|
+| Windows | `Joidy_*-setup.exe` (instalador) o `Joidy_*-setup.msi` |
+| Linux | `Joidy_*.AppImage` (portable) o `Joidy_*.deb` |
+
+```bash
+# 1. Primero levanta el stack (ver "Opción 3" o usa la CLI):
+joidy up
+
+# 2. Abre la app de escritorio — se conecta sola a localhost:3000
+```
+
+En Windows sin WSL2 la app de escritorio no puede hablar con Docker; instala
+WSL2 (`wsl --install`) o usa el instalador de PowerShell (Opción 4).
+
+## Opción 2 — AUR (Arch Linux)
+
+```bash
+yay -S joidy        # o: paru -S joidy
+joidy up            # genera .env con secretos y levanta los servicios
+```
+
+La primera vez `joidy up` crea `~/.config/joidy/`, genera `SECRET_KEY` y demás
+secretos automáticamente, y abre `http://localhost:3000`. Edita
+`~/.config/joidy/.env` para añadir `GEMINI_API_KEY` (IA) u
+`OBSIDIAN_VAULT_PATH` (sync con tu vault).
+
+## Opción 3 — Script de instalación (Linux / macOS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.2.1/scripts/install.sh | bash
+joidy up
+```
+
+Clona el repo, genera los secretos e instala el comando `joidy` en tu PATH.
+Para actualizar: `joidy update`.
+
+## Opción 4 — Windows (PowerShell)
+
+```powershell
+# Requiere Docker Desktop con WSL2. Luego:
+irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.2.1/scripts/install.ps1 | iex
+joidy up
+```
+
+Alternativa dentro de WSL2 (Ubuntu): usa la Opción 3 tal cual.
+
+## Opción 5 — Homebrew (macOS)
+
+```bash
+brew tap Axel-DaMage/homebrew-tap && brew install joidy
+joidy up
+```
+
+## Opción 6 — Manual (Docker Compose)
+
+```bash
+git clone https://github.com/Axel-DaMage/joidy.git && cd joidy
+cp .env.example .env
+docker compose up -d
+```
+
+Edita `.env` antes de levantar si quieres IA o sync de vault (tabla abajo).
+Abre http://localhost:3000.
+
+---
+
+## Después de instalar — todos los caminos
+
+| Servicio | URL |
+|----------|-----|
+| App web | http://localhost:3000 |
+| API docs | http://localhost:8000/docs |
+
+### Variables de `.env` que importan
+
+| Variable | Descripción | Obligatoria |
+|----------|-------------|-------------|
+| `SECRET_KEY` | Firma de sesiones | Se autogenera en `joidy up` / `make setup` |
+| `GEMINI_API_KEY` | IA (chat, embeddings, resúmenes) | No — sin ella la IA queda desactivada |
+| `OBSIDIAN_VAULT_PATH` | Ruta a tu vault de Obsidian | No — activa el sync de notas |
+| `GOOGLE_CLIENT_ID` / `SECRET` | Google propio (Gmail + scopes completos) | No — el cliente compartido cubre Calendar/Tasks/Contacts sin configurar nada |
+| `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN` | Otras integraciones | No |
+
+### Primeros pasos en la app
+
+1. Abre http://localhost:3000.
+2. Si es la primera vez, elige contraseña maestra o accede con la configurada en `.env`.
+3. Crea una nota desde `/notes`.
+4. Crea una racha desde `/streaks`.
+5. Abre **Ajustes → Integraciones**: Google conecta con un click (cliente
+   compartido); el resto pide credenciales propias.
+
+### Comandos del CLI `joidy`
+
+```bash
+joidy up        # Inicia todos los servicios
+joidy down      # Detiene todo
+joidy status    # Estado de los contenedores
+joidy logs      # Logs en tiempo real
+joidy update    # Descarga las últimas imágenes y recrea contenedores
+joidy backup    # Dump manual de PostgreSQL (data/backups/)
+joidy idle enable   # Watchdog: suspende el stack tras inactividad
+```
+
+---
+
+# Desarrollo (Dev Onboarding)
+
+Guía para contribuir al código fuente.
 
 ## Requisitos
 
 - Docker + Docker Compose
 - Git
-- Opcional: una carpeta de Obsidian existente para el vault
+- Node >=22.19 (para el frontend)
+- Python 3.12+ (para api/ai-service/worker)
 
 ## 1. Clonar y configurar
 
@@ -16,21 +147,17 @@ git clone https://github.com/Axel-DaMage/joidy.git
 cd joidy
 ```
 
-Copia el archivo de configuración de ejemplo y complétalo:
-
 ```bash
 cp .env.example .env
 ```
 
-Variables obligatorias:
+Variables mínimas para desarrollo:
 
 | Variable | Descripción | Ejemplo |
 |----------|-------------|---------|
 | `SECRET_KEY` | Clave para firmar sesiones | `openssl rand -hex 32` |
 | `OBSIDIAN_VAULT_PATH` | Ruta absoluta a tu vault | `/home/usuario/Documents/Obsidian` |
 | `GEMINI_API_KEY` | API key de Google AI Studio | `...` |
-
-Variables opcionales: `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN`, etc.
 
 ## 2. Levantar los servicios
 
@@ -47,19 +174,11 @@ powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 joidy up
 ```
 
-Tras unos segundos la app estará en:
-
-| Servicio | URL |
-|----------|-----|
-| Frontend | http://localhost:3000 |
-| API docs | http://localhost:8000/docs |
-
 Para parar:
 
 ```bash
 make stop      # Linux/Mac
-# o en Windows:
-joidy down
+joidy down     # Windows/CLI
 ```
 
 ## 3. Flujo de trabajo diario
@@ -100,21 +219,17 @@ graph LR
 ├── ai-service/       # Servicio de embeddings/clasificación con Gemini
 ├── worker/           # Tareas en background: sync vault, daily writes
 ├── frontend/         # SvelteKit + Vite
+├── cli/              # CLI `joidy` (install, up, backup, idle…)
+├── desktop/          # Shell de escritorio Tauri 2
+├── scripts/          # Instalación, backups, units systemd
+├── docs/             # Documentación y ADRs
 ├── data/             # Datos de la app: uploads, logs, backups (no commitear).
 │                     # PostgreSQL vive en el volumen Docker `postgres_data`.
 ├── docker-compose.yml
 └── Makefile
 ```
 
-## 6. Primeros pasos en la app
-
-1. Abre http://localhost:3000.
-2. Si es la primera vez, elige contraseña maestra o accede con la configurada en `.env`.
-3. Crea una nota desde `/notes`.
-4. Crea una racha desde `/streaks`.
-5. Abre Ajustes y configura tus integraciones en la sección "Integraciones".
-
-## 7. Desarrollo sin Docker (no recomendado)
+## 6. Desarrollo sin Docker (no recomendado)
 
 Si prefieres correr sin Docker, necesitas:
 
@@ -127,14 +242,14 @@ Si prefieres correr sin Docker, necesitas:
 
 Recuerda que la base de datos PostgreSQL (con la extensión `pgvector`) se comparte entre servicios vía `DATABASE_URL`, así que necesitas una instancia accesible (local o remota).
 
-## 8. Convenciones útiles
+## 7. Convenciones útiles
 
 - Cada servicio tiene su propio `README.md`. La arquitectura general está en `docs/`.
 - El frontend usa Svelte stores en `frontend/src/lib/stores/`.
 - El backend separa `routers/` (HTTP), `services/` (lógica) y `models/` (SQLAlchemy).
 - `make lint` reproduce los gates de CI en el host (sin Docker, vía `scripts/lint.sh`): `compileall` + `ruff check` + `ruff format --check` + `mypy` por servicio + `bandit` + `svelte-check` del frontend + chequeo de docs. El target solo-`compileall` en Docker es `make lint-api`.
 
-## 9. Resolución de problemas comunes
+## 8. Resolución de problemas comunes
 
 | Síntoma | Solución |
 |---------|----------|
@@ -142,6 +257,7 @@ Recuerda que la base de datos PostgreSQL (con la extensión `pgvector`) se compa
 | La base de datos no tiene tablas | `make migrate` |
 | AI no responde | Revisa `GEMINI_API_KEY` en `.env` y los logs de `ai-service` |
 | No se sincroniza el vault | Verifica `OBSIDIAN_VAULT_PATH` y permisos de lectura/escritura |
+| La app de escritorio no conecta | Ejecuta `joidy up` primero — es un cliente delgado, no incluye backend |
 
 ---
 
