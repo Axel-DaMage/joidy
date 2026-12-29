@@ -31,6 +31,7 @@ if "sqlite_vec" not in sys.modules:
 from config import settings
 from database import Base
 from services import oauth_flow, oauth_state, oauth_tokens
+from services.exceptions import AuthenticationError
 
 
 def _http_status_error(status_code: int) -> httpx.HTTPStatusError:
@@ -254,7 +255,7 @@ class ResolveAccessTokenTest(OAuthFlowTestBase):
 
     def test_missing_stored_raises_401_with_provider_detail(self) -> None:
         get_stored = AsyncMock(return_value=None)
-        with self.assertRaises(HTTPException) as ctx:
+        with self.assertRaises(AuthenticationError) as ctx:
             self._run(
                 oauth_flow.resolve_access_token(
                     self.db,
@@ -263,7 +264,6 @@ class ResolveAccessTokenTest(OAuthFlowTestBase):
                     not_connected_detail="Strava no está conectado o la sesión expiró",
                 )
             )
-        self.assertEqual(ctx.exception.status_code, 401)
         self.assertEqual(ctx.exception.detail, "Strava no está conectado o la sesión expiró")
 
     def test_capability_check_runs_on_stored_path(self) -> None:
