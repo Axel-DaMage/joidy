@@ -126,6 +126,46 @@ class SendPushFailureTest(PushServiceTestBase):
         self.assertEqual(mock_webpush.call_count, 2)
         db.close()
 
+    @patch("services.push_service.webpush")
+    def test_transport_exception_does_not_raise(self, mock_webpush):
+        """#2352: pywebpush POSTs via requests — ConnectionError/Timeout/SSLError
+        escape WebPushException's net and must not propagate."""
+        mock_webpush.side_effect = ConnectionError("push endpoint unreachable")
+        db = self.Session()
+        self._add_subscription(db)
+
+        send_push_to_user(db, user_id=1, title="Hi", body="Fail")
+        mock_webpush.assert_called_once()
+        db.close()
+
+    @patch("services.push_service.webpush")
+    def test_crypto_exception_does_not_raise(self, mock_webpush):
+        """#2352: VAPID/crypto failures on malformed stored p256dh/auth keys
+        surface as plain exceptions, not WebPushException."""
+        mock_webpush.side_effect = ValueError("malformed p256dh key")
+        db = self.Session()
+        self._add_subscription(db)
+
+        send_push_to_user(db, user_id=1, title="Hi", body="Fail")
+        mock_webpush.assert_called_once()
+        db.close()
+
+    @patch("services.push_service.webpush")
+    def test_transport_failure_on_one_sub_continues_to_next(self, mock_webpush):
+        """A per-subscription transport failure must not abort the remaining
+        sends (#2352)."""
+        mock_webpush.side_effect = [
+            TimeoutError("push endpoint timed out"),
+            None,  # second succeeds
+        ]
+        db = self.Session()
+        self._add_subscription(db, user_id=1)
+        self._add_subscription(db, user_id=1)
+
+        send_push_to_user(db, user_id=1, title="Hi", body="Mixed")
+        self.assertEqual(mock_webpush.call_count, 2)
+        db.close()
+
 
 class PushLogRedactionTest(PushServiceTestBase):
     """#2277: the endpoint URL is bearer-capable — logs must carry only its host."""

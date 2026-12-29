@@ -22,6 +22,7 @@ from services.sync_service import (
     detect_conflict,
     list_conflicts,
     resolve_conflict,
+    to_utc_naive,
     update_local_mtime,
 )
 
@@ -167,6 +168,31 @@ class TestResolveConflict(SyncServiceTestBase):
 
             db.refresh(sync)
             self.assertFalse(sync.conflict)
+
+    def test_keep_local_stores_naive_utc_last_synced_at(self) -> None:
+        """#2352: keep_local must normalize ``last_synced_at`` through
+        ``to_utc_naive`` like sibling writes — an aware value in the naive
+        DateTime column drifts on non-UTC DB sessions."""
+        with self.Session() as db:
+            note = self._create_note(db, "Conflict Note", "/vault/conflict.md")
+            db.flush()
+            sync = SyncState(
+                note_id=note.id,
+                conflict=True,
+                local_mtime=datetime(2024, 1, 1, tzinfo=UTC),
+                remote_mtime=datetime(2024, 1, 2, tzinfo=UTC),
+            )
+            db.add(sync)
+            db.commit()
+
+            with patch("services.sync_service.to_utc_naive", wraps=to_utc_naive) as spy:
+                result = resolve_conflict(db, note.id, "keep_local")
+
+            self.assertEqual(result["status"], "ok")
+            spy.assert_called_once()
+            db.refresh(sync)
+            self.assertIsNotNone(sync.last_synced_at)
+            self.assertIsNone(sync.last_synced_at.tzinfo)
 
     def test_keep_remote_reads_vault_file(self) -> None:
         import os
