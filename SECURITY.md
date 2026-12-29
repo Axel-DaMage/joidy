@@ -133,7 +133,7 @@ instala, que es responsable de la postura de seguridad de su despliegue.
   termina TLS en un proxy inverso o túnel.
 - **Secretos:** generar, custodiar y rotar `SECRET_KEY`, `INTERNAL_SECRET`,
   `POSTGRES_PASSWORD`, las claves de API y el archivo `.env`.
-- **Actualizaciones:** aplicar las releases de seguridad (`joidy pull`);
+- **Actualizaciones:** aplicar las releases de seguridad (`joidy update`);
   solo la última release recibe correcciones.
 - **Host y copias:** el endurecimiento del host y del motor de contenedores,
   y la protección de las copias de seguridad (ver las secciones siguientes;
