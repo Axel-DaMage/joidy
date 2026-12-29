@@ -760,6 +760,16 @@
     "inboxCreated": "Captured to Inbox — triage it anytime",
     "inboxError": "Could not capture to Inbox"
   },
+  "stickyNote": {
+    "toggle": "Sticky note",
+    "toggleTitle": "Sticky note — quick capture (Ctrl+Shift+N)",
+    "minimize": "Minimize note",
+    "placeholder": "Jot something down...",
+    "hint": "Ctrl+Enter to save · Esc minimizes",
+    "defaultTitle": "Sticky note",
+    "created": "Note created!",
+    "error": "Could not create note"
+  },
   "today": {
     "title": "Today",
     "pageTitle": "Today — Joidy",

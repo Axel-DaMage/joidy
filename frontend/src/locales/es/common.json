@@ -760,6 +760,16 @@
     "inboxCreated": "Capturado en Inbox — clasifícalo cuando quieras",
     "inboxError": "No se pudo capturar en Inbox"
   },
+  "stickyNote": {
+    "toggle": "Nota adhesiva",
+    "toggleTitle": "Nota adhesiva — captura rápida (Ctrl+Shift+N)",
+    "minimize": "Minimizar nota",
+    "placeholder": "Anota algo...",
+    "hint": "Ctrl+Enter para guardar · Esc minimiza",
+    "defaultTitle": "Nota adhesiva",
+    "created": "¡Nota creada!",
+    "error": "No se pudo crear la nota"
+  },
   "today": {
     "title": "Hoy",
     "pageTitle": "Hoy — Joidy",

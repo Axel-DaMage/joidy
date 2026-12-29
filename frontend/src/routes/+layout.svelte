@@ -20,6 +20,8 @@
   import UpdateToast from '$lib/components/UpdateToast.svelte';
   import StatusBarGitHub from '$lib/components/StatusBarGitHub.svelte';
   import StatusBarTimers from '$lib/components/StatusBarTimers.svelte';
+  import StickyNoteButton from '$lib/components/StickyNoteButton.svelte';
+  import StickyNotePanel from '$lib/components/StickyNotePanel.svelte';
   import Login from '$lib/components/Login.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
   import NotificationCenter from '$lib/components/NotificationCenter.svelte';
@@ -787,6 +789,9 @@
       <!-- Live timers/stopwatch/alarm widget (#1661) -->
       <StatusBarTimers />
 
+      <!-- Sticky quick-capture note (#2468): toggles the floating scratch pad. -->
+      <StickyNoteButton />
+
       <!-- Focus Mode trigger -->
       <button
         class="mini-focus-btn"
@@ -802,6 +807,10 @@
   <CommandPalette />
   <FocusMode />
   <Toast />
+  <!-- Sticky quick-capture note panel (#2468): fixed above the statusbar,
+       mounted top-level so it stays usable when the footer is hidden on
+       narrow viewports. -->
+  <StickyNotePanel />
   <!-- Full-screen clock alert (#1663): the engine is session-global, so the
        overlay must render from any route, not only /timers. -->
   <AlertOverlay />
