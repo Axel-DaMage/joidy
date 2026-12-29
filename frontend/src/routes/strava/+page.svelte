@@ -628,7 +628,7 @@
     color: var(--text-secondary);
     font-size: 12px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: all var(--t-fast);
   }
 
   .chip:hover {

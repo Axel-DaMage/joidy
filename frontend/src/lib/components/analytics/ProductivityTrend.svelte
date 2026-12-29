@@ -248,7 +248,7 @@
     stroke-linejoin: round;
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
-    animation: pt-draw 1.1s ease-out 0.1s forwards;
+    animation: pt-draw var(--t-grow) 0.1s forwards;
   }
   .xp-line {
     stroke: var(--xp);

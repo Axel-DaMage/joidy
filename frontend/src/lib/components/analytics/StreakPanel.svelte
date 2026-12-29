@@ -146,7 +146,7 @@
     height: 100%;
     border-radius: 3px;
     background: var(--today);
-    transition: width 0.6s ease;
+    transition: width var(--t-grow);
   }
   .sp-record-txt {
     font-size: 10px;
@@ -203,7 +203,7 @@
     stroke: var(--xp);
     stroke-width: 7;
     stroke-linecap: round;
-    transition: stroke-dashoffset 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition: stroke-dashoffset var(--t-grow);
   }
   .sp-ring-val {
     fill: var(--text-primary);

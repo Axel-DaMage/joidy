@@ -29,7 +29,7 @@
   {#if notif.href}
     <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- notif.href is a dynamic route or external URL; resolve() only accepts route literals -->
     <a class="toast toast-{notif.type}" href={notif.href}
-      transition:enter={{ y: -20, duration: 200 }}
+      transition:enter={{ y: -20 }}
       onclick={() => dismissNotification(notif.id)}
     >
       <DynamicIcon name={cfg.icon} size={16} color={cfg.color} />
@@ -38,7 +38,7 @@
   {:else}
     <button
       class="toast toast-{notif.type}"
-      transition:enter={{ y: -20, duration: 200 }}
+      transition:enter={{ y: -20 }}
       onclick={() => dismissNotification(notif.id)}
     >
       <DynamicIcon name={cfg.icon} size={16} color={cfg.color} />

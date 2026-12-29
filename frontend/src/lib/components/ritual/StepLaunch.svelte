@@ -49,7 +49,7 @@
   <h2 class="step-title">{$t('ritual.steps.launch.title')}</h2>
   <p class="step-hint">{$t('ritual.steps.launch.hint')}</p>
 
-  <div class="launch-recap" in:rise={{ duration: 260 }}>
+  <div class="launch-recap" in:rise>
     <div class="launch-primary">
       {#if primaryGoal?.fail_emoji}
         <StreakIcon name={primaryGoal.fail_emoji} size={26} color={goalColor} />

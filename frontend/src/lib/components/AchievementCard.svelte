@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fly } from 'svelte/transition';
+  import { rise } from '$lib/utils/motion';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
 
   const {
@@ -15,29 +15,12 @@
     subtitle?: string;
     color?: string;
   } = $props();
-
-  // Respect prefers-reduced-motion: when set, skip the entrance animation.
-  let reducedMotion = $state(false);
-
-  function updateMotion() {
-    if (typeof window === 'undefined') return;
-    reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }
-
-  $effect(() => {
-    if (typeof window === 'undefined') return;
-    updateMotion();
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const handler = () => updateMotion();
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  });
 </script>
 
 <div
   class="achievement-card"
   style="--ach-color: {color};"
-  in:fly={reducedMotion ? { duration: 0 } : { y: 12, duration: 260, opacity: 0 }}
+  in:rise={{ y: 12 }}
 >
   <div class="card-glow"></div>
 

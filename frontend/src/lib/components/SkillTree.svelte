@@ -247,7 +247,7 @@
     padding: 12px;
     box-shadow: 0 10px 25px rgba(0,0,0,0.5);
     pointer-events: none;
-    animation: fade-in 0.15s ease-out;
+    animation: fade-in var(--t-fast);
   }
 
   .tooltip-header { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }

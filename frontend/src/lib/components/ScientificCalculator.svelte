@@ -241,7 +241,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.1s;
+    transition: all var(--t-fast);
     padding: 0;
   }
 

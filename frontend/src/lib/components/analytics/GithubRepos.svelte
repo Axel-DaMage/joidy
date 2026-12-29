@@ -105,7 +105,7 @@
     height: 100%;
     border-radius: 2px;
     opacity: 0.85;
-    transition: width 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition: width var(--t-enter);
   }
   .gr-count {
     flex: none;

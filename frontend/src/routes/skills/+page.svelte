@@ -358,7 +358,7 @@
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
-    transition: all 0.1s;
+    transition: all var(--t-fast);
   }
 
   .level-filter-btn:hover {

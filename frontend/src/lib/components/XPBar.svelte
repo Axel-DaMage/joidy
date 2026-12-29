@@ -46,7 +46,7 @@
     font-family: var(--font-mono);
     font-size: 18px;
     z-index: var(--z-toast);
-    animation: xp-float-anim 1s ease-out forwards;
+    animation: xp-float-anim var(--t-grow) forwards;
     text-shadow: 0 0 10px color-mix(in srgb, var(--xp) 45%, transparent);
   }
 
@@ -70,7 +70,7 @@
     font-size: 20px;
     text-align: center;
     z-index: var(--z-toast);
-    animation: xp-celebrate-anim 2.4s var(--ease-out, ease-out) forwards;
+    animation: xp-celebrate-anim var(--t-grow) forwards;
     text-shadow: 0 0 18px color-mix(in srgb, var(--xp) 60%, transparent);
     white-space: nowrap;
   }

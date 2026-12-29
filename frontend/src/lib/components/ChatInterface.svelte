@@ -288,8 +288,8 @@
     border-radius: var(--r, 4px);
     display: flex;
     transition:
-      color var(--t-fast, 50ms),
-      background var(--t-fast, 50ms);
+      color var(--t-fast),
+      background var(--t-fast);
   }
   .clear-btn:hover {
     color: var(--error, #ef4444);
@@ -342,8 +342,8 @@
     cursor: pointer;
     font-size: 0.85rem;
     transition:
-      border-color var(--t-fast, 50ms),
-      background var(--t-fast, 50ms);
+      border-color var(--t-fast),
+      background var(--t-fast);
   }
   .suggestion-chip:hover:not(:disabled) {
     border-color: var(--xp, #c8a96e);
@@ -514,7 +514,7 @@
     font-size: 0.875rem;
     line-height: 1.5;
     outline: none;
-    transition: border-color var(--t-fast, 50ms);
+    transition: border-color var(--t-fast);
   }
   .chat-input textarea:focus {
     border-color: var(--xp, #c8a96e);
@@ -538,8 +538,8 @@
     align-items: center;
     justify-content: center;
     transition:
-      opacity var(--t-fast, 50ms),
-      background var(--t-fast, 50ms);
+      opacity var(--t-fast),
+      background var(--t-fast);
   }
   .send-btn:hover:not(:disabled) {
     opacity: 0.9;

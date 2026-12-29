@@ -196,7 +196,7 @@
     display: block;
   }
   .xs-arc {
-    transition: opacity 0.15s ease;
+    transition: opacity var(--t-fast);
     cursor: default;
   }
   .xs-arc.dim {
@@ -244,7 +244,7 @@
     align-items: center;
     gap: 8px;
     font-size: 11px;
-    transition: opacity 0.15s ease;
+    transition: opacity var(--t-fast);
     cursor: default;
   }
   .xs-leg-row.dim {

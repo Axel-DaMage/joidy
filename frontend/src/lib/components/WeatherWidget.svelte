@@ -106,7 +106,7 @@
     color: var(--text-muted);
     padding: 2px;
     line-height: 1;
-    transition: transform 0.2s;
+    transition: transform var(--t-normal);
   }
 
   .weather-refresh:hover {

@@ -72,7 +72,7 @@
     border: 1px solid var(--border);
     cursor: pointer;
     overflow: hidden;
-    transition: border-color var(--t-fast, 0.15s);
+    transition: border-color var(--t-fast);
   }
 
   .color-swatch:hover {

@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths';
   import { t } from 'svelte-i18n';
   import { slide } from 'svelte/transition';
+  import { MOTION_DURATION } from '$lib/utils/motion';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
@@ -280,7 +281,7 @@
         class="sb-gh-popover"
         role="dialog"
         aria-label="{$t('widgets.ghAssigned')} — {$t('widgets.ghIssues')}"
-        transition:slide={{ duration: 150 }}
+        transition:slide={{ duration: MOTION_DURATION.fade }}
       >
         <div class="sb-gh-popover-header">
           <span>{$t('widgets.ghAssigned')} — {$t('widgets.ghIssues')}</span>
@@ -339,7 +340,7 @@
         class="sb-gh-popover"
         role="dialog"
         aria-label="{$t('widgets.ghAssigned')} — PRs"
-        transition:slide={{ duration: 150 }}
+        transition:slide={{ duration: MOTION_DURATION.fade }}
       >
         <div class="sb-gh-popover-header">
           <span>{$t('widgets.ghAssigned')} — PRs</span>
@@ -401,7 +402,7 @@
         class="sb-gh-popover"
         role="dialog"
         aria-label={$t('widgets.ghDigestTitle')}
-        transition:slide={{ duration: 150 }}
+        transition:slide={{ duration: MOTION_DURATION.fade }}
       >
         <div class="sb-gh-popover-header">
           <span>{$t('widgets.ghDigestTitle')}</span>
@@ -481,7 +482,7 @@
     font-size: 10px;
     font-family: var(--font-mono);
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .sb-gh-pill:hover {
     background: var(--surface-hover);
@@ -550,7 +551,7 @@
     border-radius: 4px;
     text-decoration: none;
     color: var(--text-primary);
-    transition: background 0.12s;
+    transition: background var(--t-fast);
   }
   .sb-gh-item:hover {
     background: var(--surface-hover);
@@ -600,7 +601,7 @@
     text-decoration: none;
     text-align: center;
     flex-shrink: 0;
-    transition: background var(--t-fast, 0.12s);
+    transition: background var(--t-fast);
   }
   .sb-gh-viewall:hover {
     background: var(--surface-hover);

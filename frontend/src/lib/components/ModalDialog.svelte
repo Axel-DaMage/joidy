@@ -60,7 +60,7 @@
     class="modal-overlay"
     role="presentation"
     {@attach fromAction(maybePortal, () => portal)}
-    transition:backdropIn={{ duration: 150 }}
+    transition:backdropIn
     onclick={(e) => e.target === e.currentTarget && onClose?.()}
   >
     <div
@@ -69,7 +69,7 @@
       aria-modal="true"
       aria-labelledby={titleId}
       tabindex="-1"
-      transition:dialogIn={{ duration: 200 }}
+      transition:dialogIn
       {@attach fromAction(focusTrap, () => ({ onEscape: () => onClose?.() }))}
     >
       <div class="modal-header">

@@ -126,7 +126,7 @@
         <!-- Staggered rise entrance (shared motion system, #1657). -->
         <div
           class="streak-slot"
-          in:rise={{ delay: staggerDelay(i, { step: 25 }), duration: 260 }}
+          in:rise={{ delay: staggerDelay(i, { step: 25 }) }}
         >
           <StreakListItem
             {streak}
@@ -189,7 +189,7 @@
     display: flex; align-items: center; justify-content: center;
     background: var(--surface); color: var(--text-primary);
     border: 1px solid var(--border); border-radius: var(--r);
-    cursor: pointer; transition: all 0.15s;
+    cursor: pointer; transition: all var(--t-fast);
   }
   .header-action-btn:hover { background: var(--elevated); border-color: var(--text-muted); transform: scale(1.05); }
   .header-action-btn.active { background: var(--elevated); border-color: var(--text-muted); }
@@ -199,7 +199,7 @@
     padding: 6px 10px;
     background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--r); color: var(--text-muted);
-    transition: border-color 0.15s;
+    transition: border-color var(--t-fast);
   }
   .search-row:focus-within { border-color: var(--text-muted); }
 

@@ -11,7 +11,7 @@
   import { resolve } from '$app/paths';
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { rise } from '$lib/utils/motion';
+  import { rise, MOTION_DURATION } from '$lib/utils/motion';
   import { isOnline, wasOffline, initConnectionStore } from '$lib/stores/connection';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
@@ -505,7 +505,7 @@
       {/if}
 
       {#if $showInstallBanner}
-        <div class="pwa-banner" transition:fade={{ duration: 150 }}>
+        <div class="pwa-banner" transition:fade={{ duration: MOTION_DURATION.fade }}>
           <DynamicIcon name="CloudDownload" size={13} />
           <span>{$t('pwa.installPrompt')}</span>
           <div class="pwa-actions">
@@ -577,7 +577,7 @@
       {#if $vaultSyncActive || $vaultSyncPulse}
         <div
           class={['vault-sync-indicator', { syncing: $vaultSyncActive, pulse: $vaultSyncPulse }]}
-          transition:fade={{ duration: 150 }}
+          transition:fade={{ duration: MOTION_DURATION.fade }}
           title={$t('sync.syncedFromVault', { values: { title: '' } }).trim() ||
             $t('sync.syncingVault')}
         >
@@ -674,7 +674,7 @@
         class="app-main"
         id="main-content"
         tabindex="-1"
-        in:rise={{ duration: 240, y: 6 }}
+        in:rise={{ y: 6 }}
       >
         {@render children?.()}
       </main>

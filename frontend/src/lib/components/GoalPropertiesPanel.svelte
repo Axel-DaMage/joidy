@@ -411,7 +411,7 @@
   .progress-fill {
     height: 100%;
     border-radius: 4px;
-    transition: width var(--t-fast, 0.2s);
+    transition: width var(--t-fast);
   }
 
   .milestone-dot {

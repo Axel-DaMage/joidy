@@ -340,7 +340,7 @@
     border-radius: var(--r-sm);
     cursor: default;
     outline: 1px solid transparent;
-    animation: hm-pop 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: m-pop var(--t-enter) both;
     animation-delay: calc(var(--col, 0) * 8ms);
   }
   .hm-cell:hover,
@@ -356,16 +356,6 @@
     width: 11px;
     height: 11px;
     animation: none;
-  }
-  @keyframes hm-pop {
-    from {
-      opacity: 0;
-      transform: scale(0.5);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     .hm-cell {

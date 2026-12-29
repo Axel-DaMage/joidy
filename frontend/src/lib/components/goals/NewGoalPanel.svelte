@@ -9,6 +9,7 @@
   import LazyIconPicker from '$lib/components/LazyIconPicker.svelte';
   import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
   import { focusTrap } from '$lib/actions/focusTrap';
+  import { dialogIn } from '$lib/utils/motion';
   import {
     GOAL_PRIORITY_OPTIONS,
     goalPriorityScore,
@@ -338,7 +339,8 @@
   >
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
-      class="new-goal-panel slide-down"
+      class="new-goal-panel"
+      in:dialogIn
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-goal-heading"
@@ -683,19 +685,6 @@
     border-radius: var(--r);
     overflow: hidden;
   }
-  .slide-down {
-    animation: modalPopIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  }
-  @keyframes modalPopIn {
-    from {
-      transform: scale(0.95) translateY(10px);
-      opacity: 0;
-    }
-    to {
-      transform: scale(1) translateY(0);
-      opacity: 1;
-    }
-  }
   .new-goal-header {
     display: flex;
     align-items: center;
@@ -832,7 +821,7 @@
     border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
   }
   .ng-priority-btn:hover {
     border-color: var(--text-muted);
@@ -850,7 +839,7 @@
     border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
   }
   .ng-freq-btn:hover {
     border-color: var(--text-muted);
@@ -897,7 +886,7 @@
     border-radius: var(--r);
     text-align: left;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
   }
   .ng-fail-btn strong {
     font-size: 13px;
@@ -953,7 +942,7 @@
     border: 2px solid transparent;
     border-radius: var(--r);
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
     padding: 0;
   }
   .ng-color-btn:hover {
@@ -1012,7 +1001,7 @@
     font-size: 13px;
     color: var(--text-primary);
     outline: none;
-    transition: border-color 0.15s;
+    transition: border-color var(--t-fast);
   }
   .ng-hex-input:focus {
     border-color: var(--text-muted);
@@ -1084,7 +1073,7 @@
     border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .icon-type-btn.selected {
     border-color: var(--text-primary);
@@ -1099,7 +1088,7 @@
     border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .icon-suggest-btn:hover {
     color: var(--text-primary);
@@ -1125,7 +1114,7 @@
     border: 1px solid transparent;
     border-radius: var(--r);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
   }
   .emoji-btn:hover {
     background: var(--elevated);
@@ -1144,7 +1133,7 @@
     align-items: center;
     gap: var(--s4);
     margin-bottom: var(--s2);
-    transition: all 0.2s ease;
+    transition: all var(--t-normal);
   }
   .goal-main {
     flex: 1;
@@ -1178,6 +1167,6 @@
   .progress-fill {
     height: 100%;
     background: var(--xp);
-    transition: width 0.3s ease;
+    transition: width var(--t-normal);
   }
 </style>

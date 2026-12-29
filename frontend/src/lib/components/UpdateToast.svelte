@@ -29,7 +29,7 @@
   }: Props = $props();
 </script>
 
-<div class="update-toast" {role} in:rise={{ duration: 240, y: 8 }}>
+<div class="update-toast" {role} in:rise={{ y: 8 }}>
   <RefreshCw size={14} color="var(--xp)" />
   <span class="update-toast-text">{message}</span>
   <button

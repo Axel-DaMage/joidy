@@ -186,9 +186,9 @@
   }
   .sm-cell {
     border-radius: var(--r-sm);
-    transition: outline-color 0.12s;
+    transition: outline-color var(--t-fast);
     outline: 1px solid transparent;
-    animation: sm-pop 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: sm-pop var(--t-enter) both;
     animation-delay: var(--delay);
   }
   .sm-cell:hover,

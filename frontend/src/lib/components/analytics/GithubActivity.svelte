@@ -360,14 +360,14 @@
     font-weight: 600;
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .gh-cta:hover {
     color: var(--xp);
     border-color: var(--xp);
   }
   .gh-seg {
-    transition: opacity 0.12s ease;
+    transition: opacity var(--t-fast);
   }
   .gh-seg:hover,
   .gh-seg:focus-visible {

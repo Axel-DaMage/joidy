@@ -458,9 +458,9 @@
     border-left: 3px solid var(--goal-color);
     border-radius: var(--r, 10px);
     transition:
-      border-color var(--t-fast, 0.15s ease),
-      transform var(--t-fast, 0.15s ease),
-      box-shadow var(--t-fast, 0.15s ease);
+      border-color var(--t-fast),
+      transform var(--t-fast),
+      box-shadow var(--t-fast);
   }
 
   .inbox-card:hover {
@@ -592,9 +592,9 @@
     font-family: var(--font-sans);
     cursor: pointer;
     transition:
-      color var(--t-fast, 0.15s ease),
-      background var(--t-fast, 0.15s ease),
-      border-color var(--t-fast, 0.15s ease);
+      color var(--t-fast),
+      background var(--t-fast),
+      border-color var(--t-fast);
     white-space: nowrap;
     flex: 0 0 auto;
   }
@@ -642,9 +642,9 @@
     font-family: var(--font-sans);
     cursor: pointer;
     transition:
-      background var(--t-fast, 0.15s ease),
-      border-color var(--t-fast, 0.15s ease),
-      transform var(--t-fast, 0.15s ease);
+      background var(--t-fast),
+      border-color var(--t-fast),
+      transform var(--t-fast);
     white-space: nowrap;
   }
 
@@ -675,7 +675,7 @@
     font-size: 10px;
     font-family: var(--font-sans);
     cursor: pointer;
-    transition: all var(--t-fast, 0.15s ease);
+    transition: all var(--t-fast);
   }
 
   .discard-btn:hover:not(:disabled) {

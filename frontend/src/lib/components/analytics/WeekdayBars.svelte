@@ -104,7 +104,7 @@
   .wd-val {
     font-size: 10px;
     color: var(--text-muted);
-    transition: color 0.2s;
+    transition: color var(--t-normal);
   }
   .wd-track {
     flex: 1;
@@ -120,9 +120,9 @@
     border-radius: var(--r-sm);
     background: color-mix(in srgb, var(--xp) 45%, transparent);
     transform-origin: bottom;
-    animation: wd-grow 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: wd-grow var(--t-grow) both;
     animation-delay: calc(var(--i) * 45ms);
-    transition: filter 0.2s;
+    transition: filter var(--t-normal);
   }
   .wd-col:hover .wd-bar,
   .wd-col:focus-visible .wd-bar {

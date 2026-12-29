@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fly } from 'svelte/transition';
+  import { enter } from '$lib/utils/motion';
   import { ChevronLeft, ChevronRight } from '$lib/icons';
   import Plant from '$lib/components/Plant.svelte';
   import GalaxyModule from '$lib/components/GalaxyModule.svelte';
@@ -74,7 +74,7 @@
   </div>
   <div class="module-viewport">
     {#key moduleIdx}
-      <div class="module-slide" in:fly={{ x: slideDir * 40, duration: 220, opacity: 0 }}>
+      <div class="module-slide" in:enter={{ x: slideDir * 40 }}>
         {#if MODULES[moduleIdx].id === 'planta'}
           <Plant size={moduleSize} wilted={isWilted} {previewStage} />
         {:else if MODULES[moduleIdx].id === 'galaxia'}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { appHeaderTabs } from '$lib/stores/appHeader';
-  import { fly } from 'svelte/transition';
+  import { enter } from '$lib/utils/motion';
   import { RefreshCw, Zap, Flame, CalendarCheck, TrendingUp, TrendingDown, Trophy, Clock, Smile, Target, GitPullRequest, Sigma, TriangleAlert } from '$lib/icons';
                           import { api, type AnalyticsOverview, type GithubActivityPayload } from '$lib/api';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
@@ -72,9 +72,6 @@
   let prefsReady = $state(false);
   // Monotonic request id: late responses from a previous window are dropped.
   let reqId = 0;
-
-  const reduceMotion = () =>
-    typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Every section is always listed (GitHub shows a guided empty state when
   // no repo/webhook data exists) so tabs never appear or disappear.
@@ -460,7 +457,7 @@
                 id="ad-panel"
                 role="tabpanel"
                 tabindex="0"
-                in:fly={{ x: reduceMotion() ? 0 : slideDir * 40, duration: reduceMotion() ? 0 : 240, opacity: 0 }}
+                in:enter={{ x: slideDir * 40 }}
               >
                 <div class="ad-slide-charts">{@render slideBody(slides[slideIdx]?.id)}</div>
                 <InsightPanel
@@ -586,7 +583,7 @@
     gap: 10px;
     min-width: 0;
     border-top: 1px solid var(--border);
-    animation: ad-fade 0.4s ease both;
+    animation: m-fade var(--t-fade) both;
   }
   .ad-kpi-icon {
     display: flex;
@@ -645,7 +642,7 @@
     background: var(--xp);
     transform-origin: left;
     transform: scaleX(var(--p));
-    transition: transform 0.6s ease;
+    transition: transform var(--t-grow);
   }
 
   /* ── Carousel ── */
@@ -801,7 +798,7 @@
       color-mix(in srgb, var(--text-primary) 5%, transparent) 60%
     );
     background-size: 200% 100%;
-    animation: ad-shimmer 1.4s infinite linear;
+    animation: m-shimmer 1.4s infinite linear;
     border-radius: var(--r);
   }
   .ad-rail-skeleton .ad-kpi {
@@ -856,31 +853,13 @@
     font-size: 11px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .ad-retry:hover {
     color: var(--xp);
     border-color: var(--xp);
   }
 
-  @keyframes ad-shimmer {
-    from {
-      background-position: 200% 0;
-    }
-    to {
-      background-position: -200% 0;
-    }
-  }
-  @keyframes ad-fade {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
   /* Short viewports: drop secondary rail lines instead of scrolling. */
   @media (max-height: 820px) {
     .g-trend {

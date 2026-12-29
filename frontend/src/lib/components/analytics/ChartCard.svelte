@@ -47,9 +47,9 @@
     box-sizing: border-box;
     contain: layout paint;
     transition:
-      border-color 0.2s,
-      background 0.2s;
-    animation: ac-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+      border-color var(--t-normal),
+      background var(--t-normal);
+    animation: m-rise var(--t-enter) both;
   }
   .ac-card:hover {
     border-color: var(--primary);
@@ -91,16 +91,6 @@
     position: relative;
     display: flex;
     flex-direction: column;
-  }
-  @keyframes ac-in {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     .ac-card {

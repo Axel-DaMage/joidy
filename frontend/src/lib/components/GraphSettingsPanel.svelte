@@ -439,8 +439,8 @@
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
     backdrop-filter: blur(12px);
     transition:
-      all 0.25s ease,
-      opacity 0.2s ease;
+      all var(--t-normal),
+      opacity var(--t-normal);
     opacity: 0.4;
   }
 
@@ -466,7 +466,7 @@
   .gear-icon {
     width: 18px;
     height: 18px;
-    transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform var(--t-grow);
   }
 
   .settings-toggle-btn:hover .gear-icon,
@@ -490,7 +490,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    transition: left 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: left var(--t-normal);
   }
 
   .settings-sidebar.open {
@@ -523,7 +523,7 @@
     cursor: pointer;
     line-height: 1;
     padding: 0;
-    transition: color 0.15s ease;
+    transition: color var(--t-fast);
   }
 
   .close-panel-btn:hover {
@@ -545,7 +545,7 @@
     background: color-mix(in srgb, var(--text-primary) 2%, transparent);
     border: 1px solid var(--border);
     overflow: hidden;
-    transition: all 0.2s ease;
+    transition: all var(--t-normal);
   }
 
   .accordion-item.active {
@@ -579,7 +579,7 @@
     font-size: 14px;
     font-weight: bold;
     display: inline-block;
-    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform var(--t-normal);
   }
 
   .chevron.expanded {
@@ -593,7 +593,7 @@
     flex-direction: column;
     gap: 10px;
     border-top: 1px solid var(--border);
-    animation: slideDown 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: slideDown var(--t-normal) forwards;
   }
 
   @keyframes slideDown {
@@ -629,7 +629,7 @@
     border: 1px solid var(--border);
     border-radius: var(--r);
     outline: none;
-    transition: border-color 0.15s ease;
+    transition: border-color var(--t-fast);
   }
 
   .panel-search:focus {
@@ -666,7 +666,7 @@
   }
 
   .toggle-control span {
-    transition: color 0.15s ease;
+    transition: color var(--t-fast);
   }
 
   .toggle-control:hover span {
@@ -696,7 +696,7 @@
     right: 0;
     bottom: 0;
     background-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
-    transition: 0.2s;
+    transition: var(--t-normal);
     border-radius: var(--r-full);
     border: 1.5px solid var(--border);
   }
@@ -709,7 +709,7 @@
     left: 2px;
     bottom: 1.5px;
     background-color: var(--text-primary);
-    transition: 0.2s;
+    transition: var(--t-normal);
     border-radius: 50%;
   }
 
@@ -803,7 +803,7 @@
     font-size: 15px;
     cursor: pointer;
     padding: 0 4px;
-    transition: color 0.15s ease;
+    transition: color var(--t-fast);
   }
 
   .group-delete-btn:hover {
@@ -818,7 +818,7 @@
     border: 1px dashed var(--border);
     color: var(--text-muted);
     border-radius: var(--r);
-    transition: all 0.15s ease;
+    transition: all var(--t-fast);
   }
 
   .add-group-btn:hover {
@@ -867,7 +867,7 @@
     border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: all var(--t-fast);
   }
 
   .reset-btn:hover {

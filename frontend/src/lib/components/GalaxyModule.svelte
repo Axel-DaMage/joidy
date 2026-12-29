@@ -104,7 +104,7 @@
           fill={i % 3 === 0 ? 'var(--plant)' : i % 3 === 1 ? 'var(--plant-secondary)' : 'var(--plant-tertiary)'}
           opacity={s.op}
           class={{ twinkle: atMax && i % 4 === 0 }}
-          style="transition: opacity 600ms ease {i * 8}ms; animation-delay: {(i * 0.53) % 3.2}s"
+          style="transition: opacity var(--t-grow) {i * 8}ms; animation-delay: {(i * 0.53) % 3.2}s"
         />
       {/each}
     </g>

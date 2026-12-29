@@ -307,7 +307,7 @@
         <!-- Staggered rise entrance (shared motion system, #1657). Only the
              non-virtualized branch animates — VirtualList mounts rows on
              scroll, where an entrance would replay endlessly. -->
-        <div in:rise={{ delay: staggerDelay(i, { step: 20 }), duration: 260 }}>
+        <div in:rise={{ delay: staggerDelay(i, { step: 20 }) }}>
           <NoteCard
             {note}
             active={$selectedNote?.id === note.id}

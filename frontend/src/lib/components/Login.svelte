@@ -156,7 +156,7 @@
     border-radius: var(--r);
     font-size: 14px;
     outline: none;
-    transition: border-color 0.2s;
+    transition: border-color var(--t-normal);
   }
   
   .input:focus {
@@ -187,7 +187,7 @@
     font-weight: 600;
     cursor: pointer;
     margin-top: 8px;
-    transition: opacity 0.2s;
+    transition: opacity var(--t-normal);
   }
   
   .btn-primary:hover {

@@ -34,7 +34,7 @@
     border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
   }
 
   .ng-freq-btn:hover { border-color: var(--text-muted); }

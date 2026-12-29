@@ -103,8 +103,8 @@
     background: var(--surface);
     cursor: pointer;
     transition:
-      border-color 0.15s ease,
-      transform 0.15s ease;
+      border-color var(--t-fast),
+      transform var(--t-fast);
   }
 
   .strava-card:hover {

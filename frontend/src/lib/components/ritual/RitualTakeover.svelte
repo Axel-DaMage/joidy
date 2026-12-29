@@ -546,7 +546,7 @@
             class={['ritual-step', { 'calendar-step': currentStep.id === 'schedule' && ctx.calendarAvailable, 'fill-step': currentStep.id === 'choose' || currentStep.id === 'launch' }]}
             tabindex="-1"
             bind:this={stepEl}
-            in:rise={{ duration: 280 }}
+            in:rise
           >
             {#if currentStep.id === 'close_yesterday'}
               <StepCloseYesterday
@@ -761,7 +761,7 @@
     height: 3px;
     border-radius: var(--r-full);
     background: var(--border);
-    transition: background var(--t-slow) var(--ease-out);
+    transition: background var(--t-slow);
   }
 
   .ritual-seg.done .ritual-seg-bar {

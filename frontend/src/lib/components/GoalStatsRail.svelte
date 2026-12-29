@@ -168,7 +168,7 @@
     background: var(--success);
     transform-origin: left;
     transform: scaleX(var(--p));
-    transition: transform 0.6s ease;
+    transition: transform var(--t-grow);
   }
   .gsr-hero-sub {
     font-size: 10px;
