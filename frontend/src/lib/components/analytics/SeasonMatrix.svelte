@@ -7,6 +7,7 @@
   import { cellValue } from '$lib/utils/insights';
   import { locale } from '$lib/stores/locale';
   import { use24HourClock } from '$lib/stores/settings';
+  import { focusMark, isActivation } from './chartA11y';
   import { t } from 'svelte-i18n';
 
   // Weekday × hour matrix (#1499): the canonical seasonality view. Every
@@ -53,11 +54,36 @@
 
   let wrapEl = $state<HTMLDivElement | null>(null);
   let tip = $state<{ x: number; y: number; d: number; h: number; v: number } | null>(null);
-  function onCell(e: MouseEvent, d: number, h: number) {
+  // Roving tabindex (#2289): the peak cell is the grid's only Tab stop until
+  // focus moves; arrow keys navigate day/hour neighbours.
+  let focusCell = $state<{ d: number; h: number } | null>(null);
+  function tabValue(d: number, h: number): 0 | -1 {
+    const f = focusCell ?? peak ?? { d: 0, h: 0 };
+    return f.d === d && f.h === h ? 0 : -1;
+  }
+  function onCell(e: MouseEvent | FocusEvent | KeyboardEvent, d: number, h: number) {
     if (!wrapEl) return;
     const r = wrapEl.getBoundingClientRect();
     const c = (e.currentTarget as HTMLElement).getBoundingClientRect();
     tip = { x: c.left - r.left + c.width / 2, y: c.top - r.top, d, h, v: grid[d][h] };
+  }
+  function onKey(e: KeyboardEvent, d: number, h: number) {
+    if (isActivation(e)) {
+      e.preventDefault();
+      if (tip?.d === d && tip?.h === h) tip = null;
+      else onCell(e, d, h);
+      return;
+    }
+    let nd = d;
+    let nh = h;
+    if (e.key === 'ArrowRight') nh = Math.min(23, h + 1);
+    else if (e.key === 'ArrowLeft') nh = Math.max(0, h - 1);
+    else if (e.key === 'ArrowDown') nd = Math.min(6, d + 1);
+    else if (e.key === 'ArrowUp') nd = Math.max(0, d - 1);
+    else return;
+    e.preventDefault();
+    if (nd === d && nh === h) return;
+    focusMark(wrapEl, `.sm-cell[data-d="${nd}"][data-h="${nh}"]`);
   }
 </script>
 
@@ -85,12 +111,24 @@
         {#each DAYS as d (d)}
           <span class="sm-day mono">{dayNames[d]}</span>
           {#each HOURS as h (h)}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
               class={['sm-cell', `lv${level(grid[d][h])}`, { peak: peak && peak.d === d && peak.h === h }]}
               style:--delay="{(h + d * 2) * 9}ms"
+              data-d={d}
+              data-h={h}
+              role="button"
+              tabindex={tabValue(d, h)}
+              aria-label={$t('analyticsPage.a11y.matrixCell', {
+                values: { day: dayNames[d], hour: fmtHour(h), xp: grid[d][h].toLocaleString() },
+              })}
               onmouseenter={(e) => onCell(e, d, h)}
               onmouseleave={() => (tip = null)}
+              onfocus={(e) => {
+                focusCell = { d, h };
+                onCell(e, d, h);
+              }}
+              onblur={() => (tip = null)}
+              onkeydown={(e) => onKey(e, d, h)}
             ></div>
           {/each}
         {/each}
@@ -153,7 +191,8 @@
     animation: sm-pop 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
     animation-delay: var(--delay);
   }
-  .sm-cell:hover {
+  .sm-cell:hover,
+  .sm-cell:focus-visible {
     outline-color: var(--text-secondary);
   }
   .sm-cell.peak {

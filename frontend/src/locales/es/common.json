@@ -1365,7 +1365,18 @@
     "pageTitle": "Analítica — Joidy",
     "description": "Consistencia, productividad, hábitos, ánimo y objetivos en un solo vistazo.",
     "tablistLabel": "Secciones de analítica",
-    "refresh": "Actualizar datos"
+    "refresh": "Actualizar datos",
+    "a11y": {
+      "weekdayBar": "{day}: ~{xp} XP de media",
+      "weekBar": "Semana del {date}: {xp} XP, {count} de {total} días activos",
+      "matrixCell": "{day} {hour}: {xp} XP",
+      "clockBar": "{hour}: {xp} XP",
+      "moodPoint": "{date}: mood {mood}, {xp} XP",
+      "githubSegment": "{date}, {kind}: {value}",
+      "xpSource": "{label}: {xp} XP, {count} eventos",
+      "heatmapCell": "{date}: {xp} XP, {count} eventos",
+      "heatmapCellEmpty": "{date}: sin actividad"
+    }
   },
   "notesPage": {
     "createNote": "Crear nota",

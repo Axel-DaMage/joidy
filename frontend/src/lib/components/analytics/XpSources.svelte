@@ -3,6 +3,7 @@
   import { ChartPie } from '$lib/icons';
   import ChartCard from './ChartCard.svelte';
   import type { AnalyticsOverview } from '$lib/api';
+  import { isActivation } from './chartA11y';
   import { t } from 'svelte-i18n';
 
   // XP sources donut (#1499): d3.pie + d3.arc over xp_by_type, with a legend
@@ -99,6 +100,19 @@
   const totalXp = $derived(slices.reduce((acc, s) => acc + s.xp, 0));
 
   let hovered = $state<Slice | null>(null);
+
+  // Enter/Space on a focused slice pins the center readout (#2289).
+  function onSliceKey(e: KeyboardEvent, s: Slice) {
+    if (!isActivation(e)) return;
+    e.preventDefault();
+    hovered = hovered === s ? null : s;
+  }
+
+  function sliceLabel(s: Slice): string {
+    return $t('analyticsPage.a11y.xpSource', {
+      values: { label: s.label, xp: s.xp.toLocaleString(), count: s.count.toLocaleString() },
+    });
+  }
 </script>
 
 <ChartCard title={$t('analyticsPage.slides.sources')}>
@@ -115,17 +129,22 @@
           width={size}
           height={size}
           viewBox="{-size / 2} {-size / 2} {size} {size}"
-          role="img"
+          role="group"
           aria-label={$t('analyticsPage.slides.sources')}
         >
           {#each arcs as a (a.data.type)}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <path
               d={arcGen(a) ?? ''}
               fill={a.data.color}
               class={['xs-arc', { dim: hovered !== null && hovered !== a.data }]}
+              role="button"
+              tabindex="0"
+              aria-label={sliceLabel(a.data)}
               onmouseenter={() => (hovered = a.data)}
               onmouseleave={() => (hovered = null)}
+              onfocus={() => (hovered = a.data)}
+              onblur={() => (hovered = null)}
+              onkeydown={(e) => onSliceKey(e, a.data)}
             />
           {/each}
           <text class="xs-center-val" text-anchor="middle" y="2"
@@ -138,11 +157,16 @@
       </div>
       <div class="xs-legend" bind:clientHeight={legendH}>
         {#each slices as s (s.type)}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
             class={['xs-leg-row', { dim: hovered !== null && hovered !== s }]}
+            role="button"
+            tabindex="0"
+            aria-label={sliceLabel(s)}
             onmouseenter={() => (hovered = s)}
             onmouseleave={() => (hovered = null)}
+            onfocus={() => (hovered = s)}
+            onblur={() => (hovered = null)}
+            onkeydown={(e) => onSliceKey(e, s)}
           >
             <span class="xs-dot" style="background: {s.color}"></span>
             <span class="xs-name">{s.label}</span>
@@ -177,6 +201,10 @@
   }
   .xs-arc.dim {
     opacity: 0.3;
+  }
+  .xs-arc:focus-visible {
+    outline: 2px solid var(--text-secondary);
+    outline-offset: 1px;
   }
   .xs-center-val {
     font-size: 20px;
@@ -221,6 +249,11 @@
   }
   .xs-leg-row.dim {
     opacity: 0.35;
+  }
+  .xs-leg-row:focus-visible {
+    outline: 1px solid var(--text-secondary);
+    outline-offset: 1px;
+    border-radius: var(--r-sm);
   }
   .xs-dot {
     width: 8px;
