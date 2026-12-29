@@ -236,6 +236,29 @@ class TestGeminiClient(unittest.IsolatedAsyncioTestCase):
         vec = [0.5, -0.25, 3.5]
         self.assertEqual(bytes_to_embedding(embedding_to_bytes(vec)), vec)
 
+    def test_http_transport_ignores_env_proxies(self):
+        """Ambient HTTP(S)_PROXY/ALL_PROXY must not reach Gemini calls (#2298)."""
+        from clients.gemini import GeminiClient
+
+        with patch("clients.gemini.genai.Client") as mock_cls:
+            GeminiClient(api_key="k", model="m")
+        opts = mock_cls.call_args.kwargs["http_options"]
+        self.assertFalse(opts.client_args["trust_env"])
+        self.assertFalse(opts.async_client_args["trust_env"])
+
+    def test_http_transport_honors_provider_proxy_url(self):
+        """PROVIDER_PROXY_URL is the only sanctioned egress proxy (#2298)."""
+        from clients.gemini import GeminiClient
+
+        with (
+            patch.object(settings, "provider_proxy_url", "http://proxy:3128"),
+            patch("clients.gemini.genai.Client") as mock_cls,
+        ):
+            GeminiClient(api_key="k", model="m")
+        opts = mock_cls.call_args.kwargs["http_options"]
+        self.assertEqual(opts.client_args["proxy"], "http://proxy:3128")
+        self.assertEqual(opts.async_client_args["proxy"], "http://proxy:3128")
+
 
 # ── OpenAI ─────────────────────────────────────────────────────────────
 
