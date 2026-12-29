@@ -9,7 +9,7 @@
 ```yaml
 project: Joidy
 type: Sistema de Gestión del Conocimiento con Gamificación
-version: 2.4.4
+version: 2.5.0
 framework: Monorepo Docker
 docs_version: 2.0
 ```
