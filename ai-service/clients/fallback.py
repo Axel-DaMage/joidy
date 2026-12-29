@@ -43,7 +43,7 @@ Reviewer-hardening on top of #1538 (#1628):
 import logging
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable
 
 from .base import BaseLLMClient, EmbeddingClient
 
@@ -286,6 +286,74 @@ class FallbackLLMClient(BaseLLMClient):
         finally:
             # Release probes claimed by this call — covers success returns,
             # raised errors and task cancellation alike (#1628).
+            self._release_leases(leased)
+        # Chain is never empty — surface the LAST provider's error so the
+        # caller sees a real failure, not a generic "primary failed" (#1460).
+        raise last_exc or RuntimeError("all LLM providers failed")
+
+    async def generate_stream(
+        self,
+        prompt: str,
+        temperature: float = 0.2,
+        max_tokens: int = 256,
+        system_prompt: str | None = None,
+    ) -> AsyncIterator[str]:
+        """Stream tokens through the first healthy candidate's native stream (#2300).
+
+        Overrides the base implementation — which wraps ``generate()`` into
+        a single chunk — so ``/chat?stream=true`` keeps incremental output
+        on multi-provider setups instead of silently degrading to one blob.
+
+        Failover mirrors ``generate()`` but only guards stream *initiation*
+        — the first ``__anext__``, where connection/auth/quota failures
+        surface. Once a stream yields, its errors propagate to the consumer
+        exactly like a direct provider stream does (``main.py`` turns them
+        into SSE error frames): a half-emitted answer cannot be restarted
+        on another provider without duplicating text. A provider whose
+        stream opens cleanly but yields no chunks counts as a valid empty
+        response, not a failure.
+        """
+        clients = self.chain
+        last_exc: Exception | None = None
+        candidates, leased = self._candidate_indices(len(clients))
+        try:
+            for position, index in enumerate(candidates):
+                client = clients[index]
+                try:
+                    agen = client.generate_stream(
+                        prompt,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        system_prompt=system_prompt,
+                    )
+                    first = await agen.__anext__()
+                except StopAsyncIteration:
+                    self._record_success(index)
+                    return
+                except Exception as exc:
+                    last_exc = exc
+                    self._record_failure(index, exc)
+                    self._log_fallback_step("generate_stream", index, clients, exc, candidates, position)
+                    continue
+                self._record_success(index)
+                yield first
+                try:
+                    async for chunk in agen:
+                        yield chunk
+                finally:
+                    # Release the provider's underlying HTTP stream when the
+                    # consumer abandons this generator mid-answer. Plain
+                    # AsyncIterator implementations (non-generator) may not
+                    # expose aclose(), so narrow the type first.
+                    if isinstance(agen, AsyncGenerator):
+                        try:
+                            await agen.aclose()
+                        except Exception:
+                            logger.debug(f"Failed to close '{client.provider_name}' stream", exc_info=True)
+                return
+        finally:
+            # Release probes claimed by this call — covers yields, raised
+            # errors and consumer-side cancellation alike (#1628).
             self._release_leases(leased)
         # Chain is never empty — surface the LAST provider's error so the
         # caller sees a real failure, not a generic "primary failed" (#1460).
