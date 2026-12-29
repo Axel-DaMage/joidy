@@ -337,9 +337,24 @@ See [QUICKSTART.md](QUICKSTART.md) for a step-by-step dev onboarding guide.
 Joidy is free and open-source. If it saves you time, you can support ongoing
 development:
 
-- **GitHub Sponsors** — [sponsor @Axel-DaMage](https://github.com/sponsors/Axel-DaMage)
-- **Email** — [axel.d4mage@gmail.com](mailto:axel.d4mage@gmail.com) for invoicing,
-  custom arrangements or questions
+<p align="center">
+  <iframe src="https://github.com/sponsors/Axel-DaMage/card" title="Sponsor Axel-DaMage" height="225" width="600" style="border: 0;"></iframe>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sponsors/Axel-DaMage">
+    <img src="https://img.shields.io/badge/Sponsor%20Joidy-GitHub-ea4aaa?style=for-the-badge&logo=github-sponsors&logoColor=white" alt="Sponsor Joidy on GitHub Sponsors">
+  </a>
+  &nbsp;
+  <a href="mailto:axel.d4mage@gmail.com">
+    <img src="https://img.shields.io/badge/Email%20directly-axel.d4mage%40gmail.com-10b981?style=for-the-badge" alt="Email Axel-DaMage">
+  </a>
+</p>
+
+One-time or monthly support is appreciated — GitHub Sponsors is preferred;
+email [axel.d4mage@gmail.com](mailto:axel.d4mage@gmail.com) works for invoicing,
+custom arrangements or questions. Sponsor tiers and recent supporters are shown
+in the card above.
 
 ## Contributors
 
