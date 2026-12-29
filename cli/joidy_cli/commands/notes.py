@@ -8,13 +8,18 @@ from typing import Annotated
 import typer
 
 from .. import client as client_mod
-from .. import output
+from .. import config, output
 from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
 
 notes_app = typer.Typer(
     help="Create, list, search, edit and delete notes (aliases: list, create, delete).",
     no_args_is_help=True,
 )
+
+# Bulk and rebuild calls process hundreds of notes server-side — they outlive
+# the 15s default request timeout on large vaults. JOIDY_API_TIMEOUT overrides
+# this floor (#2310).
+BULK_TIMEOUT = 120.0
 
 
 def _require_title(title: str | None) -> str:
@@ -484,7 +489,14 @@ def rebuild_derived(
         api_url=api_url,
         token=token,
     )
-    flags.emit(client_mod.call(flags.client(), "POST", "/notes/rebuild-derived"))
+    flags.emit(
+        client_mod.call(
+            flags.client(),
+            "POST",
+            "/notes/rebuild-derived",
+            timeout=config.get_timeout(BULK_TIMEOUT),
+        )
+    )
 
 
 @notes_app.command("bulk-delete")
@@ -511,7 +523,15 @@ def bulk_delete(
         token=token,
     )
     output.confirm(f"Delete {len(note_ids)} notes?", yes=flags.yes)
-    flags.emit(client_mod.call(flags.client(), "POST", "/notes/bulk-delete", body={"ids": note_ids}))
+    flags.emit(
+        client_mod.call(
+            flags.client(),
+            "POST",
+            "/notes/bulk-delete",
+            body={"ids": note_ids},
+            timeout=config.get_timeout(BULK_TIMEOUT),
+        )
+    )
 
 
 def _require_tags(tags: list[str] | None) -> list[str]:
@@ -546,7 +566,15 @@ def bulk_tag(
         token=token,
     )
     body = {"ids": note_ids, "tags": _require_tags(tag)}
-    flags.emit(client_mod.call(flags.client(), "POST", "/notes/bulk-tag", body=body))
+    flags.emit(
+        client_mod.call(
+            flags.client(),
+            "POST",
+            "/notes/bulk-tag",
+            body=body,
+            timeout=config.get_timeout(BULK_TIMEOUT),
+        )
+    )
 
 
 @notes_app.command("bulk-untag")
@@ -574,7 +602,15 @@ def bulk_untag(
         token=token,
     )
     body = {"ids": note_ids, "tags": _require_tags(tag)}
-    flags.emit(client_mod.call(flags.client(), "POST", "/notes/bulk-untag", body=body))
+    flags.emit(
+        client_mod.call(
+            flags.client(),
+            "POST",
+            "/notes/bulk-untag",
+            body=body,
+            timeout=config.get_timeout(BULK_TIMEOUT),
+        )
+    )
 
 
 @notes_app.command("accept-tag")

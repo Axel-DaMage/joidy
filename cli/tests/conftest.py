@@ -25,7 +25,15 @@ def runner() -> CliRunner:
 def isolated_config(tmp_path, monkeypatch):
     """Every test gets a throwaway config dir and a clean env."""
     monkeypatch.setenv("JOIDY_CONFIG_DIR", str(tmp_path / "cfg"))
-    for var in ("JOIDY_TOKEN", "JOIDY_API_URL", "JOIDY_DIR", "JOIDY_STACK_CLI"):
+    for var in (
+        "JOIDY_TOKEN",
+        "JOIDY_API_URL",
+        "JOIDY_DIR",
+        "JOIDY_STACK_CLI",
+        "JOIDY_API_TIMEOUT",
+        "JOIDY_TLS_VERIFY",
+        "JOIDY_CA_BUNDLE",
+    ):
         monkeypatch.delenv(var, raising=False)
     yield
 
