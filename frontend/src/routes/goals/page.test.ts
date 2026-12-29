@@ -144,11 +144,12 @@ describe('/goals — tabs', () => {
     expect(find('.history-layout')).toBeNull();
   });
 
-  it('redirects the legacy ?tab=analytics deep link', async () => {
+  it('ignores a ?tab param that is not a valid tab', async () => {
     setPage('/goals?tab=analytics');
     render(GoalsPage);
     await settle();
-    expect(goto).toHaveBeenCalledWith('/analytics', expect.anything());
+    expect(goto).not.toHaveBeenCalledWith('/analytics', expect.anything());
+    expect(get(appHeaderTabs)?.activeId).toBe('editor');
   });
 });
 

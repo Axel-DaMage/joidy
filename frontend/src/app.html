@@ -12,7 +12,7 @@
       // Apply the persisted theme before first paint so light-theme users
       // don't get a dark flash + transition on every load (#1270). Kept in
       // sync with the themeMode store in $lib/stores/settings.ts: reads
-      // `joidy-theme-mode` and migrates the legacy `joidy-dark-mode` key.
+      // `joidy-theme-mode`.
       // Then repaint the palette snapshot (#1820): stores/palettes.ts caches
       // the last resolved { theme, tokens } under `joidy-palette-snapshot`,
       // so a scheduled/preset palette paints correctly from the first frame.
@@ -20,14 +20,7 @@
         try {
           var mode = localStorage.getItem('joidy-theme-mode');
           if (mode !== 'light' && mode !== 'dark') {
-            var legacy = localStorage.getItem('joidy-dark-mode');
-            if (legacy !== null) {
-              mode = legacy === 'false' ? 'light' : 'dark';
-              localStorage.setItem('joidy-theme-mode', mode);
-              localStorage.removeItem('joidy-dark-mode');
-            } else {
-              mode = 'dark';
-            }
+            mode = 'dark';
           }
           var snap = JSON.parse(localStorage.getItem('joidy-palette-snapshot') || 'null');
           if (snap && typeof snap === 'object') {

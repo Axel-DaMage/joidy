@@ -1693,11 +1693,6 @@ export const api = {
     streak: () => req<{ current_streak: number; best_streak: number }>('GET', '/goals/streak'),
     resolveRemoval: (id: number, action: 'delete' | 'manual' | 'cancel') =>
       req<Goal | { status: string }>('POST', `/goals/${id}/resolve-removal`, { action }),
-    executionQueue: (context: 'auto' | 'morning' | 'night' = 'auto') =>
-      req<{ context: GoalContext; generated_at: string; items: Goal[] }>(
-        'GET',
-        `/goals/execution-queue?context=${context}`
-      ),
     getContent: (id: number) =>
       req<{
         title: string;
@@ -1831,8 +1826,9 @@ export const api = {
 
   // ── Gmail API (#42) — native Gmail client.
   // Errors: 401/403 → Google reconnect (scope bump), 404, 429, 413 attachment.
-  // `accountId` scopes any call to one connected mailbox's credentials (#1659);
-  // omitting it keeps the legacy shared-Google-connection behavior.
+  // `accountId` scopes any call to one connected mailbox's credentials (#1659).
+  // `status` also accepts no accountId for the aggregate view used by Settings
+  // (connected flag + the full accounts list); data calls are always scoped.
   gmail: {
     status: (accountId?: number) =>
       req<GmailStatus>(

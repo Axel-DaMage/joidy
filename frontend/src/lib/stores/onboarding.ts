@@ -156,11 +156,6 @@ function createOnboardingStore() {
       markCompleted();
       set({ completed: true, currentStep: 0, active: false });
     },
-    /** Legacy alias kept for backwards compatibility. */
-    skip() {
-      markCompleted();
-      set({ completed: true, currentStep: 0, active: false });
-    },
     close() {
       update((state) => ({ ...state, active: false }));
     },

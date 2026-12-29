@@ -219,27 +219,28 @@
 
     // Load prefs from localStorage FIRST (synchronous) — before any async
     // operation so we know the target scroll position ASAP. View prefs live
-    // under `joidy.notes.*` (#1673); the legacy notesUi blob is the fallback.
+    // under `joidy.notes.*` (#1673); the notesUi user-settings blob still
+    // holds the session-scoped fields (search, selection, scroll).
     const saved = loadUserSettings().notesUi;
-    const savedPanelWidth = loadPref<number | undefined>('notes', 'panelWidth', saved?.panelWidth, {
+    const savedPanelWidth = loadPref<number | undefined>('notes', 'panelWidth', undefined, {
       isValid: (v) => Number.isFinite(Number(v)),
     });
     if (savedPanelWidth !== undefined) {
       $panelWidth = Math.max(MIN_W, Math.min(MAX_W, Number(savedPanelWidth)));
     }
-    const savedSortMode = loadPref<unknown>('notes', 'sortMode', saved?.sortMode, {
+    const savedSortMode = loadPref<unknown>('notes', 'sortMode', undefined, {
       isValid: isSortMode,
     });
     if (isSortMode(savedSortMode)) {
       $sortMode = savedSortMode;
     }
-    const savedViewMode = loadPref<unknown>('notes', 'viewMode', saved?.viewMode, {
+    const savedViewMode = loadPref<unknown>('notes', 'viewMode', undefined, {
       isValid: (v) => v === 'tree' || v === 'list',
     });
     if (savedViewMode === 'tree' || savedViewMode === 'list') {
       $viewMode = savedViewMode;
     }
-    $allCollapsed = loadPref<boolean>('notes', 'allCollapsed', Boolean(saved?.allCollapsed), {
+    $allCollapsed = loadPref<boolean>('notes', 'allCollapsed', false, {
       isValid: (v) => typeof v === 'boolean',
     });
     if (typeof saved?.search === 'string') {
