@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Notifies joidy-web when the Desktop Release pipeline finishes attaching
+# installer assets, so the site's version fallback and download links can
+# sync immediately instead of waiting for the daily poll.
+#
+# Requires secret JOIDY_WEB_SYNC_TOKEN: a PAT (classic `repo` scope or
+# fine-grained with Contents:write on Axel-DaMage/joidy-web) allowed to
+# POST /repos/Axel-DaMage/joidy-web/dispatches. Without it the job warns
+# and exits — joidy-web's scheduled sync still covers the update.
+name: Notify joidy-web
+
+on:
+  workflow_run:
+    workflows: ["Desktop Release"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  notify:
+    name: Dispatch release sync
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Extract release tag
+        id: tag
+        env:
+          DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          # Display title looks like "Joidy v2.4.4"; head_branch may already
+          # be the tag for release-triggered runs. joidy-web re-resolves the
+          # latest release itself — this is best-effort metadata only.
+          TAG=$(printf '%s' "$DISPLAY_TITLE" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+[^ ]*' | head -1 || true)
+          [ -z "$TAG" ] && TAG="$HEAD_BRANCH"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch repository event to joidy-web
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          TOKEN: ${{ secrets.JOIDY_WEB_SYNC_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::JOIDY_WEB_SYNC_TOKEN is not set — skipping dispatch. joidy-web's daily sync schedule will pick up the release instead."
+            exit 0
+          fi
+          curl -sf -X POST \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/Axel-DaMage/joidy-web/dispatches \
+            -d "{\"event_type\":\"joidy-release\",\"client_payload\":{\"tag\":\"${TAG}\"}}"
+          echo "Dispatched joidy-release (${TAG}) to joidy-web."
