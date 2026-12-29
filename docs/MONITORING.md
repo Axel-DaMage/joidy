@@ -56,5 +56,34 @@ router de métricas de `api/main.py`.
 
 1. Inicia sesión con `admin` y tu `GRAFANA_ADMIN_PASSWORD`.
 2. El datasource de Prometheus (`http://prometheus:9090`) se provisiona
-   automáticamente desde `monitoring/grafana/provisioning`.
-3. Importa un dashboard para FastAPI o crea paneles con las métricas de arriba.
+   automáticamente desde
+   `monitoring/grafana/provisioning/datasources/prometheus.yml`.
+3. El dashboard **Joidy Overview** (`uid: joidy-overview`) también se
+   provisiona solo — no hace falta importarlo:
+   `monitoring/grafana/provisioning/dashboards/joidy.yml` registra un
+   provider de tipo `file` que apunta a `/var/lib/grafana/dashboards`,
+   donde el compose monta `monitoring/grafana/dashboards/` en solo
+   lectura. Aparece en el folder **Joidy** con paneles de request rate
+   del API y del ai-service y un panel de salud por servicio (`up`).
+   Se refresca cada 30 s desde el JSON (`updateIntervalSeconds`), así
+   que los cambios a `joidy-overview.json` se reflejan sin reiniciar.
+   Si quieres más vistas, importa dashboards adicionales o crea paneles
+   encima.
+
+## Alertas
+
+`monitoring/alerts.yml` se monta en `/etc/prometheus/alerts.yml` y se carga
+vía `rule_files` en `monitoring/prometheus.yml`. Incluye cuatro reglas
+predefinidas que se evalúan cada 15 s (`evaluation_interval`):
+
+| Alerta | Condición | Severidad |
+|--------|-----------|-----------|
+| `JoidyApiDown` | `up{job="joidy-api"} == 0` durante 2 min | critical |
+| `JoidyAiServiceDown` | `up{job="joidy-ai-service"} == 0` durante 2 min | critical |
+| `JoidyWorkerDown` | `up{job="joidy-worker"} == 0` durante 5 min | warning |
+| `JoidyAiDailyRecapErrorRateHigh` | tasa de errores del daily-recap > 10% en 5 min, sostenida 10 min | warning |
+
+Las reglas activas y su estado se inspeccionan en Prometheus → Alerts
+(http://localhost:9090/alerts). Para entregar notificaciones (email,
+Slack, …) añade un Alertmanager al compose o configura alertas de Grafana
+sobre el datasource provisionado.
