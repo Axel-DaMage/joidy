@@ -8,6 +8,15 @@ from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+# Streak scan bound (#2275): the streak ends at the first missing day near
+# today, so ``get_mood_stats`` walks backwards in ~1-year windows of indexed
+# ``entry_date`` reads and stops at the first gap instead of hydrating every
+# entry ever recorded. ``_STREAK_MAX_WINDOWS`` bounds even unbroken
+# multi-year histories; the reported streak is exact up to
+# ``_STREAK_WINDOW_DAYS * _STREAK_MAX_WINDOWS`` days back.
+_STREAK_WINDOW_DAYS = 370
+_STREAK_MAX_WINDOWS = 4
+
 
 def _today() -> date:
     # Mood entries are user-activity attribution — the cutoff-aware logical
@@ -117,22 +126,39 @@ def get_mood_stats(db: Session, user_id: int) -> dict:
     # across PostgreSQL/SQLite backends)
     avg = round(float(agg.avg_score), 2)
 
-    # Current streak — consecutive days ending today or yesterday
-    dates_set = {
-        row[0]
-        for row in db.query(MoodEntry.entry_date)
-        .filter(MoodEntry.user_id == user_id)
-        .order_by(MoodEntry.entry_date.asc())
-        .all()
-    }
+    # Current streak — consecutive days ending today or yesterday. The scan
+    # walks backwards in bounded windows (#2275): each pass is one indexed
+    # range query, and the loop only continues into an older window while
+    # the streak is still unbroken at the window edge.
     today = _today()
     cursor = today
-    if cursor not in dates_set:
-        cursor -= timedelta(days=1)
     streak = 0
-    while cursor in dates_set:
-        streak += 1
-        cursor -= timedelta(days=1)
+    for _ in range(_STREAK_MAX_WINDOWS):
+        window_start = cursor - timedelta(days=_STREAK_WINDOW_DAYS)
+        dates_set = {
+            row[0]
+            for row in db.query(MoodEntry.entry_date)
+            .filter(
+                MoodEntry.user_id == user_id,
+                MoodEntry.entry_date >= window_start,
+                MoodEntry.entry_date <= cursor,
+            )
+            .all()
+        }
+        gap = False
+        while cursor >= window_start:
+            if cursor in dates_set:
+                streak += 1
+            elif cursor == today:
+                # No check-in today yet — the streak may still anchor at
+                # yesterday; any later gap ends the scan.
+                pass
+            else:
+                gap = True
+                break
+            cursor -= timedelta(days=1)
+        if gap:
+            break
 
     # Correlation: fraction of entries that include a non-blank note
     notes_correlation = round(int(agg.with_note) / total, 2)

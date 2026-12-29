@@ -30,6 +30,12 @@ ConflictResolution = Literal["keep_local", "keep_remote", "merge"]
 # Tolerance in seconds — mtimes within this window are considered equal
 CONFLICT_TOLERANCE_SECONDS = 2
 
+# Bound on the conflict listing (#2275): ``GET /sync/conflicts`` used to
+# hydrate every conflicted ``(SyncState, Note)`` join row. A generous cap
+# plus a deterministic order keeps the response bounded; conflicts beyond
+# the cap resurface on the next call.
+MAX_LISTED_CONFLICTS = 500
+
 
 def to_utc_naive(dt: datetime | None) -> datetime | None:
     """Normalize a datetime to naive UTC for storage in DateTime columns.
@@ -65,8 +71,15 @@ def detect_conflict(
 
 
 def list_conflicts(db: Session) -> list[dict]:
-    """Return all notes with unresolved sync conflicts."""
-    rows = db.query(SyncState, Note).join(Note, SyncState.note_id == Note.id).filter(SyncState.conflict.is_(True)).all()
+    """Return up to ``MAX_LISTED_CONFLICTS`` notes with unresolved sync conflicts."""
+    rows = (
+        db.query(SyncState, Note)
+        .join(Note, SyncState.note_id == Note.id)
+        .filter(SyncState.conflict.is_(True))
+        .order_by(Note.id)
+        .limit(MAX_LISTED_CONFLICTS)
+        .all()
+    )
     return [
         {
             "note_id": note.id,

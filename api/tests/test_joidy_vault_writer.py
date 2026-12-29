@@ -283,6 +283,22 @@ class WriteObjectivesTest(VaultWriterTestBase):
         with self.Session() as db:
             self.assertFalse(write_objectives(db))
 
+    def test_batch_is_bounded(self) -> None:
+        """#2275 — the write pass hydrates and writes at most
+        ``_VAULT_WRITE_BATCH_LIMIT`` goals per call."""
+        with self.Session() as db:
+            for i in range(5):
+                db.add(Goal(title=f"Goal {i}", description="d"))
+            db.commit()
+
+            with patch("services.joidy_vault_writer._VAULT_WRITE_BATCH_LIMIT", 2):
+                result = write_objectives(db)
+            self.assertTrue(result)
+
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        self.assertEqual(len(list(obj_dir.glob("*.md"))), 2)
+
     def test_persists_source_path_via_commit(self) -> None:
         """#1597 — write_objectives assigns ``source_path`` in-memory inside
         ``write_goal_file``; only its trailing ``db.commit()`` (#1583)
@@ -366,6 +382,41 @@ class WriteSkillsTest(VaultWriterTestBase):
         settings.obsidian_vault_path = ""
         with self.Session() as db:
             self.assertFalse(write_skills(db))
+
+    def test_batch_is_bounded(self) -> None:
+        """#2275 — the skills tree renders at most ``_VAULT_WRITE_BATCH_LIMIT``
+        skills per call."""
+        with self.Session() as db:
+            for i in range(3):
+                tag = Tag(name=f"skill-{i}")
+                db.add(tag)
+                db.flush()
+                db.add(Skill(tag_id=tag.id, note_count=10 - i, level="journeyman"))
+            db.commit()
+
+            with patch("services.joidy_vault_writer._VAULT_WRITE_BATCH_LIMIT", 1):
+                result = write_skills(db)
+            self.assertTrue(result)
+
+        content = (Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
+        self.assertIn("skill-0", content)
+        self.assertNotIn("skill-1", content)
+
+    def test_only_referenced_tags_are_loaded(self) -> None:
+        """#2275 — unrelated tags must not appear in the rendered tree."""
+        with self.Session() as db:
+            used = Tag(name="used-tag")
+            unused = Tag(name="unused-tag")
+            db.add_all([used, unused])
+            db.flush()
+            db.add(Skill(tag_id=used.id, note_count=5, level="journeyman"))
+            db.commit()
+
+            self.assertTrue(write_skills(db))
+
+        content = (Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
+        self.assertIn("used-tag", content)
+        self.assertNotIn("unused-tag", content)
 
 
 class RestoreGoalsFromVaultTest(VaultWriterTestBase):
