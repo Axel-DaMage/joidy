@@ -65,6 +65,10 @@ OUTPUT_MODES = ("json", "table", "plain")
 _MAX_COLS = 8
 _MIN_COL_WIDTH = 8
 _DEFAULT_TERM_WIDTH = 100
+# Rows scanned for key discovery / column widths in table & plain renderers.
+# Heterogeneous lists can surface keys late, so the bound is generous but
+# still bounded to keep rendering O(1) on huge payloads.
+_KEY_SCAN_LIMIT = 200
 
 # Per-invocation rendering state, reset by Flags.make / root callback.
 _state: dict[str, bool] = {"json_errors": False, "no_color": False}
@@ -128,6 +132,12 @@ def err(
     if hint and hint not in message:
         hint_prefix = _style("joidy: hint:", fg=typer.colors.YELLOW, stream=sys.stderr)
         typer.echo(f"{hint_prefix} {hint}", err=True)
+
+
+def warn(message: str) -> None:
+    """Write a non-fatal warning to stderr (stdout stays machine-readable)."""
+    prefix = _style("joidy: warning:", fg=typer.colors.YELLOW, bold=True, stream=sys.stderr)
+    typer.echo(f"{prefix} {message}", err=True)
 
 
 def die(
@@ -254,7 +264,7 @@ def _plain(data: Any) -> None:
             return
         if all(isinstance(item, dict) for item in data):
             keys: list[str] = []
-            for row in data[:20]:
+            for row in data[:_KEY_SCAN_LIMIT]:
                 for key in row:
                     if key not in keys:
                         keys.append(key)
@@ -294,7 +304,7 @@ def _human(data: Any) -> None:
 
 def _table(rows: list[dict[str, Any]]) -> None:
     keys: list[str] = []
-    for row in rows[:20]:
+    for row in rows[:_KEY_SCAN_LIMIT]:
         for key in row:
             if key not in keys:
                 keys.append(key)
@@ -315,7 +325,9 @@ def _table(rows: list[dict[str, Any]]) -> None:
         keep = max(1, width - len(ellipsis))
         return clean[:keep] + ellipsis
 
-    widths = {key: min(max_col, max([len(key)] + [len(_fmt(row.get(key))) for row in rows[:50]])) for key in keys}
+    widths = {
+        key: min(max_col, max([len(key)] + [len(_fmt(row.get(key))) for row in rows[:_KEY_SCAN_LIMIT]])) for key in keys
+    }
     header = "  ".join(key.ljust(widths[key]) for key in keys)
     sep_char = "─" if _use_unicode() else "-"
     typer.echo(_style(header, bold=True))

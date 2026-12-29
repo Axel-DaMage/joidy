@@ -302,11 +302,20 @@
     justify-content: center;
     width: 28px;
     height: 28px;
+    position: relative;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
+  }
+
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 28px visual. */
+  .icon-btn::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 
   .icon-btn:hover {

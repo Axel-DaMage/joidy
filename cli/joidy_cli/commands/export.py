@@ -8,12 +8,15 @@ from typing import Annotated
 import typer
 
 from .. import client as client_mod
-from .. import output
+from .. import config, output
 from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
 
 export_app = typer.Typer(help="Export notes in markdown, HTML, or zip format.", no_args_is_help=True)
 
 FORMATS = ("markdown", "html", "zip")
+# Full-vault exports can take far longer than the 15s default request timeout;
+# JOIDY_API_TIMEOUT overrides this floor for very large vaults (#2310).
+EXPORT_TIMEOUT = 300.0
 
 
 @export_app.command("notes")
@@ -42,7 +45,13 @@ def export_notes(
         output.die(f"invalid --format '{fmt}' (allowed: {', '.join(FORMATS)})", output.EXIT_USAGE)
     if f == "zip" and out is None:
         output.die("--out is required for zip exports", output.EXIT_USAGE)
-    raw_bytes: bytes = client_mod.call(flags.client(), "GET", f"/export/notes/{f}", raw=True)
+    raw_bytes: bytes = client_mod.call(
+        flags.client(),
+        "GET",
+        f"/export/notes/{f}",
+        timeout=config.get_timeout(EXPORT_TIMEOUT),
+        raw=True,
+    )
     if out is not None:
         out.write_bytes(raw_bytes)
         flags.emit({"status": "ok", "format": f, "path": str(out), "bytes": len(raw_bytes)})

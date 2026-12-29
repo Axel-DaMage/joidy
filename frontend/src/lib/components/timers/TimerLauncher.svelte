@@ -12,6 +12,7 @@
   import { breakMins, workMins } from '$lib/stores/pomodoro';
   import { addTimer } from '$lib/stores/timers';
   import { rise } from '$lib/utils/motion';
+  import { GOAL_COLOR_PRESETS } from '$lib/utils/goalColors';
   import Panel from './Panel.svelte';
   import TimeSpinBox from './TimeSpinBox.svelte';
   import { hmsToMs } from './primitives';
@@ -47,6 +48,8 @@
     { key: 's', max: 59, label: 'timers.timer.seconds', unit: 'timers.timer.secondsShort' },
   ] as const;
   const COLORS = ['#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ec4899', '#ef4444'];
+  // Swatch aria-labels must announce color names, not raw hex (#2296).
+  const COLOR_NAME_BY_HEX = new Map(GOAL_COLOR_PRESETS.map((p) => [p.hex, p.nameKey]));
 
   const hms = $state({ h: 0, m: 5, s: 0 });
   let label = $state('');
@@ -171,8 +174,8 @@
                 type="button"
                 class={['swatch', { on: color === c }]}
                 style:--swatch={c ?? 'var(--xp)'}
-                title={c ?? $t('timers.timer.colorDefault')}
-                aria-label={c ?? $t('timers.timer.colorDefault')}
+                title={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
+                aria-label={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
                 aria-pressed={color === c}
                 onclick={() => (color = c)}
               ></button>
@@ -285,12 +288,21 @@
     width: 28px;
     height: 28px;
     flex-shrink: 0;
+    position: relative;
     padding: 5px;
     border: 1px solid transparent;
     border-radius: 50%;
     background: var(--swatch) content-box;
     background-clip: content-box;
     cursor: pointer;
+  }
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 28px visual. */
+  .swatch::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
   }
   .swatch:hover {
     border-color: var(--border);

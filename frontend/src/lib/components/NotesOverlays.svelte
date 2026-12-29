@@ -39,6 +39,10 @@
   } from '$lib/stores/notesUi';
   import { t } from 'svelte-i18n';
 
+  // Derived once instead of an inline .filter() in {#each}, which would
+  // reallocate the array on every invalidation (#2296).
+  const folders = $derived($flatNodes.filter((n) => n.type === 'folder'));
+
   async function createFolder() {
     if (!$newFolderName.trim()) return;
     const targetPath = $newFolderParent
@@ -111,7 +115,7 @@
     <span class="field-label">{$t('notesPage.location')}</span>
     <select class="input" bind:value={$newFolderParent} aria-label={$t('notesPage.location')}>
       <option value="">{$t('folderPicker.root')}</option>
-      {#each $flatNodes.filter((n) => n.type === 'folder') as f (f.path)}
+      {#each folders as f (f.path)}
         <option value={f.path}>{f.path}</option>
       {/each}
     </select>

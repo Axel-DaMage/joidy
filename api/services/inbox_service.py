@@ -60,9 +60,11 @@ from services.skill_tree import sync_skills_for_tags
 from services.tag_graph import sync_tag_cooccurrences_for_tags
 from services.timezone_utils import get_local_today
 from services.vault_paths import (
+    _vault_roots,
     get_effective_vault_path,
     resolve_confined_source_path,
 )
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 logger = logging.getLogger(__name__)
@@ -224,14 +226,26 @@ def _rewrite_stored_paths(db: Session, vault: str, old_dir: str, old_rel: str, n
     on-disk rename — see module docstring for the watcher ordering.
     """
     rewritten = 0
-    for note in db.query(Note).filter(Note.source_path.isnot(None)).all():
+    # Pre-filter before hydrating (#2275): only rows whose stored path sits
+    # under the renamed folder can match, so bound the scan with a LIKE
+    # prefix per known vault-domain spelling (effective + persisted host
+    # root). LIKE wildcards inside the prefix can only widen the net — the
+    # realpath confirm below stays authoritative.
+    note_prefixes = {f"{root.rstrip('/')}/{old_rel}%" for root in _vault_roots()}
+    notes = (
+        db.query(Note)
+        .filter(Note.source_path.isnot(None), or_(*(Note.source_path.like(p) for p in note_prefixes)))
+        .all()
+    )
+    for note in notes:
         resolved = resolve_confined_source_path(note.source_path)
         if resolved is None or not _is_inside(resolved, old_dir):
             continue
         inner = os.path.relpath(resolved, old_dir).replace(os.sep, "/")
         note.source_path = _canonical_source_path(f"{new_rel}/{inner}")
         rewritten += 1
-    for goal in db.query(Goal).filter(Goal.source_path.isnot(None)).all():
+    # Goals store vault-relative paths — same bounded prefix pre-filter.
+    for goal in db.query(Goal).filter(Goal.source_path.isnot(None), Goal.source_path.like(f"{old_rel}%")).all():
         sp = goal.source_path or ""
         if sp == old_rel:
             goal.source_path = new_rel
@@ -435,6 +449,12 @@ def list_inbox(db: Session) -> dict:
     # skipped — the listing never surfaces files the triage actions refuse
     # to touch.
     if vault is not None and inbox_dir is not None and os.path.isdir(inbox_dir):
+        # Lazily built resolved-path → owner map (#2275): previously each
+        # walked file ran its own candidate query plus a full-table realpath
+        # scan, making GET /inbox O(vault files × notes). One upfront query
+        # keeps the query count O(1) in file count; zero files costs zero
+        # extra queries.
+        owners_by_path: dict[str, Note] | None = None
         for root, dirs, files in os.walk(inbox_dir):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for filename in files:
@@ -444,7 +464,9 @@ def list_inbox(db: Session) -> dict:
                 if not _is_inside(resolved, inbox_dir):
                     continue
                 rel_path = _rel_of(vault, resolved)
-                owner = _note_for_resolved_path(db, resolved)
+                if owners_by_path is None:
+                    owners_by_path = _resolved_source_path_map(db)
+                owner = owners_by_path.get(resolved)
                 if owner is not None:
                     existing = by_note_id.get(owner.id)
                     if existing is None:
@@ -488,31 +510,31 @@ def list_inbox(db: Session) -> dict:
     }
 
 
-def _note_for_resolved_path(db: Session, resolved: str) -> Note | None:
-    """Note whose stored ``source_path`` resolves to ``resolved``.
+def _resolved_source_path_map(db: Session) -> dict[str, Note]:
+    """Resolved realpath → owning note for every stored ``source_path``.
 
-    Same realpath-compare semantics as ``routers.notes._note_id_owning_resolved``
-    — the fast path tries the canonical stored spelling, the fallback scans
-    every stored path through confinement so non-canonical spellings still
-    match (#1516).
+    Built once per ``list_inbox`` call (#2275) so the vault walk matches
+    files against notes without re-scanning the table per file. Covers the
+    same realpath-compare semantics as the old ``_note_for_resolved_path``
+    (#1516): canonical and non-canonical stored spellings resolve through
+    ``resolve_confined_source_path`` uniformly. The lowest-id note wins on
+    collisions, matching the previous ``order_by(Note.id)`` fast-path
+    preference. Tags are selectin-loaded so ``_note_item`` stays lazy-load
+    free.
     """
-    effective = get_effective_vault_path()
-    candidates = [resolved]
-    try:
-        rel = os.path.relpath(resolved, os.path.realpath(effective))
-        if not rel.startswith(".."):
-            candidate = f"{effective}/{rel.replace(os.sep, '/')}"
-            if candidate not in candidates:
-                candidates.append(candidate)
-    except (OSError, ValueError):
-        pass
-    for note in db.query(Note).filter(Note.source_path.in_(candidates)).order_by(Note.id):
-        if note.source_path and resolve_confined_source_path(note.source_path) == resolved:
-            return note
-    for note in db.query(Note).filter(Note.source_path.isnot(None)):
-        if note.source_path and resolve_confined_source_path(note.source_path) == resolved:
-            return note
-    return None
+    owners: dict[str, Note] = {}
+    notes = (
+        db.query(Note)
+        .options(selectinload(Note.tags).selectinload(NoteTag.tag))
+        .filter(Note.source_path.isnot(None))
+        .order_by(Note.id)
+        .all()
+    )
+    for note in notes:
+        resolved = resolve_confined_source_path(note.source_path)
+        if resolved is not None and resolved not in owners:
+            owners[resolved] = note
+    return owners
 
 
 # ─── Triage actions ───────────────────────────────────────────────────────────

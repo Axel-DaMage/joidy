@@ -1114,6 +1114,7 @@
     height: 28px;
     padding: 0;
     box-sizing: border-box;
+    position: relative;
     border-radius: var(--r);
     border: 1px solid var(--border);
     background: var(--surface);
@@ -1122,6 +1123,13 @@
     transition:
       color var(--t-fast),
       border-color var(--t-fast);
+  }
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 28px visual. */
+  .pln-nav-btn::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
   .pln-nav-btn:hover {
     color: var(--text-primary);

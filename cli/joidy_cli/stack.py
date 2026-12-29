@@ -284,8 +284,17 @@ def status_json() -> None:
         return  # unreachable
     if proc.returncode != 0:
         output.die(f"docker compose ps failed: {proc.stderr.strip()}", output.EXIT_SERVER)
-    # `compose ps --format json` emits one JSON object per line.
-    services = [_json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    # `compose ps --format json` emits one JSON object per line; compose plugin
+    # noise can leak non-JSON lines, so malformed lines are skipped (#2310).
+    services = []
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            services.append(_json.loads(line))
+        except _json.JSONDecodeError:
+            continue
     output.emit(services, json_mode=True)
 
 

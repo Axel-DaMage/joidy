@@ -217,15 +217,14 @@ def test_dispatch_new_goal_empty_title_refuses(feed, capsys):
     assert "title cannot be empty" in capsys.readouterr().err
 
 
-def test_dispatch_new_goal_non_numeric_target_raises(feed):
-    # Known defect: ``float(target)`` raises ValueError, which run() does not
-    # catch (only ApiError/EOFError/KeyboardInterrupt) — tracked as a #2311
-    # follow-up. This pins the current behaviour so the fix has a target.
+def test_dispatch_new_goal_non_numeric_target_warns(feed, capsys):
+    # Fixed in #2310: ``float(target)`` no longer propagates ValueError — the
+    # REPL reports the bad input inline and returns to the menu.
     client, records = _api_client()
     feed("G", "", "abc")
-    with pytest.raises(ValueError):
-        interactive._dispatch("3", client)
+    assert interactive._dispatch("3", client) is True
     assert records == []
+    assert "invalid number 'abc'" in capsys.readouterr().err
 
 
 def test_dispatch_complete_goal_by_index(feed, capsys):
