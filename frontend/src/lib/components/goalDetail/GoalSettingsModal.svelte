@@ -362,6 +362,7 @@
   .history-close-btn {
     width: 28px;
     height: 28px;
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -372,6 +373,13 @@
     cursor: pointer;
     font-size: 18px;
     line-height: 1;
+  }
+
+  /* 40px tap target (#2288): the 28px visual is unchanged. */
+  .history-close-btn::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 
   .history-close-btn:hover {
@@ -546,6 +554,7 @@
   .emoji-btn {
     width: 32px;
     height: 32px;
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -555,6 +564,14 @@
     border-radius: var(--r);
     cursor: pointer;
     transition: all 0.2s;
+  }
+
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 32px visual. */
+  .emoji-btn::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
 
   .emoji-btn:hover { background: var(--elevated); }
@@ -571,11 +588,19 @@
   .color-dot {
     width: 24px;
     height: 24px;
+    position: relative;
     border-radius: 50%;
     border: 2px solid transparent;
     cursor: pointer;
     transition: all 0.15s;
     flex-shrink: 0;
+  }
+
+  /* 40px tap target (#2288): the 24px dot keeps its size. */
+  .color-dot::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
   }
 
   .color-dot:hover { transform: scale(1.15); }
@@ -585,7 +610,6 @@
     width: 24px;
     height: 24px;
     border-radius: var(--r);
-    overflow: hidden;
     border: 1px solid var(--border);
     position: relative;
     cursor: pointer;
@@ -594,12 +618,13 @@
 
   .color-custom:hover { transform: scale(1.1); border-color: var(--text-muted); }
 
+  /* 40px tap target (#2288): the invisible color input overflows the 24px
+     swatch so the whole 40px zone opens the picker. */
   .color-picker {
     position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
+    inset: -8px;
+    width: auto;
+    height: auto;
     opacity: 0;
     cursor: pointer;
     border: none;
@@ -744,9 +769,17 @@
       height: 20px;
     }
 
+    .color-dot::before {
+      inset: -10px;
+    }
+
     .color-custom {
       width: 20px;
       height: 20px;
+    }
+
+    .color-picker {
+      inset: -10px;
     }
   }
 </style>
