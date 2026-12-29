@@ -62,7 +62,7 @@ def _tracked_in_flight(target_waiters: int) -> tuple:
                     attached.set()
                 return real_wait(timeout)
 
-            self.event.wait = _counting_wait
+            self.event.wait = _counting_wait  # type: ignore[method-assign]
 
     return attached, _TrackedInFlight
 
