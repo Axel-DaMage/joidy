@@ -22,7 +22,7 @@ from joidy_cli import stack
 from joidy_cli.commands import meta as meta_mod
 from joidy_cli.main import app
 
-from tests.conftest import combined, output_json
+from tests.conftest import combined, output_json, plain
 
 STANDARD_FLAGS = ("--json", "--output", "--jq", "--yes", "--no-color", "--api-url", "--token")
 
@@ -95,8 +95,9 @@ def test_command_help_lists_standard_flags(invoke, command):
     assert result.exit_code == 0, f"`joidy {command} --help` failed: {combined(result)}"
     if _is_passthrough(LEAVES[command]):
         return
+    help_text = plain(result)
     for flag in STANDARD_FLAGS:
-        assert flag in result.output, f"{flag} missing from `joidy {command} --help`"
+        assert flag in help_text, f"{flag} missing from `joidy {command} --help`"
 
 
 def test_only_stack_commands_are_passthrough():

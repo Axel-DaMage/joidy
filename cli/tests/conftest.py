@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -76,3 +77,16 @@ def output_json(result) -> Any:
 
 def combined(result) -> str:
     return (result.output or "") + (getattr(result, "stderr", "") or "")
+
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def plain(result) -> str:
+    """ANSI-stripped combined output.
+
+    Rich/click colorize ``--help`` output when the environment forces color
+    (``FORCE_COLOR``, ``CLICOLOR_FORCE``, a ``TERM`` CI sets), splitting flag
+    names across escape sequences so substring assertions on raw output fail.
+    """
+    return _ANSI_RE.sub("", combined(result))
