@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { get } from 'svelte/store';
 import type { Note } from '$lib/api';
 import type { OutboxChange } from '$lib/utils/indexedDB';
 
@@ -37,7 +38,7 @@ vi.mock('$lib/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), log: vi.fn(), debug: vi.fn() },
 }));
 
-import { processOutbox, queueChange, onTempIdRemap } from './offlineSync';
+import { processOutbox, queueChange, onTempIdRemap, syncStatus } from './offlineSync';
 
 const tempNote: Note = {
   id: -123,
@@ -226,5 +227,85 @@ describe('queueChange — coalescing (#2147)', () => {
   it('rejects when the change cannot be durably queued', async () => {
     idb.addToOutbox.mockRejectedValue(new Error('quota'));
     await expect(queueChange('update', realNote)).rejects.toThrow('quota');
+  });
+});
+
+// #2282 — the re-entrancy guard checked syncStatus before the first await but
+// only set 'syncing' after it, so two overlapping triggers (background timer,
+// `online` event, SW message, forceSync) both passed and replayed the same
+// outbox, duplicating creates/updates/deletes.
+describe('processOutbox — re-entrancy guard (#2282)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    idb.getOutbox.mockReset();
+    syncStatus.set('idle');
+    apiMock.notes.create.mockResolvedValue(realNote);
+    apiMock.notes.update.mockResolvedValue(realNote);
+    apiMock.notes.delete.mockResolvedValue(undefined);
+  });
+
+  it('runs exactly one outbox pass for two overlapping triggers', async () => {
+    // First getOutbox stays pending so the second call overlaps mid-flight;
+    // every later read (refreshPendingCount, the follow-up flush) is empty.
+    // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+    let resolveOutbox!: (entries: OutboxChange[]) => void;
+    idb.getOutbox
+      .mockImplementationOnce(
+        () =>
+          new Promise<OutboxChange[]>((resolve) => {
+            resolveOutbox = resolve;
+          })
+      )
+      .mockResolvedValue([]);
+
+    const first = processOutbox();
+    const second = processOutbox(); // must bail before touching the outbox
+
+    expect(idb.getOutbox).toHaveBeenCalledTimes(1);
+
+    resolveOutbox([{ id: 1, type: 'create', note: tempNote, timestamp: 1, retries: 0 }]);
+    await Promise.all([first, second]);
+
+    // One pass → exactly one create, no duplicated replay.
+    expect(apiMock.notes.create).toHaveBeenCalledTimes(1);
+    expect(idb.removeFromOutbox).toHaveBeenCalledWith(1);
+    expect(get(syncStatus)).toBe('idle');
+
+    // The guard released: a later trigger flushes normally again.
+    await processOutbox();
+    expect(idb.getOutbox).toHaveBeenCalledTimes(3); // pass + refreshPendingCount + this call
+  });
+
+  it('returns syncStatus to idle/error on every exit path', async () => {
+    // Empty outbox → idle.
+    idb.getOutbox.mockResolvedValue([]);
+    await processOutbox();
+    expect(get(syncStatus)).toBe('idle');
+
+    // Outbox read failure → error.
+    idb.getOutbox.mockRejectedValue(new Error('idb gone'));
+    await processOutbox();
+    expect(get(syncStatus)).toBe('error');
+
+    // A failing change → error, and the guard is released for the next run.
+    idb.getOutbox.mockResolvedValue([
+      { id: 5, type: 'update', note: realNote, timestamp: 1, retries: 0 },
+    ]);
+    apiMock.notes.update.mockRejectedValue(new Error('500'));
+    await processOutbox();
+    expect(get(syncStatus)).toBe('error');
+
+    // Durable-layer throw escaping the per-change catch → error + release.
+    idb.getOutbox.mockResolvedValue([
+      { id: 7, type: 'update', note: realNote, timestamp: 1, retries: 0 },
+    ]);
+    idb.updateOutboxChange.mockRejectedValueOnce(new Error('idb write'));
+    await expect(processOutbox()).rejects.toThrow('idb write');
+    expect(get(syncStatus)).toBe('error');
+
+    // Back to healthy → idle; the guard never latched on any path.
+    idb.getOutbox.mockResolvedValue([]);
+    await processOutbox();
+    expect(get(syncStatus)).toBe('idle');
   });
 });

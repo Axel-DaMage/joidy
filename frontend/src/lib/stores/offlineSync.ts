@@ -50,6 +50,13 @@ const MAX_RETRIES = 5;
 let syncTimer: ReturnType<typeof setInterval> | null = null;
 let initialized = false;
 
+// Re-entrancy guard for processOutbox (#2282). A dedicated flag — not the
+// syncStatus store — because external writers (the session-reset listener,
+// the `online` handler in initOfflineSync) can reset syncStatus mid-flush
+// and reopen the race. It is set synchronously before the first await so
+// two overlapping triggers can never both read "not flushing".
+let flushing = false;
+
 // Offline-created notes get a temporary negative id (-Date.now()) until the
 // outbox `create` is synced and the server assigns the real id. The notes
 // store registers a handler here so it can swap the id in memory (avoiding a
@@ -80,109 +87,125 @@ export async function refreshPendingCount(): Promise<void> {
  */
 export async function processOutbox(): Promise<void> {
   if (!browser) return;
-  if (get(syncStatus) === 'syncing') return;
-  if (!navigator.onLine) {
-    syncStatus.set('offline');
-    return;
-  }
-
-  let outbox: OutboxChange[];
+  // The flag is checked AND set before the first await — the old syncStatus
+  // check ran before `await getOutbox()` but only set 'syncing' after it, so
+  // two overlapping triggers (background timer + online event + SW message +
+  // forceSync) both passed the guard and replayed the same outbox, doubling
+  // creates/updates/deletes (#2282).
+  if (flushing) return;
+  flushing = true;
   try {
-    outbox = await getOutbox();
-  } catch (e) {
-    logger.error('[offlineSync] Failed to read outbox:', e);
-    syncStatus.set('error');
-    return;
-  }
-
-  if (outbox.length === 0) {
-    syncStatus.set('idle');
-    pendingChanges.set(0);
-    return;
-  }
-
-  syncStatus.set('syncing');
-
-  let hadError = false;
-  for (const change of outbox) {
-    if (change.id === undefined) continue;
-    // Connectivity may have dropped mid-flush: stop instead of burning a
-    // retry slot on every remaining entry (#2147).
-    if (!navigator.onLine) break;
-    try {
-      switch (change.type) {
-        case 'create': {
-          const result = await api.notes.create({
-            title: change.note.title,
-            content: change.note.content,
-            tags: change.note.tags,
-            source_path: change.note.source_path ?? undefined,
-          });
-          // The flush replays a change this client queued — silence the WS
-          // broadcast echo of it (#1947).
-          markNoteLocallySaved(result.id);
-          const tempId = change.note.id;
-          await putNote(result);
-          if (tempId < 0 && tempId !== result.id) {
-            // The note was created offline with a temp id: drop the temp
-            // cache copy (otherwise it duplicates on next load) and retarget
-            // queued changes still pointing at the temp id — an update/delete
-            // against a negative id 404s and is dropped after MAX_RETRIES,
-            // silently losing the user's edits (#1304).
-            await deleteNote(tempId);
-            for (const later of outbox) {
-              if (later.id !== change.id && later.note.id === tempId) {
-                later.note = { ...later.note, id: result.id };
-                await updateOutboxChange(later);
-              }
-            }
-            tempIdRemapHandler?.(tempId, result);
-          }
-          break;
-        }
-        case 'update': {
-          const result = await api.notes.update(change.note.id, {
-            title: change.note.title,
-            content: change.note.content,
-            tags: change.note.tags,
-          });
-          markNoteLocallySaved(change.note.id);
-          await putNote(result);
-          break;
-        }
-        case 'delete': {
-          await api.notes.delete(change.note.id);
-          await deleteNote(change.note.id);
-          break;
-        }
-      }
-      await removeFromOutbox(change.id);
-    } catch (e) {
-      hadError = true;
-      logger.warn(`[offlineSync] Failed to process change ${change.id} (${change.type}):`, e);
-      const retries = (change.retries ?? 0) + 1;
-      if (retries >= MAX_RETRIES) {
-        logger.error(`[offlineSync] Dropping change ${change.id} after ${retries} retries`);
-        await removeFromOutbox(change.id);
-      } else {
-        // Persist the incremented counter — keeping it only in memory reset
-        // it to 0 on every pass, so a poisoned change retried forever and
-        // MAX_RETRIES was dead code (#2147).
-        await updateOutboxChange({ ...change, retries });
-      }
-      // Skip past the failed change: one poisoned entry must not
-      // head-of-line block every later queued edit (#2147).
-      continue;
+    if (!navigator.onLine) {
+      syncStatus.set('offline');
+      return;
     }
-  }
 
-  await refreshPendingCount();
+    let outbox: OutboxChange[];
+    try {
+      outbox = await getOutbox();
+    } catch (e) {
+      logger.error('[offlineSync] Failed to read outbox:', e);
+      syncStatus.set('error');
+      return;
+    }
 
-  if (hadError) {
+    if (outbox.length === 0) {
+      syncStatus.set('idle');
+      pendingChanges.set(0);
+      return;
+    }
+
+    syncStatus.set('syncing');
+
+    let hadError = false;
+    for (const change of outbox) {
+      if (change.id === undefined) continue;
+      // Connectivity may have dropped mid-flush: stop instead of burning a
+      // retry slot on every remaining entry (#2147).
+      if (!navigator.onLine) break;
+      try {
+        switch (change.type) {
+          case 'create': {
+            const result = await api.notes.create({
+              title: change.note.title,
+              content: change.note.content,
+              tags: change.note.tags,
+              source_path: change.note.source_path ?? undefined,
+            });
+            // The flush replays a change this client queued — silence the WS
+            // broadcast echo of it (#1947).
+            markNoteLocallySaved(result.id);
+            const tempId = change.note.id;
+            await putNote(result);
+            if (tempId < 0 && tempId !== result.id) {
+              // The note was created offline with a temp id: drop the temp
+              // cache copy (otherwise it duplicates on next load) and retarget
+              // queued changes still pointing at the temp id — an update/delete
+              // against a negative id 404s and is dropped after MAX_RETRIES,
+              // silently losing the user's edits (#1304).
+              await deleteNote(tempId);
+              for (const later of outbox) {
+                if (later.id !== change.id && later.note.id === tempId) {
+                  later.note = { ...later.note, id: result.id };
+                  await updateOutboxChange(later);
+                }
+              }
+              tempIdRemapHandler?.(tempId, result);
+            }
+            break;
+          }
+          case 'update': {
+            const result = await api.notes.update(change.note.id, {
+              title: change.note.title,
+              content: change.note.content,
+              tags: change.note.tags,
+            });
+            markNoteLocallySaved(change.note.id);
+            await putNote(result);
+            break;
+          }
+          case 'delete': {
+            await api.notes.delete(change.note.id);
+            await deleteNote(change.note.id);
+            break;
+          }
+        }
+        await removeFromOutbox(change.id);
+      } catch (e) {
+        hadError = true;
+        logger.warn(`[offlineSync] Failed to process change ${change.id} (${change.type}):`, e);
+        const retries = (change.retries ?? 0) + 1;
+        if (retries >= MAX_RETRIES) {
+          logger.error(`[offlineSync] Dropping change ${change.id} after ${retries} retries`);
+          await removeFromOutbox(change.id);
+        } else {
+          // Persist the incremented counter — keeping it only in memory reset
+          // it to 0 on every pass, so a poisoned change retried forever and
+          // MAX_RETRIES was dead code (#2147).
+          await updateOutboxChange({ ...change, retries });
+        }
+        // Skip past the failed change: one poisoned entry must not
+        // head-of-line block every later queued edit (#2147).
+        continue;
+      }
+    }
+  
+    await refreshPendingCount();
+  
+    if (hadError) {
+      syncStatus.set('error');
+    } else {
+      syncStatus.set('idle');
+      await setMeta('lastSyncAt', Date.now());
+    }
+  } catch (e) {
+    // A durable-layer throw (IDB put/delete/outbox write) escapes the
+    // per-change catch — surface it as an error state instead of leaving
+    // syncStatus stuck on 'syncing' (#2282).
     syncStatus.set('error');
-  } else {
-    syncStatus.set('idle');
-    await setMeta('lastSyncAt', Date.now());
+    throw e;
+  } finally {
+    flushing = false;
   }
 }
 
