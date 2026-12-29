@@ -124,13 +124,24 @@ def status(
         return
 
     payload: dict[str, object] = {}
+    succeeded = 0
     for name, path in STATUS_ENDPOINTS.items():
         try:
             payload[name] = api_client.request("GET", path)
+            succeeded += 1
         except client_mod.ApiError as exc:
-            if exc.status in (401, 403):
+            # Only degrade per provider on 404/501 ("not configured" / endpoint
+            # not implemented on this API). An unreachable API, a server error,
+            # or an auth failure is a real failure — exit non-zero (#2368).
+            if exc.status in (401, 403) or exc.status is None or exc.status >= 500:
                 output.die(str(exc), exc.exit_code, hint=exc.hint, status=exc.status)
             payload[name] = {"error": str(exc), "status_code": exc.status}
+    if succeeded == 0:
+        output.die(
+            "every integration status probe failed",
+            output.EXIT_ERROR,
+            hint="Check `joidy status` — the API may be down or too old for this CLI.",
+        )
     flags.emit(payload)
 
 
@@ -142,7 +153,13 @@ def connect(
         typer.Argument(help="Provider to connect: google, gmail, github, strava, spotify, telegram."),
     ],
     url: Annotated[str | None, typer.Option("--url", help="HTTPS webhook URL (required for telegram).")] = None,
-    code: Annotated[str | None, typer.Option("--code", help="OAuth authorization code (google callback).")] = None,
+    code: Annotated[
+        str | None,
+        typer.Option(
+            "--code",
+            help="Removed: Google OAuth completes via the browser callback — passing --code is an error.",
+        ),
+    ] = None,
     web: Annotated[bool, typer.Option("--web", help="Use web OAuth flow instead of device flow (github).")] = False,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
@@ -175,9 +192,16 @@ def connect(
             output.die("--url is required when connecting telegram", output.EXIT_USAGE)
         flags.emit(client_mod.call(api_client, "PUT", "/telegram/webhook", body={"url": url}))
         return
-    if key == "google" and code:
-        flags.emit(client_mod.call(api_client, "POST", "/integrations/google/connect", body={"code": code}))
-        return
+    if code is not None:
+        # There is no POST /integrations/google/connect endpoint: Google OAuth
+        # completes in the browser via GET /callback?code=…&state=…, where the
+        # signed state carries the PKCE verifier (#2368). A bare --code can
+        # never succeed, so reject it instead of hitting a dead endpoint.
+        output.die(
+            "--code is not supported: Google OAuth completes via the browser callback redirect",
+            output.EXIT_USAGE,
+            hint="Run `joidy integrations connect google` and open the returned auth URL in a browser.",
+        )
     if key == "github" and web:
         flags.emit(client_mod.call(api_client, "GET", "/integrations/github/oauth/web/start"))
         return
