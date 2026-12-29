@@ -13,7 +13,13 @@ services:
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
     ports:
       - "${BIND_ADDR:-127.0.0.1}:9090:9090"
+    # Scrape targets in monitoring/prometheus.yml are compose service DNS
+    # names (api:8000, ai-service:8002, worker:8001) that only resolve on the
+    # main stack's project network — joined externally below (#2375).
+    networks:
+      - joidy-net
     logging: *default-logging
+    restart: unless-stopped
 
   grafana:
     image: grafana/grafana:13.4.1
@@ -29,7 +35,21 @@ services:
       - grafana-data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    # Reaches the provisioned Prometheus datasource (http://prometheus:9090)
+    # over the same external project network.
+    networks:
+      - joidy-net
     logging: *default-logging
+    restart: unless-stopped
+
+networks:
+  # External join to the main stack's default project network (#2375). The
+  # joidy stack must be up first; if it runs under a different compose
+  # project name, set COMPOSE_PROJECT_NAME to match so the external name
+  # resolves to <project>_default.
+  joidy-net:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME:-joidy}_default
 
 volumes:
   grafana-data:
