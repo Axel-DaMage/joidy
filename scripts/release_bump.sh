@@ -257,7 +257,9 @@ bump_all() {
     mv "$tmp" aur/.SRCINFO
 
     # 6. docker-compose.release.yml — pinned image tags of the release it
-    #    ships with (#1394).
+    #    ships with (#1394). The pattern covers every d4mag3/joidy-* line
+    #    present in the overlay; verify_version additionally asserts the
+    #    pin set equals the publish.yml docker matrix (#2322).
     sedi -E "s|(image: d4mag3/joidy-[a-z-]+:)[0-9A-Za-z.+-]+|\1${VERSION_CLEAN}|g" docker-compose.release.yml
 
     # 7. docs metadata version fields (+ last_updated in troubleshooting).
@@ -337,7 +339,7 @@ bump_all() {
 # every versioned file must agree with the target version or the release
 # aborts before anything is committed.
 verify_version() {
-    local errors=0 f n ctags refs bad pbad pcount
+    local errors=0 f n ctags refs bad pbad pcount published pinned pmissing pextra
 
     vfail() { printf '%s: VERIFY FAIL: %s\n' "$PROG" "$*" >&2; errors=$((errors + 1)); }
     vok()   { info "ok: $*"; }
@@ -430,6 +432,37 @@ verify_version() {
         vok "docker-compose.release.yml image tags"
     else
         vfail "docker-compose.release.yml: image tags are '$ctags', expected only '$VERSION_CLEAN'"
+    fi
+
+    # The pin set must equal the set of images actually published to Docker
+    # Hub (#2322): the `service: [...]` matrix(es) in publish.yml are the
+    # source of truth. A published image missing from the overlay installs
+    # as mutable :latest; a pin for an image the matrix never pushes points
+    # at a tag that does not exist.
+    published="$(grep -ohE 'service:[[:space:]]*\[[^]]+\]' .github/workflows/publish.yml 2>/dev/null \
+        | sed -E 's/.*\[[[:space:]]*//; s/[[:space:]]*\].*//' \
+        | tr ',' '\n' \
+        | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' \
+        | grep -v '^$' | sort -u || true)"
+    pinned="$(grep -oE 'image: d4mag3/joidy-[a-z-]+:' docker-compose.release.yml 2>/dev/null \
+        | sed -E 's|.*joidy-([a-z-]+):.*|\1|' | sort -u || true)"
+    if [ -z "$published" ]; then
+        vfail "publish.yml: no 'service: [...]' matrix found — cannot verify the release overlay pin set"
+    elif [ -z "$pinned" ]; then
+        vfail "docker-compose.release.yml: no pinned d4mag3/joidy-* images found"
+    else
+        pmissing="$(comm -23 <(printf '%s\n' "$published") <(printf '%s\n' "$pinned"))"
+        pextra="$(comm -13 <(printf '%s\n' "$published") <(printf '%s\n' "$pinned"))"
+        if [ -z "$pmissing" ] && [ -z "$pextra" ]; then
+            vok "docker-compose.release.yml pins every published image"
+        else
+            if [ -n "$pmissing" ]; then
+                vfail "docker-compose.release.yml: published image(s) missing a pin — release installs pull mutable :latest: $(printf '%s' "$pmissing" | tr '\n' ' ')"
+            fi
+            if [ -n "$pextra" ]; then
+                vfail "docker-compose.release.yml: pinned image(s) absent from the publish.yml matrix: $(printf '%s' "$pextra" | tr '\n' ' ')"
+            fi
+        fi
     fi
 
     # README badge.
