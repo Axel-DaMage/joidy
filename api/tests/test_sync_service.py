@@ -192,6 +192,7 @@ class TestResolveConflict(SyncServiceTestBase):
             spy.assert_called_once()
             db.refresh(sync)
             self.assertIsNotNone(sync.last_synced_at)
+            assert sync.last_synced_at is not None
             self.assertIsNone(sync.last_synced_at.tzinfo)
 
     def test_keep_remote_reads_vault_file(self) -> None:
