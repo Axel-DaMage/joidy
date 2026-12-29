@@ -7,7 +7,9 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
 
 # Make worker sources importable from repo root during CI.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -1059,3 +1061,104 @@ class TestHiddenDirRejection(unittest.IsolatedAsyncioTestCase):
                 assert renamed == []
             finally:
                 log.close()
+
+
+class TestRebuildDerivedFailure(unittest.IsolatedAsyncioTestCase):
+    """#2305: a failing /notes/rebuild-derived is non-critical — it must be
+    logged and swallowed inside initial_scan so watch_vault still reaches
+    the live awatch loop instead of dying before it starts."""
+
+    def tearDown(self):
+        # Module-global fingerprint/event-log state must not leak between tests.
+        vault_watcher._unbind_event_log()
+        vault_watcher._fingerprints.clear()
+
+    @staticmethod
+    def _client(post_response):
+        """Client whose bulk source-paths GET answers an empty list and whose
+        POST (rebuild-derived) returns ``post_response`` — or raises it when
+        an exception instance is passed."""
+        client = AsyncMock()
+
+        async def _get(url, *args, **kwargs):
+            assert str(url).endswith("/notes/source-paths")
+            return FakeResponse(200, [])
+
+        async def _post(*args, **kwargs):
+            if isinstance(post_response, BaseException):
+                raise post_response
+            return post_response
+
+        client.get.side_effect = _get
+        client.post.side_effect = _post
+        return client
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_rebuild_http_error_is_logged_not_raised(self):
+        """rebuild-derived answering 500 used to propagate out of
+        watch_vault, so awatch never started (#2305)."""
+        with tempfile.TemporaryDirectory() as vault:
+            client = self._client(FakeResponse(500))
+            with (
+                patch.object(vault_watcher.settings, "vault_path", vault),
+                self.assertLogs("watchers.vault_watcher", level="WARNING") as logs,
+            ):
+                await vault_watcher.initial_scan(Path(vault), client, "token")
+
+            assert any("rebuild-derived" in line and "500" in line for line in logs.output)
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_rebuild_timeout_is_logged_not_raised(self):
+        """A transport-level failure (timeout) on rebuild-derived must also
+        be swallowed — only the exception type is logged, never str(e)
+        (#1299, #1301)."""
+        with tempfile.TemporaryDirectory() as vault:
+            client = self._client(httpx.TimeoutException("timeout"))
+            with (
+                patch.object(vault_watcher.settings, "vault_path", vault),
+                self.assertLogs("watchers.vault_watcher", level="WARNING") as logs,
+            ):
+                await vault_watcher.initial_scan(Path(vault), client, "token")
+
+            assert any("rebuild-derived" in line and "TimeoutException" in line for line in logs.output)
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_watch_vault_reaches_awatch_and_processes_events(self):
+        """End-to-end for #2305: rebuild-derived returning 500 no longer
+        aborts watch_vault — awatch starts and the live event it yields is
+        synced."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            md = root / "live.md"
+            md.write_text("live note", encoding="utf-8")
+
+            client = self._client(FakeResponse(500))
+            fake_httpx = MagicMock()
+            fake_httpx.AsyncClient.return_value.__aenter__.return_value = client
+
+            awatch_calls: list = []
+
+            async def fake_awatch(*args, **kwargs):
+                awatch_calls.append(args[0])
+                yield {(Change.modified, str(md))}
+                # Stream ends after one batch; the watcher breaks its retry
+                # loop and drains the consumer.
+
+            with (
+                patch.object(vault_watcher.settings, "vault_path", vault),
+                patch.object(vault_watcher.settings, "event_log_path", str(root / "events.db")),
+                patch("watchers.vault_watcher.httpx", fake_httpx),
+                patch("watchers.vault_watcher.awatch", fake_awatch),
+                patch.object(vault_watcher, "import_or_update_note", new=AsyncMock(return_value=True)) as mock_import,
+                patch.object(vault_watcher, "SHUTDOWN_TIMEOUT", 3.0),
+                patch.object(vault_watcher, "DEBOUNCE_SECONDS", 0.05),
+                patch.object(vault_watcher, "QUEUE_FLUSH_INTERVAL", 0.05),
+            ):
+                await vault_watcher.watch_vault()
+
+            # The live watch loop was reached despite the failed rebuild.
+            assert awatch_calls == [str(root)]
+            # …and the event it produced was processed: live calls carry no
+            # bulk_import kwarg (initial_scan's import does).
+            live_calls = [c for c in mock_import.await_args_list if not c.kwargs.get("bulk_import")]
+            assert any(c.args[0] == md for c in live_calls)
