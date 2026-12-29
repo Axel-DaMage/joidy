@@ -61,8 +61,8 @@ Joidy es un sistema personal de gestión del conocimiento (PKM) autoalojado que 
 │                           │ pg_dump   │       │   asyncio    │
 │                           └───────────┘       │ :8001 (int.) │
 │                                       │       └──────┬───────┘
-│       /vault (rw, carpetas            │              │ /vault:ro
-│               gestionadas)            ▼              ▼ (solo lectura)
+│       /vault (rw, carpetas            │              │ /vault:rw
+│               gestionadas)            ▼              ▼ (git sync #768)
 │                               ┌──────────────────────────────┐
 │                               │        OBSIDIAN VAULT        │
 │                               │            (Mount)           │
@@ -390,12 +390,12 @@ ai-service/
 
 **Responsabilidades:**
 - Supervisión de 4 tareas concurrentes en `worker/main.py` (`_supervise`, reinicio con backoff exponencial hasta 5 intentos consecutivos):
-  1. `vault_watcher`: observa `/vault` (montado en **solo lectura** `/vault:ro`) e importa cambios `.md` hacia la API
+  1. `vault_watcher`: observa `/vault` (montado `/vault:rw` desde #768) e importa cambios `.md` hacia la API
   2. `daily_writer`: dispara la generación diaria de archivos del vault al corte del día ritual (`RITUAL_DAY_CUTOFF_HOUR`)
   3. `calendar_sync`: dispara la sincronización periódica con Google Calendar
   4. `git_sync`: sincronización Git del vault contra un repo enlazado (`GIT_SYNC_ENABLED`, auto-commit/push/pull, #768)
 - Exposición de `GET /health` (estado por tarea) y `GET /metrics` (Prometheus) en `:8001` (`WORKER_BIND_ADDR=0.0.0.0` en Docker)
-- El worker **no conecta directamente a PostgreSQL** (`DATABASE_URL` no se inyecta); toda persistencia y escritura al vault pasa por la API vía HTTP (`API_URL=http://api:8000`) autenticada con `INTERNAL_API_TOKEN`
+- El worker **no conecta directamente a PostgreSQL** (`DATABASE_URL` no se inyecta); toda persistencia y escritura de *contenido* al vault pasa por la API vía HTTP (`API_URL=http://api:8000`) autenticada con `INTERNAL_API_TOKEN`. La única escritura directa del worker al vault es la de `git_sync` (`.git`, checkouts, `.gitignore`, #768)
 
 **Estructura (`worker/`):**
 ```
@@ -422,7 +422,7 @@ worker/
 ```
 
 **Comportamiento del Vault Watcher:**
-- Observa `/vault` (solo lectura, mount de `OBSIDIAN_VAULT_PATH`)
+- Observa `/vault` (mount `:rw` de `OBSIDIAN_VAULT_PATH` desde #768; las únicas escrituras del worker son las de `git_sync`)
 - Filtro: archivos `.md`, debounce de 2 segundos y detección de cambios por hash
 - `PersistentEventLog` en `/data/db` para recuperación ante reinicios y locks por archivo
 - Apagado ordenado en dos fases (`shutdown_event` + drenaje de tareas en vuelo)
@@ -455,7 +455,7 @@ Definido en `docker-compose.yml` bajo `profiles: ["backup"]` (`joidy up` lo acti
 ### 4.1 Sincronización de Notas (Obsidian → Joidy)
 
 ```
-┌──────────────┐   /vault:ro    ┌──────────────┐  Bearer (internal)  ┌──────────────┐    ┌──────────────┐
+┌──────────────┐   /vault:rw    ┌──────────────┐  Bearer (internal)  ┌──────────────┐    ┌──────────────┐
 │  Obsidian    │───────────────▶│    Worker    │────────────────────▶│     API      │───▶│ PostgreSQL   │
 │  Vault       │                │ vault_watcher│   HTTP -> api:8000  │ /notes,/vault│    │ + pgvector   │
 │  (.md files) │                │ (debounce 2s)│                     │              │    │              │
@@ -463,7 +463,7 @@ Definido en `docker-compose.yml` bajo `profiles: ["backup"]` (`joidy up` lo acti
 ```
 
 1. Edición de archivo `.md` en el vault de Obsidian
-2. El worker detecta el cambio en `/vault` (solo lectura), aplica debounce de 2s y valida hash
+2. El worker detecta el cambio en `/vault` (mount `:rw` desde #768), aplica debounce de 2s y valida hash
 3. El worker envía la nota a la API usando `INTERNAL_API_TOKEN`
 4. La API guarda en PostgreSQL, actualiza co-ocurrencias de tags, solicita embeddings a `ai-service` (si está activo), procesa gamificación y emite eventos por WebSocket (`/ws`)
 
@@ -515,7 +515,7 @@ La economía de XP (`api/services/gamification_engine.py` + `api/services/xp_cur
 | Worker | API | HTTP REST | `http://api:8000` | Bearer `INTERNAL_API_TOKEN` |
 | API | PostgreSQL | TCP / SQLAlchemy | `postgres:5432` | `DATABASE_URL` |
 | AI Service | PostgreSQL | TCP / SQLAlchemy | `postgres:5432` | `DATABASE_URL` |
-| Worker | Vault | Sistema de archivos | `/vault:ro` (solo lectura) | Mount de volumen |
+| Worker | Vault | Sistema de archivos | `/vault:rw` (git sync escribe `.git`/checkouts, #768) | Mount de volumen |
 | API | Vault | Sistema de archivos | `/vault` (lectura/escritura en carpetas gestionadas) | Mount de volumen |
 
 ## 7. Volúmenes Docker
@@ -527,7 +527,7 @@ La economía de XP (`api/services/gamification_engine.py` + `api/services/xp_cur
 | `${JOIDY_DATA_DIR:-./data}/uploads:/data/uploads` | `api` | rw | Archivos e imágenes subidas |
 | `${JOIDY_DATA_DIR:-./data}/logs:/data/logs` | `worker` | rw | Logs rotados del worker (`worker.log`) |
 | `${JOIDY_ENV_FILE:-./.env}:/app/.env` | `api` (rw), `ai-service` (ro), `worker` (ro) | rw / ro | Configuración (solo la API escribe en `.env`) |
-| `${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault` | `api` (rw), `worker` (ro) | rw / ro | Vault de Obsidian |
+| `${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault` | `api` (rw), `worker` (rw) | rw | Vault de Obsidian (worker `:rw` desde #768 para git sync) |
 | `${JOIDY_BACKUP_DIR:-./data/backups}:/backups` | `backup` | rw | Dumps de `pg_dump` (perfil `backup`) |
 | `./{frontend,api,ai-service,worker}:/app` | Respectivo (solo `docker-compose.dev.yml`) | rw | Hot reload en desarrollo |
 

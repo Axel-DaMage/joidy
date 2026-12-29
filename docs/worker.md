@@ -27,9 +27,12 @@ background:
    (auto-commit/push/pull, #768); sale limpiamente cuando
    `GIT_SYNC_ENABLED=false`.
 
-El worker **no toca la base de datos ni escribe en el vault**: toda persistencia
-pasa por la API vía HTTP (`API_URL`), y el vault se monta read-only (`:ro`,
-#1300).
+El worker **no toca la base de datos ni escribe contenido en el vault**: toda
+persistencia y toda escritura de archivos generados pasa por la API vía HTTP
+(`API_URL`, `joidy_vault_writer`, #1300). La única excepción es `git_sync`
+(#768): el vault se monta read-write (`:rw`) porque la sincronización Git
+escribe `.git`, checkouts y `.gitignore` dentro del propio vault. Con
+`GIT_SYNC_ENABLED=false` el worker no ejecuta ninguna escritura en el vault.
 Un HTTP server mínimo en el puerto 8001 expone `/metrics` y `/health` solo dentro
 de la red interna de compose.
 
@@ -323,8 +326,9 @@ entrelazan. La lógica vive en `services/git_service.py` (`GitService`,
 Variables de entorno `GIT_SYNC_*` (ver §10.1 y `docs/configuration.md`):
 `GIT_SYNC_ENABLED`, `GIT_SYNC_AUTO_PUSH`, `GIT_SYNC_PULL_ON_STARTUP`,
 `GIT_SYNC_COMMIT_INTERVAL`, `GIT_SYNC_PUSH_INTERVAL`, `GIT_SYNC_PULL_INTERVAL`,
-`GIT_SYNC_BRANCH`, `GIT_SYNC_MERGE_STRATEGY`, `GIT_SYNC_ALLOWED_HOSTS`,
-`GIT_SYNC_AUTHOR_NAME`, `GIT_SYNC_AUTHOR_EMAIL`.
+`GIT_SYNC_LINK_POLL_INTERVAL`, `GIT_SYNC_BRANCH`, `GIT_SYNC_MERGE_STRATEGY`,
+`GIT_SYNC_ALLOWED_HOSTS`, `GIT_SYNC_AUTHOR_NAME`, `GIT_SYNC_AUTHOR_EMAIL` —
+más `IGNORE_OBSIDIAN_GIT_CONFIG` para ignorar los overrides de obsidian-git.
 
 ---
 
@@ -376,10 +380,11 @@ puerto no se publica al host pero debe ser alcanzable en la red interna
 |----------|---------|-----|
 | `API_URL` | `http://api:8000` | Base URL de la API |
 | `AI_SERVICE_URL` | `http://ai-service:8002` | Definida; ningún task la usa actualmente |
-| `VAULT_PATH` | `/vault` | Raíz del vault montado (read-only) |
+| `VAULT_PATH` | `/vault` | Raíz del vault montado (`:rw` desde #768) |
 | `APP_ENV` | `development` | `production` → JSON logs + `INTERNAL_API_TOKEN` obligatorio |
 | `LOG_DIR` | `/data/logs` | `worker.log` rotado (5 × 5 MB) |
 | `INTERNAL_API_TOKEN` | — | Credencial de servicio worker → API |
+| `INTERNAL_SECRET` | `""` | Secreto que la API presenta en llamadas API → worker (`X-Internal-Secret`); vacío = la red interna de compose es el límite de confianza (#1277) |
 | `EVENT_LOG_PATH` | `/data/db/vault_events.db` | SQLite del crash-recovery log |
 | `MAX_NOTE_FILE_SIZE` | `5242880` (5 MiB) | Cap de lectura por archivo |
 | `CALENDAR_SYNC_INTERVAL` | `900` | Segundos entre calendar syncs |
@@ -393,6 +398,8 @@ puerto no se publica al host pero debe ser alcanzable en la red interna
 | `GIT_SYNC_COMMIT_INTERVAL` | `900` | Espaciado mínimo entre auto-commits (s) |
 | `GIT_SYNC_PUSH_INTERVAL` | `3600` | Espaciado mínimo entre pushes por timer (s) |
 | `GIT_SYNC_PULL_INTERVAL` | `0` | Pulls periódicos (s; `0` = desactivado) |
+| `IGNORE_OBSIDIAN_GIT_CONFIG` | `false` | Ignora los overrides de `.obsidian/plugins/obsidian-git/data.json` (#772) |
+| `GIT_SYNC_LINK_POLL_INTERVAL` | `60` | Espera entre consultas a la API por un vault git link mientras no hay repo enlazado (s) |
 | `GIT_SYNC_BRANCH` | `""` | Rama a sincronizar; vacío = rama por defecto del repo |
 | `GIT_SYNC_MERGE_STRATEGY` | `merge` | Estrategia de pull (`merge` o `rebase`) |
 | `GIT_SYNC_ALLOWED_HOSTS` | `github.com` | Hosts remotos permitidos (anti-exfiltración) |
@@ -414,7 +421,7 @@ worker:
     - ${JOIDY_DATA_DIR:-./data}/db:/data/db            # event log SQLite
     - ${JOIDY_DATA_DIR:-./data}/logs:/data/logs        # worker.log
     - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
-    - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:ro   # read-only
+    - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:rw   # rw desde #768 (git sync)
   environment:
     - API_URL=http://api:8000
     - VAULT_PATH=/vault
@@ -431,8 +438,10 @@ worker:
 - Sin `ports:` — 8001 solo existe en la red interna de compose (#1277).
 - `depends_on: postgres` se mantiene para no empujar eventos a una API cuya DB
   aún no está lista.
-- El vault es `:ro` — el worker solo lee; todas las escrituras al vault las
-  hace la API (`joidy_vault_writer`, #1300).
+- El vault es `:rw` desde #768 — `git_sync` escribe `.git`, checkouts y
+  `.gitignore` dentro del vault. Con `GIT_SYNC_ENABLED=false` el worker sigue
+  sin escribir nada: las escrituras de contenido las hace la API
+  (`joidy_vault_writer`, #1300).
 
 ---
 
@@ -463,6 +472,11 @@ worker:
 | `Skipping oversized file` | `.md` > `MAX_NOTE_FILE_SIZE` | Reducir el archivo o subir el cap |
 | `INTERNAL_API_TOKEN is not configured` | Falta el token (solo aborta en production) | `joidy up` / `make setup` lo generan |
 | `Google no está conectado` | Sin OAuth de Google | Conectar en Settings → Integrations |
+| `[git-sync] Repo setup failed` | `GitError` al clonar/adoptar el repo enlazado (host fuera de `GIT_SYNC_ALLOWED_HOSTS`, auth, red) | `make logs-worker` — la tarea sigue viva y reintenta en el próximo ciclo |
+| `[git-sync] Pull stopped on conflicts` | Un pull dejó conflictos abiertos | Resolver el conflicto en el vault; auto-commit y push se pausan hasta resolverlo (estado vía WS `vault.git.status`) |
+| `[git-sync] Pull/Commit/Push failed` | `GitError` transitorio en la operación | Se loguea el detalle (`exc.detail`) y se reintenta según los timers de `GIT_SYNC_*` |
+| `[git-sync] obsidian-git data.json unreadable` | `.obsidian/plugins/obsidian-git/data.json` ilegible o corrupto | Se aplican los defaults `GIT_SYNC_*` del env; `IGNORE_OBSIDIAN_GIT_CONFIG=true` los ignora siempre |
+| `[git-sync] Link fetch failed` | API inalcanzable al consultar el vault git link | Transitorio: se reintenta cada `GIT_SYNC_LINK_POLL_INTERVAL` s |
 
 ---
 
