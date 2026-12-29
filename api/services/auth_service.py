@@ -102,52 +102,43 @@ def _normalize_stored_password(stored: str) -> str:
     return stored
 
 
-def verify_password(plain: str, stored: str) -> bool:
-    """Verify a password against a stored hash or plaintext.
+def _stored_password_is_bcrypt(stored: str) -> bool:
+    """True when ``stored`` is a ``$2b$`` bcrypt hash (after ``$$`` unescape)."""
+    return _normalize_stored_password(stored).startswith("$2b$")
 
-    Supports bcrypt hashes (starting with $2b$) and plaintext for backward
-    compat. The plaintext path is DEPRECATED (#1265) and only exists so .env
-    files written before hashing was introduced keep working — the lifespan
-    logs a loud warning via ``warn_if_plaintext_auth_password`` whenever it
-    is in effect.
+
+def verify_password(plain: str, stored: str) -> bool:
+    """Verify a password against a stored bcrypt hash.
+
+    Only ``$2b$`` bcrypt hashes authenticate — the deprecated plaintext
+    fallback was removed (#2246, originally deprecated in #1265), so a
+    hand-edited plaintext ``AUTH_PASSWORD`` simply stops working.
     """
     stored = _normalize_stored_password(stored)
-    if stored.startswith("$2b$"):
-        try:
-            return bcrypt.checkpw(plain.encode("utf-8"), stored.encode("utf-8"))
-        except ValueError:
-            # Malformed stored hash: report a non-match instead of a 500,
-            # matching the behaviour passlib's CryptContext.verify provided.
-            return False
-    return secrets.compare_digest(plain, stored)
+    if not stored.startswith("$2b$"):
+        return False
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8"), stored.encode("utf-8"))
+    except ValueError:
+        # Malformed stored hash: report a non-match instead of a 500,
+        # matching the behaviour passlib's CryptContext.verify provided.
+        return False
 
 
-def is_plaintext_stored_password(stored: str) -> bool:
-    """True when ``stored`` would authenticate via the plaintext fallback.
+def warn_if_unusable_auth_password() -> None:
+    """Log a loud warning when AUTH_PASSWORD is set but not a bcrypt hash.
 
-    Mirrors ``verify_password``: only ``$2b$`` values are treated as bcrypt,
-    so anything else — including hand-edited .env entries predating hashing —
-    takes the constant-time plaintext compare. A ``$$``-escaped bcrypt hash
-    counts as bcrypt (#1456), not plaintext.
+    Such a value cannot authenticate anyone — ``verify_password`` accepts
+    bcrypt only (#2246). The setup flow always writes a bcrypt hash, so a
+    non-bcrypt value means a hand-edited .env predating hashing; this
+    warning is the migration nudge.
     """
-    return bool(stored) and not _normalize_stored_password(stored).startswith("$2b$")
-
-
-def warn_if_plaintext_auth_password() -> None:
-    """Log a loud warning when the effective AUTH_PASSWORD is plaintext.
-
-    Backward compat only (#1265): the setup flow always writes a bcrypt hash,
-    so a plaintext value means a hand-edited .env predating hashing — prod
-    auth is then running on a raw secret with no indication it is weak. The
-    plaintext path in ``verify_password`` is deprecated and scheduled for
-    removal; this warning is the migration nudge.
-    """
-    if is_plaintext_stored_password(_effective_auth_password()):
+    stored = _effective_auth_password()
+    if stored and not _stored_password_is_bcrypt(stored):
         logger.warning(
-            "AUTH_PASSWORD is stored in PLAINTEXT (not a bcrypt hash). This deprecated "
-            "fallback will be removed in a future release — remove AUTH_PASSWORD from "
-            ".env and complete the setup wizard again (POST /config/setup) to store a "
-            "bcrypt hash instead."
+            "AUTH_PASSWORD is not a bcrypt hash — password login will fail for "
+            "everyone. Remove AUTH_PASSWORD from .env and complete the setup "
+            "wizard again (POST /config/setup) to store a bcrypt hash instead."
         )
 
 

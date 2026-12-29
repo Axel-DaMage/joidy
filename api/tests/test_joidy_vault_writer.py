@@ -481,17 +481,6 @@ class GeneratedNoteSafetyTest(VaultWriterTestBase):
             self.assertFalse(write_daily(db, target_date=target))
         self.assertEqual(path.read_text(encoding="utf-8"), "# My own note\n")
 
-    def test_migrates_legacy_generated_files(self) -> None:
-        legacy = Path(settings.obsidian_vault_path) / "_joidy"
-        (legacy / "daily").mkdir(parents=True)
-        (legacy / "daily" / "2025-06-15.md").write_text("---\njoidy_managed: true\n---\n# old\n", encoding="utf-8")
-        (legacy / "skills.md").write_text("---\njoidy_managed: true\n---\n# skills\n", encoding="utf-8")
-        with self.Session() as db:
-            write_daily(db, target_date=date(2025, 6, 16))
-        self.assertTrue((Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").exists())
-        self.assertTrue((Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").exists())
-        self.assertFalse(legacy.exists())
-
 
 class FrontmatterEscapingTest(unittest.TestCase):
     def test_newlines_collapse_to_single_line(self) -> None:

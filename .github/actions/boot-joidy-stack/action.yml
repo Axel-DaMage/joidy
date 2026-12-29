@@ -35,8 +35,8 @@ runs:
         sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=joidy-ci/' .env
         sed -i 's/^INTERNAL_SECRET=.*/INTERNAL_SECRET=joidy-ci-internal/' .env
         sed -i 's/^SECRET_KEY=.*/SECRET_KEY=joidy-ci-secret-key-not-for-production/' .env
-        # Caller-specific lines (e2e sets AUTH_PASSWORD here — plaintext is
-        # supported by verify_password; bcrypt prefix optional).
+        # Caller-specific lines (e2e sets AUTH_PASSWORD here — it must be a
+        # $$-escaped bcrypt hash; plaintext no longer authenticates, #2246).
         if [ -n "$EXTRA_ENV" ]; then
           printf '%s\n' "$EXTRA_ENV" >> .env
         fi

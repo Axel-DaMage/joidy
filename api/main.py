@@ -58,7 +58,7 @@ from services.auth_service import (
     get_current_user,
     get_current_user_or_internal,
     verify_token,
-    warn_if_plaintext_auth_password,
+    warn_if_unusable_auth_password,
 )
 from services.env_file import env_file_permissions, get_env_file, get_persisted
 from services.exceptions import (
@@ -202,10 +202,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             get_env_file(),
         )
 
-    # Startup warning (#1265): a plaintext AUTH_PASSWORD silently works via
-    # the backward-compat path in verify_password — flag it so prod auth is
-    # never running on a raw .env string unnoticed.
-    warn_if_plaintext_auth_password()
+    # Startup warning (#2246): AUTH_PASSWORD is bcrypt-only — a non-bcrypt
+    # value locks everyone out, so flag it at boot instead of at login time.
+    warn_if_unusable_auth_password()
 
     # Startup warning (#2143): a configured Telegram bot with no webhook
     # guards is an unauthenticated write path — the endpoint refuses all

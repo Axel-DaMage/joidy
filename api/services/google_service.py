@@ -79,8 +79,7 @@ def open_flow_params(sealed: str) -> tuple[str | None, str | None]:
     """Inverse of ``seal_flow_params`` → ``(code_verifier, redirect_uri)``.
 
     Returns ``(None, None)`` for missing/undecryptable/malformed payloads —
-    callers then fall back to the configured ``google_redirect_uri`` and a
-    non-PKCE exchange (legacy web-client flows).
+    callers reject the callback rather than exchange without PKCE (#2246).
     """
     raw = decrypt_token(sealed)
     if not raw:
@@ -140,7 +139,7 @@ async def exchange_code(
     ``client_secret`` is sent only when configured: Google "Desktop app"
     (installed-app) clients are public clients that authenticate the token
     request with PKCE alone (#2235). ``redirect_uri``/``code_verifier``
-    default to the configured values / no PKCE for legacy flows.
+    come from the sealed flow params the auth endpoint embedded in ``state``.
     """
     redirect_uri = redirect_uri or settings.google_redirect_uri
     if not effective_client_id() or not redirect_uri:

@@ -9,7 +9,7 @@ Covers:
   denylisted path, plus the no-oracle generic error string;
 - ``POST/PUT /notes`` — router-level ``source_path`` validation (``.obsidian``
   outside-vault, clobbering an unclaimed existing file);
-- ``POST /webhook/obsidian`` + ``/legacy`` — conflict-flag writes are
+- ``POST /webhook/obsidian`` — conflict-flag writes are
   fail-closed unless ``OBSIDIAN_WEBHOOK_SECRET`` is configured and presented.
 """
 
@@ -617,70 +617,6 @@ def test_put_note_symlink_alias_of_other_notes_file_rejected(client: TestClient,
 # ── Obsidian webhooks — conflict-flag writes fail closed (#1314) ──────────────
 
 
-def _note_with_local_mtime(db_session, source_path="/vault/n.md"):
-    """Create a note + SyncState(local_mtime) with an auto-assigned id —
-    collision-proof against rows leaked by earlier tests in the session."""
-    note = Note(title="N", content="", source="obsidian", source_path=source_path)
-    db_session.add(note)
-    db_session.flush()
-    db_session.add(
-        SyncState(
-            note_id=note.id,
-            local_mtime=datetime.fromtimestamp(1_600_000_000, tz=UTC).replace(tzinfo=None),
-            conflict=False,
-        )
-    )
-    db_session.commit()
-    return note.id
-
-
-def test_legacy_webhook_conflict_fail_closed_without_secret(client: TestClient, db_session, monkeypatch):
-    """Without OBSIDIAN_WEBHOOK_SECRET the legacy endpoint updates bookkeeping
-    but can never arm ``conflict=True`` (#1314)."""
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "")
-    monkeypatch.setattr(settings, "auth_password", "")
-    note_id = _note_with_local_mtime(db_session)
-
-    resp = client.post(
-        "/webhook/obsidian/legacy",
-        json={"note_id": note_id, "path": "/vault/n.md", "remote_mtime": 1_700_000_000},
-    )
-
-    assert resp.status_code == 200
-    assert resp.json()["conflict"] is False
-    sync = db_session.query(SyncState).filter_by(note_id=note_id).first()
-    assert sync.conflict is False
-    # …mtime bookkeeping still runs — only the flag write is gated.
-    assert sync.remote_mtime is not None
-
-
-def test_legacy_webhook_conflict_allowed_with_secret(client: TestClient, db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "s3cr3t")
-    note_id = _note_with_local_mtime(db_session)
-
-    resp = client.post(
-        "/webhook/obsidian/legacy?secret=s3cr3t",
-        json={"note_id": note_id, "path": "/vault/n.md", "remote_mtime": 1_700_000_000},
-    )
-
-    assert resp.status_code == 200
-    assert resp.json()["conflict"] is True
-    assert db_session.query(SyncState).filter_by(note_id=note_id).first().conflict is True
-
-
-def test_legacy_webhook_conflict_still_blocked_by_wrong_secret(client: TestClient, db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "s3cr3t")
-    note_id = _note_with_local_mtime(db_session)
-
-    resp = client.post(
-        "/webhook/obsidian/legacy?secret=wrong",
-        json={"note_id": note_id, "path": "/vault/n.md", "remote_mtime": 1_700_000_000},
-    )
-
-    assert resp.status_code == 401
-    assert db_session.query(SyncState).filter_by(note_id=note_id).first().conflict is False
-
-
 def test_webhook_conflict_fail_closed_without_secret(client: TestClient, db_session, monkeypatch):
     """The modern endpoint is gated identically: a mtime-forged update can't
     arm a conflict when no webhook secret is configured (#1314)."""
@@ -712,8 +648,9 @@ def test_webhook_conflict_allowed_with_secret(client: TestClient, db_session, mo
     monkeypatch.setattr(settings, "obsidian_webhook_secret", "s3cr3t")
 
     created = client.post(
-        "/webhook/obsidian?secret=s3cr3t",
+        "/webhook/obsidian",
         json={"event": "create", "path": "/vault/gated2.md", "content": "orig", "mtime": 1_600_000_000},
+        headers={"X-Webhook-Secret": "s3cr3t"},
     )
     assert created.status_code == 200
     note_id = created.json()["note_id"]
@@ -723,8 +660,9 @@ def test_webhook_conflict_allowed_with_secret(client: TestClient, db_session, mo
     db_session.commit()
 
     resp = client.post(
-        "/webhook/obsidian?secret=s3cr3t",
+        "/webhook/obsidian",
         json={"event": "update", "path": "/vault/gated2.md", "content": "remote", "mtime": 1_600_000_000},
+        headers={"X-Webhook-Secret": "s3cr3t"},
     )
 
     assert resp.status_code == 200

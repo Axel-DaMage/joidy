@@ -2,9 +2,10 @@
 
 Covers the server-side token contract: the OAuth callback persists encrypted
 tokens and never returns them to the browser, data endpoints resolve the
-access token from ``integration_tokens`` (with transparent refresh) or the
-legacy ``X-Strava-Token`` header override, and sync/webhook XP awards are
-idempotent via dedup keys. All Strava HTTP calls are mocked — no network.
+access token from ``integration_tokens`` (with transparent refresh) — the
+``X-Strava-Token`` header override was removed and is now ignored — and
+sync/webhook XP awards are idempotent via dedup keys. All Strava HTTP calls
+are mocked — no network.
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -15,6 +16,7 @@ from services import integration_token_service as its
 from services import oauth_state
 from sqlalchemy import text
 
+# Legacy override header — no longer honored; sent only to prove it is ignored.
 STRAVA_TOKEN_HEADER = {"X-Strava-Token": "xyz"}
 STRAVA_BASE = "https://www.strava.com"
 
@@ -276,21 +278,41 @@ def test_strava_disconnect_survives_strava_failure(client, db_session, monkeypat
 
 
 # ---------------------------------------------------------------------------
-# Data endpoints — stored token, header override, error mapping
+# Data endpoints — stored token, removed header override, error mapping
 # ---------------------------------------------------------------------------
 
 
-def test_strava_activities_list(client, monkeypatch):
+def test_strava_activities_list(client, db_session, monkeypatch):
     _configure_strava(monkeypatch)
+    _seed_tokens(db_session)
 
     fake_response = _fake_response([{"id": 123, "name": "Morning Run"}])
     with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=fake_response)):
-        resp = client.get("/integrations/strava/activities", headers=STRAVA_TOKEN_HEADER)
+        resp = client.get("/integrations/strava/activities")
 
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1
     assert data[0]["name"] == "Morning Run"
+
+
+def test_strava_activities_header_token_ignored(client, db_session, monkeypatch):
+    """``X-Strava-Token`` is no longer honored: without a stored connection the
+    request answers 401 despite the header, and with one the stored token —
+    not the header value — is sent upstream."""
+    _configure_strava(monkeypatch)
+
+    get_mock = AsyncMock(return_value=_fake_response([{"id": 123, "name": "Morning Run"}]))
+    with patch("httpx.AsyncClient.get", new=get_mock):
+        resp = client.get("/integrations/strava/activities", headers=STRAVA_TOKEN_HEADER)
+    assert resp.status_code == 401
+    get_mock.assert_not_awaited()
+
+    _seed_tokens(db_session)
+    with patch("httpx.AsyncClient.get", new=get_mock):
+        resp = client.get("/integrations/strava/activities", headers=STRAVA_TOKEN_HEADER)
+    assert resp.status_code == 200
+    assert get_mock.await_args.kwargs["headers"]["Authorization"] == "Bearer STORED-ACCESS"
 
 
 def test_strava_activities_uses_stored_token(client, db_session, monkeypatch):

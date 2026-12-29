@@ -42,7 +42,7 @@ class StrictRouteTests(unittest.TestCase):
         self.assertEqual(allowed, 5)
 
     def test_strict_paths_cover_setup_and_webhooks(self):
-        for path in ("/config/setup", "/webhook/obsidian", "/webhook/obsidian/legacy"):
+        for path in ("/config/setup", "/webhook/obsidian"):
             limiter = UserRateLimiter(strict_requests_per_minute=2)
             results = [limiter.check_rate_limit(_request(path=path))[0] for _ in range(3)]
             self.assertEqual(results, [True, True, False], path)

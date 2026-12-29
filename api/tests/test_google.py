@@ -47,17 +47,25 @@ def test_google_auth_url_configured(client, monkeypatch):
     assert oauth_state.verify_state(state, "google") is True
 
 
-def test_google_callback_missing_code(client):
+def test_google_callback_missing_code(client, monkeypatch):
     # The callback returns a self-closing HTML page (popup UX) instead of JSON:
-    # a browser redirect hits it without credentials.
-    resp = client.get("/integrations/google/callback")
+    # a browser redirect hits it without credentials. A valid signed state is
+    # required to reach the missing-code guard — without one the callback is
+    # rejected as forged first (see test_google_callback_rejects_missing_state).
+    _configure_google(monkeypatch)
+    state = _auth_url_state(client)
+    resp = client.get(f"/integrations/google/callback?state={state}")
     assert resp.status_code == 200
     assert "ERROR" in resp.text
     assert "Código" in resp.text or "código" in resp.text
 
 
-def test_google_callback_error(client):
-    resp = client.get("/integrations/google/callback?error=access_denied")
+def test_google_callback_error(client, monkeypatch):
+    # Provider-denied grants still render the generic error page — a valid
+    # state is needed to get past the forged-state gate (#2235 PKCE).
+    _configure_google(monkeypatch)
+    state = _auth_url_state(client)
+    resp = client.get(f"/integrations/google/callback?error=access_denied&state={state}")
     assert resp.status_code == 200
     assert "ERROR" in resp.text
     # Generic message — no raw provider details leak to the browser
@@ -155,60 +163,19 @@ def test_google_status_false_when_expired_grant_cannot_refresh(client, db_sessio
     assert resp.json()["connected"] is False
 
 
-def test_google_connect_persists_tokens(client, db_session, monkeypatch):
-    _configure_secret(monkeypatch)
-    monkeypatch.setattr("services.google_service.settings.google_client_id", "google-client-id")
-    monkeypatch.setattr("services.google_service.settings.google_client_secret", "google-client-secret")
-    monkeypatch.setattr(
-        "services.google_service.settings.google_redirect_uri",
-        "http://localhost:8000/integrations/google/callback",
-    )
-
-    fake_response = MagicMock()
-    fake_response.json.return_value = {
-        "access_token": "ACCESS",
-        "refresh_token": "REFRESH",
-        "expires_in": 3600,
-        "token_type": "Bearer",
-        "scope": "calendar tasks",
-    }
-    fake_response.raise_for_status.return_value = None
-
-    with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=fake_response)):
-        resp = client.post("/integrations/google/connect", json={"code": "abc123"})
-
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "connected"
-
-    # Verify status now shows connected
-    resp = client.get("/integrations/google/status")
-    assert resp.json()["connected"] is True
-
-
 def test_google_disconnect_clears_tokens(client, db_session, monkeypatch):
-    # First connect
+    # Seed a stored connection directly — the legacy POST /connect endpoint
+    # was removed; /callback is the only token-persisting path now.
     _configure_secret(monkeypatch)
-    monkeypatch.setattr("services.google_service.settings.google_client_id", "google-client-id")
-    monkeypatch.setattr("services.google_service.settings.google_client_secret", "google-client-secret")
-    monkeypatch.setattr(
-        "services.google_service.settings.google_redirect_uri",
-        "http://localhost:8000/integrations/google/callback",
+    gts.store_tokens(
+        db_session,
+        access_token="ACCESS",
+        refresh_token="REFRESH",
+        expires_in=3600,
+        token_type="Bearer",
+        scope="calendar tasks",
     )
 
-    fake_response = MagicMock()
-    fake_response.json.return_value = {
-        "access_token": "ACCESS",
-        "refresh_token": "REFRESH",
-        "expires_in": 3600,
-        "token_type": "Bearer",
-        "scope": "calendar tasks",
-    }
-    fake_response.raise_for_status.return_value = None
-
-    with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=fake_response)):
-        client.post("/integrations/google/connect", json={"code": "abc123"})
-
-    # Now disconnect
     resp = client.post("/integrations/google/disconnect")
     assert resp.status_code == 200
     assert resp.json()["status"] == "disconnected"
@@ -265,61 +232,22 @@ def test_google_token_service_clear_tokens(db_session, monkeypatch):
     assert gts.get_stored_token(db_session) is None
 
 
-def test_google_calendars_list(client, monkeypatch):
-    monkeypatch.setattr("services.google_service.settings.google_client_id", "google-client-id")
-    monkeypatch.setattr(
-        "services.google_service.settings.google_redirect_uri",
-        "http://localhost:8000/integrations/google/callback",
-    )
-
-    fake_response = MagicMock()
-    fake_response.json.return_value = {"items": [{"id": "primary", "summary": "Primary"}]}
-    fake_response.raise_for_status.return_value = None
-
-    with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=fake_response)):
+def test_google_calendars_header_token_ignored(client):
+    """``X-Google-Token`` is no longer honored — the header override was
+    removed, so with no stored connection the request answers 401 (#1461)."""
+    with patch("httpx.AsyncClient.get", new=AsyncMock()) as mock_get:
         resp = client.get("/integrations/google/calendars", headers={"X-Google-Token": "xyz"})
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert len(data) == 1
-    assert data[0]["id"] == "primary"
+    assert resp.status_code == 401
+    mock_get.assert_not_called()
 
 
-def test_google_gmail_messages_list(client, monkeypatch):
-    monkeypatch.setattr("services.google_service.settings.google_client_id", "google-client-id")
-    monkeypatch.setattr(
-        "services.google_service.settings.google_redirect_uri",
-        "http://localhost:8000/integrations/google/callback",
-    )
-
-    list_response = MagicMock()
-    list_response.json.return_value = {"messages": [{"id": "msg1", "threadId": "t1"}]}
-    list_response.raise_for_status.return_value = None
-
-    # messages.list returns bare stubs; the endpoint hydrates each with a
-    # per-message format=metadata get so summaries carry real fields (#1458).
-    message_response = MagicMock()
-    message_response.json.return_value = {
-        "id": "msg1",
-        "threadId": "t1",
-        "labelIds": ["INBOX"],
-        "snippet": "hi",
-        "internalDate": "1704103200000",
-    }
-    message_response.raise_for_status.return_value = None
-
-    with patch(
-        "httpx.AsyncClient.get",
-        new=AsyncMock(side_effect=[list_response, message_response]),
-    ):
+def test_google_gmail_header_token_ignored(client):
+    """``X-Google-Token`` is no longer honored — the header override was
+    removed, so with no stored connection the request answers 401 (#1461)."""
+    with patch("httpx.AsyncClient.get", new=AsyncMock()) as mock_get:
         resp = client.get("/integrations/google/gmail?max_results=5", headers={"X-Google-Token": "xyz"})
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert len(data) == 1
-    assert data[0]["id"] == "msg1"
-    assert data[0]["snippet"] == "hi"
-    assert data[0]["labelIds"] == ["INBOX"]
+    assert resp.status_code == 401
+    mock_get.assert_not_called()
 
 
 def test_google_gmail_messages_list_query_token_ignored(client):
@@ -332,21 +260,10 @@ def test_google_gmail_messages_list_query_token_ignored(client):
     mock_get.assert_not_called()
 
 
-def test_google_contacts_list(client, monkeypatch):
-    monkeypatch.setattr("services.google_service.settings.google_client_id", "google-client-id")
-    monkeypatch.setattr(
-        "services.google_service.settings.google_redirect_uri",
-        "http://localhost:8000/integrations/google/callback",
-    )
-
-    fake_response = MagicMock()
-    fake_response.json.return_value = {"connections": [{"resourceName": "people/1", "names": [{"displayName": "Ada"}]}]}
-    fake_response.raise_for_status.return_value = None
-
-    with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=fake_response)):
+def test_google_contacts_header_token_ignored(client):
+    """``X-Google-Token`` is no longer honored — the header override was
+    removed, so with no stored connection the request answers 401 (#1461)."""
+    with patch("httpx.AsyncClient.get", new=AsyncMock()) as mock_get:
         resp = client.get("/integrations/google/contacts?page_size=10", headers={"X-Google-Token": "xyz"})
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert len(data) == 1
-    assert data[0]["resourceName"] == "people/1"
+    assert resp.status_code == 401
+    mock_get.assert_not_called()

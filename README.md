@@ -243,7 +243,8 @@ instantáneo sin polling.
 2. Configura un plugin de Obsidian (ej. [Obsidian Webhook](https://github.com/)) para enviar eventos a:
 
 ```
-POST http://localhost:8000/webhook/obsidian?secret=TU_SECRETO
+POST http://localhost:8000/webhook/obsidian
+X-Webhook-Secret: TU_SECRETO
 ```
 
 #### Formato del payload
@@ -272,13 +273,9 @@ POST http://localhost:8000/webhook/obsidian?secret=TU_SECRETO
 
 #### Autenticación
 
-- Si `OBSIDIAN_WEBHOOK_SECRET` está definido: las requests deben incluir `?secret=<secreto>` como query param
+- Si `OBSIDIAN_WEBHOOK_SECRET` está definido: las requests deben incluir el header `X-Webhook-Secret: <secreto>`
 - Si no está definido pero `AUTH_PASSWORD` está configurado: se requiere auth JWT
-- Si ninguno está definido (modo dev): no se requiere auth
-
-#### Endpoint legacy
-
-`POST /webhook/obsidian/legacy` — acepta el formato antiguo de payload (`note_id`, `path`, `remote_mtime`) por compatibilidad. Solo registra el estado de sync sin procesar contenido.
+- Si ninguno está definido (modo dev): no se requiere auth solo desde loopback
 
 ---
 

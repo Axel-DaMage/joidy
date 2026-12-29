@@ -6,11 +6,8 @@ markdown editors) and synchronizes them with the database.
 
 Authentication:
     If ``OBSIDIAN_WEBHOOK_SECRET`` is configured, requests must carry a
-    matching ``X-Webhook-Secret`` header. The legacy ``?secret=`` query
-    parameter still works for backward compatibility but is deprecated —
-    it leaks via access/proxy logs — and logs a warning when used (#1288).
-    When no secret is configured, the endpoint falls back to JWT auth so
-    it is never left wide open.
+    matching ``X-Webhook-Secret`` header. When no secret is configured,
+    the endpoint falls back to JWT auth so it is never left wide open.
 
 Webhook payload format:
     POST /webhook/obsidian
@@ -25,15 +22,13 @@ Webhook payload format:
 
 import hmac
 import logging
-from datetime import UTC, datetime
 from typing import Any
 
 from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, StrictFloat, StrictInt, field_validator
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, StrictInt, field_validator
 from services.auth_service import _connection_host, _effective_auth_password, _is_loopback, get_current_user_id
-from services.sync_service import to_utc_naive
 from services.webhook_sync import process_webhook_event
 from sqlalchemy.orm import Session
 
@@ -75,54 +70,31 @@ class ObsidianWebhookOut(BaseModel):
     conflict: bool
 
 
-class ObsidianLegacyWebhookIn(BaseModel):
-    """Payload for the legacy Obsidian webhook."""
-
-    note_id: StrictInt = Field(..., ge=1)
-    path: str | None = Field(default=None, max_length=_MAX_WEBHOOK_PATH_LENGTH)
-    remote_mtime: StrictFloat | None = Field(default=None, ge=0, le=_MAX_UNIX_TIMESTAMP, allow_inf_nan=False)
-
-
-class ObsidianLegacyWebhookOut(BaseModel):
-    """Response for the legacy Obsidian webhook."""
-
-    status: str
-    note_id: int
-    conflict: bool
-
-
-def _verify_access(request: Request, secret: str, db: Session) -> None:
-    """Verify webhook access via shared secret or JWT fallback.
+def _verify_access(request: Request, db: Session) -> str:
+    """Verify webhook access via shared secret header or JWT fallback.
 
     If ``OBSIDIAN_WEBHOOK_SECRET`` is configured, the request must carry a
-    matching ``X-Webhook-Secret`` header (preferred) or ``?secret=`` query
-    param (deprecated, kept for backward compatibility). The comparison
-    uses ``hmac.compare_digest`` to avoid timing oracles (#1288).
+    matching ``X-Webhook-Secret`` header. The comparison uses
+    ``hmac.compare_digest`` to avoid timing oracles (#1288).
 
     When no secret is configured the endpoint falls back to JWT auth so it
     is never left wide open. In development without ``AUTH_PASSWORD`` the
     unauthenticated path applies to loopback clients only (#1282).
+
+    Returns the presented secret (empty string when absent) so callers can
+    gate privileged writes on it (#1314).
     """
-    provided = request.headers.get("X-Webhook-Secret")
-    if not provided:
-        # An absent (or empty) header falls back to the deprecated ?secret=
-        # query param for backward compatibility (#1288).
-        if secret:
-            logger.warning(
-                "[webhook] secret sent via ?secret= query param — deprecated, "
-                "use the X-Webhook-Secret header instead (#1288)"
-            )
-        provided = secret
+    provided = request.headers.get("X-Webhook-Secret", "")
 
     if settings.obsidian_webhook_secret:
         if not hmac.compare_digest(provided, settings.obsidian_webhook_secret):
             raise HTTPException(status_code=401, detail="Invalid webhook secret")
-        return
+        return provided
 
     # No webhook secret configured — fall back to JWT auth. In development
     # without AUTH_PASSWORD the bypass applies to loopback clients only.
     if not _effective_auth_password() and _is_loopback(_connection_host(request)):
-        return
+        return provided
 
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
@@ -133,6 +105,7 @@ def _verify_access(request: Request, secret: str, db: Session) -> None:
     token = auth_header.removeprefix("Bearer ").strip()
     if get_current_user_id(token) is None:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return provided
 
 
 def _conflict_writes_allowed(secret: str) -> bool:
@@ -153,7 +126,6 @@ def _conflict_writes_allowed(secret: str) -> bool:
 def obsidian_webhook(
     payload: ObsidianWebhookIn,
     request: Request,
-    secret: str = Query(default=""),
     db: Session = Depends(get_db),
 ) -> Any:
     """Receive external Obsidian change notifications.
@@ -162,7 +134,7 @@ def obsidian_webhook(
     in the database. Conflict detection is recorded in SyncState but
     conflict resolution is handled separately (issue #5).
     """
-    _verify_access(request, secret, db)
+    provided = _verify_access(request, db)
 
     try:
         result = process_webhook_event(
@@ -172,7 +144,7 @@ def obsidian_webhook(
             content=payload.content,
             mtime=payload.mtime,
             source="obsidian",
-            allow_conflict_flag=_conflict_writes_allowed(secret),
+            allow_conflict_flag=_conflict_writes_allowed(provided),
         )
         return result
     except ValueError:
@@ -181,47 +153,3 @@ def obsidian_webhook(
     except Exception as e:
         logger.exception("[webhook] Error processing event: %s", e)
         raise HTTPException(status_code=500, detail="Internal sync error")
-
-
-@router.post("/legacy", response_model=ObsidianLegacyWebhookOut)
-def obsidian_webhook_legacy(
-    payload: ObsidianLegacyWebhookIn,
-    request: Request,
-    secret: str = Query(default=""),
-    db: Session = Depends(get_db),
-) -> Any:
-    """Legacy webhook endpoint for backward compatibility.
-
-    Accepts the old payload format (note_id, path, remote_mtime) and
-    only records sync state without processing content.
-    """
-    _verify_access(request, secret, db)
-
-    from models.sync_state import SyncState
-
-    note_id = payload.note_id
-    remote_mtime = payload.remote_mtime
-
-    sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
-    if not sync:
-        sync = SyncState(note_id=note_id)
-        db.add(sync)
-
-    sync.remote_mtime = to_utc_naive(datetime.fromtimestamp(remote_mtime, tz=UTC)) if remote_mtime else None
-    sync.last_synced_at = to_utc_naive(datetime.now(UTC))
-
-    # Fail closed (#1314): the conflict flag may only be written when the
-    # request carried a configured OBSIDIAN_WEBHOOK_SECRET — JWT-fallback and
-    # dev-open callers get the mtime bookkeeping above but never arm or
-    # disarm a conflict.
-    if _conflict_writes_allowed(secret):
-        local = to_utc_naive(sync.local_mtime)
-        remote = to_utc_naive(sync.remote_mtime)
-        if local is not None and remote is not None and local != remote:
-            sync.conflict = True
-        else:
-            sync.conflict = False
-
-    db.commit()
-
-    return {"status": "ok", "note_id": note_id, "conflict": sync.conflict}

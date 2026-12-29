@@ -241,7 +241,8 @@ for instant sync without polling.
 2. Configure an Obsidian plugin (e.g. [Obsidian Webhook](https://github.com/)) to send events to:
 
 ```
-POST http://localhost:8000/webhook/obsidian?secret=YOUR_SECRET
+POST http://localhost:8000/webhook/obsidian
+X-Webhook-Secret: YOUR_SECRET
 ```
 
 #### Payload format
@@ -270,13 +271,9 @@ POST http://localhost:8000/webhook/obsidian?secret=YOUR_SECRET
 
 #### Authentication
 
-- If `OBSIDIAN_WEBHOOK_SECRET` is set: requests must include `?secret=<secret>` query param
+- If `OBSIDIAN_WEBHOOK_SECRET` is set: requests must include the `X-Webhook-Secret: <secret>` header
 - If not set but `AUTH_PASSWORD` is configured: JWT auth required
-- If neither is set (dev mode): no auth required
-
-#### Legacy endpoint
-
-`POST /webhook/obsidian/legacy` — accepts the old payload format (`note_id`, `path`, `remote_mtime`) for backward compatibility. Only records sync state without processing content.
+- If neither is set (dev mode): no auth required, loopback clients only
 
 ---
 
