@@ -127,14 +127,21 @@ case "$sub" in
     exit 0
     ;;
   exec)
+    # Secrets/SQL reach the container over the exec stdin pipe (#2373) —
+    # drain it into the haystack checked alongside argv (skipped on a TTY,
+    # where `cat` would block) and record it for assertions.
+    stdin_data=""
+    if [ ! -t 0 ]; then stdin_data=$(cat); fi
+    [ -n "$stdin_data" ] && printf 'compose-stdin %s\n' "$stdin_data" >>"$state/events.log"
+    hay="$(printf ' %s' "${args[@]}") ${stdin_data}"
     # Simulated password drift: the TCP auth probe (psql -h 127.0.0.1) fails
     # while pg-auth-drift exists; the documented ALTER USER repair over the
     # trust socket clears the flag so the re-probe succeeds.
-    if printf ' %s' "${args[@]}" | grep -q '127\.0\.0\.1'; then
+    if printf '%s' "$hay" | grep -q '127\.0\.0\.1'; then
       [ -f "$state/pg-auth-drift" ] && exit 1
       exit 0
     fi
-    if printf ' %s' "${args[@]}" | grep -q 'ALTER USER'; then
+    if printf '%s' "$hay" | grep -q 'ALTER USER'; then
       rm -f "$state/pg-auth-drift"
       exit 0
     fi

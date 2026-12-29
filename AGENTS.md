@@ -226,8 +226,11 @@ system install `./.env` and `./data` pointed inside the read-only install dir:
 Consequence: the CLI's `.env` and the repo's `.env` are **different files**. They can
 drift — notably `POSTGRES_PASSWORD`, which only applies at `initdb`. If the volume was
 created with one password and the CLI later generates another, the API dies on startup
-with `FATAL: password authentication failed for user "joidy"`. Fix without data loss:
-`docker exec joidy-postgres-1 psql -U joidy -d joidy -c "ALTER USER joidy WITH PASSWORD '<env value>'"`
+with `FATAL: password authentication failed for user "joidy"`. Fix without data loss —
+open an interactive psql on the local trust socket and run the ALTER at the prompt
+(keeps the password off the exec argv, #2373):
+`docker exec -it joidy-postgres-1 psql -U joidy -d joidy` →
+`ALTER USER joidy WITH PASSWORD '<env value>';`
 (local socket auth is `trust`, so this works even when TCP auth fails).
 
 Power management (Settings → Servicios) is **opt-in** since #1278: the engine

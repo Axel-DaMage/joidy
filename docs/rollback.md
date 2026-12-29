@@ -73,8 +73,9 @@ Notas:
   `.env` regenerado después no cambia el volumen). Drift → `FATAL: password
   authentication failed for user "joidy"` al bootear la API. Fix sin pérdida:
   ```bash
-  docker exec joidy-postgres-1 psql -U joidy -d joidy \
-    -c "ALTER USER joidy WITH PASSWORD '<valor en .env>'"
+  docker exec -it joidy-postgres-1 psql -U joidy -d joidy
+  # luego, en el prompt de psql (mantiene el password fuera del argv, #2373):
+  ALTER USER joidy WITH PASSWORD '<valor en .env>';
   ```
 - **Lockfile placeholders:** `scripts/release_bump.sh --check "$(cat VERSION)"`
   debe reportar cero `${...}` sin expandir en

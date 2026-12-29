@@ -79,6 +79,9 @@ jobs:
       - name: joidy CLI update/restart tests (#1967)
         run: bash scripts/test_joidy_cli.sh
 
+      - name: joidy pg-auth argv-exposure tests (#2373)
+        run: bash scripts/test_joidy_pg_auth.sh
+
   install-sh:
     name: install.sh smoke (${{ matrix.distro }})
     runs-on: ubuntu-latest

@@ -925,19 +925,27 @@ wait_for_postgres() {
 
 # Probe TCP password auth exactly as api/ai-service do (-h 127.0.0.1 forces
 # the md5/scram path; the local socket is `trust` and would always succeed).
+# The password is piped into the exec over stdin — never placed on argv:
+# `env PGPASSWORD=…` on the command line would leak it into host
+# ps/`/proc/*/cmdline` (#2373). printf is a shell builtin, so the writer side
+# of the pipe spawns no process carrying it either; the `sh -c` script text
+# and psql's argv inside the container stay secret-free (a container
+# process's argv is also host-visible).
 postgres_auth_ok() {
   local pg_user pg_db pg_pw
   pg_user=$(read_setting POSTGRES_USER joidy)
   pg_db=$(read_setting POSTGRES_DB joidy)
   pg_pw=$(read_setting POSTGRES_PASSWORD "")
   [ -n "$pg_pw" ] || return 0
-  dc exec -T postgres env PGPASSWORD="$pg_pw" \
-    psql -h 127.0.0.1 -U "$pg_user" -d "$pg_db" -tAc "SELECT 1" >/dev/null 2>&1
+  printf '%s' "$pg_pw" | dc exec -T postgres \
+    sh -c 'PGPASSWORD=$(cat); export PGPASSWORD; psql -h 127.0.0.1 -U "$1" -d "$2" -tAc "SELECT 1"' \
+    sh "$pg_user" "$pg_db" >/dev/null 2>&1
 }
 
-# Repair: ALTER USER over the local trust socket, then re-probe. The password
-# is embedded in the SQL statement, never on argv beyond the psql -c argument
-# inside the container — single quotes are doubled per SQL literal rules.
+# Repair: ALTER USER over the local trust socket, then re-probe. The SQL —
+# password literal included — is fed to psql on stdin (-f -) instead of a
+# `-c` argument, so it never appears on the host-side argv of the exec or
+# the psql process (#2373); single quotes are doubled per SQL literal rules.
 repair_postgres_auth() {
   local pg_user pg_db pg_pw esc_pw
   pg_user=$(read_setting POSTGRES_USER joidy)
@@ -945,15 +953,15 @@ repair_postgres_auth() {
   pg_pw=$(read_setting POSTGRES_PASSWORD "")
   [ -n "$pg_pw" ] || return 0
   esc_pw=${pg_pw//\'/\'\'}
-  if dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -q \
-      -c "ALTER USER \"$pg_user\" WITH PASSWORD '$esc_pw'" >/dev/null 2>&1 \
+  if printf 'ALTER USER "%s" WITH PASSWORD '\''%s'\'';\n' "$pg_user" "$esc_pw" \
+      | dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -q -f - >/dev/null 2>&1 \
     && postgres_auth_ok; then
     print_ok "POSTGRES_PASSWORD drift repaired (ALTER USER $pg_user) — services can connect now"
     return 0
   fi
   print_err "POSTGRES_PASSWORD auto-repair failed — apply it manually:"
-  echo "  docker exec ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db \\"
-  echo "    -c \"ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD from $ENV_FILE>'\""
+  echo "  docker exec -it ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db"
+  echo "    then run: ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD from $ENV_FILE>';"
   return 1
 }
 
@@ -1746,7 +1754,7 @@ cmd_doctor() {
       doctor_check postgres-auth ok "env drift detected and auto-repaired (ALTER USER $pg_user)"
     else
       doctor_check postgres-auth fail "password auth rejected for '$pg_user' and auto-repair failed" \
-        "docker exec ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db -c \"ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD>'\""
+        "docker exec -it ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db — then: ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD>';"
     fi
   else
     doctor_check postgres-auth warn "postgres container not running — auth probe skipped" \
