@@ -165,12 +165,16 @@ def set_assignments(data: AssignmentsIn, db: Session = Depends(get_db)) -> Any:
             or []
         )
     _remove_pristine_mirrors(db, date_obj, removed_ids)
+    # #2356 — flag each new mirror inside the assignment transaction so the
+    # queued sync commits atomically with the rows it mirrors.
+    for task in mirrored:
+        task_google_sync.queue_sync(db, task)
     db.commit()
     invalidate_cache_groups("planning")
     # Scheduled tasks mirror to Google Calendar as all-day events — publish
     # each new mirror (best-effort, never breaks the assignment).
     for task in mirrored:
-        task_google_sync.sync_task(db, task)
+        task_google_sync.push_task(db, task)
     return {
         "date": data.date,
         "goal_ids": data.goal_ids,

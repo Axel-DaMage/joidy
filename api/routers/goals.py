@@ -474,10 +474,16 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)) -
     else:
         synced_tasks = []
 
+    # #2356 — flag the retitles inside the goal-update transaction: a crash
+    # after this commit leaves every mirror consistently re-titled AND queued
+    # (flush retries), never some re-titled-but-unsynced and others untouched.
+    for task in synced_tasks:
+        task_google_sync.queue_sync(db, task)
+
     db.commit()
 
     for task in synced_tasks:
-        task_google_sync.sync_task(db, task)
+        task_google_sync.push_task(db, task)
 
     if content is not None:
         metadata = {

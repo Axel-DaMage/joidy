@@ -629,7 +629,7 @@ def test_duplicate_task_404(client: TestClient):
 
 def test_create_task_with_date_syncs_google(client: TestClient, monkeypatch):
     calls = []
-    monkeypatch.setattr("services.task_google_sync.sync_task", lambda db, t: calls.append(t.id))
+    monkeypatch.setattr("services.task_google_sync.push_task", lambda db, t: calls.append(t.id))
     response = client.post("/calendar/tasks", json={"title": "Publish me", "date": FUTURE_DATE})
     assert response.status_code == 201
     assert len(calls) == 1
@@ -637,7 +637,7 @@ def test_create_task_with_date_syncs_google(client: TestClient, monkeypatch):
 
 def test_create_unscheduled_task_skips_google(client: TestClient, monkeypatch):
     calls = []
-    monkeypatch.setattr("services.task_google_sync.sync_task", lambda db, t: calls.append(t.id))
+    monkeypatch.setattr("services.task_google_sync.push_task", lambda db, t: calls.append(t.id))
     response = client.post("/calendar/tasks", json={"title": "Inbox"})
     assert response.status_code == 201
     assert calls == []
@@ -646,7 +646,7 @@ def test_create_unscheduled_task_skips_google(client: TestClient, monkeypatch):
 def test_reschedule_syncs_google(client: TestClient, db_session, monkeypatch):
     task = _make_task(db_session, title="Move me")
     calls = []
-    monkeypatch.setattr("services.task_google_sync.sync_task", lambda db, t: calls.append(t.id))
+    monkeypatch.setattr("services.task_google_sync.push_task", lambda db, t: calls.append(t.id))
     response = client.patch(f"/calendar/tasks/{task.id}", json={"date": "2099-07-21"})
     assert response.status_code == 200
     assert calls == [task.id]
@@ -655,7 +655,7 @@ def test_reschedule_syncs_google(client: TestClient, db_session, monkeypatch):
 def test_unrelated_update_skips_google(client: TestClient, db_session, monkeypatch):
     task = _make_task(db_session, title="Reminder only")
     calls = []
-    monkeypatch.setattr("services.task_google_sync.sync_task", lambda db, t: calls.append(t.id))
+    monkeypatch.setattr("services.task_google_sync.push_task", lambda db, t: calls.append(t.id))
     response = client.patch(f"/calendar/tasks/{task.id}", json={"reminder_minutes": 30})
     assert response.status_code == 200
     assert calls == []
@@ -664,7 +664,7 @@ def test_unrelated_update_skips_google(client: TestClient, db_session, monkeypat
 def test_done_toggle_syncs_google(client: TestClient, db_session, monkeypatch):
     task = _make_task(db_session, title="Toggle me")
     calls = []
-    monkeypatch.setattr("services.task_google_sync.sync_task", lambda db, t: calls.append(t.id))
+    monkeypatch.setattr("services.task_google_sync.push_task", lambda db, t: calls.append(t.id))
     response = client.post(f"/calendar/tasks/{task.id}/done")
     assert response.status_code == 200
     assert calls == [task.id]
