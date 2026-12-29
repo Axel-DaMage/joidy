@@ -3,18 +3,8 @@
  * (#210) so the sidebar, overlays and editor panel components can share it
  * without prop drilling.
  *
- * ── Grouped access (#1271) ──
- * Every store keeps its historical top-level export (unchanged API). The
- * `notesUi` namespace re-exports them grouped by concern for new consumers:
- *
- *   notesUi.list      — search query + vault/list data
- *   notesUi.prefs     — persisted view preferences (survive session reset)
- *   notesUi.tree      — derived tree structure (tree, flatNodes)
- *   notesUi.editor    — editor panel state + lazy NoteEditor chunk
- *   notesUi.overlays  — transient dialogs/menus (ctx menu, rename, move,
- *                       folder create/customize/delete, note delete modal)
- *   notesUi.scroll    — scroll positions + the list element handle
- *   notesUi.history   — back/forward navigation stack
+ * ── Access pattern (#1271) ──
+ * Every store is a top-level export — the canonical API for all consumers.
  *
  * ── Reset semantics (#1271) ──
  * Three tiers, applied by `resetNotesUiState()` on SESSION_RESET_EVENT
@@ -31,7 +21,7 @@
  *    deletingFolder, historyStack, historyIndex, isNavigatingHistory.
  *
  * 2. Persisted prefs — KEPT: viewMode, sortMode, allCollapsed, collapsed,
- *    panelWidth, notesPrefsReady (the `prefs` group). They mirror the
+ *    panelWidth, notesPrefsReady. They mirror the
  *    `joidy.notes.*` user-settings blob and are re-applied from storage on
  *    the next mount, so wiping them would just re-derive the same values.
  *
@@ -57,13 +47,13 @@ import { notes } from '$lib/stores/notes';
 import { showTrash, showHiddenFiles, folderMetaStore } from '$lib/stores/settings';
 import { SESSION_RESET_EVENT } from '$lib/stores/session';
 
-// ── List/query state (notesUi.list) ──
+// ── List/query state ──
 export const search = writable('');
 export const vaultFolders = writable<string[]>([]);
 export const vaultPath = writable('');
 export const totalNotes = writable(0);
 
-// ── Editor panel state (notesUi.editor) ──
+// ── Editor panel state ──
 export const selectedNote = writable<Note | null>(null);
 export const loadingNoteContent = writable(false);
 export const showEditor = writable(false);
@@ -79,7 +69,7 @@ export const dailyInitialTitle = writable('');
 export const dailyNotesConfigured = writable(false);
 export const newNoteFolderPath = writable<string | null>(null);
 
-// ── Persisted view prefs (notesUi.prefs) — survive session reset ──
+// ── Persisted view prefs — survive session reset ──
 export const collapsed = writable<Set<string>>(new Set());
 export const viewMode = writable<'tree' | 'list'>('tree');
 export const sortMode = writable<SortMode>('edit-new');
@@ -87,7 +77,7 @@ export const allCollapsed = writable(false);
 export const panelWidth = writable(260);
 export const notesPrefsReady = writable(false);
 
-// ── Note delete modal (notesUi.overlays) ──
+// ── Note delete modal ──
 export const deleteModalOpen = writable(false);
 export const deleteMode = writable<'single' | 'bulk' | 'ctx'>('single');
 export const deleteCtxNoteId = writable<number | null>(null);
@@ -116,7 +106,7 @@ export const editorNote = derived(
       : $selectedNote
 );
 
-// ── Tree overlay/modal state (notesUi.overlays) ──
+// ── Tree overlay/modal state ──
 export const ctxMenu = writable<{ x: number; y: number; node: FlatNode } | null>(null);
 export const renamingNode = writable<FlatNode | null>(null);
 export const renameValue = writable('');
@@ -133,7 +123,7 @@ export const newFolderColor = writable('');
 // Pending folder deletion, confirmed via ConfirmDialog (replaces window.confirm, #1308).
 export const deletingFolder = writable<{ path: string; name: string } | null>(null);
 
-// ── Scroll state (notesUi.scroll) ──
+// ── Scroll state ──
 // Internal scroll/positions shared between the page (prefs persist) and the
 // sidebar (list scroll owner). Underscore-prefixed = not part of the public API.
 export const __treeScrollTop = writable(0);
@@ -181,8 +171,7 @@ search.subscribe((value) => {
   }, 200);
 });
 
-// ── Derived tree/list data (notesUi.tree; moved from the page's reactive
-// block, #210). ──
+// ── Derived tree/list data (moved from the page's reactive block, #210). ──
 export const filtered = derived([notes, searchDebounced], ([$notes, $search]) =>
   $notes.filter(
     (n) =>
@@ -219,7 +208,7 @@ export const flatNodes = derived([tree, collapsed], ([$tree, $collapsed]) =>
   flattenTree($tree, $collapsed)
 );
 
-// ── Navigation history (notesUi.history) ──
+// ── Navigation history ──
 export const historyStack = writable<number[]>([]);
 export const historyIndex = writable(-1);
 export const isNavigatingHistory = writable(false);
@@ -271,116 +260,3 @@ export function resetNotesUiState() {
 if (browser) {
   window.addEventListener(SESSION_RESET_EVENT, resetNotesUiState);
 }
-
-/**
- * Grouped view over the stores above — the preferred access pattern for new
- * consumers (#1271). Top-level exports remain the canonical API and are kept
- * for backward compatibility; both point at the same store instances.
- */
-export const notesUi = {
-  /**
-   * Search query + vault/list data.
-   * Session-scoped: reset by `resetNotesUiState` (except `searchDebounced`
-   * and the `filtered` derived, which re-sync/recompute from `search`).
-   */
-  list: {
-    search,
-    searchDebounced,
-    filtered,
-    vaultFolders,
-    vaultPath,
-    totalNotes,
-  },
-  /**
-   * Persisted view preferences (mirrored to the `joidy.notes.*` user-settings
-   * blob via `persist()`). NOT cleared on session reset — they re-apply from
-   * storage on the next mount. `notesPrefsReady` gates persist writes until
-   * prefs have been loaded.
-   */
-  prefs: {
-    viewMode,
-    sortMode,
-    allCollapsed,
-    collapsed,
-    panelWidth,
-    notesPrefsReady,
-  },
-  /** Derived tree structure built from notes + the view prefs above. */
-  tree: {
-    tree,
-    flatNodes,
-  },
-  /**
-   * Editor panel state, including the lazy NoteEditor chunk.
-   * Session-scoped: reset by `resetNotesUiState` (the chunk handles
-   * `NoteEditorComp`/`NoteEditorError` are kept — no user data).
-   */
-  editor: {
-    selectedNote,
-    loadingNoteContent,
-    showEditor,
-    editingNew,
-    isMomentary,
-    momentaryDraft,
-    editorNote,
-    dailySourcePath,
-    dailyInitialTitle,
-    dailyNotesConfigured,
-    newNoteFolderPath,
-    NoteEditorComp,
-    NoteEditorError,
-  },
-  /**
-   * Transient overlay/dialog state: context menu, rename, move, folder
-   * create/customize/delete, note delete modal.
-   * Session-scoped: the fields holding user data are reset by
-   * `resetNotesUiState`; picker remnants (deleteMode, folder/newFolder
-   * icon+color) are transient and kept.
-   */
-  overlays: {
-    ctxMenu,
-    renamingNode,
-    renameValue,
-    movingNode,
-    editingFolder,
-    folderColor,
-    folderIcon,
-    editingFolderNote,
-    creatingFolder,
-    newFolderName,
-    newFolderParent,
-    newFolderIcon,
-    newFolderColor,
-    deletingFolder,
-    deleteModalOpen,
-    deleteMode,
-    deleteCtxNoteId,
-  },
-  /**
-   * Scroll positions shared between the page (pref persistence) and the
-   * list body. `listScrollEl` is a read-only handle — the DOM element is
-   * owned by NotesListBody and registered via `registerListScrollEl`.
-   * Ephemeral: not reset (positions hold no user data).
-   */
-  scroll: {
-    listScrollEl,
-    registerListScrollEl,
-    __treeScrollTop,
-    __listScrollTop,
-    scrollReady,
-    virtualScrollTop,
-  },
-  /**
-   * Back/forward navigation stack over opened notes.
-   * Session-scoped: reset by `resetNotesUiState`.
-   */
-  history: {
-    historyStack,
-    historyIndex,
-    isNavigatingHistory,
-    hasPrev,
-    hasNext,
-  },
-  /** Reset session-scoped state (see file-header docblock, tier 1). */
-  reset: resetNotesUiState,
-} as const;

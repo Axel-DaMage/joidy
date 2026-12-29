@@ -192,13 +192,10 @@
     consumeCreateDeepLink(page.url);
 
     // Shared with the notes list (#1673): the pref lives under
-    // `joidy.notes.panelWidth`; the legacy notesUi blob is the fallback.
-    const savedPanelWidth = loadPref<number | undefined>(
-      'notes',
-      'panelWidth',
-      loadUserSettings().notesUi?.panelWidth,
-      { isValid: (v) => Number.isFinite(Number(v)) }
-    );
+    // `joidy.notes.panelWidth`.
+    const savedPanelWidth = loadPref<number | undefined>('notes', 'panelWidth', undefined, {
+      isValid: (v) => Number.isFinite(Number(v)),
+    });
     if (savedPanelWidth !== undefined) {
       panelWidth = Number(savedPanelWidth);
     }

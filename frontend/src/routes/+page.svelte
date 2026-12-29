@@ -30,6 +30,7 @@
     clearGithubCache,
     type GithubCache,
   } from '$lib/utils/githubCache';
+  import { loadPref } from '$lib/utils/persistedState';
 
   import { logger } from '$lib/utils/logger';
 
@@ -227,9 +228,12 @@
     }
 
     const savedUserSettings = loadUserSettings();
-    const savedNotesUi = savedUserSettings.notesUi;
-    if (savedNotesUi?.panelWidth !== undefined) {
-      panelWidth = Number(savedNotesUi.panelWidth);
+    // Notes-list panel width, shared with the notes/streaks pages (#1673).
+    const savedPanelWidth = loadPref<number | undefined>('notes', 'panelWidth', undefined, {
+      isValid: (v) => Number.isFinite(Number(v)),
+    });
+    if (savedPanelWidth !== undefined) {
+      panelWidth = Number(savedPanelWidth);
     }
     const savedActivityTab = savedUserSettings.dashboard?.activityTab;
     if (savedActivityTab) {

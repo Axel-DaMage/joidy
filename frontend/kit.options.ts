@@ -89,7 +89,7 @@ export const kitOptions: Config = {
       // The sha256 pins the anti-FOUC theme bootstrap in app.html — it must
       // be regenerated (sha256 of the exact <script> body) whenever that
       // inline script changes.
-      'script-src': ['self', src('sha256-Z6uCa8rxalaCMIjnWrbVzBAvA09OxJyWhqRJ1RiUH84=')],
+      'script-src': ['self', src('sha256-WKJW7FtqVUgtUg4PFOJ7Kx3njwABDBLITRWQvzQhrn4=')],
       // Svelte component styles, TipTap marks and rendered markdown all
       // rely on style attributes; dev adds 'unsafe-inline' anyway.
       'style-src': ['self', 'unsafe-inline'],

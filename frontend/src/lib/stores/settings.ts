@@ -570,21 +570,11 @@ export const clockStyle = createClockStyleStore();
 // the UI without updating the Settings radios.
 export type ThemeMode = 'light' | 'dark';
 const THEME_MODE_KEY = 'joidy-theme-mode';
-const LEGACY_DARK_MODE_KEY = 'joidy-dark-mode';
 
 function loadThemeMode(): ThemeMode {
   if (!browser) return 'dark';
   const raw = localStorage.getItem(THEME_MODE_KEY);
   if (raw === 'light' || raw === 'dark') return raw;
-  // Migrate the legacy boolean key: 'false' meant light mode, anything else
-  // (including 'true') meant dark. Remove it so only one key survives.
-  const legacy = localStorage.getItem(LEGACY_DARK_MODE_KEY);
-  if (legacy !== null) {
-    const migrated: ThemeMode = legacy === 'false' ? 'light' : 'dark';
-    localStorage.setItem(THEME_MODE_KEY, migrated);
-    localStorage.removeItem(LEGACY_DARK_MODE_KEY);
-    return migrated;
-  }
   return 'dark';
 }
 

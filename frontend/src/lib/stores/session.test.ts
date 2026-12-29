@@ -38,9 +38,6 @@ const PURGED_KEYS = [
   'joidy-weather-cache',
   'joidy-graph-color-groups',
   'joidy-folder-meta',
-  'goals.currentTab',
-  'goals.selectedPlanningDate',
-  'goals.historyView',
 ] as const;
 
 // Device-level prefs that must survive logout.

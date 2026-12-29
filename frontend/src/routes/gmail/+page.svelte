@@ -74,7 +74,7 @@
   let destroyed = false;
 
   // ── Connected mailboxes (#1659) ────────────────────────────────────────────
-  // selectedAccountId null = legacy shared Google connection path.
+  // selectedAccountId null = no email_accounts mailbox connected yet.
   let accounts = $state<EmailAccount[]>([]);
   let selectedAccountId = $state<number | null>(null);
 
@@ -128,8 +128,9 @@
 
   // ── Derived ────────────────────────────────────────────────────────────────
   const connected = $derived(status?.connected === true);
-  // null capability = legacy token, unknown — attempt the call and let a 403
-  // flip the UI into the reconnect state instead of pre-blocking.
+  // null capability = scope set unknown (account row predates scope
+  // tracking) — attempt the call and let a 403 flip the UI into the
+  // reconnect state instead of pre-blocking.
   const canModify = $derived(status?.gmail_modify !== false);
   const canSend = $derived(status?.gmail_send !== false);
   const needsReconnect = $derived(
@@ -178,8 +179,15 @@
   }
 
   async function loadStatus(autoRefresh = true): Promise<void> {
+    if (selectedAccountId === null) {
+      // No connected mailbox — the page shows the connect empty-state; the
+      // shared-Google-token gmail path no longer exists.
+      status = null;
+      statusLoading = false;
+      return;
+    }
     try {
-      status = await api.gmail.status(selectedAccountId ?? undefined);
+      status = await api.gmail.status(selectedAccountId);
       statusLoading = false;
       saveGmailStatusCache(selectedAccountId, status);
       // autoRefresh=false on the auth-error path: re-firing refreshList after
@@ -261,48 +269,6 @@
         stopConnectPolling();
         connecting = false;
         if (!destroyed) connectError = $t('gmail.connectTimeout');
-      }, 300000);
-    } catch (e) {
-      logger.error(e);
-      connectError = $t('gmail.connectError');
-      connecting = false;
-    }
-  }
-
-  /** Inline Google OAuth connect — same popup+poll pattern as SettingsGoogle.
-   * Legacy first-connect path when no email_accounts row exists yet. */
-  async function connectGoogle(): Promise<void> {
-    if (accounts.length > 0) {
-      // Account-scoped world: route every connect through the mailbox flow.
-      return connectAccount();
-    }
-    connecting = true;
-    connectError = '';
-    stopConnectPolling();
-    try {
-      const { url } = await api.google.authUrl();
-      await openExternal(url);
-      connectPoll = setInterval(async () => {
-        if (destroyed) return;
-        try {
-          const s = await api.gmail.status();
-          status = s;
-          if (s.connected) {
-            stopConnectPolling();
-            connecting = false;
-            showNotification($t('gmail.connectOk'), 'success');
-            await loadAccounts();
-            await refreshList();
-            await loadLabels();
-          }
-        } catch {
-          /* transient poll failure — keep waiting */
-        }
-      }, 3000);
-      connectTimeout = setTimeout(() => {
-        stopConnectPolling();
-        connecting = false;
-        if (!connected && !destroyed) connectError = $t('gmail.connectTimeout');
       }, 300000);
     } catch (e) {
       logger.error(e);
@@ -842,7 +808,7 @@
         title={$t('gmail.connectTitle')}
         message={connectError || $t('gmail.connectHint')}
         actionLabel={connecting ? $t('gmail.connecting') : $t('gmail.connectCta')}
-        onAction={() => void connectGoogle()}
+        onAction={() => void connectAccount()}
       >
         {#snippet icon()}<Inbox size={44} />{/snippet}
       </EmptyState>

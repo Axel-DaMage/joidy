@@ -181,10 +181,6 @@ const USER_DATA_KEYS = [
 ] as const;
 
 const USER_DATA_PREFIXES = [
-  // Legacy goals view-pref keys — new code writes `joidy.goals.*` via
-  // persistedState.ts instead (see below); the prefix stays so stale
-  // leftovers from pre-#1673 builds still purge.
-  'goals.',
   // Note/goal editor draft payloads — full note text (#1325).
   'joidy-draft-',
   'joidy-goal-draft-',

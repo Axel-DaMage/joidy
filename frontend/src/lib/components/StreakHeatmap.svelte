@@ -46,10 +46,8 @@
 
   function getInitialView(): ViewMode {
     if (hideTabs) return 'year';
-    // Device-level view pref (#1673); migrates the legacy `goals.historyView`
-    // raw-string key on first read.
+    // Device-level view pref (#1673).
     return loadPref<ViewMode>('goals', 'historyView', 'year', {
-      legacyKey: 'goals.historyView',
       isValid: (v) => v === 'week' || v === 'month' || v === 'year',
     });
   }

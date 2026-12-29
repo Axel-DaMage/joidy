@@ -7,9 +7,7 @@
 // Persistence: view mode, layer visibility and chip density are stored under
 // `calendarUi` in the shared user-settings blob (`joidy-user-settings-v1`);
 // view, cursor and selected day are also mirrored to the device-level
-// `joidy.calendar.*` view-pref keys (#1673) so they survive logout. Hydration
-// falls back to every previously used key (`joidy.goals.*`, `joidy-calendar-*`,
-// `goals.*`) so saved prefs keep working across refactors.
+// `joidy.calendar.*` view-pref keys (#1673) so they survive logout.
 
 import { get, writable } from 'svelte/store';
 import { browser } from '$app/env';
@@ -190,31 +188,20 @@ const isView = (v: unknown): boolean =>
 if (browser) {
   try {
     const ui = loadUserSettings().calendarUi;
-    // View: device-level pref wins over the user-settings blob; every older
-    // key namespace is a migration source (#1673, #1660).
+    // View: device-level pref wins over the user-settings blob (#1673, #1660).
     const savedView = loadPref<PlanningCalendarView | null>('calendar', 'view', null, {
-      legacyKey: 'joidy-calendar-view',
       isValid: isView,
     });
-    const goalsView = loadPref<PlanningCalendarView | null>(
-      'goals',
-      'planningView',
-      null,
-      { legacyKey: 'goals.planningView', isValid: isView }
-    );
-    const hydratedView = savedView ?? ui?.view ?? goalsView;
+    const hydratedView = savedView ?? ui?.view;
     if (isView(hydratedView)) planningView.set(hydratedView as PlanningCalendarView);
     // Cursor (period anchor) and selected day.
-    const savedCursor =
-      loadPref<string | null>('calendar', 'cursor', null, { isValid: isIsoDay }) ??
-      loadPref<string | null>('goals', 'planningCursor', null, { isValid: isIsoDay });
+    const savedCursor = loadPref<string | null>('calendar', 'cursor', null, {
+      isValid: isIsoDay,
+    });
     if (savedCursor) planningCursor.set(savedCursor);
-    const savedDay =
-      loadPref<string | null>('calendar', 'selectedDay', null, { isValid: isIsoDay }) ??
-      loadPref<string | null>('goals', 'planningDate', null, {
-        legacyKey: 'goals.selectedPlanningDate',
-        isValid: isIsoDay,
-      });
+    const savedDay = loadPref<string | null>('calendar', 'selectedDay', null, {
+      isValid: isIsoDay,
+    });
     if (savedDay) planningSelectedDay.set(savedDay);
     if (ui?.layers) {
       calendarLayers.set({ ...DEFAULT_CALENDAR_LAYERS, ...ui.layers });

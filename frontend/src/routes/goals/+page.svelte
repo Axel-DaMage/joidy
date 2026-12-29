@@ -49,7 +49,7 @@
     setCachedData,
     patchUserSettings,
   } from '$lib/utils/userSettings';
-  import { savePref, removePref } from '$lib/utils/persistedState';
+  import { savePref } from '$lib/utils/persistedState';
   import { logger } from '$lib/utils/logger';
   import { isCreateIntent } from '$lib/utils/deepLinkIntent';
   import { t } from 'svelte-i18n';
@@ -156,21 +156,16 @@
 
     void (async () => {
     // Restore UI state immediately to prevent flash. All view prefs live
-    // under the `joidy.goals.*` namespace (device-level, survives logout);
-    // the legacy `goals.*` keys are migrated on first read (#1673). The
-    // restore reads live in $lib/utils/goalsDerived (#1271).
+    // under the `joidy.goals.*` namespace (device-level, survives logout).
+    // The restore reads live in $lib/utils/goalsDerived (#1271).
     try {
       const prefs = restoreGoalsViewPrefs();
-      // Analytics moved to its own page (#1499) — migrate the legacy tab.
-      if (prefs.savedTab === 'analytics') {
-        removePref('goals', 'tab');
-        void goto(resolve('/analytics'), { replaceState: true });
-      } else if (prefs.savedTab && (VALID_TABS as readonly string[]).includes(prefs.savedTab)) {
+      if (prefs.savedTab && (VALID_TABS as readonly string[]).includes(prefs.savedTab)) {
         currentTab = prefs.savedTab as GoalsTab;
       }
       // Planning selection, view and cursor restore through the shared
       // planning-calendar store (#1660) — it hydrates `joidy.calendar.*`
-      // with `joidy.goals.*`/legacy-key migration (#1673).
+      // (#1673).
       if (prefs.historyDate) selectedHistoryDate = prefs.historyDate;
       poolFilter = prefs.poolFilter;
       poolOpen = prefs.poolOpen;
@@ -455,12 +450,6 @@
     }
     const tabParam = url.searchParams.get('tab');
     const dateParam = url.searchParams.get('date');
-    if (tabParam === 'analytics') {
-      // Analytics moved to its own page (#1499) — redirect legacy links.
-      lastDeepLinkHref = url.href;
-      void goto(resolve('/analytics'), { replaceState: true });
-      return;
-    }
     const validTab = tabParam !== null && (VALID_TABS as readonly string[]).includes(tabParam);
     const validDate = dateParam !== null && ISO_DAY.test(dateParam);
     if (!validTab && !validDate && !wantsNew) return;
