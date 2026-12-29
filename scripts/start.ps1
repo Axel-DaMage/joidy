@@ -305,6 +305,42 @@ if ($env:OBSIDIAN_VAULT_PATH) {
     }
 }
 
+# Vault bind-mount guard (#2260): Docker auto-creates missing host paths as
+# directories on the host — a typo'd OBSIDIAN_VAULT_PATH would fabricate e.g.
+# ~\Documentos\... instead of using the real vault. The .env.example placeholder
+# and the legacy "/path/to/your/obsidian/vault" fall back to the internal
+# vault; any other missing path aborts.
+if ($env:OBSIDIAN_VAULT_PATH) {
+    $vaultCheck = $env:OBSIDIAN_VAULT_PATH -replace '\\', '/'
+    $vaultRawNorm = $vaultRaw -replace '\\', '/'
+    $isVaultPlaceholder = ($vaultRawNorm -eq '~/Documentos/notas/mi-vault' -or $vaultRawNorm -eq '/path/to/your/obsidian/vault')
+    $vaultItem = Get-Item $vaultCheck -ErrorAction SilentlyContinue
+    $vaultIsDir = ($null -ne $vaultItem) -and $vaultItem.PSIsContainer
+    # A placeholder pointing at an existing-but-empty dir is almost certainly a
+    # tree Docker already fabricated — fall back instead of mounting it.
+    $vaultIsEmpty = $false
+    if ($vaultIsDir -and $isVaultPlaceholder) {
+        $vaultIsEmpty = -not (Get-ChildItem -Force -LiteralPath $vaultCheck -ErrorAction SilentlyContinue | Select-Object -First 1)
+    }
+    if (-not $vaultIsDir -or $vaultIsEmpty) {
+        if ($isVaultPlaceholder) {
+            if ($vaultIsEmpty) {
+                Write-Warn "OBSIDIAN_VAULT_PATH is a placeholder pointing at an empty directory ($vaultCheck), likely auto-created by Docker — using the internal vault (data\vault)."
+            } else {
+                Write-Warn "OBSIDIAN_VAULT_PATH is still a placeholder — using the internal vault (data\vault)."
+            }
+            Write-Host "  Set your real vault path in .env to enable Obsidian sync."
+            $env:OBSIDIAN_VAULT_PATH = (Join-Path (Get-Location).Path "data\vault") -replace '\\', '/'
+        } else {
+            Write-Error "OBSIDIAN_VAULT_PATH does not exist: $vaultCheck"
+            Write-Host "  Docker would auto-create it as an empty directory on the host."
+            Write-Host "  Create the directory first, fix the path in .env, or remove"
+            Write-Host "  OBSIDIAN_VAULT_PATH to use Joidy's internal vault (data\vault)."
+            exit 1
+        }
+    }
+}
+
 # Check if compose files exist
 if (-not (Test-Path "docker-compose.yml")) {
     Write-Error "docker-compose.yml not found"

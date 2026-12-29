@@ -78,7 +78,7 @@ dev: ## Start all services in development mode (with hot reload)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$(call env_key,OBSIDIAN_VAULT_PATH)" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build
 
@@ -86,7 +86,7 @@ dev-d: ## Start all services in development mode (detached)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$(call env_key,OBSIDIAN_VAULT_PATH)" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build -d
 
@@ -94,10 +94,10 @@ dev-reset: ## Recreate all services in development mode from scratch (one comman
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$(call env_key,OBSIDIAN_VAULT_PATH)" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai down --remove-orphans --volumes
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$(call env_key,OBSIDIAN_VAULT_PATH)" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build -d --force-recreate --remove-orphans --wait
 	@echo "✓ Services recreated. Use 'make logs' to follow output."
@@ -110,7 +110,7 @@ prod: ## Start all services in production mode (prefer `joidy up` for port fallb
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$(call env_key,OBSIDIAN_VAULT_PATH)" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	PROFILES=""; \
 	if [ "$(call env_key,AI_SERVICE_ENABLED)" = "true" ]; then PROFILES="$$PROFILES --profile ai"; fi; \
@@ -448,7 +448,7 @@ start: ## 🚀 Quick start: setup + start all services
 	@bash scripts/env_bootstrap.sh .env
 	@echo ""
 	@echo "Step 2: Starting services..."
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$(call env_key,OBSIDIAN_VAULT_PATH)" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	$(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 	@echo ""
