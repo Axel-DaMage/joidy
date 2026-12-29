@@ -1,7 +1,7 @@
 import logging
 import struct
 from collections.abc import AsyncIterator
-from typing import cast
+from typing import Any, cast
 
 from config import settings
 from google import genai
@@ -26,9 +26,20 @@ class GeminiClient(BaseLLMClient, EmbeddingClient):
     def __init__(self, api_key: str, model: str):
         # HttpOptions.timeout is in milliseconds; the asyncio.wait_for in
         # call_with_retry stays as a per-call backstop with its own budget.
+        # trust_env=False so ambient HTTP(S)_PROXY/ALL_PROXY vars are ignored
+        # (#1330 hardening, Gemini gap #2298); PROVIDER_PROXY_URL is the only
+        # sanctioned egress proxy. client_args covers the sync transport the
+        # SDK would build lazily; async_client_args the aio transport.
+        transport_args: dict[str, Any] = {"trust_env": False}
+        if settings.provider_proxy_url:
+            transport_args["proxy"] = settings.provider_proxy_url
         self._client = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=int(max(settings.embed_timeout, settings.llm_timeout) * 1000)),
+            http_options=types.HttpOptions(
+                timeout=int(max(settings.embed_timeout, settings.llm_timeout) * 1000),
+                client_args=transport_args,
+                async_client_args=transport_args,
+            ),
         )
         self._model = model
 
