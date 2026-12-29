@@ -1392,9 +1392,11 @@ cmd_backup() {
   # makes the archive owner-only from creation — dumps contain the full DB
   # contents, including secrets (#1281). With BACKUP_ENCRYPTION_KEY set the
   # dump stream is piped through openssl AES-256-CBC so plaintext never
-  # touches disk (#1286).
+  # touches disk (#1286); pipefail in that subshell propagates pg_dump's
+  # exit status past openssl's so a failed dump can't encrypt+archive a
+  # truncated stream as a valid .enc (#2371).
   if [ "$encrypt" -eq 1 ]; then
-    if (umask 077; dc exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" \
+    if (umask 077; set -o pipefail; dc exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" \
       | BACKUP_ENCRYPTION_KEY="$enc_key" openssl enc -aes-256-cbc -pbkdf2 -salt \
         -pass env:BACKUP_ENCRYPTION_KEY > "$file.tmp"); then
       mv -- "$file.tmp" "$file"
@@ -1474,20 +1476,38 @@ cmd_restore() {
     exit 1
   fi
   pg_ready_or_fail
-  local pg_user pg_db n_tables
+  local pg_user pg_db n_tables probe_ok=1
   pg_user=$(read_setting POSTGRES_USER joidy)
   pg_db=$(read_setting POSTGRES_DB joidy)
+  # The probe's exit status must distinguish "DB is empty" from "count
+  # unknown". A probe failure (auth, transient container error) previously
+  # produced an empty n_tables that skipped the guard entirely — failing
+  # *open* exactly when the DB is unreachable/sick and a mistaken
+  # `pg_restore --clean` is most destructive (#2371). Only an explicit
+  # numeric count clears the guard; --force bypasses it as before.
   n_tables=$(dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -tAc \
-    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>/dev/null || echo "")
-  if [ -n "$n_tables" ] && [ "$n_tables" -gt 0 ] && [ "$force" -ne 1 ]; then
-    print_err "Database '$pg_db' is live ($n_tables tables) — refusing to overwrite without --force."
-    echo "  The restore runs pg_restore --clean, which drops existing objects first."
-    echo "  To proceed:  joidy restore $display_name --force"
-    exit 1
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>/dev/null) || probe_ok=0
+  case "$n_tables" in ''|*[!0-9]*) probe_ok=0 ;; esac
+  if [ "$force" -ne 1 ]; then
+    if [ "$probe_ok" -ne 1 ]; then
+      print_err "Could not verify that '$pg_db' is empty (table-count probe failed) — refusing to restore without --force."
+      echo "  The restore runs pg_restore --clean, which drops existing objects first."
+      echo "  To proceed anyway:  joidy restore $display_name --force"
+      exit 1
+    elif [ "$n_tables" -gt 0 ]; then
+      print_err "Database '$pg_db' is live ($n_tables tables) — refusing to overwrite without --force."
+      echo "  The restore runs pg_restore --clean, which drops existing objects first."
+      echo "  To proceed:  joidy restore $display_name --force"
+      exit 1
+    fi
   fi
   print_status "Restoring $display_name → '$pg_db'"
+  # --single-transaction wraps the restore in one transaction so a mid-restore
+  # failure rolls back instead of leaving a half-restored, --clean-torn DB
+  # (#2371). It is only incompatible with -j, which we do not use.
   cat -- "$file" | dc exec -T postgres \
-    pg_restore -U "$pg_user" -d "$pg_db" --clean --if-exists --no-owner --no-privileges
+    pg_restore -U "$pg_user" -d "$pg_db" --clean --if-exists --no-owner \
+    --no-privileges --single-transaction
   print_ok "Restore complete."
   print_warn "Restart the services so they pick up the restored state: joidy restart"
 }

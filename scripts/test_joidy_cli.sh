@@ -136,6 +136,33 @@ case "$sub" in
     fi
     if printf ' %s' "${args[@]}" | grep -q 'ALTER USER'; then
       rm -f "$state/pg-auth-drift"
+      exit 0
+    fi
+    # pg_dump: emit a valid-looking archive, or a truncated stream + failure
+    # when pg-dump-fails is set — a mid-dump crash is exactly what a
+    # pipefail-less `pg_dump | openssl` pipeline would mask (#2371).
+    if printf ' %s' "${args[@]}" | grep -q 'pg_dump'; then
+      if [ -f "$state/pg-dump-fails" ]; then
+        printf 'PGDMP-truncated'
+        exit 1
+      fi
+      printf 'PGDMP-fake-archive\n'
+      exit 0
+    fi
+    # Restore live-DB probe: probe-fails simulates an errored psql (auth,
+    # transient) — the guard must read that as "unknown → refuse", not
+    # "empty → proceed". Otherwise emit the pinned count (default 0).
+    if printf ' %s' "${args[@]}" | grep -q 'information_schema\.tables'; then
+      [ -f "$state/probe-fails" ] && exit 1
+      cat "$state/n-tables" 2>/dev/null || printf '0\n'
+      exit 0
+    fi
+    # pg_restore: drain stdin (the CLI pipes the archive via `cat`) and fail
+    # mid-restore when pg-restore-fails is set.
+    if printf ' %s' "${args[@]}" | grep -q 'pg_restore'; then
+      cat >/dev/null 2>&1 || true
+      [ -f "$state/pg-restore-fails" ] && exit 1
+      exit 0
     fi
     exit 0
     ;;
@@ -155,7 +182,9 @@ SAME_DIGEST="sha256:333333333333333333333333333333333333333333333333333333333333
 
 reset_state() {
   rm -f "$STATE"/events.log "$STATE"/offline "$STATE"/no-buildx "$STATE"/pull-fails \
-    "$STATE"/pg-auth-drift "$STATE"/pg-running
+    "$STATE"/pg-auth-drift "$STATE"/pg-running "$STATE"/pg-dump-fails \
+    "$STATE"/probe-fails "$STATE"/pg-restore-fails "$STATE"/n-tables
+  rm -f "$PROJECT"/data/backups/*
   {
     echo "$API_IMAGE"
     echo "$WORKER_IMAGE"
@@ -460,5 +489,127 @@ BACKUP_ENABLED=false
 AI_SERVICE_ENABLED=false
 ENV
 chmod 600 "$PROJECT/.env"
+
+BACKUP_DIR_T="$PROJECT/data/backups"
+DUMP_FILE="$TMP/fake.dump"
+printf 'PGDMP-fake-archive\n' >"$DUMP_FILE"
+
+# run_cli variant that also passes BACKUP_ENCRYPTION_KEY to the CLI.
+run_cli_enc() {
+  last_rc=0
+  BACKUP_ENCRYPTION_KEY=test-backup-key JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" \
+    FAKE_STATE="$STATE" PATH="$FAKE_BIN:$PATH" \
+    bash "$CLI" "$@" </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+  last_output="$(cat "$OUT_FILE")"
+}
+
+# 18. Unencrypted `joidy backup`: a failed pg_dump exits non-zero, reports the
+#     error, and leaves no archive behind (regression cover for the path that
+#     was already correct).
+reset_state
+touch "$STATE/pg-dump-fails"
+run_cli backup
+assert_rc 1 "joidy backup must fail when pg_dump fails"
+assert_contains "pg_dump failed" "backup must report the dump failure"
+assert_not_contains "Backup written" "backup must not claim success for a failed dump"
+if ls "$BACKUP_DIR_T"/*.dump >/dev/null 2>&1; then
+  fail "backup must not leave a .dump archive when pg_dump failed"
+fi
+
+# 19. Encrypted backup happy path: BACKUP_ENCRYPTION_KEY routes the dump
+#     through openssl and archives a .enc file.
+if command -v openssl >/dev/null 2>&1; then
+  reset_state
+  run_cli_enc backup
+  assert_rc 0 "encrypted joidy backup should succeed"
+  assert_contains "Backup written" "encrypted backup must report success"
+  ls "$BACKUP_DIR_T"/*.enc >/dev/null 2>&1 \
+    || fail "encrypted backup must leave a .enc archive"
+
+# 20. Encrypted backup: a mid-stream pg_dump failure must propagate through the
+#     `pg_dump | openssl` pipeline (subshell pipefail, #2371) — openssl exiting
+#     0 on truncated input must not archive a corrupt .enc.
+  reset_state
+  touch "$STATE/pg-dump-fails"
+  run_cli_enc backup
+  assert_rc 1 "joidy backup must fail when pg_dump fails mid-stream to openssl"
+  assert_contains "pg_dump/encryption failed" "backup must report the dump/encryption failure"
+  assert_not_contains "Backup written" "backup must not claim success for a truncated dump"
+  if ls "$BACKUP_DIR_T"/*.enc >/dev/null 2>&1; then
+    fail "backup must not leave a .enc archive when pg_dump failed"
+  fi
+fi
+
+# 21. Restore live-DB guard fails closed (#2371): when the table-count probe
+#     errors, the restore must refuse instead of treating "unknown" as empty.
+reset_state
+touch "$STATE/probe-fails"
+run_cli restore "$DUMP_FILE"
+assert_rc 1 "restore must refuse when the table-count probe errors"
+assert_contains "table-count probe failed" "restore must explain the probe failure"
+assert_not_contains "Restore complete" "restore must not run when the probe failed"
+if grep -q "pg_restore" "$STATE/events.log" 2>/dev/null; then
+  fail "restore must not invoke pg_restore when the probe failed"
+fi
+
+# 22. The same probe failure is overridable with an explicit --force.
+reset_state
+touch "$STATE/probe-fails"
+run_cli restore "$DUMP_FILE" --force
+assert_rc 0 "restore --force must proceed even when the probe fails"
+assert_contains "Restore complete" "restore --force must finish"
+grep -q "pg_restore" "$STATE/events.log" \
+  || fail "restore --force must invoke pg_restore"
+grep -q -- "--single-transaction" "$STATE/events.log" \
+  || fail "pg_restore must run with --single-transaction"
+
+# 23. Live DB (7 tables): refused without --force, allowed with it — the
+#     explicit-count guard still works after the fail-closed rewrite.
+reset_state
+printf '7\n' >"$STATE/n-tables"
+run_cli restore "$DUMP_FILE"
+assert_rc 1 "restore must refuse a live DB without --force"
+assert_contains "is live (7 tables)" "restore must report the live table count"
+assert_not_contains "Restore complete" "restore must not run on a live DB"
+if grep -q "pg_restore" "$STATE/events.log" 2>/dev/null; then
+  fail "restore must not invoke pg_restore on a live DB without --force"
+fi
+run_cli restore "$DUMP_FILE" --force
+assert_rc 0 "restore --force must proceed on a live DB"
+assert_contains "Restore complete" "restore --force must finish on a live DB"
+
+# 24. Empty DB (explicit 0): restore proceeds without --force and pg_restore
+#     runs inside a single transaction so a mid-restore failure rolls back
+#     (#2371).
+reset_state
+printf '0\n' >"$STATE/n-tables"
+run_cli restore "$DUMP_FILE"
+assert_rc 0 "restore must proceed on an empty DB without --force"
+assert_contains "Restore complete" "restore must finish on an empty DB"
+grep -q -- "--single-transaction" "$STATE/events.log" \
+  || fail "pg_restore must use --single-transaction"
+
+# 25. A mid-restore pg_restore failure propagates a non-zero exit instead of
+#     claiming "Restore complete" — with --single-transaction the engine rolls
+#     the torn state back.
+reset_state
+printf '0\n' >"$STATE/n-tables"
+touch "$STATE/pg-restore-fails"
+run_cli restore "$DUMP_FILE"
+assert_rc 1 "restore must fail when pg_restore fails"
+assert_not_contains "Restore complete" "restore must not claim success on failure"
+
+# 26. Encrypted round-trip: a .enc produced by `joidy backup` decrypts and
+#     restores through the same code path.
+if command -v openssl >/dev/null 2>&1; then
+  reset_state
+  printf '0\n' >"$STATE/n-tables"
+  run_cli_enc backup
+  assert_rc 0 "encrypted backup should succeed for the round-trip"
+  enc_file="$(find "$BACKUP_DIR_T" -maxdepth 1 -name '*.enc' -print -quit)"
+  run_cli_enc restore "$enc_file"
+  assert_rc 0 "restore of an encrypted dump should succeed"
+  assert_contains "Restore complete" "encrypted restore must finish"
+fi
 
 echo "joidy CLI update tests passed"
