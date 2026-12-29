@@ -812,4 +812,171 @@ assert_rc 0 "joidy status --json should succeed"
 [ ! -e "$PROJECT/.env.lock" ] \
   || fail "read-only commands must not create .env.lock"
 
+# ─── #2374: duplicated .env keys resolve last-wins in every reader ───
+
+# 36. joidy.sh flag reads: a duplicated flag resolves the LAST KEY= line —
+#     the same answer env_file.read_env() gives the API. BACKUP_ENABLED
+#     false→true re-enables the backup profile; AI_SERVICE_ENABLED true→false
+#     keeps the ai profile off (the old `grep -q ...=true` matched any line).
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+BACKUP_ENABLED=true
+AI_SERVICE_ENABLED=true
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 0 "joidy up with duplicated flags should succeed"
+grep -q -- "--profile backup" "$STATE/events.log" \
+  || fail "last-wins BACKUP_ENABLED=true must re-enable the backup profile"
+if grep -q -- "--profile ai" "$STATE/events.log"; then
+  fail "last-wins AI_SERVICE_ENABLED=false must keep the ai profile off"
+fi
+
+# 37. OBSIDIAN_VAULT_PATH duplicated: the last line wins — a missing final
+#     value must trip the bind-mount guard even though the first line was a
+#     valid vault (first-wins would have started the stack).
+reset_state
+mkdir -p "$HOME_DIR/realvault"
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+OBSIDIAN_VAULT_PATH=~/realvault
+OBSIDIAN_VAULT_PATH=~/missing-vault-xyz
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 1 "joidy up must fail on the missing LAST OBSIDIAN_VAULT_PATH"
+assert_contains "does not exist" "joidy up must report the missing last vault path"
+if grep -q "^compose up" "$STATE/events.log"; then
+  fail "joidy up must not reach compose up — the last vault path is missing"
+fi
+
+# 38. read_setting itself is last-wins: an empty final POSTGRES_PASSWORD= line
+#     is the effective value — read-only `doctor` must flag it even though a
+#     stale non-empty line sits above (first-wins would pass the check).
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=stale-nonempty-first
+POSTGRES_PASSWORD=
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli doctor
+assert_contains "POSTGRES_PASSWORD is empty" \
+  "doctor must read the LAST POSTGRES_PASSWORD line (empty)"
+
+# 39. The same duplicated file resolves identically across every reader
+#     (#2374 AC): api's env_file.read_env(), the Makefile `dotenv` helper,
+#     env_bootstrap.sh's env_key and joidy.sh's read_setting all take the
+#     last KEY= line.
+DUP_ENV="$STATE/dup.env"
+cat >"$DUP_ENV" <<'ENV'
+DUP_PROBE_KEY=first-value
+DUP_PROBE_KEY=last-value
+ENV
+chmod 600 "$DUP_ENV"
+
+if command -v python3 >/dev/null 2>&1; then
+  py_val=$(JOIDY_ENV_FILE="$DUP_ENV" python3 - "$REPO_ROOT" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location(
+    "env_file", sys.argv[1] + "/api/services/env_file.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print(mod.read_env()["DUP_PROBE_KEY"])
+PY
+)
+  [ "$py_val" = "last-value" ] \
+    || fail "env_file.read_env must resolve a duplicate to the last line (got '$py_val')"
+fi
+
+if command -v make >/dev/null 2>&1; then
+  cp "$DUP_ENV" "$STATE/.env"
+  mk_val=$(cd "$STATE" && make -s -f "$REPO_ROOT/Makefile" \
+    --eval='dotenv-probe: ; @echo $(call dotenv,DUP_PROBE_KEY)' dotenv-probe)
+  [ "$mk_val" = "last-value" ] \
+    || fail "Makefile dotenv must resolve a duplicate to the last line (got '$mk_val')"
+  rm -f "$STATE/.env"
+fi
+
+# env_bootstrap.sh's env_key: a non-empty last line is left alone while an
+# empty last line triggers regeneration — both prove last-wins.
+cat >"$STATE/boot.env" <<'ENV'
+POSTGRES_PASSWORD=
+POSTGRES_PASSWORD=boot-last-nonempty
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+ENV
+chmod 600 "$STATE/boot.env"
+boot_out="$(bash "$REPO_ROOT/scripts/env_bootstrap.sh" "$STATE/boot.env" 2>&1)"
+case "$boot_out" in
+  *"Generated POSTGRES_PASSWORD"*)
+    fail "env_bootstrap must see the last (non-empty) POSTGRES_PASSWORD" ;;
+esac
+grep -q '^POSTGRES_PASSWORD=boot-last-nonempty$' "$STATE/boot.env" \
+  || fail "env_bootstrap must not rotate a non-empty last POSTGRES_PASSWORD"
+
+cat >"$STATE/boot-empty.env" <<'ENV'
+POSTGRES_PASSWORD=boot-first-nonempty
+POSTGRES_PASSWORD=
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+ENV
+chmod 600 "$STATE/boot-empty.env"
+boot_out="$(bash "$REPO_ROOT/scripts/env_bootstrap.sh" "$STATE/boot-empty.env" 2>&1)"
+case "$boot_out" in
+  *"Generated POSTGRES_PASSWORD"*) ;;
+  *) fail "env_bootstrap must regenerate when the LAST POSTGRES_PASSWORD is empty" ;;
+esac
+
+# joidy.sh's read_setting on the same duplicated shape: FRONTEND_PORT=3000
+# shadowed by =3999 must surface in the access URL.
+reset_state
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+FRONTEND_PORT=3000
+FRONTEND_PORT=3999
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 0 "joidy up with duplicated FRONTEND_PORT should succeed"
+assert_contains "http://localhost:3999" "joidy up must use the LAST FRONTEND_PORT"
+
+# Restore the vault-less .env for any later additions.
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+
 echo "joidy CLI update tests passed"
