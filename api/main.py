@@ -427,7 +427,13 @@ app.include_router(collaboration.shared_router)
 app.include_router(collaboration.router, dependencies=[Depends(get_current_user)])
 app.include_router(collaboration.internal_router)
 app.include_router(config.router)
-app.include_router(metrics.router, dependencies=[Depends(get_current_user)])
+# /metrics is intentionally public (#2321): Prometheus scrapes it without a
+# JWT, the same posture as ai-service (#406) and the worker metrics server.
+# The trust boundary is the internal compose network — worker and ai-service
+# publish no host port, and the api port binds to loopback by default
+# (BIND_ADDR, #1277). The payload is aggregate counters/histograms keyed by
+# normalized route roots (#1323); it carries no user data.
+app.include_router(metrics.router)
 app.include_router(mood.router, dependencies=[Depends(get_current_user)])
 app.include_router(tags.router, dependencies=[Depends(get_current_user)])
 app.include_router(skills.router, dependencies=[Depends(get_current_user)])
