@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "joidy-cli"
-version = "2.2.1"
+version = "2.4.4"
 description = "Interactive terminal client and agent-native interface for Joidy"
 readme = "README.md"
 requires-python = ">=3.11"
