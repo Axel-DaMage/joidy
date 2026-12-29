@@ -261,7 +261,9 @@ on. With the flag off, `/system/power` mutation routes are not registered and
   `make dev` / plain `docker compose up` never start it.
 - `joidy backup` / `joidy restore <file> [--force]` do manual dumps/restores via
   `docker compose exec postgres` (local socket auth is trust — no password
-  needed). Restore refuses a live DB (non-empty `public` schema) without `--force`.
+  needed). Restore refuses a live DB (non-empty `public` schema) without `--force`,
+  and also refuses when the table-count probe itself errors — unknown fails
+  closed. `pg_restore` runs with `--single-transaction`.
 - `scripts/backup_verify.sh` (make backup-verify) proves the round-trip against
   a throwaway `joidy_test_restore` DB: alembic_version + required tables +
   per-table row counts. Needs a running stack.
