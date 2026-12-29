@@ -24,23 +24,26 @@ test.describe('Real-time collaborative editing (#771)', () => {
     await expect(shareBtn).toBeVisible({ timeout: 5000 });
     await shareBtn.click();
 
-    const dialog = page.getByRole('dialog', { name: 'Share note' });
+    // ModalDialog derives the accessible name from its visible title
+    // (noteShare.title → 'Compartir "<título>"' under the es-ES e2e locale,
+    // #2286), so match the stable prefix instead of an exact string.
+    const dialog = page.getByRole('dialog', { name: /^Compartir "/ });
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
-    await dialog.getByLabel('Collaborator label').fill('E2E Partner');
-    await dialog.getByLabel('Collaborator role').selectOption('editor');
-    await dialog.getByRole('button', { name: 'Create link' }).click();
+    await dialog.getByLabel('Etiqueta del colaborador').fill('E2E Partner');
+    await dialog.getByLabel('Rol del colaborador').selectOption('editor');
+    await dialog.getByRole('button', { name: 'Crear enlace' }).click();
 
     const shareItem = dialog.locator('.share-item', { hasText: 'E2E Partner' });
     await expect(shareItem).toBeVisible({ timeout: 5000 });
     await expect(shareItem.locator('.share-url')).toContainText('/shared/');
 
     // Downgrade role to viewer
-    await shareItem.getByLabel('Role for share').selectOption('viewer');
-    await expect(shareItem.getByLabel('Role for share')).toHaveValue('viewer');
+    await shareItem.getByLabel('Rol del enlace').selectOption('viewer');
+    await expect(shareItem.getByLabel('Rol del enlace')).toHaveValue('viewer');
 
     // Revoke link
-    await shareItem.getByRole('button', { name: 'Revoke share link' }).click();
+    await shareItem.getByRole('button', { name: 'Revocar enlace para compartir' }).click();
     await expect(shareItem).not.toBeVisible({ timeout: 5000 });
   });
 
@@ -67,16 +70,16 @@ test.describe('Real-time collaborative editing (#771)', () => {
 
     const shareLabel = `Session B ${Date.now()}`;
     await page.getByTestId('share-note-btn').click();
-    const dialog = page.getByRole('dialog', { name: 'Share note' });
-    await dialog.getByLabel('Collaborator label').fill(shareLabel);
-    await dialog.getByLabel('Collaborator role').selectOption('editor');
-    await dialog.getByRole('button', { name: 'Create link' }).click();
+    const dialog = page.getByRole('dialog', { name: /^Compartir "/ });
+    await dialog.getByLabel('Etiqueta del colaborador').fill(shareLabel);
+    await dialog.getByLabel('Rol del colaborador').selectOption('editor');
+    await dialog.getByRole('button', { name: 'Crear enlace' }).click();
 
     const shareItem = dialog.locator('.share-item', { hasText: shareLabel }).first();
     await expect(shareItem).toBeVisible({ timeout: 5000 });
     const shareUrl = (await shareItem.locator('.share-url').textContent())?.trim() ?? '';
     expect(shareUrl).toContain('/shared/');
-    await dialog.getByRole('button', { name: 'Close' }).click();
+    await dialog.getByRole('button', { name: 'Cerrar' }).click();
 
     // Session B: second isolated browser context joins via the share URL
     const contextB = await browser.newContext();
@@ -114,10 +117,10 @@ test.describe('Real-time collaborative editing (#771)', () => {
       await contextB.close();
       // Clean up created share link
       await page.getByTestId('share-note-btn').click();
-      const cleanupDialog = page.getByRole('dialog', { name: 'Share note' });
+      const cleanupDialog = page.getByRole('dialog', { name: /^Compartir "/ });
       const cleanupItem = cleanupDialog.locator('.share-item', { hasText: shareLabel }).first();
       if (await cleanupItem.isVisible()) {
-        await cleanupItem.getByRole('button', { name: 'Revoke share link' }).click();
+        await cleanupItem.getByRole('button', { name: 'Revocar enlace para compartir' }).click();
       }
     }
   });
