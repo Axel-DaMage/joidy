@@ -57,6 +57,42 @@ class FakeLLMClient(BaseLLMClient):
         return not self._fail
 
 
+class FakeStreamingLLMClient(FakeLLMClient):
+    """Fake LLM client with a native multi-chunk ``generate_stream`` (#2300).
+
+    ``stream_fail`` raises on stream *initiation* (before the first chunk);
+    ``mid_stream_fail`` raises after the first yielded chunk.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        chunks: list[str] | None = None,
+        stream_fail: bool = False,
+        mid_stream_fail: bool = False,
+    ):
+        super().__init__(name)
+        self._chunks = chunks if chunks is not None else [f"{name}:chunk1", f"{name}:chunk2"]
+        self._stream_fail = stream_fail
+        self._mid_stream_fail = mid_stream_fail
+        self.stream_calls = 0
+
+    async def generate_stream(
+        self,
+        prompt: str,
+        temperature: float = 0.2,
+        max_tokens: int = 256,
+        system_prompt: str | None = None,
+    ):
+        self.stream_calls += 1
+        if self._stream_fail:
+            raise Exception(f"{self._name} stream initiation failed")
+        for i, chunk in enumerate(self._chunks):
+            if self._mid_stream_fail and i == 1:
+                raise Exception(f"{self._name} stream broke mid-flight")
+            yield chunk
+
+
 class FakeEmbeddingClient(EmbeddingClient):
     """Fake embedding client for testing."""
 
@@ -213,6 +249,91 @@ class TestFallbackLLMClient(unittest.IsolatedAsyncioTestCase):
 
         result = await client.embed_text("test")
         self.assertEqual(result, [0.1, 0.2, 0.3])
+        self.assertEqual(client.provider_name, "ollama")
+
+
+class TestFallbackLLMClientStreaming(unittest.IsolatedAsyncioTestCase):
+    """#2300: generate_stream delegates to the winning provider's NATIVE
+    stream — incremental chunks, failover on initiation errors only."""
+
+    async def test_stream_yields_incremental_chunks_not_one_blob(self):
+        primary = FakeStreamingLLMClient("gemini", chunks=["a", "b", "c"])
+        secondary = FakeStreamingLLMClient("ollama")
+        client = FallbackLLMClient(primary=primary, fallbacks=[secondary])
+
+        chunks = [chunk async for chunk in client.generate_stream("test")]
+        self.assertEqual(chunks, ["a", "b", "c"])
+        self.assertEqual(primary.stream_calls, 1)
+        # Native streaming was used — never degraded to a generate() wrap.
+        self.assertEqual(primary.generate_calls, 0)
+        self.assertEqual(secondary.stream_calls, 0)
+        self.assertEqual(client.provider_name, "gemini")
+
+    async def test_stream_fails_over_on_initiation_error(self):
+        primary = FakeStreamingLLMClient("gemini", stream_fail=True)
+        secondary = FakeStreamingLLMClient("ollama")
+        client = FallbackLLMClient(primary=primary, fallbacks=[secondary])
+
+        chunks = [chunk async for chunk in client.generate_stream("test")]
+        self.assertEqual(chunks, ["ollama:chunk1", "ollama:chunk2"])
+        self.assertEqual(client.provider_name, "ollama")
+
+    async def test_stream_mid_stream_error_propagates_without_failover(self):
+        """A stream that already yielded cannot be restarted on another
+        provider — the error reaches the consumer like a direct stream."""
+        primary = FakeStreamingLLMClient("gemini", mid_stream_fail=True)
+        secondary = FakeStreamingLLMClient("ollama")
+        client = FallbackLLMClient(primary=primary, fallbacks=[secondary])
+
+        agen = client.generate_stream("test")
+        self.assertEqual(await agen.__anext__(), "gemini:chunk1")
+        with self.assertRaises(Exception) as ctx:  # noqa: B017 -- any provider error propagates
+            await agen.__anext__()
+        self.assertIn("mid-flight", str(ctx.exception))
+        # No fallback attempted — the secondary never opened a stream.
+        self.assertEqual(secondary.stream_calls, 0)
+
+    async def test_stream_all_providers_failing_raises_last_error(self):
+        client = FallbackLLMClient(
+            primary=FakeStreamingLLMClient("gemini", stream_fail=True),
+            fallbacks=[FakeStreamingLLMClient("ollama", stream_fail=True)],
+        )
+
+        with self.assertRaises(Exception) as ctx:  # noqa: B017 -- fallback must swallow any provider error type
+            _ = [chunk async for chunk in client.generate_stream("test")]
+        self.assertIn("ollama stream initiation failed", str(ctx.exception))
+
+    async def test_stream_skips_cooling_provider(self):
+        primary = FakeStreamingLLMClient("gemini")
+        secondary = FakeStreamingLLMClient("ollama")
+        client = FallbackLLMClient(primary=primary, fallbacks=[secondary])
+        client._down_until = {0: time.monotonic() + 3600}
+
+        chunks = [chunk async for chunk in client.generate_stream("test")]
+        self.assertEqual(chunks, ["ollama:chunk1", "ollama:chunk2"])
+        self.assertEqual(primary.stream_calls, 0)
+
+    async def test_stream_empty_response_completes_cleanly(self):
+        """A stream that opens and yields nothing is a valid empty answer,
+        not a provider failure — no failover."""
+        primary = FakeStreamingLLMClient("gemini", chunks=[])
+        secondary = FakeStreamingLLMClient("ollama")
+        client = FallbackLLMClient(primary=primary, fallbacks=[secondary])
+
+        chunks = [chunk async for chunk in client.generate_stream("test")]
+        self.assertEqual(chunks, [])
+        self.assertEqual(secondary.stream_calls, 0)
+        self.assertEqual(client.provider_name, "gemini")
+
+    async def test_stream_provider_without_native_streaming_single_chunk(self):
+        """Providers without a native stream still work through the wrapper
+        — the base single-chunk contract is preserved (#1131)."""
+        primary = FakeStreamingLLMClient("gemini", stream_fail=True)
+        secondary = FakeLLMClient("ollama")  # no generate_stream override
+        client = FallbackLLMClient(primary=primary, fallbacks=[secondary])
+
+        chunks = [chunk async for chunk in client.generate_stream("test")]
+        self.assertEqual(chunks, ["ollama:response"])
         self.assertEqual(client.provider_name, "ollama")
 
 
