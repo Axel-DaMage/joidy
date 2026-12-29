@@ -3,9 +3,7 @@
 Tokens are persisted encrypted in ``integration_tokens`` (provider
 ``"strava"``) by the OAuth callback — they are never returned to the
 browser. Data endpoints resolve the access token server-side with
-transparent refresh; the legacy ``X-Strava-Token`` header is still honored
-as an explicit override for backward compatibility (#1328 kept it out of
-query params).
+transparent refresh.
 
 Auth model mirrors the Google router: ``/callback`` and ``/webhook`` must
 be reachable without a user JWT (browser redirect / Strava servers), so
@@ -24,7 +22,7 @@ from typing import Any
 import httpx
 from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from services import integration_token_service as its
@@ -62,12 +60,10 @@ def _configured() -> bool:
     return bool(settings.strava_client_id and settings.strava_client_secret and settings.strava_redirect_uri)
 
 
-async def _strava_token(db: Session, header_token: str | None) -> str:
-    """Resolve the Strava access token: explicit ``X-Strava-Token`` header
-    wins (legacy contract), else the stored token with transparent refresh."""
+async def _strava_token(db: Session) -> str:
+    """Resolve the stored Strava access token with transparent refresh."""
     return await oauth_flow.resolve_access_token(
         db,
-        header_token=header_token,
         get_stored=_stored_token,
         not_connected_detail="Strava no está conectado o la sesión expiró — vuelve a conectar la integración",
     )
@@ -213,17 +209,14 @@ async def get_strava_activities(
     before: int | None = Query(default=None),
     after: int | None = Query(default=None),
     sport_type: str | None = Query(default=None, description="Case-insensitive sport filter (e.g. run, ride, swim)"),
-    strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> Any:
     """List recent Strava activities.
 
-    Uses the stored token (auto-refreshed); ``X-Strava-Token`` remains as an
-    explicit override — never a query param, where it would leak into access
-    logs, browser history and Referer headers (#1328).
+    Uses the stored token (auto-refreshed server-side).
     """
-    token = await _strava_token(db, strava_token)
+    token = await _strava_token(db)
     try:
         activities = await ss.list_activities(token, per_page=per_page, page=page, before=before, after=after)
     except httpx.HTTPStatusError as exc:
@@ -236,12 +229,11 @@ async def get_strava_activities(
 @router.get("/activities/{activity_id}")
 async def get_strava_activity(
     activity_id: int,
-    strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Get a single activity's full detail (map, laps/splits, elevation, …)."""
-    token = await _strava_token(db, strava_token)
+    token = await _strava_token(db)
     try:
         return await ss.get_activity(token, activity_id)
     except httpx.HTTPStatusError as exc:
@@ -252,13 +244,12 @@ async def get_strava_activity(
 async def get_strava_activity_streams(
     activity_id: int,
     keys: str = Query(default=ss.DEFAULT_STREAM_KEYS, description="Comma-separated stream keys"),
-    strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Get time-series streams (time, latlng, altitude, heartrate, …) for the
     activity detail view — map route + elevation chart."""
-    token = await _strava_token(db, strava_token)
+    token = await _strava_token(db)
     try:
         return await ss.get_activity_streams(token, activity_id, keys=keys)
     except httpx.HTTPStatusError as exc:
@@ -267,12 +258,11 @@ async def get_strava_activity_streams(
 
 @router.get("/athlete")
 async def get_strava_athlete(
-    strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Get the authenticated Strava athlete profile."""
-    token = await _strava_token(db, strava_token)
+    token = await _strava_token(db)
     try:
         return await ss.get_athlete(token)
     except httpx.HTTPStatusError as exc:
@@ -281,12 +271,11 @@ async def get_strava_athlete(
 
 @router.get("/stats")
 async def get_strava_stats(
-    strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Get athlete stats: recent totals, year-to-date and all-time."""
-    token = await _strava_token(db, strava_token)
+    token = await _strava_token(db)
     try:
         stored = await asyncio.to_thread(its.get_stored_token, db, PROVIDER)
         return await ss.get_stats(token, athlete_id=stored.account_id if stored else None)
@@ -298,12 +287,11 @@ async def get_strava_stats(
 async def get_strava_routes(
     per_page: int = Query(default=30, ge=1, le=200),
     page: int = Query(default=1, ge=1),
-    strava_token: str | None = Header(default=None, alias="X-Strava-Token"),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> Any:
     """List the athlete's saved routes."""
-    token = await _strava_token(db, strava_token)
+    token = await _strava_token(db)
     try:
         return await ss.list_routes(token, per_page=per_page, page=page)
     except httpx.HTTPStatusError as exc:
@@ -326,7 +314,7 @@ async def strava_sync(
     bonus per ISO week present in the window (``strava:week:<year>-W<ww>``).
     Replays/re-syncs can never double-award.
     """
-    token = await _strava_token(db, None)
+    token = await _strava_token(db)
     try:
         result = await ss.sync_recent_activities(db, token)
     except httpx.HTTPStatusError as exc:

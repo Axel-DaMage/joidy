@@ -17,7 +17,6 @@ scope bump provably lacking a capability are rejected up front with
 import asyncio
 import base64
 import binascii
-import json
 import logging
 import re
 from collections.abc import Iterator
@@ -29,11 +28,8 @@ from typing import Any, NoReturn
 import httpx
 from config import settings
 from models.email_account import EmailAccount
-from models.google_token import GoogleToken
-from repositories import ConfigRepository
 from services import google_service as gs
 from services.env_file import read_env
-from services.google_token_service import get_stored_token
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -48,10 +44,6 @@ GMAIL_FULL_SCOPE = "https://mail.google.com/"
 _READ_SCOPES = frozenset({GMAIL_READONLY_SCOPE, GMAIL_MODIFY_SCOPE, GMAIL_COMPOSE_SCOPE, GMAIL_FULL_SCOPE})
 _MODIFY_SCOPES = frozenset({GMAIL_MODIFY_SCOPE, GMAIL_FULL_SCOPE})
 _SEND_SCOPES = frozenset({GMAIL_SEND_SCOPE, GMAIL_MODIFY_SCOPE, GMAIL_COMPOSE_SCOPE, GMAIL_FULL_SCOPE})
-
-# system_config key holding the last users.watch registration (JSON). Lives
-# outside user_settings:* so it can never collide with client-chosen keys.
-_WATCH_STATE_KEY = "gmail_watch_state"
 
 # Gmail resource ids are URL-safe tokens; the charset also blocks path
 # traversal into other Gmail endpoints when interpolated into request URLs.
@@ -113,17 +105,6 @@ class GmailWatchNotConfigured(RuntimeError):
 # ---------------------------------------------------------------------------
 
 
-def _granted_scopes(row: GoogleToken | None) -> set[str] | None:
-    """Space-separated OAuth scopes granted to the stored token.
-
-    Returns None when unknown (no row or legacy row without a scope string) —
-    callers must not treat unknown as denied.
-    """
-    if row is None or not row.scope:
-        return None
-    return set(row.scope.split())
-
-
 def capabilities_for_scope(scope: str | None) -> dict[str, bool | None]:
     """``{read, modify, send}`` capability flags from a space-separated OAuth
     scope string; None entries mean 'unknown' (no scope recorded)."""
@@ -135,12 +116,6 @@ def capabilities_for_scope(scope: str | None) -> dict[str, bool | None]:
         "modify": bool(scopes & _MODIFY_SCOPES),
         "send": bool(scopes & _SEND_SCOPES),
     }
-
-
-def gmail_capabilities(db: Session) -> dict[str, bool | None]:
-    """``{read, modify, send}`` capability flags; None entries mean 'unknown'."""
-    row = get_stored_token(db)
-    return capabilities_for_scope(row.scope if row else None)
 
 
 _CAPABILITY_LABELS = {
@@ -160,13 +135,6 @@ def require_scope_capability(scope: str | None, capability: str) -> None:
             f"El token de Google no tiene permiso de {label} en Gmail. "
             "Reconecta tu cuenta en Ajustes para habilitar esta función."
         )
-
-
-def require_capability(db: Session, capability: str) -> None:
-    """Raise GmailReconsentRequired when the stored grant provably lacks the
-    capability. Unknown scopes are left to Google's 403 mapping."""
-    row = get_stored_token(db)
-    require_scope_capability(row.scope if row else None, capability)
 
 
 def _reconsent_if_needed(exc: httpx.HTTPStatusError) -> NoReturn:
@@ -842,41 +810,17 @@ def watch_configured() -> bool:
     return bool(_pubsub_topic())
 
 
-def get_watch_state(db: Session | None, account: EmailAccount | None = None) -> dict[str, Any] | None:
-    """Last successful users.watch registration, or None.
+def get_watch_state(account: EmailAccount) -> dict[str, Any] | None:
+    """Last successful users.watch registration for the account, or None.
 
-    Account-scoped registrations live on ``email_accounts.watch_state``
-    (#1659); the global ``gmail_watch_state`` config key remains the storage
-    for the legacy single-connection flow."""
-    if account is not None:
-        state = account.watch_state
-        return state if isinstance(state, dict) and state else None
-    if db is None:
-        return None
-    raw = ConfigRepository(db).get(_WATCH_STATE_KEY)
-    if not raw:
-        return None
-    try:
-        state = json.loads(raw)
-    except json.JSONDecodeError:
-        return None
-    return state if isinstance(state, dict) else None
-
-
-def _save_watch_state(db: Session, state: dict[str, Any]) -> None:
-    ConfigRepository(db).set(_WATCH_STATE_KEY, json.dumps(state))
-    db.commit()
-
-
-def _clear_watch_state(db: Session) -> None:
-    ConfigRepository(db).set(_WATCH_STATE_KEY, "")
-    db.commit()
+    Registrations live on ``email_accounts.watch_state`` (#1659)."""
+    state = account.watch_state
+    return state if isinstance(state, dict) and state else None
 
 
 async def request_watch(token: str, label_ids: list[str] | None = None) -> dict[str, Any]:
     """Register users.watch against the configured Pub/Sub topic — API call
-    only; the caller persists the returned state (per-account watch_state or
-    the legacy config key)."""
+    only; the caller persists the returned state on the account."""
     topic = _pubsub_topic()
     if not topic:
         raise GmailWatchNotConfigured(
@@ -908,31 +852,25 @@ async def request_stop_watch(token: str) -> dict[str, Any]:
 async def register_watch(
     db: Session,
     token: str,
+    account: EmailAccount,
     label_ids: list[str] | None = None,
-    account: EmailAccount | None = None,
 ) -> dict[str, Any]:
-    """Register users.watch and persist historyId/expiration so clients can
-    poll /history from it — per account when ``account`` is given (#1659)."""
+    """Register users.watch and persist historyId/expiration on the account
+    so clients can poll /history from it (#1659)."""
     state = await request_watch(token, label_ids=label_ids)
-    if account is not None:
-        account.watch_state = state
-        history_id = state.get("history_id")
-        if history_id is not None:
-            # The watch response carries the mailbox's current historyId —
-            # it doubles as the incremental sync cursor.
-            account.sync_cursor = str(history_id)
-        await asyncio.to_thread(db.commit)
-    else:
-        await asyncio.to_thread(_save_watch_state, db, state)
+    account.watch_state = state
+    history_id = state.get("history_id")
+    if history_id is not None:
+        # The watch response carries the mailbox's current historyId —
+        # it doubles as the incremental sync cursor.
+        account.sync_cursor = str(history_id)
+    await asyncio.to_thread(db.commit)
     return state
 
 
-async def stop_watch(db: Session, token: str, account: EmailAccount | None = None) -> dict[str, Any]:
+async def stop_watch(db: Session, token: str, account: EmailAccount) -> dict[str, Any]:
     """users.stop — halt push notifications and clear the stored state."""
     result = await request_stop_watch(token)
-    if account is not None:
-        account.watch_state = None
-        await asyncio.to_thread(db.commit)
-    else:
-        await asyncio.to_thread(_clear_watch_state, db)
+    account.watch_state = None
+    await asyncio.to_thread(db.commit)
     return result

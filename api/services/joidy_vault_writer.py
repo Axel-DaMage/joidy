@@ -12,7 +12,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import tempfile
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -32,7 +31,6 @@ MANAGED_HEADER = "joidy_managed: true"
 # Backwards-compatible name used by tests and older callers; this is now only
 # the default, not a hard-coded location.
 OBJECTIVES_DIR = "Objetivos"
-LEGACY_GENERATED_DIR = "_joidy"
 logger = logging.getLogger(__name__)
 
 _INVALID_FOLDER_CHARS = re.compile(r'[\\/:*?"<>|]')
@@ -270,67 +268,6 @@ def _write_generated_note(path: Path, *, title: str, frontmatter: dict, sections
     content = _render_generated_document(title=title, frontmatter=frontmatter, sections=sections, existing=existing)
     _atomic_write_text(path, content)
     return True
-
-
-def _retire_legacy_file(src: Path, target_dir: Path) -> None:
-    """Move one legacy generated file without ever overwriting user content."""
-    if not src.exists() or not src.is_file():
-        return
-    target = target_dir / src.name
-    if target.exists():
-        stem, suffix = src.stem, src.suffix
-        n = 1
-        while target.exists():
-            target = target_dir / f"{stem}-joidy-{n}{suffix}"
-            n += 1
-    try:
-        content = src.read_text(encoding="utf-8")
-        if "joidy_generated:" not in content:
-            if "joidy_managed: true" in content:
-                content = content.replace("joidy_managed: true", "joidy_generated: true\njoidy_managed: true", 1)
-            elif content.startswith("---"):
-                content = content.replace("---\n", "---\njoidy_generated: true\n", 1)
-        tmp = src.with_name(src.name + ".migrating")
-        tmp.write_text(content, encoding="utf-8")
-        shutil.move(str(tmp), str(target))
-        src.unlink(missing_ok=True)
-        logger.info("Migrated generated vault file %s -> %s", src, target)
-    except OSError:
-        logger.exception("Failed to migrate generated vault file %s", src)
-
-
-def migrate_legacy_generated_files() -> None:
-    """Move legacy generated files into the configured real-vault folders.
-
-    Idempotent and non-destructive: collisions are renamed with a suffix, and
-    the legacy directory is removed only when it is completely empty.
-    """
-    vault = get_vault_path()
-    if not vault:
-        return
-    legacy = vault / LEGACY_GENERATED_DIR
-    if not legacy.exists() or not legacy.is_dir():
-        return
-    daily_dir = get_daily_dir()
-    skills_dir = get_skills_dir()
-    legacy_daily = legacy / "daily"
-    if daily_dir and legacy_daily.exists():
-        for src in sorted(legacy_daily.glob("*.md")):
-            _retire_legacy_file(src, daily_dir)
-    skills_src = legacy / "skills.md"
-    if skills_dir and skills_src.exists():
-        _retire_legacy_file(skills_src, skills_dir)
-    # Remove only empty directories; any unmigrated or user-created content is
-    # left exactly where it was.
-    for directory in sorted((p for p in legacy.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
-        try:
-            directory.rmdir()
-        except OSError:
-            pass
-    try:
-        legacy.rmdir()
-    except OSError:
-        pass
 
 
 def get_objectives_dir() -> Path | None:
@@ -587,7 +524,6 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     The note is machine-owned only inside explicit section markers. Regeneration
     is idempotent and atomic, and user text outside those markers is preserved.
     """
-    migrate_legacy_generated_files()
     daily_dir = get_daily_dir()
     if not daily_dir:
         return False
@@ -888,7 +824,6 @@ def slugify(text: str) -> str:
 
 
 def write_skills(db: Session) -> bool:
-    migrate_legacy_generated_files()
     skills_dir = get_skills_dir()
     if not skills_dir:
         return False

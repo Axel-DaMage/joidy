@@ -39,7 +39,7 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 | `POST /integrations/github/webhook` | `X-Hub-Signature-256` HMAC |
 | `GET`/`POST /integrations/strava/webhook` | Strava subscription verify token |
 | `POST /telegram/webhook` | Telegram secret-token header |
-| `POST /webhook/obsidian`, `POST /webhook/obsidian/legacy` | Shared secret, JWT fallback |
+| `POST /webhook/obsidian` | Shared secret, JWT fallback |
 | `WS /ws` | `token` query parameter (WebSocket routes are not in the OpenAPI schema) |
 
 Routes under `/notes` and `/vault` also accept the worker's
@@ -323,14 +323,13 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/integrations/google/auth` | JWT | Return the Google OAuth consent URL with a signed CSRF `state` (#1280). | — | — | `GoogleAuthUrl` |
 | GET | `/integrations/google/callback` | No | Handle the OAuth callback from Google. | `code`, `error`, `state` | — | — |
-| POST | `/integrations/google/connect` | JWT | Exchange OAuth code and persist tokens in the database. | — | `GoogleConnectCallback` | — |
 | GET | `/integrations/google/status` | JWT | Check if Google integration can produce a usable access token. | — | — | — |
 | POST | `/integrations/google/disconnect` | JWT | Disconnect Google integration — removes stored tokens. | — | — | — |
-| GET | `/integrations/google/calendars` | JWT | List Google Calendars. Uses the stored token unless `X-Google-Token` overrides it. | — | — | — |
-| GET | `/integrations/google/calendars/{calendar_id}/events` | JWT | List events from a Google Calendar. Uses the stored token unless `X-Google-Token` overrides it. | — | — | — |
-| GET | `/integrations/google/tasks` | JWT | List Google Tasks lists. Uses the stored token unless `X-Google-Token` overrides it. | — | — | — |
-| GET | `/integrations/google/gmail` | JWT | List recent Gmail message summaries. Uses the stored token unless `X-Google-Token` overrides it. Bare id/threadId stubs are hydrated with real metadata fields — same fix as the dedicated gmail router (#1458). | `max_results` | — | — |
-| GET | `/integrations/google/contacts` | JWT | List Google Contacts. Uses the stored token unless `X-Google-Token` overrides it. | `page_size` | — | — |
+| GET | `/integrations/google/calendars` | JWT | List Google Calendars. Uses the stored token. | — | — | — |
+| GET | `/integrations/google/calendars/{calendar_id}/events` | JWT | List events from a Google Calendar. Uses the stored token. | — | — | — |
+| GET | `/integrations/google/tasks` | JWT | List Google Tasks lists. Uses the stored token. | — | — | — |
+| GET | `/integrations/google/gmail` | JWT | List recent Gmail message summaries. Uses the stored token. Bare id/threadId stubs are hydrated with real metadata fields — same fix as the dedicated gmail router (#1458). | `max_results` | — | — |
+| GET | `/integrations/google/contacts` | JWT | List Google Contacts. Uses the stored token. | `page_size` | — | — |
 | GET | `/integrations/google/calendar/status` | JWT | Sync status: last run, cached calendars and event count. | — | — | — |
 | POST | `/integrations/google/calendar/sync` | JWT | Send queued task changes to Google, then sync all selected calendars into the local cache. | — | — | `GoogleCalendarSyncResult` |
 | GET | `/integrations/google/calendar/events` | JWT | Read cached calendar events. Served locally — no Google API call. | `start`, `end`, `calendar_id` | — | `list[GoogleCalendarEventOut]` |
@@ -418,8 +417,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| POST | `/webhook/obsidian` | No | Receive external Obsidian change notifications. | `secret` | `ObsidianWebhookIn` | `ObsidianWebhookOut` |
-| POST | `/webhook/obsidian/legacy` | No | Legacy webhook endpoint for backward compatibility. | `secret` | `ObsidianLegacyWebhookIn` | `ObsidianLegacyWebhookOut` |
+| POST | `/webhook/obsidian` | No | Receive external Obsidian change notifications. | — | `ObsidianWebhookIn` | `ObsidianWebhookOut` |
 
 ### personal-streaks
 

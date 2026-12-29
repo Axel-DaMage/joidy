@@ -329,6 +329,6 @@ def serialize_account(account: EmailAccount) -> dict[str, Any]:
         payload["capabilities"] = caps
         payload["watch"] = {
             "configured": gms.watch_configured(),
-            "state": gms.get_watch_state(None, account),
+            "state": gms.get_watch_state(account),
         }
     return payload

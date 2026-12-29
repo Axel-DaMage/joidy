@@ -2,11 +2,13 @@
 
 HTTP to Google is mocked at ``httpx.AsyncClient`` level (same pattern as
 test_contacts.py): ``get`` covers reads (list/get/attachment/history),
-``request`` covers mutations (modify/send/watch/stop). Tokens are stored
-through ``google_token_service.store_tokens`` so scope checks and the
-auto-refresh path run for real. No network, SQLite+PG safe.
+``request`` covers mutations (modify/send/watch/stop). Credentials are
+stored through ``email_account_service.store_gmail_tokens`` (per-account
+``email_accounts`` rows) so scope checks and the auto-refresh path run for
+real. No network, SQLite+PG safe.
 """
 
+import asyncio
 import base64
 import json
 from email import message_from_bytes
@@ -15,8 +17,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from services import email_account_service as eas
 from services import gmail_service as gms
-from services import google_token_service as gts
 
 GMAIL_READONLY_SCOPE = (
     "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly"
@@ -58,16 +60,24 @@ def _error_response(status: int, body: dict | None = None):
     return resp
 
 
-def _connect(db_session, monkeypatch, scope: str = GMAIL_MODIFY_SCOPE) -> None:
-    """Store a connected Google token with the given granted scope set."""
+def _connect(db_session, monkeypatch, scope: str | None = GMAIL_MODIFY_SCOPE, expires_in: int = 3600):
+    """Store a connected gmail ``email_accounts`` row with the given granted
+    scope set. Data endpoints auto-resolve the first active account, so
+    tests keep calling without ``account_id``. Returns the EmailAccount."""
     monkeypatch.setattr("config.settings.secret_key", "test-secret")
-    gts.store_tokens(
-        db_session,
-        access_token="ACCESS_TOKEN",
-        refresh_token="REFRESH_TOKEN",
-        expires_in=3600,
-        token_type="Bearer",
-        scope=scope,
+    return asyncio.run(
+        eas.store_gmail_tokens(
+            db_session,
+            1,
+            "me@x.com",
+            {
+                "access_token": "ACCESS_TOKEN",
+                "refresh_token": "REFRESH_TOKEN",
+                "expires_in": expires_in,
+                "token_type": "Bearer",
+                "scope": scope,
+            },
+        )
     )
 
 
@@ -150,9 +160,11 @@ def test_status_not_connected(client):
     assert data["gmail_send"] is None
     assert data["watch"]["configured"] is False
     assert data["watch"]["state"] is None
+    assert data["accounts"] == []
 
 
 def test_status_connected_readonly(client, db_session, monkeypatch):
+    """Capability flags derive from the auto-resolved account's stored scope."""
     _connect(db_session, monkeypatch, GMAIL_READONLY_SCOPE)
     resp = client.get("/integrations/gmail/status")
     assert resp.status_code == 200
@@ -163,18 +175,10 @@ def test_status_connected_readonly(client, db_session, monkeypatch):
     assert data["gmail_send"] is False
 
 
-def test_status_false_when_shared_grant_cannot_refresh(client, db_session, monkeypatch):
-    """The Gmail status must not report a live connection when the expired
-    shared grant is rejected by Google."""
-    monkeypatch.setattr("config.settings.secret_key", "test-secret")
-    gts.store_tokens(
-        db_session,
-        access_token="EXPIRED_ACCESS",
-        refresh_token="REVOKED_REFRESH",
-        expires_in=-100,
-        token_type="Bearer",
-        scope=GMAIL_MODIFY_SCOPE,
-    )
+def test_status_false_when_account_grant_cannot_refresh(client, db_session, monkeypatch):
+    """The Gmail status must not report a live connection when the
+    auto-resolved account's expired grant is rejected by Google."""
+    _connect(db_session, monkeypatch, expires_in=-100)
 
     with patch("services.google_token_service.refresh_access_token", new=AsyncMock(return_value=None)):
         resp = client.get("/integrations/gmail/status")
@@ -379,13 +383,15 @@ def test_list_messages_invalid_label(client, db_session, monkeypatch):
     assert resp.status_code == 400
 
 
-def test_list_messages_explicit_token(client):
-    """The ``X-Google-Token`` header bypasses the stored-token lookup — the
-    legacy ``?token=`` query param was removed (#1461)."""
-    with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=_fake_response({"messages": []}))) as mock_get:
+def test_list_messages_explicit_token_ignored(client):
+    """The ``X-Google-Token`` header is ignored entirely — credentials come
+    only from a connected ``email_accounts`` row, so with no account the
+    request 401s and Google is never called (same hardening as the removed
+    ``?token=`` query param, #1461)."""
+    with patch("httpx.AsyncClient.get", new=AsyncMock()) as mock_get:
         resp = client.get("/integrations/gmail/messages", headers={"X-Google-Token": "xyz"})
-    assert resp.status_code == 200
-    assert mock_get.call_args_list[0].kwargs["headers"]["Authorization"] == "Bearer xyz"
+    assert resp.status_code == 401
+    mock_get.assert_not_called()
 
 
 def test_list_messages_query_token_ignored(client):
@@ -994,19 +1000,21 @@ def test_since_to_epoch():
         gms._since_to_epoch("garbage")
 
 
-def test_capabilities_unknown_when_no_row(db_session):
-    caps = gms.gmail_capabilities(db_session)
-    assert caps == {"read": None, "modify": None, "send": None}
+def test_capabilities_unknown_when_no_scope(db_session, monkeypatch):
+    """An account whose credential blob carries no scope string reports all
+    capability flags as unknown (None) — never as provably missing."""
+    account = _connect(db_session, monkeypatch, scope=None)
+    assert eas.account_capabilities(account) == {"read": None, "modify": None, "send": None}
 
 
-def test_require_capability_raises_on_known_missing(db_session, monkeypatch):
-    _connect(db_session, monkeypatch, GMAIL_READONLY_SCOPE)
+def test_require_account_capability_raises_on_known_missing(db_session, monkeypatch):
+    account = _connect(db_session, monkeypatch, GMAIL_READONLY_SCOPE)
     # read is granted, modify/send provably missing
-    gms.require_capability(db_session, "read")
+    eas.require_account_capability(account, "read")
     with pytest.raises(gms.GmailReconsentRequired):
-        gms.require_capability(db_session, "modify")
+        eas.require_account_capability(account, "modify")
     with pytest.raises(gms.GmailReconsentRequired):
-        gms.require_capability(db_session, "send")
+        eas.require_account_capability(account, "send")
 
 
 def test_validate_gmail_id():
@@ -1052,11 +1060,7 @@ def _connect_account(
     """Store a gmail ``email_accounts`` row with its own credential blob.
 
     Uses ``store_gmail_tokens`` so the EncryptedText column is exercised for
-    real (same SECRET_KEY monkeypatch as the shared-token helper)."""
-    import asyncio
-
-    from services import email_account_service as eas
-
+    real (same SECRET_KEY monkeypatch as ``_connect``)."""
     monkeypatch.setattr("config.settings.secret_key", "test-secret")
     return asyncio.run(
         eas.store_gmail_tokens(

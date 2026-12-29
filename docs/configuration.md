@@ -209,7 +209,7 @@ Estos límites evitan que una sola petición agote la cuota de proveedores de pa
 | `DAILY_NOTES_FOLDER` | No | `Diario` | Carpeta relativa al vault donde se generan notas diarias. |
 | `VAULT_OBJECTIVES_FOLDER` | No | `Objetivos` | Carpeta relativa al vault para los archivos gestionados de objetivos. |
 | `VAULT_SKILLS_FOLDER` | No | `Habilidades` | Carpeta relativa al vault para el resumen generado de habilidades. |
-| `OBSIDIAN_WEBHOOK_SECRET` | No | *(vacío)* | Secreto opcional para validar llamadas a `/webhook/obsidian`. Recomendado si expones la API fuera de localhost. |
+| `OBSIDIAN_WEBHOOK_SECRET` | No | *(vacío)* | Secreto opcional para validar llamadas a `/webhook/obsidian` (header `X-Webhook-Secret`). Recomendado si expones la API fuera de localhost. |
 
 #### Sincronización Git del Vault (`worker`, #768)
 

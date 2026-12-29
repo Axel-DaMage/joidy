@@ -11,7 +11,9 @@ label, code-exchange callable and token-persistence callable.
 It also hosts ``resolve_access_token`` — the header-override → stored-token →
 401 resolution shared by the five integration routers (Google, Gmail and
 Contacts via ``google_token_service``; Strava and Spotify via
-``integration_token_service``).
+``integration_token_service``). Only Spotify still accepts a header
+override (its manual-token feature); the other providers resolve the
+stored token exclusively.
 """
 
 import asyncio
@@ -154,18 +156,17 @@ def derive_redirect_uri(base_url: str, path: str) -> str:
 async def resolve_access_token(
     db: Session,
     *,
-    header_token: str | None,
     get_stored: StoredTokenResolver,
     not_connected_detail: str,
+    header_token: str | None = None,
     check_capability: CapabilityCheck | None = None,
 ) -> str:
     """Resolve the effective access token: header override → stored → 401.
 
-    An explicit ``X-*-Token`` header always wins (legacy contract — the
-    override arrives by header only, never a query param, so credentials
-    cannot leak into access logs, #1372/#1461). Otherwise the stored token
-    is used (``get_stored`` refreshes transparently); a missing or failed
-    one maps to 401 with the provider's own ``not_connected_detail``.
+    An explicit ``X-*-Token`` header wins when supplied (the Spotify
+    manual-token feature is the remaining consumer). Otherwise the stored
+    token is used (``get_stored`` refreshes transparently); a missing or
+    failed one maps to 401 with the provider's own ``not_connected_detail``.
     ``check_capability`` — e.g. a Gmail/Contacts scope gate — runs only on
     the stored-token path, exactly like the per-router copies this replaces.
     """
