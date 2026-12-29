@@ -10,6 +10,7 @@ backdate ``unlocked_at``.
 import json
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from models.achievement import Achievement
 from models.note import Note
@@ -110,13 +111,21 @@ def test_unlock_rejects_unearned_catalog_key(client: TestClient):
 
 
 def test_unlock_verifies_precondition_counts(client: TestClient, db_session):
-    """ten_notes must fail at 9 notes and succeed at 10."""
-    import pytest
+    """ten_notes must fail at 9 notes and succeed at 10.
 
+    The ``db_session`` savepoint fixture starts each test against only
+    committed rows, so a non-zero note baseline means another test leaked
+    state outside its transaction — the exact bug class conftest
+    ``_has_committed_rows`` exists to catch. Fail loudly instead of skipping:
+    a green skip would let the suite pass having verified nothing (#2334).
+    """
     baseline = db_session.query(Note).count()
-    if baseline >= 10:
-        pytest.skip("committed notes leaked from another test (SQLite fallback)")
-    for i in range(9 - baseline):
+    if baseline != 0:
+        pytest.fail(
+            f"isolation leak: {baseline} committed note(s) visible before this test ran — "
+            "a preceding test wrote outside its savepoint"
+        )
+    for i in range(9):
         _make_note(db_session, f"Nota {i}")
     assert client.post("/achievements/unlock", json={"achievement_key": "ten_notes"}).status_code == 403
 
@@ -147,7 +156,10 @@ def test_unlock_validates_payload(client: TestClient):
     assert client.post("/achievements/unlock", json={"achievement_key": ""}).status_code == 422
     assert client.post("/achievements/unlock", json={"achievement_key": "x" * 101}).status_code == 422
     assert (
-        client.post("/achievements/unlock", json={"achievement_key": "ok", "unlocked_at": "not-a-date"}).status_code
+        client.post(
+            "/achievements/unlock",
+            json={"achievement_key": "ok", "unlocked_at": "not-a-date"},
+        ).status_code
         == 422
     )
 
