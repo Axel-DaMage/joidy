@@ -11,6 +11,12 @@ REQUIRED_TABLES = {
     "note_tags",
     "tag_cooccurrences",
     "embedding_failures",
+    # pgvector table backing all AI embedding/RAG features — must be present
+    # for `make db-health` to mean "AI-ready" (#2280).
+    "note_embeddings",
+    # Gamification core tables (#2280).
+    "xp_events",
+    "goals",
 }
 
 logger = logging.getLogger(__name__)
