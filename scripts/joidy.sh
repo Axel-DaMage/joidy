@@ -279,6 +279,38 @@ fi
 # arguments end-to-end.
 dc() { "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"; }
 
+# Bounded dc() for non-interactive calls: a wedged container engine makes a
+# plain `dc` block forever, so calls that must terminate wrap it in a
+# deadline (#2349). `timeout` kills the engine client only — in-container
+# processes are untouched. Same degradation ladder as remote_image_digest:
+# coreutils `timeout` → gtimeout (macOS coreutils) → unbounded when neither
+# exists. $1 is the deadline in seconds (non-numeric → 60s fallback).
+dc_timed() {
+  local budget="$1"; shift
+  case "$budget" in ''|*[!0-9]*) budget=60 ;; esac
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$budget" "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then
+    gtimeout "$budget" "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"
+  else
+    "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"
+  fi
+}
+
+# Bounded compose probe (ps, pg_isready, count queries) with a clear message
+# when the deadline hits: exit 124 → "engine not responding" and 1 for the
+# caller; any other status propagates unmodified (#2349).
+# JOIDY_DC_PROBE_TIMEOUT overrides the default 15s budget.
+dc_probe() {
+  local budget="${JOIDY_DC_PROBE_TIMEOUT:-15}" rc=0
+  dc_timed "$budget" "$@" || rc=$?
+  if [ "$rc" -eq 124 ]; then
+    print_err "Timed out after ${budget}s waiting for the container engine — is the Docker daemon responsive?" >&2
+    return 1
+  fi
+  return "$rc"
+}
+
 # ─── Power management flag (#1278) ────────────────────────────────
 # Resolved once here: env var → .env → default off. When true, `joidy up` adds
 # the docker-compose.power.yml overlay (mounts the engine socket into api) and
@@ -1134,12 +1166,15 @@ cmd_status() {
   if [ "$json" = "1" ]; then
     # One JSON object per line, matching `docker compose ps --format json`;
     # the joidy CLI wrapper collects these into a JSON array for agents.
-    dc ps --format json || return 1
+    # Bounded: a wedged daemon must fail, not hang the caller (#2349).
+    dc_probe ps --format json || return 1
     return 0
   fi
   print_status "Joidy service status:"
   echo ""
-  dc ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc ps
+  # Both the --format listing and the plain-ps fallback are bounded — a wedged
+  # daemon fails fast instead of hanging `joidy status` forever (#2349).
+  dc_probe ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc_probe ps
 }
 
 cmd_logs() {
@@ -1513,10 +1548,17 @@ backup_dir() {
 }
 
 pg_ready_or_fail() {
-  local pg_user pg_db
+  local pg_user pg_db rc=0
   pg_user=$(read_setting POSTGRES_USER joidy)
   pg_db=$(read_setting POSTGRES_DB joidy)
-  if ! dc exec -T postgres pg_isready -U "$pg_user" -d "$pg_db" >/dev/null 2>&1; then
+  # Bounded probe (#2349): a wedged engine reports a timeout instead of
+  # hanging `joidy backup|restore` on `compose exec` forever.
+  dc_timed "${JOIDY_DC_PROBE_TIMEOUT:-15}" exec -T postgres \
+    pg_isready -U "$pg_user" -d "$pg_db" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq 124 ]; then
+    print_err "Timed out after ${JOIDY_DC_PROBE_TIMEOUT:-15}s waiting for the container engine — is the Docker daemon responsive?"
+    exit 1
+  elif [ "$rc" -ne 0 ]; then
     print_err "The 'postgres' service is not running — start it first (joidy up or make dev)."
     exit 1
   fi
@@ -1524,7 +1566,7 @@ pg_ready_or_fail() {
 
 cmd_backup() {
   pg_ready_or_fail
-  local pg_user pg_db dir file ts
+  local pg_user pg_db dir file ts dump_rc=0
   pg_user=$(read_setting POSTGRES_USER joidy)
   pg_db=$(read_setting POSTGRES_DB joidy)
   dir=$(backup_dir)
@@ -1555,20 +1597,30 @@ cmd_backup() {
   # exit status past openssl's so a failed dump can't encrypt+archive a
   # truncated stream as a valid .enc (#2371).
   if [ "$encrypt" -eq 1 ]; then
-    if (umask 077; set -o pipefail; dc exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" \
+    if (umask 077; set -o pipefail; dc_timed "${JOIDY_BACKUP_TIMEOUT:-300}" exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" \
       | BACKUP_ENCRYPTION_KEY="$enc_key" openssl enc -aes-256-cbc -pbkdf2 -salt \
         -pass env:BACKUP_ENCRYPTION_KEY > "$file.tmp"); then
       mv -- "$file.tmp" "$file"
     else
+      dump_rc=$?
       rm -f -- "$file.tmp"
-      print_err "pg_dump/encryption failed"
+      if [ "$dump_rc" -eq 124 ]; then
+        print_err "pg_dump timed out after ${JOIDY_BACKUP_TIMEOUT:-300}s — is the Docker daemon responsive?"
+      else
+        print_err "pg_dump/encryption failed"
+      fi
       exit 1
     fi
-  elif (umask 077; dc exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" > "$file.tmp"); then
+  elif (umask 077; dc_timed "${JOIDY_BACKUP_TIMEOUT:-300}" exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" > "$file.tmp"); then
     mv -- "$file.tmp" "$file"
   else
+    dump_rc=$?
     rm -f -- "$file.tmp"
-    print_err "pg_dump failed"
+    if [ "$dump_rc" -eq 124 ]; then
+      print_err "pg_dump timed out after ${JOIDY_BACKUP_TIMEOUT:-300}s — is the Docker daemon responsive?"
+    else
+      print_err "pg_dump failed"
+    fi
     exit 1
   fi
   print_ok "Backup written: $file ($(du -h -- "$file" | cut -f1))"
@@ -1649,7 +1701,7 @@ cmd_restore() {
   # *open* exactly when the DB is unreachable/sick and a mistaken
   # `pg_restore --clean` is most destructive (#2371). Only an explicit
   # numeric count clears the guard; --force bypasses it as before.
-  n_tables=$(dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -tAc \
+  n_tables=$(dc_timed "${JOIDY_DC_PROBE_TIMEOUT:-15}" exec -T postgres psql -U "$pg_user" -d "$pg_db" -tAc \
     "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>/dev/null) || probe_ok=0
   case "$n_tables" in ''|*[!0-9]*) probe_ok=0 ;; esac
   if [ "$force" -ne 1 ]; then
@@ -1668,10 +1720,20 @@ cmd_restore() {
   print_status "Restoring $display_name → '$pg_db'"
   # --single-transaction wraps the restore in one transaction so a mid-restore
   # failure rolls back instead of leaving a half-restored, --clean-torn DB
-  # (#2371). It is only incompatible with -j, which we do not use.
-  cat -- "$file" | dc exec -T postgres \
+  # (#2371). It is only incompatible with -j, which we do not use. The engine
+  # call is bounded (#2349): on the deadline `timeout` kills the client and a
+  # wedged daemon fails with a clear message instead of hanging forever.
+  local restore_rc=0
+  cat -- "$file" | dc_timed "${JOIDY_RESTORE_TIMEOUT:-300}" exec -T postgres \
     pg_restore -U "$pg_user" -d "$pg_db" --clean --if-exists --no-owner \
-    --no-privileges --single-transaction
+    --no-privileges --single-transaction || restore_rc=$?
+  if [ "$restore_rc" -eq 124 ]; then
+    print_err "pg_restore timed out after ${JOIDY_RESTORE_TIMEOUT:-300}s — is the Docker daemon responsive?"
+    exit 1
+  elif [ "$restore_rc" -ne 0 ]; then
+    print_err "pg_restore failed"
+    exit 1
+  fi
   print_ok "Restore complete."
   print_warn "Restart the services so they pick up the restored state: joidy restart"
 }
@@ -1899,6 +1961,13 @@ Set BACKUP_ENCRYPTION_KEY to encrypt dumps with AES-256-CBC (openssl) —
 files are written as *.dump.enc and `joidy restore` decrypts them with the
 same key (#1286). Dumps are plaintext otherwise — see SECURITY.md.
 Verify backups end-to-end with: make backup-verify
+
+Engine timeouts (#2349): non-interactive docker/compose calls in the
+status/backup/restore paths run under a deadline so a wedged daemon fails
+with a clear message instead of hanging forever. Budgets (seconds):
+JOIDY_DC_PROBE_TIMEOUT (default 15 — readiness/status/table-count probes),
+JOIDY_BACKUP_TIMEOUT and JOIDY_RESTORE_TIMEOUT (default 300 — pg_dump /
+pg_restore). Without coreutils `timeout` or `gtimeout`, calls run unbounded.
 
 Power management (Settings → Servicios): DISABLED by default (#1278).
 Set POWER_MANAGEMENT_ENABLED=true in .env and `joidy up` mounts the engine

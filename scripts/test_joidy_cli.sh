@@ -118,6 +118,9 @@ case "$sub" in
     exit 0
     ;;
   ps)
+    # #2349: hang-ps simulates a wedged engine — `ps` blocks forever so the
+    # caller's `timeout` wrapper can be observed firing.
+    if [ -f "$state/hang-ps" ]; then while :; do :; done; fi
     # Report postgres running only while the flag file exists — used by the
     # doctor tests to reach the live auth probe.
     if [ -f "$state/pg-running" ]; then
@@ -127,6 +130,8 @@ case "$sub" in
     exit 0
     ;;
   exec)
+    # #2349: hang-exec wedges every exec (incl. pg_isready) forever.
+    if [ -f "$state/hang-exec" ]; then while :; do :; done; fi
     # Secrets/SQL reach the container over the exec stdin pipe (#2373) —
     # drain it into the haystack checked alongside argv (skipped on a TTY,
     # where `cat` would block) and record it for assertions.
@@ -149,6 +154,7 @@ case "$sub" in
     # when pg-dump-fails is set — a mid-dump crash is exactly what a
     # pipefail-less `pg_dump | openssl` pipeline would mask (#2371).
     if printf ' %s' "${args[@]}" | grep -q 'pg_dump'; then
+      if [ -f "$state/hang-dump" ]; then while :; do :; done; fi
       if [ -f "$state/pg-dump-fails" ]; then
         printf 'PGDMP-truncated'
         exit 1
@@ -167,6 +173,7 @@ case "$sub" in
     # pg_restore: drain stdin (the CLI pipes the archive via `cat`) and fail
     # mid-restore when pg-restore-fails is set.
     if printf ' %s' "${args[@]}" | grep -q 'pg_restore'; then
+      if [ -f "$state/hang-restore" ]; then while :; do :; done; fi
       cat >/dev/null 2>&1 || true
       [ -f "$state/pg-restore-fails" ] && exit 1
       exit 0
@@ -190,7 +197,8 @@ SAME_DIGEST="sha256:333333333333333333333333333333333333333333333333333333333333
 reset_state() {
   rm -f "$STATE"/events.log "$STATE"/offline "$STATE"/no-buildx "$STATE"/pull-fails \
     "$STATE"/pg-auth-drift "$STATE"/pg-running "$STATE"/pg-dump-fails \
-    "$STATE"/probe-fails "$STATE"/pg-restore-fails "$STATE"/n-tables
+    "$STATE"/probe-fails "$STATE"/pg-restore-fails "$STATE"/n-tables \
+    "$STATE"/hang-exec "$STATE"/hang-dump "$STATE"/hang-restore "$STATE"/hang-ps
   rm -f "$PROJECT"/data/backups/*
   {
     echo "$API_IMAGE"
@@ -985,5 +993,75 @@ BACKUP_ENABLED=false
 AI_SERVICE_ENABLED=false
 ENV
 chmod 600 "$PROJECT/.env"
+
+# ─── #2349: a wedged container engine must fail fast, not hang ────
+# The fake compose engine busy-spins forever while a hang-* flag exists, so
+# the CLI's `timeout` wrappers can be observed firing. JOIDY_*_TIMEOUT=1
+# shrinks the deadlines to keep the suite fast. Requires `timeout` (or
+# gtimeout on macOS) — without either, calls legitimately run unbounded and
+# there is nothing to assert.
+if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; then
+
+  # 40. `joidy backup` on a wedged engine: the readiness probe hits the
+  #     deadline, reports it and exits non-zero instead of hanging forever.
+  reset_state
+  touch "$STATE/hang-exec"
+  last_rc=0
+  JOIDY_DC_PROBE_TIMEOUT=1 JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" backup </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+  last_output="$(cat "$OUT_FILE")"
+  assert_rc 1 "joidy backup must fail when the engine hangs on the probe"
+  assert_contains "Timed out" "backup must report the engine timeout"
+  assert_not_contains "Backup written" "backup must not claim success on a hung engine"
+
+  # 41. `joidy backup` when pg_dump itself wedges: the dump deadline fires,
+  #     reports "pg_dump timed out" and leaves no archive behind.
+  reset_state
+  touch "$STATE/hang-dump"
+  last_rc=0
+  JOIDY_BACKUP_TIMEOUT=1 JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" backup </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+  last_output="$(cat "$OUT_FILE")"
+  assert_rc 1 "joidy backup must fail when pg_dump hangs"
+  assert_contains "pg_dump timed out" "backup must report the pg_dump timeout"
+  if ls "$BACKUP_DIR_T"/*.dump >/dev/null 2>&1; then
+    fail "backup must not leave a .dump archive when pg_dump timed out"
+  fi
+
+  # 42. `joidy restore` when pg_restore wedges: bounded exec kills the client,
+  #     reports "pg_restore timed out" and never claims success.
+  reset_state
+  printf '0\n' >"$STATE/n-tables"
+  touch "$STATE/hang-restore"
+  last_rc=0
+  JOIDY_RESTORE_TIMEOUT=1 JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" restore "$DUMP_FILE" --force </dev/null \
+    >"$OUT_FILE" 2>&1 || last_rc=$?
+  last_output="$(cat "$OUT_FILE")"
+  assert_rc 1 "joidy restore must fail when pg_restore hangs"
+  assert_contains "pg_restore timed out" "restore must report the pg_restore timeout"
+  assert_not_contains "Restore complete" "restore must not claim success on a hung engine"
+
+  # 43. `joidy status` on a wedged engine fails fast with a clear message —
+  #     both the human listing and the --json path (error on stderr, no
+  #     machine-readable garbage on stdout).
+  reset_state
+  touch "$STATE/hang-ps"
+  last_rc=0
+  JOIDY_DC_PROBE_TIMEOUT=1 JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" status </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+  last_output="$(cat "$OUT_FILE")"
+  assert_rc 1 "joidy status must fail when the engine hangs"
+  assert_contains "Timed out" "status must report the engine timeout"
+
+  reset_state
+  touch "$STATE/hang-ps"
+  last_rc=0
+  JOIDY_DC_PROBE_TIMEOUT=1 JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" bash "$CLI" status --json </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+  last_output="$(cat "$OUT_FILE")"
+  assert_rc 1 "joidy status --json must fail when the engine hangs"
+  assert_contains "Timed out" "status --json must report the engine timeout"
+fi
 
 echo "joidy CLI update tests passed"
