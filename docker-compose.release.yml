@@ -25,3 +25,5 @@ services:
     image: d4mag3/joidy-worker:2.5.0
   frontend:
     image: d4mag3/joidy-frontend:2.5.0
+  yjs:
+    image: d4mag3/joidy-yjs:2.5.0
