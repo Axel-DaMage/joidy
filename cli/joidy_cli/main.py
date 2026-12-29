@@ -13,6 +13,8 @@ delegated to ``scripts/joidy.sh`` — see ``joidy_cli.stack``.
 
 from __future__ import annotations
 
+import sys
+
 import typer
 
 from . import __version__, interactive, output, stack
@@ -131,7 +133,12 @@ def _root(
     api_url: str | None = typer.Option(None, "--api-url", help="Joidy API base URL.", hidden=True),
     token: str | None = typer.Option(None, "--token", help="Bearer token.", hidden=True),
 ) -> None:
-    json_errors = json or (output_format is not None and output_format.strip().lower() == "json") or jq is not None
+    json_errors = (
+        json
+        or (output_format is not None and output_format.strip().lower() == "json")
+        or jq is not None
+        or not sys.stdout.isatty()
+    )
     output.configure(json_errors=json_errors, no_color=no_color)
     ctx.obj = {
         "json": json,
@@ -193,7 +200,12 @@ system_app.command("status", context_settings=_PASSTHROUGH)(_status_cmd)
 
 
 def main() -> None:
-    app()
+    try:
+        app()
+    except Exception as exc:
+        # Last-resort guard: bugs must surface as the documented structured
+        # error (JSON envelope when json_errors is active), not a traceback.
+        output.die(f"unexpected internal error: {exc}", output.EXIT_ERROR)
 
 
 if __name__ == "__main__":

@@ -22,9 +22,9 @@ def _read_text(value: str | None, *, flag_name: str) -> str:
         return sys.stdin.read()
     if value is not None:
         return value
-    if sys.stdin.isatty():
+    if output.is_interactive():
         return typer.prompt(flag_name.lstrip("-").capitalize())
-    output.die(f"{flag_name} is required when stdin is not a TTY", output.EXIT_USAGE)
+    output.die(f"{flag_name} is required in non-interactive mode", output.EXIT_USAGE)
     raise AssertionError("unreachable")
 
 

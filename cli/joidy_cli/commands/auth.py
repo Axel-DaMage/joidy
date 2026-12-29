@@ -64,9 +64,9 @@ def login(
     if password == "-":  # noqa: S105
         password = _read_stdin_once()
     if password is None:
-        if not sys.stdin.isatty():
+        if not output.is_interactive():
             output.die(
-                "--password is required when stdin is not a TTY",
+                "--password is required in non-interactive mode",
                 output.EXIT_USAGE,
                 hint="Pass --password - and pipe the password on stdin.",
             )
@@ -197,7 +197,8 @@ def show_token(
             output.EXIT_AUTH,
             hint="run `joidy auth login` or set JOIDY_TOKEN",
         )
-    if flags.json or flags.jq is not None or flags.output_format == "json":
+    mode = output.resolve_format(json_mode=flags.json or flags.jq is not None, output_format=flags.output_format)
+    if mode == "json":
         flags.emit({"token": resolved_token, "source": source})
     else:
         typer.echo(resolved_token)
