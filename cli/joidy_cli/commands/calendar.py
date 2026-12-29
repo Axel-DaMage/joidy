@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from typing import Annotated, Any
 
 import typer
@@ -22,9 +21,9 @@ PRIORITIES = ("LOW", "MEDIUM", "HIGH", "URGENT")
 def _require_title(title: str | None) -> str:
     if title is not None:
         return title
-    if sys.stdin.isatty():
+    if output.is_interactive():
         return typer.prompt("Task title")
-    output.die("--title is required when stdin is not a TTY", output.EXIT_USAGE)
+    output.die("--title is required in non-interactive mode", output.EXIT_USAGE)
     raise AssertionError("unreachable")
 
 

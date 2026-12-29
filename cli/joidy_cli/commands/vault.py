@@ -20,9 +20,9 @@ vault_app = typer.Typer(
 def _require_repo_url(repo_url: str | None) -> str:
     if repo_url is not None:
         return repo_url
-    if sys.stdin.isatty():
+    if output.is_interactive():
         return typer.prompt("Repository URL")
-    output.die("--repo-url is required when stdin is not a TTY", output.EXIT_USAGE)
+    output.die("--repo-url is required in non-interactive mode", output.EXIT_USAGE)
     raise AssertionError("unreachable")
 
 
@@ -81,7 +81,8 @@ def unlink(
         token=token,
     )
     output.confirm(f"Remove the git link for vault '{vault_id}'?", yes=flags.yes)
-    flags.emit(client_mod.call(flags.client(), "DELETE", "/vault/git/link", params={"vault_id": vault_id}))
+    result = client_mod.call(flags.client(), "DELETE", "/vault/git/link", params={"vault_id": vault_id})
+    flags.emit(result if result is not None else {"status": "deleted", "vault_id": vault_id})
 
 
 @vault_app.command("status")
@@ -193,9 +194,9 @@ def commit(
 def _require_repo_name(name: str | None) -> str:
     if name is not None:
         return name
-    if sys.stdin.isatty():
+    if output.is_interactive():
         return typer.prompt("Repository name")
-    output.die("--name is required when stdin is not a TTY", output.EXIT_USAGE)
+    output.die("--name is required in non-interactive mode", output.EXIT_USAGE)
     raise AssertionError("unreachable")
 
 

@@ -21,6 +21,10 @@ def export_notes(
     ctx: typer.Context,
     fmt: Annotated[str, typer.Option("--format", "-f", help="Export format: markdown, html, or zip.")] = "markdown",
     out: Annotated[Path | None, typer.Option("--out", help="Write export bytes to a file path.")] = None,
+    raw: Annotated[
+        bool,
+        typer.Option("--raw", help="Write the raw export body to stdout even when JSON is the resolved format."),
+    ] = False,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -44,7 +48,8 @@ def export_notes(
         flags.emit({"status": "ok", "format": f, "path": str(out), "bytes": len(raw_bytes)})
         return
     text = raw_bytes.decode("utf-8", errors="replace")
-    if flags.json or flags.jq is not None or flags.output_format == "json":
+    mode = output.resolve_format(json_mode=flags.json or flags.jq is not None, output_format=flags.output_format)
+    if not raw and mode == "json":
         flags.emit({"format": f, "bytes": len(raw_bytes), "content": text})
     else:
         typer.echo(text)

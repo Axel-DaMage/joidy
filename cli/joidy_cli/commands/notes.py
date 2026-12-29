@@ -20,9 +20,9 @@ notes_app = typer.Typer(
 def _require_title(title: str | None) -> str:
     if title is not None:
         return title
-    if sys.stdin.isatty():
+    if output.is_interactive():
         return typer.prompt("Title")
-    output.die("--title is required when stdin is not a TTY", output.EXIT_USAGE)
+    output.die("--title is required in non-interactive mode", output.EXIT_USAGE)
     raise AssertionError("unreachable")
 
 
@@ -31,7 +31,7 @@ def _read_content(content: str | None) -> str:
         return sys.stdin.read()
     if content is not None:
         return content
-    if sys.stdin.isatty() and sys.stdout.isatty():
+    if output.is_interactive():
         return typer.prompt("Content", default="", show_default=False)
     return ""
 

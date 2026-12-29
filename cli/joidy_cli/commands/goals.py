@@ -8,7 +8,6 @@ ROLLOVER/SNOWBALL fail configs.
 
 from __future__ import annotations
 
-import sys
 from typing import Annotated
 
 import typer
@@ -41,9 +40,9 @@ def _choice(name: str, value: str | None, allowed: list[str]) -> str | None:
 def _require_title(title: str | None) -> str:
     if title is not None:
         return title
-    if sys.stdin.isatty():
+    if output.is_interactive():
         return typer.prompt("Title")
-    output.die("--title is required when stdin is not a TTY", output.EXIT_USAGE)
+    output.die("--title is required in non-interactive mode", output.EXIT_USAGE)
     raise AssertionError("unreachable")
 
 

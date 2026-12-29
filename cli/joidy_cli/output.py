@@ -221,13 +221,14 @@ def emit(
 def confirm(prompt: str, *, yes: bool = False) -> None:
     """Gate a destructive action behind a confirmation.
 
-    ``--yes`` skips the prompt. When stdin is not a TTY the prompt cannot be
-    shown, so the operation aborts with a usage error unless ``--yes`` was
-    given — same contract as ``gh``/``vercel``.
+    ``--yes`` skips the prompt. When stdin or stdout is not a TTY the prompt
+    cannot be shown without leaking text into the pipe, so the operation
+    aborts with a usage error unless ``--yes`` was given — same contract as
+    ``gh``/``vercel``.
     """
     if yes:
         return
-    if not sys.stdin.isatty():
+    if not is_interactive():
         die(
             "confirmation required; pass --yes in non-interactive mode",
             EXIT_USAGE,
