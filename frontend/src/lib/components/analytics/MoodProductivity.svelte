@@ -10,6 +10,7 @@
   import { ensureMoodLoaded, todayMood } from '$lib/stores/mood';
   import { parseLocalDate } from '$lib/utils/date';
   import { getLocale } from '$lib/stores/locale';
+  import { arrowDelta, focusMark, isActivation, markPos } from './chartA11y';
   import { t } from 'svelte-i18n';
 
   // Mood × productivity scatter (#1499): x = mood score (1–5, jittered so
@@ -87,11 +88,28 @@
   // ── Hover ──────────────────────────────────────────────────────────────────
   let wrapEl = $state<HTMLDivElement | null>(null);
   let tip = $state<{ x: number; y: number; pt: Pt } | null>(null);
+  // Roving tabindex (#2289): the latest point is the scatter's only Tab stop;
+  // arrow keys move across points.
+  let focusPt = $state<number | null>(null);
 
-  function onDot(e: MouseEvent, pt: Pt) {
+  function onDot(e: MouseEvent | FocusEvent | KeyboardEvent, pt: Pt) {
     if (!wrapEl) return;
-    const rect = wrapEl.getBoundingClientRect();
-    tip = { x: e.clientX - rect.left, y: e.clientY - rect.top, pt };
+    const { x, y } = markPos(e, wrapEl);
+    tip = { x, y, pt };
+  }
+
+  function onKey(e: KeyboardEvent, i: number, pt: Pt) {
+    if (isActivation(e)) {
+      e.preventDefault();
+      if (tip?.pt === pt) tip = null;
+      else onDot(e, pt);
+      return;
+    }
+    const delta = arrowDelta(e);
+    if (!delta) return;
+    e.preventDefault();
+    const target = Math.min(pts.length - 1, Math.max(0, i + delta));
+    focusMark(wrapEl, `.mp-dot[data-i="${target}"]`);
   }
 </script>
 
@@ -112,7 +130,7 @@
 
   <div class="mp-wrap" bind:this={wrapEl} bind:clientWidth={W} bind:clientHeight={H}>
     {#if W > 0 && H > 0}
-      <svg width={W} height={H} role="img" aria-label={$t('analyticsPage.slides.mood')}>
+      <svg width={W} height={H} role="group" aria-label={$t('analyticsPage.slides.mood')}>
         {#each yTicks as tv (tv)}
           <line x1={M.left} x2={W - M.right} y1={y(tv)} y2={y(tv)} class="grid-line" />
           {#if hasData}
@@ -140,16 +158,31 @@
             />
           {/each}
           {#each pts as pt, i (pt.date)}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <circle
               cx={x(pt.mx)}
               cy={y(pt.xp)}
               r="4"
               class={['mp-dot', { hovered: tip?.pt === pt }]}
               style:--i={i}
+              data-i={i}
+              role="button"
+              tabindex={(focusPt ?? pts.length - 1) === i ? 0 : -1}
+              aria-label={$t('analyticsPage.a11y.moodPoint', {
+                values: {
+                  date: dateFmt.format(parseLocalDate(pt.date)),
+                  mood: pt.mood,
+                  xp: pt.xp.toLocaleString(),
+                },
+              })}
               onmouseenter={(e) => onDot(e, pt)}
               onmousemove={(e) => onDot(e, pt)}
               onmouseleave={() => (tip = null)}
+              onfocus={(e) => {
+                focusPt = i;
+                onDot(e, pt);
+              }}
+              onblur={() => (tip = null)}
+              onkeydown={(e) => onKey(e, i, pt)}
             />
           {/each}
         {:else}
@@ -242,9 +275,14 @@
     animation: mp-fade 0.4s ease both;
     animation-delay: calc(var(--i) * 12ms);
   }
-  .mp-dot.hovered {
+  .mp-dot.hovered,
+  .mp-dot:focus-visible {
     r: 6;
     fill: var(--xp);
+  }
+  .mp-dot:focus-visible {
+    outline: 1px solid var(--text-secondary);
+    outline-offset: 1px;
   }
   .mp-mean {
     stroke: var(--text-secondary);
