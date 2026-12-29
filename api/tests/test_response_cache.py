@@ -7,6 +7,7 @@ module-level helpers (clear_api_caches, get_cache_stats) directly.
 import sys
 import types
 import unittest
+from unittest.mock import patch
 
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
@@ -23,6 +24,47 @@ from services.response_cache import (
     register_cache_clearer,
     ttl_cache,
 )
+
+
+def _fake_monotonic(start: float | None = None) -> list[float]:
+    """Controllable clock for ``services.response_cache.monotonic`` (#2332).
+
+    The cache reads ``monotonic()`` at lookup and store time; patching the
+    module attribute with ``lambda: fake[0]`` lets a test jump the clock past
+    the TTL instead of sleeping on wall-clock scheduler jitter. Returns the
+    mutable single-element holder — advance it by adding seconds.
+    """
+    return [response_cache_module.monotonic() if start is None else start]
+
+
+def _tracked_in_flight(target_waiters: int) -> tuple:
+    """Build an ``_InFlight`` subclass that signals when followers attach.
+
+    Followers of a coalesced call block on ``flight.event.wait()`` — counting
+    those waiters lets a test know *deterministically* that N followers are
+    queued behind the leader, replacing the old 50ms "hope they attached"
+    sleeps (#2332). Returns ``(all_attached_event, cls)``; patch
+    ``response_cache_module._InFlight`` with ``cls``.
+    """
+    import threading
+
+    attached = threading.Event()
+    count = [0]
+
+    class _TrackedInFlight(response_cache_module._InFlight):
+        def __init__(self) -> None:
+            super().__init__()
+            real_wait = self.event.wait
+
+            def _counting_wait(timeout=None):
+                count[0] += 1
+                if count[0] >= target_waiters:
+                    attached.set()
+                return real_wait(timeout)
+
+            self.event.wait = _counting_wait
+
+    return attached, _TrackedInFlight
 
 
 class TTLCacheHitMissTest(unittest.TestCase):
@@ -150,14 +192,15 @@ class TTLCacheExpiryTest(unittest.TestCase):
             calls.append(x)
             return x
 
-        func(1)
-        self.assertEqual(len(calls), 1)
-        # Wait for TTL to expire.
-        import time
-
-        time.sleep(0.1)
-        func(1)  # expired → re-execute
-        self.assertEqual(len(calls), 2)
+        # Injected clock: jump past the TTL deterministically instead of
+        # sleeping 0.1s on wall-clock scheduler jitter (#2332).
+        fake_now = _fake_monotonic()
+        with patch.object(response_cache_module, "monotonic", lambda: fake_now[0]):
+            func(1)
+            self.assertEqual(len(calls), 1)
+            fake_now[0] += 1.0  # >> ttl_seconds=0.05 → entry is stale
+            func(1)  # expired → re-execute
+            self.assertEqual(len(calls), 2)
 
     def test_ttl_not_expired_within_window(self):
         cache = _TTLCache(ttl_seconds=60.0)
@@ -343,14 +386,15 @@ class TTLCacheEvictionTest(unittest.TestCase):
             calls.append(x)
             return x
 
-        func(1)
-        import time
-
-        time.sleep(0.1)  # entry 1 now stale
-        func(2)
-        func(3)  # at capacity, but 1 is stale → evict stale
-        stats = cache.stats.snapshot()
-        self.assertGreaterEqual(stats["evictions"], 1)
+        # Injected clock: entry 1 goes stale deterministically (#2332).
+        fake_now = _fake_monotonic()
+        with patch.object(response_cache_module, "monotonic", lambda: fake_now[0]):
+            func(1)
+            fake_now[0] += 1.0  # entry 1 now stale
+            func(2)
+            func(3)  # at capacity, but 1 is stale → evict stale
+            stats = cache.stats.snapshot()
+            self.assertGreaterEqual(stats["evictions"], 1)
 
 
 class TTLCacheSingleFlightTest(unittest.TestCase):
@@ -377,15 +421,17 @@ class TTLCacheSingleFlightTest(unittest.TestCase):
             release.wait(timeout=5.0)
             return x * 10
 
-        with ThreadPoolExecutor(max_workers=n) as pool:
-            futures = [pool.submit(expensive, 7) for _ in range(n)]
-            self.assertTrue(started.wait(timeout=5.0))
-            # Give the other workers a brief moment to enqueue behind the leader.
-            import time
-
-            time.sleep(0.05)
-            release.set()
-            results = [f.result(timeout=5.0) for f in futures]
+        attached, tracked = _tracked_in_flight(n - 1)
+        with patch.object(response_cache_module, "_InFlight", tracked):
+            with ThreadPoolExecutor(max_workers=n) as pool:
+                leader = pool.submit(expensive, 7)
+                self.assertTrue(started.wait(timeout=5.0))
+                # The leader is provably in-flight; wait until every follower
+                # has attached to its flight — deterministic, no sleep (#2332).
+                futures = [leader] + [pool.submit(expensive, 7) for _ in range(n - 1)]
+                self.assertTrue(attached.wait(timeout=5.0))
+                release.set()
+                results = [f.result(timeout=5.0) for f in futures]
 
         self.assertEqual(results, [70] * n)
         self.assertEqual(call_count, 1)
@@ -431,18 +477,22 @@ class TTLCacheSingleFlightTest(unittest.TestCase):
                 raise RuntimeError("boom")
             return x + 1
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            futures = [pool.submit(flaky, 5) for _ in range(4)]
-            self.assertTrue(started.wait(timeout=5.0))
-            import time
-
-            time.sleep(0.05)
-            release.set()
-            errors = []
-            for f in futures:
-                with self.assertRaises(RuntimeError) as ctx:
-                    f.result(timeout=5.0)
-                errors.append(str(ctx.exception))
+        attached, tracked = _tracked_in_flight(3)
+        with patch.object(response_cache_module, "_InFlight", tracked):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                leader = pool.submit(flaky, 5)
+                self.assertTrue(started.wait(timeout=5.0))
+                # Wait until all 3 followers are attached to the leader's
+                # flight before letting it fail — otherwise a late follower
+                # could become a second leader and re-run the callable (#2332).
+                futures = [leader] + [pool.submit(flaky, 5) for _ in range(3)]
+                self.assertTrue(attached.wait(timeout=5.0))
+                release.set()
+                errors = []
+                for f in futures:
+                    with self.assertRaises(RuntimeError) as ctx:
+                        f.result(timeout=5.0)
+                    errors.append(str(ctx.exception))
 
         self.assertEqual(errors, ["boom"] * 4)
         self.assertEqual(attempts, 1)
@@ -467,18 +517,21 @@ class TTLCacheSingleFlightTest(unittest.TestCase):
                 release.wait(timeout=5.0)
             return (x, seen)
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            f1 = pool.submit(read_value, "k")
-            self.assertTrue(started.wait(timeout=5.0))
-            f2 = pool.submit(read_value, "k")
-            import time
-
-            time.sleep(0.05)
-            version = 2
-            read_value.cache_clear()
-            release.set()
-            self.assertEqual(f1.result(timeout=5.0), ("k", 1))
-            self.assertEqual(f2.result(timeout=5.0), ("k", 1))
+        attached, tracked = _tracked_in_flight(1)
+        with patch.object(response_cache_module, "_InFlight", tracked):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f1 = pool.submit(read_value, "k")
+                self.assertTrue(started.wait(timeout=5.0))
+                f2 = pool.submit(read_value, "k")
+                # f2 must be attached to the leader's flight BEFORE the clear:
+                # after in_flight.clear() a late f2 would become a new leader
+                # and observe version 2 — deterministic attach, no sleep (#2332).
+                self.assertTrue(attached.wait(timeout=5.0))
+                version = 2
+                read_value.cache_clear()
+                release.set()
+                self.assertEqual(f1.result(timeout=5.0), ("k", 1))
+                self.assertEqual(f2.result(timeout=5.0), ("k", 1))
 
         # Pre-clear value was not cached, so next call observes version 2.
         self.assertEqual(read_value("k"), ("k", 2))
