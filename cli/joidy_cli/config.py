@@ -121,9 +121,27 @@ def get_token(cli_value: str | None = None) -> tuple[str | None, str]:
     return None, "none"
 
 
-def store_token(token: str, api_url: str | None = None) -> Path:
+def get_refresh_token() -> str | None:
+    """Stored refresh token from ``[auth].refresh_token`` (config file only).
+
+    There is intentionally no env/flag override: refresh tokens are long-lived
+    session credentials written by ``auth login``/``auth refresh``, not
+    per-invocation overrides like ``JOIDY_TOKEN``.
+    """
+    return (load().get("auth") or {}).get("refresh_token")
+
+
+def store_token(token: str, api_url: str | None = None, refresh_token: str | None = None) -> Path:
     cfg = load()
-    cfg.setdefault("auth", {})["token"] = token
+    auth = cfg.setdefault("auth", {})
+    auth["token"] = token
+    if refresh_token:
+        auth["refresh_token"] = refresh_token
+    else:
+        # A new session established without a refresh token must not inherit a
+        # stale one from a previous login — it would rotate/revoke the wrong
+        # token family on `auth refresh`/`auth logout`.
+        auth.pop("refresh_token", None)
     if api_url:
         cfg.setdefault("api", {})["url"] = api_url
     return save(cfg)
@@ -137,5 +155,7 @@ def store_api_url(api_url: str) -> Path:
 
 def clear_token() -> Path:
     cfg = load()
-    cfg.setdefault("auth", {}).pop("token", None)
+    auth = cfg.setdefault("auth", {})
+    auth.pop("token", None)
+    auth.pop("refresh_token", None)
     return save(cfg)
