@@ -39,7 +39,7 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 3 | [Base de Datos](database.md) | Esquema de tablas, modelos ORM, migraciones, índices |
 | 4 | [Frontend](frontend.md) | Rutas, componentes, stores, API client, estilos |
 | 5 | [Worker](worker.md) | Vault watcher, daily writer, tareas asíncronas |
-| 6 | [AI Service](ai-service.md) | Embeddings, clasificación, RAG, Gemini |
+| 6 | [AI Service](ai-service.md) | Embeddings, clasificación, RAG, chat — multiproveedor (Gemini, OpenAI, Anthropic, Cohere, Ollama, OpenRouter) |
 | 7 | [Configuración](configuration.md) | Variables de entorno, archivos de config |
 | 8 | [Gamificación](gamification.md) | XP, niveles, rachas, planta, milestones |
 | 9 | [Desarrollo](development.md) | Guía para desarrolladores |
@@ -57,12 +57,17 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 16 | [Real-Time & Security](realtime-security.md) | WebSockets, error handling, rate limiting, seguridad |
 | 17 | [Cumplimiento de Seguridad](security-compliance.md) | Autoevaluación CRA (UE 2024/2847) y EU AI Act, política de vulnerabilidades, gap assessment |
 | 18 | [Desktop](desktop.md) | App de escritorio Tauri 2 (Linux/Windows), instalación, auto-actualización y firma |
+| 19 | [Transparencia de IA](ai-transparency.md) | Qué datos salen del despliegue hacia cada proveedor de IA, cuándo y por qué (EU AI Act) |
+| 20 | [Pipeline CI](ci-pipeline.md) | Política del pipeline de CI: workflows, gates, concurrencia |
+| 21 | [Rollback de Release](rollback.md) | Runbook de backup pre-release y rollback de un release |
+| 22 | [SBOM y Licencias](sbom.md) | SBOMs SPDX/CycloneDX y licencias de terceros publicados por release |
+| 23 | [Marcas Registradas](TRADEMARKS.md) | Marcas de terceros mencionadas en la interfaz y su uso |
 
 ### Architecture Decision Records
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 19 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
+| 24 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
 
 ---
 
@@ -90,6 +95,7 @@ powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 | API | 8000 | FastAPI | Backend REST |
 | AI Service | 8002 | FastAPI | Embeddings y clasificación |
 | Worker | 8001 | Python asyncio | Tareas background |
+| Yjs | 8003 | Node.js + Yjs | Edición colaborativa en tiempo real |
 
 ---
 

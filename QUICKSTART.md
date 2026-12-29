@@ -196,7 +196,7 @@ joidy down     # Windows/CLI
 ```bash
 make dev        # levanta todo
 make logs       # ver logs en tiempo real
-make test       # test-api + test-ai + test-frontend + svelte-check (frontend)
+make test       # test-api + test-ai + test-worker + test-cli + test-frontend + svelte-check (frontend)
 make migrate    # aplica migraciones de base de datos
 ```
 
@@ -209,11 +209,14 @@ graph LR
     API[API 8000<br/>FastAPI]
     AI[AI 8002<br/>FastAPI]
     Worker[Worker 8001<br/>asyncio]
+    YJS[Yjs 8003<br/>Node + Yjs]
     DB[(PostgreSQL 16 + pgvector)]
     Vault[Obsidian Vault]
 
     User --> FE
     FE --> API
+    FE --> YJS
+    YJS --> API
     API --> DB
     API --> AI
     API --> Worker
@@ -226,8 +229,9 @@ graph LR
 ```
 .
 ├── api/              # FastAPI: REST, auth, gamificación, integraciones
-├── ai-service/       # Servicio de embeddings/clasificación con Gemini
-├── worker/           # Tareas en background: sync vault, daily writes
+├── ai-service/       # Servicio IA multiproveedor (embeddings/clasificación/RAG/chat)
+├── worker/           # Tareas en background: sync vault, daily writes, git sync
+├── yjs/              # Servidor WebSocket Yjs: edición colaborativa en tiempo real
 ├── frontend/         # SvelteKit + Vite
 ├── cli/              # CLI `joidy` (install, up, backup, idle…)
 ├── desktop/          # Shell de escritorio Tauri 2
