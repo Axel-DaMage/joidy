@@ -15,7 +15,6 @@ import json
 import logging
 from datetime import UTC, date, datetime, timedelta
 
-from fastapi import HTTPException
 from models.calendar_task import CalendarTask
 from models.daily_session import (
     CLOSE_MODE_AUTO,
@@ -30,6 +29,13 @@ from models.gamification import XPEvent
 from models.goal import Goal, GoalState
 from repositories import ConfigRepository
 from services import personal_streak_service as _streak_service
+from services.exceptions import (
+    RitualFutureDayCloseError,
+    RitualPlanGoalNotFound,
+    RitualPlanGoalNotPlannable,
+    RitualPlanTaskNotFound,
+    RitualSessionNotFound,
+)
 from services.gamification_engine import award_ritual_event
 from services.timezone_utils import get_ritual_cutoff_hour, get_ritual_day
 from sqlalchemy.exc import IntegrityError
@@ -265,17 +271,16 @@ def _validate_plan(
     for goal_id in goal_ids:
         goal = goals.get(goal_id)
         if goal is None:
-            raise HTTPException(status_code=422, detail=f"Goal {goal_id} does not exist")
+            raise RitualPlanGoalNotFound(detail=f"Goal {goal_id} does not exist")
         if goal.state not in _PLANNABLE_GOAL_STATES:
-            raise HTTPException(
-                status_code=422,
+            raise RitualPlanGoalNotPlannable(
                 detail=f"Goal {goal_id} is not plannable (state={goal.state.value})",
             )
     if light:
         existing_tasks = {task.id for task in db.query(CalendarTask).filter(CalendarTask.id.in_(light)).all()}
         for task_id in light:
             if task_id not in existing_tasks:
-                raise HTTPException(status_code=422, detail=f"Light task {task_id} does not exist")
+                raise RitualPlanTaskNotFound(detail=f"Light task {task_id} does not exist")
     return {
         "primary_goal_id": primary_goal_id,
         "secondary_goal_ids": secondary,
@@ -383,14 +388,14 @@ def close_session(
     ritual_day = get_ritual_day()
     target_day = ritual_day if day is None else day
     if target_day > ritual_day:
-        raise HTTPException(status_code=422, detail="Cannot close a future ritual day")
+        raise RitualFutureDayCloseError()
     if target_day == ritual_day:
         session = get_or_create_session(db, user_id, target_day)
         _bulk_auto_close_stale(db, user_id, ritual_day)
     else:
         past = _get_session(db, user_id, target_day)
         if past is None:
-            raise HTTPException(status_code=404, detail="No ritual session for that day")
+            raise RitualSessionNotFound()
         session = past
     if session.closed_at is None:
         session.closed_at = datetime.now(UTC)
