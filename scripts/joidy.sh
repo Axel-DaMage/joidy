@@ -737,6 +737,18 @@ resolve_ports() {
   api_def=$(read_port API_PORT 8000)
   frontend_def=$(read_port FRONTEND_PORT 3000)
 
+  # Validate before any arithmetic (#2358): a non-numeric value (API_PORT=abc
+  # resolves to 0 in $((...)); "80 00" is an arithmetic syntax error that
+  # aborts mid-`up` under set -e) must die here with a clear message.
+  case "$api_def" in ''|*[!0-9]*)
+    print_err "Invalid API_PORT '$api_def' — must be a numeric port (e.g. 8000)."
+    exit 1 ;;
+  esac
+  case "$frontend_def" in ''|*[!0-9]*)
+    print_err "Invalid FRONTEND_PORT '$frontend_def' — must be a numeric port (e.g. 3000)."
+    exit 1 ;;
+  esac
+
   RESOLVED_PORTS=()
   local api frontend
   api=$(find_free_port "$api_def") || {
@@ -1392,7 +1404,13 @@ cmd_idle_run() {
         idle_do_sleep "$hibernate_db"
       fi
     fi
-    sleep "$poll_s" || true
+    # Foreground `sleep` would delay the TERM/INT trap until it returns —
+    # `joidy idle disable` and systemd stop then wait out the whole poll
+    # interval before escalating to kill -9. Run it in the background so
+    # `wait` is interrupted and the trap fires immediately (#2358; same
+    # idiom as db_backup_loop.sh's sleep_interruptible).
+    sleep "$poll_s" &
+    wait "$!" 2>/dev/null || true
   done
 }
 
@@ -1688,14 +1706,30 @@ DOCTOR_JSON=0
 DOCTOR_FAILED=0
 DOCTOR_RESULTS=()
 
+# Escape a string for embedding inside a JSON string literal: backslashes and
+# quotes first, then the named control escapes \n \r \t, then strip any other
+# control characters (<0x20, DEL) that JSON forbids raw. A detail carrying a
+# newline or tab (an env path, find output with odd filenames) must not
+# produce unparseable output for agent consumers (#2358).
+json_escape() {
+  local s="$1"
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  s=${s//$'\t'/\\t}
+  s=$(printf '%s' "$s" | tr -d '\000-\010\013\014\016-\037\177')
+  printf '%s' "$s"
+}
+
 doctor_check() {
   # $1 name, $2 status(ok|warn|fail), $3 detail, $4 fix hint (optional)
   local name="$1" status="$2" detail="$3" fix="${4:-}"
   [ "$status" = "fail" ] && DOCTOR_FAILED=1
   if [ "$DOCTOR_JSON" = "1" ]; then
     local d f
-    d=${detail//\\/\\\\}; d=${d//\"/\\\"}
-    f=${fix//\\/\\\\}; f=${f//\"/\\\"}
+    d=$(json_escape "$detail")
+    f=$(json_escape "$fix")
     DOCTOR_RESULTS+=("{\"check\":\"$name\",\"status\":\"$status\",\"detail\":\"$d\",\"fix\":\"$f\"}")
     return 0
   fi
