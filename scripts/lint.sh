@@ -2,7 +2,7 @@
 # Host-side lint parity with CI (.github/workflows/ci.yml) — no Docker needed.
 #
 # Runs the same cheap gates the api-lint / security / frontend-check jobs use:
-#   1. python -m compileall api ai-service worker          (syntax)
+#   1. python -m compileall api ai-service worker cli      (syntax)
 #   2. ruff check + ruff format --check                    (lint + format)
 #   3. ruff version sync — .pre-commit-config.yaml rev must match the ruff
 #      pin in requirements-dev.txt (#1586; always runs, no tools needed)
@@ -15,7 +15,8 @@
 #      always runs, no tools needed)
 #   7. mypy — one invocation per service                   (typecheck)
 #   8. bandit -lll -iii (tests excluded, like CI)          (security)
-#   9. npm run check (svelte-check) if frontend deps exist (typecheck)
+#   9. npm run check (svelte-check) + npm run lint (eslint)
+#      if frontend deps exist                            (typecheck + lint)
 #  10. scripts/check_docs.py                               (docs drift)
 #  11. scripts/check_i18n.py                               (i18n hygiene, #2119)
 #
@@ -92,7 +93,7 @@ BANDIT="$(find_tool bandit || true)"
 # ── 1. Syntax (always runs — this is the old `make lint` behavior) ──────────
 gate "compileall — Python syntax"
 if [ -n "$PYTHON" ]; then
-    run "$PYTHON" -m compileall -q api ai-service worker \
+    run "$PYTHON" -m compileall -q api ai-service worker cli \
         && echo -e "${GREEN}✓${NC} compileall passed"
 else
     skip "python3 not found — cannot run even the syntax check"
@@ -101,9 +102,9 @@ fi
 # ── 2. Ruff (same invocations as the api-lint CI job) ───────────────────────
 gate "ruff check + ruff format --check"
 if [ -n "$RUFF" ]; then
-    run "$RUFF" check api ai-service worker \
+    run "$RUFF" check api ai-service worker cli \
         && echo -e "${GREEN}✓${NC} ruff check passed"
-    run "$RUFF" format --check api ai-service worker \
+    run "$RUFF" format --check api ai-service worker cli \
         && echo -e "${GREEN}✓${NC} ruff format --check passed"
 else
     skip "ruff not installed (pip install -r requirements-dev.txt)"
@@ -166,10 +167,15 @@ else
     skip "bandit not installed (pip install -r requirements-dev.txt)"
 fi
 
-# ── 9. Frontend typecheck (same as the frontend-check CI job) ───────────────
-gate "frontend — npm run check (svelte-check)"
+# ── 9. Frontend typecheck + eslint (same as the frontend-check CI job) ──────
+gate "frontend — npm run check (svelte-check) + npm run lint (eslint)"
 if [ -d "$PROJECT_ROOT/frontend/node_modules" ] && command -v npm >/dev/null 2>&1; then
     (cd frontend && npm run check)
+    if [ "$?" -ne 0 ]; then
+        FAILED=1
+    fi
+    RAN=$((RAN + 1))
+    (cd frontend && npm run lint)
     if [ "$?" -ne 0 ]; then
         FAILED=1
     fi
