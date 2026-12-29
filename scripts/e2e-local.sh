@@ -82,8 +82,10 @@ sed -i \
     -e 's|^OBSIDIAN_VAULT_PATH=.*|OBSIDIAN_VAULT_PATH=./data/vault|' \
     "$ENV_FILE"
 {
-    # Same values boot-joidy-stack writes, plus the deterministic e2e login.
-    echo "AUTH_PASSWORD=joidy-e2e-ci"
+    # Same values boot-joidy-stack writes, plus the deterministic e2e login
+    # (bcrypt hash of "joidy-e2e-ci" — AUTH_PASSWORD is bcrypt-only, #2246;
+    # $$ is the compose/.env escape for a literal $).
+    echo 'AUTH_PASSWORD=$$2b$$12$$Zxl8DNz31tv9zOj4jMo.sOMPTtWJbWAn.mcbzNqWGdf2DitUTB0si'
     echo "UID=$(id -u)"
     echo "GID=$(id -g)"
     echo "GIT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo local)"

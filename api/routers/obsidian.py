@@ -105,6 +105,7 @@ def _verify_access(request: Request, db: Session) -> str:
     token = auth_header.removeprefix("Bearer ").strip()
     if get_current_user_id(token) is None:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return provided
 
 
 def _conflict_writes_allowed(secret: str) -> bool:

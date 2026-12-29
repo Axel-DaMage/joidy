@@ -763,7 +763,9 @@ async def register_gmail_watch(
     503 when ``GOOGLE_GMAIL_PUBSUB_TOPIC`` is unset — the polling paths
     (``GET /messages?since=`` and ``GET /history``) remain available."""
     account = await _resolve_account(db, user or 1, account_id)
-    access_token = await _scoped_token(db, "read", account)
+    if account is None:
+        raise HTTPException(status_code=401, detail="Google no está conectado")
+    access_token = await _account_token(db, account, "read")
     try:
         return await gms.register_watch(db, access_token, label_ids=_parse_label_ids(label_ids), account=account)
     except gms.GmailWatchNotConfigured as exc:
@@ -787,7 +789,7 @@ async def gmail_watch_status(
     account = await _resolve_account(db, user or 1, account_id)
     return {
         "configured": gms.watch_configured(),
-        "state": await asyncio.to_thread(gms.get_watch_state, account),
+        "state": await asyncio.to_thread(gms.get_watch_state, account) if account is not None else None,
     }
 
 
@@ -799,7 +801,9 @@ async def stop_gmail_watch(
 ) -> Any:
     """Stop push notifications (users.stop) and clear the stored state."""
     account = await _resolve_account(db, user or 1, account_id)
-    access_token = await _scoped_token(db, "read", account)
+    if account is None:
+        raise HTTPException(status_code=401, detail="Google no está conectado")
+    access_token = await _account_token(db, account, "read")
     try:
         return await gms.stop_watch(db, access_token, account=account)
     except gms.GmailReconsentRequired as exc:

@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-291 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
+289 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -328,7 +328,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/google/calendars` | JWT | List Google Calendars. Uses the stored token. | — | — | — |
 | GET | `/integrations/google/calendars/{calendar_id}/events` | JWT | List events from a Google Calendar. Uses the stored token. | — | — | — |
 | GET | `/integrations/google/tasks` | JWT | List Google Tasks lists. Uses the stored token. | — | — | — |
-| GET | `/integrations/google/gmail` | JWT | List recent Gmail message summaries. Uses the stored token. Bare id/threadId stubs are hydrated with real metadata fields — same fix as the dedicated gmail router (#1458). | `max_results` | — | — |
+| GET | `/integrations/google/gmail` | JWT | List recent Gmail message summaries. Bare id/threadId stubs are hydrated with real metadata fields — same fix as the dedicated gmail router (#1458). | `max_results` | — | — |
 | GET | `/integrations/google/contacts` | JWT | List Google Contacts. Uses the stored token. | `page_size` | — | — |
 | GET | `/integrations/google/calendar/status` | JWT | Sync status: last run, cached calendars and event count. | — | — | — |
 | POST | `/integrations/google/calendar/sync` | JWT | Send queued task changes to Google, then sync all selected calendars into the local cache. | — | — | `GoogleCalendarSyncResult` |

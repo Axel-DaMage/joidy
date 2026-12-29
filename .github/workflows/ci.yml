@@ -453,7 +453,7 @@ jobs:
         run: |
           cp ../.env.example ../.env
           {
-            echo "AUTH_PASSWORD=ci-populated-password"
+            echo 'AUTH_PASSWORD=$$2b$$12$$x6k4PT0Ee1rPBskp4z//BumjoYD6m9SZVoVFSvH5GFyR1XIggDpR.'
             echo "SECRET_KEY=ci-populated-secret-key"
             echo "OBSIDIAN_WEBHOOK_SECRET=ci-populated-webhook-secret"
             echo "POSTGRES_PASSWORD=joidy"
@@ -737,7 +737,7 @@ jobs:
       - name: Boot dev stack and verify API health
         uses: ./.github/actions/boot-joidy-stack
         with:
-          extra-env: AUTH_PASSWORD=joidy-ci-smoke
+          extra-env: AUTH_PASSWORD=$$2b$$12$$JkjbIF6VkKXzjqhYTxC4MOZeav.KeM9xI6hAgBFSsYM0AmLF4AvCi
 
       - name: Set up Python for CLI live smoke test
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1031,7 +1031,7 @@ jobs:
         uses: ./.github/actions/boot-joidy-stack
         with:
           extra-env: |
-            AUTH_PASSWORD=joidy-e2e-ci
+            AUTH_PASSWORD=$$2b$$12$$Zxl8DNz31tv9zOj4jMo.sOMPTtWJbWAn.mcbzNqWGdf2DitUTB0si
           extra-compose-file: docker-compose.e2e-ci.yml
 
       # Browsers are version-pinned by package-lock — caching the browser
