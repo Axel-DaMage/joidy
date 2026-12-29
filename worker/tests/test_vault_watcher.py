@@ -1162,3 +1162,143 @@ class TestRebuildDerivedFailure(unittest.IsolatedAsyncioTestCase):
             # bulk_import kwarg (initial_scan's import does).
             live_calls = [c for c in mock_import.await_args_list if not c.kwargs.get("bulk_import")]
             assert any(c.args[0] == md for c in live_calls)
+
+
+class TestWatcherRetryDefects(unittest.IsolatedAsyncioTestCase):
+    """#2357: two retry-counter defects in watch_vault — an awatch crash that
+    exhausts max_retries must cancel the consumer task instead of orphaning
+    it, and the attempt counter must reset on every delivered batch so
+    intermittent failures separated by healthy periods never accumulate."""
+
+    def tearDown(self):
+        # Module-global fingerprint/event-log state must not leak between tests.
+        vault_watcher._unbind_event_log()
+        vault_watcher._fingerprints.clear()
+
+    @staticmethod
+    def _fast_sleep():
+        """Collapse exponential retry backoff (1→60s) to a single event-loop
+        yield so retries still let the consumer task get scheduled."""
+        real_sleep = asyncio.sleep
+
+        async def fast_sleep(_delay):
+            await real_sleep(0)
+
+        return fast_sleep
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_awatch_exhaustion_cancels_consumer_and_closes_log(self):
+        """#2357A: when awatch raises max_retries times consecutively the error
+        propagates to the supervisor, but the consumer must be cancelled — not
+        orphaned awaiting queue.get() — and queued-but-unprocessed events must
+        remain in the closed persistent log for the next startup."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            md = root / "queued.md"
+            md.write_text("queued", encoding="utf-8")
+
+            client = AsyncMock()
+            fake_httpx = MagicMock()
+            fake_httpx.AsyncClient.return_value.__aenter__.return_value = client
+
+            consumer_tasks: list[asyncio.Task] = []
+
+            async def idle_consume(*args):
+                consumer_tasks.append(asyncio.current_task())
+                # Never drains the queue: the queued event stays unprocessed
+                # so the crash path must leave it in the persistent log.
+                await asyncio.Event().wait()
+
+            awatch_calls = 0
+
+            async def scripted_awatch(*args, **kwargs):
+                nonlocal awatch_calls
+                awatch_calls += 1
+                if awatch_calls == 1:
+                    # First session delivers one event, then dies mid-stream;
+                    # every retry after that fails before yielding.
+                    yield {(Change.modified, str(md))}
+                raise RuntimeError("watcher boom")
+
+            real_log_cls = vault_watcher.PersistentEventLog
+            created_logs: list = []
+
+            def log_factory(*args, **kwargs):
+                inst = real_log_cls(*args, **kwargs)
+                created_logs.append(inst)
+                return inst
+
+            with (
+                patch.object(vault_watcher.settings, "vault_path", vault),
+                patch.object(vault_watcher.settings, "event_log_path", str(root / "events.db")),
+                patch("watchers.vault_watcher.httpx", fake_httpx),
+                patch("watchers.vault_watcher.awatch", scripted_awatch),
+                patch("watchers.vault_watcher.asyncio.sleep", self._fast_sleep()),
+                patch.object(vault_watcher, "initial_scan", new=AsyncMock()),
+                patch.object(vault_watcher, "_consume_vault_events", idle_consume),
+                patch.object(vault_watcher, "PersistentEventLog", log_factory),
+                self.assertRaises(RuntimeError),
+            ):
+                await vault_watcher.watch_vault()
+
+            # One delivered batch, then consecutive failures exhausted the
+            # 5-attempt budget and the error propagated.
+            assert awatch_calls == 5
+            # The consumer was cancelled, not orphaned on the dead queue.
+            assert consumer_tasks and consumer_tasks[0].cancelled()
+            # The event log was still closed.
+            assert created_logs and created_logs[0]._conn is None
+            # …and the unprocessed event survived in it — it is replayed on
+            # the next startup instead of being stranded in memory.
+            reopened = real_log_cls(str(root / "events.db"))
+            try:
+                assert reopened.pending() == [(str(md), Change.modified)]
+            finally:
+                reopened.close()
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_attempt_counter_resets_after_successful_batch(self):
+        """#2357B: intermittent awatch failures separated by a delivered batch
+        must not accumulate toward max_retries — only 5 CONSECUTIVE failures
+        exhaust the retry budget and propagate."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            md = root / "note.md"
+            md.write_text("note", encoding="utf-8")
+
+            client = AsyncMock()
+            fake_httpx = MagicMock()
+            fake_httpx.AsyncClient.return_value.__aenter__.return_value = client
+
+            # fail, fail, healthy-batch-then-fail (counter resets), then four
+            # consecutive failures to reach the ceiling again.
+            script = ["fail", "fail", "batch_fail", "fail", "fail", "fail", "fail"]
+            awatch_calls = 0
+
+            async def scripted_awatch(*args, **kwargs):
+                nonlocal awatch_calls
+                awatch_calls += 1
+                if script.pop(0) == "batch_fail":
+                    yield {(Change.modified, str(md))}
+                raise RuntimeError("watcher boom")
+
+            with (
+                patch.object(vault_watcher.settings, "vault_path", vault),
+                patch.object(vault_watcher.settings, "event_log_path", str(root / "events.db")),
+                patch("watchers.vault_watcher.httpx", fake_httpx),
+                patch("watchers.vault_watcher.awatch", scripted_awatch),
+                patch("watchers.vault_watcher.asyncio.sleep", self._fast_sleep()),
+                patch.object(vault_watcher, "initial_scan", new=AsyncMock()),
+                patch.object(vault_watcher, "import_or_update_note", new=AsyncMock(return_value=True)),
+                self.assertLogs("watchers.vault_watcher", level="ERROR") as logs,
+                self.assertRaises(RuntimeError),
+            ):
+                await vault_watcher.watch_vault()
+
+            # With the old `for attempt in range(max_retries)` the run would
+            # have died on call 5; the batch-delivered reset stretches it to 7.
+            assert awatch_calls == 7
+            # The counter visibly restarted at 1 after the healthy batch…
+            assert sum("attempt 1/5" in line for line in logs.output) == 2
+            # …and still reached the ceiling on consecutive failures.
+            assert sum("attempt 5/5" in line for line in logs.output) == 1
