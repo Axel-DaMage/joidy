@@ -6,6 +6,7 @@ creation, validation, ``auto_push=False``, partial-failure reporting (remote
 created, local init/push failed — no destructive auto-delete), and JWT auth.
 """
 
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -227,6 +228,26 @@ async def test_init_vault_repo_worker_unreachable_returns_structured_failure(tok
     assert "unreachable" in result["detail"].lower()
 
 
+@pytest.mark.asyncio
+async def test_init_vault_repo_worker_unreachable_logs_warning(token_mode, caplog):
+    """#2277: worker transport failures are logged (exception type, not the
+    transport message) instead of degrading silently."""
+    mock_client = AsyncMock()
+    mock_client.post.side_effect = httpx.ConnectError("connection refused")
+    cm = AsyncMock()
+    cm.__aenter__.return_value = mock_client
+    cm.__aexit__.return_value = False
+    with (
+        caplog.at_level(logging.WARNING, logger="services.github_service"),
+        patch("services.github_service.httpx.AsyncClient", return_value=cm),
+    ):
+        result = await gh_svc.init_vault_repo("https://github.com/alice/my-vault.git", "main")
+
+    assert result["ok"] is False
+    assert "ConnectError" in caplog.text
+    assert any(r.exc_info is not None for r in caplog.records)
+
+
 # ── Endpoint tests: POST /integrations/github/vault/init-repo ───────────
 
 
@@ -326,7 +347,14 @@ def test_init_repo_endpoint_org_and_auto_push_false(client, token_mode):
     assert mock_init.call_args.kwargs["commit_message"] == "First snapshot"
 
 
-def test_init_repo_endpoint_partial_failure_leaves_repo_in_place(client, token_mode):
+def test_init_repo_endpoint_partial_failure_returns_502_with_sanitized_detail(client, token_mode, caplog):
+    """#2277: a worker-side failure is a 502, not a 200 riding on ``ok: false``.
+
+    The created repo stays in place and the client still gets the
+    non-sensitive partial state under ``detail`` (failedStep enum + fixed
+    message), but the raw worker detail (git stderr, paths) is only logged
+    server-side.
+    """
     created = _created_repo("partial-vault", "alice")
     init_res = {
         "ok": False,
@@ -336,23 +364,54 @@ def test_init_repo_endpoint_partial_failure_leaves_repo_in_place(client, token_m
         "remote": "origin",
         "gitignoreCreated": True,
         "failedStep": "push",
-        "detail": "push: remote rejected",
+        "detail": "push: remote rejected /srv/private/vault-path",
     }
     with (
+        caplog.at_level(logging.WARNING, logger="routers.integrations.github"),
         patch("routers.integrations.github.gh_svc.create_repo", new=AsyncMock(return_value=created)),
         patch("routers.integrations.github.gh_svc.init_vault_repo", new=AsyncMock(return_value=init_res)),
     ):
         resp = client.post(ENDPOINT, json={"name": "partial-vault"})
 
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["ok"] is False
-    assert body["partial"] is True
-    assert body["repoUrl"] == "https://github.com/alice/partial-vault"
-    assert body["commitSha"] == "abc999"
-    assert body["pushed"] is False
-    assert body["failedStep"] == "push"
-    assert "push:" in body["detail"]
+    assert resp.status_code == 502
+    detail = resp.json()["detail"]
+    assert detail["ok"] is False
+    assert detail["partial"] is True
+    assert detail["repoUrl"] == "https://github.com/alice/partial-vault"
+    assert detail["commitSha"] == "abc999"
+    assert detail["pushed"] is False
+    assert detail["failedStep"] == "push"
+    assert detail["message"] == "Failed to push the initial commit to GitHub"
+    # Raw worker detail never reaches the client — it is logged server-side.
+    assert "remote rejected" not in resp.text
+    assert "vault-path" not in resp.text
+    assert "remote rejected" in caplog.text
+
+
+def test_init_repo_endpoint_partial_failure_unknown_step_maps_to_init(client, token_mode):
+    """#2277: an unexpected ``failedStep`` is coerced to the ``init`` enum."""
+    created = _created_repo("weird-vault", "alice")
+    init_res = {
+        "ok": False,
+        "branch": "main",
+        "commitSha": None,
+        "pushed": False,
+        "remote": "origin",
+        "gitignoreCreated": False,
+        "failedStep": "rm-rf-vault",
+        "detail": "unexpected: leaked internals",
+    }
+    with (
+        patch("routers.integrations.github.gh_svc.create_repo", new=AsyncMock(return_value=created)),
+        patch("routers.integrations.github.gh_svc.init_vault_repo", new=AsyncMock(return_value=init_res)),
+    ):
+        resp = client.post(ENDPOINT, json={"name": "weird-vault"})
+
+    assert resp.status_code == 502
+    detail = resp.json()["detail"]
+    assert detail["failedStep"] == "init"
+    assert detail["message"] == "Vault git initialization failed"
+    assert "leaked internals" not in resp.text
 
 
 def test_init_repo_endpoint_already_exists_returns_409(client, token_mode):

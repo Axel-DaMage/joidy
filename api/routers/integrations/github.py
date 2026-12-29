@@ -116,6 +116,18 @@ class CreateCommentRequest(BaseModel):
 _INIT_REPO_NAME_RE = r"^[a-z0-9]([a-z0-9-])*[a-z0-9]$"
 _BRANCH_NAME_RE = r"^[A-Za-z0-9][A-Za-z0-9._/-]*$"
 
+# init-repo failure contract (#2277): the worker's ``failedStep`` values are
+# whitelisted and each maps to a fixed, client-safe message — the raw worker
+# ``detail`` (git stderr, filesystem paths) stays in server logs only.
+_INIT_REPO_FAILED_STEPS = ("init", "remote", "gitignore", "commit", "push")
+_INIT_REPO_STEP_MESSAGES = {
+    "init": "Vault git initialization failed",
+    "remote": "Failed to configure the vault git remote",
+    "gitignore": "Failed to write the vault .gitignore",
+    "commit": "Failed to create the initial commit",
+    "push": "Failed to push the initial commit to GitHub",
+}
+
 
 class InitVaultRepoRequest(BaseModel):
     name: str = Field(
@@ -280,9 +292,10 @@ async def github_status() -> Any:
         try:
             user = await _cached_fetch("user", "/user", ttl=60.0)
             return {"connected": True, "username": user.get("login")}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 — status must not fail on upstream errors
             if isinstance(e, HTTPException) and e.status_code == 428:
                 raise  # missing read:org → surface the re-auth signal (#766)
+            logger.warning("github status: /user fetch failed", exc_info=True)
             return {"connected": False, "username": None}
 
     if settings.github_username:
@@ -294,9 +307,10 @@ async def github_status() -> Any:
                 optional_auth=True,
             )
             return {"connected": True, "username": user.get("login") or settings.github_username}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 — status must not fail on upstream errors
             if isinstance(e, HTTPException) and e.status_code == 428:
                 raise  # missing read:org → surface the re-auth signal (#766)
+            logger.warning("github status: /users/%s fetch failed", settings.github_username, exc_info=True)
             return {"connected": False, "username": None}
 
     return {"connected": False, "username": None}
@@ -628,20 +642,36 @@ async def init_vault_repo_endpoint(
     )
 
     if not init_result.get("ok"):
-        return {
-            "ok": False,
-            "partial": True,
-            "repoUrl": repo_url,
-            "cloneUrl": clone_url,
-            "fullName": full_name,
-            "branch": init_result.get("branch") or payload.branch,
-            "commitSha": init_result.get("commitSha"),
-            "pushed": False,
-            "remote": init_result.get("remote") or "origin",
-            "gitignoreCreated": bool(init_result.get("gitignoreCreated", False)),
-            "failedStep": init_result.get("failedStep") or "init",
-            "detail": init_result.get("detail") or "Vault git initialization failed",
-        }
+        failed_step = init_result.get("failedStep")
+        if failed_step not in _INIT_REPO_FAILED_STEPS:
+            failed_step = "init"
+        # The repo was created on GitHub but a local/worker step failed —
+        # a 502, not a 200 riding on ``ok: false``. The raw worker detail
+        # (git stderr, paths) is logged server-side only; the client gets a
+        # fixed per-step message plus the non-sensitive partial state (#2277).
+        logger.warning(
+            "init-repo partial failure for %s at step %s: %s",
+            full_name,
+            failed_step,
+            init_result.get("detail"),
+        )
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "ok": False,
+                "partial": True,
+                "repoUrl": repo_url,
+                "cloneUrl": clone_url,
+                "fullName": full_name,
+                "branch": init_result.get("branch") or payload.branch,
+                "commitSha": init_result.get("commitSha"),
+                "pushed": False,
+                "remote": init_result.get("remote") or "origin",
+                "gitignoreCreated": bool(init_result.get("gitignoreCreated", False)),
+                "failedStep": failed_step,
+                "message": _INIT_REPO_STEP_MESSAGES[failed_step],
+            },
+        )
 
     try:
         from models.vault_git import VaultGitLink

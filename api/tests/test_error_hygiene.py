@@ -7,10 +7,15 @@ B. Catch-all exception handlers in failure paths (e.g. vault writes after
    ``db.rollback()``) capture tracebacks via ``logger.exception`` / ``exc_info``.
 """
 
+import asyncio
 import logging
-from unittest.mock import AsyncMock, patch
+import os
+from datetime import UTC, date, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
+from config import settings
 from fastapi.testclient import TestClient
 from routers import config as config_router
 from services import oauth_state
@@ -172,3 +177,118 @@ def test_gmail_watch_not_configured_503_redacts_env_details(client: TestClient, 
     assert resp.status_code == 503
     assert resp.json()["detail"] == "Gmail push notifications are not configured"
     assert "GOOGLE_GMAIL_PUBSUB_TOPIC" not in resp.text
+
+
+# ── #2277 residuals: no-log-at-all 500s and silent degradations ─────────
+
+
+def test_folders_list_500_logs_traceback(client: TestClient, monkeypatch, tmp_path, caplog):
+    vault = str(tmp_path / "vault")
+    os.makedirs(vault, exist_ok=True)
+    monkeypatch.setattr(settings, "obsidian_vault_path", vault)
+    with (
+        caplog.at_level(logging.ERROR, logger="routers.folders"),
+        patch("routers.folders._list_vault_folders", side_effect=OSError("dangling symlink")),
+    ):
+        resp = client.get("/folders/")
+
+    assert resp.status_code == 500
+    assert resp.json()["detail"] == "Failed to list folders"
+    assert "dangling symlink" not in resp.text
+    assert any(r.exc_info is not None for r in caplog.records)
+
+
+def test_folders_create_500_logs_traceback(client: TestClient, monkeypatch, tmp_path, caplog):
+    vault = str(tmp_path / "vault")
+    os.makedirs(vault, exist_ok=True)
+    monkeypatch.setattr(settings, "obsidian_vault_path", vault)
+    with (
+        caplog.at_level(logging.ERROR, logger="routers.folders"),
+        patch("routers.folders.os.makedirs", side_effect=OSError("ENOSPC")),
+    ):
+        resp = client.post("/folders/", json={"path": "new-folder"})
+
+    assert resp.status_code == 500
+    assert resp.json()["detail"] == "Failed to create folder"
+    assert "ENOSPC" not in resp.text
+    assert any(r.exc_info is not None for r in caplog.records)
+
+
+def test_folders_delete_500_logs_traceback(client: TestClient, monkeypatch, tmp_path, caplog):
+    vault = str(tmp_path / "vault")
+    os.makedirs(os.path.join(vault, "doomed"), exist_ok=True)
+    monkeypatch.setattr(settings, "obsidian_vault_path", vault)
+    with (
+        caplog.at_level(logging.ERROR, logger="routers.folders"),
+        patch("routers.folders.shutil.rmtree", side_effect=OSError("permission denied")),
+    ):
+        resp = client.delete("/folders/doomed")
+
+    assert resp.status_code == 500
+    assert resp.json()["detail"] == "Failed to delete folder"
+    assert os.path.isdir(os.path.join(vault, "doomed"))
+    assert any(r.exc_info is not None for r in caplog.records)
+
+
+def test_notes_semantic_search_503_logs_traceback(client: TestClient, caplog):
+    mock_instance = MagicMock()
+    mock_instance.post = AsyncMock(side_effect=httpx.ConnectError("ai-service unreachable"))
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    with (
+        caplog.at_level(logging.ERROR, logger="routers.notes"),
+        patch("routers.notes.http_client", return_value=mock_instance),
+    ):
+        resp = client.post("/notes/search/semantic", json={"query": "hello"})
+
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "AI service unavailable for semantic search"
+    assert any(r.exc_info is not None for r in caplog.records)
+
+
+def test_github_status_upstream_failure_logs_warning(client: TestClient, monkeypatch, caplog):
+    """Degraded ``{"connected": false}`` is indistinguishable from "not
+    configured" in the response — the real outage must be in the logs."""
+    from routers.integrations import github as gh_router
+
+    gh_router.clear_github_cache()
+    monkeypatch.setattr("routers.integrations.github.settings.github_token", "fake-token")
+    with (
+        caplog.at_level(logging.WARNING, logger="routers.integrations.github"),
+        patch("httpx.AsyncClient.get", new=AsyncMock(side_effect=httpx.ConnectError("api.github.com down"))),
+    ):
+        resp = client.get("/integrations/github/status")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"connected": False, "username": None}
+    assert any(r.exc_info is not None for r in caplog.records)
+
+
+def test_write_to_vault_failure_logs_warning(monkeypatch, tmp_path, caplog):
+    from services import note_service
+
+    vault = str(tmp_path / "vault")
+    os.makedirs(vault, exist_ok=True)
+    monkeypatch.setattr(note_service.settings, "obsidian_vault_path", vault)
+    note = SimpleNamespace(id=1, source_path="x.md", content="body")
+    with (
+        caplog.at_level(logging.WARNING, logger="services.note_service"),
+        patch("services.note_service.resolve_confined_source_path", side_effect=OSError("vfs broken")),
+    ):
+        assert note_service.write_to_vault(note, from_vault=False) is False
+
+    assert any(r.exc_info is not None for r in caplog.records)
+
+
+def test_fetch_graphql_extras_failure_logs_warning(monkeypatch, caplog):
+    from services import github_activity as gh
+
+    def _boom(*_args, **_kwargs):
+        raise httpx.ConnectError("api.github.com down")
+
+    monkeypatch.setattr(gh, "http_client", _boom)
+    with caplog.at_level(logging.WARNING, logger="services.github_activity"):
+        result = asyncio.run(gh.fetch_graphql_extras("octo", date(2026, 11, 22), datetime.now(UTC)))
+
+    assert result is None
+    assert any(r.exc_info is not None for r in caplog.records)
