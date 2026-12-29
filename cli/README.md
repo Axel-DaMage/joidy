@@ -160,6 +160,21 @@ joidy completion bash > ~/.local/share/bash-completion/completions/joidy
 `/usr/share/joidy`, or a shell `joidy` on `PATH`. `joidy status --json` (or
 piped) emits `docker compose ps` as a JSON array.
 
+Global flags are mapped to stack equivalents, never forwarded verbatim:
+
+- `--json` / `--output json` works on commands with a JSON envelope —
+  `status` (JSON array) and `doctor` (object with a `checks` array). On every
+  other stack command it fails with exit `2` rather than being silently
+  ignored.
+- `--no-color` exports `NO_COLOR=1` for the delegated process; `joidy.sh`
+  also suppresses ANSI on its own whenever stdout is not a TTY or `NO_COLOR`
+  is set.
+- `--yes` / `-y` exports `JOIDY_YES=1`, auto-accepting the `up`/`restart`
+  image-pull prompt and the `restore` overwrite guard (same as `--force`).
+- `--jq`, `--api-url`, `--token`, and `--output table|plain` have no stack
+  equivalent and fail with exit `2`. Usage errors from `joidy.sh` itself
+  (unknown commands/options, unexpected arguments) also exit `2`.
+
 ## Development
 
 ```bash
