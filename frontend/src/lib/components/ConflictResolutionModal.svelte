@@ -223,7 +223,7 @@
     border-radius: var(--r);
     cursor: pointer;
     text-align: left;
-    transition: all 0.15s ease;
+    transition: all var(--t-fast);
     color: var(--text-primary);
   }
 

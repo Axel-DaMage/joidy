@@ -1274,7 +1274,7 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .pln-pool-filter button + button {
     border-left: 1px solid var(--border);

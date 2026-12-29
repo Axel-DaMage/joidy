@@ -440,7 +440,7 @@
     height: 100%;
     border-radius: 999px;
     background: var(--accent);
-    transition: width 1s linear;
+    transition: width var(--t-grow);
   }
 
   .np-controls {

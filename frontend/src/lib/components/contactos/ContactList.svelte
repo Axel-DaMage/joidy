@@ -143,7 +143,7 @@
     color: var(--text-primary);
     text-align: left;
     cursor: pointer;
-    transition: background 0.15s ease;
+    transition: background var(--t-fast);
   }
 
   .contact-row:last-child {

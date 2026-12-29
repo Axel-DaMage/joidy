@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fromAction } from 'svelte/attachments';
-  import { scale, fade } from 'svelte/transition';
+  import { backdropIn, dialogIn } from '$lib/utils/motion';
   import { AlarmClock, BellRing, ClockPlus, RotateCcw, Timer, Plus } from '$lib/icons';
   import { t } from 'svelte-i18n';
   import { focusTrap } from '$lib/actions/focusTrap';
@@ -33,14 +33,14 @@
 
 {#if alert}
   <!-- Unmissable full-screen alert for firing alarms/timers (#1663). -->
-  <div class="alert-overlay" transition:fade={{ duration: 120 }}>
+  <div class="alert-overlay" transition:backdropIn>
     <div
       class="alert-card"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="clock-alert-title"
       tabindex="-1"
-      transition:scale={{ duration: 160, start: 0.94 }}
+      transition:dialogIn
       {@attach fromAction(focusTrap, () => ({ onEscape: dismissAlert }))}
     >
       <div class={['alert-icon', { alarm: alert.kind === 'alarm' }]}>

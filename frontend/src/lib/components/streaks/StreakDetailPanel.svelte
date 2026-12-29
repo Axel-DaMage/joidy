@@ -113,7 +113,7 @@
              (mono micro-label captions, larger value type). -->
         <section
           class="metrics-strip"
-          in:rise={{ delay: staggerDelay(1, { step: 40 }), duration: 260 }}
+          in:rise={{ delay: staggerDelay(1, { step: 40 }) }}
         >
           <div class="ring-hero">
             <button
@@ -177,21 +177,21 @@
           <div class="metrics">
             <div
               class="metric"
-              in:rise={{ delay: staggerDelay(2, { step: 25 }), duration: 260 }}
+              in:rise={{ delay: staggerDelay(2, { step: 25 }) }}
             >
               <span class="metric-val mono">{selected.current_streak}</span>
               <span class="label">{$t('streaks.current')}</span>
             </div>
             <div
               class="metric"
-              in:rise={{ delay: staggerDelay(3, { step: 25 }), duration: 260 }}
+              in:rise={{ delay: staggerDelay(3, { step: 25 }) }}
             >
               <span class="metric-val mono">{selected.longest_streak}</span>
               <span class="label">{$t('streaks.best')}</span>
             </div>
             <div
               class="metric"
-              in:rise={{ delay: staggerDelay(4, { step: 25 }), duration: 260 }}
+              in:rise={{ delay: staggerDelay(4, { step: 25 }) }}
             >
               <span class="metric-val mono">{selected.total_checkins}</span>
               <span class="label">{$t('streaks.checkIns')}</span>
@@ -203,7 +203,7 @@
              loading/error-retry fallbacks. -->
         <section
           class="heatmap-section"
-          in:rise={{ delay: staggerDelay(3, { step: 40 }), duration: 260 }}
+          in:rise={{ delay: staggerDelay(3, { step: 40 }) }}
         >
           <header class="section-head">
             <Calendar size={11} />
@@ -235,7 +235,7 @@
         <!-- Footer: dates as one quiet caption row. -->
         <footer
           class="detail-footer"
-          in:rise={{ delay: staggerDelay(4, { step: 40 }), duration: 260 }}
+          in:rise={{ delay: staggerDelay(4, { step: 40 }) }}
         >
           <p class="dates-row caption">
             {#each dateItems(selected) as d, i (d.label)}
@@ -279,7 +279,7 @@
         {#if stats}
           <div
             class="welcome-actions"
-            in:rise={{ delay: staggerDelay(1, { step: 40 }), duration: 260 }}
+            in:rise={{ delay: staggerDelay(1, { step: 40 }) }}
           >
             <button
               class="btn btn-primary"
@@ -302,14 +302,14 @@
           </div>
           <div
             class="welcome-stats"
-            in:rise={{ delay: staggerDelay(2, { step: 40 }), duration: 260 }}
+            in:rise={{ delay: staggerDelay(2, { step: 40 }) }}
           >
             <StreakStatsPanel {stats} />
           </div>
         {/if}
         <p
           class="welcome-hint caption"
-          in:rise={{ delay: staggerDelay(3, { step: 40 }), duration: 260 }}
+          in:rise={{ delay: staggerDelay(3, { step: 40 }) }}
         >
           {$t('streaks.selectStreakHint')}
         </p>
@@ -386,9 +386,9 @@
     appearance: none;
     -webkit-appearance: none;
     transition:
-      opacity 0.3s ease,
-      border-color 0.3s ease,
-      box-shadow 0.3s ease;
+      opacity var(--t-normal),
+      border-color var(--t-normal),
+      box-shadow var(--t-normal);
   }
   .counter-ring:disabled {
     cursor: default;
@@ -405,8 +405,8 @@
     color: var(--text-primary);
     line-height: 1;
     transition:
-      opacity 0.25s ease,
-      transform 0.25s ease;
+      opacity var(--t-normal),
+      transform var(--t-normal);
   }
   .counter-label {
     font-size: 9px;

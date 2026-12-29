@@ -201,9 +201,9 @@
     border-radius: 2px 2px 0 0;
     background: color-mix(in srgb, var(--xp) calc(var(--b) * 100%), transparent);
     transform-origin: bottom;
-    animation: wr-grow 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: wr-grow var(--t-grow) both;
     animation-delay: calc(var(--i) * 14ms);
-    transition: filter 0.15s;
+    transition: filter var(--t-fast);
   }
   .wr-col:hover .wr-bar,
   .wr-col:focus-visible .wr-bar {

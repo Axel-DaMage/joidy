@@ -52,7 +52,7 @@
   .progress-fill {
     height: 100%;
     background: linear-gradient(90deg, var(--xp) 0%, var(--xp-2) 52%, var(--xp-3) 100%);
-    transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: width var(--t-grow);
   }
 
   .progress-fill.success {

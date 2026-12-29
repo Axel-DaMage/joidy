@@ -122,6 +122,12 @@
   --t-fast: 50ms ease-out;
   --t-normal: 80ms ease-out;
   --t-slow: 120ms ease-out;
+  /* Entrance beats — CSS twins of MOTION_DURATION.{fade,enter,grow} in
+     lib/utils/motion.ts; drive the m-* utilities below and chart/dialog
+     entrances (#2287). */
+  --t-fade: 0.4s ease;
+  --t-enter: 0.45s var(--ease-out);
+  --t-grow: 0.7s var(--ease-out);
   /* Entrance easing — the analytics cubic-bezier, shared by the m-*
      utilities below and lib/utils/motion.ts (#1657). */
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -979,22 +985,22 @@ textarea.input {
 
 /* Staggered card/row entrance — the `ac-in` beat. */
 .m-rise {
-  animation: m-rise 0.45s var(--ease-out) both;
+  animation: m-rise var(--t-enter) both;
 }
 
 /* Dense-cell pop-in — the heatmap `hm-pop` beat. */
 .m-pop {
-  animation: m-pop 0.45s var(--ease-out) both;
+  animation: m-pop var(--t-enter) both;
 }
 
 /* Quiet fade — the `ad-fade` KPI beat. */
 .m-fade {
-  animation: m-fade 0.4s ease both;
+  animation: m-fade var(--t-fade) both;
 }
 
 /* Horizontal bar grow (GPU-only scaleX). */
 .m-grow-x {
-  animation: m-grow-x 0.7s var(--ease-out) both;
+  animation: m-grow-x var(--t-grow) both;
   transform-origin: left center;
 }
 

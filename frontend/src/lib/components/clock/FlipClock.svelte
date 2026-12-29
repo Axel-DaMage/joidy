@@ -58,7 +58,7 @@
     font-weight: 500;
     color: var(--text-primary);
     box-shadow: 0 0.06em 0 rgba(0, 0, 0, 0.25);
-    animation: flip-in 280ms ease-out;
+    animation: flip-in var(--t-normal);
     transform-origin: center 55%;
     backface-visibility: hidden;
   }

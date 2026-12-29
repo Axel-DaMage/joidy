@@ -271,8 +271,8 @@
     fill: color-mix(in srgb, var(--xp) 60%, transparent);
     stroke: var(--xp);
     stroke-width: 1;
-    transition: r 0.15s;
-    animation: mp-fade 0.4s ease both;
+    transition: r var(--t-fast);
+    animation: mp-fade var(--t-fade) both;
     animation-delay: calc(var(--i) * 12ms);
   }
   .mp-dot.hovered,
@@ -336,7 +336,7 @@
     border: 1px solid var(--border);
     border-radius: var(--r);
     color: var(--text-muted);
-    animation: mp-fade 0.5s ease 0.15s both;
+    animation: mp-fade var(--t-enter) 0.15s both;
   }
   .mp-empty-title {
     font-size: 13px;

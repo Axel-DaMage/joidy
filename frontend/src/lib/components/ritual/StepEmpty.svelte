@@ -92,7 +92,7 @@
 
   <div class="triage-list" role="list" aria-label={$t('ritual.steps.empty.title')}>
     {#each items as item, i (`${item.kind}:${item.id}`)}
-      <div class="triage-item" role="listitem" in:rise={{ duration: 240, delay: staggerDelay(i) }}>
+      <div class="triage-item" role="listitem" in:rise={{ delay: staggerDelay(i) }}>
         <span class="triage-icon">
           {#if item.kind === 'goal'}
             <Goal size={14} />

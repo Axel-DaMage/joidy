@@ -45,7 +45,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   {:else if error || !shared}
     <div class="shared-state error">{error || $t('sharedNote.notFound')}</div>
   {:else}
-    <header class="shared-header" in:rise={{ duration: 200, y: 4 }}>
+    <header class="shared-header" in:rise={{ y: 4 }}>
       <div class="shared-title-group">
         <h1 class="shared-title">{shared.note.title}</h1>
         <span class="role-badge" data-testid="shared-role-badge">
@@ -54,7 +54,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </div>
       <CollabPresence {collaborators} status={collabStatus} />
     </header>
-    <main class="shared-editor" in:rise={{ duration: 240, y: 6, delay: 60 }}>
+    <main class="shared-editor" in:rise={{ y: 6, delay: 60 }}>
       <WysiwygEditor
         noteId={shared.note.id}
         collabEnabled={true}

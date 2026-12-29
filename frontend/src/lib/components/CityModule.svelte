@@ -101,7 +101,7 @@
       <rect
         x={bx} y={100 - bh} width={bw} height={bh}
         stroke={bi % 2 === 0 ? 'var(--plant)' : 'var(--plant-secondary)'} stroke-width="0.8" fill="var(--bg)"
-        style="transition: height 600ms ease {bi * 80}ms, y 600ms ease {bi * 80}ms"
+        style="transition: height var(--t-grow) {bi * 80}ms, y var(--t-grow) {bi * 80}ms"
       />
       <!-- Rooftop ledge — keeps the skyline from looking like bare boxes -->
       <line

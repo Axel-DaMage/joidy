@@ -223,7 +223,7 @@
   .clk-bar {
     stroke-width: var(--stroke);
     stroke-linecap: round;
-    transition: all 0.3s ease;
+    transition: all var(--t-normal);
   }
   .clk-hit {
     stroke: transparent;
@@ -276,7 +276,7 @@
     font-weight: 700;
     font-family: var(--font-mono);
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .clk-scope-btn:hover {
     color: var(--text-secondary);

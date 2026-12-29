@@ -66,7 +66,7 @@
     stroke-linecap: round;
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
-    animation: sl-draw 1s ease-out 0.15s forwards;
+    animation: sl-draw var(--t-grow) 0.15s forwards;
   }
   @keyframes sl-draw {
     to {

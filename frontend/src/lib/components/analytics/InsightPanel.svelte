@@ -101,7 +101,7 @@
     overflow: hidden;
     box-sizing: border-box;
     contain: layout paint;
-    animation: ip-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) 0.08s both;
+    animation: ip-in var(--t-enter) 0.08s both;
   }
   .ip-head {
     display: flex;
@@ -145,9 +145,9 @@
     border-radius: var(--r);
     background: color-mix(in srgb, var(--text-primary) 2%, transparent);
     transition:
-      border-color 0.2s,
-      background 0.2s;
-    animation: ip-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+      border-color var(--t-normal),
+      background var(--t-normal);
+    animation: ip-in var(--t-fade) both;
     animation-delay: calc(0.12s + var(--i) * 60ms);
   }
   .roomy .ip-item {
@@ -210,7 +210,7 @@
     background: var(--c);
     transform-origin: left;
     transform: scaleX(var(--p));
-    animation: ip-meter 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s both;
+    animation: m-grow-x var(--t-grow) 0.2s both;
   }
   .ip-method {
     flex-shrink: 0;
@@ -239,7 +239,7 @@
     letter-spacing: 0.08em;
     color: var(--text-muted);
     font-family: var(--font-mono);
-    transition: color 0.15s;
+    transition: color var(--t-fast);
   }
   .ip-method-head:hover {
     color: var(--text-primary);
@@ -258,7 +258,7 @@
     letter-spacing: 0;
   }
   .ip-method-toggle :global(svg) {
-    transition: transform 0.2s;
+    transition: transform var(--t-normal);
   }
   .ip-method.closed .ip-method-toggle :global(svg) {
     transform: rotate(-90deg);
@@ -276,11 +276,6 @@
     to {
       opacity: 1;
       transform: none;
-    }
-  }
-  @keyframes ip-meter {
-    from {
-      transform: scaleX(0);
     }
   }
   @media (prefers-reduced-motion: reduce) {

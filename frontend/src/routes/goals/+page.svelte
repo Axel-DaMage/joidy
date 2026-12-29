@@ -601,7 +601,7 @@
     max-width: 800px;
     margin: 0 auto;
     width: 100%;
-    transition: max-width 0.3s ease;
+    transition: max-width var(--t-normal);
   }
   /* ── Planning v2 — layout shell (content lives in
      lib/components/goals/PlanningTab.svelte, #1271) ── */

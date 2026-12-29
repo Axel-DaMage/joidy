@@ -432,7 +432,7 @@
     background: var(--bg); border: 1px solid var(--border);
     border-radius: var(--r-xl); display: flex; flex-direction: column;
     overflow: hidden;
-    transition: height 0.25s ease;
+    transition: height var(--t-normal);
   }
 
   .modal-header {
@@ -487,7 +487,7 @@
     position: relative;
     overflow: hidden;
     isolation: isolate;
-    transition: all 0.2s ease;
+    transition: all var(--t-normal);
   }
 
   .preview-card > * {
@@ -501,7 +501,7 @@
     inset: 0;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.2s ease;
+    transition: opacity var(--t-normal);
   }
 
   .preview-card.theme-gradient {
@@ -634,7 +634,7 @@
   .field input {
     background: var(--surface); border: 1px solid var(--border);
     padding: 8px 12px; border-radius: var(--r); color: var(--text-primary);
-    font-size: 13px; outline: none; transition: border-color 0.15s;
+    font-size: 13px; outline: none; transition: border-color var(--t-fast);
   }
   .field input:focus { border-color: var(--text-muted); }
   .field input:focus-visible {
@@ -683,7 +683,7 @@
     flex: 1; padding: 7px; font-size: 12px;
     background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--r); color: var(--text-muted); cursor: pointer;
-    transition: all 0.15s; font-family: var(--font-mono);
+    transition: all var(--t-fast); font-family: var(--font-mono);
   }
   .freq-btn:hover { border-color: var(--text-muted); }
   .freq-btn.selected { border-color: var(--text-primary); color: var(--text-primary); }
@@ -720,14 +720,14 @@
     flex: 1; padding: 6px; font-size: 11px; font-family: var(--font-mono);
     background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--r); color: var(--text-muted); cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .icon-type-btn.selected { border-color: var(--text-primary); color: var(--text-primary); }
   .icon-suggest-btn {
     align-self: center;
     padding: 3px 10px; font-size: 10px; font-family: var(--font-mono);
     background: transparent; border: 1px solid var(--border); border-radius: var(--r);
-    color: var(--text-muted); cursor: pointer; transition: all 0.15s;
+    color: var(--text-muted); cursor: pointer; transition: all var(--t-fast);
   }
   .icon-suggest-btn:hover { color: var(--text-primary); border-color: var(--text-primary); }
 
@@ -759,7 +759,7 @@
     width: 36px; height: 36px; font-size: 18px;
     background: none; border: 1px solid transparent;
     cursor: pointer; border-radius: var(--r); display: flex;
-    align-items: center; justify-content: center; transition: all 0.15s;
+    align-items: center; justify-content: center; transition: all var(--t-fast);
     filter: contrast(1.15) brightness(1.1); color: inherit; line-height: 1;
   }
   .emoji-btn:hover { background: var(--elevated); }
@@ -775,7 +775,7 @@
     padding: 8px 4px; font-size: 11px;
     background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--r); color: var(--text-muted);
-    cursor: pointer; transition: all 0.15s; font-family: var(--font-mono);
+    cursor: pointer; transition: all var(--t-fast); font-family: var(--font-mono);
     text-align: center;
     white-space: nowrap;
     overflow: hidden;
@@ -796,7 +796,7 @@
     border: 2px solid transparent;
     border-radius: var(--r-lg-md);
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
     padding: 0;
   }
   .color-btn:hover {
@@ -849,7 +849,7 @@
     font-size: 13px;
     color: var(--text-primary);
     outline: none;
-    transition: border-color 0.15s;
+    transition: border-color var(--t-fast);
   }
   .hex-input:focus { border-color: var(--text-muted); }
   .hex-input:focus-visible {
@@ -867,7 +867,7 @@
     padding: 8px 16px; background: var(--elevated);
     border: 1px solid var(--border); border-radius: var(--r-lg-md);
     color: var(--text-secondary); font-size: 13px; cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
   }
   .btn-cancel:hover { background: var(--surface); }
 
@@ -876,7 +876,7 @@
     padding: 8px 14px; background: var(--surface);
     border: 1px solid var(--border); border-radius: var(--r-lg);
     color: var(--text-secondary); font-size: 13px; font-weight: 500;
-    cursor: pointer; transition: all 0.15s;
+    cursor: pointer; transition: all var(--t-fast);
   }
   .btn-archive:hover { border-color: var(--text-muted); color: var(--text-primary); background: var(--elevated); }
 
@@ -884,7 +884,7 @@
     padding: 8px 20px; background: var(--btn-color, var(--text-primary));
     border: none; border-radius: var(--r-lg-md); color: var(--bg);
     font-size: 13px; font-weight: 600; cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
   }
   .btn-save:hover { opacity: 0.9; transform: translateY(-1px); }
   .btn-save:disabled { opacity: 0.3; pointer-events: none; }

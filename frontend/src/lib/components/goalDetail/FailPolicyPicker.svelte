@@ -40,7 +40,7 @@
     border-radius: var(--r);
     text-align: left;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
   }
 
   .ng-fail-btn strong { font-size: 13px; color: var(--text-secondary); }

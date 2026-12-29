@@ -318,7 +318,7 @@
     stroke: currentColor;
     stroke-width: 2;
     stroke-linecap: round;
-    transition: stroke-dashoffset 0.25s linear;
+    transition: stroke-dashoffset var(--t-normal);
   }
   .sb-t-time {
     font-size: 11px;

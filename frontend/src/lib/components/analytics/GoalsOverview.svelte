@@ -176,7 +176,7 @@
     align-items: center;
     gap: var(--s3);
     border-top: 1px solid var(--border);
-    animation: go-in 0.45s ease both;
+    animation: go-in var(--t-enter) both;
     animation-delay: calc(var(--i) * 70ms);
   }
   .go-name {
@@ -200,9 +200,9 @@
   }
   .go-fill {
     height: 100%;
-    transition: width 0.5s ease;
+    transition: width var(--t-enter);
     transform-origin: left;
-    animation: go-grow 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: m-grow-x var(--t-grow) both;
   }
   .go-val {
     min-width: 34px;
@@ -246,14 +246,6 @@
     to {
       opacity: 1;
       transform: none;
-    }
-  }
-  @keyframes go-grow {
-    from {
-      transform: scaleX(0);
-    }
-    to {
-      transform: scaleX(1);
     }
   }
   /* Narrow tiles: stack the funnel above the effectiveness rows so the bars

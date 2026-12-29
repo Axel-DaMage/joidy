@@ -93,7 +93,7 @@
           stroke-dasharray={CIRC}
           stroke-dashoffset={dashOffset}
           transform="rotate(-90 75 75)"
-          style="transition: stroke-dashoffset 950ms linear;"
+          style="transition: stroke-dashoffset var(--t-grow);"
         />
       </svg>
 

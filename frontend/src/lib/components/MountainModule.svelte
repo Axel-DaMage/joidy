@@ -98,7 +98,7 @@
     {#if showSnow}
       <path d="M 50,18 L 39,42 L 61,42 Z"
         stroke={c3} stroke-width="0.8" fill="none" opacity="0.6"
-        style="transition: opacity 500ms ease;"/>
+        style="transition: opacity var(--t-enter);"/>
       <path d="M 45,42 L 48,38 L 52,41 L 55,37" stroke={c3} stroke-width="0.5" fill="none" opacity="0.35" stroke-linecap="round"/>
     {/if}
 
@@ -193,7 +193,7 @@
   }
 
   .climber {
-    transition: cx 800ms ease, cy 800ms ease;
+    transition: cx var(--t-grow), cy var(--t-grow);
   }
 
   .alt-tag {

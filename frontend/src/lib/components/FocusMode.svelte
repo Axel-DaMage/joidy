@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fromAction } from 'svelte/attachments';
   import { onDestroy, onMount } from 'svelte';
-  import { fade, scale } from 'svelte/transition';
+  import { backdropIn, dialogIn, enter } from '$lib/utils/motion';
   import { goto } from '$app/navigation';
   import { Target, TriangleAlert, EyeOff, X } from '$lib/icons';
   import {
@@ -67,22 +67,6 @@
     updateFocusClock();
     const id = setInterval(updateFocusClock, 1000);
     return () => clearInterval(id);
-  });
-
-  let reducedMotion = $state(false);
-
-  function updateMotion() {
-    if (typeof window === 'undefined') return;
-    reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }
-
-  $effect(() => {
-    if (typeof window === 'undefined') return;
-    updateMotion();
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const handler = () => updateMotion();
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
   });
 
   const R = 90;
@@ -252,8 +236,8 @@
     tabindex="-1"
     {@attach fromAction(focusTrap)}
     bind:this={overlayEl}
-    in:fade={reducedMotion ? { duration: 0 } : { duration: 220 }}
-    out:fade={reducedMotion ? { duration: 0 } : { duration: 180 }}
+    in:backdropIn
+    out:backdropIn
   >
     <!-- Minimal HUD: clock, timer readout, distraction counter, exit.
          Everything else is hidden — this is the only chrome (#1912). -->
@@ -264,7 +248,7 @@
 
       <div class="hud-center">
         {#if activeNoteTitle}
-          <div class="hud-note-title" in:fade={{ duration: reducedMotion ? 0 : 200 }}>
+          <div class="hud-note-title" in:backdropIn>
             <Target size={13} />
             <span class="note-title-text">{activeNoteTitle}</span>
           </div>
@@ -301,7 +285,7 @@
     </header>
 
     {#if $distractionCount > 0 && $phase === 'work'}
-      <div class="streak-warning" role="alert" in:fade={{ duration: reducedMotion ? 0 : 180 }}>
+      <div class="streak-warning" role="alert" in:backdropIn>
         <TriangleAlert size={12} />
         {$t('focus.streakAtRisk')}
       </div>
@@ -334,7 +318,7 @@
         <div class="focus-center">
           <div
             class="ring-wrap"
-            in:scale={reducedMotion ? { duration: 0 } : { duration: 300, start: 0.92, opacity: 0 }}
+            in:enter={{ scale: 0.92 }}
           >
             {#if $clockStyle === 'circular'}
               <!-- Circular style owns the dial: it renders its own progress ring -->
@@ -368,7 +352,7 @@
                   stroke-dasharray={CIRC}
                   stroke-dashoffset={dashOffset}
                   transform="rotate(-90 110 110)"
-                  style="transition: stroke-dashoffset 950ms linear;"
+                  style="transition: stroke-dashoffset var(--t-grow);"
                 />
               </svg>
               <div class="ring-overlay">
@@ -396,7 +380,7 @@
       {:else}
         <div
           class="completion"
-          in:scale={reducedMotion ? { duration: 0 } : { duration: 300, start: 0.9, opacity: 0 }}
+          in:enter={{ scale: 0.9 }}
         >
           <div class="completion-badge">
             <Target size={28} />
@@ -421,7 +405,7 @@
     {#if $abandonConfirmOpen}
       <div
         class="abandon-scrim"
-        in:fade={{ duration: reducedMotion ? 0 : 150 }}
+        in:backdropIn
         role="presentation"
       >
         <div
@@ -431,7 +415,7 @@
           aria-labelledby="abandon-title"
           aria-describedby="abandon-desc"
           {@attach fromAction(focusTrap, () => ({ initialFocus: '.abandon-actions .btn', restoreFocus: false }))}
-          in:scale={reducedMotion ? { duration: 0 } : { duration: 200, start: 0.95, opacity: 0 }}
+          in:dialogIn
         >
           <div class="abandon-icon"><TriangleAlert size={22} /></div>
           <h2 id="abandon-title" class="abandon-title">{$t('focus.abandonTitle')}</h2>

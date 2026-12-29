@@ -163,7 +163,7 @@
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: opacity 0.15s;
+    transition: opacity var(--t-fast);
     align-self: flex-end;
   }
 

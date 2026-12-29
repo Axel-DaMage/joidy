@@ -106,7 +106,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    animation: pc-in 0.45s ease both;
+    animation: pc-in var(--t-enter) both;
     animation-delay: calc(var(--i) * 80ms);
   }
   .pc-head {
@@ -176,7 +176,7 @@
     height: 100%;
     border-radius: 3px;
     transform-origin: left;
-    animation: pc-grow 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: m-grow-x var(--t-grow) both;
   }
   .pc-fill.now {
     background: var(--xp);
@@ -215,14 +215,6 @@
     to {
       opacity: 1;
       transform: none;
-    }
-  }
-  @keyframes pc-grow {
-    from {
-      transform: scaleX(0);
-    }
-    to {
-      transform: scaleX(1);
     }
   }
   @media (prefers-reduced-motion: reduce) {
