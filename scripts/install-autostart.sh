@@ -36,7 +36,7 @@ mkdir -p "$HOME/.config/systemd/user/${SERVICE_NAME}.service.d"
 # then /etc/joidy/path, then a ~/joidy fallback (same precedence as
 # scripts/joidy.sh), and brings the stack down on `systemctl --user stop joidy`
 # via ExecStop.
-install -m 0644 "$PROJECT_DIR/joidy.service" "$SERVICE_FILE"
+install -m 0644 "$PROJECT_DIR/scripts/joidy.service" "$SERVICE_FILE"
 
 # Point the unit (and scripts/joidy.sh, which reads the same file) at this
 # checkout. Don't clobber an existing file — it may belong to a deliberate

@@ -42,7 +42,7 @@ make dev     # inicia frontend, api, ai-service y worker con hot reload
 
 ### Windows (PowerShell):
 ```powershell
-powershell -ExecutionPolicy Bypass -File start.ps1
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 # o bien, usando el CLI instalado:
 joidy up
 ```

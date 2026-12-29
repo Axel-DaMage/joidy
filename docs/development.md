@@ -119,7 +119,6 @@ joidy/
 ├── docker-compose.yml    # Definición de servicios
 ├── docker-compose.dev.yml # Overrides desarrollo
 ├── Makefile              # Comandos
-├── start.ps1             # Script Windows
 └── .env.example          # Plantilla configuración
 ```
 
@@ -174,7 +173,7 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 
 ```powershell
 # Quick start interactivo
-powershell -ExecutionPolicy Bypass -File start.ps1
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 
 # O utilizando el CLI joidy (recomendado):
 joidy up             # Iniciar servicios
@@ -512,7 +511,7 @@ def GetUser(id):
 
 | Comando | Equivalente Docker |
 |---------|-------------------|
-| `make start` | `start.ps1` |
+| `make start` | `scripts/start.ps1` |
 | `make dev` | `docker compose up` |
 | `make stop` | `docker compose down` |
 | `make logs` | `docker compose logs -f` |

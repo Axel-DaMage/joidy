@@ -170,7 +170,6 @@ joidy/
 ├── scripts/           # Tooling (lint.sh, joidy.sh, backups, release)
 ├── .github/           # Templates y CI
 ├── Makefile           # Comandos (Linux/Mac)
-├── start.ps1          # Script (Windows)
 └── docker-compose.yml
 ```
 

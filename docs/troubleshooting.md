@@ -105,7 +105,7 @@ Esto copia `.env.example` a `.env`.
 2. O usar el setup interactivo:
    ```bash
    make start  # Linux/Mac
-   start.ps1   # Windows
+   scripts/start.ps1   # Windows
    ```
 
 ---
@@ -132,7 +132,7 @@ joidy : No se puede cargar el archivo ...\joidy.ps1 porque la ejecución de scri
   ```
 - O ejecutar explícitamente con bypass temporal:
   ```powershell
-  powershell -ExecutionPolicy Bypass -File start.ps1
+  powershell -ExecutionPolicy Bypass -File scripts/start.ps1
   ```
 
 #### B. Docker Desktop no responde o falta WSL 2

@@ -77,7 +77,7 @@ make start
 ### Windows
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File start.ps1
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 ```
 
 ---

@@ -43,7 +43,7 @@ make setup
 joidy up
 
 # Windows
-powershell -ExecutionPolicy Bypass -File start.ps1
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 ```
 
 Esto copia `.env.example` a `.env` y genera automáticamente los secretos internos necesarios (`SECRET_KEY`, `INTERNAL_SECRET`, `INTERNAL_API_TOKEN`, `POSTGRES_PASSWORD`).

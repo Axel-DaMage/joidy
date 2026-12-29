@@ -48,8 +48,8 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(YELLOW)Windows Users:$(NC)"
-	@echo "  Use start.ps1 instead of make start"
-	@echo "  Run: powershell -ExecutionPolicy Bypass -File start.ps1"
+	@echo "  Use scripts/start.ps1 instead of make start"
+	@echo "  Run: powershell -ExecutionPolicy Bypass -File scripts/start.ps1"
 	@echo "────────────────────────────────────────────────────"
 
 setup: ## First-time setup: copy .env, create data directories
