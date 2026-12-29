@@ -85,7 +85,7 @@ test.describe('Real-time collaborative editing (#771)', () => {
       await pageB.goto(shareUrl);
       const editorB = pageB.locator('.tiptap-prose');
       await expect(editorB).toBeVisible({ timeout: 8000 });
-      await expect(pageB.getByTestId('shared-role-badge')).toHaveText('Can edit');
+      await expect(pageB.getByTestId('shared-role-badge')).toHaveText('Puede editar');
 
       // Wait for both editors to connect to the Yjs service
       await expect(page.getByTestId('collab-status')).toHaveAttribute('data-status', 'live', {
