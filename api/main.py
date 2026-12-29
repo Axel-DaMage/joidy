@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from logging_config import setup_logging
+from middleware.body_size_limit import BodySizeLimitMiddleware
 from middleware.metrics import MetricsMiddleware
 from middleware.rate_limit import RateLimitMiddleware
 from middleware.request_id import RequestIdMiddleware
@@ -392,6 +393,10 @@ async def domain_error_exception_handler(request: Request, exc: DomainError) -> 
 
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(RequestTimingMiddleware)
+# Body cap runs ahead of routing/JSON parsing, inside the rate limiter so
+# rejected 413s still count against the quota. /upload is exempt — it
+# enforces upload_max_*_bytes with a streamed read (#2273).
+app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.request_max_body_bytes)
 app.add_middleware(RateLimitMiddleware)
 # Metrics must wrap the rate limiter — middleware added later runs further
 # out, and 429s returned inside RateLimitMiddleware used to bypass request
