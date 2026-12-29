@@ -378,7 +378,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| GET | `/metrics` | JWT | Expose Prometheus-compatible metrics. | — | — | — |
+| GET | `/metrics` | No | Expose Prometheus-compatible metrics. | — | — | — |
 
 ### mood
 
