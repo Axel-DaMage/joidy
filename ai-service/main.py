@@ -623,19 +623,23 @@ async def embed(req: EmbedRequest) -> dict[str, Any]:
 
     # Cache: identical content + model always yields the same vector, so skip
     # the provider call entirely on hit and coalesce concurrent misses (#2146).
+    # Entries store (serving provider, value) so a hit reports who actually
+    # produced the vector — a fallback-served vector must not claim the
+    # configured provider (#2301).
     key = cache_key("embed", settings.embedding_model, req.content)
-    provider_name = settings.embedding_model.split(":", 1)[0]
 
     try:
 
-        async def _compute_embedding() -> Any:
-            nonlocal provider_name
+        async def _compute_embedding() -> tuple[str, Any]:
             client = get_embedding_client()
             result = await emb_circuit_breaker.call(client.embed, req.content)
-            provider_name = client.provider_name
-            return result
+            # record_usage opens a fresh DB connection per call — offloaded
+            # (#1533). It runs inside the compute so a cache hit is never
+            # billed: a hit performs no provider call (#2301).
+            await asyncio.to_thread(record_usage, "embed", input_tokens=_estimate_tokens(req.content))
+            return client.provider_name, result
 
-        vector = await get_cache().get_or_compute_async(key, _compute_embedding)
+        provider_name, vector = await get_cache().get_or_compute_async(key, _compute_embedding)
 
         # Save vector embedding to shared PostgreSQL database — only when the
         # caller asked for it (persist=true, the default). Query-embedding
@@ -646,9 +650,6 @@ async def embed(req: EmbedRequest) -> dict[str, Any]:
             from database import store_embedding
 
             await asyncio.to_thread(store_embedding, req.note_id, vector)
-
-        # record_usage opens a fresh DB connection per call — also offloaded.
-        await asyncio.to_thread(record_usage, "embed", input_tokens=_estimate_tokens(req.content))
 
         response = {
             "status": "success",
@@ -677,20 +678,19 @@ async def classify(req: ClassifyRequest) -> dict[str, Any]:
     # Tags go in as separate key parts (length-prefixed inside cache_key) so
     # lists like ["a,b","c"] and ["a","b,c"] can't collide (#1330).
     key = cache_key("classify", settings.llm_model, req.content, *sorted(req.existing_tags))
-    provider_name = settings.llm_model.split(":", 1)[0]
 
     try:
 
-        async def _compute_classification() -> Any:
-            nonlocal provider_name
+        async def _compute_classification() -> tuple[str, Any]:
             client = get_llm_client()
             result = await llm_circuit_breaker.call(client.classify, req.content, req.existing_tags, CLASSIFY_PROMPT)
-            provider_name = client.provider_name
-            return result
+            # Same contract as /embed (#2301): usage is billed only when the
+            # provider actually ran, and the serving provider is cached with
+            # the value so hits report real provenance.
+            await asyncio.to_thread(record_usage, "classify", input_tokens=_estimate_tokens(req.content))
+            return client.provider_name, result
 
-        suggestions = await get_cache().get_or_compute_async(key, _compute_classification)
-
-        await asyncio.to_thread(record_usage, "classify", input_tokens=_estimate_tokens(req.content))
+        provider_name, suggestions = await get_cache().get_or_compute_async(key, _compute_classification)
 
         return {
             "status": "success",
