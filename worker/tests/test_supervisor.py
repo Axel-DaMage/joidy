@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -21,6 +22,7 @@ from main import (
     INITIAL_BACKOFF,
     MAX_BACKOFF,
     MAX_RESTARTS,
+    STABILITY_WINDOW,
     _supervise,
 )
 
@@ -39,6 +41,41 @@ def _sleep_stub(delay):
     fut = asyncio.Future()
     fut.set_result(None)
     return fut
+
+
+def _fake_clock():
+    """Controllable monotonic clock.
+
+    Returns ``(fake_time_module, clock)`` where ``clock`` is a one-element
+    list holding "now". Tests advance it from inside their task factory to
+    simulate uptime. ``patch.object(worker_main, "time", fake_time)`` only
+    rebinds the name inside ``main`` — asyncio's own clock is untouched.
+    """
+    clock = [0.0]
+    return SimpleNamespace(monotonic=lambda: clock[0]), clock
+
+
+class _UptimeFactory:
+    """Task factory that 'runs' for a scripted uptime then crashes.
+
+    ``uptimes[i]`` is how long attempt ``i`` survives; the last value is
+    reused once the script runs out. Set ``exit_after`` to return cleanly
+    instead of raising on that attempt.
+    """
+
+    def __init__(self, uptimes, clock, exit_after=None):
+        self.uptimes = uptimes
+        self.clock = clock
+        self.exit_after = exit_after
+        self.attempts = 0
+
+    async def __call__(self):
+        self.attempts += 1
+        idx = min(self.attempts - 1, len(self.uptimes) - 1)
+        self.clock[0] += self.uptimes[idx]
+        if self.exit_after is not None and self.attempts >= self.exit_after:
+            return
+        raise RuntimeError("boom")
 
 
 class SupervisorTest(unittest.TestCase):
@@ -151,6 +188,88 @@ class SupervisorTest(unittest.TestCase):
         for d in delays:
             self.assertEqual(d, expected)
             expected = min(expected * 2, MAX_BACKOFF)
+
+    def test_stable_uptime_resets_restart_counter(self):
+        """A crash after a run longer than STABILITY_WINDOW starts a fresh
+        counter (#2304): crashes spaced far apart must not accumulate into
+        MAX_RESTARTS and permanent task death."""
+        fake_time, clock = _fake_clock()
+        # Crash fast once, then run "healthy" (≥ window), then crash fast
+        # again. Without the reset this totals MAX_RESTARTS+1 attempts and
+        # dies; with it, attempt 2 resets the counter so the task survives
+        # MAX_RESTARTS+1 more attempts.
+        uptimes = [1.0, STABILITY_WINDOW + 1.0] + [1.0] * (MAX_RESTARTS + 1)
+        factory = _UptimeFactory(uptimes, clock)
+
+        with (
+            patch.object(worker_main, "time", fake_time),
+            patch.object(worker_main.asyncio, "sleep", side_effect=_sleep_stub),
+        ):
+            asyncio.run(_supervise("t", factory))
+
+        # MAX_RESTARTS fast crashes after the reset + the pre-reset pair.
+        self.assertEqual(factory.attempts, MAX_RESTARTS + 2)
+        snap = task_status.snapshot()
+        self.assertEqual(snap["t"]["state"], "crashed")
+
+    def test_repeated_stable_runs_never_give_up(self):
+        """crash → healthy(>window) → crash → healthy … must never reach
+        MAX_RESTARTS: every crash is a fresh incident (#2304)."""
+        fake_time, clock = _fake_clock()
+        # Every attempt runs past the window; exit cleanly on the 9th call.
+        factory = _UptimeFactory([STABILITY_WINDOW + 1.0] * 9, clock, exit_after=9)
+
+        with (
+            patch.object(worker_main, "time", fake_time),
+            patch.object(worker_main.asyncio, "sleep", side_effect=_sleep_stub),
+        ):
+            asyncio.run(_supervise("t", factory))
+
+        self.assertEqual(factory.attempts, 9)
+        snap = task_status.snapshot()
+        if "t" in snap:
+            self.assertNotEqual(snap["t"]["state"], "crashed")
+
+    def test_rapid_crashes_still_hit_max_restarts(self):
+        """Crashes inside the stability window stay consecutive — no reset,
+        still gives up after MAX_RESTARTS retries (#2304)."""
+        fake_time, clock = _fake_clock()
+        factory = _UptimeFactory([1.0] * (MAX_RESTARTS + 1), clock)
+
+        with (
+            patch.object(worker_main, "time", fake_time),
+            patch.object(worker_main.asyncio, "sleep", side_effect=_sleep_stub),
+        ):
+            asyncio.run(_supervise("t", factory))
+
+        self.assertEqual(factory.attempts, MAX_RESTARTS + 1)
+        snap = task_status.snapshot()
+        self.assertEqual(snap["t"]["state"], "crashed")
+
+    def test_backoff_resets_after_stable_run(self):
+        """The exponential backoff resets to INITIAL_BACKOFF together with
+        the counter after a stable run (#2304)."""
+        fake_time, clock = _fake_clock()
+        delays = []
+
+        async def fake_sleep(d):
+            delays.append(d)
+
+        # Two fast crashes (backoff grows to 2x), then one stable crash
+        # (reset → next sleep is INITIAL_BACKOFF again), then clean exit.
+        factory = _UptimeFactory([1.0, 1.0, STABILITY_WINDOW + 1.0, 0.0], clock, exit_after=4)
+
+        with (
+            patch.object(worker_main, "time", fake_time),
+            patch.object(worker_main.asyncio, "sleep", side_effect=fake_sleep),
+        ):
+            asyncio.run(_supervise("t", factory))
+
+        self.assertEqual(factory.attempts, 4)
+        self.assertEqual(
+            delays,
+            [INITIAL_BACKOFF, INITIAL_BACKOFF * 2, INITIAL_BACKOFF],
+        )
 
 
 if __name__ == "__main__":
