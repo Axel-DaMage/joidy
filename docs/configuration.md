@@ -79,7 +79,7 @@ Todas las variables definidas en `.env.example` (activas y opcionales comentadas
 | `OBSIDIAN_VAULT_PATH` | Sí | `~/Documentos/notas/mi-vault` | Ruta en el host hacia tu bóveda de Obsidian. `joidy up` expande `~`; con `docker compose` directo usa una ruta absoluta. El worker necesita permisos de lectura (y escritura en carpetas gestionadas). |
 | `POSTGRES_USER` | Sí | `joidy` | Usuario de PostgreSQL usado por el contenedor `postgres` y para construir `DATABASE_URL`. |
 | `POSTGRES_PASSWORD` | Sí | *(vacío)* | Contraseña de PostgreSQL. Genera un valor fuerte (`openssl rand -hex 24`). Solo se aplica en la inicialización del volumen (`initdb`); cambiarla después exige actualizar el usuario en PostgreSQL. |
-| `POSTGRES_DB` | Sí | `joidy` | Nombre de la base de datos compartida por todos los servicios (`api`, `ai-service`, `worker`). |
+| `POSTGRES_DB` | Sí | `joidy` | Nombre de la base de datos compartida por los servicios que tienen `DATABASE_URL` (`api`, `ai-service`). El `worker` no toca Postgres: se comunica con el API por HTTP (#1542). |
 | `DATABASE_URL` | No | *(derivado de `POSTGRES_*`)* | URL SQLAlchemy completa (p. ej. `postgresql+psycopg2://joidy:CHANGE_ME@your-db-host:5432/joidy`). **No la definas** en una instalación estándar con Docker Compose; úsala solo para apuntar a un PostgreSQL externo. |
 | `APP_ENV` | No | `development` | Entorno de ejecución (`development` o `production`). En `production` exige `AUTH_PASSWORD` e `INTERNAL_SECRET` configurados, y deshabilita el fallback permisivo de CORS. |
 
@@ -349,7 +349,7 @@ Genera el par de claves con `npx web-push generate-vapid-keys`:
 |----------|---------|------------------------------------------|
 | `DOCKER_REGISTRY` | `d4mag3` | Namespace/registro de origen para las imágenes `joidy-*` (útil para forks o mirrors privados). |
 | `IMAGE_TAG` | `latest` | Etiqueta de imagen. `latest` es mutable; para despliegues reproducibles fíjala a una release (p. ej. `1.1.0-beta.8`), usa `docker-compose.release.yml` o fija por digest `sha256` (ver `SECURITY.md`). |
-| `POSTGRES_IMAGE` | `pgvector/pgvector:0.8.7-pg16` | Imagen de PostgreSQL+pgvector. `docker-compose.yml` fija además el digest multi-arch (#1555); sobrescríbela solo si deseas cambiar de versión de forma explícita. |
+| `POSTGRES_IMAGE` | `pgvector/pgvector:1.0.0-pg16` | Imagen de PostgreSQL+pgvector. `docker-compose.yml` fija además el digest multi-arch (#1555); sobrescríbela solo si deseas cambiar de versión de forma explícita. |
 
 #### Internos avanzados del API (valores seguros — raramente modificados)
 
