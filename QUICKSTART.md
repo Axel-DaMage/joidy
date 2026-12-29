@@ -78,9 +78,14 @@ joidy up
 
 ## Opción 6 — Manual (Docker Compose)
 
+> **Nota:** `make setup` y `joidy up` generan los secretos automáticamente. Si levantas el stack a mano, `POSTGRES_PASSWORD` e `INTERNAL_SECRET` vienen vacíos en `.env.example` y `docker-compose.yml` los exige (`${VAR:?required}`).
+
 ```bash
 git clone https://github.com/Axel-DaMage/joidy.git && cd joidy
 cp .env.example .env
+# Generar secretos obligatorios antes del primer arranque:
+sed -i.bak "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env && rm -f .env.bak
+sed -i.bak "s/^INTERNAL_SECRET=$/INTERNAL_SECRET=$(openssl rand -hex 32)/" .env && rm -f .env.bak
 docker compose up -d
 ```
 
