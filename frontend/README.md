@@ -10,7 +10,8 @@ goals, streaks, skills, the knowledge graph, and AI features. Runs on
 - Svelte 5 runes (`$state`, `$derived`, `$effect`)
 - CSS variables for theming
 - PWA support
-- `lucide-svelte` icons, `vitest` for unit tests
+- `$lib/icons` pack-reactive icon wrappers (Lucide/Phosphor), `vitest` for unit
+  tests
 
 ## Prerequisites
 
@@ -24,7 +25,7 @@ Start the full stack with hot reload from the repo root:
 
 ```bash
 make dev          # all services, hot reload (Ctrl+C to stop)
-make logs         # view logs (filter with make logs-frontend if available)
+make logs         # view logs (per-service: make logs-api / logs-ai / logs-worker)
 ```
 
 To run the frontend standalone:
@@ -56,13 +57,16 @@ cd frontend
 npm run check                # svelte-check type checking
 npm run lint                 # eslint with --max-warnings ratchet (eslint-baseline.txt)
 npm run lint:update-baseline # tighten eslint-baseline.txt after fixing warnings
-npm run test                 # vitest unit tests
+npm run test                 # vitest unit tests (watch mode)
+npm run test:run             # vitest unit tests (single run)
 ```
 
-End-to-end tests (from repo root):
+From repo root (run inside Docker):
 
 ```bash
-make test-frontend   # npx playwright test
+make test-frontend       # frontend unit tests (vitest)
+make test-frontend-check # svelte-check typechecking
+make test-frontend-e2e   # Playwright E2E — requires the dev stack running (make dev)
 ```
 
 ## Project Structure
@@ -76,25 +80,35 @@ frontend/
 │   │   ├── components/   Reusable components (Modal, DynamicIcon, GoalCard, StreakListItem, ...)
 │   │   ├── services/     Service modules (e.g. weatherService)
 │   │   ├── actions/      Svelte actions (focusTrap, liquidGlass)
-│   │   ├── utils/        Utilities (debug.ts logging gated by Dev Mode)
+│   │   ├── utils/        Utilities (logger.ts leveled logging, date/format helpers, ...)
 │   │   ├── api.ts        API client wrapper
 │   │   └── push.ts       Web Push subscription helper
 │   └── app.html
 ├── static/               Static assets + PWA manifest
-├── svelte.config.js
-├── vite.config.ts        HMR config for Docker (clientPort 3000, host localhost)
+├── kit.options.ts        SvelteKit config (Kit 3 — passed to the sveltekit() plugin)
+├── vite.config.ts        Vite config — HMR for Docker (clientPort FRONTEND_PORT, host 127.0.0.1)
 └── package.json
 ```
 
 ### Icon Convention
 
-- **Static icons** (always the same, e.g. close/search): import directly from
-  `lucide-svelte` — `import { Search, X } from 'lucide-svelte'` (tree-shakeable).
-- **Dynamic icons** (name from data/config): use
-  `<DynamicIcon name={iconName} />` for runtime lookup with icon-pack
-  switching (Lucide/Phosphor/Material).
-- **Streak icons**: use `<StreakIcon name={streak.icon} />` (emoji fallback).
-- Never use `<DynamicIcon name="StaticName" />` with a hardcoded string.
+- **All icons** — static or dynamic: import from `$lib/icons` —
+  `import { Search, X } from '$lib/icons'`. Never import from `lucide-svelte`
+  directly in app code: the wrappers are reactive to the active icon pack
+  (Lucide/Phosphor) and swap globally when the user switches in
+  Settings → Appearance.
+- The wrappers are drop-in replacements for the lucide exports: same names,
+  same props (`size`, `color`, `strokeWidth`, …), and they keep working as
+  component values (`icon: Moon` in config objects).
+- **Dynamic icons** (icon name comes from data/config): use
+  `<DynamicIcon name={iconName} />` or `<StreakIcon name={streak.icon} />` —
+  both resolve through the same pack-reactive layer with emoji fallback.
+- Never use `<DynamicIcon name="StaticName" />` with a hardcoded string —
+  import the wrapper from `$lib/icons` instead.
+- Implementation: `lib/icons/IconBase.svelte` resolves canonical lucide names
+  per pack; `lucideSet.gen.ts`/`phosphorSet.gen.ts`/`wrappers/` are GENERATED —
+  re-run `python3 frontend/scripts/generate_icon_sets.py` (from repo root)
+  after adding any new icon import.
 
 Dev Mode is stored in localStorage key `joidy-dev-mode` (toggled in Settings);
 pages under development show "En Construccion" unless Dev Mode is ON.
