@@ -50,7 +50,9 @@ function createSyncStore() {
     checking = true;
     update(s => ({ ...s, loading: true }));
     try {
-      const data = await api.sync.conflicts();
+      // Silent: a 30s background poll must not re-toast network errors on
+      // every tick while the API is unreachable (#2285, same as #1545).
+      const data = await api.sync.conflicts({ silent: true });
       update(s => ({
         ...s,
         conflicts: data.conflicts,
