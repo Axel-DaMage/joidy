@@ -461,4 +461,87 @@ AI_SERVICE_ENABLED=false
 ENV
 chmod 600 "$PROJECT/.env"
 
+# ─── #2367: ANSI gating + usage-error exit codes ──────────────────
+
+# 18. No ANSI escapes when stdout is not a TTY (piped output).
+reset_state
+run_cli up
+assert_rc 0 "piped joidy up should succeed"
+assert_not_contains "$(printf '\033')" "piped joidy up must not emit ANSI escapes"
+
+# 19. NO_COLOR suppresses ANSI even on a TTY; a bare TTY keeps colors.
+if [ "$HAVE_TTY" -eq 1 ]; then
+  reset_state
+  last_rc=0
+  printf 'n\n' | NO_COLOR=1 JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+    PATH="$FAKE_BIN:$PATH" script -qefc "bash '$CLI' up" /dev/null \
+    >"$OUT_FILE" 2>&1 || last_rc=$?
+  last_output="$(cat "$OUT_FILE")"
+  assert_rc 0 "NO_COLOR TTY joidy up should succeed"
+  assert_not_contains "$(printf '\033')" "NO_COLOR must suppress ANSI escapes on a TTY"
+
+  reset_state
+  run_cli_tty 'n\n' up
+  assert_rc 0 "TTY joidy up should succeed"
+  assert_contains "$(printf '\033')" "TTY joidy up should emit ANSI colors"
+fi
+
+# 20. Usage errors exit 2 per the CLI contract — unknown commands, unknown
+#     options, and extra args on commands that take none.
+reset_state
+run_cli notacommand
+assert_rc 2 "unknown command must exit 2"
+
+reset_state
+run_cli up --bogus-flag
+assert_rc 2 "joidy up with an unknown option must exit 2"
+
+reset_state
+run_cli up extra-arg
+assert_rc 2 "joidy up with an extra argument must exit 2"
+
+reset_state
+run_cli logs --json
+assert_rc 2 "joidy logs --json must exit 2 (not treat it as a service name)"
+
+reset_state
+run_cli doctor --bogus
+assert_rc 2 "joidy doctor with an unknown option must exit 2"
+
+reset_state
+run_cli idle bogus
+assert_rc 2 "joidy idle with an unknown subcommand must exit 2"
+
+reset_state
+run_cli idle enable --bogus
+assert_rc 2 "joidy idle enable with an unknown option must exit 2"
+
+reset_state
+run_cli restore
+assert_rc 2 "joidy restore without a file must exit 2"
+
+# 21. `joidy status --json` emits machine-readable compose output.
+reset_state
+run_cli status --json
+assert_rc 0 "joidy status --json should succeed"
+assert_not_contains "Joidy service status:" "status --json must not emit the human banner"
+assert_not_contains "$(printf '\033')" "status --json must not emit ANSI escapes"
+
+# 22. `joidy status` rejects unknown options with exit 2.
+reset_state
+run_cli status --bogus
+assert_rc 2 "joidy status with an unknown option must exit 2"
+
+# 23. JOIDY_YES=1 (mapped from --yes) auto-accepts the image-pull prompt
+#     without a TTY — the non-interactive fallback is bypassed.
+reset_state
+last_rc=0
+JOIDY_YES=1 JOIDY_DIR="$PROJECT" HOME="$HOME_DIR" FAKE_STATE="$STATE" \
+  PATH="$FAKE_BIN:$PATH" bash "$CLI" up </dev/null >"$OUT_FILE" 2>&1 || last_rc=$?
+last_output="$(cat "$OUT_FILE")"
+assert_rc 0 "joidy up with JOIDY_YES=1 should succeed"
+grep -qx "docker pull $API_IMAGE" "$STATE/events.log" \
+  || fail "JOIDY_YES=1 must auto-accept the image pull prompt"
+assert_not_contains "Pull updated images now?" "JOIDY_YES=1 must not prompt"
+
 echo "joidy CLI update tests passed"

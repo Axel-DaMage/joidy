@@ -40,12 +40,24 @@
 
 set -e
 
-# Colors
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+# Colors — emitted only on a real terminal and when NO_COLOR is unset
+# (CLI parity rule #1825; pipes and agents must never see ANSI escapes, #2367).
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  RED='\033[0;31m'
+  GREEN='\033[0;32m'
+  YELLOW='\033[0;33m'
+  BLUE='\033[0;34m'
+  NC='\033[0m' # No Color
+else
+  RED=''
+  GREEN=''
+  YELLOW=''
+  BLUE=''
+  NC=''
+fi
+
+# Exit codes (CLI contract — cli/README.md): usage errors exit 2, not 1.
+EXIT_USAGE=2
 
 print_status() {
   echo -e "${BLUE}[$(date +%H:%M:%S)]${NC} $1"
@@ -61,6 +73,21 @@ print_warn() {
 
 print_err() {
   echo -e "${RED}✗${NC} $1"
+}
+
+# Usage errors go to stderr and exit 2 per the CLI contract (cli/README.md),
+# so agents never confuse them with generic failures or parse them as output.
+die_usage() {
+  print_err "$1" >&2
+  [ -n "${2:-}" ] && echo "  Usage: $2" >&2
+  exit "$EXIT_USAGE"
+}
+
+no_extra_args() {
+  # $1 = command name; every remaining arg is unexpected → usage error.
+  local name="$1"
+  shift
+  [ "$#" -eq 0 ] || die_usage "Unknown argument for 'joidy $name': $1" "joidy $name"
 }
 
 # Resolve project directory.
@@ -738,7 +765,11 @@ maybe_update_images() {
   [ "${#outdated_images[@]}" -gt 0 ] || return 0
 
   local should_pull=1
-  if [ -t 0 ]; then
+  if [ "${JOIDY_YES:-0}" = "1" ]; then
+    # --yes / -y mapped by the joidy CLI wrapper (#2367): confirmation prompts
+    # are auto-accepted — pull without asking.
+    print_status "Auto-accepting image pull (JOIDY_YES/--yes)."
+  elif [ -t 0 ]; then
     local reply=""
     printf "Pull updated images now? [Y/n] "
     read -r reply || reply="n"
@@ -983,15 +1014,35 @@ cmd_restart() {
 }
 
 cmd_status() {
+  local arg json=0
+  for arg in "$@"; do
+    case "$arg" in
+      --json) json=1 ;;
+      *) die_usage "Unknown option: $arg" "joidy status [--json]" ;;
+    esac
+  done
+  if [ "$json" = "1" ]; then
+    # One JSON object per line, matching `docker compose ps --format json`;
+    # the joidy CLI wrapper collects these into a JSON array for agents.
+    dc ps --format json || return 1
+    return 0
+  fi
   print_status "Joidy service status:"
   echo ""
   dc ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc ps
 }
 
 cmd_logs() {
-  local svc="${1:-}"
-  if [ -n "$svc" ]; then
-    dc logs -f -- "$svc"
+  # Args are service names only — anything starting with '-' would have been
+  # silently treated as a service name before (#2367); report a usage error.
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      -*) die_usage "Unknown option: $arg" "joidy logs [service ...]" ;;
+    esac
+  done
+  if [ "$#" -gt 0 ]; then
+    dc logs -f -- "$@"
   else
     dc logs -f
   fi
@@ -1240,7 +1291,7 @@ cmd_idle_enable() {
   for arg in "$@"; do
     case "$arg" in
       --idle-hibernate-db) hibernate_db=1 ;;
-      *) print_err "Unknown option: $arg"; return 1 ;;
+      *) die_usage "Unknown option: $arg" "joidy idle enable [--idle-hibernate-db]" ;;
     esac
   done
   mkdir -p -- "$IDLE_STATE_DIR"
@@ -1330,16 +1381,14 @@ cmd_idle_status() {
 
 cmd_idle() {
   local sub="${1:-status}"
+  [ "$#" -gt 0 ] && shift
   case "$sub" in
-    enable)  shift; cmd_idle_enable "$@" ;;
-    disable) cmd_idle_disable ;;
-    status)  cmd_idle_status ;;
-    run)     cmd_idle_run ;;  # foreground loop — used by enable/systemd
-    *)
-      print_err "Unknown idle subcommand: $sub"
-      echo "  Usage: joidy idle enable [--idle-hibernate-db] | disable | status" >&2
-      exit 1
-      ;;
+    enable)  cmd_idle_enable "$@" ;;
+    disable) no_extra_args "idle disable" "$@"; cmd_idle_disable ;;
+    status)  no_extra_args "idle status" "$@";  cmd_idle_status ;;
+    run)     no_extra_args "idle run" "$@";     cmd_idle_run ;;  # foreground loop — used by enable/systemd
+    *) die_usage "Unknown idle subcommand: $sub" \
+         "joidy idle enable [--idle-hibernate-db] | disable | status" ;;
   esac
 }
 
@@ -1432,12 +1481,17 @@ cmd_restore() {
   for arg in "$@"; do
     case "$arg" in
       --force|-f) force=1 ;;
-      *) [ -z "$file" ] && file="$arg" ;;
+      -*) die_usage "Unknown option: $arg" "joidy restore <file.dump> [--force]" ;;
+      *) [ -n "$file" ] && die_usage "Unexpected extra argument: $arg" \
+           "joidy restore <file.dump> [--force]"
+         file="$arg" ;;
     esac
   done
+  # --yes / -y from the joidy CLI wrapper maps to the same overwrite
+  # confirmation as --force (#2367).
+  [ "${JOIDY_YES:-0}" = "1" ] && force=1
   if [ -z "$file" ]; then
-    print_err "Usage: joidy restore <file.dump> [--force]"
-    exit 1
+    die_usage "Missing backup file" "joidy restore <file.dump> [--force]"
   fi
   if [ ! -f "$file" ]; then
     print_err "Backup file not found: $file"
@@ -1532,7 +1586,7 @@ cmd_doctor() {
   for arg in "$@"; do
     case "$arg" in
       --json) DOCTOR_JSON=1 ;;
-      *) print_err "Unknown option: $arg"; echo "  Usage: joidy doctor [--json]" >&2; exit 1 ;;
+      *) die_usage "Unknown option: $arg" "joidy doctor [--json]" ;;
     esac
   done
 
@@ -1742,25 +1796,27 @@ HELP
 }
 
 # Main
+# Commands that take no arguments reject extras with a usage error (exit 2,
+# #2367) — previously they were silently ignored.
 case "${1:-help}" in
-  up)       cmd_up ;;
-  update)   cmd_update ;;
-  down)     cmd_down ;;
-  sleep)    cmd_sleep ;;
-  wake)     cmd_wake ;;
-  restart)  cmd_restart ;;
-  status)   cmd_status ;;
-  pull)     cmd_pull ;;
-  logs)     cmd_logs "${2:-}" ;;
+  up)       shift; no_extra_args up "$@";      cmd_up ;;
+  update)   shift; no_extra_args update "$@";  cmd_update ;;
+  down)     shift; no_extra_args down "$@";    cmd_down ;;
+  sleep)    shift; no_extra_args sleep "$@";   cmd_sleep ;;
+  wake)     shift; no_extra_args wake "$@";    cmd_wake ;;
+  restart)  shift; no_extra_args restart "$@"; cmd_restart ;;
+  status)   shift; cmd_status "$@" ;;
+  pull)     shift; no_extra_args pull "$@";    cmd_pull ;;
+  logs)     shift; cmd_logs "$@" ;;
   idle)     shift; cmd_idle "$@" ;;
-  backup)   cmd_backup ;;
+  backup)   shift; no_extra_args backup "$@";  cmd_backup ;;
   restore)  shift; cmd_restore "$@" ;;
   doctor)   shift; cmd_doctor "$@" ;;
   help|--help|-h) cmd_help ;;
   *)
-    print_err "Unknown command: $1"
-    echo ""
-    cmd_help
-    exit 1
+    print_err "Unknown command: $1" >&2
+    echo "" >&2
+    cmd_help >&2
+    exit "$EXIT_USAGE"
     ;;
 esac
