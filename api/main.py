@@ -268,6 +268,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         eval_task.cancel()
         with suppress(asyncio.CancelledError):
             await eval_task
+    # Drain tracked WebSocket broadcast sends so a SIGTERM does not abandon
+    # one mid-frame (#2353).
+    await websocket.drain_broadcasts()
     await aclose_http_clients()
 
 
