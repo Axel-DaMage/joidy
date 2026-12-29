@@ -215,7 +215,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Hardcoded hex colors in component styles now use the theme tokens, and text on accent backgrounds stays readable with light custom accents (#2051)
+- _Nothing yet_
+
+## [2.5.0] - 2026-12-28
+
+Minor release: real-time collaborative editing, Google OAuth hardening, vault
+git automation, the agent-native `joidy` CLI, and a full legacy-code purge.
+
+### Added
+
+- **Real-time collaborative editing** — Yjs CRDT + TipTap: concurrent edits,
+  presence avatars, share links with viewer/editor roles, and internal CRDT
+  persistence endpoints (#771, #2164)
+- **Google OAuth public-client mode with PKCE** — zero-config sign-in for
+  testers; shared client id baked in, one-click reconnect banner when a grant
+  expires (#2236, #2238)
+- **Per-account Gmail** — multiple mailboxes with scoped credentials, watch
+  state and sync cursors per account (#1659)
+- **Vault git automation** — one-click GitHub repo/org linking (Vercel-style
+  picker), automated clone/pull/commit/push with configurable conditions
+  (#768–#772, #2161, #2163, #2166)
+- **`joidy` CLI** — agent-native command surface across the public API domains
+  with `joidy doctor` and self-healing config (#1825, #2214, #2191)
+- **GitHub Organizations access** — org scopes, endpoints and repo browsing
+  (#766, #2009)
+- **Onboarding tour** — guided, interactive walkthrough constrained to real
+  targets (#2223, #2224)
+- **Legal & community docs** — Terms of Service, updated Privacy Policy,
+  Sponsors/Contributors sections, EN/ES README split (#2239–#2245)
+
+### Changed
+
+- **Rendered markdown is the default editing surface** across note and goal
+  editors
+- **Gmail UI** restructured to mail-client ergonomics; HTML bodies render in a
+  sandboxed frame with sender `<style>` blocks preserved (#2090, #2104, #2228)
+- **Time Hub** — unified timer/clock primitives and header consistency (#2092)
+- **Performance** — virtualized goal/Gmail lists, single-flight cache
+  coalescing, sync DB work offloaded to worker threads, hot query-pattern
+  fixes (#2050, #2160, #2162, #2178)
+
+### Removed
+
+- **All legacy/deprecated code paths** (#2246): `POST /webhook/obsidian/legacy`
+  and the `?secret=` fallback, `X-Google-Token`/`X-Strava-Token` header
+  overrides, `POST /integrations/google/connect`, the non-PKCE OAuth state
+  fallback, the shared `google_tokens` Gmail path, `AUTH_PASSWORD` plaintext
+  fallback (bcrypt-only now), dead `_joidy/` vault migration, stale
+  localStorage migration reads and the `/goals/ejecucion` route
+
+### Fixed
+
+- **`POST /config` 500** on bind-mounted `.env` + console warnings (#2234)
+- **API error hygiene** — exception text redacted from responses, tracebacks
+  logged server-side (#2044)
+- **OAuth tokens** persisted server-side only, never exposed to the browser
+  (#2144)
+- Unique-constraint races return proper errors instead of 500s (#2139)
+- Security hardening: repo-wide action pinning, Pydantic validation on webhook
+  and Gmail models, vault TOCTOU fixes (#2106, #2047, #2177)
+- Hardcoded hex colors in component styles now use the theme tokens, and text on
+  accent backgrounds stays readable with light custom accents (#2051)
 
 ## [2.3.0] - 2026-12-19
 
@@ -622,7 +682,8 @@ First beta of the 2.0 series: the goals planning suite, native integrations and 
 - Responsive base layout and mobile streak actions.
 - CI pipeline: API tests, frontend typecheck, Docker build smoke test.
 
-[unreleased]: https://github.com/Axel-DaMage/joidy/compare/v2.2.1...HEAD
+[unreleased]: https://github.com/Axel-DaMage/joidy/compare/v2.4.4...HEAD
+[2.5.0]: https://github.com/Axel-DaMage/joidy/compare/v2.4.4...v2.5.0
 [2.3.0]: https://github.com/Axel-DaMage/joidy/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/Axel-DaMage/joidy/compare/v2.1.1...v2.2.0
 [2.1.0]: https://github.com/Axel-DaMage/joidy/compare/v2.0.0-beta.2...v2.1.0
