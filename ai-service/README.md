@@ -1,7 +1,8 @@
 # AI Service
 
 FastAPI microservice providing AI-powered features for Joidy: text embeddings,
-note classification, and retrieval-augmented generation (RAG). Runs on
+note classification, retrieval-augmented generation (RAG), chat, daily recaps,
+plan suggestions, and note clustering. Runs on
 **port 8002** on the internal compose network only — no host port is
 published and callers must send `X-Internal-Secret` (#1277).
 
@@ -57,25 +58,47 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm ai-servi
 
 ## Endpoints
 
-- `POST /embed` — generate a vector embedding for text
-- `POST /classify` — suggest tags / classify a note
-- `POST /rag` — semantic search over stored embeddings
+Public — no `X-Internal-Secret` required (exempted by `InternalAuthMiddleware`
+so the Docker HEALTHCHECK and Prometheus can scrape):
+
 - `GET /health` — liveness check (cheap: reports last *observed* provider
   state — circuit breakers + active failover provider — never billable
   provider calls, safe for the Docker HEALTHCHECK). Append `?probe=1` with a
   valid `X-Internal-Secret` for a deep probe that pings every provider
   (billable, cached ~45s).
+- `GET /metrics` — Prometheus-compatible metrics for scraping (#406).
+
+Internal — require a valid `X-Internal-Secret` header:
+
+- `POST /embed` — generate a vector embedding for text
+- `POST /classify` — suggest tags / classify a note
+- `POST /rag` — semantic search over stored embeddings
+- `POST /chat` — conversational assistant over the user's notes; send
+  `stream: true` for an SSE (`text/event-stream`) response
+- `POST /daily-recap` — natural-language daily recap generated from
+  structured activity data (#354)
+- `POST /plan-suggest` — propose time slots for open tasks around busy
+  calendar blocks (#1237); always returns 200 with `available: false` when
+  no LLM provider can serve
+- `POST /cluster` — cluster notes by embedding similarity using DBSCAN over
+  stored embeddings (#393); local work, no provider calls
+- `GET /usage` — monthly token/cost statistics plus provider availability
+- `GET /providers` — provider/model inventory (#1291); fails closed with
+  403 when the secret is missing or unconfigured
 
 ## Project Structure
 
 ```
 ai-service/
-├── main.py              App entrypoint, endpoints (/embed, /classify, /rag, /health)
+├── main.py              App entrypoint, all 11 endpoints (see above)
 ├── config.py            Pydantic Settings (provider + model selection)
 ├── database.py          Shared DB access for embeddings
 ├── clients/             AI provider implementations (factory pattern)
 │   ├── base.py          Abstract client interface
 │   ├── factory.py       Provider selection by LLM_MODEL
+│   ├── fallback.py      Failover-chain wrapper (primary → configured providers → Ollama)
+│   ├── retry.py         Shared retry helper (exponential backoff + full jitter)
+│   ├── httpx_utils.py   Shared httpx transport builder (`trust_env=False`)
 │   ├── gemini.py        Google Gemini (default)
 │   ├── openai.py        OpenAI
 │   ├── anthropic.py     Anthropic
