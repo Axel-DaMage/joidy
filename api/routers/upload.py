@@ -71,6 +71,11 @@ _MIME_EXTENSIONS = {
 }
 
 
+# Uploads are read in chunks of this size; a bounded read loop keeps an
+# oversized body from ever being fully materialized in memory (#2273).
+_UPLOAD_CHUNK_BYTES = 1024 * 1024
+
+
 def _ensure_upload_dir() -> Path:
     path = Path(settings.upload_dir)
     path.mkdir(parents=True, exist_ok=True)
@@ -148,9 +153,17 @@ async def _save_upload(file: UploadFile, max_bytes: int, allowed: set[str]) -> d
             detail=f"Tipo de archivo no permitido: {content_type}",
         )
 
-    content = await file.read()
-    if len(content) > max_bytes:
-        raise HTTPException(status_code=413, detail="Archivo demasiado grande")
+    # Stream in bounded chunks: an oversized body is rejected as soon as the
+    # running total crosses the cap, so memory stays bounded by ``max_bytes``
+    # (+ one chunk) instead of the client's declared body size (#2273).
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(_UPLOAD_CHUNK_BYTES):
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(status_code=413, detail="Archivo demasiado grande")
+        chunks.append(chunk)
+    content = b"".join(chunks)
 
     if not _matches_magic(content, content_type):
         raise HTTPException(
