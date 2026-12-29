@@ -19,6 +19,7 @@ import stat
 import threading
 from unittest.mock import patch
 
+import pytest
 import services.env_file as env_file_module
 from services.env_file import read_env, write_env
 
@@ -169,3 +170,87 @@ def test_write_env_lockfile_created_owner_only(persisted_env):
     # stale lock can't wedge a deleted/recreated env file.
     assert lock != persisted_env
     assert os.path.dirname(lock) == os.path.dirname(persisted_env)
+
+
+def test_env_dir_is_writable_probe(persisted_env):
+    assert env_file_module._env_dir_is_writable(persisted_env) is True
+
+
+def test_env_dir_is_writable_probe_rejects_unwritable_dir(persisted_env, monkeypatch):
+    def denied(*args, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(env_file_module.tempfile, "mkstemp", denied)
+    assert env_file_module._env_dir_is_writable(persisted_env) is False
+
+
+def test_write_env_falls_back_to_in_place_when_dir_rejects_siblings(persisted_env, monkeypatch):
+    """A single-file bind mount leaves the env dir unwritable (#2255): the
+    .env file itself accepts writes but .env.lock/.tmp/.bak cannot be
+    created. write_env must degrade to a locked in-place rewrite instead of
+    500ing every caller (POST /config, OAuth token persistence, ...)."""
+    persisted_env.write_text("# keep me\nFOO=old\nOTHER=untouched\n")
+    monkeypatch.setattr(env_file_module, "_env_dir_is_writable", lambda _p: False)
+
+    write_env({"FOO": "new", "NEW_KEY": "added"})
+
+    env = read_env()
+    assert env["FOO"] == "new"
+    assert env["NEW_KEY"] == "added"
+    assert env["OTHER"] == "untouched"
+    text = persisted_env.read_text()
+    assert "# keep me" in text
+    assert "FOO=new" in text
+    # No sibling artifacts are created on the degraded path — and none are
+    # required for the write to have landed.
+    assert not persisted_env.with_name("joidy.env.lock").exists()
+    assert not persisted_env.with_name("joidy.env.tmp").exists()
+    assert not persisted_env.with_name("joidy.env.bak").exists()
+
+
+def test_write_env_degraded_mode_serializes_concurrent_writers(persisted_env, monkeypatch):
+    """The in-place fallback still flocks the env file itself, so racing
+    writers cannot lose each other's updates."""
+    persisted_env.write_text("BASE=keep\n")
+    monkeypatch.setattr(env_file_module, "_env_dir_is_writable", lambda _p: False)
+    barrier = threading.Barrier(3)
+    errors: list[Exception] = []
+
+    def write(key: str, value: str) -> None:
+        try:
+            barrier.wait()
+            write_env({key: value})
+        except Exception as exc:  # noqa: BLE001 — collect, assert below
+            errors.append(exc)
+
+    t1 = threading.Thread(target=write, args=("KEY_A", "a"))
+    t2 = threading.Thread(target=write, args=("KEY_B", "b"))
+    t1.start()
+    t2.start()
+    barrier.wait()
+    t1.join()
+    t2.join()
+
+    assert errors == []
+    env = read_env()
+    assert env["BASE"] == "keep"
+    assert env["KEY_A"] == "a"
+    assert env["KEY_B"] == "b"
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root ignores directory permission bits",
+)
+def test_write_env_real_readonly_env_dir(persisted_env):
+    """End-to-end check with a genuinely unwritable directory: chmod the
+    env file's parent to read-only, exactly like the container's root-owned
+    /app on a single-file bind mount."""
+    persisted_env.write_text("FOO=old\n")
+    persisted_env.parent.chmod(0o555)
+    try:
+        write_env({"FOO": "new"})
+    finally:
+        persisted_env.parent.chmod(0o755)
+
+    assert read_env()["FOO"] == "new"

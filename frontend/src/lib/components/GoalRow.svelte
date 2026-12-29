@@ -471,7 +471,14 @@
     flex-shrink: 0;
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--s1);
+    /* Reserve the widest action set — complete + fail + archive + delete +
+       pin = 5×26px buttons + 4×--s1 gaps + --s1/--s2 padding = 158px. The
+       {#if} gates drop buttons per state, and a shrink-wrapped container let
+       .grow-side (progress column + chevron) slide sideways between rows
+       (#2256). flex-end keeps the buttons flush right as before. */
+    min-width: 158px;
     padding: 0 var(--s2) 0 var(--s1);
   }
 
