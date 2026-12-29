@@ -7,6 +7,8 @@ Environment variables always win over the file:
 
 - ``JOIDY_API_URL`` overrides ``[api].url``
 - ``JOIDY_TOKEN`` overrides ``[auth].token``
+- ``JOIDY_API_TIMEOUT`` overrides the default request timeout (seconds)
+- ``JOIDY_TLS_VERIFY`` / ``JOIDY_CA_BUNDLE`` control TLS verification
 
 This lets agents target a local dev stack, the Docker install, or a remote
 instance without touching the user's stored credentials.
@@ -22,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_API_URL = "http://localhost:8000"
+DEFAULT_TIMEOUT = 15.0
 
 
 def config_dir() -> Path:
@@ -119,6 +122,43 @@ def get_token(cli_value: str | None = None) -> tuple[str | None, str]:
     if stored:
         return stored, "config"
     return None, "none"
+
+
+def get_timeout(default: float = DEFAULT_TIMEOUT) -> float:
+    """Request timeout in seconds — ``JOIDY_API_TIMEOUT`` overrides ``default``.
+
+    Callers pass their own floor (e.g. 300s for exports); a valid positive
+    ``JOIDY_API_TIMEOUT`` wins so agents can stretch slow endpoints.
+    """
+    env = os.environ.get("JOIDY_API_TIMEOUT")
+    if env:
+        try:
+            value = float(env)
+        except ValueError:
+            return default
+        if value > 0:
+            return value
+    return default
+
+
+_TLS_FALSE_VALUES = {"0", "false", "no", "off"}
+
+
+def get_tls_verify() -> bool | str:
+    """TLS verification setting for API requests (``httpx`` ``verify=``).
+
+    - ``JOIDY_TLS_VERIFY`` set to ``0``/``false``/``no``/``off`` disables
+      certificate verification — insecure, opt-in for self-signed setups.
+    - ``JOIDY_CA_BUNDLE`` points at a PEM CA bundle for private/enterprise CAs.
+    - Unset: default verification.
+    """
+    env = os.environ.get("JOIDY_TLS_VERIFY")
+    if env and env.strip().lower() in _TLS_FALSE_VALUES:
+        return False
+    bundle = os.environ.get("JOIDY_CA_BUNDLE")
+    if bundle:
+        return bundle
+    return True
 
 
 def get_refresh_token() -> str | None:

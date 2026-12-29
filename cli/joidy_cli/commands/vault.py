@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from .. import client as client_mod
-from .. import output
+from .. import config, output
 from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
 
 vault_app = typer.Typer(
@@ -267,7 +267,7 @@ def init_repo(
             "POST",
             "/integrations/github/vault/init-repo",
             body=body,
-            timeout=150.0,
+            timeout=config.get_timeout(150.0),
         )
     )
 
