@@ -371,7 +371,7 @@ def update_goal_file(goal_id: int, title: str, content: str, metadata: dict) -> 
     if content:
         content_lines.append(f"\n{content}\n")
 
-    filepath.write_text("\n".join(content_lines), encoding="utf-8")
+    _atomic_write_text(filepath, "\n".join(content_lines))
     return filepath
 
 
@@ -404,8 +404,15 @@ def restore_goals_from_vault(db: Session) -> dict:
     pending_refs: list[tuple[int, dict]] = []
 
     for f in sorted(obj_dir.glob("*.md")):
-        content = f.read_text(encoding="utf-8")
-        parsed = _parse_goal_content(content)
+        try:
+            content = f.read_text(encoding="utf-8")
+            parsed = _parse_goal_content(content)
+        except Exception:
+            # Per-file isolation: one unreadable or non-UTF-8 file must not
+            # abort the whole restore — count it and keep going (#2351).
+            logger.warning("Skipping unreadable goal vault file: %s", f, exc_info=True)
+            failed += 1
+            continue
 
         if not parsed.get("joidy_managed"):
             continue
@@ -807,7 +814,7 @@ def write_goal_file(db: Session, goal: Goal, obj_dir: Path) -> Path | None:
     if goal.description:
         content_lines.append(f"\n{goal.description}\n")
 
-    filepath.write_text("\n".join(content_lines), encoding="utf-8")
+    _atomic_write_text(filepath, "\n".join(content_lines))
 
     goal.source_path = goal_file_source_path(filepath)
     return filepath
