@@ -32,7 +32,7 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 
 | Endpoints | How they authenticate |
 |-----------|-----------------------|
-| `GET /`, `GET /health`, `GET /health/ready`, `GET /health/cache` | Public |
+| `GET /`, `GET /health`, `GET /health/ready` | Public |
 | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/status` | Public (credentials / refresh token in the body) |
 | `GET /config/setup-status`, `POST /config/setup` | Public; setup is only allowed while no password is configured |
 | `GET /integrations/{google,strava,spotify}/callback`, `GET /integrations/gmail/accounts/callback` | OAuth browser redirects, verified by the signed `state` parameter |
@@ -75,7 +75,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/health` | No | Liveness + basic dependency check. | — | — | — |
 | GET | `/health/ready` | No | Comprehensive health check for orchestration (Kubernetes, Docker). | — | — | — |
-| GET | `/health/cache` | No | Cache performance metrics for monitoring. | — | — | — |
+| GET | `/health/cache` | JWT | Cache performance metrics for monitoring. | — | — | — |
 | GET | `/debug` | JWT | Debug endpoint with safe diagnostic information. | — | — | — |
 | GET | `/` | No | Root | — | — | — |
 

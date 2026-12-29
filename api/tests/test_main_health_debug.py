@@ -6,6 +6,7 @@ error path, or the static-file auth bypass. These tests exercise them directly.
 """
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import main as main_module
@@ -13,6 +14,7 @@ import pytest
 from config import settings
 from fastapi.testclient import TestClient
 from models.gamification import UserStats
+from models.note import EmbeddingFailure, Note
 from services.timezone_utils import get_local_today
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -104,17 +106,17 @@ def test_health_ready_ok(client: TestClient):
     resp = client.get("/health/ready")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["checks"]["database"] == "ok"
-    assert data["checks"]["cache"] == "ok"
-    # ai-service is unreachable inside the test network → degraded, not 500.
+    # Coarse contract (#2280): only a status — no per-component breakdown.
     assert data["status"] in ("ready", "degraded")
+    assert "checks" not in data
 
 
 def test_health_ready_ai_disabled(client: TestClient, monkeypatch):
+    """With the AI service disabled every check is ok → status 'ready'."""
     monkeypatch.setattr(settings, "ai_service_enabled", False)
     resp = client.get("/health/ready")
     assert resp.status_code == 200
-    assert resp.json()["checks"]["ai_service"] == "disabled"
+    assert resp.json()["status"] == "ready"
 
 
 def _mock_ai_health(status_code: int, body: dict):
@@ -132,14 +134,20 @@ def test_health_ready_ai_healthy(client: TestClient):
     with patch("main.http_client", return_value=_mock_ai_health(200, {"status": "ok"})):
         resp = client.get("/health/ready")
     assert resp.status_code == 200
-    assert resp.json()["checks"]["ai_service"] == "ok"
+    assert resp.json()["status"] == "ready"
 
 
 def test_health_ready_ai_unhealthy_status(client: TestClient):
+    """An unhealthy ai-service degrades readiness without leaking detail."""
     with patch("main.http_client", return_value=_mock_ai_health(503, {})):
         resp = client.get("/health/ready")
     assert resp.status_code == 200
-    assert resp.json()["checks"]["ai_service"] == "ai_unhealthy"
+    body = resp.json()
+    assert body["status"] == "degraded"
+    assert "checks" not in body
+    # The reachability internals must not surface to unauthenticated callers.
+    assert "ai_unhealthy" not in resp.text
+    assert "ai_unreachable" not in resp.text
 
 
 def test_health_ready_cache_check_failure(client: TestClient):
@@ -148,14 +156,20 @@ def test_health_ready_cache_check_failure(client: TestClient):
     with patch("services.response_cache.get_cache_stats", side_effect=RuntimeError("cache gone")):
         resp = client.get("/health/ready")
     assert resp.status_code == 200
-    assert resp.json()["checks"]["cache"] == "cache_unreachable"
     assert resp.json()["status"] == "degraded"
+    assert "checks" not in resp.json()
 
 
 def test_health_cache_endpoint(client: TestClient):
     resp = client.get("/health/cache")
     assert resp.status_code == 200
     assert resp.json()["initialized"] is True
+
+
+def test_health_cache_requires_auth(client_no_auth: TestClient):
+    """Cache stats are internal diagnostics — gated like /debug (#2280)."""
+    resp = client_no_auth.get("/health/cache")
+    assert resp.status_code == 401
 
 
 def test_root_endpoint(client: TestClient):
@@ -197,6 +211,44 @@ def test_debug_endpoint_includes_gamification_stats(client: TestClient, db_sessi
     assert gami["current_streak"] == 7
     assert gami["plant_stage"] == 2
     assert gami["last_activity"] is not None
+
+
+@pytest.mark.real_commit
+def test_debug_recent_failures_ordered_by_updated_at(client: TestClient, db_session):
+    """/debug recent_failures must sort by recency, not error text (#2280).
+
+    ``note_old`` carries the lexicographically-largest error string ("zzz…")
+    but the OLDER updated_at — under the buggy ``last_error.desc()`` ordering
+    it sorted first; the fix orders by ``updated_at.desc()``.
+    """
+    note_old = Note(title="debug-old", content="body", source="joidy")
+    note_new = Note(title="debug-new", content="body", source="joidy")
+    db_session.add_all([note_old, note_new])
+    db_session.flush()
+    now = datetime.now(UTC).replace(tzinfo=None)
+    db_session.add_all(
+        [
+            EmbeddingFailure(
+                note_id=note_old.id,
+                attempts=1,
+                last_error="zzz-sorts-first-lexicographically",
+                updated_at=now - timedelta(hours=2),
+            ),
+            EmbeddingFailure(
+                note_id=note_new.id,
+                attempts=1,
+                last_error="aaa-sorts-last-lexicographically",
+                updated_at=now,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    resp = client.get("/debug")
+    assert resp.status_code == 200
+    failures = resp.json()["recent_failures"]
+    ids = [f["note_id"] for f in failures]
+    assert ids.index(note_new.id) < ids.index(note_old.id), ids
 
 
 # ─── CorsSafetyMiddleware ─────────────────────────────────────────────────────

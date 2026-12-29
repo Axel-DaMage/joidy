@@ -222,7 +222,7 @@ La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/rou
 | `integrations.strava` | `/integrations/strava` | Por ruta (`/callback` y `/webhook` públicos; resto con JWT) | OAuth, actividades, XP y webhooks de Strava |
 | `integrations.spotify` | `/integrations/spotify` | Por ruta (`/callback` público; resto con JWT) | OAuth, reproducción, playlists y top tracks |
 
-Además, `api/main.py` define directamente: `GET /`, `GET /health`, `GET /health/ready`, `GET /health/cache`, `GET /debug` (JWT; devuelve 404 en producción) y el montaje `GET /uploads/*` (`SafeStaticFiles`, requiere JWT).
+Además, `api/main.py` define directamente: `GET /`, `GET /health`, `GET /health/ready`, `GET /health/cache` (JWT), `GET /debug` (JWT; devuelve 404 en producción) y el montaje `GET /uploads/*` (`SafeStaticFiles`, requiere JWT).
 
 **Estructura de directorios (`api/`):**
 ```
@@ -637,7 +637,7 @@ VAPID_PUBLIC_KEY=               # + VAPID_PRIVATE_KEY, VAPID_CLAIM_EMAIL
 - **Tokens:** JWT firmados con `HS256` (`iss="joidy-api"`, `aud="joidy-app"`). Access tokens de corta duración (`ACCESS_TOKEN_EXPIRE_MINUTES=720`, 12h) renovados silenciosamente vía `POST /auth/refresh` con refresh tokens rotatorios (`REFRESH_TOKEN_EXPIRE_DAYS=7`, tabla `refresh_tokens`).
 - **Contraseña única:** `AUTH_PASSWORD` almacenada como hash `bcrypt` (coste por defecto `12`, configurable vía `BCRYPT_ROUNDS`), generada en el asistente inicial (`POST /config/setup`).
 - **Excepciones públicas y autenticación específica:**
-  - `/auth/*`, `/config/setup-status`, `/config/setup`, `/health`, `/health/ready`, `/health/cache`, `/`
+  - `/auth/*`, `/config/setup-status`, `/config/setup`, `/health`, `/health/ready`, `/`
   - `/ws`: autenticado mediante subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`); los tokens en query string (`?token=`) son rechazados
   - `/uploads/*`: servido por `SafeStaticFiles`, requiere JWT (header Bearer o `?token=` para `<img>`/`<a>` en notas), fuerza `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment` para extensiones no-imagen
   - Webhooks y callbacks OAuth: validados por firma/secreto propio (HMAC `X-Hub-Signature-256` en GitHub, estado HMAC en Gmail/Google/Strava/Spotify, `X-Telegram-Bot-Api-Secret-Token` en Telegram, `OBSIDIAN_WEBHOOK_SECRET` en Obsidian)

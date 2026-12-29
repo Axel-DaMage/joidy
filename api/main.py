@@ -613,7 +613,12 @@ def health() -> Any:
 
 @app.get("/health/ready")
 async def health_ready() -> Any:
-    """Comprehensive health check for orchestration (Kubernetes, Docker)."""
+    """Comprehensive health check for orchestration (Kubernetes, Docker).
+
+    Returns only a coarse ``status`` ("ready" / "degraded"): the per-component
+    breakdown would leak ai-service reachability and cache internals to
+    unauthenticated callers, so it is logged server-side instead (#2280).
+    """
     from database import engine
     from sqlalchemy import text
 
@@ -661,15 +666,21 @@ async def health_ready() -> Any:
 
     # "disabled" is a valid state — only "ok" and "disabled" count as healthy
     all_ok = all(v in ("ok", "disabled") for v in checks.values())
-    return {
-        "status": "ready" if all_ok else "degraded",
-        "checks": checks,
-    }
+    if not all_ok:
+        # Per-component detail stays in the logs: the response intentionally
+        # exposes only a coarse status so unauthenticated callers cannot
+        # probe ai-service reachability or cache internals (#2280).
+        logger.warning("[health/ready] degraded — checks: %s", checks)
+    return {"status": "ready" if all_ok else "degraded"}
 
 
-@app.get("/health/cache")
+@app.get("/health/cache", dependencies=[Depends(get_current_user)])
 def health_cache() -> dict[str, Any]:
-    """Cache performance metrics for monitoring."""
+    """Cache performance metrics for monitoring.
+
+    Auth-gated (#2280): entry counts and hit/miss/expire counters are internal
+    diagnostics, same disclosure class as the auth-gated ``/debug`` endpoint.
+    """
     return get_cache_stats()
 
 
@@ -732,7 +743,7 @@ def debug_info() -> dict[str, Any]:
         from models.note import EmbeddingFailure
 
         with SessionLocal() as db:
-            recent_failures = db.query(EmbeddingFailure).order_by(EmbeddingFailure.last_error.desc()).limit(5).all()
+            recent_failures = db.query(EmbeddingFailure).order_by(EmbeddingFailure.updated_at.desc()).limit(5).all()
 
             debug_data["recent_failures"] = [
                 {
