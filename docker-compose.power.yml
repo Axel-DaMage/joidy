@@ -27,7 +27,11 @@ services:
       # /var/run/docker.sock). Docker: /var/run/docker.sock — Podman rootless:
       # /run/user/$UID/podman/podman.sock. `joidy up` detects the engine and
       # sets DOCKER_SOCK_PATH automatically.
-      - ${DOCKER_SOCK_PATH:-/var/run/docker.sock}:/var/run/docker.sock
+      # REQUIRED (`:?`): never default to a fixed path — when the host socket
+      # path is missing, Docker auto-creates it as a root-owned DIRECTORY
+      # which then bind-mounts over /var/run/docker.sock (#2377; same failure
+      # class the vault path guard #2260 was built to prevent).
+      - "${DOCKER_SOCK_PATH:?DOCKER_SOCK_PATH is required when POWER_MANAGEMENT_ENABLED=true — set it to the host engine socket path in .env (Docker: /var/run/docker.sock; Podman rootless: /run/user/<uid>/podman/podman.sock)}:/var/run/docker.sock"
     group_add:
       # Real GID of the group owning the socket so the non-root `app` user can
       # access it. Fails fast with a clear error when unset/empty instead of

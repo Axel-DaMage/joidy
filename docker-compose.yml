@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   postgres:
-    # Tag + multi-arch index digest pin (#1555): 0.8.7-pg16 is the release the
+    # Tag + multi-arch index digest pin (#1555): 1.0.0-pg16 is the release the
     # floating `pg16` tag resolved to when pinned — reproducible pulls with no
     # content change. Canonical pin: bump tag + digest together here, in the
     # `backup` service below, and in .github/workflows/ci.yml (enforced by
