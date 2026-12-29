@@ -40,7 +40,7 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 | `GET`/`POST /integrations/strava/webhook` | Strava subscription verify token |
 | `POST /telegram/webhook` | Telegram secret-token header |
 | `POST /webhook/obsidian` | Shared secret, JWT fallback |
-| `WS /ws` | `token` query parameter (WebSocket routes are not in the OpenAPI schema) |
+| `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282) |
 
 Routes under `/notes` and `/vault` also accept the worker's
 `INTERNAL_API_TOKEN` as the Bearer token in place of a user JWT.
