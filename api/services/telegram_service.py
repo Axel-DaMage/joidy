@@ -199,6 +199,52 @@ def log_event(
     return event
 
 
+def _scrub_bot_token(text: str) -> str:
+    """Mask the configured bot token inside ``text`` (#2271).
+
+    Every Telegram Bot API URL carries ``/bot<token>/…`` and httpx
+    exceptions stringify the full request URL, so any ``str(exc)`` from a
+    bot call can embed the live token. Scrub it before the text reaches
+    logs or the ``telegram_events.error`` column.
+    """
+    token = settings.telegram_bot_token
+    return text.replace(token, "***") if token else text
+
+
+def _describe_http_error(exc: httpx.HTTPError) -> str:
+    """Token-safe one-line description of an httpx failure (#2271).
+
+    Never log ``str(exc)`` for calls against ``/bot<token>/…`` URLs — the
+    exception text embeds the request URL. Keep only the exception type
+    and, for HTTPStatusError, the status code (the worker's type-name-only
+    convention, #1299).
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{type(exc).__name__}(status={exc.response.status_code})"
+    return type(exc).__name__
+
+
+def _token_free_error(exc: httpx.HTTPError) -> httpx.HTTPError:
+    """Return an equivalent httpx error with the bot token masked (#2271).
+
+    ``raise_for_status`` and transport errors raised against
+    ``/bot<token>/…`` embed the secret in both ``str(exc)`` and
+    ``exc.request.url`` — whatever logs or persists the exception upstream
+    would leak it. Rebuild the exception with the token masked so the same
+    type, message and status code still propagate safely.
+    """
+    message = _scrub_bot_token(str(exc))
+    try:
+        request = httpx.Request(exc.request.method, _scrub_bot_token(str(exc.request.url)))
+    except RuntimeError:
+        request = httpx.Request("POST", TELEGRAM_API)
+    if isinstance(exc, httpx.HTTPStatusError):
+        return httpx.HTTPStatusError(message, request=request, response=exc.response)
+    if isinstance(exc, httpx.RequestError):
+        return type(exc)(message, request=request)
+    return httpx.HTTPError(message)
+
+
 async def send_message(chat_id: int, text: str) -> bool:
     """Send a reply through the Telegram Bot API. Best-effort."""
     if not is_configured() or not chat_id or not text:
@@ -211,7 +257,7 @@ async def send_message(chat_id: int, text: str) -> bool:
             r.raise_for_status()
             return True
     except httpx.HTTPError as exc:
-        logger.warning("Telegram sendMessage failed: %s", exc)
+        logger.warning("Telegram sendMessage failed: %s", _describe_http_error(exc))
         return False
 
 
@@ -222,23 +268,31 @@ async def set_webhook(url: str) -> dict[str, Any]:
     payload: dict[str, Any] = {"url": url, "allowed_updates": ["message"]}
     if settings.telegram_webhook_secret:
         payload["secret_token"] = settings.telegram_webhook_secret
-    async with http_client(timeout=15.0) as client:
-        r = await client.post(
-            f"{TELEGRAM_API}/bot{settings.telegram_bot_token}/setWebhook",
-            json=payload,
-        )
-        r.raise_for_status()
-        return dict(r.json())
+    try:
+        async with http_client(timeout=15.0) as client:
+            r = await client.post(
+                f"{TELEGRAM_API}/bot{settings.telegram_bot_token}/setWebhook",
+                json=payload,
+            )
+            r.raise_for_status()
+            return dict(r.json())
+    except httpx.HTTPError as exc:
+        logger.warning("Telegram setWebhook failed: %s", _describe_http_error(exc))
+        raise _token_free_error(exc) from None
 
 
 async def delete_webhook() -> dict[str, Any]:
     """Remove the webhook (fall back to manual polling/getMe debugging)."""
     if not is_configured():
         raise RuntimeError("Telegram bot is not configured (TELEGRAM_BOT_TOKEN)")
-    async with http_client(timeout=15.0) as client:
-        r = await client.post(f"{TELEGRAM_API}/bot{settings.telegram_bot_token}/deleteWebhook")
-        r.raise_for_status()
-        return dict(r.json())
+    try:
+        async with http_client(timeout=15.0) as client:
+            r = await client.post(f"{TELEGRAM_API}/bot{settings.telegram_bot_token}/deleteWebhook")
+            r.raise_for_status()
+            return dict(r.json())
+    except httpx.HTTPError as exc:
+        logger.warning("Telegram deleteWebhook failed: %s", _describe_http_error(exc))
+        raise _token_free_error(exc) from None
 
 
 # ── Command handlers ──────────────────────────────
@@ -519,7 +573,14 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
                 _finish_event, db, claimed, base, command=command, status="processed", response=reply
             )
         except Exception as exc:
-            logger.exception("Telegram command /%s failed", command)
+            if isinstance(exc, httpx.HTTPError):
+                # httpx error text embeds the request URL — a bot-token leak
+                # if a /bot<token>/… call ever reaches this handler — so log
+                # only the token-safe description (#2271). Everything else
+                # keeps its traceback.
+                logger.error("Telegram command /%s failed: %s", command, _describe_http_error(exc))
+            else:
+                logger.exception("Telegram command /%s failed", command)
             reply = "Something went wrong processing that command."
             await asyncio.to_thread(
                 _finish_event,
@@ -529,7 +590,7 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
                 command=command,
                 status="error",
                 response=reply,
-                error=str(exc)[:1000],
+                error=_scrub_bot_token(f"{type(exc).__name__}: {exc}")[:1000],
             )
 
     if base["chat_id"]:
