@@ -196,7 +196,7 @@ When working as an autonomous coding agent on this codebase:
 
 ## Known Issues (from code audit)
 1. ~~CORS allows `*` in non-production~~ — **Fixed**: `_get_cors_origins()` in `api/main.py` respects `cors_allowed_origins` setting; dev fallback only. Same in `ai-service/main.py`.
-2. Auth JWT is now enforced on all data/mutation endpoints (except `/auth/*`, `/config`, and `/ws`)
+2. Auth JWT is now enforced on all data/mutation endpoints (except `/auth/*` and `/config`). `/ws` is exempt from the HTTP middleware but enforces its own JWT check via the `Sec-WebSocket-Protocol` subprotocol (`["bearer", token]`); `?token=` query credentials are rejected (#1285)
 3. ~~Embedding retry has edge cases~~ — **Fixed**: `EmbeddingFailureRepository` dead-letter logic corrected (#612). `embedding_service.py` retry/dead-letter functions are correct and used by routers.
 4. ~~Skill tree can have cycles if circular parent created manually~~ — **Fixed**: `set_parent` in `api/routers/tags.py` walks the parent chain and rejects circular references.
 5. ~~Response cache is a placeholder~~ — **Fixed**: `api/services/response_cache.py` has a full TTL cache with stats, eviction, and registered clearers.
