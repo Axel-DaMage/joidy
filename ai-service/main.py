@@ -784,6 +784,11 @@ async def daily_recap(req: DailyRecapRequest) -> dict[str, Any]:
         return {"status": "disabled", "recap": "", "suggestions": []}
 
     ai_daily_recap_requests.labels(provider=settings.llm_model or "unknown").inc()
+
+    # Single provider call per request — draw one slot from the shared RPM
+    # budget like every other provider-bound endpoint (#2297).
+    await get_limiter(settings.max_requests_per_minute, name="daily-recap").acquire()
+
     try:
         client = get_llm_client()
         titles_str = "\n".join(f"- {t}" for t in req.note_titles[:10]) or "(sin notas)"
@@ -813,6 +818,10 @@ Responde en formato JSON: {{"recap": "...", "suggestions": ["...", "..."]}}"""
             temperature=0.7,
             max_tokens=300,
         )
+
+        # Track spend so /usage counts recap calls — record_usage opens a
+        # fresh DB connection per call, so keep it off the event loop (#2297).
+        await asyncio.to_thread(record_usage, "daily-recap", input_tokens=_estimate_tokens(prompt))
 
         # Try to parse JSON from the response; fall back to raw text
         try:
