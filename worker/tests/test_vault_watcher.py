@@ -914,3 +914,148 @@ class TestAsyncReadsAndRenameSizeGate(unittest.IsolatedAsyncioTestCase):
                 assert renames == [(old_path, str(moved))]
             finally:
                 log.close()
+
+
+class TestHiddenDirRejection(unittest.IsolatedAsyncioTestCase):
+    """#2303: markdown under dot-dirs (.obsidian/, .trash/, .git/, plugin
+    dirs) is vault internals, never user notes — events and scan entries
+    under them must produce zero note sync calls."""
+
+    def tearDown(self):
+        # Module-global fingerprint/event-log state must not leak between tests.
+        vault_watcher._unbind_event_log()
+        vault_watcher._fingerprints.clear()
+
+    @staticmethod
+    def _client(responses):
+        client = AsyncMock()
+
+        async def side_effect(*args, **kwargs):
+            return responses.pop(0)
+
+        client.get.side_effect = side_effect
+        client.post.side_effect = side_effect
+        client.put.side_effect = side_effect
+        client.delete.side_effect = side_effect
+        return client
+
+    @staticmethod
+    def _write(path: Path, content: str) -> str:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return content
+
+    def test_valid_vault_path_rejects_dot_dirs(self):
+        """_is_valid_vault_path refuses every change type under a hidden
+        segment — including deleted, which skips the existence checks."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            keep = root / "notes" / "keep.md"
+            self._write(keep, "real note")
+            hidden = [
+                root / ".obsidian" / "plugins" / "dataview" / "README.md",
+                root / ".trash" / "deleted-note.md",
+                root / ".git" / "info" / "note.md",
+                root / "sub" / ".hidden" / "nested.md",
+                root / ".hidden-file.md",
+            ]
+            for p in hidden:
+                self._write(p, "vault internals")
+
+            for p in hidden:
+                for ct in (Change.added, Change.modified, Change.deleted):
+                    assert not vault_watcher._is_valid_vault_path(str(p), ct, root), f"{p} ({ct})"
+            # A .trash path already gone from disk is refused too.
+            assert not vault_watcher._is_valid_vault_path(str(root / ".trash" / "gone.md"), Change.deleted, root)
+            # Sanity: normal notes still pass for every change type.
+            for ct in (Change.added, Change.modified, Change.deleted):
+                assert vault_watcher._is_valid_vault_path(str(keep), ct, root)
+            assert vault_watcher._is_valid_vault_path(str(root / "gone.md"), Change.deleted, root)
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_initial_scan_skips_dot_dir_markdown(self):
+        """initial_scan filters .obsidian/, .trash/ and .git/ markdown
+        before importing (#2303)."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            real = root / "real.md"
+            real.write_text("real note", encoding="utf-8")
+            for p in [
+                root / ".obsidian" / "plugins" / "dataview" / "README.md",
+                root / ".trash" / "old.md",
+                root / ".git" / "info" / "note.md",
+            ]:
+                self._write(p, "vault internals")
+
+            responses = [
+                FakeResponse(200, []),  # source-paths bulk lookup: API holds nothing
+                FakeResponse(200, []),  # no existing note for real.md
+                FakeResponse(201),  # create real.md
+                FakeResponse(200),  # rebuild-derived
+            ]
+            client = self._client(responses)
+            with patch.object(vault_watcher.settings, "vault_path", vault):
+                await vault_watcher.initial_scan(root, client, "token")
+
+            posted = [c.kwargs["json"]["source_path"] for c in client.post.call_args_list if "json" in c.kwargs]
+            assert posted == [str(real)]
+
+    @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
+    async def test_trash_move_does_not_reimport_deleted_note(self):
+        """Obsidian 'delete' = move to .trash/: it fires deleted on the
+        note and added on .trash/note.md. The trash add must produce zero
+        sync calls — and must not pair with the delete as a rename (#2303)."""
+        with tempfile.TemporaryDirectory() as vault:
+            root = Path(vault)
+            note = root / "note.md"
+            trash = root / ".trash" / "note.md"
+            content = "the deleted note body"
+            self._write(note, content)
+            # note.md was synced before → fingerprint recorded; then Obsidian
+            # moved it to .trash/ — same content and size, a perfect naive
+            # rename candidate for the delete+add pairing.
+            vault_watcher._fingerprints[str(note)] = _Fingerprint(_fingerprint(content), len(content.encode("utf-8")))
+            self._write(trash, content)
+            note.unlink()
+
+            deleted: list = []
+            imported: list = []
+            renamed: list = []
+
+            async def fake_delete(path, client, token):
+                deleted.append(path)
+                return True
+
+            async def fake_import(filepath, client, token, **kwargs):
+                imported.append(str(filepath))
+                return True
+
+            async def fake_rename(old, new, client, token):
+                renamed.append((old, str(new)))
+                return True
+
+            log = PersistentEventLog(root / "events.db")
+            pending = {
+                str(note): Change.deleted,
+                str(trash): Change.added,
+                str(root / ".obsidian" / "workspace.md"): Change.modified,
+                str(root / ".git" / "hooks" / "x.md"): Change.deleted,
+            }
+            for path, ct in pending.items():
+                log.add(path, ct)
+            try:
+                with (
+                    patch.object(vault_watcher.settings, "vault_path", vault),
+                    patch.object(vault_watcher, "import_or_update_note", new=fake_import),
+                    patch.object(vault_watcher, "delete_note_by_path", new=fake_delete),
+                    patch.object(vault_watcher, "rename_note_path", new=fake_rename),
+                ):
+                    await vault_watcher._process_batch(dict(pending), AsyncMock(), "token", log)
+
+                # The real delete still goes through; every dot-dir event
+                # is refused before any import/delete/rename API call.
+                assert deleted == [str(note)]
+                assert imported == []
+                assert renamed == []
+            finally:
+                log.close()

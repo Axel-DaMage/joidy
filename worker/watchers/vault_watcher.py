@@ -416,6 +416,21 @@ def _read_vault_file(path: Path) -> tuple[str, int] | None:
     return path.read_text(encoding="utf-8", errors="replace"), size
 
 
+def _has_hidden_segment(rel_path: Path) -> bool:
+    """True when any segment of a vault-relative path is hidden/internal
+    (#2303).
+
+    Dot-dirs like ``.obsidian/``, ``.trash/`` and ``.git/`` — and dotfiles
+    themselves — are vault internals, never user notes: Obsidian's delete
+    moves files to ``.trash/x.md``, whose ``added`` event would re-import
+    the note as a duplicate, and every plugin ``README.md`` under
+    ``.obsidian/plugins/**`` would become a note with embedding/XP churn.
+    Mirrors the folders API's ``_is_hidden_or_internal`` denylist (#1313)
+    and the worker's own DEFAULT_GITIGNORE (#768).
+    """
+    return any(part.startswith(".") for part in rel_path.parts)
+
+
 def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bool:
     """Validate a vault event path before trusting it (#1294).
 
@@ -425,9 +440,11 @@ def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bo
     would otherwise be read and exfiltrated into a note on next startup.
 
     Checks: ``.md`` suffix, containment under
-    ``vault_root`` after symlink resolution, and — for events that will read
-    the file — non-symlink regular file. ``deleted`` events skip the
-    existence checks: the file is already gone by definition.
+    ``vault_root`` after symlink resolution, no hidden/internal segment in
+    the resolved vault-relative path (#2303 — checked on the resolved path
+    so a symlinked parent cannot smuggle a dot-dir in), and — for events
+    that will read the file — non-symlink regular file. ``deleted`` events
+    skip the existence checks: the file is already gone by definition.
     """
     if not path.endswith(".md"):
         return False
@@ -438,6 +455,8 @@ def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bo
             candidate = root / candidate
         resolved = candidate.resolve()
         if not resolved.is_relative_to(root):
+            return False
+        if _has_hidden_segment(resolved.relative_to(root)):
             return False
     except OSError:
         return False
@@ -908,9 +927,10 @@ async def _fetch_known_source_paths(client: httpx.AsyncClient) -> set[str] | Non
 
 async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) -> None:
     """On startup, import all user-editable .md files."""
-    # Same validation as live events: skips dirs named *.md and symlinks
-    # (Obsidian does not index them either) and anything resolving outside
-    # the vault root (#1294).
+    # Same validation as live events: skips dirs named *.md, symlinks
+    # (Obsidian does not index them either), anything resolving outside
+    # the vault root (#1294), and markdown under hidden/internal dot-dirs
+    # like .obsidian/, .trash/ and .git/ (#2303).
     md_files = [p for p in vault_path.rglob("*.md") if _is_valid_vault_path(str(p), Change.modified, vault_path)]
 
     # Unchanged-file short-circuit (#1535): _record_fingerprint only writes a
