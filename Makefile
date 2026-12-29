@@ -207,8 +207,8 @@ migrate: ## Run Alembic migrations up to head in api container
 db-health: ## Verify migration head and required core tables
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm api sh -c "cd /app && alembic -c /app/alembic.ini current && PYTHONPATH=/app python scripts/verify_db_health.py"
 
-test-api: ## Run all API unit tests via pytest (parallel: one joidy_test_gwN DB per worker, #996)
-	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm api sh -c "cd /app && pytest -n auto --durations=20 --cov --cov-report=term-missing"
+test-api: ## Run all API unit tests via pytest (parallel: one joidy_test_gwN DB per worker, #996). Coverage flags mirror ci.yml api-tests, including the 85% floor (#2335).
+	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm api sh -c "cd /app && pytest -n auto --durations=20 --cov=. --cov-report=term-missing --cov-fail-under=85"
 
 test-ai: ## Run all AI service unit tests via pytest (parallel: -n auto, matches CI; suite is xdist-safe — no shared state/ports/files)
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm ai-service sh -c "cd /app && python -m pytest tests/ -v -n auto"

@@ -102,3 +102,8 @@ pythonpath = [
     "ai-service",
     "worker"
 ]
+# Mirror api/pytest.ini: root-level runs collect api/tests too, so the marker
+# must be registered here or pytest warns PytestUnknownMarkWarning (#2335).
+markers = [
+    "real_commit: opt out of the transactional db_session fixture (#996) — the test gets a plain engine-bound session whose commits are visible to other connections, and all tables are truncated on teardown.",
+]
