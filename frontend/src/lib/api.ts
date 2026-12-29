@@ -2376,10 +2376,6 @@ export const api = {
 
   google: {
     authUrl: () => req<{ url: string }>('GET', '/integrations/google/auth'),
-    connect: (code: string) =>
-      req<{ status: string; scope: string | null }>('POST', '/integrations/google/connect', {
-        code,
-      }),
     status: () => req<{ connected: boolean }>('GET', '/integrations/google/status'),
     disconnect: () => req<{ status: string }>('POST', '/integrations/google/disconnect'),
     gmail: (maxResults = 10) =>
