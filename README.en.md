@@ -358,23 +358,13 @@ support directly funds servers, AI credits and development time.
 
 ## Contributors
 
-Thanks to everyone who has contributed code, documentation, translations,
-issues and feedback:
+Thanks to all contributors — AI-assisted contributions are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)):
 
-<p align="center">
-  <a href="https://github.com/Axel-DaMage"><img src="https://avatars.githubusercontent.com/u/178504369?v=4" width="56" alt="@Axel-DaMage" title="@Axel-DaMage"><br><sub>@Axel-DaMage</sub></a>&nbsp;&nbsp;
-  <a href="https://github.com/apps/dependabot"><img src="https://avatars.githubusercontent.com/in/29110?v=4" width="56" alt="dependabot[bot]" title="dependabot[bot]"><br><sub>dependabot</sub></a>&nbsp;&nbsp;
-  <a href="https://github.com/apps/devin-ai-integration"><img src="https://avatars.githubusercontent.com/in/811515?v=4" width="56" alt="devin-ai-integration[bot]" title="devin-ai-integration[bot]"><br><sub>devin-ai</sub></a>&nbsp;&nbsp;
-  <a href="https://github.com/VECTORG99"><img src="https://avatars.githubusercontent.com/u/205457455?v=4" width="56" alt="@VECTORG99" title="@VECTORG99"><br><sub>@VECTORG99</sub></a>&nbsp;&nbsp;
-  <a href="https://github.com/hermes-agent"><img src="https://avatars.githubusercontent.com/u/291384122?v=4" width="56" alt="@hermes-agent" title="@hermes-agent"><br><sub>@hermes-agent</sub></a>&nbsp;&nbsp;
-  <a href="https://github.com/Sebithaz-dev"><img src="https://avatars.githubusercontent.com/u/172279538?v=4" width="56" alt="@Sebithaz-dev" title="@Sebithaz-dev"><br><sub>@Sebithaz-dev</sub></a>&nbsp;&nbsp;
-  <a href="https://github.com/forsaker"><img src="https://avatars.githubusercontent.com/u/19659050?v=4" width="56" alt="@forsaker" title="@forsaker"><br><sub>@forsaker</sub></a>
-</p>
+<!-- contributors:start -->
+<a href="https://github.com/Axel-DaMage"><img src="https://avatars.githubusercontent.com/u/178504369?v=4&s=48" width="48" height="48" alt="@Axel-DaMage"></a> <a href="https://github.com/apps/dependabot"><img src="https://avatars.githubusercontent.com/in/29110?v=4&s=48" width="48" height="48" alt="dependabot"></a> <a href="https://github.com/apps/devin-ai-integration"><img src="https://avatars.githubusercontent.com/in/811515?v=4&s=48" width="48" height="48" alt="devin-ai-integration"></a> <a href="https://github.com/VECTORG99"><img src="https://avatars.githubusercontent.com/u/205457455?v=4&s=48" width="48" height="48" alt="@VECTORG99"></a> <a href="https://github.com/hermes-agent"><img src="https://avatars.githubusercontent.com/u/291384122?v=4&s=48" width="48" height="48" alt="@hermes-agent"></a> <a href="https://github.com/Sebithaz-dev"><img src="https://avatars.githubusercontent.com/u/172279538?v=4&s=48" width="48" height="48" alt="@Sebithaz-dev"></a> <a href="https://github.com/forsaker"><img src="https://avatars.githubusercontent.com/u/19659050?v=4&s=48" width="48" height="48" alt="@forsaker"></a>
+<!-- contributors:end -->
 
-<p align="center">
-  <sub>AI-assisted contributions are welcome — see <a href="CONTRIBUTING.md">CONTRIBUTING.md</a>. ·
-  <a href="https://github.com/Axel-DaMage/joidy/graphs/contributors">full contributors graph</a></sub>
-</p>
+[View the full contributors graph →](https://github.com/Axel-DaMage/joidy/graphs/contributors)
 
 ## License
 
