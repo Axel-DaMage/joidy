@@ -225,23 +225,35 @@ export async function forceSync(): Promise<void> {
  * autosave (#2147):
  *   update + queued update → keep the latest snapshot only
  *   update + queued create → fold the snapshot into the create
+ *   update + queued delete → the delete supersedes: drop the update (#2283)
  *   delete + queued create → the note never reached the server: drop both
  *   delete + queued update → the delete supersedes the updates
- * Returns true when the change was fully absorbed and nothing must be added.
+ * Returns:
+ *   'append'    — queue the change as a new outbox entry and apply the cache
+ *                 write normally
+ *   'coalesced' — the change was folded into existing entries; the note is
+ *                 still alive so the IndexedDB cache write must proceed
+ *   'dropped'   — a queued delete already removes the note: skip both the
+ *                 outbox entry and the cache write. Re-putting the note would
+ *                 resurrect it in IndexedDB, and an appended update would 404
+ *                 on flush and be dropped after MAX_RETRIES (#2283).
  */
 async function coalesceOutboxEntry(
   type: 'create' | 'update' | 'delete',
   note: Note
-): Promise<boolean> {
+): Promise<'append' | 'coalesced' | 'dropped'> {
   const outbox = await getOutbox();
   const queued = outbox.filter((c) => c.note.id === note.id);
-  if (queued.length === 0) return false;
+  if (queued.length === 0) return 'append';
 
   if (type === 'update') {
     const create = queued.find((c) => c.type === 'create');
     if (create) {
       await updateOutboxChange({ ...create, note });
-      return true;
+      return 'coalesced';
+    }
+    if (queued.some((c) => c.type === 'delete')) {
+      return 'dropped';
     }
     const updates = queued.filter((c) => c.type === 'update');
     if (updates.length > 0) {
@@ -251,9 +263,9 @@ async function coalesceOutboxEntry(
       for (const stale of updates.slice(0, -1)) {
         if (stale.id !== undefined) await removeFromOutbox(stale.id);
       }
-      return true;
+      return 'coalesced';
     }
-    return false;
+    return 'append';
   }
 
   if (type === 'delete') {
@@ -268,12 +280,12 @@ async function coalesceOutboxEntry(
       for (const create of queued.filter((c) => c.type === 'create')) {
         if (create.id !== undefined) await removeFromOutbox(create.id);
       }
-      return true;
+      return 'coalesced';
     }
-    return false;
+    return 'append';
   }
 
-  return false;
+  return 'append';
 }
 
 /**
@@ -293,12 +305,15 @@ export async function queueChange(
   if (!browser) return;
   try {
     await openDB();
-    if (!(await coalesceOutboxEntry(type, note))) {
+    const outcome = await coalesceOutboxEntry(type, note);
+    if (outcome === 'append') {
       await addToOutbox({ type, note, timestamp: Date.now(), retries: 0 });
     }
     if (type === 'delete') {
       await deleteNote(note.id);
-    } else {
+    } else if (outcome !== 'dropped') {
+      // 'dropped' = update superseded by a queued delete — the note must stay
+      // deleted in IndexedDB too (#2283).
       await putNote(note);
     }
     await refreshPendingCount();
