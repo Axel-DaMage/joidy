@@ -10,13 +10,17 @@ Joidy expone métricas en formato Prometheus en el endpoint `/metrics` del API.
 
 ## Ejecutar Prometheus + Grafana
 
+El stack principal debe estar levantado primero: Prometheus y Grafana se
+unen a la red externa `${COMPOSE_PROJECT_NAME:-joidy}_default` (#2375),
+donde resuelven `api`, `ai-service` y `worker` por nombre de servicio.
+
 ```bash
-docker compose -p joidy -f docker-compose.monitoring.yml up -d
+docker compose -f docker-compose.monitoring.yml up -d
 ```
 
-Debe ejecutarse con el mismo nombre de proyecto que la app (`joidy` por
-defecto) para que Prometheus y Grafana compartan la red por defecto del
-stack y puedan resolver los servicios por nombre.
+Si el stack principal corre bajo otro nombre de proyecto de Compose,
+exporta `COMPOSE_PROJECT_NAME` con ese nombre para que la red externa
+apunte a `<proyecto>_default`.
 
 URLs:
 - Prometheus: http://localhost:9090
