@@ -72,6 +72,11 @@ from services.exceptions import (
     GoalSelfParentError,
     InvalidGoalParent,
     ResourceNotFoundError,
+    RitualFutureDayCloseError,
+    RitualPlanGoalNotFound,
+    RitualPlanGoalNotPlannable,
+    RitualPlanTaskNotFound,
+    RitualSessionNotFound,
     UnprocessableDomainError,
     ValidationError,
 )
@@ -350,6 +355,12 @@ DOMAIN_EXCEPTION_STATUS_MAP: dict[type[DomainError], int] = {
     GoalParentCycleError: 400,
     GoalParentNotFoundError: 400,
     InvalidGoalParent: 400,
+    # Ritual domain (#2225)
+    RitualSessionNotFound: 404,
+    RitualPlanGoalNotFound: 422,
+    RitualPlanGoalNotPlannable: 422,
+    RitualPlanTaskNotFound: 422,
+    RitualFutureDayCloseError: 422,
     # Reusable semantic bases for incremental service migrations
     ResourceNotFoundError: 404,
     ValidationError: 400,

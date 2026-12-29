@@ -104,3 +104,38 @@ class GoalParentNotFoundError(InvalidGoalParent):
     """Assigned parent goal does not exist."""
 
     default_detail: ClassVar[str] = "Parent goal no existe"
+
+
+# ─── Ritual domain exceptions (#2225) ────────────────────────────────────────
+
+
+class RitualError(DomainError):
+    """Base class for ritual-domain errors."""
+
+
+class RitualSessionNotFound(RitualError, ResourceNotFoundError):
+    """No ritual session exists for the requested day."""
+
+    default_detail: ClassVar[str] = "No ritual session for that day"
+
+
+class RitualPlanError(RitualError, UnprocessableDomainError):
+    """Startup plan references goals/tasks that cannot be planned."""
+
+
+class RitualPlanGoalNotFound(RitualPlanError):
+    """A goal referenced by the Startup plan does not exist."""
+
+
+class RitualPlanGoalNotPlannable(RitualPlanError):
+    """A goal referenced by the Startup plan is in a terminal state."""
+
+
+class RitualPlanTaskNotFound(RitualPlanError):
+    """A light task referenced by the Startup plan does not exist."""
+
+
+class RitualFutureDayCloseError(RitualError, UnprocessableDomainError):
+    """Attempted to close a ritual day that has not started yet."""
+
+    default_detail: ClassVar[str] = "Cannot close a future ritual day"
