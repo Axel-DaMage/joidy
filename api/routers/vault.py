@@ -21,8 +21,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from models.config import SystemConfig
 from models.vault_git import VaultGitLink, VaultGitSyncState
 from pydantic import BaseModel, ConfigDict, Field
-from services import notion_import
-from services import template_service
+from services import notion_import, template_service
 from services.auth_service import verify_internal_token
 from services.http_client import internal_headers
 from services.joidy_vault_writer import (
