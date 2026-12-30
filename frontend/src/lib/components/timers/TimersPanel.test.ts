@@ -97,6 +97,31 @@ describe('TimersPanel stage', () => {
     expect(featured(container)).toBe('Later');
   });
 
+  it('keeps the strip in insertion order on select (#2486)', async () => {
+    setTimers(
+      makeTimer({ id: 'a', label: 'First', remainingMs: 60_000 }),
+      makeTimer({ id: 'b', label: 'Second', remainingMs: 30_000 }),
+      makeTimer({ id: 'c', label: 'Third', remainingMs: 600_000 })
+    );
+    const { container } = render(TimersPanel);
+    const stripLabels = () =>
+      [...container.querySelectorAll('.other .caption')].map((el) => el.textContent);
+
+    // Default featured is 'Second' (ends soonest); the strip follows the
+    // store's insertion order, not the sorted one.
+    expect(featured(container)).toBe('Second');
+    expect(stripLabels()).toEqual(['First', 'Third']);
+
+    // Selecting 'Third' swaps it into focus; 'Second' returns to its own
+    // slot instead of being re-sorted to the front.
+    const third = [...container.querySelectorAll('.other-main')].find((el) =>
+      el.textContent?.includes('Third')
+    );
+    await fireEvent.click(third as Element);
+    expect(featured(container)).toBe('Third');
+    expect(stripLabels()).toEqual(['First', 'Second']);
+  });
+
   it('puts a finished timer first', () => {
     setTimers(
       makeTimer({ id: 'a', label: 'Running', remainingMs: 1000 }),
