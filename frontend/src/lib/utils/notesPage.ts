@@ -8,7 +8,12 @@ import { page } from '$app/state';
 import { api, type Note } from '$lib/api';
 import { logger } from '$lib/utils/logger';
 import { DEFAULT_GOAL_COLOR } from '$lib/utils/goalColors';
-import { getTodayKey } from '$lib/utils/clock';
+import {
+  getTodayKey,
+  isDailyNoteDateFormat,
+  DEFAULT_DAILY_NOTE_DATE_FORMAT,
+} from '$lib/utils/clock';
+import { isValidFolderPath } from '$lib/utils/onboardingPrefs';
 import {
   extractFrontmatter,
   getFileIcon,
@@ -62,6 +67,17 @@ export function getNoteVisual(note: Note) {
 
 export function normalizeVaultFolder(path: string): string {
   return path.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+}
+
+/**
+ * Mirrors api/services/joidy_vault_writer.py::validate_managed_folder — the
+ * UI resolves the persisted folder through the same safe-default policy so a
+ * note created from the UI and a note written by POST /vault/write-daily
+ * can never land in different folders (#2481).
+ */
+export function resolveManagedFolder(value: string | null | undefined, fallback: string): string {
+  const clean = (value || '').trim();
+  return isValidFolderPath(clean) ? clean : fallback;
 }
 
 export function buildDailySourcePath(vaultPath: string, folder: string, fileName: string): string {
@@ -181,11 +197,22 @@ export async function openDaily() {
   const config = await api.config.get();
 
   const vaultPathVal = (config.obsidian_vault_path || '').trim();
-  const dailyFolder = (config.daily_notes_folder || '').trim();
+  const rawFolder = (config.daily_notes_folder || '').trim();
 
-  if (!vaultPathVal || !dailyFolder) return;
+  if (!vaultPathVal || !rawFolder) return;
 
-  const today = getTodayKey();
+  // Resolve the persisted folder through the same safe-default policy the
+  // backend applies (validate_managed_folder) — an invalid hand-edited .env
+  // value must point the UI at the same Diario/ fallback, not a divergent
+  // path (#2481).
+  const dailyFolder = resolveManagedFolder(rawFolder, 'Diario');
+  // The filename must match what POST /vault/write-daily produces for the
+  // configured preset (#2482); unknown persisted values fall back to ISO.
+  const dateFormat = isDailyNoteDateFormat(config.daily_notes_date_format)
+    ? config.daily_notes_date_format
+    : DEFAULT_DAILY_NOTE_DATE_FORMAT;
+
+  const today = getTodayKey(undefined, undefined, dateFormat);
   ui.selectedNote.set(null);
   ui.showEditor.set(true);
   ui.editingNew.set(true);

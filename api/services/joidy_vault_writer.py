@@ -31,7 +31,44 @@ MANAGED_HEADER = "joidy_managed: true"
 # Backwards-compatible name used by tests and older callers; this is now only
 # the default, not a hard-coded location.
 OBJECTIVES_DIR = "Objetivos"
+DAILY_DIR = "Diario"
 logger = logging.getLogger(__name__)
+
+# Daily-note date format presets (#2482). ``daily_notes_date_format`` only
+# accepts these keys — each maps to a *fixed* strftime pair, so user input
+# can never inject raw format codes. ``filename`` patterns are
+# filesystem-safe (never "/"); ``title`` patterns render inside the note's
+# H1. The default preset keeps the long English H1 for backwards
+# compatibility; the frontmatter ``date:`` always stays ISO.
+DAILY_NOTE_DATE_FORMATS: dict[str, dict[str, str]] = {
+    "YYYY-MM-DD": {"filename": "%Y-%m-%d", "title": "%B %d, %Y"},
+    "DD-MM-YYYY": {"filename": "%d-%m-%Y", "title": "%d-%m-%Y"},
+    "MM-DD-YYYY": {"filename": "%m-%d-%Y", "title": "%m-%d-%Y"},
+    "DD/MM/YYYY": {"filename": "%d-%m-%Y", "title": "%d/%m/%Y"},
+    "YYYYMMDD": {"filename": "%Y%m%d", "title": "%Y%m%d"},
+}
+DEFAULT_DAILY_NOTE_DATE_FORMAT = "YYYY-MM-DD"
+
+
+def daily_note_date_patterns() -> tuple[str, str]:
+    """Resolved ``(filename, title)`` strftime pair for the configured preset.
+
+    Unknown persisted values fall back to the default preset — the same
+    safe-default policy as ``validate_managed_folder`` — with a warning so a
+    typo'd ``.env`` never silently renames files.
+    """
+    fmt = (settings.daily_notes_date_format or "").strip()
+    preset = DAILY_NOTE_DATE_FORMATS.get(fmt)
+    if preset is None:
+        if fmt:
+            logger.warning(
+                "Invalid daily_notes_date_format %r — falling back to %r",
+                fmt,
+                DEFAULT_DAILY_NOTE_DATE_FORMAT,
+            )
+        preset = DAILY_NOTE_DATE_FORMATS[DEFAULT_DAILY_NOTE_DATE_FORMAT]
+    return preset["filename"], preset["title"]
+
 
 # Batch bound for the bulk vault-write endpoints (#2275): ``write_objectives``
 # and ``write_skills`` used to hydrate whole tables and run one file write
@@ -114,17 +151,21 @@ def validate_managed_folder(value: str | None, default: str) -> str:
     """Validate a configurable vault-relative managed folder.
 
     Invalid persisted values never reach the filesystem: callers receive the
-    safe default instead. Hidden segments stay forbidden even though generated
-    files now live in the real vault.
+    safe default instead — loudly (#2481): a hand-edited ``.env`` that no
+    longer resolves must surface in the logs, not silently reroute writes.
+    Hidden segments stay forbidden even though generated files now live in
+    the real vault.
     """
     clean = (value or "").strip() or default
     if clean.startswith(("/", "~")) or _DRIVE_ABSOLUTE.match(clean):
+        logger.warning("Invalid managed vault folder %r — falling back to %r", value, default)
         return default
     parts = clean.split("/")
     if any(
         not part or part in (".", "..") or part.startswith(".") or len(part) > 255 or _INVALID_FOLDER_CHARS.search(part)
         for part in parts
     ):
+        logger.warning("Invalid managed vault folder %r — falling back to %r", value, default)
         return default
     return clean
 
@@ -150,7 +191,7 @@ def _managed_dir(value: str | None, default: str) -> Path | None:
 
 
 def get_daily_dir() -> Path | None:
-    return _managed_dir(settings.daily_notes_folder, "Diario")
+    return _managed_dir(settings.daily_notes_folder, DAILY_DIR)
 
 
 def get_skills_dir() -> Path | None:
@@ -544,7 +585,10 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     # The daily note belongs to the logical (cutoff-aware) day (#1818) —
     # same definition of "today" as XP, streaks, mood and the ritual.
     today = target_date or get_logical_today()
-    filepath = daily_dir / f"{today.isoformat()}.md"
+    # Filename + H1 come from a fixed preset→pattern map (#2482); the
+    # frontmatter ``date:`` below stays ISO regardless of the preset.
+    filename_pattern, title_pattern = daily_note_date_patterns()
+    filepath = daily_dir / f"{today.strftime(filename_pattern)}.md"
 
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
     streak_record = db.query(StreakRecord).filter(StreakRecord.activity_date == today).first()
@@ -757,7 +801,7 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     }
     return _write_generated_note(
         filepath,
-        title=f"Daily Journal — {today.strftime('%B %d, %Y')}",
+        title=f"Daily Journal — {today.strftime(title_pattern)}",
         frontmatter=frontmatter,
         sections={
             "plan": f"## Plan\n\n{plan_text}",

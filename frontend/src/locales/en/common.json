@@ -491,6 +491,11 @@
       "objectivesFolder": "Goals folder",
       "skillsFolder": "Skills folder",
       "dailyPlaceholder": "Example/Daily",
+      "dailyDateFormat": "Daily note date format",
+      "dailyDateFormatHint": "Preset used for daily-note filenames and titles. The frontmatter `date:` always stays ISO.",
+      "folderNewOption": "+ New folder…",
+      "folderPickExisting": "Choose existing",
+      "folderInvalid": "Not a valid vault-relative folder path.",
       "writeHint": "Joidy writes its generated files to the folders configured above. User notes are never overwritten.",
       "directoryHint": "Path to your vault from your `home`. E.g. `~/Documents/notes/my-vault`. After saving, `joidy up` expands `~` automatically.",
       "gitConditions": {

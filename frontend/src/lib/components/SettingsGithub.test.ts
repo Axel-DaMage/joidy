@@ -42,6 +42,7 @@ function makeConfig(): SystemConfig {
     gemini_api_key: '',
     obsidian_vault_path: '',
     daily_notes_folder: '',
+    daily_notes_date_format: 'YYYY-MM-DD',
     vault_inbox_folder: '',
     public_url: '',
     vault_objectives_folder: '',

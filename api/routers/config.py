@@ -19,6 +19,7 @@ from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
 )
 from services.inbox_service import InboxConflictError, InboxValidationError
 from services.joidy_vault_writer import (
+    DAILY_NOTE_DATE_FORMATS,
     get_daily_dir,
     get_objectives_dir,
     get_skills_dir,
@@ -34,6 +35,7 @@ CONFIG_KEYS = {
     "gemini_api_key": "GEMINI_API_KEY",
     "obsidian_vault_path": "OBSIDIAN_VAULT_PATH",
     "daily_notes_folder": "DAILY_NOTES_FOLDER",
+    "daily_notes_date_format": "DAILY_NOTES_DATE_FORMAT",
     "vault_objectives_folder": "VAULT_OBJECTIVES_FOLDER",
     "vault_skills_folder": "VAULT_SKILLS_FOLDER",
     "github_token": "GITHUB_TOKEN",
@@ -88,6 +90,7 @@ PUBLIC_KEYS = {
     "gemini_api_key": False,
     "obsidian_vault_path": True,
     "daily_notes_folder": True,
+    "daily_notes_date_format": True,
     "vault_objectives_folder": True,
     "vault_skills_folder": True,
     "github_token": False,
@@ -134,6 +137,7 @@ class ConfigResponse(BaseModel):
     gemini_api_key: str | None = None
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
+    daily_notes_date_format: str | None = None
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
     github_username: str | None = None
@@ -162,6 +166,7 @@ class ConfigUpdate(BaseModel):
     gemini_api_key: str | None = None
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
+    daily_notes_date_format: str | None = None
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
     vault_inbox_folder: str | None = None
@@ -264,6 +269,19 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
                 status_code=400,
                 detail="Invalid value for 'git_sync_enabled': must be a boolean ('true' or 'false')",
             )
+    # Daily-note date format (#2482): preset enum only — raw strftime input
+    # is never honored (joidy_vault_writer maps the preset to fixed patterns).
+    if "daily_notes_date_format" in update_data:
+        fmt = update_data["daily_notes_date_format"].strip()
+        if fmt not in DAILY_NOTE_DATE_FORMATS:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Invalid value for 'daily_notes_date_format': must be one of {', '.join(DAILY_NOTE_DATE_FORMATS)}"
+                ),
+            )
+        update_data["daily_notes_date_format"] = fmt
+
     if "git_sync_merge_strategy" in update_data:
         normalized = update_data["git_sync_merge_strategy"].strip().strip("'\"").lower()
         if normalized not in ("merge", "rebase"):
@@ -421,6 +439,7 @@ def get_key_description(key: str) -> str:
         "gemini_api_key": "API key for Google Gemini AI",
         "obsidian_vault_path": "Path to your Obsidian vault (supports ~ for home-relative, expanded by `joidy up`)",
         "daily_notes_folder": "Relative folder inside your vault for daily notes",
+        "daily_notes_date_format": "Date format preset for daily-note filenames and titles",
         "vault_objectives_folder": "Relative folder inside your vault for managed goal files",
         "vault_skills_folder": "Relative folder inside your vault for the generated skills overview",
         "github_token": "GitHub Personal Access Token",
