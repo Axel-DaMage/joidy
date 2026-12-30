@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/routers/integrations/`), lo que equivale a **44 sitios de llamada `app.include_router(...)`** (43 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`).
+La API registra **39 módulos de routers** (32 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **46 sitios de llamada `app.include_router(...)`** (45 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -214,7 +214,7 @@ La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/rou
 | `user_settings` | `/user-settings` | `get_current_user` | Preferencias del usuario |
 | `system` | `/system/power` | `get_current_user` | Gestión de energía de contenedores (`router` si `POWER_MANAGEMENT_ENABLED=true`, si no `disabled_router`) |
 | `websocket` | `/ws` | Subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`) | Eventos en tiempo real |
-| `obsidian` | `/webhook/obsidian` | `OBSIDIAN_WEBHOOK_SECRET` o JWT | Webhooks desde Obsidian |
+| `vault_webhook` | `/webhook/vault` (alias deprecado `/webhook/obsidian`) | `VAULT_WEBHOOK_SECRET` o JWT | Webhooks de cambios del vault (p. ej. desde Obsidian) |
 | `telegram` | `/telegram` | `/webhook` por `X-Telegram-Bot-Api-Secret-Token`; gestión con JWT | Bot de captura rápida y notificaciones |
 | `integrations.github` (`webhook_router` + `router`) | `/integrations/github` | `/webhook` por HMAC `X-Hub-Signature-256`; resto con JWT | OAuth, repos, issues/PRs y webhooks de GitHub |
 | `integrations.google` | `/integrations/google` | Por ruta (`/callback` público; resto con JWT) | OAuth Google, Calendar y Tasks |
@@ -222,6 +222,7 @@ La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/rou
 | `integrations.contacts` | `/integrations/contacts` | `get_current_user` | Lectura de Google Contacts (People API) |
 | `integrations.strava` | `/integrations/strava` | Por ruta (`/callback` y `/webhook` públicos; resto con JWT) | OAuth, actividades, XP y webhooks de Strava |
 | `integrations.spotify` | `/integrations/spotify` | Por ruta (`/callback` público; resto con JWT) | OAuth, reproducción, playlists y top tracks |
+| `integrations.health` | `/integrations/health` | Por ruta (`GET` con JWT; `POST /check` acepta JWT o token interno) | Snapshot de salud de integraciones: probes, latch de notificación y broadcast WS (#2515) |
 
 Además, `api/main.py` define directamente: `GET /`, `GET /health`, `GET /health/ready`, `GET /health/cache` (JWT), `GET /debug` (JWT; devuelve 404 en producción) y el montaje `GET /uploads/*` (`SafeStaticFiles`, requiere JWT).
 
@@ -240,11 +241,11 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 32 routers + 6 de integraciones
+├── routers/                     # 32 routers + 7 de integraciones
 │   ├── achievements.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
 │   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py,
-│   ├── inbox.py, metrics.py, mood.py, notes.py, obsidian.py,
+│   ├── inbox.py, metrics.py, mood.py, notes.py, vault_webhook.py,
 │   ├── personal_streaks.py, planning.py, push.py, ritual.py, shortlist.py,
 │   ├── skills.py, stats.py, sync.py, system.py, tags.py, telegram.py,
 │   ├── upload.py, user_settings.py, vault.py, websocket.py
@@ -253,16 +254,17 @@ api/
 │       ├── github.py
 │       ├── gmail.py
 │       ├── google.py
+│       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 55 módulos de lógica de negocio + email_providers/
+├── services/                    # 57 módulos de lógica de negocio + email_providers/
 │   ├── auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
 │   ├── sync_service.py, sanitizer.py, http_client.py, ...
 │   └── email_providers/         # base.py, gmail.py
-├── models/                      # 26 módulos SQLAlchemy ORM (42 tablas)
+├── models/                      # 27 módulos SQLAlchemy ORM (43 tablas)
 ├── alembic/
 │   ├── env.py
 │   └── versions/                # Migraciones de esquema (make migrate)
@@ -276,7 +278,7 @@ volumes:
   - ${JOIDY_DATA_DIR:-./data}/db:/data/db
   - ${JOIDY_DATA_DIR:-./data}/uploads:/data/uploads
   - ${JOIDY_ENV_FILE:-./.env}:/app/.env          # Lectura/escritura (routers/config.py)
-  - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault  # Lectura/escritura (carpetas gestionadas)
+  - ${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-./data/vault}}:/vault  # Lectura/escritura (carpetas gestionadas)
 
 # Desarrollo (docker-compose.dev.yml añade)
   - ./api:/app                                   # Hot reload con uvicorn --reload
@@ -304,7 +306,7 @@ log_dir: str = "data/logs"
 auth_password: str = ""           # Hash bcrypt; obligatoria en producción
 access_token_expire_minutes: int = 720  # 12h
 refresh_token_expire_days: int = 7
-obsidian_vault_path: str = "/vault"
+vault_path: str = "/vault"
 daily_notes_folder: str = "Diario"
 vault_objectives_folder: str = "Objetivos"
 vault_skills_folder: str = "Habilidades"
@@ -423,7 +425,7 @@ worker/
 ```
 
 **Comportamiento del Vault Watcher:**
-- Observa `/vault` (mount `:rw` de `OBSIDIAN_VAULT_PATH` desde #768; las únicas escrituras del worker son las de `git_sync`)
+- Observa `/vault` (mount `:rw` de `JOIDY_VAULT_PATH` desde #768; las únicas escrituras del worker son las de `git_sync`)
 - Filtro: archivos `.md`, debounce de 2 segundos y detección de cambios por hash
 - `PersistentEventLog` en `/data/db` para recuperación ante reinicios y locks por archivo
 - Apagado ordenado en dos fases (`shutdown_event` + drenaje de tareas en vuelo)
@@ -528,7 +530,7 @@ La economía de XP (`api/services/gamification_engine.py` + `api/services/xp_cur
 | `${JOIDY_DATA_DIR:-./data}/uploads:/data/uploads` | `api` | rw | Archivos e imágenes subidas |
 | `${JOIDY_DATA_DIR:-./data}/logs:/data/logs` | `worker` | rw | Logs rotados del worker (`worker.log`) |
 | `${JOIDY_ENV_FILE:-./.env}:/app/.env` | `api` (rw), `ai-service` (ro), `worker` (ro) | rw / ro | Configuración (solo la API escribe en `.env`) |
-| `${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault` | `api` (rw), `worker` (rw) | rw | Vault de Obsidian (worker `:rw` desde #768 para git sync) |
+| `${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-./data/vault}}:/vault` | `api` (rw), `worker` (rw) | rw | Vault de notas (worker `:rw` desde #768 para git sync) |
 | `${JOIDY_BACKUP_DIR:-./data/backups}:/backups` | `backup` | rw | Dumps de `pg_dump` (perfil `backup`) |
 | `./{frontend,api,ai-service,worker,yjs}:/app` | Respectivo (solo `docker-compose.dev.yml`) | rw | Hot reload en desarrollo |
 
@@ -605,9 +607,11 @@ GEMINI_API_KEY=                 # También: OPENAI_API_KEY, ANTHROPIC_API_KEY, C
 LLM_MODEL=gemini:gemini-2.0-flash
 EMBEDDING_MODEL=gemini:models/text-embedding-004
 
-# Obsidian Vault
-OBSIDIAN_VAULT_PATH=            # Ruta en el host al vault (montada en /vault)
-OBSIDIAN_WEBHOOK_SECRET=        # Opcional para /webhook/obsidian
+# Vault de notas
+JOIDY_VAULT_PATH=               # Ruta en el host al vault (montada en /vault)
+VAULT_WEBHOOK_SECRET=           # Opcional para /webhook/vault
+# Nombres deprecados (siguen funcionando como fallback, #2492):
+# OBSIDIAN_VAULT_PATH=, OBSIDIAN_WEBHOOK_SECRET=
 
 # Red y despliegue
 BIND_ADDR=127.0.0.1             # Usar 0.0.0.0 para acceso en LAN
@@ -641,7 +645,7 @@ VAPID_PUBLIC_KEY=               # + VAPID_PRIVATE_KEY, VAPID_CLAIM_EMAIL
   - `/auth/*`, `/config/setup-status`, `/config/setup`, `/health`, `/health/ready`, `/`
   - `/ws`: autenticado mediante subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`); los tokens en query string (`?token=`) son rechazados
   - `/uploads/*`: servido por `SafeStaticFiles`, requiere JWT (header Bearer o `?token=` para `<img>`/`<a>` en notas), fuerza `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment` para extensiones no-imagen
-  - Webhooks y callbacks OAuth: validados por firma/secreto propio (HMAC `X-Hub-Signature-256` en GitHub, estado HMAC en Gmail/Google/Strava/Spotify, `X-Telegram-Bot-Api-Secret-Token` en Telegram, `OBSIDIAN_WEBHOOK_SECRET` en Obsidian)
+  - Webhooks y callbacks OAuth: validados por firma/secreto propio (HMAC `X-Hub-Signature-256` en GitHub, estado HMAC en Gmail/Google/Strava/Spotify, `X-Telegram-Bot-Api-Secret-Token` en Telegram, `VAULT_WEBHOOK_SECRET` en el webhook del vault)
 - **Guardias de arranque (`APP_ENV=production`):** la API rechaza iniciar (`RuntimeError`) si `AUTH_PASSWORD` está vacía o si `SECRET_KEY` es un placeholder. Fuera de producción, si `AUTH_PASSWORD` no está configurada, el bypass de desarrollo solo acepta clientes loopback (`127.0.0.0/8`, `::1`).
 - **Documentación OpenAPI y `/debug`:** `/docs`, `/redoc`, `/openapi.json` y `/debug` se deshabilitan en producción (`APP_ENV=production`).
 

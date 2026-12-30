@@ -461,7 +461,7 @@ jobs:
           {
             echo 'AUTH_PASSWORD=$$2b$$12$$x6k4PT0Ee1rPBskp4z//BumjoYD6m9SZVoVFSvH5GFyR1XIggDpR.'
             echo "SECRET_KEY=ci-populated-secret-key"
-            echo "OBSIDIAN_WEBHOOK_SECRET=ci-populated-webhook-secret"
+            echo "VAULT_WEBHOOK_SECRET=ci-populated-webhook-secret"
             echo "POSTGRES_PASSWORD=joidy"
           } >> ../.env
           cp ../.env .env

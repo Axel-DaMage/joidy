@@ -261,3 +261,128 @@ def test_refresh_rejects_expired_refresh_token(client: TestClient):
         assert response.status_code == 401
     finally:
         settings.secret_key = orig_key
+
+
+# ---------------------------------------------------------------------------
+# #2586 — username → users-row resolution
+# ---------------------------------------------------------------------------
+
+
+def test_login_resolves_users_row_by_username(client: TestClient, db_session):
+    """A matching users row authenticates against its own password_hash and
+    the issued tokens carry the row's id/username/role (#2586)."""
+    from models.user import User, UserRole
+
+    user = User(
+        username="alice",
+        password_hash=hash_password("alice-pw"),
+        role=UserRole.EDITOR,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    orig_key = settings.secret_key
+    orig_password = settings.auth_password
+    try:
+        settings.secret_key = "test-secret-key-for-auth-router"
+        settings.auth_password = hash_password("admin-pw")
+        response = client.post("/auth/login", json={"username": "alice", "password": "alice-pw"})
+        assert response.status_code == 200
+        data = response.json()
+
+        access = verify_token(data["access_token"])
+        assert access is not None
+        assert access["sub"] == str(user.id)
+        assert access["username"] == "alice"
+        assert access["role"] == "editor"
+
+        refresh = verify_token(data["refresh_token"], expected_type=TOKEN_TYPE_REFRESH)
+        assert refresh is not None
+        assert refresh["sub"] == str(user.id)
+        assert refresh["role"] == "editor"
+    finally:
+        settings.auth_password = orig_password
+        settings.secret_key = orig_key
+
+
+def test_login_users_row_rejects_wrong_password(client: TestClient, db_session):
+    """The row's password_hash is authoritative — a password matching the
+    legacy AUTH_PASSWORD but not the row's hash must be rejected."""
+    from models.user import User, UserRole
+
+    db_session.add(
+        User(
+            username="bob",
+            password_hash=hash_password("bob-pw"),
+            role=UserRole.VIEWER,
+        )
+    )
+    db_session.commit()
+
+    orig_key = settings.secret_key
+    orig_password = settings.auth_password
+    try:
+        settings.secret_key = "test-secret-key-for-auth-router"
+        settings.auth_password = hash_password("admin-pw")
+        # AUTH_PASSWORD's plaintext does not authenticate alice's account.
+        response = client.post("/auth/login", json={"username": "bob", "password": "admin-pw"})
+        assert response.status_code == 401
+    finally:
+        settings.auth_password = orig_password
+        settings.secret_key = orig_key
+
+
+def test_login_unknown_username_falls_back_to_auth_password(client: TestClient):
+    """Transitional path (#2586): no matching users row → the request still
+    verifies against the AUTH_PASSWORD env credential and mints tokens for
+    the bootstrap admin (user_id=1, role=admin), as the single-user contract
+    always did."""
+    orig_key = settings.secret_key
+    orig_password = settings.auth_password
+    try:
+        settings.secret_key = "test-secret-key-for-auth-router"
+        settings.auth_password = hash_password("s3cret")
+        response = client.post("/auth/login", json={"username": "nobody", "password": "s3cret"})
+        assert response.status_code == 200
+        payload = verify_token(response.json()["access_token"])
+        assert payload is not None
+        assert payload["sub"] == "1"
+        assert payload["username"] == "nobody"
+        assert payload["role"] == "admin"
+    finally:
+        settings.auth_password = orig_password
+        settings.secret_key = orig_key
+
+
+def test_refresh_reissues_current_role_from_users_row(client: TestClient, db_session):
+    """Rotation reads the users row so a role change propagates to the new
+    access token without waiting for re-login (#2586)."""
+    from models.user import User, UserRole
+
+    user = User(
+        username="carol",
+        password_hash=hash_password("carol-pw"),
+        role=UserRole.VIEWER,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    orig_key = settings.secret_key
+    orig_password = settings.auth_password
+    try:
+        settings.secret_key = "test-secret-key-for-auth-router"
+        login = client.post("/auth/login", json={"username": "carol", "password": "carol-pw"}).json()
+
+        # Promote the account between login and refresh.
+        user.role = UserRole.EDITOR
+        db_session.commit()
+
+        response = client.post("/auth/refresh", json={"refresh_token": login["refresh_token"]})
+        assert response.status_code == 200
+        access = verify_token(response.json()["access_token"])
+        assert access is not None
+        assert access["role"] == "editor"
+        assert access["username"] == "carol"
+    finally:
+        settings.auth_password = orig_password
+        settings.secret_key = orig_key

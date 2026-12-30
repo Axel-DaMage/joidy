@@ -1,3 +1,6 @@
+from typing import ClassVar
+
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +24,10 @@ class Settings(BaseSettings):
     max_note_file_size: int = 5 * 1024 * 1024
     # Interval (seconds) between Google Calendar sync triggers (#1134).
     calendar_sync_interval: int = 900
+    # Floor for calendar_sync_interval — a misconfigured 0 or a few seconds
+    # would hot-loop POSTs against the API (#2307). Clamped (not rejected)
+    # so a bad env still boots the worker.
+    CALENDAR_SYNC_INTERVAL_MIN: ClassVar[int] = 60
     # Bind address for the /metrics + /health HTTP server (#1277). Loopback
     # by default; docker-compose.yml sets WORKER_BIND_ADDR=0.0.0.0 because
     # the port is not published to the host but must stay reachable on the
@@ -65,6 +72,12 @@ class Settings(BaseSettings):
     # so they never depend on a host/container gitconfig existing (#768).
     git_sync_author_name: str = "joidy-bot"
     git_sync_author_email: str = "bot@joidy.local"
+
+    @field_validator("calendar_sync_interval")
+    @classmethod
+    def _clamp_calendar_sync_interval(cls, value: int) -> int:
+        """Clamp the sync interval to the 60s floor (#2307)."""
+        return max(int(value), cls.CALENDAR_SYNC_INTERVAL_MIN)
 
 
 settings = Settings()

@@ -71,7 +71,7 @@ GEMINI_API_KEY        # https://aistudio.google.com/
 SECRET_KEY            # openssl rand -hex 32
 ```
 
-`OBSIDIAN_VAULT_PATH` is optional since #2491 (zero-config vault): unset or
+`JOIDY_VAULT_PATH` is optional since #2491 (zero-config vault): unset or
 placeholder → `joidy up` materializes `$JOIDY_DATA_DIR/vault` with host-user
 ownership and the API seeds the managed skeleton + README/.gitignore +
 starter daily note on first boot (`api/services/vault_provision.py`,
@@ -113,18 +113,18 @@ reverse-proxy/TLS or split-host collab deployments.
 ```
 main.py → routers/*.py → services/*.py → models/*.py
 ```
-- **routers/**: 32 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 6 more under `routers/integrations/`, Pydantic validation only
-- **services/**: 55 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, etc.)
+- **routers/**: 32 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
+- **services/**: 57 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
-- **alembic/versions/**: 51 migration files (`make migrate`)
-- **tests/**: 144 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **alembic/versions/**: 53 migration files (`make migrate`)
+- **tests/**: 147 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`
 - API → Worker: `http://worker:8001`
 - Worker → API: `http://api:8000`
 - Yjs → API: `http://api:8000` (`/internal/collab`, `X-Internal-Secret`)
-- Worker → Vault: reads `/vault` (host: `OBSIDIAN_VAULT_PATH`)
+- Worker → Vault: reads `/vault` (host: `JOIDY_VAULT_PATH`, deprecated alias `OBSIDIAN_VAULT_PATH`)
 
 The vault on-disk format (managed folders, `joidy_managed`/`joidy_generated` frontmatter, `<!-- joidy:begin/end -->` sections) is specified in `docs/vault-format.md` (#2496); `GET /vault/doctor` / `joidy vault doctor` validate a directory against it.
 

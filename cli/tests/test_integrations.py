@@ -179,6 +179,44 @@ def test_help_lists_integrations(invoke):
     assert "integrations" in result.output
 
 
+def test_health_returns_snapshot(invoke, api):
+    api.respond["fn"] = _handler_for(
+        {
+            "/integrations/health": httpx.Response(
+                200,
+                json={
+                    "checked_at": "2026-02-09T12:00:00+00:00",
+                    "integrations": {
+                        "github": {
+                            "state": "needs_reauth",
+                            "since": "2026-02-09T11:00:00+00:00",
+                            "strikes": 1,
+                            "notified": True,
+                        }
+                    },
+                },
+            )
+        }
+    )
+    result = invoke("integrations", "health")
+    assert result.exit_code == 0, combined(result)
+    data = output_json(result)
+    assert data["integrations"]["github"]["state"] == "needs_reauth"
+    assert [r.url.path for r in api.records] == ["/integrations/health"]
+    assert api.records[0].method == "GET"
+
+
+def test_health_check_runs_fresh_sweep(invoke, api):
+    api.respond["fn"] = _handler_for(
+        {"/integrations/health/check": httpx.Response(200, json={"checked_at": "t", "integrations": {}})}
+    )
+    result = invoke("integrations", "health", "--check")
+    assert result.exit_code == 0, combined(result)
+    request = api.records[-1]
+    assert request.method == "POST"
+    assert request.url.path == "/integrations/health/check"
+
+
 def test_commands_tree_includes_integrations(invoke):
     result = invoke("commands", "--json")
     assert result.exit_code == 0
@@ -186,3 +224,4 @@ def test_commands_tree_includes_integrations(invoke):
     assert "integrations status" in commands
     assert "integrations list" in commands
     assert "integrations connect" in commands
+    assert "integrations health" in commands
