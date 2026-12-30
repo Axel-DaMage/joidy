@@ -1,12 +1,11 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
   import { onMount, onDestroy } from 'svelte';
-  import { FolderGit2, SlidersHorizontal } from '$lib/icons';
+  import { SlidersHorizontal } from '$lib/icons';
   // Lucide dropped brand icons, so DynamicIcon name="Github" never resolved —
   // it pulled the full ~855 kB lucide chunk just to render a Circle fallback
   // (#1543). Phosphor ships the real GitHub mark; import it directly (#257).
   import { GithubLogoIcon } from 'phosphor-svelte';
-  import CreateRepoModal from './CreateRepoModal.svelte';
   import SettingsGithubAdvanced from './SettingsGithubAdvanced.svelte';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
@@ -42,7 +41,6 @@
   let githubUsernameInput = $state('');
   let githubConnectingUsername = $state(false);
   let showAdvancedGithub = $state(false);
-  let showCreateRepoModal = $state(false);
 
   onMount(async () => {
     await checkGithubStatus();
@@ -218,14 +216,6 @@
   {:else if githubConnected}
     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
       <span class="mono" style="font-size:12px; color: var(--xp);">@{githubUsername}</span>
-      <button
-        type="button"
-        class="intg-btn"
-        onclick={() => (showCreateRepoModal = true)}
-      >
-        <FolderGit2 size={12} />
-        <span>{$t('createRepo.button')}</span>
-      </button>
       <button class="intg-btn ghost" onclick={disconnectGithub}>{$t('settings.status.disconnect')}</button>
     </div>
   {:else}
@@ -295,18 +285,6 @@
 {#if showAdvancedGithub}
   <SettingsGithubAdvanced bind:systemConfig {isConfigured} />
 {/if}
-
-<CreateRepoModal
-  open={showCreateRepoModal}
-  username={githubUsername}
-  onClose={() => (showCreateRepoModal = false)}
-  onSuccess={(res) => {
-    showNotification(
-      res.pushed ? $t('createRepo.successPushed') : $t('createRepo.successCommitted'),
-      'success'
-    );
-  }}
-/>
 
 <style>
   .row {

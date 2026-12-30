@@ -10,6 +10,7 @@
     GitCommitHorizontal,
     Link,
     LoaderCircle,
+    Plus,
     RefreshCw,
     TriangleAlert,
     Unlink,
@@ -30,10 +31,12 @@
 
   interface Props {
     onOpenPicker?: () => void;
+    // #2505 — create-from-zero lives next to link-existing in the empty state.
+    onOpenCreate?: () => void;
     autoLoad?: boolean;
   }
 
-  const { onOpenPicker, autoLoad = true }: Props = $props();
+  const { onOpenPicker, onOpenCreate, autoLoad = true }: Props = $props();
 
   let actionFeedback = $state<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -149,12 +152,20 @@
           <p class="vss-empty-desc">{$t('vaultGit.status.notLinkedDesc')}</p>
         </div>
       </div>
-      {#if onOpenPicker}
-        <button type="button" class="vss-primary-btn" onclick={onOpenPicker}>
-          <Link size={12} />
-          <span>{$t('vaultGit.settings.linkRepoButton')}</span>
-        </button>
-      {/if}
+      <div class="vss-empty-actions">
+        {#if onOpenPicker}
+          <button type="button" class="vss-primary-btn" onclick={onOpenPicker}>
+            <Link size={12} />
+            <span>{$t('vaultGit.settings.linkRepoButton')}</span>
+          </button>
+        {/if}
+        {#if onOpenCreate}
+          <button type="button" class="vss-btn" onclick={onOpenCreate}>
+            <Plus size={12} />
+            <span>{$t('createRepo.button')}</span>
+          </button>
+        {/if}
+      </div>
     </div>
   {:else}
     <!-- Header: repo name, branch, sync badge -->
@@ -341,6 +352,13 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .vss-empty-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     flex-wrap: wrap;
   }
 

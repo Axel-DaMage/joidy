@@ -230,13 +230,94 @@ def test_github_oauth_revoke_ignores_query_token(client, monkeypatch):
     assert post.call_args.kwargs["data"]["access_token"] == "configured-tok"
 
 
-def test_github_oauth_scopes_least_privilege(client):
-    """#1318: no "repo" (full private control) or "workflow" (Actions) grants."""
+def test_github_oauth_scopes_repo_grant(client):
+    """#2505: "repo" is required so vault-git can link/push private repos;
+    "workflow" (GitHub Actions control) stays outside the grant."""
     resp = client.get("/integrations/github/oauth/scopes")
     assert resp.status_code == 200
-    scopes = resp.json()["scopes"]
-    assert "repo" not in scopes
-    assert "workflow" not in scopes
+    data = resp.json()
+    assert "repo" in data["scopes"]
+    assert data["descriptions"]["repo"]
+    assert "workflow" not in data["scopes"]
+
+
+def test_github_repos_token_mode_forwards_type_and_affiliation(client, monkeypatch):
+    """#2505: type/affiliation reach /user/repos so private repos can be listed."""
+    from routers.integrations import github as gh_router
+
+    monkeypatch.setattr("routers.integrations.github.settings.github_token", "fake-token")
+    gh_router.clear_github_cache()
+
+    fake_response = MagicMock()
+    fake_response.json.return_value = [
+        {
+            "id": 1,
+            "name": "ObsidianNotes",
+            "full_name": "octocat/ObsidianNotes",
+            "description": "Private vault",
+            "private": True,
+            "html_url": "https://github.com/octocat/ObsidianNotes",
+            "default_branch": "main",
+            "updated_at": "2026-01-01T00:00:00Z",
+        }
+    ]
+    fake_response.raise_for_status.return_value = None
+    fake_response.headers = {}
+
+    get = AsyncMock(return_value=fake_response)
+    with patch("httpx.AsyncClient.get", new=get):
+        resp = client.get(
+            "/integrations/github/repos",
+            params={"type": "private", "affiliation": "owner"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["repos"][0]["private"] is True
+
+        params = get.call_args.kwargs["params"]
+        assert params["type"] == "private"
+        assert params["affiliation"] == "owner"
+
+
+def test_github_repos_default_filters_and_cache_key(client, monkeypatch):
+    """#2505: defaults list every visible repo; the cache key varies with filters."""
+    from routers.integrations import github as gh_router
+
+    monkeypatch.setattr("routers.integrations.github.settings.github_token", "fake-token")
+    gh_router.clear_github_cache()
+
+    fake_response = MagicMock()
+    fake_response.json.return_value = []
+    fake_response.raise_for_status.return_value = None
+    fake_response.headers = {}
+
+    get = AsyncMock(return_value=fake_response)
+    try:
+        with patch("httpx.AsyncClient.get", new=get):
+            resp = client.get("/integrations/github/repos")
+            assert resp.status_code == 200
+            params = get.call_args.kwargs["params"]
+            assert params["type"] == "all"
+            assert params["affiliation"] == "owner,collaborator,organization_member"
+
+            # Identical filters hit the cache — no second upstream call.
+            resp2 = client.get("/integrations/github/repos")
+            assert resp2.status_code == 200
+            assert get.call_count == 1
+
+            # A different filter is a different cache key → upstream call.
+            resp3 = client.get("/integrations/github/repos", params={"type": "private"})
+            assert resp3.status_code == 200
+            assert get.call_count == 2
+    finally:
+        gh_router.clear_github_cache()
+
+
+def test_github_repos_rejects_invalid_filters(client, monkeypatch):
+    monkeypatch.setattr("routers.integrations.github.settings.github_token", "fake-token")
+    resp = client.get("/integrations/github/repos", params={"type": "bogus"})
+    assert resp.status_code == 422
+    resp = client.get("/integrations/github/repos", params={"affiliation": "bogus"})
+    assert resp.status_code == 422
 
 
 def test_github_owner_repo_param_validation(client):
