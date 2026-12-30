@@ -64,12 +64,13 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 23 | [Marcas Registradas](TRADEMARKS.md) | Marcas de terceros mencionadas en la interfaz y su uso |
 | 24 | [Canales de instalación](install-channels.md) | Docker/systemd, PWA y Desktop — modo residente, autostart, suspensión y cierre por canal |
 | 25 | [Joidy Vault Format](vault-format.md) | Específación del formato del vault: frontmatter, secciones gestionadas, carpetas reservadas, `vault doctor` |
+| 26 | [Importar desde Notion](import.md) | Importador de exports "Markdown & CSV" de Notion al vault |
 
 ### Architecture Decision Records
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 26 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
+| 27 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
 
 ---
 
