@@ -364,11 +364,21 @@ def run_goal_evaluation_pass() -> None:
     Called by the API's periodic evaluator task (#1519). Keeping session
     ownership here lets the async loop stay a dumb scheduler: a failure
     mid-pass rolls back on session close and is retried on the next tick.
+
+    The same cadence drives the once-a-day event-table retention prune
+    (#2279). It runs after the eval commit and is failure-isolated — a
+    retention bug must never mark the goal pass itself as failed.
     """
     from database import SessionLocal
+    from services.event_retention import run_daily_retention_prune
 
     with SessionLocal() as db:
         evaluate_active_goals(db)
+        try:
+            run_daily_retention_prune(db)
+        except Exception:
+            db.rollback()
+            logger.exception("Event retention prune failed; retrying next pass")
 
 
 def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: float | None = None) -> None:

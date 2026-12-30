@@ -31,7 +31,7 @@ expand_vault_path() {
         \~)   expanded="$HOME" ;;
     esac
     if [ "$expanded" != "$raw" ]; then
-        echo "Expanded OBSIDIAN_VAULT_PATH: ${raw} → ${expanded}" >&2
+        echo "Expanded vault path: ${raw} → ${expanded}" >&2
     fi
     printf '%s\n' "$expanded"
 }

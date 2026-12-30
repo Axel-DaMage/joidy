@@ -74,7 +74,7 @@ CREATE INDEX ix_notes_updated_at ON notes(updated_at);
 | title | VARCHAR(500) | - | Título de la nota |
 | content | TEXT | - | Contenido markdown |
 | source | VARCHAR(50) | `joidy`, `obsidian` | Origen de la nota |
-| source_path | VARCHAR(1000) | - | Ruta en Obsidian (nullable) |
+| source_path | VARCHAR(1000) | - | Ruta en el vault (nullable) |
 | crdt_state | BYTEA | - | Estado binario del documento Yjs para edición colaborativa en tiempo real (#771); persiste el CRDT entre reinicios del servidor |
 | created_at | DATETIME | - | Fecha de creación (UTC) |
 | updated_at | DATETIME | - | Fecha de modificación (UTC) |
@@ -1252,7 +1252,7 @@ CREATE INDEX ix_push_subscriptions_user_id ON push_subscriptions(user_id);
 
 #### sync_state
 
-Estado de sincronización por nota para sync bidireccional con Obsidian.
+Estado de sincronización por nota para sync bidireccional con el vault.
 
 ```sql
 CREATE TABLE sync_state (
@@ -1280,7 +1280,7 @@ CREATE TABLE sync_state (
 
 #### vault_git_link
 
-Vínculo activo entre el vault de Obsidian y un repositorio de GitHub para Vault Git Sync (#768, migración `n4o5p6q7r8s9`): una fila por `vault_id` (`"default"` en el despliegue mono-vault). El worker resuelve la credencial real vía `auth_ref` en tiempo de lectura; los secretos nunca se almacenan aquí.
+Vínculo activo entre el vault y un repositorio de GitHub para Vault Git Sync (#768, migración `n4o5p6q7r8s9`): una fila por `vault_id` (`"default"` en el despliegue mono-vault). El worker resuelve la credencial real vía `auth_ref` en tiempo de lectura; los secretos nunca se almacenan aquí.
 
 ```sql
 CREATE TABLE vault_git_link (

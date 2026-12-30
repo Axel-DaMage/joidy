@@ -26,7 +26,9 @@ class TelegramEvent(Base):
     status: Mapped[str] = mapped_column(String(20), default="received")
     response: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    # index=True: retention pruning deletes by created_at range (#2279); the
+    # composite ix_telegram_events_status_created cannot serve that filter.
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False, index=True)
 
     __table_args__ = (
         Index("ix_telegram_events_status_created", "status", "created_at"),

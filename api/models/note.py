@@ -60,6 +60,12 @@ class Tag(Base):
     children: Mapped[list["Tag"]] = relationship("Tag", back_populates="parent")
     parent: Mapped["Tag | None"] = relationship("Tag", back_populates="children", remote_side="Tag.id")
 
+    __table_args__ = (
+        # FK on the SET NULL path: a parent-tag delete would otherwise seq
+        # scan tags to null out children (#2279).
+        Index("ix_tags_parent_id", "parent_id"),
+    )
+
 
 class NoteTag(Base):
     __tablename__ = "note_tags"
@@ -69,6 +75,12 @@ class NoteTag(Base):
 
     note: Mapped["Note"] = relationship("Note", back_populates="tags")
     tag: Mapped["Tag"] = relationship("Tag", back_populates="notes")
+
+    __table_args__ = (
+        # The composite PK (note_id, tag_id) does not serve tag_id lookups;
+        # a tag delete would otherwise seq scan note_tags (#2279).
+        Index("ix_note_tags_tag_id", "tag_id"),
+    )
 
 
 class NoteLink(Base):
@@ -103,6 +115,12 @@ class TagCooccurrence(Base):
     tag_b_id: Mapped[int] = mapped_column(Integer, ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True)
     weight: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        # The composite PK (tag_a_id, tag_b_id) does not serve tag_b_id
+        # lookups; a tag delete would otherwise seq scan (#2279).
+        Index("ix_tag_cooccurrences_tag_b_id", "tag_b_id"),
+    )
 
 
 class EmbeddingFailure(Base):

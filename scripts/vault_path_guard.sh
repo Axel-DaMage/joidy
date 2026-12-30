@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# vault_path_guard.sh — validate OBSIDIAN_VAULT_PATH before `docker compose up`.
+# vault_path_guard.sh — validate JOIDY_VAULT_PATH before `docker compose up`.
+# (OBSIDIAN_VAULT_PATH is the deprecated pre-#2492 name — callers resolve
+# the effective value and pass it in as $1.)
 #
 # Docker auto-creates missing bind-mount sources on the host as root-owned
 # directory trees. A typo'd or never-created vault path therefore fabricates a
@@ -12,7 +14,7 @@
 # ignored (#2260).
 #
 # Usage:
-#   vault_path_guard.sh <raw OBSIDIAN_VAULT_PATH> [fallback_dir]
+#   vault_path_guard.sh <raw JOIDY_VAULT_PATH> [fallback_dir]
 #
 # stdout: the absolute host path compose should mount. Empty output means the
 #         variable should stay unset so the compose default ./data/vault
@@ -65,7 +67,7 @@ if [ -d "$expanded" ]; then
   # internal vault instead of silently mounting the empty dir. A non-empty dir
   # is honored as a real vault.
   if is_placeholder "$raw" && [ -z "$(ls -A "$expanded" 2>/dev/null)" ]; then
-    fallback_to_internal "OBSIDIAN_VAULT_PATH is a placeholder pointing at an empty directory ($expanded), likely auto-created by Docker"
+    fallback_to_internal "JOIDY_VAULT_PATH is a placeholder pointing at an empty directory ($expanded), likely auto-created by Docker"
   fi
   printf '%s\n' "$expanded"
   exit 0
@@ -74,16 +76,17 @@ fi
 # The dir does not exist: placeholders mean "not configured" → internal vault;
 # anything else is an explicit path Docker would fabricate → abort.
 if is_placeholder "$raw"; then
-  fallback_to_internal "OBSIDIAN_VAULT_PATH is still a placeholder"
+  fallback_to_internal "JOIDY_VAULT_PATH is still a placeholder"
 fi
 
-echo "vault_path_guard: OBSIDIAN_VAULT_PATH does not exist: $expanded" >&2
+echo "vault_path_guard: JOIDY_VAULT_PATH does not exist: $expanded" >&2
 echo "  Docker would auto-create it as an empty root-owned directory on the host." >&2
 echo "  Create the directory first, fix the path in .env, or remove" >&2
-echo "  OBSIDIAN_VAULT_PATH to use Joidy's internal vault (./data/vault)." >&2
+echo "  JOIDY_VAULT_PATH to use Joidy's internal vault (./data/vault)." >&2
 
-# Best-effort scan for existing Obsidian vaults (a vault contains .obsidian/)
-# so the user can point OBSIDIAN_VAULT_PATH at the right one in one edit.
+# Best-effort scan for existing vaults (an Obsidian vault contains
+# .obsidian/) so the user can point JOIDY_VAULT_PATH at the right one
+# in one edit.
 # Depth-bounded and prunes heavy/unrelated trees; timeout guards pathological
 # homes (network mounts). Runs only on the failure path — never on hot path.
 candidates="$(timeout 15 find "$HOME" -maxdepth 5 \

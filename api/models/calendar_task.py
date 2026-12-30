@@ -97,6 +97,9 @@ class CalendarTask(Base):
 
     __table_args__ = (
         Index("ix_calendar_tasks_goal_id", "goal_id"),
+        # FK on the SET NULL path (created by g1h2i3j4k5l6, declared here for
+        # parity so create_all/test schemas match the migrated schema, #2279).
+        Index("ix_calendar_tasks_note_id", "note_id"),
         Index("ix_calendar_tasks_date_priority", "date", "priority"),
         # execution_queue filters on done and orders by start_time/created_at
         # (#1524).

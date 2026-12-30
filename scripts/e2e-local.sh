@@ -89,7 +89,7 @@ sedi \
     -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=joidy-ci/' \
     -e 's/^INTERNAL_SECRET=.*/INTERNAL_SECRET=joidy-ci-internal/' \
     -e 's/^SECRET_KEY=.*/SECRET_KEY=joidy-ci-secret-key-not-for-production/' \
-    -e 's|^OBSIDIAN_VAULT_PATH=.*|OBSIDIAN_VAULT_PATH=./data/vault|' \
+    -e 's|^JOIDY_VAULT_PATH=.*|JOIDY_VAULT_PATH=./data/vault|' \
     "$ENV_FILE"
 {
     # Same values boot-joidy-stack writes, plus the deterministic e2e login

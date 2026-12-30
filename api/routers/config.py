@@ -36,7 +36,7 @@ router = APIRouter(prefix="/config", tags=["config"])
 
 CONFIG_KEYS = {
     "gemini_api_key": "GEMINI_API_KEY",
-    "obsidian_vault_path": "OBSIDIAN_VAULT_PATH",
+    "vault_path": "JOIDY_VAULT_PATH",
     "daily_notes_folder": "DAILY_NOTES_FOLDER",
     "daily_notes_date_format": "DAILY_NOTES_DATE_FORMAT",
     "vault_objectives_folder": "VAULT_OBJECTIVES_FOLDER",
@@ -68,6 +68,19 @@ CONFIG_KEYS = {
     "git_sync_merge_strategy": "GIT_SYNC_MERGE_STRATEGY",
 }
 
+# Deprecated config keys kept working during the transition (#2492): GET
+# mirrors the canonical value onto them, POST accepts them and writes the
+# canonical env var. The canonical key wins when both are sent.
+DEPRECATED_CONFIG_KEY_ALIASES = {
+    "obsidian_vault_path": "vault_path",
+}
+
+# Deprecated env vars still honored as read fallbacks when the canonical
+# key is absent from .env (existing installs, #2492).
+DEPRECATED_ENV_FALLBACKS = {
+    "JOIDY_VAULT_PATH": "OBSIDIAN_VAULT_PATH",
+}
+
 # Keys where an empty string is a deliberate "clear" request (e.g. the GitHub
 # disconnect flow sends ``github_token: ""`` to wipe the stored token). For
 # every other key an empty value means "not provided": writing it into .env
@@ -95,7 +108,7 @@ CLEARABLE_KEYS = {
 
 PUBLIC_KEYS = {
     "gemini_api_key": False,
-    "obsidian_vault_path": True,
+    "vault_path": True,
     "daily_notes_folder": True,
     "daily_notes_date_format": True,
     "vault_objectives_folder": True,
@@ -143,6 +156,8 @@ def _configured(value: str | None) -> bool:
 
 class ConfigResponse(BaseModel):
     gemini_api_key: str | None = None
+    vault_path: str | None = None
+    # Deprecated mirror of vault_path — returned during the transition (#2492).
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
     daily_notes_date_format: str | None = None
@@ -174,6 +189,9 @@ class ConfigResponse(BaseModel):
 
 class ConfigUpdate(BaseModel):
     gemini_api_key: str | None = None
+    vault_path: str | None = None
+    # Deprecated alias accepted during the transition — writes go to
+    # vault_path / JOIDY_VAULT_PATH (#2492).
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
     daily_notes_date_format: str | None = None
@@ -215,6 +233,12 @@ def get_config(db: Session = Depends(get_db)) -> Any:
 
     for short_key, env_key in CONFIG_KEYS.items():
         value = env_vars.get(env_key, "")
+        if not value:
+            # Deprecated env var fallback: an existing .env that only carries
+            # the old name still reports its value under the canonical key.
+            legacy_env = DEPRECATED_ENV_FALLBACKS.get(env_key)
+            if legacy_env:
+                value = env_vars.get(legacy_env, "")
         is_public = PUBLIC_KEYS.get(short_key, False)
 
         if _configured(value):
@@ -250,6 +274,13 @@ def get_config(db: Session = Depends(get_db)) -> Any:
     if response_data["public_url"]:
         configured.append("public_url")
 
+    # Deprecated aliases mirror their canonical key during the transition
+    # (#2492): old clients keep reading the value they look for.
+    for alias, canonical in DEPRECATED_CONFIG_KEY_ALIASES.items():
+        response_data[alias] = response_data.get(canonical)
+        if canonical in configured:
+            configured.append(alias)
+
     return ConfigResponse(**response_data, configured_keys=configured)
 
 
@@ -264,6 +295,14 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     # setting (pydantic reads "" as set). Only CLEARABLE_KEYS accept "" as a
     # deliberate clear (#1304).
     update_data = {k: v for k, v in update_data.items() if k in CLEARABLE_KEYS or (v or "").strip()}
+
+    # Deprecated config keys fold onto their canonical key (#2492): the
+    # canonical key wins when both are provided; the write below persists
+    # the canonical env var either way.
+    for alias, canonical in DEPRECATED_CONFIG_KEY_ALIASES.items():
+        if alias in update_data:
+            alias_value = update_data.pop(alias)
+            update_data.setdefault(canonical, alias_value)
 
     # Validate git_sync_* settings before any side-effecting updates (such as
     # vault_inbox_folder rename) so invalid values fail the whole request cleanly.
@@ -344,10 +383,11 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Detect vault path change — Docker bind mounts are immutable, so changing
-    # OBSIDIAN_VAULT_PATH requires recreating the worker/api containers for the
-    # new path to take effect (#784).
-    old_vault = env_vars.get("OBSIDIAN_VAULT_PATH", "")
-    new_vault = update_data.get("obsidian_vault_path", "")
+    # JOIDY_VAULT_PATH requires recreating the worker/api containers for the
+    # new path to take effect (#784). The deprecated OBSIDIAN_VAULT_PATH
+    # counts as the current value on installs that never migrated (#2492).
+    old_vault = env_vars.get("JOIDY_VAULT_PATH") or env_vars.get("OBSIDIAN_VAULT_PATH", "")
+    new_vault = update_data.get("vault_path", "")
     vault_changed = bool(new_vault) and new_vault != old_vault
 
     managed_folder_defaults = {
@@ -481,13 +521,25 @@ def get_available_keys() -> Any:
         }
         for key in SYSTEM_CONFIG_KEYS
     )
+    keys.extend(
+        {
+            "key": alias,
+            "env_key": None,
+            "public": PUBLIC_KEYS.get(canonical, False),
+            "description": get_key_description(alias),
+            "deprecated": True,
+            "alias_of": canonical,
+        }
+        for alias, canonical in DEPRECATED_CONFIG_KEY_ALIASES.items()
+    )
     return {"keys": keys}
 
 
 def get_key_description(key: str) -> str:
     descriptions = {
         "gemini_api_key": "API key for Google Gemini AI",
-        "obsidian_vault_path": "Path to your Obsidian vault (supports ~ for home-relative, expanded by `joidy up`)",
+        "vault_path": "Path to your vault (supports ~ for home-relative, expanded by `joidy up`)",
+        "obsidian_vault_path": "Deprecated alias for vault_path — writes go to JOIDY_VAULT_PATH",
         "daily_notes_folder": "Relative folder inside your vault for daily notes",
         "daily_notes_date_format": "Date format preset for daily-note filenames and titles",
         "vault_objectives_folder": "Relative folder inside your vault for managed goal files",
@@ -540,6 +592,8 @@ def get_gamification_config() -> Any:
 
 class SetupRequest(BaseModel):
     auth_password: str
+    vault_path: str | None = None
+    # Deprecated alias for vault_path — still accepted (#2492).
     obsidian_vault_path: str | None = None
 
 
@@ -707,16 +761,17 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     # path used to persist verbatim — newlines forged extra KEY= lines and
     # $(...) executed on the next `make` invocation that sourced the file.
     vault_path: str | None = None
-    if req.obsidian_vault_path:
+    raw_vault_path = req.vault_path or req.obsidian_vault_path
+    if raw_vault_path:
         try:
-            vault_path = validate_env_value("OBSIDIAN_VAULT_PATH", req.obsidian_vault_path)
+            vault_path = validate_env_value("JOIDY_VAULT_PATH", raw_vault_path)
         except ValueError as exc:
-            logger.warning("Invalid obsidian_vault_path rejected during setup")
-            raise HTTPException(status_code=400, detail="Invalid obsidian_vault_path") from exc
+            logger.warning("Invalid vault_path rejected during setup")
+            raise HTTPException(status_code=400, detail="Invalid vault_path") from exc
 
     env_vars["AUTH_PASSWORD"] = hash_password(req.auth_password)
     if vault_path:
-        env_vars["OBSIDIAN_VAULT_PATH"] = vault_path
+        env_vars["JOIDY_VAULT_PATH"] = vault_path
 
     # Always mint a fresh SECRET_KEY on successful setup (#1292): rotating it
     # invalidates any tokens signed before setup completed (e.g. under a
@@ -732,7 +787,7 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     # longer gets clobbered by this snapshot.
     persisted = {
         key: env_vars[key]
-        for key in ("AUTH_PASSWORD", "OBSIDIAN_VAULT_PATH", "SECRET_KEY", "INTERNAL_API_TOKEN")
+        for key in ("AUTH_PASSWORD", "JOIDY_VAULT_PATH", "SECRET_KEY", "INTERNAL_API_TOKEN")
         if key in env_vars
     }
 
@@ -748,8 +803,8 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     settings.secret_key = env_vars["SECRET_KEY"]
     settings.internal_api_token = env_vars["INTERNAL_API_TOKEN"]
     if vault_path:
-        os.environ["OBSIDIAN_VAULT_PATH"] = vault_path
-        settings.obsidian_vault_path = vault_path
+        os.environ["JOIDY_VAULT_PATH"] = vault_path
+        settings.vault_path = vault_path
 
     # First-boot admin identity (#2586): bind the users row to the credential
     # just persisted. The users-table migration seeds id=1 at API boot —
@@ -780,7 +835,7 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
 
     # Zero-config vault (#2491): materialize + seed the vault when it is
     # missing or empty — covers both the built-in internal vault (no
-    # OBSIDIAN_VAULT_PATH configured) and a fresh user-provided path. A
+    # JOIDY_VAULT_PATH configured) and a fresh user-provided path. A
     # non-empty vault is an existing user vault and is never touched.
     # Best-effort: an unwritable path no-ops.
     try:

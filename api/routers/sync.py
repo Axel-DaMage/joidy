@@ -2,7 +2,7 @@
 Sync conflict management endpoints.
 
 Provides endpoints to list and resolve sync conflicts between
-Joidy and external sources (e.g. Obsidian).
+Joidy and external sources (e.g. vault editors).
 """
 
 from datetime import UTC, datetime
@@ -76,7 +76,7 @@ def get_sync_status(db: Session = Depends(get_db)) -> Any:
     """Return the current vault sync status (#73).
 
     Provides the last sync time, the number of pending conflicts, and the
-    total number of notes synced from Obsidian. The frontend polls this on
+    total number of notes synced from the vault. The frontend polls this on
     load to display a sync status indicator.
     """
     # Most recent successful sync across all notes.
@@ -93,7 +93,7 @@ def get_sync_status(db: Session = Depends(get_db)) -> Any:
     # Pending (unresolved) conflicts.
     pending_conflicts = db.query(SyncState).filter(SyncState.conflict.is_(True)).count()
 
-    # Total notes synced from Obsidian.
+    # Total notes synced from the vault.
     total_synced = db.query(Note).filter(Note.source == "obsidian").count()
 
     return {

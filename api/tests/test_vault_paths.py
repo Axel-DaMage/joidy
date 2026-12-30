@@ -17,10 +17,10 @@ from services.vault_paths import normalize_source_path
 class TestNormalizeSourcePath(unittest.TestCase):
     def setUp(self) -> None:
         # Deterministic: container sees /vault, .env holds the host path.
-        env = {"OBSIDIAN_VAULT_PATH": "/home/user/ObsidianVault"}
+        env = {"JOIDY_VAULT_PATH": "/home/user/ObsidianVault"}
         self.env_patch = patch("services.vault_paths.read_env", return_value=env)
         self.env_patch.start()
-        self.settings_patch = patch("services.vault_paths.settings.obsidian_vault_path", "/vault")
+        self.settings_patch = patch("services.vault_paths.settings.vault_path", "/vault")
         self.settings_patch.start()
 
     def tearDown(self) -> None:
@@ -39,10 +39,20 @@ class TestNormalizeSourcePath(unittest.TestCase):
             "/vault/Daily/2025-01-01.md",
         )
 
+    def test_legacy_env_key_still_maps_host_domain(self) -> None:
+        # A pre-#2492 .env carrying only OBSIDIAN_VAULT_PATH still provides
+        # the host-side root — the deprecated name is a read fallback.
+        env = {"OBSIDIAN_VAULT_PATH": "/home/user/LegacyVault"}
+        with patch("services.vault_paths.read_env", return_value=env):
+            self.assertEqual(
+                normalize_source_path("/home/user/LegacyVault/Daily/note.md"),
+                "/vault/Daily/note.md",
+            )
+
     def test_remaps_windows_style_host_path(self) -> None:
         # The .env on Windows-style installs holds a backslash vault path; the
         # root must match after separator cleanup.
-        env = {"OBSIDIAN_VAULT_PATH": "C:\\Users\\user\\ObsidianVault"}
+        env = {"JOIDY_VAULT_PATH": "C:\\Users\\user\\ObsidianVault"}
         with patch("services.vault_paths.read_env", return_value=env):
             self.assertEqual(
                 normalize_source_path("C:\\Users\\user\\ObsidianVault\\Daily\\note.md"),

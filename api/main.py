@@ -35,7 +35,6 @@ from routers import (
     metrics,
     mood,
     notes,
-    obsidian,
     personal_streaks,
     planning,
     push,
@@ -50,9 +49,11 @@ from routers import (
     upload,
     user_settings,
     vault,
+    vault_webhook,
     websocket,
 )
 from routers.integrations import contacts, github, gmail, google, spotify, strava
+from routers.integrations import health as integration_health
 from services import telegram_service
 from services.auth_service import (
     _effective_auth_password,
@@ -111,6 +112,38 @@ GOAL_EVALUATION_SHUTDOWN_TIMEOUT = 30.0
 # session and writing vault files — keeps going; lifespan teardown joins it
 # through this handle so shutdown cannot tear a mid-write file (#2355).
 _eval_pass_in_flight: asyncio.Task[None] | None = None
+
+# Integration connection-health sweep cadence (#2515). Each pass probes the
+# configured integrations (at most one provider call each — a token refresh
+# or a single GET), diffs the persisted snapshot and broadcasts
+# connected → degraded transitions over the WebSocket so a dead grant
+# surfaces as a notification instead of a silently broken feature. 300s
+# matches the frontend's existing googleSession poll cadence: detection
+# latency is bounded by the interval plus the provider's access-token TTL.
+INTEGRATION_HEALTH_INTERVAL_SECONDS = 300.0
+
+
+async def _integration_health_loop() -> None:
+    """Periodically sweep integration connection health (#2515).
+
+    Runs one pass at startup — a grant that died while the API was down is
+    caught immediately — then sleeps between passes. A failed pass is logged
+    and retried next tick; per-provider probe failures degrade to ``error``
+    state inside the sweep and never reach here.
+    """
+    from services import integration_health_service
+
+    while True:
+        try:
+            await integration_health_service.run_health_sweep()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Integration health sweep failed; retrying in %.0fs",
+                INTEGRATION_HEALTH_INTERVAL_SECONDS,
+            )
+        await asyncio.sleep(INTEGRATION_HEALTH_INTERVAL_SECONDS)
 
 
 async def _await_in_flight_eval_pass() -> None:
@@ -312,11 +345,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # inside GET /goals. Skipped under APP_ENV=test like the vault
     # auto-restore above — tests drive evaluate_active_goals directly.
     eval_task: asyncio.Task | None = None
+    health_task: asyncio.Task | None = None
     if settings.app_env != "test":
         eval_task = asyncio.create_task(_goal_evaluation_loop())
+        # Integration connection-health sweep (#2515): skipped under
+        # APP_ENV=test like the goal loop — tests drive run_health_sweep
+        # directly so probes never hit real providers.
+        health_task = asyncio.create_task(_integration_health_loop())
 
     yield
 
+    if health_task is not None:
+        health_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await health_task
     if eval_task is not None:
         eval_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -384,7 +426,7 @@ app = FastAPI(
     description=(
         "Joidy — Personal Knowledge Management API with gamification.\n\n"
         "Manages notes, tags, goals, skills, gamification (XP/streaks/plant stages), "
-        "and integrations (GitHub, Obsidian vault sync).\n\n"
+        "and integrations (GitHub, vault sync).\n\n"
         "## Key Features\n"
         "- **Notes**: CRUD with WikiLink parsing, tag extraction, and AI embeddings\n"
         "- **Goals**: Temporal goals with rollover/snowball failure modes\n"
@@ -408,7 +450,7 @@ app = FastAPI(
         {"name": "config", "description": "Application configuration management"},
         {"name": "planning", "description": "Planning and scheduling"},
         {"name": "github", "description": "GitHub integration (issues, PRs, OAuth)"},
-        {"name": "vault", "description": "Obsidian vault sync status"},
+        {"name": "vault", "description": "Vault sync status, management and webhook"},
         {"name": "ai", "description": "AI classification and RAG endpoints"},
         {"name": "personal_streaks", "description": "Personal streak tracking and analytics"},
         {"name": "mood", "description": "Daily mood tracking and analytics"},
@@ -539,6 +581,9 @@ app.include_router(gmail.router, dependencies=[Depends(get_current_user)])
 # Google Contacts (#43): all routes are JWT-protected; the router proxies the
 # shared Google OAuth token to the People API — no public endpoints.
 app.include_router(contacts.router, dependencies=[Depends(get_current_user)])
+# Connection-health snapshot (#2515): per-route auth — GET for users,
+# POST /check also accepts the internal service token for schedulers.
+app.include_router(integration_health.router)
 # Strava: per-route auth like Google — /callback (browser redirect) and
 # /webhook (Strava servers) must be reachable without a user JWT; every
 # other route declares get_current_user itself (#44).
@@ -558,7 +603,9 @@ app.include_router(calendar_tasks.router, dependencies=[Depends(get_current_user
 # is built in parallel — disjoint routes under the shared /ritual prefix.
 app.include_router(shortlist.router, dependencies=[Depends(get_current_user)])
 app.include_router(websocket.router)
-app.include_router(obsidian.router)
+app.include_router(vault_webhook.router)
+# Deprecated /webhook/obsidian alias kept for one release (#2492).
+app.include_router(vault_webhook.deprecated_router)
 # Telegram's servers call /telegram/webhook without a JWT; the webhook
 # verifies the secret header itself and management routes require auth
 # at the endpoint level (#1132).
