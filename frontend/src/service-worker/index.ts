@@ -3,19 +3,43 @@ import { PUBLIC_API_PORT, PUBLIC_API_URL } from '$app/env/public';
 import { assets, immutable } from '$app/manifest';
 import { resolve } from '$app/paths';
 import { resolveBrowserApiBase } from '../lib/utils/apiBase';
+import {
+  apiNetworkFirst,
+  cacheFirst,
+  navigateWithOfflineFallback,
+  networkWithCacheFallback,
+  routeRequest,
+  type RuntimeCachePolicy,
+} from '../lib/utils/swCache';
 
-// Two caches with different lifecycles:
-// - PRECACHE holds the hashed build assets + offline fallback. It is wiped and
-//   rebuilt on every SW version bump.
-// - RUNTIME holds same-origin, non-authed GET responses (navigations, dynamic
-//   endpoints like /manifest.json, public API GETs). It is size-capped and is
-//   also wiped on logout from the page side (see session.ts) so no data can
-//   leak across users on a shared profile (#1310).
+// Three caches with different lifecycles:
+// - PRECACHE holds the hashed build assets + offline fallback. It is wiped
+//   and rebuilt on every SW version bump. Only ASSETS may be stored here —
+//   dynamic `/_app/*` endpoints (env.js, version.json) are generated without
+//   a content hash and would otherwise go stale until the next version bump,
+//   which is exactly the defect #2292 fixes.
+// - RUNTIME holds same-origin, non-authed GETs that are neither precached
+//   assets nor API calls: navigations, /_app/env.js, /manifest.json. It is
+//   size-capped and is also wiped on logout from the page side (see
+//   session.ts) so no data can leak across users on a shared profile (#1310).
+// - RUNTIME_API holds public (unauthed) API GET responses kept as offline
+//   fallbacks. Split out of RUNTIME (#2292) under its own FIFO cap + TTL so
+//   a navigation burst can never evict the API fallbacks — and vice versa.
 const PRECACHE = `joidy-precache-${version}`;
 const RUNTIME = `joidy-runtime-${version}`;
-const KNOWN_CACHES = [PRECACHE, RUNTIME];
+const RUNTIME_API = `joidy-runtime-api-${version}`;
+const KNOWN_CACHES = [PRECACHE, RUNTIME, RUNTIME_API];
 const OFFLINE_URL = '/offline';
-const RUNTIME_CACHE_LIMIT = 60;
+
+// Pages/misc: navigations are bursty, so the cap stays small — a deep visit
+// history has little offline value. API: larger cap so a reasonable spread of
+// endpoints survives offline; 24h TTL purges stale fallbacks during trims.
+const RUNTIME_POLICY: RuntimeCachePolicy = { cacheName: RUNTIME, maxItems: 40 };
+const API_POLICY: RuntimeCachePolicy = {
+  cacheName: RUNTIME_API,
+  maxItems: 80,
+  maxAgeMs: 24 * 60 * 60 * 1000,
+};
 
 // `immutable` covers the hashed Vite output, `assets` everything in `static`.
 // Both are base-path-relative, so resolve them to absolute pathnames that can
@@ -28,12 +52,14 @@ const ASSETS = [...immutable, ...assets].map((asset) => resolve(asset.path));
 // public env in service workers at runtime via /_app/env.js (see the
 // vite-plugin-sveltekit-service-worker-env prelude), so a port-fallback'd
 // PUBLIC_API_PORT or a full PUBLIC_API_URL resolves correctly here too
-// (#1487, #1582). `self.location` is the SW scope origin — same host the
-// page resolves against. The match must be on the whole base, not just the
-// origin: a subpath PUBLIC_API_URL (https://example.com/api) shares the page
-// origin, and origin-only matching would swallow every navigation. The
-// trailing-slash strip keeps the `${API_BASE}/` prefix match working for a
-// verbatim VITE_API_URL like `http://localhost:8000/`.
+// (#1487, #1582) — but only while env.js itself is fetched fresh, which is
+// why it is routed network-first instead of through the precache (#2292).
+// `self.location` is the SW scope origin — same host the page resolves
+// against. The match must be on the whole base, not just the origin: a
+// subpath PUBLIC_API_URL (https://example.com/api) shares the page origin,
+// and origin-only matching would swallow every navigation. The trailing-slash
+// strip keeps the `${API_BASE}/` prefix match working for a verbatim
+// VITE_API_URL like `http://localhost:8000/`.
 const API_BASE = resolveBrowserApiBase(
   PUBLIC_API_URL,
   PUBLIC_API_PORT,
@@ -74,8 +100,9 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   async function activate() {
     // Version bump: drop every cache that is not the current precache/runtime
-    // pair — including legacy `joidy-cache-*` entries that may hold responses
-    // cached before authed requests were excluded.
+    // set — including legacy `joidy-cache-*` entries that may hold responses
+    // cached before authed requests were excluded, and pre-#2292 runtime
+    // caches whose contents were mixed navigations + API responses.
     for (const key of await caches.keys()) {
       if (!KNOWN_CACHES.includes(key)) {
         await caches.delete(key);
@@ -87,143 +114,24 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-
-  const url = new URL(event.request.url);
-  const isApiRequest = url.href === API_BASE || url.href.startsWith(`${API_BASE}/`);
-
-  // Only intercept same-origin requests and calls to the API origin.
-  // Everything else (cross-origin APIs, websockets, dev paths) is left to
-  // the browser untouched.
-  if (url.origin !== self.location.origin && !isApiRequest) return;
-
-  if (!url.protocol.startsWith('http')) return;
-
-  if (
-    url.pathname.startsWith('/@') ||
-    url.pathname.startsWith('/node_modules/') ||
-    url.pathname.startsWith('/src/')
-  ) {
-    return;
+  switch (routeRequest(event.request, self.location.origin, API_BASE, ASSETS)) {
+    case 'api-network-first':
+      event.respondWith(apiNetworkFirst(API_POLICY, event.request));
+      break;
+    case 'precache-first':
+      event.respondWith(cacheFirst(PRECACHE, event.request));
+      break;
+    case 'navigate':
+      event.respondWith(navigateWithOfflineFallback(RUNTIME_POLICY, event.request, OFFLINE_URL));
+      break;
+    case 'runtime-network-first':
+      event.respondWith(networkWithCacheFallback(RUNTIME_POLICY, event.request));
+      break;
+    default:
+      // 'passthrough' — let the browser handle it untouched.
+      break;
   }
-
-  if (isApiRequest) {
-    // Requests carrying credentials are never cached and never served from
-    // cache — otherwise one user's data could be served to the next user of
-    // the same browser profile. Let them hit the network directly.
-    if (event.request.headers.has('authorization')) return;
-    event.respondWith(apiNetworkFirst(event.request));
-    return;
-  }
-
-  if (ASSETS.includes(url.pathname) || url.pathname.startsWith('/_app/')) {
-    event.respondWith(cacheFirst(event.request));
-    return;
-  }
-
-  if (event.request.mode === 'navigate') {
-    event.respondWith(navigateWithOfflineFallback(event.request));
-    return;
-  }
-
-  event.respondWith(networkWithCacheFallback(event.request));
 });
-
-async function cacheFirst(request: Request): Promise<Response> {
-  const cache = await caches.open(PRECACHE);
-  const cached = await cache.match(request);
-  if (cached) return cached;
-
-  try {
-    const response = await fetch(request);
-    if (response.ok) {
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch {
-    return new Response('Offline', { status: 503 });
-  }
-}
-
-// Whether a public (unauthed) API response is safe to keep in the runtime
-// cache. Honors `Vary: Authorization`/`*` and `Cache-Control: no-store|private`
-// so endpoints that vary by user are never persisted.
-function isCacheableApiResponse(response: Response): boolean {
-  if (!response.ok) return false;
-  const vary = (response.headers.get('vary') ?? '').toLowerCase();
-  if (vary.includes('authorization') || vary.includes('*')) return false;
-  const cacheControl = (response.headers.get('cache-control') ?? '').toLowerCase();
-  if (cacheControl.includes('no-store') || cacheControl.includes('private')) return false;
-  return true;
-}
-
-// Network-first for public API GETs: fresh data when online, cached fallback
-// offline. Unlike the old `networkFirst`, this one actually populates the
-// cache, so the offline `cache.match` fallback can hit.
-async function apiNetworkFirst(request: Request): Promise<Response> {
-  const cache = await caches.open(RUNTIME);
-  try {
-    const response = await fetch(request);
-    if (isCacheableApiResponse(response)) {
-      cache.put(request, response.clone());
-      trimCache(RUNTIME, RUNTIME_CACHE_LIMIT);
-    }
-    return response;
-  } catch {
-    const cached = await cache.match(request);
-    return cached || new Response('Offline', { status: 503 });
-  }
-}
-
-async function networkWithCacheFallback(request: Request): Promise<Response> {
-  try {
-    const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(RUNTIME);
-      cache.put(request, response.clone());
-      trimCache(RUNTIME, RUNTIME_CACHE_LIMIT);
-    }
-    return response;
-  } catch {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-    return new Response('Offline', { status: 503 });
-  }
-}
-
-async function navigateWithOfflineFallback(request: Request): Promise<Response> {
-  try {
-    const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(RUNTIME);
-      cache.put(request, response.clone());
-      trimCache(RUNTIME, RUNTIME_CACHE_LIMIT);
-    }
-    return response;
-  } catch {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-    const offlinePage = await caches.match(OFFLINE_URL);
-    if (offlinePage) return offlinePage;
-    return new Response('Offline', { status: 503 });
-  }
-}
-
-// Bounded runtime cache: evict oldest entries (CacheStorage.keys() preserves
-// insertion order) once the cap is exceeded so visited pages and dynamic
-// GETs cannot grow it without limit.
-async function trimCache(cacheName: string, maxItems: number): Promise<void> {
-  try {
-    const cache = await caches.open(cacheName);
-    const keys = await cache.keys();
-    const excess = keys.length - maxItems;
-    for (let i = 0; i < excess; i++) {
-      await cache.delete(keys[i]);
-    }
-  } catch {
-    /* best-effort eviction */
-  }
-}
 
 self.addEventListener('push', (event) => {
   // Non-JSON push payloads used to throw in .json() and silently drop the

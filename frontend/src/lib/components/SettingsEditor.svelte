@@ -1,16 +1,81 @@
 <script lang="ts">
-  import { Terminal } from '$lib/icons';
+  import {
+    ALargeSmall,
+    ListIndentIncrease,
+    ListOrdered,
+    Pilcrow,
+    SpellCheck2,
+    SquarePen,
+    Terminal,
+    TextWrap,
+    Timer,
+    Type,
+  } from '$lib/icons';
   import { vimModeEnabled, isTouchDevice } from '$lib/stores/vim';
+  import {
+    editorPrefs,
+    EDITOR_TAB_SIZES,
+    EDITOR_FONT_SIZE_MIN,
+    EDITOR_FONT_SIZE_MAX,
+    EDITOR_AUTOSAVE_MIN_MS,
+    EDITOR_AUTOSAVE_MAX_MS,
+    type EditorFontFamily,
+    type EditorDefaultMode,
+  } from '$lib/stores/editorPrefs';
   import { t } from 'svelte-i18n';
 
   // Coarse-pointer-only devices can't use modal editing — show the toggle
   // disabled with the hint instead of hiding the row, so the setting's
   // behavior stays discoverable (#1666).
   const touchOnly = $derived(isTouchDevice());
+
+  const FONT_FAMILIES: { value: EditorFontFamily; labelKey: string }[] = [
+    { value: 'mono', labelKey: 'settings.editor.fontMono' },
+    { value: 'sans', labelKey: 'settings.editor.fontSans' },
+    { value: 'serif', labelKey: 'settings.editor.fontSerif' },
+  ];
+
+  const AUTOSAVE_DELAYS_MS = [500, 1000, 2000, 3000, 5000, 10000, 30000];
+
+  function setDefaultMode(mode: EditorDefaultMode) {
+    editorPrefs.patch({ defaultMode: mode });
+  }
+
+  function onFontSizeChange(e: Event) {
+    const v = Number((e.currentTarget as HTMLInputElement).value);
+    if (!Number.isFinite(v)) return;
+    const clamped = Math.min(EDITOR_FONT_SIZE_MAX, Math.max(EDITOR_FONT_SIZE_MIN, Math.round(v)));
+    editorPrefs.patch({ fontSize: clamped });
+  }
 </script>
 
 <!-- Editor — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
 <div class="section-content">
+  <!-- Default editing surface (#2556) -->
+  <div class="row">
+    <div class="row-label">
+      <SquarePen size={13} />
+      <span>{$t('settings.editor.defaultMode')}</span>
+    </div>
+    <button
+      class="toggle"
+      role="switch"
+      aria-checked={$editorPrefs.defaultMode === 'raw'}
+      aria-label={$t('settings.editor.defaultMode')}
+      onclick={() => setDefaultMode($editorPrefs.defaultMode === 'wysiwyg' ? 'raw' : 'wysiwyg')}
+      title={$t('settings.editor.defaultModeHint')}
+    >
+      <span class={{ active: $editorPrefs.defaultMode === 'wysiwyg' }}>
+        {$t('settings.editor.modeVisual')}
+      </span>
+      <span class="sep">/</span>
+      <span class={{ active: $editorPrefs.defaultMode === 'raw' }}>
+        {$t('settings.editor.modeRaw')}
+      </span>
+    </button>
+  </div>
+  <div class="row-hint">{$t('settings.editor.defaultModeHint')}</div>
+
   <div class="row">
     <div class="row-label">
       <Terminal size={13} />
@@ -30,6 +95,161 @@
   <div class="row-hint">
     {touchOnly ? $t('settings.editor.vimModeTouchHint') : $t('settings.editor.vimModeHint')}
   </div>
+
+  <!-- Typography (#2555) -->
+  <div class="row">
+    <div class="row-label">
+      <Type size={13} />
+      <span id="se-font-family-label">{$t('settings.editor.fontFamily')}</span>
+    </div>
+    <select
+      class="setting-input mono inline-select"
+      aria-labelledby="se-font-family-label"
+      value={$editorPrefs.fontFamily}
+      onchange={(e) =>
+        editorPrefs.patch({ fontFamily: (e.currentTarget as HTMLSelectElement).value as EditorFontFamily })}
+    >
+      {#each FONT_FAMILIES as f (f.value)}
+        <option value={f.value}>{$t(f.labelKey)}</option>
+      {/each}
+    </select>
+  </div>
+
+  <div class="row">
+    <div class="row-label">
+      <ALargeSmall size={13} />
+      <span id="se-font-size-label">{$t('settings.editor.fontSize')}</span>
+    </div>
+    <input
+      type="number"
+      class="setting-input mono inline-select"
+      min={EDITOR_FONT_SIZE_MIN}
+      max={EDITOR_FONT_SIZE_MAX}
+      step="1"
+      aria-labelledby="se-font-size-label"
+      value={$editorPrefs.fontSize}
+      onchange={onFontSizeChange}
+    />
+  </div>
+  <div class="row-hint">{$t('settings.editor.fontSizeHint')}</div>
+
+  <div class="row">
+    <div class="row-label">
+      <ListIndentIncrease size={13} />
+      <span id="se-tab-size-label">{$t('settings.editor.tabSize')}</span>
+    </div>
+    <select
+      class="setting-input mono inline-select"
+      aria-labelledby="se-tab-size-label"
+      value={$editorPrefs.tabSize}
+      onchange={(e) =>
+        editorPrefs.patch({ tabSize: Number((e.currentTarget as HTMLSelectElement).value) })}
+    >
+      {#each EDITOR_TAB_SIZES as size (size)}
+        <option value={size}>{size}</option>
+      {/each}
+    </select>
+  </div>
+
+  <!-- Reading aids -->
+  <div class="row">
+    <div class="row-label">
+      <SpellCheck2 size={13} />
+      <span>{$t('settings.editor.spellcheck')}</span>
+    </div>
+    <button
+      class="toggle"
+      role="switch"
+      aria-checked={$editorPrefs.spellcheck}
+      aria-label={$t('settings.editor.spellcheck')}
+      onclick={() => editorPrefs.patch({ spellcheck: !$editorPrefs.spellcheck })}
+    >
+      <span class={{ active: !$editorPrefs.spellcheck }}>{$t('settings.editor.off')}</span>
+      <span class="sep">/</span>
+      <span class={{ active: $editorPrefs.spellcheck }}>{$t('settings.editor.on')}</span>
+    </button>
+  </div>
+  <div class="row-hint">{$t('settings.editor.spellcheckHint')}</div>
+
+  <div class="row">
+    <div class="row-label">
+      <ListOrdered size={13} />
+      <span>{$t('settings.editor.lineNumbers')}</span>
+    </div>
+    <button
+      class="toggle"
+      role="switch"
+      aria-checked={$editorPrefs.lineNumbers}
+      aria-label={$t('settings.editor.lineNumbers')}
+      onclick={() => editorPrefs.patch({ lineNumbers: !$editorPrefs.lineNumbers })}
+    >
+      <span class={{ active: !$editorPrefs.lineNumbers }}>{$t('settings.editor.off')}</span>
+      <span class="sep">/</span>
+      <span class={{ active: $editorPrefs.lineNumbers }}>{$t('settings.editor.on')}</span>
+    </button>
+  </div>
+
+  <div class="row">
+    <div class="row-label">
+      <TextWrap size={13} />
+      <span>{$t('settings.editor.wordWrap')}</span>
+    </div>
+    <button
+      class="toggle"
+      role="switch"
+      aria-checked={$editorPrefs.wordWrap}
+      aria-label={$t('settings.editor.wordWrap')}
+      onclick={() => editorPrefs.patch({ wordWrap: !$editorPrefs.wordWrap })}
+    >
+      <span class={{ active: !$editorPrefs.wordWrap }}>{$t('settings.editor.off')}</span>
+      <span class="sep">/</span>
+      <span class={{ active: $editorPrefs.wordWrap }}>{$t('settings.editor.on')}</span>
+    </button>
+  </div>
+
+  <div class="row">
+    <div class="row-label">
+      <Pilcrow size={13} />
+      <span>{$t('settings.editor.typewriterMode')}</span>
+    </div>
+    <button
+      class="toggle"
+      role="switch"
+      aria-checked={$editorPrefs.typewriterMode}
+      aria-label={$t('settings.editor.typewriterMode')}
+      onclick={() => editorPrefs.patch({ typewriterMode: !$editorPrefs.typewriterMode })}
+      title={$t('settings.editor.typewriterModeHint')}
+    >
+      <span class={{ active: !$editorPrefs.typewriterMode }}>{$t('settings.editor.off')}</span>
+      <span class="sep">/</span>
+      <span class={{ active: $editorPrefs.typewriterMode }}>{$t('settings.editor.on')}</span>
+    </button>
+  </div>
+  <div class="row-hint">{$t('settings.editor.typewriterModeHint')}</div>
+
+  <!-- Autosave -->
+  <div class="row">
+    <div class="row-label">
+      <Timer size={13} />
+      <span id="se-autosave-label">{$t('settings.editor.autosaveDelay')}</span>
+    </div>
+    <select
+      class="setting-input mono inline-select"
+      aria-labelledby="se-autosave-label"
+      value={$editorPrefs.autosaveDelayMs}
+      onchange={(e) =>
+        editorPrefs.patch({
+          autosaveDelayMs: Number((e.currentTarget as HTMLSelectElement).value),
+        })}
+    >
+      {#each AUTOSAVE_DELAYS_MS as ms (ms)}
+        <option value={ms} disabled={ms < EDITOR_AUTOSAVE_MIN_MS || ms > EDITOR_AUTOSAVE_MAX_MS}>
+          {ms >= 1000 ? `${ms / 1000}s` : `${ms}ms`}
+        </option>
+      {/each}
+    </select>
+  </div>
+  <div class="row-hint">{$t('settings.editor.autosaveDelayHint')}</div>
 </div>
 
 <style>
@@ -82,5 +302,30 @@
   }
   .toggle .sep {
     color: var(--border);
+  }
+
+  .setting-input {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 4px 8px;
+    font-size: 11px;
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color var(--t-fast);
+  }
+  .setting-input:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 2px;
+  }
+  .inline-select {
+    width: auto;
+    min-width: 96px;
+    text-align: right;
+  }
+  /* number input shares the select box look */
+  input.inline-select {
+    text-align: right;
+    max-width: 96px;
   }
 </style>

@@ -78,6 +78,29 @@ def test_fetch_weekly_activity_uses_events_and_caches(monkeypatch):
     gh.clear_cache()
 
 
+def test_fetch_weekly_activity_coalesces_concurrent_misses(monkeypatch):
+    """Concurrent misses share a single upstream fetch (#2276)."""
+    gh.clear_cache()
+    monkeypatch.setattr(gh.settings, "github_token", "")
+    monkeypatch.setattr(gh.settings, "github_username", "octo")
+    calls = {"n": 0}
+
+    async def fake_events(login):
+        calls["n"] += 1
+        await asyncio.sleep(0.05)  # keep the miss open so callers overlap
+        return [_ev("PushEvent", "2026-11-20")]
+
+    monkeypatch.setattr(gh, "fetch_user_events", fake_events)
+
+    async def _run():
+        return await asyncio.gather(*(gh.fetch_weekly_activity(TODAY) for _ in range(4)))
+
+    results = asyncio.run(_run())
+    assert calls["n"] == 1
+    assert all(r is results[0] for r in results)
+    gh.clear_cache()
+
+
 def _http_error(status: int, headers: dict | None = None, text: str = ""):
     request = httpx.Request("GET", "https://api.github.com/x")
     response = httpx.Response(status, headers=headers or {}, text=text, request=request)
