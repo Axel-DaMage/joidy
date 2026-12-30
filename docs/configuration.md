@@ -53,7 +53,7 @@ Esto copia `.env.example` a `.env` y genera automáticamente los secretos intern
 Para arrancar Joidy en local basta con configurar las variables esenciales en `.env` (el resto tiene valores por defecto seguros):
 
 ```env
-OBSIDIAN_VAULT_PATH=~/Documentos/notas/mi-vault
+JOIDY_VAULT_PATH=~/Documentos/notas/mi-vault
 POSTGRES_USER=joidy
 POSTGRES_PASSWORD=        # generar con: openssl rand -hex 24
 POSTGRES_DB=joidy
@@ -76,14 +76,14 @@ Todas las variables definidas en `.env.example` (activas y opcionales comentadas
 
 | Variable | Requerido | Default | Descripción e implicaciones de seguridad |
 |----------|-----------|---------|------------------------------------------|
-| `OBSIDIAN_VAULT_PATH` | No | `~/Documentos/notas/mi-vault` | Ruta en el host hacia una bóveda/carpeta existente que quieras sincronizar. Sin configurar (o con el placeholder) Joidy usa su vault integrado: `joidy up` lo crea bajo `JOIDY_DATA_DIR/vault` con la propiedad del usuario y la API siembra la estructura inicial en el primer arranque (#2491). `joidy up` expande `~`; con `docker compose` directo usa una ruta absoluta. El worker necesita permisos de lectura (y escritura en carpetas gestionadas). |
+| `JOIDY_VAULT_PATH` | No | `~/Documentos/notas/mi-vault` | Ruta en el host hacia una bóveda/carpeta existente que quieras sincronizar. El nombre antiguo `OBSIDIAN_VAULT_PATH` sigue funcionando como fallback deprecado (#2492). Sin configurar (o con el placeholder) Joidy usa su vault integrado: `joidy up` lo crea bajo `JOIDY_DATA_DIR/vault` con la propiedad del usuario y la API siembra la estructura inicial en el primer arranque (#2491). `joidy up` expande `~`; con `docker compose` directo usa una ruta absoluta. El worker necesita permisos de lectura (y escritura en carpetas gestionadas). |
 | `POSTGRES_USER` | Sí | `joidy` | Usuario de PostgreSQL usado por el contenedor `postgres` y para construir `DATABASE_URL`. |
 | `POSTGRES_PASSWORD` | Sí | *(vacío)* | Contraseña de PostgreSQL. Genera un valor fuerte (`openssl rand -hex 24`). Solo se aplica en la inicialización del volumen (`initdb`); cambiarla después exige actualizar el usuario en PostgreSQL. |
 | `POSTGRES_DB` | Sí | `joidy` | Nombre de la base de datos compartida por los servicios que tienen `DATABASE_URL` (`api`, `ai-service`). El `worker` no toca Postgres: se comunica con el API por HTTP (#1542). |
 | `DATABASE_URL` | No | *(derivado de `POSTGRES_*`)* | URL SQLAlchemy completa (p. ej. `postgresql+psycopg2://joidy:CHANGE_ME@your-db-host:5432/joidy`). **No la definas** en una instalación estándar con Docker Compose; úsala solo para apuntar a un PostgreSQL externo. |
 | `APP_ENV` | No | `development` | Entorno de ejecución (`development` o `production`). En `production` exige `AUTH_PASSWORD` e `INTERNAL_SECRET` configurados, y deshabilita el fallback permisivo de CORS. |
 
-**Ejemplos de `OBSIDIAN_VAULT_PATH`:**
+**Ejemplos de `JOIDY_VAULT_PATH`:**
 
 | OS | Ejemplo |
 |----|---------|
@@ -211,13 +211,13 @@ Estos límites evitan que una sola petición agote la cuota de proveedores de pa
 
 | Variable | Requerido | Default | Descripción e implicaciones de seguridad |
 |----------|-----------|---------|------------------------------------------|
-| `OBSIDIAN_VAULT_PATH` | No | `~/Documentos/notas/mi-vault` | Ruta en el host a un vault existente (ver Sección 2.1). Vacío/placeholder = vault integrado de Joidy, auto-provisionado (#2491). |
+| `JOIDY_VAULT_PATH` | No | `~/Documentos/notas/mi-vault` | Ruta en el host a un vault existente (ver Sección 2.1). Vacío/placeholder = vault integrado de Joidy, auto-provisionado (#2491). Fallback deprecado: `OBSIDIAN_VAULT_PATH` (#2492). |
 | `DAILY_NOTES_FOLDER` | No | `Diario` | Carpeta relativa al vault donde se generan notas diarias. |
 | `DAILY_NOTES_DATE_FORMAT` | No | `YYYY-MM-DD` | Preset de formato de fecha para el nombre de archivo y el título de las notas diarias: `YYYY-MM-DD`, `DD-MM-YYYY`, `MM-DD-YYYY`, `DD/MM/YYYY` o `YYYYMMDD`. |
 | `VAULT_OBJECTIVES_FOLDER` | No | `Objetivos` | Carpeta relativa al vault para los archivos gestionados de objetivos. |
 | `VAULT_SKILLS_FOLDER` | No | `Habilidades` | Carpeta relativa al vault para el resumen generado de habilidades. |
 | `VAULT_ATTACHMENTS_FOLDER` | No | `attachments` | Carpeta relativa al vault donde se guardan los adjuntos de notas (imágenes/archivos pegados o arrastrados, #2495). Viajan con la sincronización git del vault. |
-| `OBSIDIAN_WEBHOOK_SECRET` | No | *(vacío)* | Secreto opcional para validar llamadas a `/webhook/obsidian` (header `X-Webhook-Secret`). Recomendado si expones la API fuera de localhost. |
+| `VAULT_WEBHOOK_SECRET` | No | *(vacío)* | Secreto opcional para validar llamadas a `/webhook/vault` (header `X-Webhook-Secret`). Recomendado si expones la API fuera de localhost. Fallback deprecado: `OBSIDIAN_WEBHOOK_SECRET` (#2492). |
 
 #### Sincronización Git del Vault (`worker`, #768)
 
@@ -463,7 +463,7 @@ Trata las siguientes variables como secretos (no las compartas ni las registres 
 - **Núcleo y BD:** `SECRET_KEY`, `AUTH_PASSWORD`, `INTERNAL_SECRET`, `INTERNAL_API_TOKEN`, `POSTGRES_PASSWORD`, `DATABASE_URL`
 - **Backups y monitorización:** `BACKUP_ENCRYPTION_KEY`, `GRAFANA_ADMIN_PASSWORD`
 - **Proveedores de IA:** `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `COHERE_API_KEY`
-- **Integraciones y webhooks:** `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `GOOGLE_CLIENT_SECRET`, `STRAVA_CLIENT_SECRET`, `STRAVA_WEBHOOK_VERIFY_TOKEN`, `SPOTIFY_CLIENT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OBSIDIAN_WEBHOOK_SECRET`, `VAPID_PRIVATE_KEY`
+- **Integraciones y webhooks:** `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `GOOGLE_CLIENT_SECRET`, `STRAVA_CLIENT_SECRET`, `STRAVA_WEBHOOK_VERIFY_TOKEN`, `SPOTIFY_CLIENT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `VAULT_WEBHOOK_SECRET`, `VAPID_PRIVATE_KEY`
 
 Para detalles sobre cifrado en reposo, política de divulgación, `docker.sock` y seguridad de copias de seguridad, consulta [`SECURITY.md`](../SECURITY.md).
 
@@ -477,7 +477,7 @@ Para detalles sobre cifrado en reposo, política de divulgación, `docker.sock` 
 Error: Vault path does not exist
 ```
 
-**Solución:** Verifica que `OBSIDIAN_VAULT_PATH` existe en el host y es una ruta absoluta (o usa `joidy up` para expandir `~`).
+**Solución:** Verifica que `JOIDY_VAULT_PATH` existe en el host y es una ruta absoluta (o usa `joidy up` para expandir `~`).
 
 ### 8.2 API Key inválida o proveedor rechazado al arrancar
 

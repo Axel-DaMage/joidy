@@ -170,7 +170,7 @@ export function initWebSocketClient(): () => void {
           );
           scheduleStatsRefresh();
         } else if (msg.type === 'vault_synced') {
-          // A note was synced from the Obsidian vault (#73). The first file
+          // A note was synced from the vault (#73). The first file
           // of a standalone sync keeps its per-file toast; files 2..N of a
           // burst collapse into the flushSyncBurst summary (#1500).
           if (syncBurst.recordFile() === 1 && !get(vaultSyncActive)) {

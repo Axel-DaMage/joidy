@@ -69,8 +69,8 @@ Después de instalar, edita `~/joidy/.env` y rellena al menos:
 # API key gratuita en https://aistudio.google.com/app/apikey
 GEMINI_API_KEY=tu_api_key
 
-# Ruta a tu vault de Obsidian (opcional)
-OBSIDIAN_VAULT_PATH=~/Documents/MiVault
+# Ruta a tu vault de notas (opcional)
+JOIDY_VAULT_PATH=~/Documents/MiVault
 ```
 
 Los secretos (`SECRET_KEY`, `POSTGRES_PASSWORD`) se generan automáticamente durante la instalación.

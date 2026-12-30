@@ -325,7 +325,7 @@ async def notify_streak_updated(streak: int) -> None:
 async def notify_vault_synced(note_id: int, title: str, source_path: str | None = None) -> None:
     """Broadcast a vault-synced note to all clients (#73).
 
-    Sent when a note is created or updated from the Obsidian vault so the
+    Sent when a note is created or updated from the vault so the
     frontend can distinguish vault syncs from manual edits.
     """
     await manager.broadcast(

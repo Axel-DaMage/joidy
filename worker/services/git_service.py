@@ -39,7 +39,7 @@ REMOTE_TIMEOUT = 300.0
 DEFAULT_AUTHOR_NAME = "joidy-bot"
 DEFAULT_AUTHOR_EMAIL = "bot@joidy.local"
 
-# Written to .gitignore on init/adopt when the vault has none, so Obsidian
+# Written to .gitignore on init/adopt when the vault has none, so editor
 # internals and OS cruft are not committed (#768, #770).
 DEFAULT_GITIGNORE = """\
 # joidy vault sync defaults
@@ -455,7 +455,7 @@ class GitService:
     async def pull(self, branch: str | None = None, strategy: str = "merge", *, remote: str = "origin") -> str:
         """Pull from ``remote``. Raises :class:`GitError` with ``conflict=True``
         when the merge/rebase stops on conflicts — the tree is left in its
-        conflicted state for the user to resolve in Obsidian."""
+        conflicted state for the user to resolve in their editor."""
         await self._assert_remote_allowed(remote)
         # Identity flags are required here: a merge pull creates a merge
         # commit and a rebase rewrites commits — both die on 'empty ident

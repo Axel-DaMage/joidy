@@ -417,7 +417,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   fi
   if [ "$CHANGED" = "1" ]; then
     print_warn "Auto-generated required secrets in $ENV_FILE"
-    print_warn "Edit $ENV_FILE to add: GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, etc."
+    print_warn "Edit $ENV_FILE to add: GEMINI_API_KEY, JOIDY_VAULT_PATH, etc."
   fi
 
   # ─── Escape literal $ in secrets for compose interpolation (#1490) ────
@@ -433,7 +433,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   #     pydantic-settings fallback is normalized by _normalize_stored_password.
   # Only keys whose consumers are all escape-aware belong in this list —
   # most .env values are read RAW somewhere (settings UI, read_setting
-  # greps, the OBSIDIAN_VAULT_PATH expansion below), so blanket-escaping the
+  # greps, the JOIDY_VAULT_PATH expansion below), so blanket-escaping the
   # file would corrupt them. AUTH_PASSWORD is the canonical offender:
   # bcrypt hashes always carry three literal $.
   ENV_DOLLAR_ESCAPE_KEYS=(AUTH_PASSWORD)
@@ -490,14 +490,17 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   fi
 fi
 
-# ─── Expand ~ in OBSIDIAN_VAULT_PATH ───────────────────────────────
+# ─── Expand ~ in JOIDY_VAULT_PATH ───────────────────────────────
 # Docker bind mounts do NOT expand `~` — they require absolute host paths.
 # The settings UI and Setup Wizard let users enter home-relative paths
 # (e.g. ~/Documentos/notas/mi-vault). Expand `~` to $HOME here and export it
 # so compose receives an absolute path. The raw value is kept in .env so the
 # UI always shows the clean ~/... form the user typed.
+# JOIDY_VAULT_PATH is canonical; OBSIDIAN_VAULT_PATH is the deprecated
+# fallback name pre-#2492 .env files still carry — prefer the new one.
 if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-  VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
+  VAULT_RAW=$(grep -E '^JOIDY_VAULT_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
+  [ -n "$VAULT_RAW" ] || VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -n "$VAULT_RAW" ]; then
     VAULT_EXPANDED="$VAULT_RAW"
     # Expand leading ~/ or bare ~ to $HOME. The strip pattern must escape the
@@ -508,10 +511,12 @@ if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
       \~)   VAULT_EXPANDED="$HOME" ;;
     esac
     if [ "$VAULT_EXPANDED" != "$VAULT_RAW" ]; then
-      print_ok "Expanded OBSIDIAN_VAULT_PATH: ${VAULT_RAW} → ${VAULT_EXPANDED}"
+      print_ok "Expanded JOIDY_VAULT_PATH: ${VAULT_RAW} → ${VAULT_EXPANDED}"
     fi
-    # Export so compose uses the expanded value (overrides .env for this run)
-    export OBSIDIAN_VAULT_PATH="$VAULT_EXPANDED"
+    # Export so compose uses the expanded value (overrides .env for this run).
+    # The deprecated name is exported too so compose overrides that still
+    # reference ${OBSIDIAN_VAULT_PATH} keep working (#2492).
+    export JOIDY_VAULT_PATH="$VAULT_EXPANDED" OBSIDIAN_VAULT_PATH="$VAULT_EXPANDED"
   fi
 fi
 
@@ -1043,7 +1048,7 @@ compose_up_stack() {
     print_warn "The socket will NOT be mounted and Settings → Servicios will show Docker as unavailable."
   fi
   # Vault bind-mount guard (#2260): Docker auto-creates missing host paths as
-  # root-owned directory trees — a typo'd OBSIDIAN_VAULT_PATH would fabricate
+  # root-owned directory trees — a typo'd JOIDY_VAULT_PATH would fabricate
   # e.g. ~/Documentos/... instead of using the real vault. The guard resolves
   # ~, falls back to the internal vault for placeholder values (including a
   # placeholder pointing at an empty dir Docker already fabricated), and
@@ -1052,21 +1057,21 @@ compose_up_stack() {
   local vault_guard="$SCRIPT_DIR/vault_path_guard.sh"
   if [ -f "$vault_guard" ]; then
     local vault_host_path
-    if ! vault_host_path=$(bash "$vault_guard" "${VAULT_RAW:-${OBSIDIAN_VAULT_PATH:-}}" "$JOIDY_DATA_DIR/vault"); then
+    if ! vault_host_path=$(bash "$vault_guard" "${VAULT_RAW:-${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-}}}" "$JOIDY_DATA_DIR/vault"); then
       return 1
     fi
     if [ -n "$vault_host_path" ]; then
-      export OBSIDIAN_VAULT_PATH="$vault_host_path"
+      export JOIDY_VAULT_PATH="$vault_host_path" OBSIDIAN_VAULT_PATH="$vault_host_path"
     else
-      # Zero-config vault (#2491): OBSIDIAN_VAULT_PATH unset → the Joidy-managed
+      # Zero-config vault (#2491): JOIDY_VAULT_PATH unset → the Joidy-managed
       # internal vault. Materialize it under JOIDY_DATA_DIR (host-user
       # ownership — never let Docker fabricate a root-owned dir) and pin the
       # mount explicitly: the compose fallback ./data/vault resolves against
       # the compose file's directory, which is read-only on system installs
       # (AUR, /usr/share/joidy). The API seeds the folder skeleton on boot.
       mkdir -p -- "$JOIDY_DATA_DIR/vault"
-      export OBSIDIAN_VAULT_PATH="$JOIDY_DATA_DIR/vault"
-      print_status "Using the built-in Joidy vault at $JOIDY_DATA_DIR/vault (set OBSIDIAN_VAULT_PATH in $ENV_FILE to sync an existing folder)"
+      export JOIDY_VAULT_PATH="$JOIDY_DATA_DIR/vault" OBSIDIAN_VAULT_PATH="$JOIDY_DATA_DIR/vault"
+      print_status "Using the built-in Joidy vault at $JOIDY_DATA_DIR/vault (set JOIDY_VAULT_PATH in $ENV_FILE to sync an existing folder)"
     fi
   else
     print_warn "vault_path_guard.sh not found next to joidy.sh — skipping vault path check"
@@ -1224,7 +1229,7 @@ cmd_logs() {
 #     healthchecks hit loopback and never appear on the host socket table
 #   - active PostgreSQL sessions (pg_stat_activity state='active' — also
 #     covers worker job runs, which hold active queries)
-#   - file changes under the Obsidian vault
+#   - file changes under the vault
 # After JOIDY_IDLE_TIMEOUT minutes (default 15, from .env) with no signal the
 # watcher snapshots the running services into pre_sleep_services, runs the
 # existing `joidy sleep` path, and additionally stops the frontend (the
@@ -1321,7 +1326,7 @@ idle_db_activity() {
 # Signal 3: a file under the vault changed since the previous poll
 # (`find -newer` + a marker file — portable to BSD find on macOS).
 idle_vault_activity() {
-  local vault="${OBSIDIAN_VAULT_PATH:-$JOIDY_DATA_DIR/vault}"
+  local vault="${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-$JOIDY_DATA_DIR/vault}}"
   local marker="$IDLE_STATE_DIR/vault.marker"
   local hit=""
   if [ -d "$vault" ] && [ -f "$marker" ]; then
@@ -2023,7 +2028,7 @@ On first run, .env is auto-created from .env.example with generated
 POSTGRES_PASSWORD, SECRET_KEY, INTERNAL_SECRET, INTERNAL_API_TOKEN, and
 GRAFANA_ADMIN_PASSWORD.
 For AUR installs (read-only /usr/share/joidy), .env is stored in
-~/.config/joidy/.env. Edit it to add GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, etc.
+~/.config/joidy/.env. Edit it to add GEMINI_API_KEY, JOIDY_VAULT_PATH, etc.
 
 The project directory is auto-detected from the script location.
 

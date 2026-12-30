@@ -200,7 +200,7 @@ def setup(
     ] = None,
     vault_path: Annotated[
         str | None,
-        typer.Option("--vault-path", help="Absolute path to the Obsidian vault (optional)."),
+        typer.Option("--vault-path", help="Absolute path to the vault (optional)."),
     ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
@@ -211,7 +211,7 @@ def setup(
     token: TokenOpt = None,
 ) -> None:
     """Run first-boot setup (POST /config/setup): writes AUTH_PASSWORD,
-    OBSIDIAN_VAULT_PATH and rotates SECRET_KEY.
+    JOIDY_VAULT_PATH and rotates SECRET_KEY.
 
     The API only accepts this from the machine hosting Joidy, and refuses
     once a password is already configured — check ``setup-status`` first.
@@ -228,7 +228,7 @@ def setup(
         output.die("--password must be at least 4 characters long", output.EXIT_USAGE)
     body: dict = {"auth_password": password}
     if vault_path is not None:
-        body["obsidian_vault_path"] = vault_path
+        body["vault_path"] = vault_path
     flags.emit(client_mod.call(flags.client(), "POST", "/config/setup", body=body))
 
 

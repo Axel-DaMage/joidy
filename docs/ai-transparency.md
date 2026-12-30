@@ -183,7 +183,7 @@ usuario en el momento** — el caso relevante para la transparencia del
 Art. 50:
 
 1. **Embeddings automáticos de notas.** Crear o editar una nota —incluida
-   una nota que aparece por sincronización del vault de Obsidian vía el
+   una nota que aparece por sincronización del vault vía el
    watcher del worker— dispara `trigger_embedding` en background. El
    contenido completo viaja al proveedor de embeddings configurado.
    *No hay toggle por feature*: se desactiva junto con todo el AI stack

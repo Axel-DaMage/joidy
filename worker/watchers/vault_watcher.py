@@ -1,11 +1,11 @@
 """
-Obsidian Vault Watcher
+Vault Watcher
 
 Monitors the vault directory for user-editable .md file changes.
 On change: imports the note via the API → triggers AI classification.
 
 Uses debouncing: waits 2s after the last change to a file before processing,
-to avoid reading files while Obsidian is still writing them.
+to avoid reading files while an external editor is still writing them.
 """
 
 import asyncio

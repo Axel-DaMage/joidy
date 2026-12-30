@@ -50,16 +50,16 @@ def test_vault_git_proxy_redacts_exception_and_logs_traceback(client: TestClient
     assert any(r.exc_info is not None for r in caplog.records)
 
 
-def test_obsidian_webhook_value_error_redacts_exception_and_logs_traceback(client: TestClient, caplog):
+def test_vault_webhook_value_error_redacts_exception_and_logs_traceback(client: TestClient, caplog):
     leaked = "/vault/private/internal-path.md"
     with (
-        caplog.at_level(logging.ERROR, logger="routers.obsidian"),
-        patch("config.settings.obsidian_webhook_secret", ""),
+        caplog.at_level(logging.ERROR, logger="routers.vault_webhook"),
+        patch("config.settings.vault_webhook_secret", ""),
         patch("config.settings.auth_password", ""),
-        patch("routers.obsidian.process_webhook_event", side_effect=ValueError(f"bad path: {leaked}")),
+        patch("routers.vault_webhook.process_webhook_event", side_effect=ValueError(f"bad path: {leaked}")),
     ):
         resp = client.post(
-            "/webhook/obsidian",
+            "/webhook/vault",
             json={"event": "create", "path": "/vault/note.md", "content": "hi"},
         )
 
@@ -143,11 +143,11 @@ def test_config_setup_redacts_vault_path_and_write_env_exceptions(
     sentinel = "bad\nSECRET_KEY=injected"
     resp = client.post(
         "/config/setup",
-        json={"auth_password": "pw1234", "obsidian_vault_path": sentinel},
+        json={"auth_password": "pw1234", "vault_path": sentinel},
     )
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "Invalid obsidian_vault_path"
-    assert "OBSIDIAN_VAULT_PATH" not in resp.text
+    assert resp.json()["detail"] == "Invalid vault_path"
+    assert "JOIDY_VAULT_PATH" not in resp.text
     assert "injected" not in resp.text
 
 
@@ -185,7 +185,7 @@ def test_gmail_watch_not_configured_503_redacts_env_details(client: TestClient, 
 def test_folders_list_500_logs_traceback(client: TestClient, monkeypatch, tmp_path, caplog):
     vault = str(tmp_path / "vault")
     os.makedirs(vault, exist_ok=True)
-    monkeypatch.setattr(settings, "obsidian_vault_path", vault)
+    monkeypatch.setattr(settings, "vault_path", vault)
     with (
         caplog.at_level(logging.ERROR, logger="routers.folders"),
         patch("routers.folders._list_vault_folders", side_effect=OSError("dangling symlink")),
@@ -201,7 +201,7 @@ def test_folders_list_500_logs_traceback(client: TestClient, monkeypatch, tmp_pa
 def test_folders_create_500_logs_traceback(client: TestClient, monkeypatch, tmp_path, caplog):
     vault = str(tmp_path / "vault")
     os.makedirs(vault, exist_ok=True)
-    monkeypatch.setattr(settings, "obsidian_vault_path", vault)
+    monkeypatch.setattr(settings, "vault_path", vault)
     with (
         caplog.at_level(logging.ERROR, logger="routers.folders"),
         patch("routers.folders.os.makedirs", side_effect=OSError("ENOSPC")),
@@ -217,7 +217,7 @@ def test_folders_create_500_logs_traceback(client: TestClient, monkeypatch, tmp_
 def test_folders_delete_500_logs_traceback(client: TestClient, monkeypatch, tmp_path, caplog):
     vault = str(tmp_path / "vault")
     os.makedirs(os.path.join(vault, "doomed"), exist_ok=True)
-    monkeypatch.setattr(settings, "obsidian_vault_path", vault)
+    monkeypatch.setattr(settings, "vault_path", vault)
     with (
         caplog.at_level(logging.ERROR, logger="routers.folders"),
         patch("routers.folders.shutil.rmtree", side_effect=OSError("permission denied")),
@@ -269,7 +269,7 @@ def test_write_to_vault_failure_logs_warning(monkeypatch, tmp_path, caplog):
 
     vault = str(tmp_path / "vault")
     os.makedirs(vault, exist_ok=True)
-    monkeypatch.setattr(note_service.settings, "obsidian_vault_path", vault)
+    monkeypatch.setattr(note_service.settings, "vault_path", vault)
     note = SimpleNamespace(id=1, source_path="x.md", content="body")
     with (
         caplog.at_level(logging.WARNING, logger="services.note_service"),

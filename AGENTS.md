@@ -71,7 +71,7 @@ GEMINI_API_KEY        # https://aistudio.google.com/
 SECRET_KEY            # openssl rand -hex 32
 ```
 
-`OBSIDIAN_VAULT_PATH` is optional since #2491 (zero-config vault): unset or
+`JOIDY_VAULT_PATH` is optional since #2491 (zero-config vault): unset or
 placeholder → `joidy up` materializes `$JOIDY_DATA_DIR/vault` with host-user
 ownership and the API seeds the managed skeleton + README/.gitignore +
 starter daily note on first boot (`api/services/vault_provision.py`,
@@ -124,7 +124,7 @@ Internal comms:
 - API → Worker: `http://worker:8001`
 - Worker → API: `http://api:8000`
 - Yjs → API: `http://api:8000` (`/internal/collab`, `X-Internal-Secret`)
-- Worker → Vault: reads `/vault` (host: `OBSIDIAN_VAULT_PATH`)
+- Worker → Vault: reads `/vault` (host: `JOIDY_VAULT_PATH`, deprecated alias `OBSIDIAN_VAULT_PATH`)
 
 The vault on-disk format (managed folders, `joidy_managed`/`joidy_generated` frontmatter, `<!-- joidy:begin/end -->` sections) is specified in `docs/vault-format.md` (#2496); `GET /vault/doctor` / `joidy vault doctor` validate a directory against it.
 

@@ -249,7 +249,7 @@ def _validated_source_path(
     The path must normalize onto the canonical vault domain and resolve,
     after ``realpath``, strictly inside the effective vault root as a ``.md``
     file outside hidden dirs (``.obsidian`` …) and hidden directories — so prefix
-    confusion, traversal, symlink escapes, and Joidy/Obsidian internals are
+    confusion, traversal, symlink escapes, and Joidy/editor internals are
     all refused (#1287, #1314).
 
     When the request could write the file (``writes_file`` — i.e. it did not
