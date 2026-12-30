@@ -8,7 +8,7 @@ import { get } from 'svelte/store';
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { t } from 'svelte-i18n';
-import { api, type CalendarEvent, type CalendarTask, type Goal } from '$lib/api';
+import { api, type ApiRequestError, type CalendarEvent, type CalendarTask, type Goal } from '$lib/api';
 import { logger } from '$lib/utils/logger';
 import { showNotification } from '$lib/stores/notifications';
 import { requestNotificationPermission } from '$lib/utils/taskReminders';
@@ -83,11 +83,19 @@ export function createEventEditor(deps: EventEditorDeps) {
     googleEvent = null;
   }
 
+  /** Prefer the server's `detail` (e.g. `end_time must be after
+   *  start_time`) over the generic toast (#2483). */
+  function taskErrorMessage(e: unknown): string {
+    return (e as ApiRequestError).userMessage ?? get(t)('calendar.taskUpdateError');
+  }
+
   async function saveTask(payload: EventEditorSave): Promise<void> {
     saving = true;
     try {
       if (mode === 'create') {
         if (payload.reminder_minutes !== null) void requestNotificationPermission();
+        // Silent: the catch below toasts the server's `detail` itself —
+        // otherwise req() and this toast would both fire (#2483).
         const created = await data.createTask({
           title: payload.title,
           date: payload.date,
@@ -101,7 +109,7 @@ export function createEventEditor(deps: EventEditorDeps) {
           description: payload.description,
           location: payload.location,
           attendees: payload.attendees,
-        });
+        }, { silent: true });
         if (payload.publishToGoogle && data.status?.connected && payload.date) {
           try {
             const g = await api.google.calendarCreateEvent({
@@ -156,7 +164,7 @@ export function createEventEditor(deps: EventEditorDeps) {
       close();
     } catch (e) {
       logger.error(e);
-      showNotification(get(t)('calendar.taskUpdateError'), 'error');
+      showNotification(taskErrorMessage(e), 'error');
     } finally {
       saving = false;
     }
@@ -198,7 +206,7 @@ export function createEventEditor(deps: EventEditorDeps) {
       close();
     } catch (e) {
       logger.error(e);
-      showNotification(get(t)('calendar.taskUpdateError'), 'error');
+      showNotification(taskErrorMessage(e), 'error');
     }
   }
 
@@ -227,13 +235,16 @@ export function createEventEditor(deps: EventEditorDeps) {
         tags: ['calendar'],
         source: 'calendar',
       });
-      const updated = await api.calendarTasks.update(forTask.id, { note_id: note.id });
+      const updated = await api.calendarTasks.update(forTask.id, { note_id: note.id }, { silent: true });
       data.applyTask(updated);
       if (task?.id === forTask.id) task = updated;
       showNotification(tt('calendar.editor.noteCreated'), 'success');
     } catch (e) {
       logger.error(e);
-      showNotification(get(t)('calendar.editor.noteError'), 'error');
+      showNotification(
+        (e as ApiRequestError).userMessage ?? get(t)('calendar.editor.noteError'),
+        'error'
+      );
     }
   }
 

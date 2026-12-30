@@ -723,6 +723,8 @@
       "testing": "Testing...",
       "testGmail": "Test Gmail",
       "connect": "Connect with Google",
+      "reauthRequired": "Reconnect required",
+      "reauthRequiredHint": "Google revoked the connection (expired grant). Reconnect to keep Calendar, Gmail and Contacts working.",
       "pasteCredentials": "Paste your Google Client ID and Secret, then save",
       "configure": "Configure",
       "advancedCredentials": "Advanced Google credentials (saved automatically when you Connect, or with Ctrl+S):",

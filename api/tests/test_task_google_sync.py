@@ -41,9 +41,36 @@ def test_payload_done_task_is_transparent(db_session):
     assert tgs._event_payload(task)["transparency"] == "transparent"
 
 
-def test_payload_includes_time_description(db_session):
+def test_payload_with_times_is_a_timed_event(db_session):
+    """#2483: start_time must produce a real dateTime event — the old
+    all-day flattening dropped the schedule in Google."""
     task = _make_task(db_session, start_time=dt.time(9, 30), end_time=dt.time(11, 0))
-    assert tgs._event_payload(task)["description"] == "09:30 – 11:00"
+    payload = tgs._event_payload(task)
+    tz = tgs.get_user_tz().key
+    assert payload["start"] == {"dateTime": "2099-07-20T09:30:00", "timeZone": tz}
+    assert payload["end"] == {"dateTime": "2099-07-20T11:00:00", "timeZone": tz}
+    # Times live in start/end now — description only carries the task's own text.
+    assert "description" not in payload
+
+
+def test_payload_timed_without_end_defaults_to_one_hour(db_session):
+    task = _make_task(db_session, start_time=dt.time(9, 30))
+    payload = tgs._event_payload(task)
+    assert payload["end"]["dateTime"] == "2099-07-20T10:30:00"
+
+
+def test_payload_passes_editor_fields_through(db_session):
+    """#2483: description/location/attendees were silently dropped."""
+    task = _make_task(
+        db_session,
+        description="Bring the deck",
+        location="Room 4",
+        attendees="a@x.com, b@y.com ,",
+    )
+    payload = tgs._event_payload(task)
+    assert payload["description"] == "Bring the deck"
+    assert payload["location"] == "Room 4"
+    assert payload["attendees"] == [{"email": "a@x.com"}, {"email": "b@y.com"}]
 
 
 def test_color_id_prefers_custom_color(db_session):

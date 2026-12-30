@@ -723,6 +723,8 @@
       "testing": "Probando...",
       "testGmail": "Probar Gmail",
       "connect": "Conectar con Google",
+      "reauthRequired": "Reconexión requerida",
+      "reauthRequiredHint": "Google revocó la conexión (permiso expirado). Reconecta para seguir usando Calendar, Gmail y Contacts.",
       "pasteCredentials": "Pega tu Client ID y Secret de Google y guarda",
       "configure": "Configurar",
       "advancedCredentials": "Credenciales avanzadas de Google (se guardan automáticamente al Conectar, o con Ctrl+S):",

@@ -120,9 +120,18 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
 
 @router.get("/status", dependencies=[Depends(get_current_user)])
 async def google_status(db: Session = Depends(get_db)) -> Any:
-    """Check if Google integration can produce a usable access token."""
+    """Check if Google integration can produce a usable access token.
+
+    ``reauth_required`` flags a known-dead grant (Google answered
+    ``invalid_grant`` on refresh, #2483): stays a 200-with-flag so the
+    polling session watch can distinguish "grant revoked → offer reconnect"
+    from "never connected" and from transient outages.
+    """
     connected = await gts.has_valid_connection(db)
-    return {"connected": connected}
+    return {
+        "connected": connected,
+        "reauth_required": False if connected else gts.grant_needs_reauth(),
+    }
 
 
 @router.post("/disconnect")
@@ -237,6 +246,7 @@ async def google_calendar_status(
     status = await asyncio.to_thread(gcs.get_sync_status, db)
     status["pending_changes"] = await asyncio.to_thread(task_google_sync.pending_count, db)
     status["connected"] = await gts.has_valid_connection(db)
+    status["reauth_required"] = False if status["connected"] else gts.grant_needs_reauth()
     return status
 
 

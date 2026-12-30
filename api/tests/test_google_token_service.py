@@ -14,6 +14,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -24,6 +25,7 @@ if "sqlite_vec" not in sys.modules:
     _stub.__dict__["load"] = lambda _conn: None
     sys.modules["sqlite_vec"] = _stub
 
+import services.google_token_service as gts_module
 from config import settings
 from database import Base
 from models.google_token import GoogleToken
@@ -33,6 +35,7 @@ from services.google_token_service import (
     encrypt_token,
     get_stored_token,
     get_valid_access_token,
+    grant_needs_reauth,
     is_connected,
     store_tokens,
 )
@@ -342,6 +345,86 @@ class GetValidAccessTokenTest(GoogleTokenTestBase):
 
             result = self._run(get_valid_access_token(db))
             self.assertIsNone(result)
+
+
+class InvalidGrantLatchTest(GoogleTokenTestBase):
+    """#2483: Google ``invalid_grant`` means the refresh token is dead
+    forever — latch it so status reports reauth and no further calls hammer
+    the token endpoint with doomed 400s."""
+
+    def _run(self, coro):
+        return asyncio.new_event_loop().run_until_complete(coro)
+
+    def setUp(self) -> None:
+        super().setUp()
+        gts_module._grant_revoked = False
+
+    def tearDown(self) -> None:
+        gts_module._grant_revoked = False
+        super().tearDown()
+
+    @staticmethod
+    def _rejected_client(body: dict) -> MagicMock:
+        """http_client double whose POST raises HTTPStatusError with ``body``
+        as the JSON error payload — mirroring Google's error responses."""
+        response = MagicMock()
+        response.raise_for_status = MagicMock(
+            side_effect=httpx.HTTPStatusError(
+                "rejected",
+                request=httpx.Request("POST", "https://oauth2.googleapis.com/token"),
+                response=httpx.Response(400, json=body),
+            )
+        )
+        client = MagicMock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=None)
+        client.post = AsyncMock(return_value=response)
+        return client
+
+    def _store_dead_grant(self, db) -> None:
+        store_tokens(
+            db,
+            access_token="old-access",
+            refresh_token="dead-refresh",
+            expires_in=-100,
+        )
+
+    def test_invalid_grant_latches_reauth_and_stops_retrying(self) -> None:
+        with self.Session() as db:
+            self._store_dead_grant(db)
+            client = self._rejected_client({"error": "invalid_grant", "error_description": "Token has been revoked."})
+            with patch("services.google_token_service.http_client", return_value=client):
+                self.assertIsNone(self._run(get_valid_access_token(db)))
+                self.assertTrue(grant_needs_reauth())
+                # The latch short-circuits: no second doomed POST (#2483).
+                self.assertIsNone(self._run(get_valid_access_token(db)))
+            client.post.assert_awaited_once()
+
+    def test_transient_rejection_does_not_latch(self) -> None:
+        with self.Session() as db:
+            self._store_dead_grant(db)
+            client = self._rejected_client({"error": "temporarily_unavailable", "error_description": "try later"})
+            with patch("services.google_token_service.http_client", return_value=client):
+                self.assertIsNone(self._run(get_valid_access_token(db)))
+                self.assertFalse(grant_needs_reauth())
+                # A transient failure must NOT suppress the next attempt.
+                self.assertIsNone(self._run(get_valid_access_token(db)))
+            assert client.post.await_count == 2
+
+    def test_store_tokens_clears_the_latch_on_reconnect(self) -> None:
+        with self.Session() as db:
+            self._store_dead_grant(db)
+            client = self._rejected_client({"error": "invalid_grant"})
+            with patch("services.google_token_service.http_client", return_value=client):
+                self._run(get_valid_access_token(db))
+            self.assertTrue(grant_needs_reauth())
+            store_tokens(
+                db,
+                access_token="fresh-access",
+                refresh_token="fresh-refresh",
+                expires_in=3600,
+            )
+            self.assertFalse(grant_needs_reauth())
 
 
 if __name__ == "__main__":
