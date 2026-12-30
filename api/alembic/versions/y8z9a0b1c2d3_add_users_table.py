@@ -3,8 +3,8 @@
 
 """add users table + seed bootstrap admin (#2586)
 
-Revision ID: x7y8z9a0b1c2
-Revises: w6x7y8z9a0b1
+Revision ID: y8z9a0b1c2d3
+Revises: x7y8z9a0b1c2
 Create Date: 2026-12-30 00:00:00.000000
 
 Multi-user identity foundation (epic #2554, phase 1). Creates the ``users``
@@ -25,8 +25,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "x7y8z9a0b1c2"
-down_revision: str | None = "w6x7y8z9a0b1"
+revision: str = "y8z9a0b1c2d3"
+down_revision: str | None = "x7y8z9a0b1c2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

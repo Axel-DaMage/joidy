@@ -4,14 +4,14 @@
 """Registered user accounts — multi-user identity foundation (#2586, epic #2554)."""
 
 from datetime import datetime
-from enum import Enum as PyEnum
+from enum import StrEnum
 
 from database import Base
 from sqlalchemy import Boolean, DateTime, Enum, Integer, String, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 
-class UserRole(str, PyEnum):
+class UserRole(StrEnum):
     """Workspace roles — the Notion-style ladder admin / editor / commenter / viewer.
 
     ``COMMENTER`` is reserved for the comments system (#2575, phase 2) and is

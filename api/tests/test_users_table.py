@@ -25,11 +25,11 @@ from services.auth_service import hash_password, verify_password
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
-MIGRATION_PATH = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "x7y8z9a0b1c2_add_users_table.py"
+MIGRATION_PATH = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "y8z9a0b1c2d3_add_users_table.py"
 
 
 def _load_migration():
-    spec = importlib.util.spec_from_file_location("x7y8z9a0b1c2_add_users_table", MIGRATION_PATH)
+    spec = importlib.util.spec_from_file_location("y8z9a0b1c2d3_add_users_table", MIGRATION_PATH)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

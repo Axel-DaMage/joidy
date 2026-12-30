@@ -28,6 +28,7 @@ from services.joidy_vault_writer import (
 )
 from services.template_service import TemplatesValidationError
 from services.vault_provision import provision_vault
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -830,6 +831,19 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
             user.role = UserRole.ADMIN
             user.must_set_password = False
         db.commit()
+        # An explicit ``id=1`` insert leaves the ``users.id`` serial sequence at
+        # its start on PostgreSQL — the next auto-assigned id would collide with
+        # the seeded admin. Advance it past the live MAX(id), mirroring the
+        # migration's ``_sync_serial_sequence`` (PG-only; SQLite autoincrements
+        # from MAX(rowid) on its own).
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(
+                text(
+                    "SELECT setval(pg_get_serial_sequence('users', 'id'), "
+                    "COALESCE((SELECT MAX(id) FROM users), 0) + 1, false)"
+                )
+            )
+            db.commit()
     except Exception:
         logger.exception("Failed to seed the admin user row during setup")
 
