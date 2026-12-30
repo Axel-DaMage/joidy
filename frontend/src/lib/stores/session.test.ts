@@ -52,6 +52,7 @@ const PURGED_KEYS = [
   'joidy_spotify_token',
   'joidy-gh-activity-since',
   'joidy-gh-digest',
+  'joidy-github-reauth-dismissed',
   'joidy-daily-recap-dismissed',
 ] as const;
 
