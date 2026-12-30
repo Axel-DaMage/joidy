@@ -247,6 +247,80 @@
     border-bottom-color: var(--success, #3fb950);
   }
 
+  /* ── Callouts (> [!type] blocks, #2528) ──
+     Panel-standard box; per-type accent via --callout-accent. */
+  .preview :global(.callout) {
+    --callout-accent: var(--xp);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--callout-accent);
+    border-radius: var(--r);
+    background: var(--surface);
+    padding: 10px 14px;
+    margin: 12px 0;
+  }
+  .preview :global(.callout-note),
+  .preview :global(.callout-info),
+  .preview :global(.callout-todo) {
+    --callout-accent: var(--info);
+  }
+  .preview :global(.callout-abstract) {
+    --callout-accent: var(--xp-2);
+  }
+  .preview :global(.callout-tip),
+  .preview :global(.callout-success) {
+    --callout-accent: var(--success);
+  }
+  .preview :global(.callout-question),
+  .preview :global(.callout-warning) {
+    --callout-accent: var(--warning);
+  }
+  .preview :global(.callout-failure),
+  .preview :global(.callout-danger),
+  .preview :global(.callout-bug) {
+    --callout-accent: var(--error);
+  }
+  .preview :global(.callout-example) {
+    --callout-accent: var(--xp-3);
+  }
+  .preview :global(.callout-quote) {
+    --callout-accent: var(--text-muted);
+  }
+  .preview :global(.callout-title) {
+    font-weight: 600;
+    font-size: 12px;
+    letter-spacing: 0.03em;
+    color: var(--callout-accent);
+    margin-bottom: 4px;
+  }
+  .preview :global(.callout-folded .callout-title)::after,
+  .preview :global(.callout-expanded .callout-title)::after {
+    content: '▸';
+    margin-left: 6px;
+    color: var(--text-muted);
+  }
+  .preview :global(.callout-expanded .callout-title)::after {
+    content: '▾';
+  }
+  .preview :global(.callout-folded .callout-body) {
+    display: none;
+  }
+  .preview :global(.callout-body) {
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .preview :global(.callout-body:empty) {
+    display: none;
+  }
+  .preview :global(.callout-body > :first-child) {
+    margin-top: 0;
+  }
+  .preview :global(.callout-body > :last-child) {
+    margin-bottom: 0;
+  }
+  .preview :global(.callout-body p) {
+    margin: 4px 0;
+  }
+
   .backlinks-section {
     margin-top: 40px;
     padding-top: 20px;

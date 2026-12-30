@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { Editor, type AnyExtension } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
+  import { Blockquote } from '@tiptap/extension-blockquote';
   import { TableKit } from '@tiptap/extension-table';
   import Link from '@tiptap/extension-link';
   import Placeholder from '@tiptap/extension-placeholder';
@@ -21,7 +22,12 @@
     type CollabStatus,
     type CollabUser,
   } from '$lib/utils/collab';
-  import { authorizeUploadUrls, stripUploadAuth } from '$lib/utils/markdown';
+  import {
+    authorizeUploadUrls,
+    restoreCalloutMarkers,
+    stripUploadAuth,
+    tagCalloutBlockquotes,
+  } from '$lib/utils/markdown';
   import { isAllowedLinkUrl } from '$lib/utils/markdownFormat';
 
   interface Props {
@@ -139,19 +145,52 @@
   // editing a note with tables in Visual mode would destroy them on save.
   turndown.use(turndownGfm);
 
+  // Blockquote carrying the callout marker attributes emitted by
+  // tagCalloutBlockquotes: `data-callout` holds the (lowercased) Obsidian
+  // type, `data-callout-fold` the collapsed/expanded state (#2528). The
+  // document model is unchanged — still a plain blockquote whose `[!type]`
+  // marker text turndown serializes back — so this affects only editor
+  // styling, never the saved markdown.
+  const CalloutBlockquote = Blockquote.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        'data-callout': {
+          default: null,
+          parseHTML: (element: HTMLElement) => element.getAttribute('data-callout'),
+          renderHTML: (attributes: Record<string, unknown>) =>
+            attributes['data-callout'] ? { 'data-callout': attributes['data-callout'] } : {},
+        },
+        'data-callout-fold': {
+          default: null,
+          parseHTML: (element: HTMLElement) => element.getAttribute('data-callout-fold'),
+          renderHTML: (attributes: Record<string, unknown>) =>
+            attributes['data-callout-fold']
+              ? { 'data-callout-fold': attributes['data-callout-fold'] }
+              : {},
+        },
+      };
+    },
+  });
+
   // Convert markdown → HTML for TipTap. Upload URLs get the session JWT as
   // ?token= so auth-gated /uploads files render inside <img> (#1279); the
   // token lives only in the editor document, never in saved markdown.
+  // tagCalloutBlockquotes marks `> [!type]` quotes for styling — the marker
+  // text itself stays in the document so the turndown mirror round-trips
+  // the Obsidian syntax verbatim (#2528).
   function markdownToHtml(md: string): string {
     if (!md.trim()) return '';
     const html = marked.parse(md, { gfm: true, breaks: true });
-    return authorizeUploadUrls(DOMPurify.sanitize(String(html)));
+    return authorizeUploadUrls(tagCalloutBlockquotes(DOMPurify.sanitize(String(html))));
   }
 
   // Convert TipTap HTML → markdown. stripUploadAuth removes the ?token=
-  // injected above so the JWT can't round-trip into note content (#1279).
+  // injected above so the JWT can't round-trip into note content (#1279);
+  // restoreCalloutMarkers undoes turndown's \[ \] escaping on `> [!type]`
+  // markers, which would otherwise corrupt callouts on save (#2528).
   function htmlToMarkdown(html: string): string {
-    return turndown.turndown(stripUploadAuth(html));
+    return restoreCalloutMarkers(turndown.turndown(stripUploadAuth(html)));
   }
 
   function teardownEditor() {
@@ -192,8 +231,12 @@
       // branches: TipTap v3 StarterKit already registers Link, and the custom
       // Link.configure() below would otherwise collide on the 'link' name.
       useCollab
-        ? StarterKit.configure({ undoRedo: false, link: false })
-        : StarterKit.configure({ link: false }),
+        ? StarterKit.configure({ undoRedo: false, link: false, blockquote: false })
+        : StarterKit.configure({ link: false, blockquote: false }),
+      // StarterKit's blockquote is swapped for the attribute-preserving
+      // variant above so callout blockquotes keep their type/fold markers
+      // through TipTap's parse → render → turndown cycle (#2528).
+      CalloutBlockquote,
       TableKit,
       Link.configure({
         openOnClick: false,
@@ -654,6 +697,51 @@
     margin: 0.6em 0;
     color: var(--text-secondary);
     font-style: italic;
+  }
+
+  /* Callouts (> [!type] blocks, #2528): the marker text stays visible in the
+     document so the mirror round-trips; the blockquote gets a panel box with
+     a per-type accent via --callout-accent (same map as NoteEditorPreview). */
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout]) {
+    --callout-accent: var(--xp);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--callout-accent);
+    border-radius: var(--r);
+    background: var(--surface);
+    padding: 8px 12px;
+    font-style: normal;
+    color: var(--text-primary);
+  }
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout] > p:first-child) {
+    font-weight: 600;
+    color: var(--callout-accent);
+  }
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='note']),
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='info']),
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='todo']) {
+    --callout-accent: var(--info);
+  }
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='abstract']) {
+    --callout-accent: var(--xp-2);
+  }
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='tip']),
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='success']) {
+    --callout-accent: var(--success);
+  }
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='question']),
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='warning']) {
+    --callout-accent: var(--warning);
+  }
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='failure']),
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='danger']),
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='bug']) {
+    --callout-accent: var(--error);
+  }
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='example']) {
+    --callout-accent: var(--xp-3);
+  }
+  :global(.wysiwyg-editor .tiptap-prose blockquote[data-callout='quote']) {
+    --callout-accent: var(--text-muted);
   }
 
   :global(.wysiwyg-editor .tiptap-prose pre) {
