@@ -7,6 +7,7 @@ import {
   phase, running, secondsLeft, pomodorosDone, totalSec,
   workMins, startTimer, stopTimer, resetTimer, setSessionWorkMinutes,
 } from './pomodoro';
+import { timerEngineActive } from './timers';
 import { showNotification, showXPGain, pingActivity } from './gamification';
 import { uiSidebarOpen } from './ui';
 import {
@@ -206,9 +207,19 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
   const totalSeconds = get(totalSec);
   const currentSecLeft = get(secondsLeft);
   const hasProgress = isWorkPhase && currentSecLeft > 0 && currentSecLeft < totalSeconds;
-  const isSessionActive = isTimerRunning || hasProgress || !isWorkPhase;
+  // Finished pomodoros are session progress too: a work phase paused at full
+  // length with pomodorosDone > 0 is mid-cycle — resetting it would zero the
+  // count and throw away real progress (#2484).
+  const hasFinishedPomodoros = get(pomodorosDone) > 0;
+  const isSessionActive =
+    isTimerRunning || hasProgress || hasFinishedPomodoros || !isWorkPhase;
+  // The /timers engine is an independent clock: a running countdown, an
+  // accumulating stopwatch or a snoozed/ringing alarm already owns the user's
+  // time. Entering focus must adopt it — never resetTimer() and never mint a
+  // competing pomodoro over it (#2484).
+  const engineActive = get(timerEngineActive);
 
-  if (!isSessionActive) {
+  if (!isSessionActive && !engineActive) {
     // Reset first: it clears phase/counters AND any stale session override.
     resetTimer();
     // A one-off length is a transient per-session override — never written
@@ -220,7 +231,7 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
     secondsLeft.set(dur * 60);
     pomodorosDone.set(0);
     startTimer();
-  } else if (!isTimerRunning) {
+  } else if (!isTimerRunning && !engineActive) {
     startTimer();
   }
 
@@ -246,7 +257,7 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
   queuedNotifications.set([]);
   isActive.set(true);
   logger.info(
-    `[focusMode] Started focus session (${dur} min)${noteId ? ` for note ${noteId}` : ''}${isSessionActive ? ' (preserving timer state)' : ''}`
+    `[focusMode] Started focus session (${dur} min)${noteId ? ` for note ${noteId}` : ''}${isSessionActive || engineActive ? ' (preserving timer state)' : ''}`
   );
 }
 

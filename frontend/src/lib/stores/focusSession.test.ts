@@ -37,6 +37,7 @@ vi.mock('$lib/utils/logger', () => ({
 }));
 
 vi.mock('./gamification', () => ({
+  applyStats: vi.fn(),
   showNotification: vi.fn(),
   showXPGain: vi.fn(),
   pingActivity: vi.fn(() => Promise.resolve()),
