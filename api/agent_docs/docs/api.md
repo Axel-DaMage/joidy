@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-305 operations in 39 groups (grouped by OpenAPI tag; integrations by provider).
+307 operations in 40 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -99,6 +99,13 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/agent/docs` | JWT | Index of every document the agent can retrieve, optionally filtered. | `kind` | — | — |
 | GET | `/agent/skills` | JWT | The skill-pack index — the injection/registry surface for #2549. | — | — | — |
 | GET | `/agent/docs/{doc_id}` | JWT | Fetch one document by manifest id (e.g. `skills/obsidian-vault`). | `format` | — | — |
+
+### agent-tools-internal
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/internal/agent-tools` | No | Advertise the registered tool specs (name → JSON schema). | — | — | — |
+| POST | `/internal/agent-tools/{tool_name}` | No | Validate arguments and run a registered read-only tool (#2549). | — | `ToolExecuteIn` | — |
 
 ### ai
 
