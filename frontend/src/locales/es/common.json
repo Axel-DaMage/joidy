@@ -1469,8 +1469,6 @@
     "createFolderError": "Error al crear carpeta",
     "expandAll": "Expandir todo",
     "collapseAll": "Comprimir todo",
-    "folderView": "Vista de carpetas",
-    "listView": "Vista de lista",
     "deselectAll": "Deseleccionar todo",
     "selectAll": "Seleccionar todo",
     "addTags": "Etiquetar",
@@ -1672,10 +1670,6 @@
     "freezeEmpty": "Aún no tienes congeladores de racha",
     "freezeUsed": "Congelador de racha activado",
     "freezeError": "No se pudo usar el congelador de racha."
-  },
-  "noteCard": {
-    "customize": "Personalizar",
-    "select": "Seleccionar nota {title}"
   },
   "modalDialog": {
     "close": "Cerrar"
@@ -3134,9 +3128,7 @@
     "revokeError": "Error al revocar el enlace para compartir"
   },
   "relativeTime": {
-    "today": "hoy",
     "yesterday": "ayer",
-    "daysLong": "hace {count} días",
     "now": "ahora",
     "minutes": "hace {count}m",
     "hours": "hace {count}h",

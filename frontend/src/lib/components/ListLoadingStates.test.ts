@@ -17,7 +17,7 @@ import GoalInbox from './GoalInbox.svelte';
 import StreakListPanel from './StreakListPanel.svelte';
 import NotesListBody from './NotesListBody.svelte';
 import { notes, notesLoading, loadingMore } from '$lib/stores/notes';
-import { search, viewMode } from '$lib/stores/notesUi';
+import { search } from '$lib/stores/notesUi';
 
 function makeGoal(overrides: Partial<Goal> = {}): Goal {
   return {
@@ -174,7 +174,6 @@ describe('NotesListBody loading and empty states (#2054)', () => {
     cleanup();
     notes.set([]);
     search.set('');
-    viewMode.set('list');
     notesLoading.set(false);
     loadingMore.set(false);
   });

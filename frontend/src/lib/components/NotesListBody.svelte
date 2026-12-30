@@ -3,32 +3,21 @@
   import { tick } from 'svelte';
   import { ChevronRight, Settings } from '$lib/icons';
       import DynamicIcon from './DynamicIcon.svelte';
-  import NoteCard from './NoteCard.svelte';
   import VirtualList from './VirtualList.svelte';
-  import { rise, staggerDelay } from '$lib/utils/motion';
-  import {
-    notesLoading,
-    loadingMore,
-    selectedNoteIds,
-    bulkMode,
-    toggleNoteSelection,
-  } from '$lib/stores/notes';
+  import { notesLoading, loadingMore } from '$lib/stores/notes';
   import {
     search,
     selectedNote,
-    viewMode,
     sortMode,
     allCollapsed,
     collapsed,
     notesPrefsReady,
     scrollReady,
-    filtered,
     flatNodes,
     listScrollEl,
     registerListScrollEl,
     virtualScrollTop,
     __treeScrollTop,
-    __listScrollTop,
   } from '$lib/stores/notesUi';
   import {
     openNote,
@@ -37,12 +26,10 @@
     toggleFolder,
     onListScroll,
     onVirtualScrollChange,
-    handleNearBottom,
     persist,
   } from '$lib/utils/notesPage';
   import { t } from 'svelte-i18n';
 
-  let lastRestoredViewMode: 'tree' | 'list' = $state('tree');
   let scrollRestored = $state(false);
 
   const collapsedSignature = $derived(Array.from($collapsed).sort().join('|'));
@@ -50,7 +37,6 @@
   // Persist prefs whenever these change (mirrors the original page reactive block).
   $effect(() => {
     if ($notesPrefsReady) {
-      void $viewMode;
       void $sortMode;
       void $allCollapsed;
       void collapsedSignature;
@@ -60,31 +46,15 @@
     }
   });
 
-  // Restore scroll position when the view mode flips away from the restored one.
-  $effect(() => {
-    if ($notesPrefsReady && $viewMode !== lastRestoredViewMode) {
-      lastRestoredViewMode = $viewMode;
-      const target = $viewMode === 'tree' ? $__treeScrollTop : $__listScrollTop;
-      $virtualScrollTop = target;
-      tick().then(() => {
-        const el = $listScrollEl;
-        if (!el) return;
-        el.scrollTop = target;
-        $virtualScrollTop = target;
-      });
-    }
-  });
-
   // Apply the restored scroll position once prefs are loaded (the page sets
   // notesPrefsReady after reading localStorage).
   $effect(() => {
     if ($notesPrefsReady && !scrollRestored) {
       scrollRestored = true;
-      lastRestoredViewMode = $viewMode;
       tick().then(() => {
-        const target = $viewMode === 'tree' ? $__treeScrollTop : $__listScrollTop;
+        const target = $__treeScrollTop;
         const el = $listScrollEl;
-        if ($flatNodes.length > 50 || $filtered.length > 50) {
+        if ($flatNodes.length > 50) {
           $virtualScrollTop = target;
         } else if (el) {
           el.scrollTop = target;
@@ -106,13 +76,10 @@
       <span class="visually-hidden">{$t('notesPage.loading')}</span>
       {#each [0, 1, 2, 3, 4, 5] as i (i)}
         <!-- Shared `m-skeleton` shimmer (motion system, #1657). -->
-        <div
-          class={['notes-skeleton-row m-skeleton', { tree: $viewMode === 'tree' }]}
-          aria-hidden="true"
-        ></div>
+        <div class="notes-skeleton-row m-skeleton" aria-hidden="true"></div>
       {/each}
     </div>
-  {:else if $viewMode === 'tree'}
+  {:else}
     {#if $flatNodes.length === 0}
       <div class="empty-msg">
         {$search ? $t('notesPage.noResults') : $t('notesPage.emptyNotes')}
@@ -277,49 +244,6 @@
         {/each}
       </div>
     {/if}
-  {:else}
-    {#if $filtered.length === 0}
-      <div class="empty-msg">
-        {$search ? $t('notesPage.noResults') : $t('notesPage.emptyNotes')}
-      </div>
-    {:else if $filtered.length > 50}
-      <VirtualList
-        items={$filtered}
-        itemHeight={52}
-        bind:scrollTop={$virtualScrollTop}
-        onScrollChange={onVirtualScrollChange}
-        onNearBottom={handleNearBottom}
-      >
-        {#snippet children(item)}
-          <NoteCard
-            note={item}
-            active={$selectedNote?.id === item.id}
-            selected={$selectedNoteIds.has(item.id)}
-            bulkMode={$bulkMode}
-            onSelect={openNote}
-            onToggleSelect={toggleNoteSelection}
-            onCustomize={openFolderCustomizer}
-          />
-        {/snippet}
-      </VirtualList>
-    {:else}
-      {#each $filtered as note, i (note.id)}
-        <!-- Staggered rise entrance (shared motion system, #1657). Only the
-             non-virtualized branch animates — VirtualList mounts rows on
-             scroll, where an entrance would replay endlessly. -->
-        <div in:rise={{ delay: staggerDelay(i, { step: 20 }) }}>
-          <NoteCard
-            {note}
-            active={$selectedNote?.id === note.id}
-            selected={$selectedNoteIds.has(note.id)}
-            bulkMode={$bulkMode}
-            onSelect={openNote}
-            onToggleSelect={toggleNoteSelection}
-            onCustomize={openFolderCustomizer}
-          />
-        </div>
-      {/each}
-    {/if}
   {/if}
 
   {#if $loadingMore}
@@ -357,11 +281,8 @@
   /* Gradient sweep + border-radius come from the shared `m-skeleton`
      utility (app.css); this class only keeps the geometry. */
   .notes-skeleton-row {
-    height: 44px;
-    flex-shrink: 0;
-  }
-  .notes-skeleton-row.tree {
     height: 24px;
+    flex-shrink: 0;
   }
 
   .loading-more-indicator {

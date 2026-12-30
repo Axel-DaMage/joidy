@@ -87,7 +87,6 @@ import P_Folder from 'phosphor-svelte/lib/Folder';
 import P_FolderGit2 from 'phosphor-svelte/lib/GitBranch';
 import P_FolderPlus from 'phosphor-svelte/lib/FolderPlus';
 import P_FolderRoot from 'phosphor-svelte/lib/Folder';
-import P_FolderTree from 'phosphor-svelte/lib/FolderOpen';
 import P_FolderX from 'phosphor-svelte/lib/FolderMinus';
 import P_Footprints from 'phosphor-svelte/lib/Footprints';
 import P_Gauge from 'phosphor-svelte/lib/Gauge';
@@ -304,7 +303,6 @@ export const PHOSPHOR_SET: Record<string, any> = {
   FolderGit2: P_FolderGit2,
   FolderPlus: P_FolderPlus,
   FolderRoot: P_FolderRoot,
-  FolderTree: P_FolderTree,
   FolderX: P_FolderX,
   Footprints: P_Footprints,
   Gauge: P_Gauge,
