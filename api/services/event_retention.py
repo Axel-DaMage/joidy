@@ -23,12 +23,14 @@ and audit history.
 
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from models.github import GitHubEvent
 from models.telegram_event import TelegramEvent
 from models.usage_event import UsageEvent
 from repositories import ConfigRepository
 from sqlalchemy import delete
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -44,7 +46,12 @@ RETENTION_DAYS: dict[str, int] = {
 LAST_RUN_CONFIG_KEY = "event_retention:last_prune_date"
 
 
-def _models() -> dict[str, type]:
+# Concrete model classes (not bare ``type``) so mypy sees the ``created_at``
+# mapped column on each table in the prune loop.
+_RetentionModel = type[TelegramEvent] | type[GitHubEvent] | type[UsageEvent]
+
+
+def _models() -> dict[str, _RetentionModel]:
     return {
         "telegram_events": TelegramEvent,
         "github_events": GitHubEvent,
@@ -69,7 +76,10 @@ def prune_event_tables(db: Session, *, now: datetime | None = None) -> dict[str,
     deleted: dict[str, int] = {}
     for table, model in _models().items():
         cutoff = now_utc - timedelta(days=RETENTION_DAYS[table])
-        result = db.execute(delete(model).where(model.created_at < cutoff))
+        result = cast(
+            CursorResult,
+            db.execute(delete(model).where(model.created_at < cutoff)),
+        )
         deleted[table] = result.rowcount or 0
     db.commit()
     return deleted
