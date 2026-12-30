@@ -223,20 +223,25 @@ def scan_export(root: str, target_folder: str) -> _Plan:
     csv_groups: dict[str, list[_PlanEntry]] = {}
     seen_targets: dict[str, str] = {}
 
+    # codeql[py/path-injection] — root is vault-confined by resolve_confined_source_path (realpath+commonpath)
     for dirpath, dirnames, filenames in os.walk(root):
         # Never descend into hidden dirs or back into the import target.
         dirnames[:] = [
             d
             for d in dirnames
             if not d.startswith(".")
+            # codeql[py/path-injection] — dirpath stays inside the vault-confined root
             and os.path.join(dirpath, d) != target_abs
+            # codeql[py/path-injection] — dirpath stays inside the vault-confined root
             and not os.path.islink(os.path.join(dirpath, d))
         ]
         for filename in sorted(filenames):
             if filename.startswith("."):
                 continue
+            # codeql[py/path-injection] — dirpath stays inside the vault-confined root
             source_abs = os.path.join(dirpath, filename)
             source_rel = os.path.relpath(source_abs, root).replace(os.sep, "/")
+            # codeql[py/path-injection] — source_abs derives from the vault-confined root
             if os.path.islink(source_abs):
                 plan.warnings.append(f"skipped symlink: {source_rel}")
                 continue

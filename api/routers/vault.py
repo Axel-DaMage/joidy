@@ -697,6 +697,7 @@ def import_notion_export(payload: NotionImportRequest) -> Any:
     """
     normalized = normalize_source_path(payload.export_path)
     resolved = resolve_confined_source_path(normalized, require_markdown=False)
+    # codeql[py/path-injection] — resolved is vault-confined by resolve_confined_source_path (realpath+commonpath)
     if resolved is None or not os.path.isdir(resolved):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -711,6 +712,7 @@ def import_notion_export(payload: NotionImportRequest) -> Any:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="target_folder must not be inside the export directory",
         )
+    # codeql[py/path-injection] — resolved is vault-confined by resolve_confined_source_path (realpath+commonpath)
     report = notion_import.run_import(resolved, target, dry_run=payload.dry_run)
     return {
         "export_path": resolved,
