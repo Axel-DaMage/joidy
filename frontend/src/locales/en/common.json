@@ -1458,8 +1458,6 @@
     "createFolderError": "Could not create the folder",
     "expandAll": "Expand all",
     "collapseAll": "Collapse all",
-    "folderView": "Folder view",
-    "listView": "List view",
     "deselectAll": "Deselect all",
     "selectAll": "Select all",
     "addTags": "Tag",
@@ -1661,10 +1659,6 @@
     "freezeEmpty": "No streak freezes stocked yet",
     "freezeUsed": "Streak freeze equipped",
     "freezeError": "Could not use the streak freeze."
-  },
-  "noteCard": {
-    "customize": "Customize",
-    "select": "Select note {title}"
   },
   "modalDialog": {
     "close": "Close"
@@ -3132,9 +3126,7 @@
     "revokeError": "Error revoking share link"
   },
   "relativeTime": {
-    "today": "today",
     "yesterday": "yesterday",
-    "daysLong": "{count} days ago",
     "now": "now",
     "minutes": "{count}m ago",
     "hours": "{count}h ago",

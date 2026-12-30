@@ -79,7 +79,6 @@ const SURVIVING_KEYS = [
   'joidy.goals.editorGoalId',
   'joidy.notes.panelWidth',
   'joidy.notes.sortMode',
-  'joidy.notes.viewMode',
   'joidy.notes.allCollapsed',
   'joidy.calendar.view',
   'joidy.calendar.cursor',

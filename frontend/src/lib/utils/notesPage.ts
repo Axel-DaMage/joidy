@@ -32,9 +32,6 @@ import {
   deleteNote,
   deleteSelectedNotes,
   aiSuggestions,
-  hasMoreNotes,
-  loadingMore,
-  loadMore,
 } from '$lib/stores/notes';
 import * as ui from '$lib/stores/notesUi';
 
@@ -455,23 +452,16 @@ export function handleCreateFolder() {
 }
 
 // ── Preferences persistence ──
-// itemCount/currentScroll are provided by the caller (the sidebar owns the
-// list's scroll position). Mirrors the original page-local persistNotesPrefs.
+// currentScroll is provided by the caller (the sidebar owns the list's scroll
+// position). Mirrors the original page-local persistNotesPrefs.
 // Pure view prefs live under `joidy.notes.*` (device-level, survives logout,
 // #1673); user-scoped state (search text, selected note, vault folder paths,
 // scroll offsets) stays in userSettings, which logout purges (#1325).
-export function persistNotesPrefs(itemCount: number, currentScroll: number) {
-  const treeTop = get(ui.__treeScrollTop);
-  const listTop = get(ui.__listScrollTop);
-  const vm = get(ui.viewMode);
-  const nextTreeScrollTop = vm === 'tree' ? currentScroll : treeTop;
-  const nextListScrollTop = vm === 'list' ? currentScroll : listTop;
-  ui.__treeScrollTop.set(nextTreeScrollTop);
-  ui.__listScrollTop.set(nextListScrollTop);
+export function persistNotesPrefs(currentScroll: number) {
+  ui.__treeScrollTop.set(currentScroll);
 
   savePref('notes', 'panelWidth', get(ui.panelWidth));
   savePref('notes', 'sortMode', get(ui.sortMode));
-  savePref('notes', 'viewMode', vm);
   savePref('notes', 'allCollapsed', get(ui.allCollapsed));
 
   patchUserSettings({
@@ -479,8 +469,7 @@ export function persistNotesPrefs(itemCount: number, currentScroll: number) {
       collapsedPaths: Array.from(get(ui.collapsed)),
       search: get(ui.search),
       selectedNoteId: get(ui.selectedNote)?.id ?? null,
-      treeScrollTop: nextTreeScrollTop,
-      listScrollTop: nextListScrollTop,
+      treeScrollTop: currentScroll,
     },
   });
 }
@@ -493,7 +482,6 @@ export function captureNotesSnapshot() {
     '/notes',
     {
       search: get(ui.search),
-      viewMode: get(ui.viewMode),
       sortMode: get(ui.sortMode),
       allCollapsed: get(ui.allCollapsed),
       collapsedPaths: Array.from(get(ui.collapsed)),
@@ -520,7 +508,7 @@ export function isSortMode(value: unknown): value is SortMode {
 // registers it via use:registerListScrollEl; listScrollEl is a read-only
 // handle — see notesUi.ts). ──
 export function currentItemCount() {
-  return get(ui.viewMode) === 'tree' ? get(ui.flatNodes).length : get(ui.filtered).length;
+  return get(ui.flatNodes).length;
 }
 
 function currentScroll() {
@@ -530,7 +518,7 @@ function currentScroll() {
 }
 
 export function persist() {
-  persistNotesPrefs(currentItemCount(), currentScroll());
+  persistNotesPrefs(currentScroll());
 }
 
 // Scroll events fire per frame — serializing the whole user-settings blob on
@@ -591,37 +579,14 @@ export function onListScroll() {
   // When VirtualList is used (>50 items), the outer .list-scroll container
   // doesn't scroll — VirtualList has its own internal scroll container.
   if (currentItemCount() > 50) return;
-  if (get(ui.viewMode) === 'tree') ui.__treeScrollTop.set(el.scrollTop);
-  else ui.__listScrollTop.set(el.scrollTop);
+  ui.__treeScrollTop.set(el.scrollTop);
   persistSoon();
-  // Infinite scroll for non-virtualized list mode.
-  maybeLoadMore();
-}
-
-// Infinite scroll: load next page when the user is near the bottom.
-export function maybeLoadMore() {
-  if (get(ui.viewMode) !== 'list' || get(ui.search) || get(loadingMore) || !get(hasMoreNotes))
-    return;
-  const el = get(ui.listScrollEl);
-  if (el) {
-    const { scrollTop, scrollHeight, clientHeight } = el;
-    if (scrollHeight - scrollTop - clientHeight < 300) {
-      loadMore();
-    }
-  }
-}
-
-export function handleNearBottom() {
-  if (get(ui.viewMode) !== 'list' || get(ui.search) || get(loadingMore) || !get(hasMoreNotes))
-    return;
-  loadMore();
 }
 
 // Called by VirtualList when its internal scroll position changes.
 export function onVirtualScrollChange(scrollVal: number) {
   if (!get(ui.notesPrefsReady)) return;
   ui.virtualScrollTop.set(scrollVal);
-  if (get(ui.viewMode) === 'tree') ui.__treeScrollTop.set(scrollVal);
-  else ui.__listScrollTop.set(scrollVal);
+  ui.__treeScrollTop.set(scrollVal);
   persistSoon();
 }
