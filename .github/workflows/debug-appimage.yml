@@ -47,12 +47,24 @@ jobs:
           cp "$GITHUB_WORKSPACE/debug-appimage-assets/linuxdeploy-plugin-gstreamer.sh" "$TOOLS/linuxdeploy-plugin-gstreamer.sh"
           chmod +x "$TOOLS"/linuxdeploy-plugin-*.sh
 
-          # Trivial dynamically-linked test binary
-          printf 'int main(void){return 0;}\n' > /tmp/hello.c
-          gcc /tmp/hello.c -o "$APPDIR/usr/bin/joidy-desktop"
-          printf '[Desktop Entry]\nType=Application\nName=Joidy\nExec=joidy-desktop\n' > "$APPDIR/joidy.desktop"
-          mkdir -p "$APPDIR/usr/share/applications"
+          # Test binary linked against webkit2gtk-4.1 — same dep tree as the real app
+          printf '#include <webkit2/webkit2.h>\nint main(void){return 0;}\n' > /tmp/hello.c
+          gcc /tmp/hello.c -o "$APPDIR/usr/bin/joidy-desktop" \
+            $(pkg-config --cflags --libs webkit2gtk-4.1 javascriptcoregtk-4.1) || \
+          gcc /tmp/hello.c -o "$APPDIR/usr/bin/joidy-desktop" \
+            $(pkg-config --cflags --libs gtk+-3.0)
+
+          # Mimic bundle.resources runtime/ — ELF sidecars inside the AppDir
+          mkdir -p "$APPDIR/usr/lib/joidy/runtime"
+          cp /bin/ls "$APPDIR/usr/lib/joidy/runtime/node"
+          cp /bin/true "$APPDIR/usr/lib/joidy/runtime/joidy-api"
+
+          printf '[Desktop Entry]\nType=Application\nName=Joidy\nExec=joidy-desktop\nIcon=joidy\n' > "$APPDIR/joidy.desktop"
+          mkdir -p "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
           cp "$APPDIR/joidy.desktop" "$APPDIR/usr/share/applications/joidy.desktop"
+          # 1x1 png icon
+          printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x03\x00\x08\xfc\x02\xfe\xa7\x9a\xa0\xc8\x00\x00\x00\x00IEND\xaeB\x60\x82' > "$APPDIR/usr/share/icons/hicolor/256x256/apps/joidy.png"
+          ln -sf "usr/share/icons/hicolor/256x256/apps/joidy.png" "$APPDIR/joidy.png"
 
           cd "$TOOLS"
           OUTPUT=$RUNNER_TEMP/out.AppImage ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 \
