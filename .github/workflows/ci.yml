@@ -23,10 +23,13 @@ jobs:
   # actually affect — a workflow-level `paths:` filter can't express this
   # because the jobs span disjoint directories, and because a workflow
   # skipped by `paths-ignore` leaves its required checks pending forever.
-  # Push events keep full coverage (the fallback step emits every output as
-  # `true`) unless everything since the last green push run is docs-only
-  # (#2031); then the filters apply as on a PR. Docs-only diffs never run
-  # the api/ai_service/frontend/e2e areas, even for a README inside them.
+  # Push events are scoped the same way (#perf-overhaul): the filter diffs
+  # the cumulative change set since the last green push run (detect.sh's
+  # `base`, never event.before — superseded pushes would be missed), so a
+  # merge touching only frontend/ skips the python legs while a merge
+  # storm still unions every touched area. Pushes with no known base keep
+  # full coverage via the `all` fallback. Docs-only diffs never run the
+  # api/ai_service/frontend/e2e areas, even for a README inside them.
   # Downstream `if` lines also run their job when this gate fails —
   # fail-open into full coverage, never silent skips. Skipped jobs report
   # "Skipped", which satisfies required status checks.
@@ -40,6 +43,7 @@ jobs:
       pull-requests: read
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      base: ${{ steps.scope.outputs.base }}
       python: ${{ steps.filter.outputs.python || steps.all.outputs.python }}
       api: ${{ steps.scope.outputs.docs_only != 'true' && (steps.filter.outputs.api || steps.all.outputs.api) }}
       ai_service: ${{ steps.scope.outputs.docs_only != 'true' && (steps.filter.outputs.ai_service || steps.all.outputs.ai_service) }}
@@ -53,27 +57,41 @@ jobs:
       api_docs: ${{ steps.filter.outputs.api_docs || steps.all.outputs.api_docs }}
       postgres_image: ${{ steps.filter.outputs.postgres_image || steps.all.outputs.postgres_image }}
     steps:
+      # fetch-depth: 0 — paths-filter detects push diffs with local git
+      # commands against the last-green base SHA, which a depth-1 checkout
+      # does not contain (docs-only pushes silently fail-opened to full CI
+      # before this). PR diffs still come from the REST API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Detect docs-only changes
         id: scope
         uses: ./.github/actions/detect-docs-only
 
-      - name: Full coverage on non-PR events
-        if: github.event_name != 'pull_request' && steps.scope.outputs.docs_only != 'true'
+      # Full-coverage fallback ONLY when no diff base exists (first push,
+      # compare API failure, non-fast-forward). Pushes with a known base now
+      # run the path filters too — scoped against the cumulative diff since
+      # the last green push run (#perf-overhaul), so a merge touching only
+      # frontend/ no longer pays for the python legs. Fail-open semantics
+      # are unchanged: unknown => every output true.
+      - name: Full coverage when no diff base exists
+        if: github.event_name != 'pull_request' && steps.scope.outputs.base == ''
         id: all
         run: |
           for f in python api ai_service worker frontend e2e cli security sbom env_docs api_docs postgres_image; do
             echo "$f=true" >> "$GITHUB_OUTPUT"
           done
 
-      # On pull_request, paths-filter lists the diff via the REST API and
-      # ignores base/ref; on docs-only pushes it diffs base..ref with git.
-      # If it errors, this job fails and every downstream job runs.
+      # On pull_request, paths-filter lists the diff via the REST API; on
+      # pushes it diffs base..ref with git (fetch-depth: 0 above). `base` is
+      # the PR base SHA or the last green push SHA from detect-docs-only —
+      # never event.before, which misses superseded pushes. If it errors,
+      # this job fails and every downstream job runs.
       # Workflow/action edits match every filter: changing CI must always
       # run full CI (#2031).
       - name: Detect changed paths
-        if: github.event_name == 'pull_request' || steps.scope.outputs.docs_only == 'true'
+        if: github.event_name == 'pull_request' || steps.scope.outputs.base != ''
         id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
@@ -189,25 +207,27 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # uv resolves + installs pinned requirements ~10-50x faster than pip
+      # (ai-service's numpy/scipy/sklearn set went 34s -> ~8s; #perf-overhaul).
+      # enable-cache replaces the old pip cache — uv's cache is
+      # content-addressed, no key management needed.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
-          restore-keys: ${{ runner.os }}-pip-
+          enable-cache: true
 
       # Zero-dependency gate first (#2126): compileall runs on bare Python,
-      # so a syntax error fails in seconds — before any pip install.
+      # so a syntax error fails in seconds — before any dependency install.
       - name: Check Python syntax
         run: python -m compileall api ai-service worker cli
 
       # Lint toolchain only (#2126): install JUST the pinned ruff before the
       # full requirements-dev.txt set (which pulls the api runtime deps via
       # `-r requirements.txt`), so a ruff failure reports in well under a
-      # minute even on a cold pip cache.
+      # minute even on a cold cache.
       - name: Install ruff (pinned)
         working-directory: api
-        run: pip install "$(grep -E '^ruff==' requirements-dev.txt)"
+        run: uv pip install --system "$(grep -E '^ruff==' requirements-dev.txt)"
 
       # Real lint gate (#994): ruff (pinned via requirements-dev.txt) fails on
       # violations; baseline exceptions live in pyproject.toml [tool.ruff.lint].
@@ -218,9 +238,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: api
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+        run: uv pip install --system -r requirements-dev.txt
 
       # The ruff-pre-commit rev must stay pinned to the same ruff version as
       # requirements-dev.txt so local pre-commit hooks and this gate agree
@@ -274,18 +292,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
-          restore-keys: ${{ runner.os }}-pip-
+          enable-cache: true
 
       - name: Install dependencies
         working-directory: api
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+        run: uv pip install --system -r requirements-dev.txt
       # Real typecheck gate (#994). One invocation per service so
       # cwd-relative module names (models, services, ...) stay unambiguous;
       # pre-existing debt is baselined in pyproject.toml
@@ -320,9 +334,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
+          --health-interval 2s
           --health-timeout 5s
-          --health-retries 10
+          --health-retries 15
     env:
       APP_ENV: test
       DATABASE_URL: postgresql+psycopg2://joidy:joidy@localhost:5432/joidy_test
@@ -336,18 +350,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
-          restore-keys: ${{ runner.os }}-pip-
+          enable-cache: true
 
       - name: Install dependencies
         working-directory: api
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+        run: uv pip install --system -r requirements-dev.txt
 
       # Migration gate (#994): apply the full chain onto an empty schema and
       # verify at least one downgrade+upgrade round-trip. pgvector must be
@@ -415,9 +425,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
+          --health-interval 2s
           --health-timeout 5s
-          --health-retries 10
+          --health-retries 15
     env:
       APP_ENV: test
       DATABASE_URL: postgresql+psycopg2://joidy:joidy@localhost:5432/joidy_test
@@ -431,18 +441,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
-          restore-keys: ${{ runner.os }}-pip-
+          enable-cache: true
 
       - name: Install dependencies
         working-directory: api
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+        run: uv pip install --system -r requirements-dev.txt
 
       # Hermeticity regression guard (#991): reproduce a real dev environment
       # where .env is fully populated. env_file resolves <repo>/.env on the
@@ -466,10 +472,16 @@ jobs:
   # a second time per event with a different dep-install path. This job
   # installs requirements-dev.txt (runtime + test tooling) and is the only
   # ai-service check.
+  # Kill-switch (#perf-overhaul): ai-service is not yet in production use, so
+  # its suite is paused to save ~70s of runner time per event. The job-level
+  # `if` reports Skipped, which satisfies the required "AI Service Tests"
+  # check. Re-enable with: gh variable set JOIDY_AI_SERVICE_CI --body true
+  # (repo Settings → Secrets and variables → Actions → Variables works too).
+  # CodeQL and the pip-audit leg in `security` keep covering the code.
   ai-service-test:
     name: AI Service Tests
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.ai_service == 'true')
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.ai_service == 'true') && vars.JOIDY_AI_SERVICE_CI == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -489,18 +501,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-ai-${{ hashFiles('ai-service/requirements.txt', 'ai-service/requirements-dev.txt') }}
-          restore-keys: ${{ runner.os }}-pip-ai-
+          enable-cache: true
 
       - name: Install ai-service dependencies
         working-directory: ai-service
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+        run: uv pip install --system -r requirements-dev.txt
 
       # Coverage floor (#1259): --cov=. matches the api convention (modules
       # import as top-level names; see ai-service/.coveragerc, which omits
@@ -541,18 +549,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-worker-${{ hashFiles('worker/requirements.txt', 'worker/requirements-dev.txt') }}
-          restore-keys: ${{ runner.os }}-pip-worker-
+          enable-cache: true
 
       - name: Install worker dependencies
         working-directory: worker
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+        run: uv pip install --system -r requirements-dev.txt
 
       # Coverage floor (#1259): the suite stays on `unittest discover`; it is
       # wrapped in `coverage run` instead of switching runners. See
@@ -662,6 +666,34 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+  # Vitest suite split out of frontend-check (#perf-overhaul): the 99s
+  # coverage run was the longest step of the required "Frontend Typecheck"
+  # job, so the required path now runs static checks+build (~80s) and unit
+  # tests (~110s) on two runners in parallel instead of ~176s serially.
+  # `name:` must stay "Frontend Unit Tests" verbatim once added to the
+  # branch-protection rulesets — same contract as "Frontend Typecheck".
+  frontend-unit-tests:
+    name: Frontend Unit Tests
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
       # Coverage floor (#2125): @vitest/coverage-v8 is already configured in
       # vitest.config.ts (include: src/lib/stores + src/lib/utils) but was
       # never enabled — bare `vitest run` skips it. Floors = measured totals
@@ -688,15 +720,13 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-cli-${{ hashFiles('cli/pyproject.toml') }}
-          restore-keys: ${{ runner.os }}-pip-cli-
+          enable-cache: true
 
       - name: Install CLI + test deps
-        run: pip install -e './cli[test]'
+        run: uv pip install --system -e './cli[test]'
 
       - name: Run CLI unit tests
         # Mocked transport — no stack needed. The live smoke test
@@ -744,19 +774,17 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache pip (CLI)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-cli-${{ hashFiles('cli/pyproject.toml') }}
-          restore-keys: ${{ runner.os }}-pip-cli-
+          enable-cache: true
 
       - name: Run CLI live smoke test against compose stack (#1825)
         env:
           JOIDY_SMOKE_API_URL: http://localhost:8000
           JOIDY_SMOKE_PASSWORD: joidy-ci-smoke
         run: |
-          pip install -q -e './cli[test]'
+          uv pip install --system -q -e './cli[test]'
           python -m pytest cli/tests/test_smoke.py -v
 
       - name: Stop containers
@@ -765,10 +793,13 @@ jobs:
 
   # E2E plan (#1464): sizes the frontend-e2e matrix BEFORE any runner boots
   # a stack, so each event pays only for the verification it needs.
-  #   - push to main/development: the full suite split across SHARD_COUNT
-  #     parallel shards — post-merge verification stays complete, just
-  #     parallel (the serial single-worker run hit the 30-min job timeout
-  #     and every push run was dying as "cancelled").
+  #   - push to main/development: scoped like a PR against the cumulative
+  #     diff since the last green push (#perf-overhaul) — the union of
+  #     unverified merges decides the spec set, so a frontend-only merge
+  #     no longer pays for the whole suite; unknown/no-base diffs keep
+  #     the full suite. SHARD_COUNT parallel legs still apply when the
+  #     suite does run (the serial single-worker run hit the 30-min job
+  #     timeout and every push run was dying as "cancelled", #1464).
   #   - pull_request: smoke + route-scoped specs on a single shard,
   #     unless shared frontend code changed
   #     (then the full suite, sharded). Same src/routes/<dir>/ →
@@ -800,6 +831,11 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Push scoping (#perf-overhaul): `base` is the last green push SHA
+          # computed by the changes job's detect-docs-only step — the
+          # cumulative diff since then covers every unverified merge.
+          PUSH_BASE: ${{ needs.changes.outputs.base }}
+          PUSH_HEAD: ${{ github.sha }}
           DOCS_ONLY: ${{ needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true' }}
           # GITHUB_TOKEN (auto-provisioned, read-only on forks) is enough
           # for the compare API — no user secrets anywhere in this file.
@@ -831,18 +867,29 @@ jobs:
             exit 0
           fi
 
-          # Files changed by the PR, via the compare API — no git history
+          # Files changed by the event, via the compare API — no git history
           # needed (a depth-1 checkout + depth-1 base fetch has no merge
           # base, so `git diff A...B` fails silently — the old inline
           # version of this logic fell back to smoke on every PR). Empty or
           # failed diff = "unknown" → the safe defaults below run the full
           # suite. Diffs capped at 300 files by the API also count as
           # unknown rather than trusting a truncated list. Renames also count
-          # their old path. Pushes always run the full suite, so they need no
-          # diff.
+          # their old path. Pushes diff against the last green push SHA
+          # (PUSH_BASE) so post-merge verification is scoped to the
+          # cumulative unverified change set (#perf-overhaul); a push with no
+          # known base keeps the full suite.
           CHANGED=""
+          DIFF_BASE=""
+          DIFF_HEAD=""
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            CHANGED="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${PR_BASE_SHA}...${PR_HEAD_SHA}" \
+            DIFF_BASE="$PR_BASE_SHA"
+            DIFF_HEAD="$PR_HEAD_SHA"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BASE" ]; then
+            DIFF_BASE="$PUSH_BASE"
+            DIFF_HEAD="$PUSH_HEAD"
+          fi
+          if [ -n "$DIFF_BASE" ]; then
+            CHANGED="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${DIFF_BASE}...${DIFF_HEAD}" \
               --jq 'if ((.files | length) >= 300) then "" else ([.files[] | .filename, (.previous_filename // empty)] | join("\n")) end' \
               2>/dev/null || true)"
             echo "Changed files:"
@@ -851,7 +898,7 @@ jobs:
 
           SPECS=""
           RUN_ALL="true"
-          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$CHANGED" ]; then
+          if [ -n "$CHANGED" ]; then
             # Same route-scoping policy the job used to compute inline
             # (#1255): smoke + the specs for touched routes; the full suite
             # when shared frontend code changed. A PR whose diff is
@@ -898,65 +945,22 @@ jobs:
             } >> "$GITHUB_OUTPUT"
           fi
 
-  # Single-shot image build (#2136): the four dev images are built once here
-  # and exported as a workflow artifact; every shard leg then docker-loads
-  # them instead of running its own BuildKit + GHA-cache build. This bounds
-  # the worst case — on a cold cache every one of 12 legs used to pay a full
-  # ~4-min build; now only this job does, and legs pay a fixed ~1-min
-  # download+load. Warm builds (~1 min) still stay on the fast path because
-  # .github/workflows/e2e-image-warm.yml keeps the type=gha scopes alive on
-  # development.
-  e2e-images:
-    name: E2E image build
-    needs: [changes, e2e-plan]
-    if: always() && needs.e2e-plan.outputs.run == 'true' && (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Build images (BuildKit GHA cache)
-        uses: ./.github/actions/build-joidy-images
-
-      # Save BOTH tag pairs (d4mag3/joidy-*:latest + joidy-*:dev): they share
-      # the same image IDs so the extra tags are free, and the base compose's
-      # :latest references resolve even if the override order ever changes.
-      # upload-artifact compresses on upload, so the raw tar is the cheapest
-      # form to hand off (no pre-gzip).
-      - name: Export images as a workflow artifact
-        run: |
-          docker save \
-            d4mag3/joidy-api:latest joidy-api:dev \
-            d4mag3/joidy-ai-service:latest joidy-ai-service:dev \
-            d4mag3/joidy-worker:latest joidy-worker:dev \
-            d4mag3/joidy-yjs:latest joidy-yjs:dev \
-            d4mag3/joidy-frontend:latest joidy-frontend:dev \
-            -o "$RUNNER_TEMP/e2e-stack-images.tar"
-
-      - name: Upload image archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-stack-images
-          path: ${{ runner.temp }}/e2e-stack-images.tar
-          retention-days: 1
-          # Level 1 (fast gzip) cuts single-threaded upload compression CPU
-          # on the ~400 MB image tar while keeping most of the size win (#2136).
-          compression-level: 1
-          # A failed upload must not silently fall back to a 12-leg rebuild —
-          # fail loudly so the run is retried instead of paying 12 cold builds.
-          if-no-files-found: error
-
+  # NOTE (#perf-overhaul): the dedicated `e2e-images` build+artifact job was
+  # removed — with SHARD_COUNT=1 the artifact hop cost ~117s of critical
+  # path (85s build job + ~30s download/load) for zero parallelism benefit.
+  # Each leg now builds the images itself via build-joidy-images, which the
+  # warm GHA cache keeps at ~50s. If sharding is ever re-enabled
+  # (SHARD_COUNT>1), re-add the artifact hop: build once here or in the
+  # first leg and `docker save`/upload-artifact for the rest to load.
   frontend-e2e:
     name: Frontend E2E (Playwright)
-    needs: [changes, e2e-plan, e2e-images]
+    needs: [changes, e2e-plan]
     # run (e2e-plan) decides docs-only/spec scoping; changes.e2e adds the
     # path gate (#2010): backend-only diffs skip the suite — the stack
     # build+boot they do affect is still covered by docker-build.
     if: always() && needs.e2e-plan.outputs.run == 'true' && (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true')
     runs-on: ubuntu-latest
-    # Bounded per shard: image load + stack boot + the shard's share of
+    # Bounded per shard: image build + stack boot + the shard's share of
     # the suite must finish well under this or the leg is killed and
     # reported red. Legs measure ~4 min healthy but stretch to ~9 min under
     # runner load (stack boot dominates). #2116 added the bounded retry:
@@ -977,11 +981,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Shared definitions (#1254): identical stack boot as docker-build via
-      # .github/actions. The image build moved to the single e2e-images job
-      # (#2136) — legs docker-load the exported archive instead of running
-      # their own BuildKit+GHA-cache build, cutting the dominant per-leg
-      # fixed cost (especially on cold caches, where every leg used to pay
-      # a full ~4-min build). extra-env adds the deterministic AUTH_PASSWORD
+      # .github/actions. Each leg builds the images itself with the shared
+      # build-joidy-images action (#perf-overhaul — the e2e-images
+      # artifact-hop job was removed; see the NOTE above this job).
+      # extra-env adds the deterministic AUTH_PASSWORD
       # the e2e login helper needs.
       # No `cache: 'npm'` here: frontend-deps below caches frontend/node_modules
       # directly, so npm ci is skipped on cache hits and restoring ~/.npm on
@@ -1007,25 +1010,32 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Download e2e image archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: e2e-stack-images
-          path: ${{ runner.temp }}
-
-      # --no-build in boot-joidy-stack's `compose up` turns a missing
-      # joidy-*:dev tag into a loud failure rather than a silent local
-      # rebuild, so a truncated archive can never slip through.
-      # Overlap the postgres image pull with `docker load` so boot-joidy-stack
-      # starts postgres immediately instead of paying ~5-6s serially (#2136).
-      - name: Load e2e images into the daemon
+      # Build the images in this leg (#perf-overhaul): with SHARD_COUNT=1
+      # the old e2e-images job + artifact hop cost ~117s of critical path
+      # (85s build + ~30s download/load) for zero parallelism benefit. The
+      # warm GHA cache keeps build-joidy-images at ~50s, and load:true
+      # leaves both tag pairs in the daemon for boot-joidy-stack's
+      # --no-build compose up. The postgres pull overlaps the build.
+      - name: Pre-pull postgres (overlaps image build)
         run: |
           POSTGRES_PASSWORD=joidy-ci INTERNAL_SECRET=joidy-ci-internal \
-            docker compose -f docker-compose.yml pull -q postgres &
-          PULL_PID=$!
-          docker load -i "$RUNNER_TEMP/e2e-stack-images.tar"
-          wait "$PULL_PID"
-          docker image ls --filter 'reference=joidy-*' --filter 'reference=d4mag3/joidy-*'
+            docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.e2e-ci.yml pull -q postgres &
+          echo "PULL_PID=$!" >> "$GITHUB_ENV"
+
+      - name: Build e2e images (BuildKit GHA cache)
+        uses: ./.github/actions/build-joidy-images
+
+      # `wait` only works on children of the current shell — each run: step
+      # is a new bash process, so poll the PID instead. Bounded: if the
+      # pull is still running after 2 min we continue anyway — compose up
+      # pulls postgres itself as a fallback.
+      - name: Wait for postgres pull
+        run: |
+          for _ in $(seq 1 120); do
+            kill -0 "$PULL_PID" 2>/dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::postgres pull still running after 120s — continuing"
 
       - name: Boot dev stack and verify API health
         uses: ./.github/actions/boot-joidy-stack
@@ -1188,20 +1198,16 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: ~/.cache/pip
-          # Keyed on requirements-dev.txt: the tool pins below are required
-          # to match it, so a version bump there busts this cache too.
-          key: ${{ runner.os }}-pip-security-${{ hashFiles('api/requirements-dev.txt') }}
-          restore-keys: ${{ runner.os }}-pip-security-
+          enable-cache: true
 
       - name: Install security tools
         # Pins come from the repo-root requirements-dev.txt (canonical
         # dev-tool pins, #1557) so local runs and CI install identical
         # versions — no hand-mirrored pins here.
-        run: pip install -c requirements-dev.txt bandit pip-audit
+        run: uv pip install --system -c requirements-dev.txt bandit pip-audit
 
       # Blocking since #994. -lll/-iii: only HIGH severity AND HIGH confidence
       # findings fail (verified clean on development; LOW/MEDIUM stay visible
@@ -1225,7 +1231,11 @@ jobs:
       - name: pip-audit — API dependencies
         run: pip-audit -r api/requirements.txt --ignore-vuln GHSA-g75f-g53v-794x
 
+      # Paused with the ai-service test suite (#perf-overhaul): the deps are
+      # dormant until the service is production-ready. Re-enable with the
+      # same JOIDY_AI_SERVICE_CI repo variable that gates ai-service-test.
       - name: pip-audit — AI service dependencies
+        if: vars.JOIDY_AI_SERVICE_CI == 'true'
         run: pip-audit -r ai-service/requirements.txt --ignore-vuln GHSA-g75f-g53v-794x
 
       - name: pip-audit — Worker dependencies

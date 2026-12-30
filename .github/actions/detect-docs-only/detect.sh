@@ -48,9 +48,15 @@ if ! CHANGED="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE}...${HEAD}" \
   --jq "if (.status | IN(${STATUSES}[])) and ((.files | length) < 300)
         then .files[] | .filename, (.previous_filename // empty)
         else empty end")"; then
+  # Unknown diff => no trustworthy base: emit base empty so consumers fall
+  # back to full coverage instead of scoping against a guessed range.
+  BASE=""
   finish false "compare API failed"
 fi
-[ -n "$CHANGED" ] || finish false "diff is empty, truncated or not a fast-forward"
+if [ -z "$CHANGED" ]; then
+  BASE=""
+  finish false "diff is empty, truncated or not a fast-forward"
+fi
 
 printf 'Changed files:\n%s\n' "$CHANGED"
 if grep -qE "$CI_RE" <<< "$CHANGED"; then

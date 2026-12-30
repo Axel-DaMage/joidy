@@ -1,6 +1,6 @@
 # Scheduled e2e image & dependency cache warm-up (#2136).
 #
-# The e2e-images job and docker-build both build the four dev images with
+# docker-build and each frontend-e2e leg build the four dev images with
 # `type=gha` BuildKit caches scoped per service, and frontend-e2e restores
 # lockfile-keyed caches for frontend/node_modules and Playwright's chromium
 # binary. GitHub Actions cache entries are evicted after ~7 days without
