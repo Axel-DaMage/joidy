@@ -53,5 +53,6 @@ export const LOCALE_REGISTRY = [
   { code: 'es', label: 'Español', default: true, catalog: esCommon },
   { code: 'en', label: 'English', catalog: enCommon },
   // New locales go here — lazy by default:
+  { code: 'zh', label: '简体中文', loader: () => import('./zh/common.json') },
   // { code: 'pt', label: 'Português', loader: () => import('./pt/common.json') },
 ] as const satisfies readonly LocaleManifestEntry[];
