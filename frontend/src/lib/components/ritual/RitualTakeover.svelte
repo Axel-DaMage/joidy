@@ -244,7 +244,7 @@
     const plan = ctx.session?.previous_session?.plan;
     if (!plan) return [];
     return [
-      ...(plan.primary_goal_id !== undefined ? [plan.primary_goal_id] : []),
+      ...(plan.primary_goal_id != null ? [plan.primary_goal_id] : []),
       ...(plan.secondary_goal_ids ?? []),
       ...(plan.light_task_ids ?? []),
     ];

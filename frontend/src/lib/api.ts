@@ -1318,6 +1318,11 @@ export interface ContactWriteInput {
 
 export type RitualStartupStatus = 'pending' | 'in_progress' | 'completed' | 'skipped';
 
+/** #2510: `committed` requires a primary goal; `open` is the
+ * orientation-first escape valve — complete the Startup without one and
+ * commit later the same ritual day via `POST /ritual/startup/plan`. */
+export type RitualPlanMode = 'committed' | 'open';
+
 /** Canonical Startup step ids in pipeline order (`api/services/ritual_service.py`). */
 export type RitualStepId =
   | 'close_yesterday'
@@ -1329,7 +1334,11 @@ export type RitualStepId =
 
 /** The day's plan stored in `plan_json` (validated server-side on completion). */
 export interface RitualPlan {
-  primary_goal_id?: number;
+  /** #2510 — absent on rows written before plan modes existed (they behave
+   * as `committed`). */
+  plan_mode?: RitualPlanMode;
+  /** `null` on open-mode days that have not committed a plan yet. */
+  primary_goal_id?: number | null;
   secondary_goal_ids?: number[];
   light_task_ids?: number[];
   carry_over_goal_ids?: number[];
@@ -1353,6 +1362,9 @@ export interface RitualSession {
   skipped_at: string | null;
   closed_at: string | null;
   close_mode: 'manual' | 'auto' | null;
+  /** Derived server-side from `plan` (#2510): `null` until a plan exists;
+   * pre-#2510 rows report `'committed'`. */
+  plan_mode: RitualPlanMode | null;
   plan: RitualPlan | null;
   retro_line: string | null;
   created_at: string | null;
@@ -2966,13 +2978,22 @@ export const api = {
      * Startup is terminal. */
     startupStep: (step: RitualStepId, data?: Record<string, unknown>) =>
       req<RitualSession>('POST', '/ritual/startup/step', { step, ...(data ? { data } : {}) }),
-    /** Server-validated, idempotent completion of the Startup. The plan is
-     * required: a primary goal plus optional secondaries and light tasks. */
+    /** Server-validated, idempotent completion of the Startup. `committed`
+     * mode (default) requires a primary goal; `open` mode (#2510) completes
+     * without one so the plan can be committed later the same ritual day. */
     startupComplete: (plan: {
-      primary_goal_id: number;
+      plan_mode?: RitualPlanMode;
+      primary_goal_id?: number | null;
       secondary_goal_ids?: number[];
       light_task_ids?: number[];
     }) => req<RitualSession>('POST', '/ritual/startup/complete', { plan }),
+    /** Commit a plan on today's open-mode session (#2510): open → committed.
+     * Idempotent — a committed day ignores further calls. */
+    commitPlan: (plan: {
+      primary_goal_id: number;
+      secondary_goal_ids?: number[];
+      light_task_ids?: number[];
+    }) => req<RitualSession>('POST', '/ritual/startup/plan', { plan }),
     /** "Skip today" — unlocks the app; a "Do Startup" entry stays available
      * until completed or the ritual day rolls over. */
     startupSkip: () => req<RitualSession>('POST', '/ritual/startup/skip'),
