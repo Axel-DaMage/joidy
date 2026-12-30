@@ -491,6 +491,11 @@
       "objectivesFolder": "Carpeta de objetivos",
       "skillsFolder": "Carpeta de habilidades",
       "dailyPlaceholder": "Ejemplo/Daily",
+      "dailyDateFormat": "Formato de fecha de notas diarias",
+      "dailyDateFormatHint": "Preset usado para el nombre de archivo y el título de las notas diarias. El `date:` del frontmatter siempre queda en ISO.",
+      "folderNewOption": "+ Nueva carpeta…",
+      "folderPickExisting": "Elegir existente",
+      "folderInvalid": "No es una ruta de carpeta válida dentro del vault.",
       "writeHint": "Joidy escribe sus archivos generados en las carpetas configuradas arriba. Las notas de usuario nunca se sobrescriben.",
       "directoryHint": "Ruta a tu vault desde tu `home`. Ej: `~/Documentos/notas/mi-vault`. Al guardar, `joidy up` expande `~` automáticamente.",
       "gitConditions": {

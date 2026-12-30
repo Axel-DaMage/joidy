@@ -188,6 +188,9 @@ _BOOL_RE = re.compile(r"(true|false|yes|no|0|1)", re.IGNORECASE)
 _APP_ENV_RE = re.compile(r"[a-z_]+")
 _TZ_RE = re.compile(r"[A-Za-z0-9_+/\-]+")  # IANA names: UTC, America/Santiago, Etc/GMT-3
 _CRON_RE = re.compile(r"[0-9*,/ -]+|@(hourly|daily|weekly|monthly|yearly|annually|reboot)")
+# Keep in sync with services.joidy_vault_writer.DAILY_NOTE_DATE_FORMATS —
+# importing it here would cycle through services.vault_paths (#2482).
+_DAILY_DATE_FORMAT_RE = re.compile(r"YYYY-MM-DD|DD-MM-YYYY|MM-DD-YYYY|DD/MM/YYYY|YYYYMMDD")
 _CORS_ORIGINS_RE = re.compile(r"[A-Za-z0-9_.:/, \-*]+")  # CSV origins, '*' wildcard
 _EMAIL_RE = re.compile(r"(mailto:)?[A-Za-z0-9_.@+\-]+")
 _PATH_START_RE = re.compile(r"[~/.\w]")  # paths must not start with '-' or shell metachars
@@ -271,6 +274,7 @@ _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     "LOG_DIR": _validate_path_value,
     "UPLOAD_DIR": _validate_path_value,
     "DAILY_NOTES_FOLDER": _validate_rel_folder_value,
+    "DAILY_NOTES_DATE_FORMAT": _regex_validator(_DAILY_DATE_FORMAT_RE, "a daily-note date format preset"),
     # URLs
     "OPENAI_BASE_URL": _validate_url_value,
     "OLLAMA_BASE_URL": _validate_url_value,

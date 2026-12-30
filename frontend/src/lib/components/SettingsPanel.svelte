@@ -21,6 +21,8 @@
   import { focusTrap } from '$lib/actions/focusTrap';
   import { enter } from '$lib/utils/motion';
   import { api } from '$lib/api';
+  import { get } from 'svelte/store';
+  import { isValidFolderPath } from '$lib/utils/onboardingPrefs';
   import { devMode } from '$lib/stores/settings';
   import { deferredPrompt, isAppInstalled } from '$lib/stores/pwa';
   import { isTauriRuntime } from '$lib/utils/tauri';
@@ -94,6 +96,7 @@
     gemini_api_key: '',
     obsidian_vault_path: '',
     daily_notes_folder: '',
+    daily_notes_date_format: 'YYYY-MM-DD',
     vault_inbox_folder: '',
     public_url: '',
     vault_objectives_folder: '',
@@ -165,6 +168,7 @@
         gemini_api_key: config.gemini_api_key || '',
         obsidian_vault_path: config.obsidian_vault_path || '',
         daily_notes_folder: config.daily_notes_folder || '',
+        daily_notes_date_format: config.daily_notes_date_format || 'YYYY-MM-DD',
         vault_inbox_folder: config.vault_inbox_folder || '',
         public_url: config.public_url || '',
         vault_objectives_folder: config.vault_objectives_folder || '',
@@ -224,6 +228,25 @@
       delete configToSave.git_sync_commit_interval;
       delete configToSave.git_sync_push_interval;
       delete configToSave.git_sync_merge_strategy;
+
+      // Managed vault folders (#2481): the pickers constrain choices to
+      // existing folders, but the custom-name input can still hold an invalid
+      // path — fail the save here the same way POST /config's
+      // validate_managed_folder check would (400) instead of persisting it.
+      // '' stays allowed for the clearable keys (inbox/daily reset).
+      for (const key of [
+        'daily_notes_folder',
+        'vault_objectives_folder',
+        'vault_skills_folder',
+        'vault_inbox_folder',
+      ]) {
+        const v = configToSave[key];
+        if (v !== undefined && v !== '' && !isValidFolderPath(v)) {
+          configMessage = 'Error: ' + get(t)('settings.vault.folderInvalid');
+          configSaving = false;
+          return;
+        }
+      }
 
       const result = await api.config.update(configToSave);
       configuredKeys = Object.entries(systemConfig)

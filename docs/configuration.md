@@ -207,6 +207,7 @@ Estos límites evitan que una sola petición agote la cuota de proveedores de pa
 |----------|-----------|---------|------------------------------------------|
 | `OBSIDIAN_VAULT_PATH` | Sí | `~/Documentos/notas/mi-vault` | Ruta en el host al vault de Obsidian (ver Sección 2.1). |
 | `DAILY_NOTES_FOLDER` | No | `Diario` | Carpeta relativa al vault donde se generan notas diarias. |
+| `DAILY_NOTES_DATE_FORMAT` | No | `YYYY-MM-DD` | Preset de formato de fecha para el nombre de archivo y el título de las notas diarias: `YYYY-MM-DD`, `DD-MM-YYYY`, `MM-DD-YYYY`, `DD/MM/YYYY` o `YYYYMMDD`. |
 | `VAULT_OBJECTIVES_FOLDER` | No | `Objetivos` | Carpeta relativa al vault para los archivos gestionados de objetivos. |
 | `VAULT_SKILLS_FOLDER` | No | `Habilidades` | Carpeta relativa al vault para el resumen generado de habilidades. |
 | `OBSIDIAN_WEBHOOK_SECRET` | No | *(vacío)* | Secreto opcional para validar llamadas a `/webhook/obsidian` (header `X-Webhook-Secret`). Recomendado si expones la API fuera de localhost. |

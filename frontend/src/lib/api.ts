@@ -2582,6 +2582,7 @@ export const api = {
         gemini_api_key: string | null;
         obsidian_vault_path: string | null;
         daily_notes_folder: string | null;
+        daily_notes_date_format: string | null;
         vault_objectives_folder: string | null;
         vault_skills_folder: string | null;
         github_username: string | null;
@@ -2609,6 +2610,7 @@ export const api = {
       gemini_api_key?: string;
       obsidian_vault_path?: string;
       daily_notes_folder?: string;
+      daily_notes_date_format?: string;
       vault_inbox_folder?: string;
       public_url?: string;
       vault_objectives_folder?: string;

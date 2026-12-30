@@ -20,7 +20,15 @@ from models.vault_git import VaultGitLink, VaultGitSyncState
 from pydantic import BaseModel, ConfigDict, Field
 from services.auth_service import verify_internal_token
 from services.http_client import internal_headers
-from services.joidy_vault_writer import restore_goals_from_vault, write_daily, write_objectives, write_skills
+from services.joidy_vault_writer import (
+    DAILY_DIR,
+    daily_note_date_patterns,
+    restore_goals_from_vault,
+    validate_managed_folder,
+    write_daily,
+    write_objectives,
+    write_skills,
+)
 from services.timezone_utils import get_logical_today
 from services.url_security import URLValidationError, validate_public_https_url
 from sqlalchemy.orm import Session
@@ -43,8 +51,14 @@ def trigger_write_daily(db: Session = Depends(get_db)) -> Any:
     except Exception as exc:
         logger.exception("Failed to write daily note to vault")
         raise HTTPException(status_code=503, detail="Vault not ready") from exc
-    folder = settings.daily_notes_folder or "Diario"
-    return {"status": "ok" if ok else "no_vault", "file": f"{folder}/{get_logical_today().isoformat()}.md"}
+    # Report the RESOLVED folder + filename actually used (#2481, #2482):
+    # invalid persisted values fall back to the managed defaults inside
+    # write_daily, so echoing the raw setting would point clients at a file
+    # that was never written.
+    folder = validate_managed_folder(settings.daily_notes_folder, DAILY_DIR)
+    filename_pattern, _title_pattern = daily_note_date_patterns()
+    filename = f"{get_logical_today().strftime(filename_pattern)}.md"
+    return {"status": "ok" if ok else "no_vault", "folder": folder, "file": f"{folder}/{filename}"}
 
 
 @router.post("/write-objectives")

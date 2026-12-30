@@ -38,6 +38,7 @@ from services.joidy_vault_writer import (
     OBJECTIVES_DIR,
     _frontmatter_scalar,
     _parse_goal_content,
+    daily_note_date_patterns,
     delete_goal_file,
     get_objectives_dir,
     get_vault_path,
@@ -45,6 +46,7 @@ from services.joidy_vault_writer import (
     restore_goals_from_vault,
     slugify,
     update_goal_file,
+    validate_managed_folder,
     write_daily,
     write_goal_file,
     write_objectives,
@@ -60,11 +62,13 @@ class VaultWriterTestBase(unittest.TestCase):
         self._orig_daily = settings.daily_notes_folder
         self._orig_objectives = settings.vault_objectives_folder
         self._orig_skills = settings.vault_skills_folder
+        self._orig_date_format = settings.daily_notes_date_format
         self._tmpdir = tempfile.TemporaryDirectory()
         settings.obsidian_vault_path = self._tmpdir.name
         settings.daily_notes_folder = "Diario"
         settings.vault_objectives_folder = OBJECTIVES_DIR
         settings.vault_skills_folder = "Habilidades"
+        settings.daily_notes_date_format = "YYYY-MM-DD"
 
         self.engine = create_engine("sqlite:///:memory:")
         Base.metadata.create_all(self.engine)
@@ -86,6 +90,7 @@ class VaultWriterTestBase(unittest.TestCase):
         settings.daily_notes_folder = self._orig_daily
         settings.vault_objectives_folder = self._orig_objectives
         settings.vault_skills_folder = self._orig_skills
+        settings.daily_notes_date_format = self._orig_date_format
         self._tmpdir.cleanup()
         self.engine.dispose()
 
@@ -350,6 +355,86 @@ class WriteDailyTest(VaultWriterTestBase):
         settings.obsidian_vault_path = ""
         with self.Session() as db:
             self.assertFalse(write_daily(db))
+
+
+class ValidateManagedFolderTest(unittest.TestCase):
+    """#2481 — invalid persisted values still resolve to the safe default,
+    but the fallback must now be loud so a hand-edited .env is diagnosable."""
+
+    def test_valid_value_passes_through(self) -> None:
+        self.assertEqual(validate_managed_folder("Areas/Diario", "Diario"), "Areas/Diario")
+
+    def test_blank_falls_back_without_warning(self) -> None:
+        with self.assertNoLogs("services.joidy_vault_writer", level="WARNING"):
+            self.assertEqual(validate_managed_folder("", "Diario"), "Diario")
+            self.assertEqual(validate_managed_folder(None, "Diario"), "Diario")
+
+    def test_invalid_falls_back_with_warning(self) -> None:
+        for bad in ("/etc", "~/vault", "C:/vault", "../escape", "a//b", ".hidden", "bad:name"):
+            with self.subTest(bad=bad):
+                with self.assertLogs("services.joidy_vault_writer", level="WARNING") as logs:
+                    self.assertEqual(validate_managed_folder(bad, "Diario"), "Diario")
+                self.assertTrue(any("Invalid managed vault folder" in line for line in logs.output))
+
+
+class DailyNoteDateFormatTest(VaultWriterTestBase):
+    """#2482 — ``daily_notes_date_format`` drives the daily filename and H1
+    through a fixed preset→pattern map; frontmatter ``date:`` stays ISO."""
+
+    def _write(self, target: date = date(2025, 6, 15)) -> None:
+        with self.Session() as db:
+            self.assertTrue(write_daily(db, target_date=target))
+
+    def test_default_preset_keeps_iso_filename_and_long_title(self) -> None:
+        self._write()
+        path = Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md"
+        self.assertTrue(path.exists())
+        content = path.read_text(encoding="utf-8")
+        self.assertIn("# Daily Journal — June 15, 2025", content)
+        self.assertIn("date: 2025-06-15", content)
+
+    def test_dd_mm_yyyy_preset(self) -> None:
+        settings.daily_notes_date_format = "DD-MM-YYYY"
+        self._write()
+        path = Path(settings.obsidian_vault_path) / "Diario" / "15-06-2025.md"
+        self.assertTrue(path.exists())
+        content = path.read_text(encoding="utf-8")
+        self.assertIn("# Daily Journal — 15-06-2025", content)
+        self.assertIn("date: 2025-06-15", content)
+
+    def test_mm_dd_yyyy_preset(self) -> None:
+        settings.daily_notes_date_format = "MM-DD-YYYY"
+        self._write()
+        self.assertTrue((Path(settings.obsidian_vault_path) / "Diario" / "06-15-2025.md").exists())
+
+    def test_dd_slash_mm_yyyy_preset_keeps_filename_safe(self) -> None:
+        """``DD/MM/YYYY`` renders slashes only inside the H1 — the filename
+        stays filesystem-safe."""
+        settings.daily_notes_date_format = "DD/MM/YYYY"
+        self._write()
+        daily = Path(settings.obsidian_vault_path) / "Diario"
+        path = daily / "15-06-2025.md"
+        self.assertTrue(path.exists())
+        # No nested date directories may be created by the preset.
+        self.assertFalse((daily / "15").exists())
+        content = path.read_text(encoding="utf-8")
+        self.assertIn("# Daily Journal — 15/06/2025", content)
+
+    def test_yyyymmdd_preset(self) -> None:
+        settings.daily_notes_date_format = "YYYYMMDD"
+        self._write()
+        path = Path(settings.obsidian_vault_path) / "Diario" / "20250615.md"
+        self.assertTrue(path.exists())
+        self.assertIn("# Daily Journal — 20250615", path.read_text(encoding="utf-8"))
+
+    def test_invalid_preset_falls_back_with_warning(self) -> None:
+        settings.daily_notes_date_format = "%Y%m%d;%evil%"
+        with self.assertLogs("services.joidy_vault_writer", level="WARNING") as logs:
+            filename_pattern, _ = daily_note_date_patterns()
+        self.assertEqual(filename_pattern, "%Y-%m-%d")
+        self.assertTrue(any("Invalid daily_notes_date_format" in line for line in logs.output))
+        self._write()
+        self.assertTrue((Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").exists())
 
 
 class WriteSkillsTest(VaultWriterTestBase):
