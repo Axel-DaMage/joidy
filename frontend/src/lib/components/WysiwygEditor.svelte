@@ -214,17 +214,25 @@
         collabWsUrl
       );
 
-      // Auth params are rebuilt on every retry: y-websocket re-reads
-      // `provider.params` each time it opens a socket, so a rotated access
-      // token is picked up without rebuilding the provider (rebuilding would
-      // also detach the awareness instance CollaborationCaret is bound to).
+      // Auth material is rebuilt on every retry: y-websocket re-reads both
+      // `provider.params` (URL query) and `provider.protocols`
+      // (Sec-WebSocket-Protocol offers) each time it opens a socket, so a
+      // rotated access token is picked up without rebuilding the provider
+      // (rebuilding would also detach the awareness instance
+      // CollaborationCaret is bound to).
+      //
+      // The JWT travels as a `bearer` WebSocket subprotocol — putting it in
+      // the URL query leaked it into proxy/server access logs (#2488). Only
+      // non-credential metadata stays in the query string.
       const buildCollabParams = (): Record<string, string> => {
         const params: Record<string, string> = {};
-        const jwt = getToken();
-        if (jwt) params.token = jwt;
         if (shareToken) params.share_token = shareToken;
         params.name = localUser.name;
         return params;
+      };
+      const buildCollabProtocols = (): string[] => {
+        const jwt = getToken();
+        return jwt ? ['bearer', jwt] : [];
       };
 
       // Terminal closes: the server deliberately rejected the connection in
@@ -239,6 +247,7 @@
       onCollabStatusChange?.('connecting');
       provider = new WebsocketProvider(wsBase, String(noteId), ydoc, {
         params: buildCollabParams(),
+        protocols: buildCollabProtocols(),
         connect: true,
         resyncInterval: 5000,
         maxBackoffTime: COLLAB_MAX_BACKOFF_MS,
@@ -289,9 +298,10 @@
       // with exponential backoff. The old code destroyed it on the first
       // failure, permanently disabling live sync and collaborator presence
       // until the note was re-opened (#771). Here we only refresh the auth
-      // params so the next attempt carries a fresh JWT.
+      // material so the next attempt carries a fresh JWT.
       const onTransientFailure = () => {
         currentProvider.params = buildCollabParams();
+        currentProvider.protocols = buildCollabProtocols();
         onCollabStatusChange?.('offline');
       };
       currentProvider.on('connection-error', onTransientFailure);
@@ -300,7 +310,7 @@
       // Terminal close (see collabShouldReconnect): retrying with the same
       // credentials is pointless, but the session store may have rotated the
       // JWT — schedule a bounded set of reconnect attempts that each re-read
-      // the params. Pinning `shouldReconnect` to `false` makes every later
+      // the auth material. Pinning `shouldReconnect` to `false` makes every later
       // close emit `closed` too, so each retry is counted exactly once; a
       // successful sync restores the predicate.
       currentProvider.on('closed', () => {
@@ -315,6 +325,7 @@
           collabAuthRetryTimer = null;
           if (seededOffline) return;
           currentProvider.params = buildCollabParams();
+          currentProvider.protocols = buildCollabProtocols();
           currentProvider.connect();
         }, COLLAB_AUTH_RETRY_MS);
       });

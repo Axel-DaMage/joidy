@@ -14,6 +14,7 @@ interface MockProvider {
   handlers: Map<string, Array<(..._args: never[]) => void>>;
   awareness: unknown;
   params: Record<string, string>;
+  protocols: string[];
   shouldReconnect: (_event: { code?: number }) => boolean;
   wsconnected: boolean;
   connectCalls: number;
@@ -32,6 +33,7 @@ vi.mock('y-websocket', async () => {
     handlers = new Map<string, Array<(..._args: never[]) => void>>();
     awareness: InstanceType<typeof Awareness>;
     params: Record<string, string>;
+    protocols: string[];
     shouldReconnect: (_event: { code?: number }) => boolean = () => true;
     wsconnected = false;
     connectCalls = 0;
@@ -44,12 +46,14 @@ vi.mock('y-websocket', async () => {
       doc: YDoc,
       opts: {
         params?: Record<string, string>;
+        protocols?: string[];
         shouldReconnect?: (_event: { code?: number }) => boolean;
         connect?: boolean;
       } = {}
     ) {
       this.awareness = new Awareness(doc);
       this.params = opts.params ?? {};
+      this.protocols = opts.protocols ?? [];
       if (opts.shouldReconnect) this.shouldReconnect = opts.shouldReconnect;
       if (opts.connect !== false) this.connect();
       mockProviders.list.push(this);
@@ -223,20 +227,26 @@ describe('WysiwygEditor collab resilience (#771)', () => {
     expect(provider.destroyed).toBe(false);
   });
 
-  it('refreshes auth params on each failed attempt so a rotated JWT is picked up', async () => {
+  it('refreshes auth material on each failed attempt so a rotated JWT is picked up', async () => {
     renderCollab();
     await tick();
     const provider = mockProviders.list[0];
 
-    expect(provider.params.token).toBe('jwt-1');
+    // The JWT rides as a `bearer` Sec-WebSocket-Protocol offer and must never
+    // appear in the URL query params (#2488).
+    expect(provider.protocols).toEqual(['bearer', 'jwt-1']);
+    expect(provider.params.token).toBeUndefined();
 
     session.setToken('jwt-2');
     const paramsBefore = provider.params;
+    const protocolsBefore = provider.protocols;
     provider.emit('connection-close', { code: 1006 }, provider);
     await tick();
 
     expect(provider.params).not.toBe(paramsBefore);
-    expect(provider.params.token).toBe('jwt-2');
+    expect(provider.protocols).not.toBe(protocolsBefore);
+    expect(provider.protocols).toEqual(['bearer', 'jwt-2']);
+    expect(provider.params.token).toBeUndefined();
   });
 
   it('seeds local markdown and goes offline only after the grace window expires', async () => {
