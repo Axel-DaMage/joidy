@@ -236,7 +236,7 @@ jobs:
           # flakes hit v2.1.1 twice in a row) otherwise kills the whole job.
           # Retry each service independently with linear backoff — attaches
           # are idempotent, so a retry after a partial failure is safe.
-          for svc in api ai-service worker frontend; do
+          for svc in api ai-service worker frontend yjs; do
             ok=0
             for attempt in 1 2 3 4 5; do
               if attach_svc "$svc"; then

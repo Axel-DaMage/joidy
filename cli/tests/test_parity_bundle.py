@@ -369,7 +369,7 @@ def test_config_setup(invoke, api):
     request = api.records[-1]
     assert request.method == "POST"
     assert request.url.path == "/config/setup"
-    assert last_body(api) == {"auth_password": "s3cret", "obsidian_vault_path": "/vault"}
+    assert last_body(api) == {"auth_password": "s3cret", "vault_path": "/vault"}
     assert output_json(result)["status"] == "ok"
 
 

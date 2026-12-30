@@ -87,13 +87,18 @@ services:
       - ./api:/app
       - ./data/db:/data/db
       - ./data/uploads:/data/uploads
-      - ./.env:/app/.env
-      - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault
+      - ${JOIDY_ENV_FILE:-./.env}:/app/.env
+      - ${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-./data/vault}}:/vault
     environment:
       - APP_ENV=development
       - AI_SERVICE_ENABLED=true
+      # Container-internal vault mount point (#2492): JOIDY_VAULT_PATH feeds
+      # the API's settings.vault_path (OBSIDIAN_VAULT_PATH is the deprecated
+      # fallback), VAULT_PATH feeds the worker's own settings.vault_path —
+      # both point at the same /vault mount. The host-side path comes from
+      # the JOIDY_VAULT_PATH (legacy OBSIDIAN_VAULT_PATH) bind source above.
       - VAULT_PATH=/vault
-      - OBSIDIAN_VAULT_PATH=/vault
+      - JOIDY_VAULT_PATH=/vault
     # The ./api:/app bind mount shadows the image's pre-chowned /app/data/logs,
     # so this mkdir runs against the host checkout. With the host UID/GID match
     # above it now succeeds; keep it best-effort anyway so a stale root-owned
@@ -120,7 +125,7 @@ services:
     volumes:
       - ./ai-service:/app
       - ./data/db:/data/db
-      - ./.env:/app/.env:ro
+      - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
     command: uvicorn main:app --host 0.0.0.0 --port 8002 --reload
 
   worker:
@@ -144,11 +149,11 @@ services:
       - ./data/logs:/data/logs
       # Read-only like production and ai-service — the worker never writes
       # to .env (#1332); env writes go through the API's write_env().
-      - ./.env:/app/.env:ro
+      - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
       # Read-write like production — vault git sync (#768) pulls/checks out
       # remote changes into the vault when GIT_SYNC_ENABLED is on. Generated
       # file writes still go through the API's joidy_vault_writer (#1300).
-      - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:rw
+      - ${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-./data/vault}}:/vault:rw
     command: watchfiles "python main.py" /app
 
   yjs:

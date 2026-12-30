@@ -1,7 +1,7 @@
 # API Service
 
 FastAPI backend for Joidy — the main REST API that handles notes, tags, goals,
-skills, gamification, auth, and Obsidian sync. Runs on **port 8000**.
+skills, gamification, auth, and vault sync. Runs on **port 8000**.
 
 ## Tech Stack
 

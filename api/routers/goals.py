@@ -421,7 +421,7 @@ def create_goal(data: GoalCreate, db: Session = Depends(get_db)) -> Any:
     db.commit()
     db.refresh(goal)
 
-    # Vault write is a side effect only — a missing or unwritable Obsidian
+    # Vault write is a side effect only — a missing or unwritable
     # vault must not 500 the request; the goal row stands on its own and
     # ``source_path`` simply stays unset (#1478).
     try:

@@ -32,13 +32,16 @@ from .commands.goals import goals_app
 from .commands.import_cmd import import_app
 from .commands.inbox import inbox_app
 from .commands.integrations import integrations_app
+from .commands.metrics import metrics as metrics_cmd
 from .commands.mood import mood_app
 from .commands.notes import notes_app
 from .commands.planning import planning_app
+from .commands.push import push_app
 from .commands.ritual import ritual_app
 from .commands.skills import skills_app
 from .commands.streaks import streaks_app
 from .commands.sync import sync_app
+from .commands.system_power import power_app
 from .commands.tags import tags_app
 from .commands.upload import upload_app
 from .commands.vault import vault_app
@@ -79,12 +82,17 @@ app.add_typer(planning_app, name="planning")
 app.add_typer(mood_app, name="mood")
 app.add_typer(folders_app, name="folders")
 app.add_typer(upload_app, name="upload")
+app.add_typer(push_app, name="push")
 app.add_typer(analytics_app, name="analytics")
 app.add_typer(export_app, name="export")
 app.add_typer(import_app, name="import")
+app.command("metrics")(metrics_cmd)
 
 system_app = typer.Typer(help="Manage the Docker stack (delegated to scripts/joidy.sh).", no_args_is_help=True)
 app.add_typer(system_app, name="system")
+# API-side power management (/system/power) — distinct from the `sleep`/`wake`
+# passthroughs below, which drive joidy.sh Docker hibernation.
+system_app.add_typer(power_app, name="power")
 
 # Meta commands live at the top level: `joidy commands`, `joidy completion`.
 app.command("commands")(meta_mod.commands)

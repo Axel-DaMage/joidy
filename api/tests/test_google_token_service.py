@@ -347,6 +347,75 @@ class GetValidAccessTokenTest(GoogleTokenTestBase):
             self.assertIsNone(result)
 
 
+class RefreshRaceTest(GoogleTokenTestBase):
+    """#2272: concurrent refreshes of the shared ``google_tokens`` row
+    serialize under ``_grant_lock`` — exactly one provider call and one
+    consistent persisted credential, mirroring the #2143 precedent."""
+
+    def _run(self, coro):
+        return asyncio.new_event_loop().run_until_complete(coro)
+
+    def setUp(self) -> None:
+        super().setUp()
+        gts_module._grant_revoked = False
+
+    def tearDown(self) -> None:
+        gts_module._grant_revoked = False
+        super().tearDown()
+
+    def test_concurrent_refresh_serializes_and_refreshes_once(self) -> None:
+        with self.Session() as db:
+            store_tokens(db, access_token="old", refresh_token="my-refresh", expires_in=-100)
+
+        calls = 0
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {"access_token": "fresh-token", "expires_in": 3600}
+
+        async def gated_post(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            entered.set()
+            # Hold the race window open deterministically: the sibling queues
+            # on ``_grant_lock`` while the provider call is gated (#2332).
+            await release.wait()
+            return mock_response
+
+        client = MagicMock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=None)
+        client.post = AsyncMock(side_effect=gated_post)
+
+        async def run_both():
+            # Two request sessions, like two real concurrent requests.
+            with self.Session() as db1, self.Session() as db2:
+                first = asyncio.ensure_future(get_valid_access_token(db1))
+                second = asyncio.ensure_future(get_valid_access_token(db2))
+                await entered.wait()
+                # One loop turn lets the sibling reach the lock; the
+                # assertions hold either way (fresh-row reuse on the loser).
+                await asyncio.sleep(0)
+                release.set()
+                return await asyncio.gather(first, second)
+
+        with patch("services.google_token_service.http_client", return_value=client):
+            results = self._run(run_both())
+
+        # The loser waited on the grant lock, re-read the row and reused the
+        # winner's fresh token — no second provider call.
+        self.assertEqual(results, ["fresh-token", "fresh-token"])
+        self.assertEqual(calls, 1)
+
+        # One consistent persisted credential.
+        with self.Session() as db:
+            row = get_stored_token(db)
+            assert row is not None
+            self.assertEqual(row.access_token, "fresh-token")
+
+
 class InvalidGrantLatchTest(GoogleTokenTestBase):
     """#2483: Google ``invalid_grant`` means the refresh token is dead
     forever — latch it so status reports reauth and no further calls hammer

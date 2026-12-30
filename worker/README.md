@@ -1,7 +1,7 @@
 # Worker Service
 
 Python asyncio background worker for Joidy. Runs four supervised tasks:
-Obsidian vault syncing, daily generated-file triggers, periodic Google
+Vault syncing (e.g. an Obsidian vault), daily generated-file triggers, periodic Google
 Calendar sync, and vault Git sync (`git_sync`, #768 — auto-commit/push/pull
 against a linked GitHub repo; a no-op unless `GIT_SYNC_ENABLED=true`). The
 worker uses an HTTP-only model against the `api` service
@@ -22,7 +22,7 @@ internal compose network only, no host port is published (#1277).
 
 - Docker + Docker Compose (recommended)
 - Or Python 3.12 with `requirements-dev.txt` for local dev (`requirements.txt` is runtime-only; the dev file adds pytest/ruff/mypy for tests and lint)
-- `OBSIDIAN_VAULT_PATH` pointing to a host vault (mounted read-write at `/vault` since #768 — vault git sync writes `.git`, checkouts and `.gitignore` into it)
+- `JOIDY_VAULT_PATH` pointing to a host vault (mounted read-write at `/vault` since #768 — vault git sync writes `.git`, checkouts and `.gitignore` into it)
 - The `api` service must be reachable at `API_URL` (default `http://api:8000`)
 
 ## Development
@@ -48,8 +48,9 @@ and [`docs/worker.md`](../docs/worker.md) for the full list — do not duplicate
 - `API_URL` — base URL of the `api` service (default `http://api:8000`)
 - `INTERNAL_API_TOKEN` — dedicated service token for worker → API auth
   (`Authorization: Bearer`; required when `APP_ENV=production`)
-- `OBSIDIAN_VAULT_PATH` — host path to the Obsidian vault (supports `~`, expanded by `joidy up`;
-  mounted read-write `:rw` at `/vault` inside the container since #768, read/watched by the worker via `VAULT_PATH`)
+- `JOIDY_VAULT_PATH` — host path to the vault (supports `~`, expanded by `joidy up`;
+  mounted read-write `:rw` at `/vault` inside the container since #768, read/watched by the worker via `VAULT_PATH`;
+  `OBSIDIAN_VAULT_PATH` is the deprecated pre-#2492 name, still read as fallback)
 - `CALENDAR_SYNC_INTERVAL` — seconds between Google Calendar sync triggers (default `900`)
 - `USER_TIMEZONE` / `RITUAL_DAY_CUTOFF_HOUR` — user-local timezone (default `UTC`) and
   rollover hour (default `4`) for scheduling daily generated-file triggers
@@ -127,7 +128,7 @@ worker/
 │   ├── joidy_daily_writer.py   Startup + ritual-day cutoff vault-write trigger
 │   └── calendar_sync.py        Periodic Google Calendar sync trigger (#1134)
 ├── watchers/               Filesystem watchers
-│   ├── vault_watcher.py        Obsidian vault watcher (watchfiles.awatch + PersistentEventLog)
+│   ├── vault_watcher.py        Vault watcher (watchfiles.awatch + PersistentEventLog)
 │   └── git_sync_watcher.py     Vault Git Sync watcher (#768)
 ├── services/                 Git sync internals
 │   ├── git_service.py          Git ops on the vault (clone/pull/push/adopt_existing)

@@ -1,4 +1,4 @@
-"""Integration tests for Obsidian vault watcher sync (#12).
+"""Integration tests for vault watcher sync (#12).
 
 Simulates filesystem writes (create/modify/delete) against a temporary vault
 directory and verifies the watcher's event consumer calls the API correctly.
@@ -117,7 +117,7 @@ async def _run_consumer_once(queue, client, *, vault=None, debounce=0.05, flush=
 
 
 class TestVaultFilesystemMock(unittest.TestCase):
-    """Requirement: Mock del filesystem de Obsidian (directorio /vault temporal)."""
+    """Requirement: Mock del filesystem del vault (directorio /vault temporal)."""
 
     def test_temp_vault_create_and_read(self):
         with tempfile.TemporaryDirectory() as vault:
@@ -345,7 +345,7 @@ class TestVaultDebounce(unittest.IsolatedAsyncioTestCase):
             _write_md(md, "Rapid", "v1")
 
             queue = asyncio.Queue()
-            # Simulate Obsidian writing rapidly: added, modified, modified.
+            # Simulate an editor writing rapidly: added, modified, modified.
             await queue.put(VaultEvent(path=str(md), change_type=Change.added))
             await queue.put(VaultEvent(path=str(md), change_type=Change.modified))
             await queue.put(VaultEvent(path=str(md), change_type=Change.modified))

@@ -27,6 +27,7 @@
   import NotificationCenter from '$lib/components/NotificationCenter.svelte';
   import GoogleReconnectBanner from '$lib/components/GoogleReconnectBanner.svelte';
   import { initGoogleSessionWatch } from '$lib/stores/googleSession';
+  import { initIntegrationHealthWatch } from '$lib/stores/integrationHealth';
   import { isAuthenticated } from '$lib/stores/session';
   import { appHeaderTabs } from '$lib/stores/appHeader';
   import {
@@ -332,6 +333,10 @@
     // consent refresh tokens die after ~7 days) and raises the reconnect
     // banner consumed by <GoogleReconnectBanner />.
     const cleanupGoogleSession = initGoogleSessionWatch();
+    // Integration health watch (#2515): holds the backend sweep's
+    // per-provider snapshot, toasts once per degradation episode and feeds
+    // the persistent disconnected indicators.
+    const cleanupIntegrationHealth = initIntegrationHealthWatch();
     // Stale-chunk recovery (#1459): a deploy replaces hashed bundles while
     // open tabs still request the old ones — auto-reload once, then prompt.
     const cleanupChunkRecovery = initChunkErrorRecovery();
@@ -392,6 +397,7 @@
       cleanupTodayData();
       if (cleanupOfflineSync) cleanupOfflineSync();
       cleanupGoogleSession();
+      cleanupIntegrationHealth();
       cleanupChunkRecovery();
       if (cleanupUsage) cleanupUsage();
       if ($isAuthenticated) {

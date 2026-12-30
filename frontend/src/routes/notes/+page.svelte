@@ -302,9 +302,9 @@
     api.config
       .get()
       .then((config) => {
-        $vaultPath = (config.obsidian_vault_path || '').trim();
+        $vaultPath = (config.vault_path || '').trim();
         $dailyNotesConfigured = Boolean(
-          config.obsidian_vault_path?.trim() && config.daily_notes_folder?.trim()
+          config.vault_path?.trim() && config.daily_notes_folder?.trim()
         );
       })
       .catch(() => {
