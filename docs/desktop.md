@@ -134,8 +134,12 @@ Introducido por #2531 : Joidy Desktop puede vivir en la bandeja del sistema en
 lugar de cerrarse con la ventana — los servicios locales (API, IA, worker,
 base de datos) siguen activos y la app se reabre al instante.
 
-- **Cerrar la ventana** minimiza la app en la bandeja (comportamiento
-  « cerrar hacia la bandeja ») sin detener los servicios.
+El modo es **opt-in y está desactivado por defecto** : actívalo en
+*Ajustes → Escritorio → « Mantener en segundo plano »*. Sin el
+toggle, cerrar la ventana apaga la app con normalidad.
+
+- **Cerrar la ventana** (con el modo activado) minimiza la app en la bandeja
+  (comportamiento « cerrar hacia la bandeja ») sin detener los servicios.
 - **Clic en el icono** reabre la ventana.
 - **Salir por completo :** menú del icono de la bandeja → « Salir » — apaga
   los servicios y termina la app. Es la única forma de cerrar Joidy del todo
