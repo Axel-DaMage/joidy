@@ -25,6 +25,12 @@ class OllamaClient(BaseLLMClient, EmbeddingClient):
     def provider_name(self) -> str:
         return "ollama"
 
+    @property
+    def tool_capability(self) -> str:
+        # No native tool calling — the base-class JSON-mode fallback handles
+        # chat_with_tools by prompting the contract and parsing it (#2549).
+        return "json_mode"
+
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
             total = settings.embed_timeout if self._is_embedding else settings.llm_timeout

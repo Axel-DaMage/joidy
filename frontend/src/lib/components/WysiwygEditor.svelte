@@ -33,6 +33,7 @@
   } from '$lib/utils/markdown';
   import { attachmentHtml, uploadAttachment } from '$lib/utils/attachments';
   import { isAllowedLinkUrl } from '$lib/utils/markdownFormat';
+  import { editorPrefs } from '$lib/stores/editorPrefs';
   import { showNotification } from '$lib/stores/gamification';
   import { t } from 'svelte-i18n';
   import { get } from 'svelte/store';
@@ -511,7 +512,7 @@
       editorProps: {
         attributes: {
           class: 'tiptap-prose',
-          spellcheck: 'false',
+          spellcheck: String(get(editorPrefs).spellcheck),
         },
         handleKeyDown: (_view, event) => {
           if ((event.ctrlKey || event.metaKey) && event.key === 's') {
@@ -561,6 +562,12 @@
     if (editor && editor.isEditable !== !readOnly) {
       editor.setEditable(!readOnly, false);
     }
+  });
+
+  // Spellcheck is a synced pref (#2555) — flip the contenteditable attribute
+  // live so a Settings toggle applies without recreating the editor.
+  $effect(() => {
+    editor?.view.dom.setAttribute('spellcheck', String($editorPrefs.spellcheck));
   });
 
   // Sync external content changes (e.g. note switch in non-collab mode).
@@ -656,7 +663,9 @@
     outline: none;
     min-height: 300px;
     padding: 16px 20px;
-    font-size: 14px;
+    /* `--editor-font-size` is set on `.content-area` by the note editor's
+       pref plumbing (#2555); the fallback keeps other hosts unchanged. */
+    font-size: var(--editor-font-size, 14px);
     line-height: 1.7;
     color: var(--text-primary);
   }

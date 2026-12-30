@@ -206,10 +206,13 @@ describe('themeMode store (#1270)', () => {
     expect(localStorage.getItem('joidy-theme-mode')).toBeNull();
   });
 
-  it('showFrontmatter.set persists', () => {
+  it('showFrontmatter.set persists into the synced blob (#2556)', () => {
     showFrontmatter.set(true);
     expect(get(showFrontmatter)).toBe(true);
-    expect(localStorage.getItem('joidy-show-frontmatter')).toBe('true');
+    const blob = JSON.parse(localStorage.getItem('joidy-user-settings-v1')!);
+    expect(blob.editorUi.showFrontmatter).toBe(true);
+    // The retired standalone key is never written.
+    expect(localStorage.getItem('joidy-show-frontmatter')).toBeNull();
   });
 });
 

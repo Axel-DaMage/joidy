@@ -8,15 +8,39 @@ from alembic.config import Config
 from alembic.util.exc import CommandError
 from config import settings
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 logger = logging.getLogger(__name__)
 
 
+# Pool sizing (#2276): essentially every endpoint runs its sync SQLAlchemy
+# work on FastAPI's anyio threadpool (default limiter: 40 threads), so the
+# QueuePool — not the event loop — is the concurrency ceiling. The defaults
+# (pool_size=5 + max_overflow=10 → 15 connections) made bursts queue on pool
+# checkout for the 30s default timeout, surfacing as latency spikes and 500s.
+#
+# Sizing is PER UVICORN WORKER: the Dockerfile runs
+# ``--workers ${WEB_CONCURRENCY:-1}``, so total connections =
+# WEB_CONCURRENCY × (pool_size + max_overflow) = 1 × 40 by default, matching
+# the threadpool ceiling. Keep that product under Postgres'
+# max_connections=100 — the ai-service pool (10+10, #1584), worker and
+# migrations draw from the same budget. pool_timeout is lowered so an
+# exhausted pool fails fast (a saturated wait only produces hung requests).
+#
+# The kwargs are QueuePool-specific — the SQLite fallback used by some unit
+# tests (SingletonThreadPool/StaticPool) rejects them, so they only apply to
+# real Postgres URLs (same guard as ai-service, #1584).
+_pool_kwargs = (
+    {"pool_size": 20, "max_overflow": 20, "pool_timeout": 10}
+    if make_url(settings.database_url).get_backend_name() != "sqlite"
+    else {}
+)
 engine = create_engine(
     settings.database_url,
     pool_pre_ping=True,
     pool_recycle=3600,
+    **_pool_kwargs,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
