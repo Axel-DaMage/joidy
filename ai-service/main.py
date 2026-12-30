@@ -1345,7 +1345,7 @@ async def agent(req: AgentRequest) -> dict[str, Any]:
         detail = (
             f"Agent failed ({provider}: {type(exc).__name__})" if provider else f"Agent failed ({type(exc).__name__})"
         )
-        raise HTTPException(status_code=500, detail=detail)
+        raise HTTPException(status_code=500, detail=detail) from exc
 
 
 def _build_suggestions(user_message: str, ctx: ChatContext | None) -> list[str]:

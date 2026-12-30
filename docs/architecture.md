@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **39 módulos de routers** (32 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **46 sitios de llamada `app.include_router(...)`** (45 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **40 módulos de routers** (33 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **47 sitios de llamada `app.include_router(...)`** (46 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -188,6 +188,7 @@ La API registra **39 módulos de routers** (32 en `api/routers/` + 7 en `api/rou
 | `config` | `/config` | JWT en lectura/escritura; `/setup-status` y `/setup` públicas | Configuración del sistema y asistente inicial |
 | `notes` | `/notes` | `get_current_user_or_internal` | CRUD de notas, WikiLinks, tags y embeddings |
 | `collaboration` (`shared_router` + `router` + `internal_router`) | `/notes/shared`, `/notes`, `/internal/collab` | `get_current_user` en `router`; `shared_router` público por token de enlace; `internal_router` por `X-Internal-Secret`/token interno | Edición colaborativa Yjs: shares de notas, autorización WS y persistencia CRDT (#771) |
+| `internal_tools` | `/internal/agent-tools` | `X-Internal-Secret` por ruta (como `/internal/collab`) | Ejecución de herramientas del agente IA (solo lectura) desde ai-service (#2549) |
 | `vault` | `/vault` | `get_current_user_or_internal` | Estado y sincronización del vault Obsidian |
 | `folders` | `/folders` | `get_current_user` | Carpetas del vault |
 | `tags` | `/tags` | `get_current_user` | Gestión de tags y grafo de co-ocurrencias |
@@ -241,10 +242,10 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 32 routers + 7 de integraciones
+├── routers/                     # 33 routers + 7 de integraciones
 │   ├── achievements.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
 │   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
-│   ├── gamification.py, goals.py,
+│   ├── gamification.py, goals.py, internal_tools.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, vault_webhook.py,
 │   ├── personal_streaks.py, planning.py, push.py, ritual.py, shortlist.py,
 │   ├── skills.py, stats.py, sync.py, system.py, tags.py, telegram.py,
@@ -257,8 +258,8 @@ api/
 │       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 57 módulos de lógica de negocio + email_providers/
-│   ├── auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
+├── services/                    # 58 módulos de lógica de negocio + email_providers/
+│   ├── agent_tools.py, auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
