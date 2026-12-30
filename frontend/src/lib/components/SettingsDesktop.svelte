@@ -13,6 +13,7 @@
     TriangleAlert,
   } from '$lib/icons';
   import { isTauriRuntime } from '$lib/utils/tauri';
+  import { api } from '$lib/api';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
 
@@ -38,6 +39,15 @@
   let downloadPercent = $state<number | null>(null);
   let updateError = $state('');
 
+  // Close-to-tray (#2531): the persisted preference lives in
+  // /user-settings/desktop ({ closeToTray }), the live flag in the Tauri-side
+  // TrayState — they are synced on mount and on every toggle. `trayAvailable`
+  // gates the whole row: on a desktop without a status-notifier host (stock
+  // GNOME, minimal WMs) enabling it would be a one-way trap.
+  let trayAvailable = $state(false);
+  let closeToTray = $state(false);
+  let traySaving = $state(false);
+
   onMount(async () => {
     if (!isDesktop) return;
     serverUrl = window.location.origin;
@@ -46,7 +56,41 @@
     } catch (e) {
       logger.warn('Tauri getVersion() failed, keeping bundled version:', e);
     }
+    try {
+      const tray = await invoke<{ available: boolean; closeToTray: boolean }>(
+        'get_tray_state'
+      );
+      trayAvailable = tray.available;
+    } catch (e) {
+      logger.warn('Tauri get_tray_state failed:', e);
+    }
+    if (!trayAvailable) return;
+    try {
+      const stored = await api.userSettings.get<{ closeToTray?: boolean }>('desktop');
+      closeToTray = stored.value?.closeToTray === true;
+      // Push the persisted preference into the live Rust state so a window
+      // closed during this session honors it without another toggle.
+      await invoke('set_close_to_tray', { enabled: closeToTray });
+    } catch (e) {
+      logger.warn('Failed to load close-to-tray setting:', e);
+    }
   });
+
+  async function toggleCloseToTray() {
+    if (traySaving) return;
+    const next = !closeToTray;
+    closeToTray = next;
+    traySaving = true;
+    try {
+      await invoke('set_close_to_tray', { enabled: next });
+      await api.userSettings.set('desktop', { closeToTray: next });
+    } catch (e) {
+      closeToTray = !next;
+      logger.error('Failed to toggle close-to-tray:', e);
+    } finally {
+      traySaving = false;
+    }
+  }
 
   async function checkForUpdates() {
     updateState = 'checking';
@@ -195,6 +239,26 @@
     {#if updateError}
       <p class="hint error-detail">{updateError}</p>
     {/if}
+
+    {#if trayAvailable}
+      <div class="row">
+        <div class="row-label">
+          <span id="desktop-close-to-tray-label">{$t('settings.desktop.closeToTray')}</span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={closeToTray}
+          aria-labelledby="desktop-close-to-tray-label"
+          class={['switch-btn', { on: closeToTray }]}
+          disabled={traySaving}
+          onclick={toggleCloseToTray}
+        >
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+      <p class="hint">{$t('settings.desktop.closeToTrayHint')}</p>
+    {/if}
   </div>
 {/if}
 
@@ -251,6 +315,43 @@
     line-height: 1.6;
     margin: 8px 0 0;
   }
+
+  /* Switch idiom shared with SettingsVaultGit (#2531). */
+  .switch-btn {
+    position: relative;
+    width: 34px;
+    height: 18px;
+    padding: 2px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+    transition:
+      background var(--t-fast),
+      border-color var(--t-fast);
+    flex-shrink: 0;
+  }
+  .switch-btn.on {
+    background: var(--accent, var(--xp));
+    border-color: var(--accent, var(--xp));
+  }
+  .switch-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .switch-thumb {
+    display: block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--text-secondary);
+    transition: transform var(--t-fast);
+  }
+  .switch-btn.on .switch-thumb {
+    background: var(--bg);
+    transform: translateX(16px);
+  }
+
   .hint.error-detail {
     color: var(--error, #ef4444);
     overflow-wrap: anywhere;

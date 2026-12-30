@@ -486,7 +486,9 @@
       "downloadingPercent": "Downloading… {percent}%",
       "installed": "Update installed — restart to apply it",
       "restart": "Restart now",
-      "error": "Could not check for updates"
+      "error": "Could not check for updates",
+      "closeToTray": "Keep running in background",
+      "closeToTrayHint": "Closing the window keeps Joidy running in the system tray. Use the tray icon to show or quit the app."
     },
     "vault": {
       "inboxFolder": "Vault inbox folder",

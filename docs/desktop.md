@@ -77,6 +77,26 @@ JOIDY_SERVER_URL="http://192.168.1.10:3000" ./joidy_*.AppImage
 > las funciones privilegiadas desde el frontend (p. ej. "Buscar
 > actualizaciones" en Settings) no están disponibles.
 
+## Bandeja del sistema
+
+La app muestra un icono en la bandeja del sistema con un menú «Mostrar» /
+«Cerrar Joidy» (#2531). En Settings → Escritorio, el interruptor «Mantener en
+segundo plano» hace que cerrar la ventana la oculte en la bandeja en lugar de
+salir — los servicios locales siguen corriendo. Está desactivado por defecto
+y la preferencia persiste en `/user-settings/desktop`.
+
+«Cerrar Joidy» desde la bandeja detiene todos los servicios empaquetados
+antes de salir, igual que cerrar la ventana.
+
+En Linux el icono requiere un host StatusNotifierItem/AppIndicator en el
+escritorio: KDE Plasma, Cinnamon, XFCE y GNOME con la extensión AppIndicator
+lo soportan. En GNOME sin extensión (o en WMs mínimas) la app no muestra
+icono de bandeja y el interruptor no aparece — ocultar la ventana sin una
+vía para recuperarla dejaría los servicios huérfanos, así que el cierre
+sigue saliendo de la app. Al igual que el resto del IPC privilegiado, el
+interruptor tampoco está disponible cuando `JOIDY_SERVER_URL` apunta a un
+origen no loopback.
+
 ## Instalación
 
 Descarga el artefacto de tu plataforma desde

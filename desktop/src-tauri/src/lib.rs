@@ -5,6 +5,8 @@
 
 mod runtime;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tauri::Manager;
 
 /// Block SIGTERM/SIGINT on the main thread. This MUST run before Tauri builds
@@ -107,6 +109,8 @@ fn start_local_runtime(app: &tauri::App) -> tauri::Result<()> {
                 if app_handle.get_webview_window("main").is_none() {
                     // The window was closed while the services were booting —
                     // dropping the runtime stops them instead of orphaning.
+                    // `get_webview_window` also resolves hidden windows, so a
+                    // window parked in the tray (#2531) still counts as alive.
                     drop(services);
                     return;
                 }
@@ -145,6 +149,87 @@ fn configured_server_url() -> Option<tauri::Url> {
             None
         }
     }
+}
+
+/// Close-to-tray state (#2531).
+///
+/// `available` flips true only after the tray icon builds successfully — on
+/// a tray-less desktop (e.g. stock GNOME without an AppIndicator extension)
+/// it stays false so the `CloseRequested` handler can never `prevent_close`
+/// into a hidden window with no way back, which would strand the bundled
+/// services.
+///
+/// `close_to_tray` is the live user preference, toggled from the frontend
+/// via `set_close_to_tray`. Persistence lives server-side under
+/// `/user-settings/desktop`; the Rust side deliberately knows nothing about
+/// the database.
+#[derive(Default)]
+struct TrayState {
+    available: AtomicBool,
+    close_to_tray: AtomicBool,
+}
+
+/// Update the live close-to-tray flag. The frontend calls this on startup
+/// (to sync the persisted preference) and whenever the settings toggle
+/// flips.
+#[tauri::command]
+fn set_close_to_tray(enabled: bool, tray: tauri::State<'_, TrayState>) {
+    tray.close_to_tray.store(enabled, Ordering::Relaxed);
+}
+
+/// Report the tray runtime state so the settings UI can gate the toggle:
+/// `available: false` means the desktop has no status-notifier host and
+/// close-to-tray would be a one-way trap.
+#[tauri::command]
+fn get_tray_state(tray: tauri::State<'_, TrayState>) -> serde_json::Value {
+    serde_json::json!({
+        "available": tray.available.load(Ordering::Relaxed),
+        "closeToTray": tray.close_to_tray.load(Ordering::Relaxed),
+    })
+}
+
+/// Build the system tray icon with a Show / Quit menu (#2531).
+///
+/// The returned `TrayIcon` is intentionally dropped: Tauri keeps it alive
+/// in the app for the rest of the run. Callers decide whether a build
+/// failure is fatal — a tray-less desktop simply runs without one and
+/// `TrayState::available` stays false, which disables close-to-tray.
+#[cfg(desktop)]
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::{
+        menu::{MenuBuilder, MenuItemBuilder},
+        tray::TrayIconBuilder,
+    };
+
+    let show = MenuItemBuilder::with_id("show", "Show Joidy").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "Quit Joidy").build(app)?;
+    let menu = MenuBuilder::new(app).items(&[&show, &quit]).build()?;
+
+    let mut tray = TrayIconBuilder::new()
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            "quit" => {
+                // Same teardown as window close or an OS signal: stop the
+                // bundled sidecars before the event loop exits. The
+                // RunEvent::Exit handler calls stop() again — it is
+                // idempotent.
+                app.state::<runtime::RuntimeState>().stop();
+                app.exit(0);
+            }
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -187,10 +272,25 @@ pub fn run() {
     }
 
     builder
+        .invoke_handler(tauri::generate_handler![set_close_to_tray, get_tray_state])
         .setup(|app| {
             app.manage(runtime::RuntimeState::default());
+            app.manage(TrayState::default());
             #[cfg(unix)]
             spawn_shutdown_wait(app.handle().clone());
+            // Best-effort: a desktop without a status-notifier host must not
+            // abort startup — it just runs without a tray (#2531).
+            #[cfg(desktop)]
+            match build_tray(app) {
+                Ok(()) => {
+                    app.state::<TrayState>()
+                        .available
+                        .store(true, Ordering::Relaxed);
+                }
+                Err(error) => {
+                    eprintln!("joidy-desktop: system tray unavailable: {error}");
+                }
+            }
             let remote_url = configured_server_url();
             let target = if let Some(url) = remote_url {
                 url
@@ -218,10 +318,24 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
+        .on_window_event(|window, event| match event {
+            // Opt-in close-to-tray (#2531): only when the user enabled it AND
+            // the tray icon actually exists — preventing the close on a
+            // tray-less desktop would strand the bundled services behind a
+            // hidden window with no way to bring it back.
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                let tray = window.app_handle().state::<TrayState>();
+                if tray.available.load(Ordering::Relaxed)
+                    && tray.close_to_tray.load(Ordering::Relaxed)
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
                 window.app_handle().state::<runtime::RuntimeState>().stop();
             }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building joidy desktop")

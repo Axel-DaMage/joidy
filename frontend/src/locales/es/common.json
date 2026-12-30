@@ -486,7 +486,9 @@
       "downloadingPercent": "Descargando… {percent}%",
       "installed": "Actualización instalada — reinicia para aplicarla",
       "restart": "Reiniciar ahora",
-      "error": "No se pudo comprobar si hay actualizaciones"
+      "error": "No se pudo comprobar si hay actualizaciones",
+      "closeToTray": "Mantener en segundo plano",
+      "closeToTrayHint": "Al cerrar la ventana, Joidy sigue corriendo en la bandeja del sistema. Usa el icono de la bandeja para mostrar o cerrar la app."
     },
     "vault": {
       "inboxFolder": "Carpeta de Inbox del vault",
