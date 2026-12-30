@@ -539,6 +539,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/vault/write-skills` | JWT | Trigger Write Skills | — | — | — |
 | POST | `/vault/provision` | JWT | Materialize + seed the configured vault when it is missing or empty (#2491). | — | — | — |
 | POST | `/vault/restore-goals` | JWT | Restore goals from joidy_managed files in Objetivos/ (#504). | — | — | — |
+| GET | `/vault/doctor` | JWT | Validate the configured vault against the format spec (#2496). | — | — | — |
 | POST | `/vault/git/link` | JWT | Link a GitHub repo as the vault's git remote (#768). | — | `VaultGitLinkRequest` | (201) |
 | DELETE | `/vault/git/link` | JWT | Remove the vault's git link; the worker stops syncing on next check. | `vault_id` | — | — |
 | GET | `/vault/git/status` | JWT | Stored git-sync state (branch, ahead/behind, dirty, conflict). | `vault_id` | — | — |

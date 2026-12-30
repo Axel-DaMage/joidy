@@ -31,6 +31,7 @@ from services.joidy_vault_writer import (
 )
 from services.timezone_utils import get_logical_today
 from services.url_security import URLValidationError, validate_public_https_url
+from services.vault_doctor import run_vault_doctor
 from services.vault_provision import provision_vault
 from sqlalchemy.orm import Session
 
@@ -104,6 +105,21 @@ def trigger_restore_goals(db: Session = Depends(get_db)) -> Any:
     except Exception:
         logger.exception("Failed to restore goals from vault")
         raise HTTPException(status_code=503, detail="Vault not ready")
+
+
+@router.get("/doctor")
+def vault_doctor(db: Session = Depends(get_db)) -> Any:
+    """Validate the configured vault against the format spec (#2496).
+
+    Read-only health report: managed-folder resolution, orphan
+    ``joidy_managed``/``joidy_generated`` markers and managed sections, and
+    watcher-importable file counts — see ``docs/vault-format.md``.
+    """
+    try:
+        return run_vault_doctor(db)
+    except Exception as exc:
+        logger.exception("Vault doctor check failed")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
 
 
 # ── Vault Git Sync (#768) ────────────────────────────────────────────────

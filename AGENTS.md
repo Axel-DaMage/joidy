@@ -114,7 +114,7 @@ reverse-proxy/TLS or split-host collab deployments.
 main.py → routers/*.py → services/*.py → models/*.py
 ```
 - **routers/**: 32 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 6 more under `routers/integrations/`, Pydantic validation only
-- **services/**: 52 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_provision.py`, etc.)
+- **services/**: 52 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
 - **alembic/versions/**: 51 migration files (`make migrate`)
 - **tests/**: 140 test files (`api/tests/`, pytest with unittest-compatible fixtures)
@@ -125,6 +125,8 @@ Internal comms:
 - Worker → API: `http://api:8000`
 - Yjs → API: `http://api:8000` (`/internal/collab`, `X-Internal-Secret`)
 - Worker → Vault: reads `/vault` (host: `OBSIDIAN_VAULT_PATH`)
+
+The vault on-disk format (managed folders, `joidy_managed`/`joidy_generated` frontmatter, `<!-- joidy:begin/end -->` sections) is specified in `docs/vault-format.md` (#2496); `GET /vault/doctor` / `joidy vault doctor` validate a directory against it.
 
 ### AI Service (`ai-service/`)
 Factory pattern (`clients/`) for 6 providers (Gemini, OpenAI, Anthropic, Cohere, Ollama, OpenRouter). Endpoints (11): `/health`, `/metrics`, `/providers`, `/embed`, `/classify`, `/usage`, `/rag`, `/daily-recap`, `/plan-suggest`, `/cluster`, `/chat`. Tests in `ai-service/tests/`.
