@@ -251,30 +251,34 @@
 
     <!-- Connected mailboxes (#1659) — each account holds its own OAuth grant,
          sync cursor and watch registration. The block always renders once the
-         status fetch resolves so the user can add a mailbox in any state. -->
+         status fetch resolves so the user can add a mailbox in any state.
+         The block is the single bordered panel; rows are flat inside it with
+         hairline dividers (#2508), matching in-panel list treatments. -->
     <div class="accounts-block">
       <span class="watch-title">{$t('gmail.accounts.title')}</span>
       {#if accounts.length === 0}
         <span class="hint">{$t('gmail.accounts.none')}</span>
       {:else}
-        {#each accounts as account (account.id)}
-          <div class="account-row">
-            <span class="account-id">
-              <Mail size={11} />
-              <span class={['account-name', { inactive: !account.is_active }]}>{accountLabel(account)}</span>
-            </span>
-            <span class="account-side">
-              <span class={['intg-status', { on: account.is_active, off: !account.is_active }]}>
-                <span class="dot"></span>{account.is_active
-                  ? $t('gmail.accounts.active')
-                  : $t('gmail.accounts.inactive')}
+        <div class="account-list">
+          {#each accounts as account (account.id)}
+            <div class="account-row">
+              <span class="account-id">
+                <Mail size={11} />
+                <span class={['account-name', { inactive: !account.is_active }]}>{accountLabel(account)}</span>
               </span>
-              <button class="intg-btn ghost" onclick={() => void disconnectAccount(account)} disabled={busyAccountId !== null}>
-                {busyAccountId === account.id ? $t('gmail.accounts.disconnecting') : $t('gmail.accounts.disconnect')}
-              </button>
-            </span>
-          </div>
-        {/each}
+              <span class="account-side">
+                <span class={['intg-status', { on: account.is_active, off: !account.is_active }]}>
+                  <span class="dot"></span>{account.is_active
+                    ? $t('gmail.accounts.active')
+                    : $t('gmail.accounts.inactive')}
+                </span>
+                <button class="intg-btn ghost" onclick={() => void disconnectAccount(account)} disabled={busyAccountId !== null}>
+                  {busyAccountId === account.id ? $t('gmail.accounts.disconnecting') : $t('gmail.accounts.disconnect')}
+                </button>
+              </span>
+            </div>
+          {/each}
+        </div>
       {/if}
       <button class="intg-btn ghost" onclick={() => void connectAccount()} disabled={connectBusy}>
         {connectBusy ? $t('gmail.connecting') : $t('gmail.accounts.connect')}
@@ -420,23 +424,36 @@
     border-color: color-mix(in srgb, var(--xp, #c8a96e) 40%, transparent);
   }
 
+  /* The mailboxes list is ONE bordered panel (panel border standard); the
+     rows inside it are flat, separated by hairline dividers (#2508). */
   .accounts-block {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+  }
+
+  .account-list {
+    display: flex;
+    flex-direction: column;
   }
 
   /* Same row anatomy as the integration rows: icon + identity + status on the
-     left, action on the right, boxed per the panel standard. */
+     left, action on the right — flat inside the parent panel (#2508). */
   .account-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 6px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
+    padding: 7px 0;
+    border-bottom: 1px solid var(--border-light);
+  }
+
+  .account-row:last-child {
+    border-bottom: none;
   }
 
   .account-id {
