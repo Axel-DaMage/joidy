@@ -2,6 +2,7 @@ import { writable, derived } from 'svelte/store';
 import { browser } from '$app/env';
 import { DEFAULT_CLOCK_STYLE, isClockStyleId, type ClockStyleId } from '$lib/utils/clock';
 import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
+import { createSyncedBooleanStore } from '$lib/stores/editorPrefs';
 import { SESSION_RESET_EVENT } from './session';
 
 const COLORS_KEY = 'joidy-accent-colors';
@@ -516,11 +517,16 @@ function createBooleanStore(key: string, defaultValue: boolean = false) {
   };
 }
 
-export const showFrontmatter = createBooleanStore('joidy-show-frontmatter', false);
-export const showTrash = createBooleanStore('joidy-show-trash', true);
-export const showHiddenFiles = createBooleanStore('joidy-show-hidden', false);
+// Editor/notes UI prefs now live in the synced `joidy-user-settings-v1` blob
+// (#2556) — `createSyncedBooleanStore` folds the retired standalone
+// `joidy-show-frontmatter` / `joidy-hide-tags-line` / `joidy-show-trash` /
+// `joidy-show-hidden` keys into `editorUi.*` / `notesUi.*` on first read
+// (see migrateLegacyUiPrefs in utils/userSettings.ts).
+export const showFrontmatter = createSyncedBooleanStore('editorUi', 'showFrontmatter', false);
+export const showTrash = createSyncedBooleanStore('notesUi', 'showTrash', true);
+export const showHiddenFiles = createSyncedBooleanStore('notesUi', 'showHiddenFiles', false);
 export const use24HourClock = createBooleanStore('joidy-use-24h-clock', true);
-export const hideTagsLine = createBooleanStore('joidy-hide-tags-line', true);
+export const hideTagsLine = createSyncedBooleanStore('editorUi', 'hideTagsLine', true);
 
 // ── Clock style (#707) ───────────────────────────────────────────────────────
 // Persisted inside the shared `joidy-user-settings-v1` blob via userSettings
