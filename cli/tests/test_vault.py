@@ -72,6 +72,18 @@ def test_vault_commit_with_message(invoke, api):
     assert last_body(api) == {"message": "manual snapshot"}
 
 
+def test_vault_provision(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(
+        200, json={"status": "provisioned", "provisioned": True, "vault": "/vault", "seeded": ["0 - Inbox"]}
+    )
+    result = invoke("vault", "provision")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "POST"
+    assert req.url.path == "/vault/provision"
+    assert output_json(result)["status"] == "provisioned"
+
+
 def test_vault_op_error_propagates(invoke, api):
     api.respond["fn"] = lambda req: httpx.Response(503, json={"detail": "worker unreachable"})
     result = invoke("vault", "pull")

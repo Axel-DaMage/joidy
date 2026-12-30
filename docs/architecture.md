@@ -255,7 +255,7 @@ api/
 │       ├── google.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 51 módulos de lógica de negocio + email_providers/
+├── services/                    # 52 módulos de lógica de negocio + email_providers/
 │   ├── auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,

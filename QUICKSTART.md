@@ -45,9 +45,10 @@ joidy up            # genera .env con secretos y levanta los servicios
 ```
 
 La primera vez `joidy up` crea `~/.config/joidy/`, genera `SECRET_KEY` y demás
-secretos automáticamente, y abre `http://localhost:3000`. Edita
-`~/.config/joidy/.env` para añadir `GEMINI_API_KEY` (IA) u
-`OBSIDIAN_VAULT_PATH` (sync con tu vault).
+secretos automáticamente, y abre `http://localhost:3000`. El vault se
+auto-provisiona en `~/.local/share/joidy/data/vault` — no hay que crear nada a
+mano. Edita `~/.config/joidy/.env` para añadir `GEMINI_API_KEY` (IA) u
+`OBSIDIAN_VAULT_PATH` (solo si quieres sincronizar una carpeta existente).
 
 ## Opción 3 — Script de instalación (Linux / macOS)
 
@@ -94,8 +95,9 @@ usan `make setup` y `joidy up`. Si prefieres generarlos a mano:
 `openssl rand -hex 24` para `POSTGRES_PASSWORD` y `openssl rand -hex 32` para
 `INTERNAL_SECRET`.
 
-Edita `.env` antes de levantar si quieres IA o sync de vault (tabla abajo).
-Abre http://localhost:3000.
+Edita `.env` antes de levantar si quieres IA o apuntar a un vault existente
+(tabla abajo) — sin `OBSIDIAN_VAULT_PATH` Joidy provisiona `data/vault` con la
+estructura inicial en el primer arranque. Abre http://localhost:3000.
 
 ---
 
@@ -112,7 +114,7 @@ Abre http://localhost:3000.
 |----------|-------------|-------------|
 | `SECRET_KEY` | Firma de sesiones | Se autogenera en `joidy up` / `make setup` / `env_bootstrap.sh` |
 | `GEMINI_API_KEY` | IA (chat, embeddings, resúmenes) | No — sin ella la IA queda desactivada |
-| `OBSIDIAN_VAULT_PATH` | Ruta a tu vault de Obsidian | No — activa el sync de notas |
+| `OBSIDIAN_VAULT_PATH` | Ruta a un vault existente | No — sin ella Joidy usa su vault integrado auto-provisionado |
 | `GOOGLE_CLIENT_ID` / `SECRET` | Google propio (Gmail + scopes completos) | No — el cliente compartido cubre Calendar/Tasks/Contacts sin configurar nada |
 | `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN` | Otras integraciones | No |
 
@@ -166,7 +168,7 @@ Variables mínimas para desarrollo:
 | Variable | Descripción | Ejemplo |
 |----------|-------------|---------|
 | `SECRET_KEY` | Clave para firmar sesiones | `openssl rand -hex 32` |
-| `OBSIDIAN_VAULT_PATH` | Ruta absoluta a tu vault | `/home/usuario/Documents/Obsidian` |
+| `OBSIDIAN_VAULT_PATH` | Ruta a un vault existente (opcional — sin ella se usa `data/vault`) | `/home/usuario/Documents/Obsidian` |
 | `GEMINI_API_KEY` | API key de Google AI Studio | `...` |
 
 ## 2. Levantar los servicios

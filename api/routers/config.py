@@ -25,6 +25,7 @@ from services.joidy_vault_writer import (
     get_skills_dir,
     validate_managed_folder,
 )
+from services.vault_provision import provision_vault
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -696,6 +697,18 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     if vault_path:
         os.environ["OBSIDIAN_VAULT_PATH"] = vault_path
         settings.obsidian_vault_path = vault_path
+
+    # Zero-config vault (#2491): materialize + seed the vault when it is
+    # missing or empty — covers both the built-in internal vault (no
+    # OBSIDIAN_VAULT_PATH configured) and a fresh user-provided path. A
+    # non-empty vault is an existing user vault and is never touched.
+    # Best-effort: an unwritable path no-ops.
+    try:
+        provision_vault(db)
+    except Exception:
+        logger.exception("Vault provisioning failed during setup")
+
+    if vault_path:
         # Fresh vault → the managed inbox folder exists after setup without
         # any manual action (#1811). Best-effort: an unwritable path no-ops.
         inbox_service.ensure_inbox_folder(db)

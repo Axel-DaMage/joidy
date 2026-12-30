@@ -31,6 +31,7 @@ from services.joidy_vault_writer import (
 )
 from services.timezone_utils import get_logical_today
 from services.url_security import URLValidationError, validate_public_https_url
+from services.vault_provision import provision_vault
 from sqlalchemy.orm import Session
 
 from routers import websocket
@@ -79,6 +80,20 @@ def trigger_write_skills(db: Session = Depends(get_db)) -> Any:
         logger.exception("Failed to write skills file to vault")
         raise HTTPException(status_code=503, detail="Vault not ready") from exc
     return {"status": "ok" if ok else "no_vault"}
+
+
+@router.post("/provision")
+def trigger_provision_vault(db: Session = Depends(get_db)) -> Any:
+    """Materialize + seed the configured vault when it is missing or empty (#2491).
+
+    Idempotent and safe to call on demand: a non-empty vault is reported as
+    ``existing`` and never modified. See services/vault_provision.py.
+    """
+    try:
+        return provision_vault(db)
+    except Exception as exc:
+        logger.exception("Failed to provision vault")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
 
 
 @router.post("/restore-goals")

@@ -76,7 +76,7 @@ Todas las variables definidas en `.env.example` (activas y opcionales comentadas
 
 | Variable | Requerido | Default | Descripción e implicaciones de seguridad |
 |----------|-----------|---------|------------------------------------------|
-| `OBSIDIAN_VAULT_PATH` | Sí | `~/Documentos/notas/mi-vault` | Ruta en el host hacia tu bóveda de Obsidian. `joidy up` expande `~`; con `docker compose` directo usa una ruta absoluta. El worker necesita permisos de lectura (y escritura en carpetas gestionadas). |
+| `OBSIDIAN_VAULT_PATH` | No | `~/Documentos/notas/mi-vault` | Ruta en el host hacia una bóveda/carpeta existente que quieras sincronizar. Sin configurar (o con el placeholder) Joidy usa su vault integrado: `joidy up` lo crea bajo `JOIDY_DATA_DIR/vault` con la propiedad del usuario y la API siembra la estructura inicial en el primer arranque (#2491). `joidy up` expande `~`; con `docker compose` directo usa una ruta absoluta. El worker necesita permisos de lectura (y escritura en carpetas gestionadas). |
 | `POSTGRES_USER` | Sí | `joidy` | Usuario de PostgreSQL usado por el contenedor `postgres` y para construir `DATABASE_URL`. |
 | `POSTGRES_PASSWORD` | Sí | *(vacío)* | Contraseña de PostgreSQL. Genera un valor fuerte (`openssl rand -hex 24`). Solo se aplica en la inicialización del volumen (`initdb`); cambiarla después exige actualizar el usuario en PostgreSQL. |
 | `POSTGRES_DB` | Sí | `joidy` | Nombre de la base de datos compartida por los servicios que tienen `DATABASE_URL` (`api`, `ai-service`). El `worker` no toca Postgres: se comunica con el API por HTTP (#1542). |
@@ -205,7 +205,7 @@ Estos límites evitan que una sola petición agote la cuota de proveedores de pa
 
 | Variable | Requerido | Default | Descripción e implicaciones de seguridad |
 |----------|-----------|---------|------------------------------------------|
-| `OBSIDIAN_VAULT_PATH` | Sí | `~/Documentos/notas/mi-vault` | Ruta en el host al vault de Obsidian (ver Sección 2.1). |
+| `OBSIDIAN_VAULT_PATH` | No | `~/Documentos/notas/mi-vault` | Ruta en el host a un vault existente (ver Sección 2.1). Vacío/placeholder = vault integrado de Joidy, auto-provisionado (#2491). |
 | `DAILY_NOTES_FOLDER` | No | `Diario` | Carpeta relativa al vault donde se generan notas diarias. |
 | `DAILY_NOTES_DATE_FORMAT` | No | `YYYY-MM-DD` | Preset de formato de fecha para el nombre de archivo y el título de las notas diarias: `YYYY-MM-DD`, `DD-MM-YYYY`, `MM-DD-YYYY`, `DD/MM/YYYY` o `YYYYMMDD`. |
 | `VAULT_OBJECTIVES_FOLDER` | No | `Objetivos` | Carpeta relativa al vault para los archivos gestionados de objetivos. |

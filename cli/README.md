@@ -70,7 +70,7 @@ export JOIDY_TOKEN=<jwt>
 | `sync` | `status`, `conflicts`, `resolve`, `trigger` |
 | `gamification` | `status` (`stats`), `xp`, `history`, `ping`, `pomodoro`, `freeze`, `achievements`, `unlock` |
 | `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` |
-| `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `init-repo`, `conditions` (`get`/`set`/`reset`), `gitignore` (`get`/`set`), `write-daily`, `write-objectives`, `write-skills`, `restore-goals` |
+| `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `init-repo`, `conditions` (`get`/`set`/`reset`), `gitignore` (`get`/`set`), `write-daily`, `write-objectives`, `write-skills`, `restore-goals`, `provision` |
 | `inbox` | `ls` (`list`), `triage` |
 | `ritual` | `today`, `shortlist`, `step`, `complete`, `plan`, `skip`, `close` |
 | `focus` | `ls` (`list`), `start`, `event`, `finish`, `stats`, `rules` |
