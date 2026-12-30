@@ -370,6 +370,37 @@ describe('routes', () => {
   });
 });
 
+describe('light step gates (#2513)', () => {
+  it('emails auto-skips without a connected Gmail account', () => {
+    const admin = routeById('admin')!;
+    // Explicit `false` — the takeover's probe ran and found no mailbox.
+    expect(
+      applicableSteps(makeCtx({ gmailConnected: false }), admin).map((s) => s.id)
+    ).not.toContain('emails');
+    expect(
+      applicableSteps(makeCtx({ gmailConnected: true }), admin).map((s) => s.id)
+    ).toContain('emails');
+    // Unprobed ctx (undefined) stays optimistic — same fallback policy as
+    // the other optional-integration gates.
+    expect(applicableSteps(makeCtx(), admin).map((s) => s.id)).toContain('emails');
+  });
+
+  it('daily_note and emails never block progression', () => {
+    expect(step('daily_note').canContinue(makeCtx())).toBe(true);
+    expect(step('emails').canContinue(makeCtx())).toBe(true);
+    expect(step('emails').canContinue(makeCtx({ gmailConnected: false }))).toBe(true);
+  });
+
+  it('the emails gate cannot starve a route (admin tail still applies)', () => {
+    const admin = routeById('admin')!;
+    const ctx = makeCtx({ gmailConnected: false, primaryGoalId: 1 });
+    const ids = applicableSteps(ctx, admin).map((s) => s.id);
+    expect(ids).toContain('choose');
+    expect(ids).toContain('launch');
+    expect(ids).not.toContain('emails');
+  });
+});
+
 describe('resolvePlanMode', () => {
   it('open routes always complete open', () => {
     expect(resolvePlanMode(routeById('light')!, makeCtx({ primaryGoalId: 1 }))).toBe('open');

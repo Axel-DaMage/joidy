@@ -2941,12 +2941,21 @@
       "daily_note": {
         "label": "Daily note",
         "title": "Today's note",
-        "hint": "A scratchpad for the day — capture whatever you need."
+        "hint": "A scratchpad for the day — capture whatever you need.",
+        "exists": "Today's note is ready — {title}",
+        "pending": "It doesn't exist yet — open it to start writing.",
+        "notConfigured": "Daily notes aren't configured — opening takes you to Settings.",
+        "previewLabel": "Preview",
+        "open": "Open daily note"
       },
       "emails": {
         "label": "Emails",
         "title": "Morning mail",
-        "hint": "Triage what landed in your inbox overnight."
+        "hint": "Triage what landed in your inbox overnight.",
+        "unread": "{count, plural, one {# unread} other {# unread}}",
+        "noUnread": "Inbox is clear — nothing unread.",
+        "unknown": "See what's waiting in your inbox.",
+        "open": "Open Gmail"
       }
     },
     "routes": {
