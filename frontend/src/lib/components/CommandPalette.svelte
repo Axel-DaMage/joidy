@@ -15,6 +15,7 @@
   import { focusTrap } from '$lib/actions/focusTrap';
   import { ritualCloseAvailable } from '$lib/stores/ritual';
   import { CLOSE_DAY_REQUEST_EVENT } from './ritual/closeDay';
+  import { INSERT_TEMPLATE_EVENT } from '$lib/utils/templates';
 
   // Component-scoped timers: cleared on destroy so callbacks can't fire after
   // unmount (#1003).
@@ -132,6 +133,17 @@
       action: () => {
         // Same contract as goals: /streaks?new=1 opens the create modal.
         goto(resolve('/streaks?new=1'));
+      },
+    },
+    {
+      type: 'commandPalette.groups.actions',
+      title: 'commandPalette.items.insertTemplate',
+      icon: 'NotebookPen',
+      hint: 'commandPalette.items.insertTemplateHint',
+      action: () => {
+        // Consumed by a mounted NoteEditor (#2530): it opens the template
+        // picker and inserts the choice at the cursor.
+        window.dispatchEvent(new CustomEvent(INSERT_TEMPLATE_EVENT));
       },
     },
     {

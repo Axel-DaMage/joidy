@@ -2701,6 +2701,7 @@ export const api = {
         embedding_model: string | null;
         app_env: string | null;
         vault_inbox_folder: string | null;
+        vault_templates_folder: string | null;
         public_url: string | null;
         ritual_day_cutoff_hour: string | null;
         git_sync_enabled: string | null;
@@ -2715,6 +2716,7 @@ export const api = {
       daily_notes_folder?: string;
       daily_notes_date_format?: string;
       vault_inbox_folder?: string;
+      vault_templates_folder?: string;
       public_url?: string;
       vault_objectives_folder?: string;
       vault_skills_folder?: string;
@@ -2746,7 +2748,7 @@ export const api = {
       }>('POST', '/config', data),
     keys: () =>
       req<{
-        keys: { key: string; env_key: string; public: boolean; description: string }[];
+        keys: { key: string; env_key: string | null; public: boolean; description: string }[];
       }>('GET', '/config/keys'),
     gamification: () =>
       req<{
@@ -3142,6 +3144,12 @@ export const api = {
     exportRules: () => req<FocusRulesExportDto>('GET', '/focus/rules/export', undefined, { silent: true }),
     importRules: (payload: unknown) => req<FocusRuleSetDto>('POST', '/focus/rules/import', payload),
   },
+  vault: {
+    // Note templates (#2530): confined listing of the configured templates
+    // folder's .md files.
+    templates: (opts?: RequestOptions) =>
+      req<VaultTemplatesResponse>('GET', '/vault/templates', undefined, opts),
+  },
   vaultGit: {
     getConditions: (vaultId = 'default') =>
       req<GitSyncConditions>(
@@ -3269,6 +3277,16 @@ export interface GitSyncConditionsPatch {
 export interface VaultGitignoreResponse {
   content: string;
   exists: boolean;
+}
+
+export interface VaultTemplate {
+  name: string;
+  content: string;
+}
+
+export interface VaultTemplatesResponse {
+  folder: string;
+  templates: VaultTemplate[];
 }
 
 export interface VaultGitSchedule {

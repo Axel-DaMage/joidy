@@ -310,3 +310,30 @@ def test_vault_doctor_error_propagates(invoke, api):
     api.respond["fn"] = lambda req: httpx.Response(503, json={"detail": "Vault not ready"})
     result = invoke("vault", "doctor")
     assert result.exit_code != 0
+
+
+TEMPLATES_RESP = {
+    "folder": "Templates",
+    "templates": [
+        {"name": "daily", "content": "# {{date}}\n"},
+        {"name": "meeting", "content": "# Meeting {{title}}\n"},
+    ],
+}
+
+
+def test_vault_templates(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=TEMPLATES_RESP)
+    result = invoke("vault", "templates")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "GET"
+    assert req.url.path == "/vault/templates"
+    out = output_json(result)
+    assert out["folder"] == "Templates"
+    assert [t["name"] for t in out["templates"]] == ["daily", "meeting"]
+
+
+def test_vault_templates_error_propagates(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(401, json={"detail": "unauthorized"})
+    result = invoke("vault", "templates")
+    assert result.exit_code != 0

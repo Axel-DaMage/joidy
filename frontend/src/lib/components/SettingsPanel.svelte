@@ -102,6 +102,7 @@
     daily_notes_folder: '',
     daily_notes_date_format: 'YYYY-MM-DD',
     vault_inbox_folder: '',
+    vault_templates_folder: '',
     public_url: '',
     vault_objectives_folder: '',
     vault_skills_folder: '',
@@ -174,6 +175,7 @@
         daily_notes_folder: config.daily_notes_folder || '',
         daily_notes_date_format: config.daily_notes_date_format || 'YYYY-MM-DD',
         vault_inbox_folder: config.vault_inbox_folder || '',
+        vault_templates_folder: config.vault_templates_folder || '',
         public_url: config.public_url || '',
         vault_objectives_folder: config.vault_objectives_folder || '',
         vault_skills_folder: config.vault_skills_folder || '',
@@ -243,6 +245,7 @@
         'vault_objectives_folder',
         'vault_skills_folder',
         'vault_inbox_folder',
+        'vault_templates_folder',
       ]) {
         const v = configToSave[key];
         if (v !== undefined && v !== '' && !isValidFolderPath(v)) {

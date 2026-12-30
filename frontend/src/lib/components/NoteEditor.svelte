@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import 'highlight.js/styles/github-dark.css';
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
   import NoteTagsBar from './NoteTagsBar.svelte';
@@ -8,7 +8,13 @@
   import NoteTitleRow from './NoteTitleRow.svelte';
   import NoteShareModal from './NoteShareModal.svelte';
   import PromptDialog from './PromptDialog.svelte';
+  import TemplatePicker from './TemplatePicker.svelte';
   import type { CollabStatus, CollabUser } from '$lib/utils/collab';
+  import {
+    INSERT_TEMPLATE_EVENT,
+    applyTemplateVars,
+    type VaultTemplate,
+  } from '$lib/utils/templates';
   import { fetchAISuggestions } from '$lib/stores/notes';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
   import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
@@ -308,6 +314,12 @@
     }
   });
 
+  onMount(() => {
+    const openTemplatePicker = () => (templatePickerOpen = true);
+    window.addEventListener(INSERT_TEMPLATE_EVENT, openTemplatePicker);
+    return () => window.removeEventListener(INSERT_TEMPLATE_EVENT, openTemplatePicker);
+  });
+
   onDestroy(() => {
     if (typeof document !== 'undefined') {
       document.body.classList.remove('zen-mode-active');
@@ -317,6 +329,18 @@
   // Link-URL dialog state (replaces window.prompt(), #1308).
   let linkDialogOpen = $state(false);
   let linkDialogUrl = $state('');
+
+  // Template picker (#2530): the command palette's "Insert template" action
+  // dispatches INSERT_TEMPLATE_EVENT; a mounted editor opens the picker and
+  // inserts the chosen template — variables substituted — at the cursor.
+  let templatePickerOpen = $state(false);
+
+  function insertTemplate(template: VaultTemplate) {
+    insertAtCursor(applyTemplateVars(template.content, { title: title.trim() }));
+    // Programmatic inserts don't go through the input handlers — schedule
+    // the autosave/AI pass explicitly like a real edit.
+    onContentChange();
+  }
 
   // The textarea edits `visibleEditorContent` (frontmatter/tags line may be
   // stripped), so selection indices are visible-space. Format/insert must run
@@ -459,6 +483,12 @@
     confirmLabel={$t('noteEditor.linkUrlInsert')}
     onSubmit={(url) => wysiwygRef?.setLink(url)}
     onClose={() => (linkDialogOpen = false)}
+  />
+
+  <TemplatePicker
+    open={templatePickerOpen}
+    onSelect={insertTemplate}
+    onClose={() => (templatePickerOpen = false)}
   />
 
   <NoteShareModal

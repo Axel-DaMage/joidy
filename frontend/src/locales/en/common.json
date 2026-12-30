@@ -493,6 +493,8 @@
     "vault": {
       "inboxFolder": "Vault inbox folder",
       "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from Obsidian land. Created automatically; changing the name renames (or adopts) the folder without deleting anything.",
+      "templatesFolder": "Templates folder",
+      "templatesFolderHint": "Vault folder your note templates live in (.md files). Insert them from the command palette → \"Insert template\"; supports {{date}}, {{time}} and {{title}} variables.",
       "directory": "Vault Directory",
       "directoryPlaceholder": "~/Documents/notes/my-vault",
       "dailyFolder": "Daily notes folder",
@@ -2107,9 +2109,21 @@
       "toggleDevMode": "Toggle dev mode",
       "exportNotes": "Export notes",
       "exportHint": "Export",
+      "insertTemplate": "Insert template",
+      "insertTemplateHint": "Note",
       "closeDay": "Close day",
       "closeDayHint": "Ritual"
     }
+  },
+  "templates": {
+    "title": "Insert template",
+    "searchLabel": "Search templates",
+    "searchPlaceholder": "Search templates...",
+    "listLabel": "Templates",
+    "loading": "Loading templates…",
+    "loadError": "Could not load templates",
+    "noMatches": "No templates match",
+    "empty": "No templates found in \"{folder}\" — drop .md files into that vault folder."
   },
   "topicClusters": {
     "analyzing": "Analyzing...",
