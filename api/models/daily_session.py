@@ -43,11 +43,14 @@ class DailySession(Base):
     skipped_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     close_mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    # The day's plan: {"primary_goal_id": int, "secondary_goal_ids": [int],
-    # "light_task_ids": [int]} written at Startup completion; carry-over and
-    # dropped goal ids are merged in when the day is closed (#1813). The
-    # check-in step's payload ({"energy": 1-5}, #1809) is merged under
-    # "checkin" by record_step and survives completion.
+    # The day's plan: {"plan_mode": "committed"|"open", "primary_goal_id":
+    # int|None, "secondary_goal_ids": [int], "light_task_ids": [int]}
+    # written at Startup completion; carry-over and dropped goal ids are
+    # merged in when the day is closed (#1813). The check-in step's payload
+    # ({"energy": 1-5}, #1809) is merged under "checkin" by record_step and
+    # survives completion. "open" mode (#2510) allows a None primary that is
+    # committed later via POST /ritual/startup/plan; rows written before
+    # #2510 have no plan_mode key and behave as "committed".
     plan_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     retro_line: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

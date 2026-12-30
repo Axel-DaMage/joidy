@@ -7,7 +7,7 @@ midnight — see ``services.timezone_utils.get_ritual_day``.
 
 import json
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from database import get_db
 from fastapi import APIRouter, Depends
@@ -50,9 +50,16 @@ class StartupStepPayload(BaseModel):
 
 
 class PlanPayload(BaseModel):
-    """The day's plan: 1 primary + N secondary goals + light tasks."""
+    """The day's plan: a mode, a primary goal, secondaries and light tasks.
 
-    primary_goal_id: int
+    ``plan_mode`` (#2510, epic #2514): ``committed`` requires
+    ``primary_goal_id`` (the original rule); ``open`` — the orientation-first
+    escape valve — completes the Startup without one; the user commits a plan
+    later the same ritual day via ``POST /ritual/startup/plan``.
+    """
+
+    plan_mode: Literal["committed", "open"] = "committed"
+    primary_goal_id: int | None = None
     secondary_goal_ids: list[int] = Field(default_factory=list)
     light_task_ids: list[int] = Field(default_factory=list)
 
@@ -87,6 +94,9 @@ def _serialize_session(session: DailySession) -> dict:
         "skipped_at": _iso(session.skipped_at),
         "closed_at": _iso(session.closed_at),
         "close_mode": session.close_mode,
+        # Derived (#2510): "committed"/"open", or None when no plan exists
+        # yet. Sessions predating plan_mode report "committed".
+        "plan_mode": ritual_service.session_plan_mode(session),
         "plan": session.plan_json,
         "retro_line": session.retro_line,
         "created_at": _iso(session.created_at),
@@ -131,8 +141,31 @@ def startup_complete(
     user_id: int = Depends(get_current_user),
 ) -> Any:
     """Complete today's Startup. Idempotent; the plan is validated
-    server-side (primary goal required, all goals must be plannable)."""
+    server-side (``committed`` mode requires a primary goal, ``open`` mode
+    accepts none; all referenced goals must be plannable)."""
     session = ritual_service.complete_startup(
+        db,
+        user_id,
+        payload.plan.primary_goal_id,
+        payload.plan.secondary_goal_ids,
+        payload.plan.light_task_ids,
+        plan_mode=payload.plan.plan_mode,
+    )
+    return _serialize_session(session)
+
+
+@router.post("/startup/plan")
+def startup_plan(
+    payload: CompletePayload,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
+    """Commit a plan on today's ``open``-mode session (#2510): ``open →
+    committed`` by supplying a primary goal (``plan.plan_mode`` is ignored —
+    this endpoint always commits). Same-day only; a session whose Startup is
+    not completed is rejected, and once committed the plan is terminal —
+    later calls are idempotent no-ops."""
+    session = ritual_service.commit_plan(
         db,
         user_id,
         payload.plan.primary_goal_id,

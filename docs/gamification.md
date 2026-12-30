@@ -146,6 +146,14 @@ día (`day_fully_planned` + `ritual_startup_completed` + `ritual_startup_fast`
 objetivo primario siempre paga al menos tanto como todo el loop de
 planificación junto.
 
+`plan_mode` (#2510): completar el Startup en modo `open` (sin objetivo
+primario) paga `ritual_startup_completed`/`_fast` igual que `committed` — los
+dedup keys no cambian. `ritual_primary_completed` sólo puede pagar cuando el
+día tiene un plan real (`plan.primary_goal_id` no nulo), es decir tras
+`POST /ritual/startup/plan`; el propio commit no minta XP — el invariante de
+planificación ya está saturado (40 ≤ 40), así que la recompensa de comprometer
+es desbloquear el award de ejecución.
+
 ### 2.6 Pisos de Sustancia
 
 Contenido trivial nunca minta XP, no cuenta como acción significativa y no

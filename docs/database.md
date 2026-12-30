@@ -719,7 +719,7 @@ CREATE INDEX ix_daily_sessions_day ON daily_sessions(day);
 | startup_started_at / startup_completed_at | DATETIME | Inicio y fin del ritual de inicio |
 | skipped_at / closed_at | DATETIME | Timestamp de omisión o cierre del día |
 | close_mode | VARCHAR(8) | `'manual'` o `'auto'` |
-| plan_json | JSON | Plan del día: `primary_goal_id`, `secondary_goal_ids`, `light_task_ids`, payload `checkin` (`energy` 1–5) y carry-over/dropped al cerrar (#1809, #1813) |
+| plan_json | JSON | Plan del día: `plan_mode` (`'committed'`\|`'open'`, #2510), `primary_goal_id` (nullable en `open`), `secondary_goal_ids`, `light_task_ids`, payload `checkin` (`energy` 1–5) y carry-over/dropped al cerrar (#1809, #1813) |
 | retro_line | TEXT | Línea breve de retrospectiva al cierre del día |
 
 ---
