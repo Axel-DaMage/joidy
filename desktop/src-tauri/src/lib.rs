@@ -346,3 +346,187 @@ pub fn run() {
             _ => {}
         });
 }
+
+#[cfg(test)]
+mod tests {
+    //! Smoke coverage for the app-shell wiring in this file (#2336):
+    //! capability scoping (loopback-only remote origins) and the
+    //! splash-first navigation ordering the setup closure relies on (#2312).
+    //! Uses `tauri::test`'s MockRuntime — no real webview is created.
+
+    use super::*;
+    use std::sync::Mutex;
+
+    /// JOIDY_SERVER_URL is process-global — serialize env-mutating tests.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn splash_url_matches_configured_window_url() {
+        // The window must boot on the splash page: tauri.conf.json's
+        // `app.windows[0].url` is the initial document and the
+        // belt-and-suspenders navigate() in start_local_runtime targets the
+        // same URL — this pins them together (#2312).
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("tauri.conf.json should parse");
+        let configured = config["app"]["windows"][0]["url"]
+            .as_str()
+            .expect("main window should declare an initial url");
+        assert_eq!(configured, splash_url().as_str());
+        assert_eq!(splash_url().scheme(), SPLASH_PROTOCOL);
+    }
+
+    #[test]
+    fn capability_is_scoped_to_main_window_and_loopback_only() {
+        // The `default` capability grants updater/process/opener IPC. Its
+        // remote-scoping must stay loopback-only: a JOIDY_SERVER_URL pointing
+        // at a LAN/remote host gets an unprivileged webview instead (#2312).
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json"))
+                .expect("capabilities/default.json should parse");
+        assert_eq!(capability["windows"], serde_json::json!(["main"]));
+
+        let remote = capability["remote"]["urls"]
+            .as_array()
+            .expect("capability should list remote urls");
+        assert!(!remote.is_empty());
+        for url in remote {
+            let url = url.as_str().unwrap();
+            assert!(
+                url.starts_with("http://localhost:")
+                    || url.starts_with("http://127.0.0.1:")
+                    || url.starts_with("https://localhost:")
+                    || url.starts_with("https://127.0.0.1:"),
+                "remote capability must stay loopback-only, got {url}"
+            );
+        }
+
+        let permissions: Vec<&str> = capability["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.as_str())
+            .collect();
+        // The two tray commands are the only custom surface — and nothing
+        // wildcard-broad like `core:**` or `shell` may ever be granted.
+        for required in [
+            "core:default",
+            "allow-set-close-to-tray",
+            "allow-get-tray-state",
+        ] {
+            assert!(permissions.contains(&required), "missing {required}");
+        }
+        for p in &permissions {
+            assert!(!p.contains('*'), "wildcard permission {p} must never ship");
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn dev_default_server_url_is_loopback() {
+        // The development fallback must stay on loopback — a LAN default
+        // would load an attacker-controllable origin before any check (#2312).
+        let url = tauri::Url::parse(DEFAULT_SERVER_URL).unwrap();
+        assert!(matches!(
+            url.host_str(),
+            Some("localhost") | Some("127.0.0.1")
+        ));
+        assert_eq!(url.scheme(), "http");
+    }
+
+    #[test]
+    fn configured_server_url_only_accepts_http_s() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        std::env::remove_var("JOIDY_SERVER_URL");
+        assert!(configured_server_url().is_none());
+
+        std::env::set_var("JOIDY_SERVER_URL", "   ");
+        assert!(configured_server_url().is_none());
+
+        // Non-http(s) schemes are rejected outright — a `file://` or custom
+        // scheme here could smuggle a local privileged origin in.
+        for raw in ["file:///etc/passwd", "javascript:alert(1)", "not a url"] {
+            std::env::set_var("JOIDY_SERVER_URL", raw);
+            assert!(configured_server_url().is_none(), "{raw} must be rejected");
+        }
+
+        std::env::set_var("JOIDY_SERVER_URL", " http://192.168.1.10:3000 ");
+        let url = configured_server_url().expect("http URL should be accepted");
+        assert_eq!(url.host_str(), Some("192.168.1.10"));
+
+        std::env::set_var("JOIDY_SERVER_URL", "https://joidy.example.com");
+        let url = configured_server_url().expect("https URL should be accepted");
+        assert_eq!(url.scheme(), "https");
+
+        std::env::remove_var("JOIDY_SERVER_URL");
+    }
+
+    #[test]
+    fn navigation_order_is_splash_first_then_frontend() {
+        // Mock-runtime smoke of the navigation contract: the window exists on
+        // the splash URL before anything else, and `navigate` then swaps it
+        // to the real frontend origin — mirroring start_local_runtime.
+        let app = tauri::test::mock_app();
+        let window = tauri::WebviewWindowBuilder::new(
+            &app,
+            "main",
+            tauri::WebviewUrl::External(splash_url()),
+        )
+        .build()
+        .expect("main window should build on the splash URL");
+
+        assert_eq!(window.url().unwrap(), splash_url());
+
+        let frontend = tauri::Url::parse("http://localhost:3000").unwrap();
+        window
+            .navigate(frontend.clone())
+            .expect("navigate should succeed");
+        assert_eq!(window.url().unwrap(), frontend);
+    }
+
+    #[test]
+    fn tray_commands_round_trip_over_ipc() {
+        // IPC smoke for the close-to-tray commands registered in run() (#2531):
+        // `get_tray_state` reports the defaults, `set_close_to_tray` flips the
+        // flag, and `available` only ever comes from a successful tray build.
+        let app = tauri::test::mock_builder()
+            .invoke_handler(tauri::generate_handler![set_close_to_tray, get_tray_state])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("app should build");
+        app.manage(TrayState::default());
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+
+        let request = |cmd: &str, body: serde_json::Value| tauri::webview::InvokeRequest {
+            cmd: cmd.into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: if cfg!(any(windows, target_os = "android")) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
+            body: tauri::ipc::InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        };
+
+        tauri::test::assert_ipc_response(
+            &webview,
+            request("get_tray_state", serde_json::json!({})),
+            Ok(serde_json::json!({"available": false, "closeToTray": false})),
+        );
+        tauri::test::assert_ipc_response(
+            &webview,
+            request("set_close_to_tray", serde_json::json!({"enabled": true})),
+            Ok(serde_json::Value::Null),
+        );
+        tauri::test::assert_ipc_response(
+            &webview,
+            request("get_tray_state", serde_json::json!({})),
+            Ok(serde_json::json!({"available": false, "closeToTray": true})),
+        );
+    }
+}
