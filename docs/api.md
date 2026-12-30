@@ -3,7 +3,7 @@
 ## Metadata
 
 ```yaml
-version: 2.5.1
+version: 2.6.0
 base_url: http://localhost:8000
 docs_url: http://localhost:8000/docs      # Swagger UI (disabled when APP_ENV=production)
 redoc_url: http://localhost:8000/redoc

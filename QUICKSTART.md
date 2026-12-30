@@ -52,7 +52,7 @@ secretos automáticamente, y abre `http://localhost:3000`. Edita
 ## Opción 3 — Script de instalación (Linux / macOS)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.5.1/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.6.0/scripts/install.sh | bash
 joidy up
 ```
 
@@ -63,7 +63,7 @@ Para actualizar: `joidy update`.
 
 ```powershell
 # Requiere Docker Desktop con WSL2. Luego:
-irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.5.1/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.6.0/scripts/install.ps1 | iex
 joidy up
 ```
 
