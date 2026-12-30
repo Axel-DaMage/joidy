@@ -16,6 +16,7 @@ migration via ``users.getProfile``.
 import asyncio
 import json
 import logging
+import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -27,12 +28,29 @@ from models.email_account import (
 from services import gmail_service as gms
 from services import google_service as gs
 from services import google_token_service as gts
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
 _EXPIRY_BUFFER_SECONDS = 60
+
+# Per-account locks serialize check → refresh → persist on the ``credentials``
+# blob (#2272, same pattern as ``_provider_lock`` in
+# ``integration_token_service``/#2143): two concurrent requests refreshing the
+# same expired grant must not both call Google and race ``_save_credentials``
+# — the loser would persist a superseded access token, and either writer could
+# commit a stale blob over a concurrent ``sync_cursor``/``watch_state`` change.
+# ``threading.Lock`` (acquired via ``to_thread``) rather than ``asyncio.Lock``
+# because callers can sit on different event loops in the same process
+# (request loop vs the Google-sync background loop) and asyncio waiters
+# cannot span loops.
+_account_locks: dict[int, threading.Lock] = {}
+
+
+def _account_lock(account_id: int | None) -> threading.Lock:
+    key = account_id if account_id is not None else -1
+    return _account_locks.setdefault(key, threading.Lock())
 
 
 # ---------------------------------------------------------------------------
@@ -217,15 +235,8 @@ async def store_gmail_tokens(
     return account
 
 
-async def get_account_access_token(db: Session, account: EmailAccount) -> str | None:
-    """Live access token for a gmail account — refreshes via the account's own
-    refresh token and persists the renewed pair back into the blob.
-
-    Returns None when the account has no usable credentials (needs re-auth).
-    """
-    if account.provider != PROVIDER_GMAIL:
-        return None
-    credentials = _load_credentials(account)
+def _fresh_access_token(credentials: dict[str, Any]) -> str | None:
+    """The blob's access token when still valid past the expiry buffer."""
     access = credentials.get("access_token")
     raw_expiry = credentials.get("expires_at")
     if access and raw_expiry:
@@ -237,18 +248,74 @@ async def get_account_access_token(db: Session, account: EmailAccount) -> str | 
                 return str(access)
         except ValueError:
             pass
+    return None
 
-    refresh_token = credentials.get("refresh_token")
-    if not refresh_token:
+
+async def _refresh_account_row(db: Session, account: EmailAccount) -> bool:
+    """Re-read the account row off the event loop — unless the caller already
+    staged changes on it, which a refresh would discard. False when the row
+    no longer exists (concurrent disconnect)."""
+    if db.is_modified(account):
+        return True
+    try:
+        await asyncio.to_thread(db.refresh, account)
+    except SQLAlchemyError:
+        return False
+    return True
+
+
+async def get_account_access_token(db: Session, account: EmailAccount) -> str | None:
+    """Live access token for a gmail account — refreshes via the account's own
+    refresh token and persists the renewed pair back into the blob.
+
+    Returns None when the account has no usable credentials (needs re-auth).
+
+    Check → refresh → persist runs under a per-account lock (#2272): a
+    sibling request holding it refreshes + commits first, and the re-read on
+    entry makes this caller reuse that fresh token instead of hitting Google
+    again. The blob is also re-read just before writing, so only the token
+    fields are merged into the newest snapshot — concurrent ``sync_cursor``/
+    ``watch_state`` commits are not clobbered by a stale copy.
+    """
+    if account.provider != PROVIDER_GMAIL:
         return None
-    data = await gts.refresh_access_token(str(refresh_token))
-    if not data or not data.get("access_token"):
-        return None
-    credentials["access_token"] = data["access_token"]
-    expires_in = _expires_in_seconds(data.get("expires_in"))
-    credentials["expires_at"] = (datetime.now(UTC) + timedelta(seconds=expires_in)).isoformat()
-    await asyncio.to_thread(_save_credentials, db, account, credentials)
-    return str(data["access_token"])
+
+    # Fast path without the lock: a fresh blob needs no refresh at all.
+    fresh = _fresh_access_token(_load_credentials(account))
+    if fresh:
+        return fresh
+
+    lock = _account_lock(account.id)
+    await asyncio.to_thread(lock.acquire)
+    try:
+        # Re-read inside the lock — a sibling may have refreshed while we
+        # waited, and this drops any stale snapshot before we write (#2272).
+        if not await _refresh_account_row(db, account):
+            return None
+        fresh = _fresh_access_token(_load_credentials(account))
+        if fresh:
+            return fresh
+
+        credentials = _load_credentials(account)
+        refresh_token = credentials.get("refresh_token")
+        if not refresh_token:
+            return None
+        data = await gts.refresh_access_token(str(refresh_token))
+        if not data or not data.get("access_token"):
+            return None
+
+        # The blob may have moved while the provider call was in flight —
+        # merge the renewed pair into the newest snapshot, not the stale one.
+        if not await _refresh_account_row(db, account):
+            return None
+        credentials = _load_credentials(account)
+        credentials["access_token"] = data["access_token"]
+        expires_in = _expires_in_seconds(data.get("expires_in"))
+        credentials["expires_at"] = (datetime.now(UTC) + timedelta(seconds=expires_in)).isoformat()
+        await asyncio.to_thread(_save_credentials, db, account, credentials)
+        return str(data["access_token"])
+    finally:
+        lock.release()
 
 
 # ---------------------------------------------------------------------------

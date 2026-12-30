@@ -14,7 +14,9 @@ import asyncio
 import os
 import sys
 import unittest
+from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -176,6 +178,40 @@ class ScheduleDailyWritesRetryTest(unittest.TestCase):
         # First failure is 25s before cutoff -> sleep to cutoff and reset budget,
         # so the new day gets a full retry sequence starting at 60s, then 120s.
         self.assertEqual(sleeps, [25.0, 60.0, 120.0])
+
+
+class CutoffDstGapTest(unittest.TestCase):
+    """DST spring-forward cutoff resolution (#2307)."""
+
+    def test_nonexistent_cutoff_shifts_past_gap(self):
+        tz = ZoneInfo("America/New_York")
+        # 2025-03-09 02:00 does not exist in New York (clocks jump 02:00→03:00).
+        cutoff = joidy_daily_writer._localize_cutoff(date(2025, 3, 9), 2, tz)
+        self.assertEqual((cutoff.date(), cutoff.hour, cutoff.minute), (date(2025, 3, 9), 3, 0))
+        self.assertEqual(cutoff.utcoffset(), timedelta(hours=-4))
+
+    def test_existing_cutoff_roundtrips_unchanged(self):
+        tz = ZoneInfo("America/New_York")
+        cutoff = joidy_daily_writer._localize_cutoff(date(2025, 3, 10), 4, tz)
+        self.assertEqual((cutoff.date(), cutoff.hour, cutoff.minute), (date(2025, 3, 10), 4, 0))
+
+    def test_seconds_until_cutoff_across_dst_gap(self):
+        class FixedNow(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                # 06:30 UTC == 01:30 EST on spring-forward day.
+                return cls(2025, 3, 9, 6, 30, tzinfo=tz)
+
+        with (
+            patch.object(joidy_daily_writer, "datetime", FixedNow),
+            patch.object(joidy_daily_writer.settings, "user_timezone", "America/New_York"),
+            patch.object(joidy_daily_writer.settings, "ritual_day_cutoff_hour", 2),
+        ):
+            delay = joidy_daily_writer._seconds_until_next_cutoff()
+
+        # now = 01:30 EST (06:30 UTC); cutoff resolves to 03:00 EDT (07:00 UTC)
+        # — 1800 real seconds, not the pre-gap misinterpretation.
+        self.assertEqual(delay, 1800.0)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Vault Git Sync models (#768).
 
-``vault_git_link`` holds the single active link between the Obsidian vault
+``vault_git_link`` holds the single active link between the vault
 and a GitHub repository (one row per ``vault_id`` — the deployment is
 single-vault so ``"default"`` is the norm). The worker resolves the actual
 credential through ``auth_ref`` at read time; secrets never live here.

@@ -325,7 +325,7 @@
     if (configRes.status === 'fulfilled') {
       const cfg = configRes.value;
       dailyNoteConfigured = Boolean(
-        cfg.obsidian_vault_path?.trim() && cfg.daily_notes_folder?.trim()
+        cfg.vault_path?.trim() && cfg.daily_notes_folder?.trim()
       );
       const dailyFolder = resolveManagedFolder(cfg.daily_notes_folder, 'Diario');
       const dateFormat = isDailyNoteDateFormat(cfg.daily_notes_date_format)

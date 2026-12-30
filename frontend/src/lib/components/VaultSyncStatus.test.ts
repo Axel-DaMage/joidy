@@ -25,7 +25,7 @@ vi.mock('$lib/utils/logger', () => ({
 
 const STRINGS: Record<string, string> = {
   'vaultGit.status.notLinkedTitle': 'No repository linked',
-  'vaultGit.status.notLinkedDesc': 'Link a GitHub repository to synchronize your Obsidian vault via Git.',
+  'vaultGit.status.notLinkedDesc': 'Link a GitHub repository to synchronize your vault via Git.',
   'vaultGit.settings.linkRepoButton': 'Link notes repo',
   'createRepo.button': 'Initialize vault on GitHub',
   'vaultGit.status.stateSynced': 'Synced',

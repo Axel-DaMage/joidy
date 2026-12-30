@@ -193,7 +193,7 @@ export async function openDaily() {
 
   const config = await api.config.get();
 
-  const vaultPathVal = (config.obsidian_vault_path || '').trim();
+  const vaultPathVal = (config.vault_path || '').trim();
   const rawFolder = (config.daily_notes_folder || '').trim();
 
   if (!vaultPathVal || !rawFolder) return;

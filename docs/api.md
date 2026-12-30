@@ -39,7 +39,7 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 | `POST /integrations/github/webhook` | `X-Hub-Signature-256` HMAC |
 | `GET`/`POST /integrations/strava/webhook` | Strava subscription verify token |
 | `POST /telegram/webhook` | Telegram secret-token header |
-| `POST /webhook/obsidian` | Shared secret, JWT fallback |
+| `POST /webhook/vault` (deprecated alias `POST /webhook/obsidian`) | Shared secret, JWT fallback |
 | `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282) |
 
 Routes under `/notes` and `/vault` also accept the worker's
@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-299 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
+302 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -346,6 +346,13 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PATCH | `/integrations/google/calendar/events/{google_event_id}` | JWT | Patch a Google Calendar event from joidy (write-back, #1233). | `calendar_id` | `GoogleEventPatchIn` | — |
 | DELETE | `/integrations/google/calendar/events/{google_event_id}` | JWT | Delete a Google Calendar event from joidy (write-back, #1233). | `calendar_id` | — | — |
 
+### integrations/health
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/integrations/health` | JWT | Last connection-health snapshot per integration. | — | — | — |
+| POST | `/integrations/health/check` | JWT | Run a connection-health sweep now and return the fresh snapshot. | — | — | — |
+
 ### integrations/spotify
 
 | Method | Path | Auth | Summary | Query | Body | Response |
@@ -421,12 +428,6 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/notes/embeddings/dead-letters` | JWT | List embedding failures that exceeded max retry attempts. | `limit` | — | — |
 | DELETE | `/notes/embeddings/dead-letters` | JWT | Remove all dead-lettered embedding failures. | — | — | — |
 | POST | `/notes/embeddings/dead-letters/{note_id}/reset` | JWT | Reset a dead-lettered embedding failure so it can be retried. | — | — | — |
-
-### obsidian
-
-| Method | Path | Auth | Summary | Query | Body | Response |
-|--------|------|------|---------|-------|------|----------|
-| POST | `/webhook/obsidian` | No | Receive external Obsidian change notifications. | — | `ObsidianWebhookIn` | `ObsidianWebhookOut` |
 
 ### personal-streaks
 
@@ -563,6 +564,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/vault/git/internal/state` | JWT | Worker-facing sync-state report: persisted + broadcast as `vault.git.status` (and `notify_git_conflict` on conflicts) over WebSocket (#768, #772). | — | `VaultGitStateReport` | — |
 | POST | `/vault/import/notion` | JWT | Import a Notion export directory into the vault. | — | `NotionImportRequest` | — |
 | POST | `/vault/import/notion/upload` | JWT | Import a zipped Notion "Markdown & CSV" export uploaded from the UI (#2527). | — | form | — |
+| POST | `/webhook/vault` | No | Receive external vault change notifications. | — | `VaultWebhookIn` | `VaultWebhookOut` |
+| POST | `/webhook/obsidian` | No | Deprecated alias for `POST /webhook/vault` (#2492). | — | `VaultWebhookIn` | `VaultWebhookOut` |
 
 <!-- END GENERATED ENDPOINTS -->
 

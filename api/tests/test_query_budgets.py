@@ -766,7 +766,7 @@ class TestIssue2275QueryBudgets:
         map is one query per request, not one scan per walked file."""
         label = "GET /inbox"
         budget = QUERY_BUDGETS[label]
-        vault = settings.obsidian_vault_path
+        vault = settings.vault_path
 
         _seed_inbox_vault_files(db_session, vault, file_count=4, note_count=2)
         with assert_num_queries(budget, label=label) as small:

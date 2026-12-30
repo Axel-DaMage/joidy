@@ -33,11 +33,11 @@ def _clean_settings(monkeypatch):
     """
     monkeypatch.setattr(config_router.settings, "auth_password", "")
     monkeypatch.setattr(config_router.settings, "secret_key", "")
-    # perform_setup also mutates settings.obsidian_vault_path and
-    # os.environ["OBSIDIAN_VAULT_PATH"] — snapshot both so vault confinement
+    # perform_setup also mutates settings.vault_path and
+    # os.environ["JOIDY_VAULT_PATH"] — snapshot both so vault confinement
     # (#1314) keeps seeing the suite root for the rest of the worker.
-    monkeypatch.setattr(config_router.settings, "obsidian_vault_path", config_router.settings.obsidian_vault_path)
-    monkeypatch.setenv("OBSIDIAN_VAULT_PATH", os.environ.get("OBSIDIAN_VAULT_PATH", "/vault"))
+    monkeypatch.setattr(config_router.settings, "vault_path", config_router.settings.vault_path)
+    monkeypatch.setenv("JOIDY_VAULT_PATH", os.environ.get("JOIDY_VAULT_PATH", "/vault"))
 
 
 def _client(host: str = "127.0.0.1", port: int = 40000) -> TestClient:
@@ -204,12 +204,12 @@ def test_setup_success_200_and_persists(persisted_env):
     with _client() as c:
         resp = c.post(
             "/config/setup",
-            json={"auth_password": GOOD_PASSPHRASE, "obsidian_vault_path": "/tmp/vault"},
+            json={"auth_password": GOOD_PASSPHRASE, "vault_path": "/tmp/vault"},
         )
     assert resp.status_code == 200
     env = read_env()
     assert env["AUTH_PASSWORD"].startswith("$2b$")  # bcrypt hash, not plaintext
-    assert env["OBSIDIAN_VAULT_PATH"] == "/tmp/vault"
+    assert env["JOIDY_VAULT_PATH"] == "/tmp/vault"
     assert env["SECRET_KEY"] and env["SECRET_KEY"] != "change_this_to_a_random_secret_key"
     assert len(env["SECRET_KEY"]) >= 32
     # In-memory settings follow the persisted values.
@@ -256,3 +256,14 @@ def test_setup_status_full_config(persisted_env):
         resp = c.get("/config/setup-status")
     assert resp.status_code == 200
     assert resp.json()["needs_setup"] is False
+
+
+def test_setup_accepts_deprecated_obsidian_vault_path_key(persisted_env):
+    """The deprecated setup body key still reaches JOIDY_VAULT_PATH (#2492)."""
+    with _client() as c:
+        resp = c.post(
+            "/config/setup",
+            json={"auth_password": GOOD_PASSPHRASE, "obsidian_vault_path": "/tmp/legacy-vault"},
+        )
+    assert resp.status_code == 200
+    assert read_env()["JOIDY_VAULT_PATH"] == "/tmp/legacy-vault"

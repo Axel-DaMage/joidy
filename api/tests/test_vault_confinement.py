@@ -9,8 +9,8 @@ Covers:
   denylisted path, plus the no-oracle generic error string;
 - ``POST/PUT /notes`` — router-level ``source_path`` validation (``.obsidian``
   outside-vault, clobbering an unclaimed existing file);
-- ``POST /webhook/obsidian`` — conflict-flag writes are
-  fail-closed unless ``OBSIDIAN_WEBHOOK_SECRET`` is configured and presented.
+- ``POST /webhook/vault`` — conflict-flag writes are
+  fail-closed unless ``VAULT_WEBHOOK_SECRET`` is configured and presented.
 """
 
 import os
@@ -35,7 +35,7 @@ def vault(tmp_path, monkeypatch):
     """A real on-disk vault dir wired as the effective vault path."""
     vault_dir = tmp_path / "vault"
     vault_dir.mkdir()
-    monkeypatch.setattr(settings, "obsidian_vault_path", str(vault_dir))
+    monkeypatch.setattr(settings, "vault_path", str(vault_dir))
     return vault_dir
 
 
@@ -143,7 +143,7 @@ def test_confined_vault_root_itself_refused(vault):
 
 
 def test_confined_no_vault_configured(monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    monkeypatch.setattr(settings, "vault_path", "")
     assert resolve_confined_source_path("/vault/x.md") is None
 
 
@@ -620,11 +620,11 @@ def test_put_note_symlink_alias_of_other_notes_file_rejected(client: TestClient,
 def test_webhook_conflict_fail_closed_without_secret(client: TestClient, db_session, monkeypatch):
     """The modern endpoint is gated identically: a mtime-forged update can't
     arm a conflict when no webhook secret is configured (#1314)."""
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "")
+    monkeypatch.setattr(settings, "vault_webhook_secret", "")
     monkeypatch.setattr(settings, "auth_password", "")
 
     created = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={"event": "create", "path": "/vault/gated.md", "content": "orig", "mtime": 1_600_000_000},
     )
     assert created.status_code == 200
@@ -636,7 +636,7 @@ def test_webhook_conflict_fail_closed_without_secret(client: TestClient, db_sess
     db_session.commit()
 
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={"event": "update", "path": "/vault/gated.md", "content": "remote", "mtime": 1_600_000_000},
     )
 
@@ -645,10 +645,10 @@ def test_webhook_conflict_fail_closed_without_secret(client: TestClient, db_sess
 
 
 def test_webhook_conflict_allowed_with_secret(client: TestClient, db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "s3cr3t")
+    monkeypatch.setattr(settings, "vault_webhook_secret", "s3cr3t")
 
     created = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={"event": "create", "path": "/vault/gated2.md", "content": "orig", "mtime": 1_600_000_000},
         headers={"X-Webhook-Secret": "s3cr3t"},
     )
@@ -660,7 +660,7 @@ def test_webhook_conflict_allowed_with_secret(client: TestClient, db_session, mo
     db_session.commit()
 
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={"event": "update", "path": "/vault/gated2.md", "content": "remote", "mtime": 1_600_000_000},
         headers={"X-Webhook-Secret": "s3cr3t"},
     )
@@ -672,7 +672,7 @@ def test_webhook_conflict_allowed_with_secret(client: TestClient, db_session, mo
 def test_webhook_bad_path_rejected(client: TestClient, db_session, monkeypatch, vault):
     """Webhook-supplied paths get the same confinement: no ``.obsidian``,
     no traversal, no non-.md targets."""
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "")
+    monkeypatch.setattr(settings, "vault_webhook_secret", "")
     monkeypatch.setattr(settings, "auth_password", "")
 
     for bad in (
@@ -681,17 +681,17 @@ def test_webhook_bad_path_rejected(client: TestClient, db_session, monkeypatch, 
         f"{vault}/file.txt",
     ):
         resp = client.post(
-            "/webhook/obsidian",
+            "/webhook/vault",
             json={"event": "create", "path": bad, "content": "x"},
         )
         assert resp.status_code == 400, bad
 
 
 def test_webhook_legit_path_accepted(client: TestClient, db_session, monkeypatch, vault):
-    monkeypatch.setattr(settings, "obsidian_webhook_secret", "")
+    monkeypatch.setattr(settings, "vault_webhook_secret", "")
     monkeypatch.setattr(settings, "auth_password", "")
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={"event": "create", "path": str(vault / "ok.md"), "content": "x"},
     )
     assert resp.status_code == 200

@@ -5,12 +5,15 @@ remote is a local bare repository. Covers clone/init/adopt/commit/push/pull,
 conflict detection, credential redaction, and .gitignore honoring.
 """
 
+import asyncio
+import contextlib
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -622,3 +625,94 @@ class TestClonePushPullCycle(unittest.IsolatedAsyncioTestCase):
         assert res["pushed"] is True
         assert await git.current_branch() == "main"
         assert _git("rev-parse", "refs/heads/main", cwd=self.remote) == res["commitSha"]
+
+
+@unittest.skipUnless(GIT, "git binary not available")
+class TestGitSyncHardening(unittest.IsolatedAsyncioTestCase):
+    """#2306 regression tests: subprocess cleanup on cancel/timeout and
+    token-free clone persistence."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="joidy-git-hardening-"))
+        self.vault = self.tmp / "vault"
+        self.vault.mkdir()
+        self.git = GitService(self.vault)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    @asynccontextmanager
+    async def _slow_run(self, **run_kwargs):
+        """Drive ``GitService._run`` against a real long-lived child process.
+
+        ``create_subprocess_exec`` is swapped for one that spawns ``sleep``
+        regardless of the git argv, so ``communicate()`` stays pending until
+        the test cancels it or it times out. Yields ``(task, spawned)``.
+        """
+        real_exec = asyncio.create_subprocess_exec
+        spawned = []
+        ready = asyncio.Event()
+
+        async def fake_exec(*args, **kwargs):
+            proc = await real_exec(
+                "sleep",
+                "60",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            spawned.append(proc)
+            ready.set()
+            return proc
+
+        with patch("services.git_service.asyncio.create_subprocess_exec", side_effect=fake_exec):
+            task = asyncio.create_task(self.git._run("status", **run_kwargs))
+            await asyncio.wait_for(ready.wait(), timeout=5)
+            try:
+                yield task, spawned
+            finally:
+                if not task.done():
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, GitError):
+                        await task
+
+    async def test_cancelled_run_kills_subprocess(self):
+        """Item A: a CancelledError during communicate() must kill + reap the
+        git child — no orphaned process keeps writing the vault."""
+        async with self._slow_run() as (task, spawned):
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            # The child was killed and reaped (returncode set), not orphaned.
+            assert spawned[0].returncode is not None
+            assert spawned[0].returncode != 0
+
+    async def test_timed_out_run_kills_subprocess(self):
+        """Existing timeout path also reaps the child (regression pin)."""
+        async with self._slow_run(timeout=0.05) as (task, spawned):
+            with self.assertRaises(GitError):
+                await task
+            assert spawned[0].returncode is not None
+            assert spawned[0].returncode != 0
+
+    async def test_clone_never_persists_token_in_git_config(self):
+        """Item B: clone auth rides a transient http.extraHeader — the
+        persisted remote URL and ``.git/config`` must never carry the token,
+        so nothing sensitive survives a mid-clone kill."""
+        remote = self.tmp / "remote.git"
+        remote.mkdir()
+        _git("init", "--bare", cwd=remote)
+        scratch = self.tmp / "scratch"
+        _git("clone", str(remote), str(scratch), cwd=self.tmp)
+        _commit_file(scratch, "seed.md", "seed")
+        _git("push", "origin", "HEAD:main", cwd=scratch)
+        _git("symbolic-ref", "HEAD", "refs/heads/main", cwd=remote)
+
+        token = "ghp_test-token-must-not-persist-0123456789"
+        git = GitService(self.vault, token=token)
+        await git.clone(str(remote), "main")
+
+        config_text = (self.vault / ".git" / "config").read_text(encoding="utf-8")
+        assert token not in config_text
+        assert "x-access-token" not in config_text
+        assert "extraHeader" not in config_text  # -c flag is transient, not stored
+        assert _git("remote", "get-url", "origin", cwd=self.vault) == str(remote)
