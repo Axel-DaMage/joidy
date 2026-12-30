@@ -6,6 +6,7 @@ from typing import Any
 
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException
+from models.user import User
 from pydantic import BaseModel
 from services.auth_service import (
     TOKEN_TYPE_REFRESH,
@@ -22,6 +23,7 @@ from services.refresh_token_service import (
     revoke_family_by_jti,
     rotate_refresh_token,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -50,8 +52,13 @@ class LogoutRequest(BaseModel):
 def login(body: LoginRequest, db: Session = Depends(get_db)) -> Any:
     """Simple login endpoint.
 
-    For a personal app, we use a simple single-user auth.
-    The password should be configured via AUTH_PASSWORD in .env.
+    The username resolves to a ``users`` row (#2586): a matching account
+    verifies against its own ``password_hash`` and the issued tokens carry
+    its ``id``/``username``/``role``. When no row matches — dev bootstrap or
+    a database predating the users-table migration — the request falls back
+    to the legacy ``AUTH_PASSWORD`` env credential and mints tokens for
+    ``user_id=1`` (``role=admin``), exactly as before (#2587 makes the users
+    table authoritative).
 
     Credentials are read from the JSON request body, not query parameters,
     to avoid credentials leaking into URLs, proxy access logs, and browser
@@ -65,8 +72,9 @@ def login(body: LoginRequest, db: Session = Depends(get_db)) -> Any:
     if not _effective_secret_key():
         raise HTTPException(status_code=500, detail="Server not configured for auth")
 
-    expected_password = _effective_auth_password()
-    if expected_password and not verify_password(body.password, expected_password):
+    user = db.execute(select(User).where(User.username == body.username)).scalar_one_or_none()
+    stored_password = user.password_hash if user is not None else _effective_auth_password()
+    if stored_password and not verify_password(body.password, stored_password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     # Lazy sweep of expired refresh-token rows — keeps the registry bounded
@@ -74,10 +82,15 @@ def login(body: LoginRequest, db: Session = Depends(get_db)) -> Any:
     # consumed_at marker is what makes replay detection work.
     purge_expired_tokens(db)
 
-    # Create tokens for the single user (user_id=1)
+    # No users row (legacy/dev path) → tokens for the bootstrap admin, as the
+    # single-user contract always did.
+    user_id = user.id if user is not None else 1
+    username = user.username if user is not None else body.username
+    role = user.role.value if user is not None else "admin"
+
     return TokenResponse(
-        access_token=create_access_token(user_id=1, username=body.username),
-        refresh_token=issue_refresh_token(db, user_id=1, username=body.username),
+        access_token=create_access_token(user_id=user_id, username=username, role=role),
+        refresh_token=issue_refresh_token(db, user_id=user_id, username=username, role=role),
     )
 
 
@@ -115,8 +128,16 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)) -> Any:
         # server-side; leaking which case fired would be an oracle.
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token") from None
 
+    # Re-read the users row so the rotated access token carries the account's
+    # *current* username/role — a role change takes effect on the next refresh
+    # instead of waiting for re-login (#2586). No row → fall back to the
+    # token payload (legacy/dev path).
+    user = db.get(User, user_id)
+    username = user.username if user is not None else payload.get("username", "user")
+    role = user.role.value if user is not None else payload.get("role", "admin")
+
     return TokenResponse(
-        access_token=create_access_token(user_id=user_id, username=payload.get("username", "user")),
+        access_token=create_access_token(user_id=user_id, username=username, role=role),
         refresh_token=new_refresh_token,
     )
 

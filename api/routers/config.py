@@ -7,6 +7,7 @@ from typing import Any
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request
+from models.user import User, UserRole
 from pydantic import BaseModel
 from services import collab_service, inbox_service, template_service
 from services.auth_service import get_current_user, hash_password
@@ -749,6 +750,33 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     if vault_path:
         os.environ["OBSIDIAN_VAULT_PATH"] = vault_path
         settings.obsidian_vault_path = vault_path
+
+    # First-boot admin identity (#2586): bind the users row to the credential
+    # just persisted. The users-table migration seeds id=1 at API boot —
+    # possibly with an empty password_hash when AUTH_PASSWORD was unset — so
+    # update an existing row rather than blindly inserting; insert when the
+    # table is empty (e.g. a database provisioned before the migration ran).
+    # ``username="user"`` matches the default the login form and CLI already
+    # send. Best-effort like provision_vault: AUTH_PASSWORD remains the
+    # fallback credential, so a missing/failed row must not fail setup.
+    try:
+        user = db.get(User, 1)
+        if user is None:
+            db.add(
+                User(
+                    id=1,
+                    username="user",
+                    password_hash=env_vars["AUTH_PASSWORD"],
+                    role=UserRole.ADMIN,
+                )
+            )
+        else:
+            user.password_hash = env_vars["AUTH_PASSWORD"]
+            user.role = UserRole.ADMIN
+            user.must_set_password = False
+        db.commit()
+    except Exception:
+        logger.exception("Failed to seed the admin user row during setup")
 
     # Zero-config vault (#2491): materialize + seed the vault when it is
     # missing or empty — covers both the built-in internal vault (no
