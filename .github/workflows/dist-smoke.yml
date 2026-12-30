@@ -391,9 +391,9 @@ jobs:
           # Name directive, otherwise the bundler silently falls back to the
           # built-in template and the title regresses without failing.
           nsis = conf["bundle"]["windows"]["nsis"]
-          # The config path is relative to desktop/ — the CLI's working dir
-          # when tauri-action builds (projectPath: desktop).
-          template = pathlib.Path("desktop") / nsis["template"]
+          # The config path is resolved by the bundler relative to
+          # tauri.conf.json's directory (desktop/src-tauri/), not the CLI cwd.
+          template = pathlib.Path("desktop/src-tauri") / nsis["template"]
           assert template.is_file(), template
           assert 'Name "${PRODUCTNAME} Wizard"' in template.read_text(encoding="utf-8")
           release_workflow = pathlib.Path(".github/workflows/desktop-release.yml").read_text()
