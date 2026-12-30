@@ -73,12 +73,12 @@ def _folder_entries(db: Session, vault_root: str | None) -> list[dict[str, Any]]
     and the default is in effect instead.
     """
 
-    def env_folder(raw: str | None, default: str) -> tuple[str, str, bool]:
+    def env_folder(raw: str | None, default: str) -> tuple[str | None, str, bool]:
         resolved = validate_managed_folder(raw, default)
         clean = (raw or "").strip() or default
-        return (raw or ""), resolved, resolved == clean
+        return (raw or None), resolved, resolved == clean
 
-    folders: list[dict[str, Any]] = []
+    folders: list[tuple[str, str, str | None, str, bool]] = []
 
     inbox_raw = ConfigRepository(db).get(INBOX_FOLDER_CONFIG_KEY)
     inbox_resolved = get_inbox_folder(db)
@@ -98,7 +98,7 @@ def _folder_entries(db: Session, vault_root: str | None) -> list[dict[str, Any]]
         ("skills", "VAULT_SKILLS_FOLDER", settings.vault_skills_folder, _DEFAULT_SKILLS_FOLDER),
     ):
         configured, resolved, valid = env_folder(raw, default)
-        folders.append((name, setting, configured or None, resolved, valid))
+        folders.append((name, setting, configured, resolved, valid))
 
     entries: list[dict[str, Any]] = []
     for name, setting, configured, resolved, valid in folders:
