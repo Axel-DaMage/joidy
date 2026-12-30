@@ -130,8 +130,8 @@ Edit `.env` after cloning:
 | Variable | Description | Source |
 |----------|-------------|--------|
 | `GEMINI_API_KEY` | AI service key | [Google AI Studio](https://aistudio.google.com/app/apikey) |
-| `OBSIDIAN_VAULT_PATH` | Path to an existing vault (optional — Joidy uses and seeds its built-in vault otherwise) | e.g. `/home/user/Documents/Obsidian` |
-| `OBSIDIAN_WEBHOOK_SECRET` | Shared secret for Obsidian webhook auth | Optional, any random string |
+| `JOIDY_VAULT_PATH` | Path to an existing vault (optional — Joidy uses and seeds its built-in vault otherwise; `OBSIDIAN_VAULT_PATH` remains a deprecated fallback) | e.g. `/home/user/Documents/Obsidian` |
+| `VAULT_WEBHOOK_SECRET` | Shared secret for vault webhook auth (`OBSIDIAN_WEBHOOK_SECRET` remains a deprecated fallback) | Optional, any random string |
 | `SECRET_KEY` | Session signing key | Auto-generated on first setup |
 
 Optional:
@@ -237,11 +237,11 @@ for instant sync without polling.
 
 #### Setup
 
-1. Set `OBSIDIAN_WEBHOOK_SECRET` in `.env` to a random string
+1. Set `VAULT_WEBHOOK_SECRET` in `.env` to a random string
 2. Configure an Obsidian plugin (e.g. [Obsidian Webhook](https://github.com/)) to send events to:
 
 ```
-POST http://localhost:8000/webhook/obsidian
+POST http://localhost:8000/webhook/vault
 X-Webhook-Secret: YOUR_SECRET
 ```
 
@@ -271,7 +271,7 @@ X-Webhook-Secret: YOUR_SECRET
 
 #### Authentication
 
-- If `OBSIDIAN_WEBHOOK_SECRET` is set: requests must include the `X-Webhook-Secret: <secret>` header
+- If `VAULT_WEBHOOK_SECRET` is set: requests must include the `X-Webhook-Secret: <secret>` header
 - If not set but `AUTH_PASSWORD` is configured: JWT auth required
 - If neither is set (dev mode): no auth required, loopback clients only
 
@@ -283,7 +283,7 @@ X-Webhook-Secret: YOUR_SECRET
 .
 ├── api/              FastAPI REST backend
 ├── ai-service/       AI service (Gemini, OpenAI, etc.)
-├── worker/           Background tasks (Obsidian sync, daily summaries)
+├── worker/           Background tasks (vault sync, daily summaries)
 ├── frontend/         SvelteKit web application
 ├── cli/              joidy CLI (install, up, backup, idle…)
 ├── desktop/          Tauri desktop shell

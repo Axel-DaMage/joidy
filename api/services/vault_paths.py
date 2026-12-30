@@ -2,8 +2,8 @@
 
 The frontend builds note source paths from the vault path it sees on
 ``GET /config`` — the *host* vault path stored in ``.env`` (e.g.
-``/home/user/ObsidianVault``). Inside the containers the same vault is
-mounted at ``/vault`` and ``OBSIDIAN_VAULT_PATH`` is overridden to ``/vault``.
+``/home/user/MyVault``). Inside the containers the same vault is
+mounted at ``/vault`` and ``JOIDY_VAULT_PATH`` is overridden to ``/vault``.
 
 Historically those two domains coexisted in ``notes.source_path``: notes
 created from the UI kept host paths (so ``write_to_vault`` silently skipped
@@ -59,7 +59,7 @@ def _strip_root(path: str, root: str) -> str | None:
 
 def get_effective_vault_path() -> str:
     """The vault path valid *inside* this process (the API container)."""
-    return _clean_separators(settings.obsidian_vault_path or "")
+    return _clean_separators(settings.vault_path or "")
 
 
 def _vault_roots() -> list[str]:
@@ -74,7 +74,10 @@ def _vault_roots() -> list[str]:
     if effective:
         roots.append(effective)
     try:
-        persisted = _clean_separators(read_env().get("OBSIDIAN_VAULT_PATH", ""))
+        env = read_env()
+        # JOIDY_VAULT_PATH is canonical; OBSIDIAN_VAULT_PATH is the deprecated
+        # fallback name existing .env files still carry (#2492).
+        persisted = _clean_separators(env.get("JOIDY_VAULT_PATH") or env.get("OBSIDIAN_VAULT_PATH", ""))
     except Exception:
         persisted = ""
     if persisted and persisted not in roots:
@@ -85,7 +88,7 @@ def _vault_roots() -> list[str]:
 def normalize_source_path(path: str | None) -> str | None:
     """Rewrite a note source path onto the effective (container) vault domain.
 
-    ``/home/user/Vault/Daily/2025-01-01.md`` with ``OBSIDIAN_VAULT_PATH=/vault``
+    ``/home/user/Vault/Daily/2025-01-01.md`` with ``JOIDY_VAULT_PATH=/vault``
     in the container becomes ``/vault/Daily/2025-01-01.md``. Paths already in
     the effective domain are returned as-is. Vault-relative paths
     (``Daily/note.md`` — what the file-tree move UI and some webhook clients

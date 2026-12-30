@@ -66,7 +66,7 @@ joidy wake                               # despertar el stack ahora
 El watcher (`joidy idle run`, también el `ExecStart` del unit opcional
 `scripts/joidy-idle-watchdog.service`) sondea cada `JOIDY_IDLE_POLL_SECONDS`
 (60 s por defecto) : conexiones TCP establecidas en los puertos publicados,
-sesiones activas de PostgreSQL y cambios de archivos en el vault Obsidian. Tras
+sesiones activas de PostgreSQL y cambios de archivos en el vault. Tras
 `JOIDY_IDLE_TIMEOUT` minutos sin actividad (15 por defecto, en `.env`), hace
 `joidy sleep` y para además el frontend — el mayor consumidor de CPU inactivo.
 postgres sigue arriba por seguridad salvo `--idle-hibernate-db`. Cualquier

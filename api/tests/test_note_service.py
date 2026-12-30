@@ -182,11 +182,11 @@ class TestCreateNoteDedup(NoteServiceTestBase):
     def test_create_normalizes_client_side_vault_domain(self) -> None:
         # The frontend builds source_path with the host vault path from .env
         # (issue #1099): the service must store it on the effective domain.
-        env = {"OBSIDIAN_VAULT_PATH": "/home/user/ObsidianVault"}
+        env = {"JOIDY_VAULT_PATH": "/home/user/ObsidianVault"}
         with (
             self.Session() as db,
             patch("services.vault_paths.read_env", return_value=env),
-            patch("services.vault_paths.settings.obsidian_vault_path", "/vault"),
+            patch("services.vault_paths.settings.vault_path", "/vault"),
         ):
             note, _ = create_note(
                 db,
@@ -454,7 +454,7 @@ class TestWriteToVault(NoteServiceTestBase):
 
             Path(note.source_path).write_text("same content", encoding="utf-8")
             try:
-                with patch("services.note_service.settings.obsidian_vault_path", "/tmp"):
+                with patch("services.note_service.settings.vault_path", "/tmp"):
                     result = write_to_vault(note, from_vault=False)
                     self.assertTrue(result)
                     mtime_after_first = Path(note.source_path).stat().st_mtime

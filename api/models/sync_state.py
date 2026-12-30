@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 
 class SyncState(Base):
-    """Track Obsidian sync state and conflicts per note."""
+    """Track vault sync state and conflicts per note."""
 
     __tablename__ = "sync_state"
 

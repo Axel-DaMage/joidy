@@ -125,7 +125,7 @@ difiera en un orden de magnitud.
 **Eventos exentos** (`WEIGHTING_EXEMPT_EVENTS`): los awards intrínsecamente
 una-vez-por-período (ritual, bonus semanal Strava, `daily_activity`,
 `day_fully_planned`), milestones de racha, filas de ledger
-(`note_deleted`, `streak_freeze_*`) e imports de Obsidian.
+(`note_deleted`, `streak_freeze_*`) e imports del vault.
 
 ### 2.4 Bonus Diario y Ping de Apertura
 

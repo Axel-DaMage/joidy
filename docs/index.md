@@ -19,7 +19,7 @@ docs_version: 2.0
 ## Resumen
 
 Joidy es un sistema personal de gestión del conocimiento que integra:
-- Gestión de notas con sincronización de Obsidian
+- Gestión de notas con sincronización del vault
 - Grafo de conocimiento basado en tags y co-ocurrencias
 - Sistema de objetivos con múltiples temporalidades
 - Rachas personales con check-ins y freezes

@@ -1579,6 +1579,24 @@ export interface FocusRulesExportDto {
   rules?: FocusRuleDto[];
 }
 
+// ── Integration connection health (#2515) ─────────────────────────────────
+export type IntegrationHealthState = 'connected' | 'needs_reauth' | 'error' | 'not_configured';
+
+export interface IntegrationHealthEntry {
+  state: IntegrationHealthState;
+  /** ISO timestamp when the current episode (degraded or healthy) began. */
+  since: string | null;
+  /** Consecutive degraded probe results — error requires 2 before notifying. */
+  strikes?: number;
+  /** Dedup latch: the backend already broadcast this episode. */
+  notified: boolean;
+}
+
+export interface IntegrationsHealthResponse {
+  checked_at: string | null;
+  integrations: Record<string, IntegrationHealthEntry>;
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
@@ -2564,6 +2582,14 @@ export const api = {
     },
   },
 
+  // Aggregated connection-health snapshot (#2515): the periodic backend
+  // sweep's persisted per-provider states — cheap (no provider fan-out).
+  integrations: {
+    health: (opts?: RequestOptions) =>
+      req<IntegrationsHealthResponse>('GET', '/integrations/health', undefined, opts),
+    healthCheck: () => req<IntegrationsHealthResponse>('POST', '/integrations/health/check'),
+  },
+
   // Spotify integration (#45). All endpoints accept an optional access-token
   // override sent as `X-Spotify-Token` (backend contract: header wins over the
   // stored OAuth token). Calls run silent — the /spotify UI maps 401/403/404/429
@@ -2669,7 +2695,7 @@ export const api = {
 
   config: {
     setupStatus: () => req<{ needs_setup: boolean }>('GET', '/config/setup-status'),
-    setup: (auth_password: string, obsidian_vault_path?: string) =>
+    setup: (auth_password: string, vault_path?: string) =>
       req<{
         status: string;
         message: string;
@@ -2677,13 +2703,13 @@ export const api = {
         restart_reason?: string;
       }>('POST', '/config/setup', {
         auth_password,
-        obsidian_vault_path,
+        vault_path,
       }),
 
     get: (opts?: RequestOptions) =>
       req<{
         gemini_api_key: string | null;
-        obsidian_vault_path: string | null;
+        vault_path: string | null;
         daily_notes_folder: string | null;
         daily_notes_date_format: string | null;
         vault_objectives_folder: string | null;
@@ -2712,7 +2738,7 @@ export const api = {
       }>('GET', '/config', undefined, opts),
     update: (data: {
       gemini_api_key?: string;
-      obsidian_vault_path?: string;
+      vault_path?: string;
       daily_notes_folder?: string;
       daily_notes_date_format?: string;
       vault_inbox_folder?: string;

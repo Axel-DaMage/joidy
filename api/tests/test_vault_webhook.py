@@ -1,12 +1,12 @@
-"""Tests for Obsidian sync state and webhook endpoint."""
+"""Tests for vault sync state and webhook endpoint."""
 
 from unittest.mock import patch
 
 
-@patch("config.settings.obsidian_webhook_secret", "super-secret")
-def test_obsidian_webhook_requires_secret(client):
+@patch("config.settings.vault_webhook_secret", "super-secret")
+def test_vault_webhook_requires_secret(client):
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/note.md",
@@ -20,11 +20,11 @@ def test_obsidian_webhook_requires_secret(client):
 from models.sync_state import SyncState
 
 
-@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.vault_webhook_secret", "")
 @patch("config.settings.auth_password", "")
-def test_obsidian_webhook_unconfigured_accepts_any(client, db_session):
+def test_vault_webhook_unconfigured_accepts_any(client, db_session):
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/webhook-test.md",
@@ -43,11 +43,11 @@ def test_sync_state_model_exists():
 # ── Webhook endpoint tests (create/update/delete) ──────────────────────────────
 
 
-@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.vault_webhook_secret", "")
 @patch("config.settings.auth_password", "")
 def test_webhook_create_note(client, db_session):
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/webhook-test.md",
@@ -69,12 +69,12 @@ def test_webhook_create_note(client, db_session):
     assert note.source == "obsidian"
 
 
-@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.vault_webhook_secret", "")
 @patch("config.settings.auth_password", "")
 def test_webhook_update_note(client, db_session):
     # First create
     client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/update-test.md",
@@ -83,7 +83,7 @@ def test_webhook_update_note(client, db_session):
     )
     # Then update
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "update",
             "path": "/vault/update-test.md",
@@ -99,12 +99,12 @@ def test_webhook_update_note(client, db_session):
     assert note.content == "updated content"
 
 
-@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.vault_webhook_secret", "")
 @patch("config.settings.auth_password", "")
 def test_webhook_delete_note(client, db_session):
     # First create
     create_resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/delete-test.md",
@@ -115,7 +115,7 @@ def test_webhook_delete_note(client, db_session):
 
     # Then delete
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "delete",
             "path": "/vault/delete-test.md",
@@ -130,11 +130,11 @@ def test_webhook_delete_note(client, db_session):
     assert note is None
 
 
-@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.vault_webhook_secret", "")
 @patch("config.settings.auth_password", "")
 def test_webhook_delete_unknown_path(client, db_session):
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "delete",
             "path": "/vault/nonexistent.md",
@@ -146,7 +146,7 @@ def test_webhook_delete_unknown_path(client, db_session):
 
 def test_webhook_invalid_event(client, db_session):
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "invalid",
             "path": "/vault/note.md",
@@ -156,11 +156,11 @@ def test_webhook_invalid_event(client, db_session):
     assert resp.status_code == 422
 
 
-@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.vault_webhook_secret", "")
 @patch("config.settings.auth_password", "")
 def test_webhook_create_missing_content(client, db_session):
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/note.md",
@@ -169,10 +169,10 @@ def test_webhook_create_missing_content(client, db_session):
     assert resp.status_code == 400
 
 
-@patch("config.settings.obsidian_webhook_secret", "test-secret")
+@patch("config.settings.vault_webhook_secret", "test-secret")
 def test_webhook_new_endpoint_requires_secret(client, db_session):
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/secret-test.md",
@@ -182,10 +182,10 @@ def test_webhook_new_endpoint_requires_secret(client, db_session):
     assert resp.status_code == 401
 
 
-@patch("config.settings.obsidian_webhook_secret", "test-secret")
+@patch("config.settings.vault_webhook_secret", "test-secret")
 def test_webhook_new_endpoint_with_valid_secret(client, db_session):
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/valid-secret.md",
@@ -197,25 +197,25 @@ def test_webhook_new_endpoint_with_valid_secret(client, db_session):
     assert resp.json()["action"] == "created"
 
 
-@patch("config.settings.obsidian_webhook_secret", "test-secret")
+@patch("config.settings.vault_webhook_secret", "test-secret")
 def test_webhook_rejects_wrong_secret_of_any_length(client, db_session):
     """hmac.compare_digest rejects mismatched secrets of any length —
     short, prefix-matching and longer guesses all get 401."""
     for bad_secret in ("x", "test-secre", "test-secret-extra"):
         resp = client.post(
-            "/webhook/obsidian",
+            "/webhook/vault",
             json={"event": "create", "path": "/vault/bad-secret.md", "content": "x"},
             headers={"X-Webhook-Secret": bad_secret},
         )
         assert resp.status_code == 401, bad_secret
 
 
-@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.vault_webhook_secret", "")
 @patch("config.settings.auth_password", "hashed-password")
 def test_webhook_jwt_fallback_rejects_no_token(client, db_session):
     """In production with auth_password set, webhook requires JWT when no secret configured."""
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/jwt-fallback.md",
@@ -225,12 +225,12 @@ def test_webhook_jwt_fallback_rejects_no_token(client, db_session):
     assert resp.status_code == 401
 
 
-@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.vault_webhook_secret", "")
 @patch("config.settings.auth_password", "hashed-password")
 def test_webhook_jwt_fallback_rejects_invalid_token(client, db_session):
     """Invalid JWT token is rejected when no webhook secret configured."""
     resp = client.post(
-        "/webhook/obsidian",
+        "/webhook/vault",
         json={
             "event": "create",
             "path": "/vault/jwt-invalid.md",
@@ -244,10 +244,10 @@ def test_webhook_jwt_fallback_rejects_invalid_token(client, db_session):
 # ── Payload validation & OpenAPI contract tests (#2047) ────────────────────────
 
 
-@patch("config.settings.obsidian_webhook_secret", "")
+@patch("config.settings.vault_webhook_secret", "")
 @patch("config.settings.auth_password", "")
 def test_webhook_rejects_malformed_payloads_with_422(client, db_session):
-    """#2047: bounded Pydantic fields on POST /webhook/obsidian reject bad input with 422."""
+    """#2047: bounded Pydantic fields on POST /webhook/vault reject bad input with 422."""
     bad_payloads = [
         {"event": "create", "path": "", "content": "x"},
         {"event": "create", "path": "a" * 4097, "content": "x"},
@@ -258,25 +258,105 @@ def test_webhook_rejects_malformed_payloads_with_422(client, db_session):
         "not-an-object",
     ]
     for bad in bad_payloads:
-        resp = client.post("/webhook/obsidian", json=bad)
+        resp = client.post("/webhook/vault", json=bad)
         assert resp.status_code == 422, f"expected 422 for {bad!r}, got {resp.status_code}: {resp.text}"
         assert resp.json().get("detail")
 
 
-def test_obsidian_webhook_openapi_contracts(client):
+def test_vault_webhook_openapi_contracts(client):
     """#2047: OpenAPI documents typed request & response models for the webhook endpoint."""
     schema = client.app.openapi()
     paths = schema["paths"]
     components = schema["components"]["schemas"]
 
-    modern_post = paths["/webhook/obsidian"]["post"]
+    modern_post = paths["/webhook/vault"]["post"]
     assert (
         modern_post["requestBody"]["content"]["application/json"]["schema"]["$ref"]
-        == "#/components/schemas/ObsidianWebhookIn"
+        == "#/components/schemas/VaultWebhookIn"
     )
     assert (
         modern_post["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
-        == "#/components/schemas/ObsidianWebhookOut"
+        == "#/components/schemas/VaultWebhookOut"
     )
-    modern_props = components["ObsidianWebhookIn"]["properties"]
+    modern_props = components["VaultWebhookIn"]["properties"]
     assert modern_props["path"]["maxLength"] == 4096
+
+
+# ── Deprecated /webhook/obsidian alias (#2492) ────────────────────────────────
+
+
+@patch("config.settings.vault_webhook_secret", "")
+@patch("config.settings.auth_password", "")
+def test_deprecated_obsidian_webhook_still_works(client, db_session):
+    """/webhook/obsidian stays a working alias for one release (#2492)."""
+    resp = client.post(
+        "/webhook/obsidian",
+        json={
+            "event": "create",
+            "path": "/vault/legacy-hook.md",
+            "content": "legacy",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["action"] == "created"
+    assert resp.headers["Deprecation"] == "true"
+    assert "/webhook/vault" in resp.headers["Link"]
+
+    from models.note import Note
+
+    note = db_session.query(Note).filter_by(source_path="/vault/legacy-hook.md").first()
+    assert note is not None
+
+
+@patch("config.settings.vault_webhook_secret", "test-secret")
+def test_deprecated_obsidian_webhook_enforces_secret(client, db_session):
+    """The alias shares the same auth surface as the canonical endpoint."""
+    resp = client.post(
+        "/webhook/obsidian",
+        json={"event": "create", "path": "/vault/legacy-secret.md", "content": "x"},
+    )
+    assert resp.status_code == 401
+    resp = client.post(
+        "/webhook/obsidian",
+        json={"event": "create", "path": "/vault/legacy-secret.md", "content": "x"},
+        headers={"X-Webhook-Secret": "test-secret"},
+    )
+    assert resp.status_code == 200
+
+
+def test_deprecated_obsidian_webhook_marked_in_openapi(client):
+    """The alias is documented and flagged deprecated in the schema."""
+    schema = client.app.openapi()
+    deprecated_post = schema["paths"]["/webhook/obsidian"]["post"]
+    assert deprecated_post["deprecated"] is True
+
+
+# ── Deprecated env-var fallbacks (#2492) ──────────────────────────────────────
+
+
+def test_settings_falls_back_to_obsidian_env_names(monkeypatch):
+    """Existing .env files with OBSIDIAN_* names keep working (#2492)."""
+    import config
+
+    monkeypatch.delenv("JOIDY_VAULT_PATH", raising=False)
+    monkeypatch.delenv("VAULT_WEBHOOK_SECRET", raising=False)
+    monkeypatch.setenv("OBSIDIAN_VAULT_PATH", "/tmp/legacy-vault")
+    monkeypatch.setenv("OBSIDIAN_WEBHOOK_SECRET", "legacy-secret")
+
+    s = config.Settings()
+    assert s.vault_path == "/tmp/legacy-vault"
+    assert s.vault_webhook_secret == "legacy-secret"
+
+
+def test_settings_canonical_env_names_win(monkeypatch):
+    """When both names are present, JOIDY_* / VAULT_* take precedence."""
+    import config
+
+    monkeypatch.setenv("JOIDY_VAULT_PATH", "/tmp/canonical-vault")
+    monkeypatch.setenv("OBSIDIAN_VAULT_PATH", "/tmp/legacy-vault")
+    monkeypatch.setenv("VAULT_WEBHOOK_SECRET", "new-secret")
+    monkeypatch.setenv("OBSIDIAN_WEBHOOK_SECRET", "legacy-secret")
+
+    s = config.Settings()
+    assert s.vault_path == "/tmp/canonical-vault"
+    assert s.vault_webhook_secret == "new-secret"

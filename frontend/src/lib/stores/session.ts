@@ -178,6 +178,8 @@ const USER_DATA_KEYS = [
   // Google grant watch flags (#2237) — per-account connection state.
   'joidy-google-was-connected',
   'joidy-google-reconnect-dismissed',
+  // Integration health episode dedup (#2515) — per-account toast state.
+  'joidy-integration-health-seen',
   // Alarms render cache (#2284) — per-user remote state mirrored to
   // /user-settings/alarms; the in-memory store is reset on
   // SESSION_RESET_EVENT in timers.ts.

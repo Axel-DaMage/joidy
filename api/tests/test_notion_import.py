@@ -43,7 +43,7 @@ def _make_export(root: str) -> str:
 def vault(tmp_path, monkeypatch):
     v = tmp_path / "vault"
     v.mkdir()
-    monkeypatch.setattr(settings, "obsidian_vault_path", str(v))
+    monkeypatch.setattr(settings, "vault_path", str(v))
     return v
 
 
@@ -354,7 +354,7 @@ def test_import_notion_upload_size_cap(client, vault, monkeypatch):
 
 
 def test_import_notion_upload_without_vault(client, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    monkeypatch.setattr(settings, "vault_path", "")
     resp = _post_upload(client, _make_export_zip())
     assert resp.status_code == 503
 

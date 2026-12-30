@@ -1,16 +1,19 @@
 """
-Obsidian webhook endpoints.
+Vault webhook endpoints.
 
-Receives external change notifications from Obsidian (or compatible
-markdown editors) and synchronizes them with the database.
+Receives external change notifications from the vault (any markdown
+editor or file-sync tool: Obsidian, git pulls, rsync, …) and synchronizes
+them with the database.
 
 Authentication:
-    If ``OBSIDIAN_WEBHOOK_SECRET`` is configured, requests must carry a
+    If ``VAULT_WEBHOOK_SECRET`` is configured, requests must carry a
     matching ``X-Webhook-Secret`` header. When no secret is configured,
     the endpoint falls back to JWT auth so it is never left wide open.
+    ``OBSIDIAN_WEBHOOK_SECRET`` is honored as a deprecated fallback name
+    for one release (#2492).
 
 Webhook payload format:
-    POST /webhook/obsidian
+    POST /webhook/vault
     X-Webhook-Secret: <secret>
     {
         "event": "create" | "update" | "delete",
@@ -18,6 +21,11 @@ Webhook payload format:
         "content": "...",        # omitted on delete
         "mtime": 1234567890      # optional, Unix timestamp
     }
+
+Deprecation:
+    ``POST /webhook/obsidian`` remains a working alias for one release
+    (#2492). It responds identically but carries a ``Deprecation``
+    response header and a ``Link`` header pointing at ``/webhook/vault``.
 """
 
 import hmac
@@ -26,7 +34,7 @@ from typing import Any
 
 from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StrictInt, field_validator
 from services.auth_service import _connection_host, _effective_auth_password, _is_loopback, get_current_user_id
 from services.webhook_sync import process_webhook_event
@@ -34,7 +42,10 @@ from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/webhook/obsidian", tags=["obsidian"])
+router = APIRouter(prefix="/webhook/vault", tags=["vault"])
+# Deprecated alias kept for one release (#2492): same handler plus a
+# Deprecation header, flagged deprecated in the OpenAPI schema.
+deprecated_router = APIRouter(prefix="/webhook/obsidian", tags=["vault"])
 
 
 # Upper bound for Unix timestamps passed to datetime.fromtimestamp (year 9999 UTC).
@@ -44,8 +55,8 @@ _MAX_WEBHOOK_PATH_LENGTH = 4096
 _MAX_WEBHOOK_CONTENT_LENGTH = 1_000_000
 
 
-class ObsidianWebhookIn(BaseModel):
-    """Payload for the Obsidian webhook."""
+class VaultWebhookIn(BaseModel):
+    """Payload for the vault webhook."""
 
     event: str = Field(..., min_length=1, max_length=16)
     path: str = Field(..., min_length=1, max_length=_MAX_WEBHOOK_PATH_LENGTH)
@@ -61,8 +72,8 @@ class ObsidianWebhookIn(BaseModel):
         return v
 
 
-class ObsidianWebhookOut(BaseModel):
-    """Response for the Obsidian webhook."""
+class VaultWebhookOut(BaseModel):
+    """Response for the vault webhook."""
 
     status: str
     note_id: int | None = None
@@ -73,7 +84,7 @@ class ObsidianWebhookOut(BaseModel):
 def _verify_access(request: Request, db: Session) -> str:
     """Verify webhook access via shared secret header or JWT fallback.
 
-    If ``OBSIDIAN_WEBHOOK_SECRET`` is configured, the request must carry a
+    If ``VAULT_WEBHOOK_SECRET`` is configured, the request must carry a
     matching ``X-Webhook-Secret`` header. The comparison uses
     ``hmac.compare_digest`` to avoid timing oracles (#1288).
 
@@ -86,8 +97,8 @@ def _verify_access(request: Request, db: Session) -> str:
     """
     provided = request.headers.get("X-Webhook-Secret", "")
 
-    if settings.obsidian_webhook_secret:
-        if not hmac.compare_digest(provided, settings.obsidian_webhook_secret):
+    if settings.vault_webhook_secret:
+        if not hmac.compare_digest(provided, settings.vault_webhook_secret):
             raise HTTPException(status_code=401, detail="Invalid webhook secret")
         return provided
 
@@ -100,7 +111,7 @@ def _verify_access(request: Request, db: Session) -> str:
     if not auth_header.startswith("Bearer "):
         raise HTTPException(
             status_code=401,
-            detail="Webhook secret not configured. Set OBSIDIAN_WEBHOOK_SECRET or provide a Bearer token.",
+            detail="Webhook secret not configured. Set VAULT_WEBHOOK_SECRET or provide a Bearer token.",
         )
     token = auth_header.removeprefix("Bearer ").strip()
     if get_current_user_id(token) is None:
@@ -114,26 +125,20 @@ def _conflict_writes_allowed(secret: str) -> bool:
     ``conflict=True`` arms the ``keep_remote`` vault read in conflict
     resolution — forging it used to require nothing more than a JWT (or, in
     dev, no auth at all). Only requests authenticated by a *configured*
-    ``OBSIDIAN_WEBHOOK_SECRET`` may set or clear the flag; with no secret
+    ``VAULT_WEBHOOK_SECRET`` may set or clear the flag; with no secret
     configured every webhook request leaves it untouched (#1314). When the
     secret IS configured, ``_verify_access`` has already guaranteed the
     presented secret matches.
     """
-    return bool(settings.obsidian_webhook_secret) and secret == settings.obsidian_webhook_secret
+    return bool(settings.vault_webhook_secret) and secret == settings.vault_webhook_secret
 
 
-@router.post("", response_model=ObsidianWebhookOut)
-def obsidian_webhook(
-    payload: ObsidianWebhookIn,
+def _process_vault_webhook(
+    payload: VaultWebhookIn,
     request: Request,
-    db: Session = Depends(get_db),
+    db: Session,
 ) -> Any:
-    """Receive external Obsidian change notifications.
-
-    Processes create/update/delete events and synchronizes the note
-    in the database. Conflict detection is recorded in SyncState but
-    conflict resolution is handled separately (issue #5).
-    """
+    """Shared implementation for the canonical and deprecated routes."""
     provided = _verify_access(request, db)
 
     try:
@@ -143,6 +148,8 @@ def obsidian_webhook(
             path=payload.path,
             content=payload.content,
             mtime=payload.mtime,
+            # Stored source label — kept as "obsidian" for backward
+            # compatibility with existing rows and sync-state queries.
             source="obsidian",
             allow_conflict_flag=_conflict_writes_allowed(provided),
         )
@@ -153,3 +160,36 @@ def obsidian_webhook(
     except Exception as e:
         logger.exception("[webhook] Error processing event: %s", e)
         raise HTTPException(status_code=500, detail="Internal sync error")
+
+
+@router.post("", response_model=VaultWebhookOut)
+def vault_webhook(
+    payload: VaultWebhookIn,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> Any:
+    """Receive external vault change notifications.
+
+    Processes create/update/delete events and synchronizes the note
+    in the database. Conflict detection is recorded in SyncState but
+    conflict resolution is handled separately (issue #5).
+    """
+    return _process_vault_webhook(payload, request, db)
+
+
+@deprecated_router.post("", response_model=VaultWebhookOut, deprecated=True)
+def obsidian_webhook(
+    payload: VaultWebhookIn,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> Any:
+    """Deprecated alias for ``POST /webhook/vault`` (#2492).
+
+    Behaves identically to the canonical endpoint and additionally returns
+    a ``Deprecation`` header plus a ``Link`` header pointing at
+    ``/webhook/vault``. Scheduled for removal after one release.
+    """
+    response.headers["Deprecation"] = "true"
+    response.headers["Link"] = '</webhook/vault>; rel="successor-version"'
+    return _process_vault_webhook(payload, request, db)

@@ -7,8 +7,8 @@ three sources:
   file (older captures have no ``source_path`` and keep working);
 - goals in ``INBOX`` state (#1198/#1200);
 - ``.md`` files inside the managed vault inbox folder — notes dropped there
-  from Obsidian surface via the vault watcher even when Joidy never saw the
-  capture, and notes triaged out in Obsidian (moved away) disappear.
+  from an external editor surface via the vault watcher even when Joidy never
+  saw the capture, and notes triaged out in the vault (moved away) disappear.
 
 The managed inbox folder is configured through the ``vault_inbox_folder``
 ``system_config`` key (via ``ConfigRepository`` — the same store the
@@ -77,7 +77,7 @@ DEFAULT_INBOX_FOLDER = "0 - Inbox"
 INBOX_TAG = "inbox"
 
 # Same forbidden characters as the folders router's ``_INVALID_NAME_CHARS``
-# (Obsidian folder names) — kept in sync intentionally: a managed folder must
+# (vault folder names) — kept in sync intentionally: a managed folder must
 # satisfy exactly the same naming rules as folders created via /folders.
 _INVALID_NAME_CHARS = re.compile(r'[\\/:*?"<>|]')
 _DRIVE_ABSOLUTE = re.compile(r"^[A-Za-z]:[/\\]")
@@ -110,7 +110,7 @@ def _validate_rel_folder(name: str, *, allow_root: bool = False) -> str:
 
     Mirrors ``routers.folders._validate_folder_name`` +
     ``_is_hidden_or_internal`` on every segment: no empty/``.``/``..``
-    segments, no Obsidian-invalid characters, ≤255 chars per segment, no
+    segments, no vault-invalid characters, ≤255 chars per segment, no
     hidden (``.foo``) dirs, and no absolute paths.
     ``allow_root`` admits ``""`` — the vault root itself — for triage move
     targets (never for the managed folder name).

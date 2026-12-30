@@ -266,6 +266,9 @@ def _validate_hour_value(key: str, value: str) -> str:
 _TOKEN_DESC = "letters, digits and _ - . : / @ + = $ only"  # noqa: S105 — validation hint text, not a password
 _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     # Paths & folders
+    # OBSIDIAN_VAULT_PATH is the deprecated name — kept so on-disk values and
+    # fallback reads still validate during the transition (#2492).
+    "JOIDY_VAULT_PATH": _validate_path_value,
     "OBSIDIAN_VAULT_PATH": _validate_path_value,
     "DOCKER_SOCK_PATH": _validate_path_value,
     "JOIDY_BACKUP_DIR": _validate_path_value,
@@ -307,6 +310,9 @@ _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     "AUTH_PASSWORD": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "POSTGRES_PASSWORD": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "GRAFANA_ADMIN_PASSWORD": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
+    # OBSIDIAN_WEBHOOK_SECRET is the deprecated name — kept on the same
+    # validator during the transition (#2492).
+    "VAULT_WEBHOOK_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "OBSIDIAN_WEBHOOK_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "VAPID_PUBLIC_KEY": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "VAPID_PRIVATE_KEY": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
