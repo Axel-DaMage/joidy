@@ -78,6 +78,13 @@ function getDedupKey(path: string, opts?: RequestOptions): string | null {
   return `GET ${path} ${headerKey}`;
 }
 
+export interface ApiRequestError extends Error {
+  status?: number;
+  reauthRequired?: boolean;
+  /** Human-readable server `detail`, already mapped for toasts (#2483). */
+  userMessage?: string;
+}
+
 export interface RequestOptions {
   silent?: boolean;
   signal?: AbortSignal;
@@ -214,8 +221,11 @@ async function req<T>(
         // the message string (#45).
         const err = new Error(
           `API ${method} ${path} → ${res.status}: ${raw}`
-        ) as Error & { status?: number; reauthRequired?: boolean };
+        ) as ApiRequestError;
         err.status = res.status;
+        // The mapped, user-readable server `detail` — silent callers toast
+        // this themselves instead of a generic failure message (#2483).
+        err.userMessage = userMsg;
         // GitHub answers 428 when the stored token predates the read:org
         // scope — callers route the user through OAuth re-auth (#766).
         if (res.status === 428) err.reauthRequired = true;
@@ -2377,7 +2387,12 @@ export const api = {
   google: {
     authUrl: () => req<{ url: string }>('GET', '/integrations/google/auth'),
     status: (opts?: RequestOptions) =>
-      req<{ connected: boolean }>('GET', '/integrations/google/status', undefined, opts),
+      req<{ connected: boolean; reauth_required?: boolean }>(
+        'GET',
+        '/integrations/google/status',
+        undefined,
+        opts
+      ),
     disconnect: () => req<{ status: string }>('POST', '/integrations/google/disconnect'),
     gmail: (maxResults = 10) =>
       req<{ messages: unknown[] } | unknown[]>(
@@ -2389,6 +2404,7 @@ export const api = {
     calendarStatus: () =>
       req<{
         connected: boolean;
+        reauth_required?: boolean;
         calendars: number;
         cached_events: number;
         last_synced_at: string | null;
@@ -2550,9 +2566,10 @@ export const api = {
       const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
       return req<CalendarTask[]>('GET', `/calendar/tasks/execution-queue${suffix}`);
     },
-    create: (input: CalendarTaskCreateInput) => req<CalendarTask>('POST', '/calendar/tasks', input),
-    update: (id: number, input: CalendarTaskUpdateInput) =>
-      req<CalendarTask>('PATCH', `/calendar/tasks/${id}`, input),
+    create: (input: CalendarTaskCreateInput, opts?: RequestOptions) =>
+      req<CalendarTask>('POST', '/calendar/tasks', input, opts),
+    update: (id: number, input: CalendarTaskUpdateInput, opts?: RequestOptions) =>
+      req<CalendarTask>('PATCH', `/calendar/tasks/${id}`, input, opts),
     remove: (id: number) => req<void>('DELETE', `/calendar/tasks/${id}`),
     toggleDone: (id: number) => req<CalendarTask>('POST', `/calendar/tasks/${id}/done`),
     duplicate: (id: number, overrides?: { date?: string; title?: string }) =>

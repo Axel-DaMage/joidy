@@ -48,12 +48,15 @@ export async function refreshGoogleSession(): Promise<void> {
   try {
     // Silent: this runs on a 5-minute background poll — an API outage must
     // not re-toast apiErrors.network on every tick (#2285, same as #1545).
-    const { connected } = await api.google.status({ silent: true });
+    const { connected, reauth_required } = await api.google.status({ silent: true });
     if (connected) {
       localStorage.setItem(WAS_CONNECTED_KEY, '1');
       localStorage.removeItem(DISMISSED_KEY);
       googleReconnectNeeded.set(false);
-    } else if (wasConnected() && !isDismissed()) {
+      // A server-confirmed dead grant (invalid_grant, #2483) means the user
+      // WAS connected even if this browser never saw `connected: true` —
+      // e.g. the flag lives on another device — so it bypasses wasConnected.
+    } else if ((reauth_required || wasConnected()) && !isDismissed()) {
       googleReconnectNeeded.set(true);
     }
   } catch (e) {

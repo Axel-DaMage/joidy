@@ -21,6 +21,10 @@
   const { systemConfig = $bindable(), isConfigured }: Props = $props();
 
   let googleConnected = $state(false);
+  // Server-confirmed dead grant (invalid_grant, #2483): the stored refresh
+  // token is revoked — the row shows a reconnect CTA instead of looking
+  // like it was never set up.
+  let googleReauthRequired = $state(false);
   let googleConnecting = $state(false);
   let googleError = $state('');
   let testingGmail = $state(false);
@@ -69,6 +73,7 @@
     try {
       const status = await api.google.status();
       googleConnected = status.connected;
+      googleReauthRequired = !status.connected && status.reauth_required === true;
     } catch {
       googleConnected = false;
     }
@@ -136,6 +141,7 @@
     try {
       await api.google.disconnect();
       googleConnected = false;
+      googleReauthRequired = false;
       // Intentional disconnect is not an expiry — keep the reconnect
       // banner (#2237) from treating it as a dropped grant.
       markGoogleIntentionallyDisconnected();
@@ -168,6 +174,8 @@
       <span>Google (Calendar · Tasks · Gmail · Contacts)</span>
       {#if googleConnected}
         <span class="intg-status on"><span class="dot"></span>{$t('settings.status.connected')}</span>
+      {:else if googleReauthRequired}
+        <span class="intg-status warn"><span class="dot"></span>{$t('settings.google.reauthRequired')}</span>
       {:else if isConfigured('google_client_id')}
         <span class="intg-status warn"><span class="dot"></span>{$t('settings.google.configured')}</span>
       {:else}
@@ -185,6 +193,8 @@
           {testingGmail ? $t('settings.google.testing') : $t('settings.google.testGmail')}
         </button>
         <button class="intg-btn ghost" onclick={disconnectGoogle}>{$t('settings.status.disconnect')}</button>
+      {:else if googleReauthRequired}
+        <button class="intg-btn" onclick={startGoogleAuth}>{$t('google.reconnect')}</button>
       {:else if isConfigured('google_client_id')}
         <button class="intg-btn" onclick={startGoogleAuth}>{$t('settings.google.connect')}</button>
       {:else}
@@ -203,6 +213,10 @@
 
   {#if googleError}
     <p class="hint" style="color: var(--error); margin: 0;">{googleError}</p>
+  {/if}
+
+  {#if googleReauthRequired}
+    <p class="hint" style="margin: 0;">{$t('settings.google.reauthRequiredHint')}</p>
   {/if}
 
   {#if showAdvancedGoogle}

@@ -430,7 +430,20 @@ def create_task(body: CalendarTaskCreate, db: Session = Depends(get_db)) -> Any:
 
 
 # Task fields whose change should re-sync the mirrored Google event.
-_GOOGLE_SYNCED_FIELDS = {"title", "date", "start_time", "end_time", "color", "priority", "google_event_id"}
+# ``google_event_id`` is deliberately NOT here (#2483): it only links the
+# task to a Google event the frontend already created itself — re-pushing on
+# that PATCH used to flatten the freshly created timed event to all-day.
+_GOOGLE_SYNCED_FIELDS = {
+    "title",
+    "date",
+    "start_time",
+    "end_time",
+    "color",
+    "priority",
+    "description",
+    "location",
+    "attendees",
+}
 
 
 @router.patch("/tasks/{task_id}", response_model=CalendarTaskOut)

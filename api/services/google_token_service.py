@@ -16,6 +16,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
+import httpx
 from config import settings
 from models.google_token import GoogleToken
 from services.google_service import effective_client_id as gs_effective_client_id
@@ -47,6 +48,8 @@ def store_tokens(
     scope: str | None = None,
 ) -> GoogleToken:
     """Store or update Google OAuth tokens in the database."""
+    global _grant_revoked
+    _grant_revoked = False  # A fresh grant clears the dead-grant latch (#2483).
     row = db.query(GoogleToken).filter(GoogleToken.user_id == 1).first()
     if not row:
         row = GoogleToken(user_id=1)
@@ -72,25 +75,46 @@ def is_connected(db: Session) -> bool:
 
 
 def clear_tokens(db: Session) -> None:
+    global _grant_revoked
+    _grant_revoked = False  # An intentional disconnect is not a dead grant.
     row = get_stored_token(db)
     if row:
         db.delete(row)
         db.commit()
 
 
-async def refresh_access_token(refresh_token: str) -> dict[str, Any] | None:
-    """Exchange a Google OAuth refresh token for a fresh access token.
+# True once Google answered ``invalid_grant`` for the shared grant (#2483):
+# the refresh token is revoked/expired and can never produce an access token
+# again, so ``get_valid_access_token`` stops hammering the token endpoint
+# (a 400 on every call) until ``store_tokens`` installs a fresh grant. This
+# is process-local by design — after a restart the first expired-token
+# refresh re-detects the dead grant within one status poll.
+_grant_revoked = False
 
-    Returns the provider JSON (``access_token``, ``expires_in``, …) or None
-    on failure. Shared by the single ``google_tokens`` row and per-account
-    Gmail credentials on ``email_accounts`` (#1659).
+
+def grant_needs_reauth() -> bool:
+    """True when the shared grant is known-dead (Google ``invalid_grant``).
+
+    Status endpoints surface this so the UI can offer a reconnect instead of
+    a bare "disconnected" that looks like it was never set up.
+    """
+    return _grant_revoked
+
+
+async def _refresh_grant(refresh_token: str) -> tuple[dict[str, Any] | None, str | None]:
+    """POST the refresh grant → ``(provider JSON, Google error code)``.
+
+    The error code is Google's ``error`` field (``invalid_grant``,
+    ``invalid_client``, …); None means a transport-level failure where no
+    provider verdict exists. ``refresh_access_token`` wraps this for callers
+    that only need the tokens.
     """
     # Public clients (Google "Desktop app" type) have no client_secret —
     # the refresh grant authenticates with client_id alone (#2235).
     client_id = gs_effective_client_id()
     if not client_id:
         logger.warning("[google] Cannot refresh: client_id not configured")
-        return None
+        return None, None
 
     payload = {
         "client_id": client_id,
@@ -104,10 +128,41 @@ async def refresh_access_token(refresh_token: str) -> dict[str, Any] | None:
         async with http_client(timeout=30.0) as client:
             r = await client.post(GOOGLE_TOKEN_URL, data=payload)
             r.raise_for_status()
-            return cast(dict[str, Any], r.json())
+            return cast(dict[str, Any], r.json()), None
+    except httpx.HTTPStatusError as exc:
+        # Google answers rejections with {"error", "error_description"} — log
+        # both so a dead grant (invalid_grant) is diagnosable instead of a
+        # bare "HTTP 400" (#2483). The error body never carries tokens.
+        error: str | None = None
+        try:
+            body = exc.response.json()
+        except Exception:
+            body = {}
+        if isinstance(body, dict) and isinstance(body.get("error"), str):
+            error = body["error"]
+        logger.warning(
+            "[google] Token refresh rejected: HTTP %s error=%s detail=%s",
+            exc.response.status_code,
+            error or "(none)",
+            body.get("error_description") if isinstance(body, dict) else "(no JSON body)",
+        )
+        return None, error
     except Exception:
         logger.exception("[google] Token refresh failed")
-        return None
+        return None, None
+
+
+async def refresh_access_token(refresh_token: str) -> dict[str, Any] | None:
+    """Exchange a Google OAuth refresh token for a fresh access token.
+
+    Returns the provider JSON (``access_token``, ``expires_in``, …) or None
+    on failure. Shared by the single ``google_tokens`` row and per-account
+    Gmail credentials on ``email_accounts`` (#1659). Gmail account grants are
+    independent of the shared ``_grant_revoked`` latch — their failures do
+    not mark the calendar grant dead.
+    """
+    data, _error = await _refresh_grant(refresh_token)
+    return data
 
 
 async def get_valid_access_token(db: Session) -> str | None:
@@ -115,6 +170,7 @@ async def get_valid_access_token(db: Session) -> str | None:
 
     Returns None if not connected or refresh fails.
     """
+    global _grant_revoked
     row = await asyncio.to_thread(get_stored_token, db)
     if not row or not row.refresh_token_encrypted:
         return None
@@ -123,14 +179,24 @@ async def get_valid_access_token(db: Session) -> str | None:
     if access_token_fresh(row.access_token, row.expires_at):
         return row.access_token
 
+    # The grant is already known-dead: refreshing would only 400 again
+    # (#2483). A new grant arrives through store_tokens, which clears the
+    # latch.
+    if _grant_revoked:
+        return None
+
     # Need to refresh
     refresh_token = decrypt_token(row.refresh_token_encrypted)
     if not refresh_token:
         return None
 
-    data = await refresh_access_token(refresh_token)
+    data, error = await _refresh_grant(refresh_token)
+    if error == "invalid_grant":
+        _grant_revoked = True
+        return None
     if not data:
         return None
+    _grant_revoked = False
 
     new_access: str = data.get("access_token", "")
     expires_in = data.get("expires_in", 3600)

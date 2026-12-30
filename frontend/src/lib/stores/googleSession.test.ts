@@ -77,6 +77,22 @@ describe('googleSession watch (#2237)', () => {
     expect(get(googleReconnectNeeded)).toBe(false);
   });
 
+  it('raises the banner on a server-confirmed dead grant without a local flag (#2483)', async () => {
+    // The backend saw Google answer invalid_grant — the user WAS connected
+    // even if this browser never observed `connected: true` (e.g. the flag
+    // lives on another device).
+    statusMock.mockResolvedValue({ connected: false, reauth_required: true });
+    await refreshGoogleSession();
+    expect(get(googleReconnectNeeded)).toBe(true);
+  });
+
+  it('keeps a dismissed banner hidden for a dead grant too (#2483)', async () => {
+    localStorage.setItem(DISMISSED_KEY, '1');
+    statusMock.mockResolvedValue({ connected: false, reauth_required: true });
+    await refreshGoogleSession();
+    expect(get(googleReconnectNeeded)).toBe(false);
+  });
+
   it('intentional disconnect never raises the banner', async () => {
     statusMock.mockResolvedValue({ connected: true });
     await refreshGoogleSession();

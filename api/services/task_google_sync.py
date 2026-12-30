@@ -1,11 +1,12 @@
-"""Publish joidy calendar tasks to Google Calendar as all-day events.
+"""Publish joidy calendar tasks to Google Calendar.
 
 Every scheduled task (``date`` set) is mirrored to the user's primary
-calendar as a single all-day event titled after the task, colored with the
-Google palette entry closest to the task's own color (or its priority when
-no custom color is set). Done tasks render transparent. Google Tasks were
-considered but rejected: the OAuth flow only holds ``tasks.readonly`` and
-Tasks never appear in the calendar grid anyway.
+calendar as a single event titled after the task — timed when
+``start_time`` is set, all-day otherwise — colored with the Google palette
+entry closest to the task's own color (or its priority when no custom color
+is set). Done tasks render transparent. Google Tasks were considered but
+rejected: the OAuth flow only holds ``tasks.readonly`` and Tasks never
+appear in the calendar grid anyway.
 
 The mirror is one-directional (joidy → Google) and never breaks task CRUD.
 Each change is flagged ``google_sync_pending`` before Google is contacted and
@@ -20,7 +21,7 @@ import asyncio
 import hashlib
 import logging
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -31,6 +32,7 @@ from models.google_event_deletion import GoogleEventDeletion
 from services import google_calendar_service as gcs
 from services import google_service as gs
 from services.google_token_service import get_stored_token, get_valid_access_token
+from services.timezone_utils import get_user_tz
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -57,21 +59,42 @@ def task_color_id(task: CalendarTask) -> str:
 
 
 def _event_payload(task: CalendarTask) -> dict[str, Any]:
-    """All-day event resource for ``task`` (Google end date is exclusive)."""
+    """Event resource for ``task``.
+
+    A task with ``start_time`` publishes a TIMED event: ``dateTime`` +
+    ``timeZone`` (the configured user zone) anchor the naive local times —
+    flattening it to all-day used to drop the schedule and, worse, a push
+    triggered by re-linking ``google_event_id`` clobbered the timed event
+    the frontend had just created (#2483). Timeless tasks stay all-day;
+    Google's ``end.date`` is exclusive so it rolls to the next day. Tasks
+    carry ``end_time > start_time`` (the API rejects the rest), so the naive
+    combine is safe — there is no overnight concept. A missing ``end_time``
+    defaults to one hour, matching the editor's ``googleWindow``.
+    """
     if task.date is None:
         raise ValueError("cannot build event payload for an undated task")
     event: dict[str, Any] = {
         "summary": task.title,
-        "start": {"date": task.date.isoformat()},
-        "end": {"date": (task.date + timedelta(days=1)).isoformat()},
         "colorId": task_color_id(task),
         "transparency": "transparent" if task.done else "opaque",
     }
     if task.start_time:
-        when = task.start_time.strftime("%H:%M")
-        if task.end_time:
-            when += f" – {task.end_time.strftime('%H:%M')}"
-        event["description"] = when
+        start = datetime.combine(task.date, task.start_time)
+        end = datetime.combine(task.date, task.end_time) if task.end_time else start + timedelta(hours=1)
+        tz = get_user_tz().key
+        event["start"] = {"dateTime": start.isoformat(), "timeZone": tz}
+        event["end"] = {"dateTime": end.isoformat(), "timeZone": tz}
+    else:
+        event["start"] = {"date": task.date.isoformat()}
+        event["end"] = {"date": (task.date + timedelta(days=1)).isoformat()}
+    if task.description:
+        event["description"] = task.description
+    if task.location:
+        event["location"] = task.location
+    if task.attendees:
+        guests = gcs._google_attendees(task.attendees.split(","))
+        if guests:
+            event["attendees"] = guests
     return event
 
 
