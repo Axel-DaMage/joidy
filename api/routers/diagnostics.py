@@ -49,9 +49,9 @@ def get_logs(
         raise HTTPException(
             status_code=404,
             detail=f"No log file available for service '{service}' yet.",
-        )
+        ) from None
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/bundle")
@@ -78,4 +78,4 @@ def set_log_level(req: LogLevelRequest) -> Any:
     try:
         return diagnostics_service.set_backend_log_level(req.level)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
