@@ -1,0 +1,58 @@
+name: debug-appimage
+on:
+  push:
+    branches: [debug/appimage-linuxdeploy]
+
+permissions: {}
+
+jobs:
+  linuxdeploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Install Linux build dependencies (same as desktop-release)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libsoup-3.0-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            pkg-config \
+            build-essential
+
+      - name: Replicate tauri-bundler linuxdeploy invocation
+        run: |
+          set -euxo pipefail
+          TOOLS=$RUNNER_TEMP/ldtools
+          APPDIR=$RUNNER_TEMP/appdir
+          mkdir -p "$TOOLS" "$APPDIR/usr/bin"
+
+          # Same artifacts tauri-bundler 2.11.0 downloads (linuxdeploy.rs)
+          curl -fsSL -o "$TOOLS/linuxdeploy-x86_64.AppImage" \
+            "https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage"
+          curl -fsSL -o "$TOOLS/linuxdeploy-plugin-appimage.AppImage" \
+            "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage"
+          chmod +x "$TOOLS"/*.AppImage
+
+          # Plugin scripts embedded in tauri-bundler 2.11.0 (vendored for this debug run)
+          cp "$GITHUB_WORKSPACE/debug-appimage-assets/linuxdeploy-plugin-gtk.sh" "$TOOLS/linuxdeploy-plugin-gtk.sh"
+          cp "$GITHUB_WORKSPACE/debug-appimage-assets/linuxdeploy-plugin-gstreamer.sh" "$TOOLS/linuxdeploy-plugin-gstreamer.sh"
+          chmod +x "$TOOLS"/linuxdeploy-plugin-*.sh
+
+          # Trivial dynamically-linked test binary
+          printf 'int main(void){return 0;}\n' > /tmp/hello.c
+          gcc /tmp/hello.c -o "$APPDIR/usr/bin/joidy-desktop"
+          printf '[Desktop Entry]\nType=Application\nName=Joidy\nExec=joidy-desktop\n' > "$APPDIR/joidy.desktop"
+          mkdir -p "$APPDIR/usr/share/applications"
+          cp "$APPDIR/joidy.desktop" "$APPDIR/usr/share/applications/joidy.desktop"
+
+          cd "$TOOLS"
+          OUTPUT=$RUNNER_TEMP/out.AppImage ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 \
+            ./linuxdeploy-x86_64.AppImage \
+            --appimage-extract-and-run --verbosity 1 \
+            --appdir "$APPDIR" --plugin gtk --output appimage
