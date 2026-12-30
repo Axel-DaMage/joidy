@@ -1665,9 +1665,6 @@
     "streakDays": "{days}-day streak!",
     "xpToLevel": "+{xp} XP to LVL {level}",
     "maxLevel": "MAX LEVEL",
-    "freezeAction": "Use a streak freeze",
-    "freezeTitle": "Streak freeze — protects your streak if you miss a day",
-    "freezeEmpty": "No streak freezes stocked yet",
     "freezeUsed": "Streak freeze equipped",
     "freezeError": "Could not use the streak freeze."
   },
