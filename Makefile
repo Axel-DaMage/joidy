@@ -266,6 +266,7 @@ lint: ## Lint like CI on the host (no Docker): compileall + ruff + ruff format -
 
 docs-check: ## Check docs for broken links/paths, env-var drift and locale key parity
 	python3 scripts/check_docs.py
+	python3 scripts/check_agent_skills.py
 
 fix-permissions: ## Clean Docker artifacts and fix project permissions (no sudo needed since #886)
 	bash scripts/fix-permissions.sh

@@ -1386,3 +1386,9 @@ jobs:
 
       - name: Check documentation drift
         run: python scripts/check_docs.py
+
+      # Agent skill-pack gate (#2550): validates pack frontmatter via the
+      # canonical loader, source/claim/path references, and that the served
+      # bundle (api/agent_docs/) is byte-identical to a fresh build.
+      - name: Check agent skill packs & docs bundle
+        run: python scripts/check_agent_skills.py

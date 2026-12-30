@@ -113,11 +113,11 @@ reverse-proxy/TLS or split-host collab deployments.
 ```
 main.py → routers/*.py → services/*.py → models/*.py
 ```
-- **routers/**: 32 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 6 more under `routers/integrations/`, Pydantic validation only
+- **routers/**: 33 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 6 more under `routers/integrations/`, Pydantic validation only
 - **services/**: 55 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
 - **alembic/versions/**: 51 migration files (`make migrate`)
-- **tests/**: 144 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **tests/**: 145 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`
@@ -130,6 +130,7 @@ The vault on-disk format (managed folders, `joidy_managed`/`joidy_generated` fro
 
 ### AI Service (`ai-service/`)
 Factory pattern (`clients/`) for 6 providers (Gemini, OpenAI, Anthropic, Cohere, Ollama, OpenRouter). Endpoints (11): `/health`, `/metrics`, `/providers`, `/embed`, `/classify`, `/usage`, `/rag`, `/daily-recap`, `/plan-suggest`, `/cluster`, `/chat`. Tests in `ai-service/tests/`.
+`skills/` holds the agent knowledge packs (versioned markdown) + `loader.py` registry (#2550, `docs/agent-skills.md`); the api serves the same corpus at `GET /agent/docs` (`api/routers/agent_docs.py` + generated `api/agent_docs/` bundle — regenerate via `python3 scripts/check_agent_skills.py --update`, CI-verified).
 
 ### Worker
 Four concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounce), `schedule_daily_writes()` (writes generated vault files at the ritual-day cutoff), `calendar_sync_loop()` (periodically triggers the API's Google Calendar sync, #1134) and `watch_git_sync()` (vault Git sync against a linked GitHub repo — auto-commit/push/pull, opt-in via `GIT_SYNC_ENABLED`, #768). Lightweight HTTP server on port 8001 exposes `/metrics` and `/health`. Tests in `worker/tests/`.
