@@ -12,7 +12,7 @@ makedepends=('python-build' 'python-installer' 'python-hatchling')
 install=joidy.install
 source=("https://github.com/Axel-DaMage/joidy/archive/v${_tag}.tar.gz"
         "joidy.install")
-sha256sums=('SKIP' 'SKIP')
+sha256sums=('a520feea0f256cf38214a14202068705287e5844277dc80413092c052c573185' '06bb52685ba83d76def31afc9b906720833ec4119a87fe18ff7edd0e9b419f66')
 
 build() {
   cd "${srcdir}/joidy-${_tag}/cli"
