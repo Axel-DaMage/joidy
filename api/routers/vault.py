@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from models.config import SystemConfig
 from models.vault_git import VaultGitLink, VaultGitSyncState
 from pydantic import BaseModel, ConfigDict, Field
-from services import notion_import
+from services import notion_import, template_service
 from services.auth_service import verify_internal_token
 from services.http_client import internal_headers
 from services.joidy_vault_writer import (
@@ -130,6 +130,18 @@ def vault_doctor(db: Session = Depends(get_db)) -> Any:
     except Exception as exc:
         logger.exception("Vault doctor check failed")
         raise HTTPException(status_code=503, detail="Vault not ready") from exc
+
+
+@router.get("/templates")
+def list_vault_templates(db: Session = Depends(get_db)) -> Any:
+    """List note templates from the configured vault templates folder (#2530).
+
+    The folder is the DB-backed ``vault_templates_folder`` system_config key
+    (default ``Templates``, set via ``POST /config``); the listing is a
+    confined read of its direct ``.md`` children and always succeeds — an
+    unconfigured/missing vault or folder yields an empty list.
+    """
+    return template_service.list_templates(db)
 
 
 # ── Vault Git Sync (#768) ────────────────────────────────────────────────

@@ -493,6 +493,8 @@
     "vault": {
       "inboxFolder": "Carpeta de Inbox del vault",
       "inboxFolderHint": "Carpeta gestionada dentro de tu vault donde aterrizan las capturas rápidas y las notas que sueltes desde Obsidian. Se crea automáticamente; al cambiar el nombre se renombra (o adopta) sin borrar nada.",
+      "templatesFolder": "Carpeta de plantillas",
+      "templatesFolderHint": "Carpeta del vault donde viven tus plantillas de notas (archivos .md). Insértalas desde la paleta de comandos → \"Insertar plantilla\"; soporta las variables {{date}}, {{time}} y {{title}}.",
       "directory": "Directorio del Vault",
       "directoryPlaceholder": "~/Documentos/notas/mi-vault",
       "dailyFolder": "Carpeta de notas diarias",
@@ -2107,9 +2109,21 @@
       "toggleDevMode": "Toggle dev mode",
       "exportNotes": "Exportar notas",
       "exportHint": "Exportar",
+      "insertTemplate": "Insertar plantilla",
+      "insertTemplateHint": "Nota",
       "closeDay": "Cerrar día",
       "closeDayHint": "Ritual"
     }
+  },
+  "templates": {
+    "title": "Insertar plantilla",
+    "searchLabel": "Buscar plantillas",
+    "searchPlaceholder": "Buscar plantillas...",
+    "listLabel": "Plantillas",
+    "loading": "Cargando plantillas…",
+    "loadError": "No se pudieron cargar las plantillas",
+    "noMatches": "Ninguna plantilla coincide",
+    "empty": "No hay plantillas en \"{folder}\" — suelta archivos .md en esa carpeta del vault."
   },
   "topicClusters": {
     "analyzing": "Analizando...",

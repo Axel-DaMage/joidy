@@ -635,6 +635,36 @@ def write_skills(
     flags.emit(client_mod.call(flags.client(), "POST", "/vault/write-skills"))
 
 
+@vault_app.command("templates")
+def templates_list(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """List note templates from the configured vault templates folder (#2530).
+
+    Returns ``{"folder": ..., "templates": [{"name", "content"}]}`` read from
+    the ``vault_templates_folder`` setting (change it via
+    ``joidy config set vault_templates_folder <name>``).
+    """
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", "/vault/templates"))
+
+
 @vault_app.command("restore-goals")
 def restore_goals(
     ctx: typer.Context,

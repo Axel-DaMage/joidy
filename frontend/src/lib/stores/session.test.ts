@@ -243,6 +243,7 @@ const NON_STORAGE_LITERALS = new Set([
   'joidy:skip-waiting',
   'joidy:escape',
   'joidy:export-notes',
+  'joidy:insert-template',
   'joidy:new-goal',
   'joidy:new-streak',
   'joidy:open-settings',
