@@ -455,6 +455,7 @@
       "app": "Aplicación",
       "desktop": "Escritorio",
       "session": "Sesión",
+      "users": "Usuarios",
       "services": "Servicios",
       "developer": "Desarrollador"
     },
@@ -469,6 +470,7 @@
       "app": "Instala Joidy como aplicación en tu dispositivo.",
       "desktop": "Versión de la app de escritorio y actualizaciones.",
       "session": "Usuario actual y cierre de sesión.",
+      "users": "Gestiona las cuentas de usuario (solo administradores).",
       "services": "Estado y control de los servicios de Joidy.",
       "developer": "Repositorio y modo desarrollo."
     },
@@ -629,7 +631,35 @@
       "logout": "Cerrar sesión",
       "noUser": "Sin sesión",
       "loggedOut": "Sesión cerrada",
-      "hint": "Cierra la sesión para volver a la pantalla de inicio de sesión."
+      "hint": "Cierra la sesión para volver a la pantalla de inicio de sesión.",
+      "profileTitle": "Perfil",
+      "displayName": "Nombre visible",
+      "displayNamePh": "Se muestra en toda la app",
+      "email": "Correo electrónico",
+      "emailPh": "tu@ejemplo.com",
+      "avatar": "URL del avatar",
+      "avatarPh": "https://…",
+      "saveProfile": "Guardar perfil",
+      "profileSaved": "Perfil actualizado",
+      "passwordTitle": "Cambiar contraseña",
+      "currentPassword": "Contraseña actual",
+      "newPassword": "Nueva contraseña",
+      "confirmPassword": "Confirmar contraseña",
+      "passwordMismatch": "Las contraseñas no coinciden",
+      "passwordEmpty": "Introduce una nueva contraseña",
+      "changePassword": "Cambiar contraseña",
+      "passwordChanged": "Contraseña actualizada",
+      "sessionsTitle": "Sesiones activas",
+      "sessionsLoading": "Cargando sesiones…",
+      "currentDevice": "Este dispositivo",
+      "lastActive": "Última actividad",
+      "firstSeen": "Primera vez",
+      "unknownDevice": "Dispositivo desconocido",
+      "revoke": "Revocar",
+      "sessionRevoked": "Sesión revocada",
+      "sessionsEmpty": "No se encontraron sesiones activas.",
+      "apiDown": "La gestión de perfil y contraseña requiere la API de usuarios, aún no disponible en este backend.",
+      "sessionsApiDown": "La API de sesiones aún no está disponible en este backend."
     },
     "status": {
       "connected": "Conectado",
@@ -819,6 +849,31 @@
       "confirmShutdown": "Confirmar apagado",
       "dockerUnavailable": "Docker no está disponible. Usa la CLI (`joidy down`) para detener servicios.",
       "hint": "Hibernar: detiene AI Service y Worker (la API y la base de datos siguen disponibles). Apagar: detiene todo excepto la API y la base de datos — usa `joidy up` para reiniciar."
+    },
+    "roles": {
+      "admin": "Administrador",
+      "editor": "Editor",
+      "commenter": "Comentador",
+      "viewer": "Lector"
+    },
+    "users": {
+      "usernamePh": "Nuevo nombre de usuario",
+      "role": "Rol",
+      "create": "Crear usuario",
+      "createHint": "El nuevo usuario elige su contraseña en el primer inicio de sesión.",
+      "created": "Usuario \"{name}\" creado",
+      "you": "tú",
+      "passwordPending": "Contraseña pendiente",
+      "active": "Activo",
+      "inactive": "Inactivo",
+      "revokeSessions": "Cerrar sesión en todas partes",
+      "sessionsRevoked": "Todas las sesiones de \"{name}\" revocadas",
+      "delete": "Eliminar usuario",
+      "deleteConfirm": "¿Eliminar a \"{name}\"? Esta acción no se puede deshacer.",
+      "deleted": "Usuario \"{name}\" eliminado",
+      "empty": "No se encontraron usuarios.",
+      "loading": "Cargando usuarios…",
+      "apiDown": "La API de usuarios aún no está disponible en este backend."
     }
   },
   "quickCapture": {
@@ -2021,7 +2076,14 @@
     "entering": "Entrando...",
     "enter": "Entrar",
     "error": "No se pudo iniciar sesión. Revisa tus credenciales e inténtalo de nuevo.",
-    "success": "Inicio de sesión exitoso"
+    "success": "Inicio de sesión exitoso",
+    "setPasswordHint": "Esta cuenta fue creada por un administrador — establece tu contraseña para continuar.",
+    "newPassword": "Nueva contraseña",
+    "confirmPassword": "Confirmar contraseña",
+    "passwordMismatch": "Las contraseñas no coinciden",
+    "passwordEmpty": "Introduce una nueva contraseña",
+    "setPassword": "Establecer contraseña",
+    "passwordSet": "¡Contraseña establecida — bienvenido!"
   },
   "focus": {
     "modeLabel": "Modo enfoque",

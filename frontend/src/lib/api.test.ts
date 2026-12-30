@@ -206,3 +206,61 @@ describe('chatStream 401 → refresh → retry (#2149)', () => {
     expect(showNotification).toHaveBeenCalledWith(expect.any(String), 'error');
   });
 });
+
+describe('multi-user endpoints (#2589)', () => {
+  it('hits the sessions list and self-revoke routes', async () => {
+    fetchMock.mockResolvedValue(resStub([]));
+    await api.auth.sessions({ silent: true });
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/sessions');
+    expect(fetchMock.mock.calls[0][1].method).toBe('GET');
+
+    fetchMock.mockResolvedValue(resStub('', 204));
+    await api.auth.revokeSession('fam-9');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/auth/sessions/fam-9');
+    expect(fetchMock.mock.calls[1][1].method).toBe('DELETE');
+  });
+
+  it('hits the self-service profile and password routes', async () => {
+    fetchMock.mockResolvedValue(resStub({ id: 1, username: 'alice', role: 'admin' }));
+    const me = await api.users.me({ silent: true });
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/users/me');
+    expect(me.username).toBe('alice');
+
+    fetchMock.mockResolvedValue(resStub({ id: 1 }));
+    await api.users.updateMe({ display_name: 'Alice' });
+    expect(fetchMock.mock.calls[1][1].method).toBe('PATCH');
+
+    fetchMock.mockResolvedValue(resStub({ status: 'ok' }));
+    await api.users.changeMyPassword({ current_password: 'old', new_password: 'new' });
+    expect(String(fetchMock.mock.calls[2][0])).toContain('/users/me/password');
+    expect(fetchMock.mock.calls[2][1].method).toBe('POST');
+  });
+
+  it('hits the admin user CRUD and sessions-revoke routes', async () => {
+    fetchMock.mockResolvedValue(resStub([]));
+    await api.users.list({ silent: true });
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/users');
+
+    fetchMock.mockResolvedValue(resStub({ id: 2, username: 'bob' }));
+    await api.users.create({ username: 'bob', role: 'viewer' });
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toMatchObject({
+      username: 'bob',
+      role: 'viewer',
+    });
+
+    fetchMock.mockResolvedValue(resStub({ id: 2, is_active: false }));
+    await api.users.update(2, { role: 'editor', is_active: false });
+    expect(String(fetchMock.mock.calls[2][0])).toContain('/users/2');
+    expect(fetchMock.mock.calls[2][1].method).toBe('PATCH');
+
+    fetchMock.mockResolvedValue(resStub('', 204));
+    await api.users.revokeSessions(2);
+    expect(String(fetchMock.mock.calls[3][0])).toContain('/users/2/sessions');
+    expect(fetchMock.mock.calls[3][1].method).toBe('DELETE');
+
+    fetchMock.mockResolvedValue(resStub('', 204));
+    await api.users.remove(2);
+    expect(fetchMock.mock.calls[4][1].method).toBe('DELETE');
+  });
+});

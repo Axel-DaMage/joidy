@@ -1597,17 +1597,52 @@ export interface IntegrationsHealthResponse {
   integrations: Record<string, IntegrationHealthEntry>;
 }
 
+// ── Multi-user auth (#2554 phase 2 — frontend contract, issues #2587/#2588) ──
+export type UserRole = 'admin' | 'editor' | 'commenter' | 'viewer';
+
+/** Profile row as returned by `GET /users/me` and admin `GET /users` (#2587). */
+export interface UserProfileDto {
+  id: number;
+  username: string;
+  display_name?: string | null;
+  email?: string | null;
+  avatar?: string | null;
+  role: UserRole | string;
+  is_active?: boolean;
+  /** Tolerated alias — the contract says "(role/active)"; the backend lands
+   *  `is_active`, but `active` is accepted while the PRs are in flight. */
+  active?: boolean;
+  must_set_password?: boolean;
+  created_at?: string | null;
+}
+
+/** One refresh-token family as returned by `GET /auth/sessions` (#2588). */
+export interface AuthSessionDto {
+  family_id: string;
+  first_seen?: string | null;
+  last_active?: string | null;
+  is_current?: boolean;
+  /** Tolerated alias for the current-session flag while the API lands. */
+  current?: boolean;
+  user_agent?: string | null;
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
-      req<{ access_token: string; refresh_token: string; token_type: string }>(
-        'POST',
-        '/auth/login',
-        {
-          password,
-          username,
-        }
-      ),
+      req<{
+        access_token: string;
+        refresh_token: string;
+        token_type: string;
+        /** Present once #2587 lands — until then the JWT claims carry them. */
+        user_id?: number;
+        username?: string;
+        role?: UserRole | string;
+        must_set_password?: boolean;
+      }>('POST', '/auth/login', {
+        password,
+        username,
+      }),
     refresh: (refreshToken: string) =>
       req<{ access_token: string; refresh_token: string; token_type: string }>(
         'POST',
@@ -1615,6 +1650,40 @@ export const api = {
         { refresh_token: refreshToken }
       ),
     status: () => req<{ enabled: boolean }>('GET', '/auth/status'),
+    /** Own refresh-token families — the "where am I logged in" list (#2588). */
+    sessions: (opts?: RequestOptions) =>
+      req<AuthSessionDto[] | { sessions: AuthSessionDto[] }>(
+        'GET',
+        '/auth/sessions',
+        undefined,
+        opts
+      ),
+    /** Revoke one of the caller's own token families (#2588). */
+    revokeSession: (familyId: string) =>
+      req<void>('DELETE', `/auth/sessions/${encodeURIComponent(familyId)}`),
+  },
+
+  // Self-service profile + admin user CRUD (#2587). Admin routes answer 403
+  // for non-admin roles — the UI gates them via session.role already.
+  users: {
+    me: (opts?: RequestOptions) => req<UserProfileDto>('GET', '/users/me', undefined, opts),
+    updateMe: (data: {
+      display_name?: string | null;
+      email?: string | null;
+      avatar?: string | null;
+      username?: string;
+    }) => req<UserProfileDto>('PATCH', '/users/me', data),
+    changeMyPassword: (data: { current_password: string; new_password: string }) =>
+      req<{ status?: string }>('POST', '/users/me/password', data),
+    list: (opts?: RequestOptions) =>
+      req<UserProfileDto[] | { users: UserProfileDto[] }>('GET', '/users', undefined, opts),
+    create: (data: { username: string; role?: UserRole | string }) =>
+      req<UserProfileDto>('POST', '/users', data),
+    update: (id: number, data: { role?: UserRole | string; is_active?: boolean }) =>
+      req<UserProfileDto>('PATCH', `/users/${id}`, data),
+    remove: (id: number) => req<void>('DELETE', `/users/${id}`),
+    /** Revoke every session of a user (admin) — kills all token families. */
+    revokeSessions: (id: number) => req<void>('DELETE', `/users/${id}/sessions`),
   },
 
   notes: {

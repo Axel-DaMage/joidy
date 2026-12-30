@@ -2,11 +2,18 @@ import { writable, get } from 'svelte/store';
 import { browser } from '$app/env';
 import { clearUserData } from '$lib/utils/indexedDB';
 
+export type UserRole = 'admin' | 'editor' | 'commenter' | 'viewer';
+
 export interface UserSession {
   id: string;
   username: string;
+  displayName?: string;
   email?: string;
   avatar?: string;
+  /** Workspace role from the JWT `role` claim / GET /users/me (#2554, #2589). */
+  role?: UserRole | string;
+  /** Admin-created accounts must choose a password on first entry (#2587). */
+  mustSetPassword?: boolean;
   token?: string;
   refreshToken?: string;
   preferences: {
@@ -89,7 +96,14 @@ function createSessionStore() {
         return updated;
       });
     },
-    updateProfile(data: Partial<Pick<UserSession, 'username' | 'email' | 'avatar'>>) {
+    updateProfile(
+      data: Partial<
+        Pick<
+          UserSession,
+          'username' | 'displayName' | 'email' | 'avatar' | 'role' | 'mustSetPassword'
+        >
+      >
+    ) {
       update((s) => {
         if (!s) return null;
         const updated = { ...s, ...data };
@@ -126,6 +140,35 @@ export const isAuthenticated = {
     return session.subscribe((s) => run(!!s));
   },
 };
+
+/** Admin gate (#2589): admin-only UI (e.g. Settings → Users) keys off the
+ *  session role. The API still enforces `require_admin` server-side — this
+ *  flag only decides what the user gets *shown*. */
+export const isAdmin = {
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+  subscribe: (run: (value: boolean) => void) => {
+    return session.subscribe((s) => run(s?.role === 'admin'));
+  },
+};
+
+/**
+ * Decode a JWT payload without verification — used to bind the session to
+ * the *verified* identity (sub/username/role claims) after login (#2589).
+ * Returns null for malformed tokens. Mirrors the private helper in
+ * `lib/utils/collab.ts`; kept session-scoped so auth code does not import
+ * collab internals.
+ */
+export function decodeJwtClaims(token: string | null): Record<string, unknown> | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length < 2) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(b64)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
 
 // The in-memory session store already holds the parsed blob — read from it
 // instead of re-parsing localStorage on every call (the "localStorage
