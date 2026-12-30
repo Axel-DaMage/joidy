@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { RitualToday } from '$lib/api';
+import type { RitualStepId, RitualToday } from '$lib/api';
 import {
   applicableSteps,
   chosenGoalIds,
   effectiveSecondaryLimit,
+  FOCUS_ROUTE,
+  formatResumePointer,
+  optionalTailSteps,
+  parseResumePointer,
+  resolvePlanMode,
   resumeStepIndex,
+  RITUAL_ROUTES,
   RITUAL_STEPS,
+  routeById,
+  suggestRoute,
   type RitualContext,
 } from './pipeline';
 
@@ -263,5 +271,181 @@ describe('chosenGoalIds', () => {
   it('is empty without a primary', () => {
     expect(chosenGoalIds(makeCtx({ secondaryGoalIds: [1] }))).toEqual([1]);
     expect(chosenGoalIds(makeCtx())).toEqual([]);
+  });
+});
+
+// ── Routes (#2511) ─────────────────────────────────────────────────────────
+
+/** The takeover's real registry (`steps.ts`) — mirrored here so tests pin
+ * which ids still lack a component (siblings #2512/#2513 fill them in). */
+const IMPLEMENTED: ReadonlySet<RitualStepId> = new Set([
+  'close_yesterday',
+  'checkin',
+  'empty',
+  'choose',
+  'schedule',
+  'launch',
+]);
+
+describe('routes', () => {
+  it('defaults to the focus route — the pre-route fixed pipeline verbatim', () => {
+    expect(FOCUS_ROUTE.steps).toEqual(['close_yesterday', 'empty', 'choose', 'schedule', 'launch']);
+    expect(FOCUS_ROUTE.planMode).toBe('committed');
+    // Every route step id resolves to a registered step definition.
+    for (const route of RITUAL_ROUTES) {
+      for (const id of route.steps) {
+        expect(RITUAL_STEPS.some((s) => s.id === id), `${route.id}:${id}`).toBe(true);
+      }
+    }
+  });
+
+  it('focus route renders the same sequence the single pipeline did', () => {
+    const ctx = makeCtx({ implementedSteps: IMPLEMENTED });
+    expect(applicableSteps(ctx, routeById('focus')!).map((s) => s.id)).toEqual([
+      'choose',
+      'schedule',
+      'launch',
+    ]);
+  });
+
+  it('admin keeps the orientation head and the optional planning tail', () => {
+    const admin = routeById('admin')!;
+    expect(admin.planMode).toBe('auto');
+    expect(admin.optionalFrom).toBe('choose');
+    expect([...optionalTailSteps(admin)]).toEqual(['choose', 'launch']);
+  });
+
+  it('admin auto-skips the sibling step ids until their components land', () => {
+    const ctx = makeCtx({ implementedSteps: IMPLEMENTED });
+    const ids = applicableSteps(ctx, routeById('admin')!).map((s) => s.id);
+    // goals_review / daily_note / emails have no component yet → skipped;
+    // the optional choose → launch tail remains.
+    expect(ids).toEqual(['choose', 'launch']);
+  });
+
+  it('admin renders the full route once every step is implemented', () => {
+    const ctx = makeCtx({
+      inboxAvailable: true,
+      inboxRemaining: 2,
+      session: makeToday({
+        steps: ['close_yesterday', 'checkin', 'empty', 'choose', 'schedule', 'launch'],
+        yesterday_open: true,
+      }),
+    });
+    const ids = applicableSteps(ctx, routeById('admin')!).map((s) => s.id);
+    expect(ids).toEqual([
+      'close_yesterday',
+      'empty',
+      'goals_review',
+      'daily_note',
+      'emails',
+      'choose',
+      'launch',
+    ]);
+  });
+
+  it('light runs checkin then the daily note; checkin skips itself once done', () => {
+    const light = routeById('light')!;
+    expect(light.planMode).toBe('open');
+    const ctx = makeCtx({ implementedSteps: IMPLEMENTED });
+    expect(applicableSteps(ctx, light).map((s) => s.id)).toEqual(['checkin']);
+    const done = makeCtx({ implementedSteps: IMPLEMENTED, moodLogged: true, energy: 3 });
+    expect(applicableSteps(done, light).map((s) => s.id)).toEqual([]);
+  });
+
+  it('decide_later is empty → daily_note and degrades to zero steps on a clean inbox', () => {
+    const dl = routeById('decide_later')!;
+    expect(dl.planMode).toBe('open');
+    expect(applicableSteps(makeCtx({ implementedSteps: IMPLEMENTED }), dl)).toEqual([]);
+    const withInbox = makeCtx({ implementedSteps: IMPLEMENTED, inboxAvailable: true, inboxRemaining: 1 });
+    expect(applicableSteps(withInbox, dl).map((s) => s.id)).toEqual(['empty']);
+  });
+
+  it('standalone checkin continues only with mood + energy on record', () => {
+    const checkin = step('checkin');
+    expect(checkin.canContinue(makeCtx())).toBe(false);
+    expect(checkin.canContinue(makeCtx({ moodLogged: true }))).toBe(false);
+    expect(checkin.canContinue(makeCtx({ energy: 4 }))).toBe(false);
+    expect(checkin.canContinue(makeCtx({ moodLogged: true, energy: 4 }))).toBe(true);
+  });
+});
+
+describe('resolvePlanMode', () => {
+  it('open routes always complete open', () => {
+    expect(resolvePlanMode(routeById('light')!, makeCtx({ primaryGoalId: 1 }))).toBe('open');
+    expect(resolvePlanMode(routeById('decide_later')!, makeCtx())).toBe('open');
+  });
+
+  it('focus always completes committed', () => {
+    expect(resolvePlanMode(FOCUS_ROUTE, makeCtx())).toBe('committed');
+  });
+
+  it('admin auto-resolves by whether a primary was picked', () => {
+    const admin = routeById('admin')!;
+    expect(resolvePlanMode(admin, makeCtx())).toBe('open');
+    expect(resolvePlanMode(admin, makeCtx({ primaryGoalId: 3 }))).toBe('committed');
+  });
+});
+
+describe('resume pointer', () => {
+  it('round-trips a route-encoded pointer', () => {
+    const raw = formatResumePointer(routeById('admin')!, 'emails');
+    expect(raw).toBe('admin:emails');
+    expect(parseResumePointer(raw)).toEqual({ route: 'admin', step: 'emails' });
+  });
+
+  it('parses legacy bare step ids with no route', () => {
+    expect(parseResumePointer('choose')).toEqual({ route: null, step: 'choose' });
+    expect(parseResumePointer(null)).toEqual({ route: null, step: null });
+  });
+
+  it('treats an unknown route prefix as a bare pointer', () => {
+    expect(parseResumePointer('weird:thing')).toEqual({ route: null, step: 'weird:thing' });
+  });
+
+  it('resumes inside the persisted route at the persisted step', () => {
+    const today = makeToday();
+    today.session.startup_step = 'admin:launch';
+    const ctx = makeCtx({ session: today, implementedSteps: IMPLEMENTED, primaryGoalId: 1 });
+    const admin = routeById('admin')!;
+    const steps = applicableSteps(ctx, admin);
+    expect(resumeStepIndex(ctx, admin)).toBe(steps.findIndex((s) => s.id === 'launch'));
+  });
+
+  it('restarts at 0 when the pointer belongs to another route', () => {
+    const today = makeToday();
+    today.session.startup_step = 'focus:schedule';
+    const ctx = makeCtx({ session: today, implementedSteps: IMPLEMENTED });
+    expect(resumeStepIndex(ctx, routeById('admin')!)).toBe(0);
+    expect(resumeStepIndex(ctx, routeById('light')!)).toBe(0);
+  });
+
+  it('still honors legacy pointers on the default focus route', () => {
+    const today = makeToday();
+    today.session.startup_step = 'choose';
+    const ctx = makeCtx({ session: today, implementedSteps: IMPLEMENTED });
+    const steps = applicableSteps(ctx);
+    expect(resumeStepIndex(ctx)).toBe(steps.findIndex((s) => s.id === 'choose'));
+  });
+});
+
+describe('suggestRoute', () => {
+  it('suggests admin when the inbox backlog is high', () => {
+    expect(
+      suggestRoute(makeCtx({ inboxAvailable: true, inboxRemaining: 9 }))
+    ).toBe('admin');
+    expect(
+      suggestRoute(makeCtx({ inboxAvailable: true, inboxRemaining: 2 }))
+    ).toBe('focus');
+  });
+
+  it('suggests light on a low mood or low persisted energy', () => {
+    expect(suggestRoute(makeCtx({ moodLogged: true, moodScore: 2 }))).toBe('light');
+    expect(suggestRoute(makeCtx({ energy: 1 }))).toBe('light');
+    expect(suggestRoute(makeCtx({ moodLogged: true, moodScore: 4, energy: 4 }))).toBe('focus');
+  });
+
+  it('defaults to focus', () => {
+    expect(suggestRoute(makeCtx())).toBe('focus');
   });
 });

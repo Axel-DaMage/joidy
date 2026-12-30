@@ -2927,6 +2927,47 @@
         "label": "Lanzar",
         "title": "Lanza tu día",
         "hint": "Todo listo. Un último vistazo y entra en modo foco."
+      },
+      "goals_review": {
+        "label": "Revisión de metas",
+        "title": "Revisa tus metas",
+        "hint": "Un repaso rápido de tus metas activas antes de empezar el día."
+      },
+      "daily_note": {
+        "label": "Nota diaria",
+        "title": "La nota de hoy",
+        "hint": "Un espacio para el día — anota lo que necesites."
+      },
+      "emails": {
+        "label": "Correos",
+        "title": "Correo de la mañana",
+        "hint": "Clasifica lo que llegó a tu bandeja durante la noche."
+      }
+    },
+    "routes": {
+      "label": "Modo de arranque",
+      "title": "¿Cómo empezás hoy?",
+      "hint": "Elegí la ruta del arranque de hoy. Podés cambiarla en cualquier momento antes de terminar.",
+      "suggested": "Sugerida",
+      "remember": "Recordar mi elección",
+      "change": "Cambiar ruta",
+      "finishDay": "Empezar el día",
+      "finishEarly": "Terminar arranque",
+      "focus": {
+        "name": "Enfoque",
+        "desc": "El recorrido completo: vaciar la bandeja, elegir metas, agendar y lanzar."
+      },
+      "admin": {
+        "name": "Gestión",
+        "desc": "Primero orientarse: bandeja, metas, nota y correo — planificá si querés."
+      },
+      "light": {
+        "name": "Ligero",
+        "desc": "Solo un check-in y tu nota diaria."
+      },
+      "decide_later": {
+        "name": "Decidir después",
+        "desc": "Vaciá la bandeja y empezá el día; planificá cuando estés listo."
       }
     },
     "choose": {

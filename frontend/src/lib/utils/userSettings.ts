@@ -119,6 +119,10 @@ export interface UserSettings {
     secondaryGoalLimit?: 'auto' | number;
     /** Whether the mandatory Startup lock is enabled (#1807). */
     startupLock?: boolean;
+    /** Remembered Startup route from the takeover's mode picker (#2511) —
+     * when set, the picker is skipped and the ritual opens straight on this
+     * route. Cleared when the user picks a route without "remember". */
+    startupRoute?: 'focus' | 'admin' | 'light' | 'decide_later';
   };
 }
 
