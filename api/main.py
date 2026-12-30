@@ -20,6 +20,7 @@ from middleware.request_id import RequestIdMiddleware
 from middleware.security_headers import SecurityHeadersMiddleware
 from routers import (
     achievements,
+    agent_docs,
     ai,
     analytics,
     auth,
@@ -635,6 +636,7 @@ if settings.power_management_enabled:
     app.include_router(system.router, dependencies=[Depends(get_current_user)])
 else:
     app.include_router(system.disabled_router, dependencies=[Depends(get_current_user)])
+app.include_router(agent_docs.router, dependencies=[Depends(get_current_user_or_internal)])
 
 # Ensure the upload directory exists before serving it. This is best-effort:
 # uploads are a non-critical feature, so an unwritable path (read-only mount,
