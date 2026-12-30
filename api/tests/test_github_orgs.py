@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 
 GH = "/integrations/github"
 
-_ORG_SCOPES = "public_repo,read:user,user:email,read:org"
+_ORG_SCOPES = "repo,read:user,user:email,read:org"
 
 
 @pytest.fixture(autouse=True)
@@ -118,8 +118,10 @@ def test_oauth_scopes_include_read_org(client):
     data = resp.json()
     assert "read:org" in data["scopes"]
     assert data["descriptions"]["read:org"]
-    # #1318 least-privilege guarantees still hold
-    assert "repo" not in data["scopes"]
+    # #2505: vault-git needs private repos — "repo" is now granted; only
+    # "workflow" (GitHub Actions) remains outside the scope set.
+    assert "repo" in data["scopes"]
+    assert data["descriptions"]["repo"]
     assert "workflow" not in data["scopes"]
 
 
@@ -339,7 +341,17 @@ def test_missing_read_org_scope_signals_reauth(client, token_mode):
     assert resp.status_code == 428
     detail = resp.json()["detail"]
     assert detail["reauth_required"] is True
-    assert detail["required_scope"] == "read:org"
+    assert detail["required_scope"] == "read:org, repo"
+
+
+def test_missing_repo_scope_signals_reauth(client, token_mode):
+    """A token minted before #2505 lacks repo → private vault repos need re-auth."""
+    stale_headers = {"x-oauth-scopes": "public_repo,read:user,user:email,read:org"}
+    get = AsyncMock(return_value=_resp([_org()], headers=stale_headers))
+    with patch("httpx.AsyncClient.get", new=get):
+        resp = client.get(f"{GH}/orgs")
+    assert resp.status_code == 428
+    assert resp.json()["detail"]["reauth_required"] is True
 
 
 def test_scope_enforcement_applies_to_existing_endpoints(client, token_mode):

@@ -353,13 +353,27 @@ async def list_repos(
     page: int = Query(1, ge=1),
     per_page: int = Query(30, ge=1, le=100),
     sort: str = Query("updated", pattern="^(created|updated|pushed|full_name)$"),
+    type: str = Query("all", pattern="^(all|owner|public|private|member)$"),
+    affiliation: str = Query(
+        "owner,collaborator,organization_member",
+        pattern="^(owner|collaborator|organization_member)(,(owner|collaborator|organization_member))*$",
+    ),
     is_dark: bool = Query(True, description="Usar colores claros para tema oscuro"),
 ) -> Any:
     if settings.github_token:
+        # ``type``/``affiliation`` are /user/repos-only knobs (#2505): with the
+        # ``repo`` scope they surface private and collaborator/org-member
+        # repositories that the default owner-only listing hides.
         repos = await _cached_fetch(
-            f"repos:{page}:{per_page}:{sort}",
+            f"repos:{page}:{per_page}:{sort}:{type}:{affiliation}",
             "/user/repos",
-            {"page": page, "per_page": per_page, "sort": sort},
+            {
+                "page": page,
+                "per_page": per_page,
+                "sort": sort,
+                "type": type,
+                "affiliation": affiliation,
+            },
         )
     elif settings.github_username:
         repos = await _cached_fetch(
@@ -1318,17 +1332,19 @@ def _apply_issue_sync(db: Session, repo: GitHubRepo, gh_issues: list) -> dict:
     }
 
 
-# Least privilege (#1318): issue/PR reading and issue/comment authoring on
-# public repos. The previous grant ("repo" + "workflow") gave tokens full
-# control of private repositories AND GitHub Actions — far beyond what this
-# integration needs. Private repos remain reachable via a manually
-# configured GITHUB_TOKEN PAT with the scopes the user chooses.
+# ``repo`` (#2505): vault-git sync links and pushes to the user's vault
+# repository — frequently private — which ``public_repo`` (#1318's
+# least-privilege pick) cannot see, leaving private vault repos un-linkable
+# through the repo picker. ``repo`` restores read/write on private repos;
+# ``workflow`` is still NOT requested — vault commits never touch Actions
+# files, so CI control remains outside the grant.
 # ``read:org`` (#766) is read-only: it lists the user's organization
 # memberships and lets the integration browse org repositories. Tokens minted
-# before #766 lack it — the X-OAuth-Scopes check in github_service answers
-# 428 + reauth_required on the next call so the user re-authorizes.
+# before #766/#2505 lack the new grants — the X-OAuth-Scopes check in
+# github_service answers 428 + reauth_required on the next call so the user
+# re-authorizes.
 GITHUB_OAUTH_SCOPES = [
-    "public_repo",
+    "repo",
     "read:user",
     "user:email",
     "read:org",
@@ -1336,7 +1352,7 @@ GITHUB_OAUTH_SCOPES = [
 
 # Human-readable docs surfaced by GET /oauth/scopes.
 _GITHUB_SCOPE_DESCRIPTIONS = {
-    "public_repo": "Read/write access to public repositories",
+    "repo": "Full read/write access to repositories, including private",
     "read:user": "Read the authenticated user's profile",
     "user:email": "Read the authenticated user's email addresses",
     "read:org": "Read organization membership and organization repositories",
