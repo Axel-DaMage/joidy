@@ -197,6 +197,8 @@ const USER_DATA_KEYS = [
   'joidy_spotify_token',
   'joidy-gh-activity-since',
   'joidy-gh-digest',
+  // GitHub reauth-dismissed flag (#2489) — per-account connection state.
+  'joidy-github-reauth-dismissed',
   // Daily-recap dismissal is per-user (#2284 audit).
   'joidy-daily-recap-dismissed',
 ] as const;

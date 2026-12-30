@@ -709,7 +709,11 @@
       "openOauthApps": "Open GitHub Developer Settings to manage OAuth Apps",
       "patLabel": "Personal Access Token (PAT)",
       "clientIdLabel": "GitHub OAuth Client ID",
-      "clientSecretLabel": "GitHub OAuth Client Secret"
+      "clientSecretLabel": "GitHub OAuth Client Secret",
+      "reauthTitle": "Reconnect GitHub",
+      "reconnect": "Reconnect",
+      "reconnecting": "Reconnecting…",
+      "reauthCodeHint": "Enter this code on the GitHub page that just opened:"
     },
     "google": {
       "connected": "Google connected successfully",
