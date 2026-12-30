@@ -178,6 +178,19 @@ Sin ningún proveedor configurado (o con `AI_SERVICE_ENABLED=false`), las funcio
 | `CACHE_TTL_SECONDS` | `3600` | TTL en segundos de la caché de respuestas de `ai-service`. |
 | `CACHE_MAX_SIZE` | `2048` | Número máximo de entradas en la caché de respuestas de `ai-service`. |
 
+#### Capa de herramientas del agente (`ai-service`, #2549)
+
+Límites duros del bucle de agente (`POST /agent`) y de las llamadas de vuelta al API interna (`/internal/agent-tools`, autenticadas con `X-Internal-Secret`):
+
+| Variable | Default | Descripción |
+|----------|---------|-------------|
+| `API_BASE_URL` | `http://api:8000` | URL interna con la que `ai-service` alcanza el API para ejecutar herramientas de solo lectura. Solo sobrescribir fuera de Docker Compose. |
+| `AGENT_MAX_ITERATIONS` | `8` | Techo absoluto de turnos del proveedor por ejecución del agente; las peticiones solo pueden bajarlo. |
+| `AGENT_MAX_TOOL_CALLS_PER_TURN` | `4` | Máximo de llamadas a herramientas ejecutadas por turno del modelo; las excedentes se rechazan y se auditan. |
+| `AGENT_TIMEOUT_SECONDS` | `60.0` | Presupuesto total (segundos) de una ejecución del agente, incluyendo proveedor y herramientas. |
+| `AGENT_TOOL_TIMEOUT_SECONDS` | `15.0` | Timeout por ejecución individual de herramienta contra el API. |
+| `AGENT_TOOL_RESULT_MAX_CHARS` | `8000` | Tamaño máximo del resultado de herramienta que entra al contexto del modelo. |
+
 #### Límites de tamaño de petición (`ai-service`, #1324)
 
 Estos límites evitan que una sola petición agote la cuota de proveedores de pago, consuma memoria excesiva o bloquee el event loop:

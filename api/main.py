@@ -32,6 +32,7 @@ from routers import (
     gamification,
     goals,
     inbox,
+    internal_tools,
     metrics,
     mood,
     notes,
@@ -505,6 +506,9 @@ app.include_router(notes.router, dependencies=[Depends(get_current_user_or_inter
 app.include_router(collaboration.shared_router)
 app.include_router(collaboration.router, dependencies=[Depends(get_current_user)])
 app.include_router(collaboration.internal_router)
+# Agent tool callbacks for the ai-service agent layer (#2549) — internal
+# X-Internal-Secret auth is enforced per-route like /internal/collab.
+app.include_router(internal_tools.router)
 app.include_router(config.router)
 # /metrics is intentionally public (#2321): Prometheus scrapes it without a
 # JWT, the same posture as ai-service (#406) and the worker metrics server.

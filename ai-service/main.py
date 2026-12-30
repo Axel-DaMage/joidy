@@ -7,8 +7,10 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
+from agent_loop import run_agent_loop
 from circuit_breaker import CircuitBreakerError, CircuitState, emb_circuit_breaker, llm_circuit_breaker
 from clients import aclose_clients, get_embedding_client, get_llm_client
+from clients.factory import LLM_TOOL_CAPABILITIES
 from clients.prompts import CHAT_SYSTEM_PROMPT, CLASSIFY_PROMPT, RAG_PROMPT
 from config import settings
 from cost_tracker import get_monthly_stats, record_usage
@@ -23,6 +25,7 @@ from response_cache import cache_key, get_cache
 from sqlalchemy import text
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse, StreamingResponse
+from tool_registry import aclose_tool_client
 
 # Prometheus metrics — exposed at /metrics for scraping (#406). Only counters
 # with real .inc() call sites are declared; daily-recap gets its own names
@@ -115,6 +118,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Close shared provider sessions (aiohttp/httpx) pooled by the client
     # factory — avoids "Unclosed connector" warnings on teardown (#998).
     await aclose_clients()
+    # Same for the pooled httpx client used by agent tool callbacks (#2549).
+    await aclose_tool_client()
 
 
 app = FastAPI(title="Joidy AI Service", version="0.2.0", lifespan=lifespan)
@@ -523,11 +528,26 @@ def providers(request: Request) -> dict[str, Any]:
     """
     if not _internal_secret_valid(request):
         raise HTTPException(status_code=403, detail="Forbidden: internal secret required")
+    # Per-provider tool-calling capability (#2549): "native" = real function
+    # calling, "json_mode" = prompted-contract fallback. ``active_capability``
+    # reflects the provider actually serving the chain right now (a fallback
+    # in use can be json_mode even when the primary is native).
+    active_capability = None
+    try:
+        active_capability = get_llm_client().tool_capability
+    except Exception:
+        # Client construction can fail (unconfigured/misconfigured provider) —
+        # /providers should still answer the static inventory (#2549).
+        logger.debug("Could not resolve active tool capability", exc_info=True)
     return {
         "available": settings.available_providers,
         "configured": dict.fromkeys(settings.provider_config, True),
         "llm_model": settings.llm_model,
         "embedding_model": settings.embedding_model,
+        "tools": {
+            "capabilities": {p: LLM_TOOL_CAPABILITIES.get(p, "json_mode") for p in LLM_TOOL_CAPABILITIES},
+            "active_capability": active_capability,
+        },
     }
 
 
@@ -1241,6 +1261,89 @@ async def chat(req: ChatRequest) -> Any:
         provider = getattr(client, "provider_name", None)
         detail = (
             f"Chat failed ({provider}: {type(exc).__name__})" if provider else f"Chat failed ({type(exc).__name__})"
+        )
+        raise HTTPException(status_code=500, detail=detail)
+
+
+class AgentRequest(BaseModel):
+    """Request body for POST /agent (#2549)."""
+
+    messages: list[ChatMessage] = Field(min_length=1, max_length=settings.max_chat_messages)
+    context: ChatContext | None = None
+    # Optional per-request cap, clamped to the configured hard ceiling —
+    # callers can only ever *lower* the bound.
+    max_iterations: int | None = Field(default=None, ge=1, le=settings.agent_max_iterations)
+
+
+@app.post("/agent")
+async def agent(req: AgentRequest) -> dict[str, Any]:
+    """Tool-calling agent endpoint (#2549).
+
+    Runs the bounded agent loop in ai-service: model turns may invoke
+    registered read tools, which execute by calling back into the api's
+    /internal/agent-tools endpoints (X-Internal-Secret). No path from a tool
+    call reaches the DB or vault directly.
+
+    The response carries the per-call audit trail (``tool_calls``: tool name,
+    args digest, status, duration) plus ``terminated_by`` so callers can tell
+    a completed answer from a capped/timed-out run.
+    """
+    if not settings.is_ai_enabled:
+        return {
+            "status": "disabled",
+            "response": "El asistente de IA no está configurado. Añade una API key para activarlo.",
+            "tool_calls": [],
+            "terminated_by": "disabled",
+        }
+    if not req.messages:
+        raise HTTPException(status_code=422, detail="messages must not be empty")
+    if req.messages[-1].role != "user":
+        raise HTTPException(status_code=422, detail="last message must be from user")
+
+    # Rate limiting: an agent run can spend up to `max_iterations` provider
+    # calls — reserve that many slots up front so the aggregate outbound rate
+    # stays within the shared budget (#1539).
+    iteration_cap = req.max_iterations or settings.agent_max_iterations
+    await get_limiter(settings.max_requests_per_minute, name="agent").acquire(weight=iteration_cap)
+
+    client = None
+    try:
+        client = get_llm_client()
+        transcript = [{"role": "user" if m.role == "user" else "assistant", "content": m.content} for m in req.messages]
+        result = await llm_circuit_breaker.call(
+            run_agent_loop,
+            client,
+            transcript,
+            system_prompt=_build_chat_system_prompt(req.context),
+            max_iterations=iteration_cap,
+        )
+        status = "success" if result.terminated_by == "completed" else "degraded"
+        return {
+            "status": status,
+            "response": result.response,
+            "provider": result.provider,
+            "tool_capability": result.tool_capability,
+            "iterations": result.iterations,
+            "terminated_by": result.terminated_by,
+            "tool_calls": result.tool_calls,
+            "suggestions": _build_suggestions(req.messages[-1].content, req.context),
+        }
+    except CircuitBreakerError:
+        return {
+            "status": "circuit_open",
+            "response": (
+                "El proveedor de IA se encuentra temporalmente no disponible. Intenta de nuevo en unos minutos."
+            ),
+            "tool_calls": [],
+            "terminated_by": "circuit_open",
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Agent request failed")
+        provider = getattr(client, "provider_name", None)
+        detail = (
+            f"Agent failed ({provider}: {type(exc).__name__})" if provider else f"Agent failed ({type(exc).__name__})"
         )
         raise HTTPException(status_code=500, detail=detail)
 
