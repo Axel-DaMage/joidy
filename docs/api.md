@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-291 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
+292 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -220,6 +220,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PUT | `/goals/review/settings` | JWT | Goal Review Settings | — | `GoalReviewSettingsUpdate` | — |
 | POST | `/goals/review/decision` | JWT | Goal Review Decision | — | `GoalReviewDecision` | — |
 | POST | `/goals/review/complete` | JWT | Goal Review Complete | — | `GoalReviewComplete` | — |
+| GET | `/goals/day-checks` | JWT | All goal day-checks for one local day (#2518). | `check_date` | — | — |
+| POST | `/goals/{goal_id}/checkin` | JWT | Mark a goal as done for the given local day (idempotent per goal+day). | — | `GoalDayCheckIn \| None` | — |
+| DELETE | `/goals/{goal_id}/checkin` | JWT | Remove a day's check-off (mis-tap). Idempotent — unchecking a day with no check is a no-op, mirroring DELETE /personal-streaks/{id}/checkin. | `check_date` | — | — |
 | POST | `/goals/{goal_id}/pause` | JWT | ACTIVE → PAUSED: drops the goal out of the execution queue and every active listing without cancelling it (#1817). | — | — | — |
 | POST | `/goals/{goal_id}/resume` | JWT | PAUSED → ACTIVE (#1817). | — | — | — |
 | GET | `/goals/{goal_id}/content` | JWT | Get Goal Content | — | — | — |
@@ -534,7 +537,6 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/vault/write-daily` | JWT | Trigger Write Daily | — | — | — |
 | POST | `/vault/write-objectives` | JWT | Trigger Write Objectives | — | — | — |
 | POST | `/vault/write-skills` | JWT | Trigger Write Skills | — | — | — |
-| POST | `/vault/provision` | JWT | Materialize + seed the configured vault when it is missing or empty (#2491). | — | — | — |
 | POST | `/vault/restore-goals` | JWT | Restore goals from joidy_managed files in Objetivos/ (#504). | — | — | — |
 | POST | `/vault/git/link` | JWT | Link a GitHub repo as the vault's git remote (#768). | — | `VaultGitLinkRequest` | (201) |
 | DELETE | `/vault/git/link` | JWT | Remove the vault's git link; the worker stops syncing on next check. | `vault_id` | — | — |
