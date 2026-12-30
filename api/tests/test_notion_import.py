@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for POST /vault/import/notion and services.notion_import (#2493)."""
 
+import io
 import os
+import stat
+import zipfile
 
 import pytest
 from config import settings
@@ -229,3 +232,183 @@ def test_rewrite_links_skips_external_and_anchors():
     out = notion_import.rewrite_links("[x](https://a.b) [y](mailto:a@b.c) [z](#frag)", "p.md", {}, warnings)
     assert "[x](https://a.b)" in out and "[y](mailto:a@b.c)" in out and "[z](#frag)" in out
     assert warnings == []
+
+
+# ── POST /vault/import/notion/upload (#2527) ─────────────────────────────
+
+
+def _make_export_zip(root_name: str = "Export-abc123") -> bytes:
+    """Build an in-memory zip shaped like a real Notion "Markdown & CSV" export."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"{root_name}/My Page {ID1}.md", "# My Page\n\nBody\n")
+        zf.writestr(f"{root_name}/Tasks {ID3}.csv", "Name,Status\nRow One,Done\n")
+        zf.writestr(f"{root_name}/image.png", b"\x89PNG fake image bytes")
+    return buf.getvalue()
+
+
+def _post_upload(client, data: bytes = b"", filename: str = "export.zip", content_type="application/zip", **form):
+    return client.post(
+        "/vault/import/notion/upload",
+        files={"file": (filename, io.BytesIO(data), content_type)},
+        data=form,
+    )
+
+
+def _staging_dirs(vault) -> list[str]:
+    return [d for d in os.listdir(vault) if d.startswith(".joidy-notion-import-")]
+
+
+def test_import_notion_upload_requires_auth(client_no_auth):
+    resp = client_no_auth.post(
+        "/vault/import/notion/upload",
+        files={"file": ("export.zip", io.BytesIO(b"PK"), "application/zip")},
+    )
+    assert resp.status_code == 401
+
+
+def test_import_notion_upload_end_to_end(client, vault):
+    resp = _post_upload(client, _make_export_zip())
+    assert resp.status_code == 200, resp.text
+    report = resp.json()
+    assert report["filename"] == "export.zip"
+    assert report["target_folder"] == "Notion"
+    assert set(report["created"]) == {
+        "Notion/My Page.md",
+        "Notion/Tasks/Tasks — index.md",
+        "Notion/image.png",
+    }
+    assert report["failed"] == []
+    # Pages landed at the target root — the Export-<id>/ wrapper was unwrapped.
+    assert (vault / "Notion" / "My Page.md").read_text(encoding="utf-8").startswith("# My Page")
+    # Staging dir was cleaned up.
+    assert _staging_dirs(vault) == []
+
+
+def test_import_notion_upload_target_folder_and_dry_run(client, vault):
+    resp = _post_upload(client, _make_export_zip(), target_folder="Imports", dry_run="true")
+    assert resp.status_code == 200, resp.text
+    report = resp.json()
+    assert report["target_folder"] == "Imports"
+    assert report["dry_run"] is True
+    assert len(report["created"]) == 3
+    assert not (vault / "Imports").exists()
+    assert _staging_dirs(vault) == []
+
+
+def test_import_notion_upload_rejects_non_zip_content_type(client, vault):
+    resp = _post_upload(client, b"hello", filename="notes.txt", content_type="text/plain")
+    assert resp.status_code == 400
+
+
+def test_import_notion_upload_rejects_bad_zip(client, vault):
+    resp = _post_upload(client, b"PK\x03\x04 not really a zip", content_type="application/zip")
+    assert resp.status_code == 400
+    assert _staging_dirs(vault) == []
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        "../escape.md",
+        "sub/../../escape.md",
+        "..\\escape.md",
+        "/absolute/evil.md",
+        "C:/windows/evil.md",
+        "a/../b/../../evil.md",
+    ],
+)
+def test_import_notion_upload_rejects_zip_slip(client, vault, member):
+    """Zip-slip: any member escaping the staging dir rejects the whole upload."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("Export-x/Good.md", "# ok\n")
+        zf.writestr(member, "evil")
+    resp = _post_upload(client, buf.getvalue())
+    assert resp.status_code == 400, member
+    assert not (vault / "escape.md").exists()
+    assert not (vault / "evil.md").exists()
+    assert not (vault / "Notion").exists()
+    assert _staging_dirs(vault) == []
+
+
+def test_import_notion_upload_rejects_symlink_member(client, vault):
+    """A symlink member (UNIX mode in external_attr) rejects the upload."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("Export-x/Good.md", "# ok\n")
+        info = zipfile.ZipInfo("Export-x/link.md")
+        info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        zf.writestr(info, "/etc/passwd")
+    resp = _post_upload(client, buf.getvalue())
+    assert resp.status_code == 400
+    assert not (vault / "Notion").exists()
+    assert _staging_dirs(vault) == []
+
+
+def test_import_notion_upload_size_cap(client, vault, monkeypatch):
+    monkeypatch.setattr(settings, "upload_max_file_bytes", 16)
+    resp = _post_upload(client, _make_export_zip())
+    assert resp.status_code == 413
+    assert _staging_dirs(vault) == []
+
+
+def test_import_notion_upload_without_vault(client, monkeypatch):
+    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    resp = _post_upload(client, _make_export_zip())
+    assert resp.status_code == 503
+
+
+# ── extract_export_zip unit coverage (#2527) ─────────────────────────────
+
+
+def _extract(tmp_path, entries: dict[str, bytes | str]) -> str:
+    zip_path = tmp_path / "export.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    dest = tmp_path / "staging"
+    dest.mkdir()
+    return notion_import.extract_export_zip(str(zip_path), str(dest))
+
+
+def test_extract_export_zip_unwraps_single_root(tmp_path):
+    root = _extract(tmp_path, {"Export-1/Page.md": "x", "Export-1/Sub/Other.md": "y"})
+    assert os.path.basename(root) == "Export-1"
+    assert os.path.exists(os.path.join(root, "Page.md"))
+
+
+def test_extract_export_zip_flat_archive(tmp_path):
+    root = _extract(tmp_path, {"Page.md": "x", "Other.md": "y"})
+    assert root == os.path.join(str(tmp_path), "staging")
+
+
+def test_extract_export_zip_macosx_ignored_for_unwrap(tmp_path):
+    root = _extract(
+        tmp_path,
+        {"Export-1/Page.md": "x", "__MACOSX/Export-1/._Page.md": "junk"},
+    )
+    assert os.path.basename(root) == "Export-1"
+
+
+def test_extract_export_zip_rejects_empty_and_invalid(tmp_path):
+    bad = tmp_path / "bad.zip"
+    bad.write_bytes(b"not a zip")
+    dest = tmp_path / "staging"
+    dest.mkdir()
+    with pytest.raises(notion_import.UnsafeZipEntryError):
+        notion_import.extract_export_zip(str(bad), str(dest))
+
+    empty = tmp_path / "empty.zip"
+    with zipfile.ZipFile(empty, "w"):
+        pass
+    with pytest.raises(notion_import.UnsafeZipEntryError):
+        notion_import.extract_export_zip(str(empty), str(dest))
+
+
+def test_safe_zip_relpath():
+    good = notion_import._safe_zip_relpath
+    assert good("a/b/c.md") == "a/b/c.md"
+    assert good("./a//b.md") == "a/b.md"
+    for bad in ("", "..", "../x", "a/../x", "/x", "C:/x", "\\\\host\\x", "x\x00y"):
+        assert good(bad) is None, bad

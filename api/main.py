@@ -464,8 +464,13 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(RequestTimingMiddleware)
 # Body cap runs ahead of routing/JSON parsing, inside the rate limiter so
 # rejected 413s still count against the quota. /upload is exempt — it
-# enforces upload_max_*_bytes with a streamed read (#2273).
-app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.request_max_body_bytes)
+# enforces upload_max_*_bytes with a streamed read (#2273); the Notion zip
+# import endpoint does the same (#2527).
+app.add_middleware(
+    BodySizeLimitMiddleware,
+    max_bytes=settings.request_max_body_bytes,
+    exempt_prefixes=("/upload", "/vault/import/notion/upload"),
+)
 app.add_middleware(RateLimitMiddleware)
 # Metrics must wrap the rate limiter — middleware added later runs further
 # out, and 429s returned inside RateLimitMiddleware used to bypass request

@@ -6,15 +6,18 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import stat
+import tempfile
 from datetime import datetime
-from typing import IO, Any
+from typing import IO, Annotated, Any
 from urllib.parse import urlparse
 
+import aiofiles
 import httpx
 from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from models.config import SystemConfig
 from models.vault_git import VaultGitLink, VaultGitSyncState
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,6 +45,7 @@ from services.vault_provision import provision_vault
 from sqlalchemy.orm import Session
 
 from routers import websocket
+from routers.upload import _UPLOAD_CHUNK_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -720,3 +724,80 @@ def import_notion_export(payload: NotionImportRequest) -> Any:
         "dry_run": payload.dry_run,
         **report,
     }
+
+
+# Browsers disagree on the zip media type (application/zip on Chrome,
+# application/octet-stream on Safari, x-zip-compressed elsewhere) — the gate
+# is the PK magic + valid-zipfile check downstream, not the declared type.
+_NOTION_ZIP_CONTENT_TYPES = {
+    "application/zip",
+    "application/x-zip-compressed",
+    "multipart/x-zip",
+    "application/octet-stream",
+}
+
+
+@router.post("/import/notion/upload")
+async def import_notion_export_upload(
+    file: UploadFile = File(...),
+    target_folder: Annotated[str | None, Form(max_length=255)] = None,
+    dry_run: Annotated[bool, Form()] = False,
+) -> Any:
+    """Import a zipped Notion "Markdown & CSV" export uploaded from the UI (#2527).
+
+    Streams the body under the ``upload_max_file_bytes`` cap — this route is
+    exempt from the global JSON body cap (``BodySizeLimitMiddleware``) and
+    enforces its own streamed gate like ``routers/upload.py`` — then unzips
+    into a hidden staging dir inside the vault (``/.joidy-notion-import-*``:
+    hidden segments are ignored by the vault watcher), runs the same
+    ``run_import`` pipeline as ``POST /vault/import/notion`` and always
+    removes the staging dir afterwards. Unsafe zip members (absolute paths,
+    ``..`` traversal, symlinks, decompression bombs) abort with 400 before a
+    single byte is extracted.
+    """
+    content_type = (file.content_type or "application/octet-stream").split(";")[0].strip().lower()
+    if content_type not in _NOTION_ZIP_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El archivo debe ser un .zip de export de Notion",
+        )
+
+    vault_root = get_effective_vault_path()
+    vault_real = os.path.realpath(vault_root) if vault_root else ""
+    if not vault_real or not os.path.isdir(vault_real):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Vault not ready")
+
+    target = validate_managed_folder(target_folder, notion_import.DEFAULT_TARGET_FOLDER)
+    # Hidden staging dir inside the vault: mkdtemp anchors it under the real
+    # vault root, and the dot prefix keeps it out of the watcher (#2527).
+    staging = tempfile.mkdtemp(prefix=".joidy-notion-import-", dir=vault_real)
+    try:
+        zip_path = os.path.join(staging, "export.zip")
+        extract_dir = os.path.join(staging, "tree")
+        os.makedirs(extract_dir)
+
+        # Same streamed gate as routers/upload._save_upload (#2273): the body
+        # cap middleware exempts this route, so this loop is the only bound —
+        # it aborts the moment the running total crosses the limit.
+        received = 0
+        async with aiofiles.open(zip_path, "wb") as dst:
+            while chunk := await file.read(_UPLOAD_CHUNK_BYTES):
+                received += len(chunk)
+                if received > settings.upload_max_file_bytes:
+                    raise HTTPException(status_code=413, detail="Archivo demasiado grande")
+                await dst.write(chunk)
+
+        try:
+            export_root = await asyncio.to_thread(notion_import.extract_export_zip, zip_path, extract_dir)
+        except notion_import.UnsafeZipEntryError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        report = await asyncio.to_thread(notion_import.run_import, export_root, target, dry_run=dry_run)
+        return {
+            "filename": file.filename or "export.zip",
+            "target_folder": target,
+            "dry_run": dry_run,
+            **report,
+        }
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)

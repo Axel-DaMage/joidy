@@ -561,6 +561,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/vault/git/internal/link` | JWT | Worker-facing link lookup: repo coordinates, resolved auth token, and conditions. | `vault_id` | — | — |
 | POST | `/vault/git/internal/state` | JWT | Worker-facing sync-state report: persisted + broadcast as `vault.git.status` (and `notify_git_conflict` on conflicts) over WebSocket (#768, #772). | — | `VaultGitStateReport` | — |
 | POST | `/vault/import/notion` | JWT | Import a Notion export directory into the vault. | — | `NotionImportRequest` | — |
+| POST | `/vault/import/notion/upload` | JWT | Import a zipped Notion "Markdown & CSV" export uploaded from the UI (#2527). | — | form | — |
 
 <!-- END GENERATED ENDPOINTS -->
 

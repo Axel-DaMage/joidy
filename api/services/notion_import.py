@@ -32,7 +32,9 @@ import logging
 import os
 import posixpath
 import re
+import stat
 import tempfile
+import zipfile
 from dataclasses import dataclass, field
 from urllib.parse import quote, unquote
 
@@ -454,3 +456,144 @@ def run_import(export_root: str, target_folder: str = DEFAULT_TARGET_FOLDER, *, 
         _emit_text(resolved, entry.target_rel, converted, generated=False, dry_run=dry_run, report=report)
 
     return report
+
+
+# ── Zip upload staging (#2527) ───────────────────────────────────────────
+
+
+class UnsafeZipEntryError(ValueError):
+    """A member of an uploaded export zip is unsafe to extract (#2527).
+
+    The router maps this to a 400 — one unsafe member aborts the whole
+    upload; a partially-extracted tree is never imported.
+    """
+
+
+# Bounds for decompression-bomb damage: the compressed upload is already
+# capped by ``upload_max_file_bytes``, but a crafted zip can expand orders of
+# magnitude beyond it. These caps bound disk usage and extraction time.
+MAX_ZIP_ENTRIES = 20_000
+MAX_ZIP_EXPANDED_BYTES = 256 * 1024 * 1024  # 256 MB total uncompressed
+
+_EXTRACT_CHUNK_BYTES = 256 * 1024
+_DRIVE_PREFIX = re.compile(r"^[A-Za-z]:")
+
+
+def _safe_zip_relpath(name: str) -> str | None:
+    """Normalize a zip member name to a safe relative POSIX path, or ``None``.
+
+    Rejects absolute paths (``/x``, ``C:/x``, ``\\\\host\\x``), ``..``
+    traversal (zip-slip) and NUL bytes — the checks run on a canonicalized
+    name so encoded or backslashed variants cannot slip through. Members
+    resolving to nothing (``.``, ``/``) are also rejected.
+    """
+    if not name or "\x00" in name:
+        return None
+    # ZIP spec separators are '/', but hostile archives use '\\' and UNC
+    # prefixes — normalize before the segment checks.
+    clean = name.replace("\\", "/")
+    if clean.startswith("/") or _DRIVE_PREFIX.match(clean):
+        return None
+    parts = [p for p in clean.split("/") if p not in ("", ".")]
+    if not parts or any(p == ".." for p in parts):
+        return None
+    return "/".join(parts)
+
+
+def _zip_entry_kind(info: zipfile.ZipInfo) -> str:
+    """Classify a zip member as ``file``/``dir``/``other``.
+
+    UNIX-created zips record the mode in the high word of ``external_attr``;
+    Windows tools leave it 0, and ``zipfile.writestr`` stores permissions
+    only (``0o600``) with no ``S_IFMT`` type bits — so an empty/absent type
+    field means a regular file, not "unknown". Only members whose type bits
+    explicitly say link/fifo/device/socket are ``other`` and rejected.
+    """
+    mode = (info.external_attr >> 16) & 0xFFFF
+    file_type = stat.S_IFMT(mode)
+    if file_type == stat.S_IFDIR or (file_type == 0 and info.is_dir()):
+        return "dir"
+    if file_type in (0, stat.S_IFREG):
+        return "file"
+    # Symlinks, fifos, devices, sockets — never extractable.
+    return "other"
+
+
+def extract_export_zip(zip_path: str, dest_dir: str) -> str:
+    """Extract a Notion-export zip into ``dest_dir``; return the export root.
+
+    Two passes over the member table: the first validates every entry *name*
+    and type before a single byte hits disk (zip-slip: absolute paths,
+    ``..`` segments, symlinks and other non-regular members all abort the
+    upload via :class:`UnsafeZipEntryError`), the second streams each file
+    out while counting real expanded bytes against ``MAX_ZIP_EXPANDED_BYTES``.
+
+    The return value is the directory to feed ``run_import``: when the
+    archive holds a single top-level folder (a real "Markdown & CSV" export
+    wraps everything in ``Export-<uuid>/``) that folder is returned so pages
+    land at the target root instead of under a synthetic ``Export-*``
+    segment. ``dest_dir`` must already exist and be empty.
+    """
+    try:
+        archive = zipfile.ZipFile(zip_path)
+    except zipfile.BadZipFile as exc:
+        raise UnsafeZipEntryError("uploaded file is not a valid zip archive") from exc
+
+    dest_real = os.path.realpath(dest_dir)
+    with archive:
+        infos = archive.infolist()
+        if not infos:
+            raise UnsafeZipEntryError("zip archive is empty")
+        if len(infos) > MAX_ZIP_ENTRIES:
+            raise UnsafeZipEntryError(f"zip archive has too many entries (max {MAX_ZIP_ENTRIES})")
+
+        plan: list[tuple[zipfile.ZipInfo, str, str]] = []
+        for info in infos:
+            kind = _zip_entry_kind(info)
+            if kind == "other":
+                raise UnsafeZipEntryError(f"unsafe zip entry type (link or special file): {info.filename!r}")
+            rel = _safe_zip_relpath(info.filename)
+            if rel is None:
+                raise UnsafeZipEntryError(f"unsafe zip entry path: {info.filename!r}")
+            plan.append((info, rel, kind))
+
+        expanded = 0
+        for info, rel, kind in plan:
+            target = os.path.join(dest_real, *rel.split("/"))
+            # realpath confinement: a member must never write outside the
+            # staging dir even if an earlier member created surprising
+            # structure (zip member order is arbitrary).
+            if os.path.commonpath((dest_real, os.path.realpath(target))) != dest_real:
+                raise UnsafeZipEntryError(f"unsafe zip entry path: {info.filename!r}")
+            if kind == "dir":
+                os.makedirs(target, exist_ok=True)
+                continue
+            parent = os.path.dirname(target)
+            try:
+                os.makedirs(parent, exist_ok=True)
+            except OSError as exc:
+                # e.g. a file member colliding with a dir segment of another
+                raise UnsafeZipEntryError(f"zip entry conflicts with another member: {info.filename!r}") from exc
+            try:
+                out_fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            except FileExistsError as exc:
+                raise UnsafeZipEntryError(f"duplicate zip entry: {info.filename!r}") from exc
+            except OSError as exc:
+                raise UnsafeZipEntryError(f"zip entry conflicts with another member: {info.filename!r}") from exc
+            with archive.open(info) as src, os.fdopen(out_fd, "wb") as dst:
+                # Stream + count actual expanded bytes: the declared
+                # file_size in the header is attacker-controlled.
+                while chunk := src.read(_EXTRACT_CHUNK_BYTES):
+                    expanded += len(chunk)
+                    if expanded > MAX_ZIP_EXPANDED_BYTES:
+                        raise UnsafeZipEntryError("zip archive expands beyond the size limit")
+                    dst.write(chunk)
+
+    # A real Notion export wraps its content in a single ``Export-<uuid>/``
+    # root — descend into it so pages land directly under the target folder.
+    children = [c for c in os.listdir(dest_dir) if c != "__MACOSX"]
+    if len(children) == 1:
+        only = os.path.join(dest_dir, children[0])
+        if os.path.isdir(only):
+            return only
+    return dest_dir
