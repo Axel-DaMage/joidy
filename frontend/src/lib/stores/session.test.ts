@@ -238,6 +238,7 @@ const NON_STORAGE_LITERALS = new Set([
   'joidy-', // CacheStorage prefix filter in clearServiceWorkerCaches()
   'joidy.<view>.<prop>', // doc literal inside a session.ts comment
   'joidy:session-reset',
+  'joidy:user-settings-applied', // window event — remote blob applied (#2568)
   'joidy:sync',
   'joidy:register-sync',
   'joidy:skip-waiting',

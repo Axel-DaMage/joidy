@@ -27,7 +27,8 @@ vi.mock('$lib/utils/logger', () => ({
 // to verify the call happens, so the module is stubbed.
 vi.mock('$lib/utils/userSettings', () => ({
 	patchUserSettings: vi.fn(),
-	loadUserSettings: vi.fn(async () => ({}))
+	loadUserSettings: vi.fn(async () => ({})),
+	migrateLegacyUiPrefs: vi.fn()
 }));
 
 // The real offlineSync pulls in IndexedDB (absent in jsdom); drive connectivity
