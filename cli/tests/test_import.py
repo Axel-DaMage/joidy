@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import httpx
 
-from tests.conftest import combined, last_body, output_json
+from tests.conftest import combined, last_body, output_json, plain
 
 REPORT = {
     "export_path": "/vault/staging/notion-export",
@@ -65,11 +65,12 @@ def test_import_notion_api_error_surfaces(invoke, api):
 def test_import_notion_help(invoke):
     result = invoke("import", "notion", "--help")
     assert result.exit_code == 0
-    assert "--folder" in result.output
-    assert "--dry-run" in result.output
+    help_text = plain(result)
+    assert "--folder" in help_text
+    assert "--dry-run" in help_text
 
 
 def test_import_group_help(invoke):
     result = invoke("import", "--help")
     assert result.exit_code == 0
-    assert "notion" in result.output
+    assert "notion" in plain(result)
