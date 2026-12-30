@@ -1,8 +1,10 @@
 // Sticky quick-capture note (#2468): a statusbar-anchored scratch pad whose
 // draft text and open/minimized state persist to localStorage, so a reload
-// never loses a half-typed note. The draft clears on save and on session
-// reset — a parked draft is unsaved note content, same privacy contract as
-// the notes store (#1305).
+// never loses a half-typed note. Since #2498 the minimized pad surfaces as a
+// floating preview chip (derived: closed + non-empty draft — no extra
+// snapshot field needed) and save() keeps the draft: the pad empties only
+// via its explicit clear action or on session reset — a parked draft is
+// unsaved note content, same privacy contract as the notes store (#1305).
 import { get, writable } from 'svelte/store';
 import { browser } from '$app/env';
 import { SESSION_RESET_EVENT } from './session';
@@ -66,7 +68,8 @@ export function toggleStickyNote(): void {
   setStickyNoteOpen(!get(stickyNoteOpen));
 }
 
-/** Clear the parked draft after a successful save. */
+/** Clear the parked draft — explicit user action or session reset only;
+ *  save() intentionally keeps it since #2498 (save-and-keep). */
 export function clearStickyNoteDraft(): void {
   stickyNoteDraft.set('');
   persist();
