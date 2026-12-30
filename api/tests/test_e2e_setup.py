@@ -24,6 +24,19 @@ GOOD_PASSPHRASE = "correct-horse-battery-staple-92"
 
 
 @pytest.fixture(autouse=True)
+def _worker_db_schema(_db_engine):
+    """Ensure the schema exists on this xdist worker's database.
+
+    These tests drive the app through a raw ``TestClient`` — ``get_db`` is not
+    overridden — so ``SessionLocal`` hits the worker DB directly. The setup
+    endpoint now touches ``system_config`` (``provision_vault`` and
+    ``ensure_inbox_folder``); without this fixture the tests 500 whenever
+    xdist schedules them before any ``db_session`` test has created the
+    schema on the same worker.
+    """
+
+
+@pytest.fixture(autouse=True)
 def _clean_settings(monkeypatch):
     """Neutralize process-global auth state for this file's tests.
 

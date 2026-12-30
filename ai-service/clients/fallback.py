@@ -44,8 +44,9 @@ import logging
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Iterable
+from typing import Any
 
-from .base import BaseLLMClient, EmbeddingClient
+from .base import BaseLLMClient, EmbeddingClient, ToolTurn
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +154,16 @@ class FallbackLLMClient(BaseLLMClient):
     @property
     def provider_name(self) -> str:
         return self._active.provider_name
+
+    @property
+    def tool_capability(self) -> str:
+        """Capability of the *active* chain member (#2549).
+
+        A native provider in cooldown means tool calls run through a
+        json_mode fallback — reporting the active member keeps /providers
+        honest about what actually serves agent turns right now.
+        """
+        return self._active.tool_capability
 
     def _candidate_indices(self, size: int) -> tuple[list[int], set[int]]:
         """Chain indices to try, in order, skipping cooled/probing providers.
@@ -283,6 +294,49 @@ class FallbackLLMClient(BaseLLMClient):
                     last_exc = exc
                     self._record_failure(index, exc)
                     self._log_fallback_step("generate", index, clients, exc, candidates, position)
+        finally:
+            # Release probes claimed by this call — covers success returns,
+            # raised errors and task cancellation alike (#1628).
+            self._release_leases(leased)
+        # Chain is never empty — surface the LAST provider's error so the
+        # caller sees a real failure, not a generic "primary failed" (#1460).
+        raise last_exc or RuntimeError("all LLM providers failed")
+
+    async def chat_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        temperature: float = 0.2,
+        max_tokens: int = 1024,
+        system_prompt: str | None = None,
+    ) -> ToolTurn:
+        """Agent-loop turn through the first healthy candidate (#2549).
+
+        Same failover contract as ``generate()``: providers that lack native
+        tool calling degrade to the base-class JSON-mode implementation, so a
+        mid-chain json_mode member still answers instead of dropping tools.
+        """
+        clients = self.chain
+        last_exc: Exception | None = None
+        candidates, leased = self._candidate_indices(len(clients))
+        try:
+            for position, index in enumerate(candidates):
+                client = clients[index]
+                try:
+                    result = await client.chat_with_tools(
+                        messages,
+                        tools,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        system_prompt=system_prompt,
+                    )
+                    self._record_success(index)
+                    return result
+                except Exception as exc:
+                    last_exc = exc
+                    self._record_failure(index, exc)
+                    self._log_fallback_step("chat_with_tools", index, clients, exc, candidates, position)
         finally:
             # Release probes claimed by this call — covers success returns,
             # raised errors and task cancellation alike (#1628).
