@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-300 operations in 37 groups (grouped by OpenAPI tag; integrations by provider).
+302 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -345,6 +345,13 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/google/calendar/events` | JWT | Create a Google Calendar event from joidy (write-back, #1233). | — | `GoogleEventWriteIn` | — |
 | PATCH | `/integrations/google/calendar/events/{google_event_id}` | JWT | Patch a Google Calendar event from joidy (write-back, #1233). | `calendar_id` | `GoogleEventPatchIn` | — |
 | DELETE | `/integrations/google/calendar/events/{google_event_id}` | JWT | Delete a Google Calendar event from joidy (write-back, #1233). | `calendar_id` | — | — |
+
+### integrations/health
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/integrations/health` | JWT | Last connection-health snapshot per integration. | — | — | — |
+| POST | `/integrations/health/check` | JWT | Run a connection-health sweep now and return the fresh snapshot. | — | — | — |
 
 ### integrations/spotify
 
