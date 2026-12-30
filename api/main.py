@@ -35,7 +35,6 @@ from routers import (
     metrics,
     mood,
     notes,
-    obsidian,
     personal_streaks,
     planning,
     push,
@@ -50,6 +49,7 @@ from routers import (
     upload,
     user_settings,
     vault,
+    vault_webhook,
     websocket,
 )
 from routers.integrations import contacts, github, gmail, google, spotify, strava
@@ -426,7 +426,7 @@ app = FastAPI(
     description=(
         "Joidy — Personal Knowledge Management API with gamification.\n\n"
         "Manages notes, tags, goals, skills, gamification (XP/streaks/plant stages), "
-        "and integrations (GitHub, Obsidian vault sync).\n\n"
+        "and integrations (GitHub, vault sync).\n\n"
         "## Key Features\n"
         "- **Notes**: CRUD with WikiLink parsing, tag extraction, and AI embeddings\n"
         "- **Goals**: Temporal goals with rollover/snowball failure modes\n"
@@ -450,7 +450,7 @@ app = FastAPI(
         {"name": "config", "description": "Application configuration management"},
         {"name": "planning", "description": "Planning and scheduling"},
         {"name": "github", "description": "GitHub integration (issues, PRs, OAuth)"},
-        {"name": "vault", "description": "Obsidian vault sync status"},
+        {"name": "vault", "description": "Vault sync status, management and webhook"},
         {"name": "ai", "description": "AI classification and RAG endpoints"},
         {"name": "personal_streaks", "description": "Personal streak tracking and analytics"},
         {"name": "mood", "description": "Daily mood tracking and analytics"},
@@ -603,7 +603,9 @@ app.include_router(calendar_tasks.router, dependencies=[Depends(get_current_user
 # is built in parallel — disjoint routes under the shared /ritual prefix.
 app.include_router(shortlist.router, dependencies=[Depends(get_current_user)])
 app.include_router(websocket.router)
-app.include_router(obsidian.router)
+app.include_router(vault_webhook.router)
+# Deprecated /webhook/obsidian alias kept for one release (#2492).
+app.include_router(vault_webhook.deprecated_router)
 # Telegram's servers call /telegram/webhook without a JWT; the webhook
 # verifies the secret header itself and management routes require auth
 # at the endpoint level (#1132).

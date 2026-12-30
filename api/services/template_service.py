@@ -7,7 +7,7 @@ managed inbox folder uses, #1811), editable from Settings → Vault through
 
 Unlike the managed inbox, the templates folder is a *read-only* surface:
 Joidy never creates, renames, or deletes template files — users manage them in
-Obsidian. Changing the setting therefore only re-points the listing; no
+their editor of choice. Changing the setting therefore only re-points the listing; no
 rename/adopt matrix applies.
 
 Every filesystem access goes through the same confinement boundary the

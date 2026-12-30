@@ -36,7 +36,7 @@ To achieve instantaneous updates across the personal knowledge workspace, Joidy 
 - **Sync-Endpoint Fallback (#992):** Async endpoints get a normal `create_task`. Synchronous `def` endpoints run in the anyio threadpool with no running event loop, so their coroutines are submitted to the main loop via `asyncio.run_coroutine_threadsafe` — the loop is captured at startup by `websocket.set_main_loop()` in [api/main.py](../api/main.py). If no loop is available, the coroutine is closed and a warning is logged instead of silently dropping the event.
 - **Broadcasting Triggers:**
   - `process_event` ([gamification_engine.py](../api/services/gamification_engine.py)): Centralizes the broadcast of XP gains (`xp_gained`) and streak changes (`streak_updated`) automatically after transaction commits.
-  - `create_note` & `update_note` ([note_service.py](../api/services/note_service.py)): Transmits note events (`note_created` & `note_updated`) right after save — vault-originated notes emit `vault_synced` instead — enabling other devices or background processes (like the Obsidian vault watcher) to trigger HMR updates in the UI.
+  - `create_note` & `update_note` ([note_service.py](../api/services/note_service.py)): Transmits note events (`note_created` & `note_updated`) right after save — vault-originated notes emit `vault_synced` instead — enabling other devices or background processes (like the vault watcher) to trigger HMR updates in the UI.
   - Vault git-sync status endpoint ([vault.py](../api/routers/vault.py)): Emits `vault.git.status` on worker-reported sync transitions (commit, push, pull) and `notify_git_conflict` when a merge/pull conflict is detected, so the frontend refreshes git badges live (#768, #772).
 
 ### 1.2 Frontend Integration

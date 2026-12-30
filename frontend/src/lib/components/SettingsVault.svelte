@@ -37,7 +37,7 @@
   <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
     <div class="row-label">
       <span id="sv-vault-dir-label">{$_('settings.vault.directory')}</span>
-      {#if isConfigured('obsidian_vault_path')}<span class="configured-badge">✓</span>{/if}
+      {#if isConfigured('vault_path')}<span class="configured-badge">✓</span>{/if}
     </div>
     <div
       style="display: flex; align-items: center; gap: 2px; padding: 0 10px; background: var(--elevated); border: 1px solid var(--border); border-radius: var(--r);"
@@ -50,7 +50,7 @@
         placeholder={$_('settings.vault.directoryPlaceholder')}
         aria-labelledby="sv-vault-dir-label"
         autocomplete="off"
-        bind:value={systemConfig.obsidian_vault_path}
+        bind:value={systemConfig.vault_path}
       />
     </div>
     <p class="hint">

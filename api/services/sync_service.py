@@ -2,7 +2,7 @@
 Sync conflict detection and resolution service.
 
 Detects simultaneous changes to the same note from Joidy (local) and
-Obsidian (remote), and provides resolution strategies.
+the vault (remote), and provides resolution strategies.
 
 Conflict detection is timestamp-based: if ``local_mtime`` and
 ``remote_mtime`` differ beyond a tolerance window, the note is flagged
@@ -134,7 +134,7 @@ def resolve_conflict(
         # the vault (e.g. through a planted symlink). Every failure below
         # returns the same generic message: distinguishing "outside vault"
         # from "does not exist" would leak a file-existence oracle (#1314).
-        if not settings.obsidian_vault_path or not note.source_path:
+        if not settings.vault_path or not note.source_path:
             return {"status": "error", "message": "Cannot read remote vault file"}
 
         full_path = resolve_confined_source_path(note.source_path)

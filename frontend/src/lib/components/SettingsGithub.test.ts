@@ -40,7 +40,7 @@ import SettingsGithub from './SettingsGithub.svelte';
 function makeConfig(): SystemConfig {
   return {
     gemini_api_key: '',
-    obsidian_vault_path: '',
+    vault_path: '',
     daily_notes_folder: '',
     daily_notes_date_format: 'YYYY-MM-DD',
     vault_inbox_folder: '',

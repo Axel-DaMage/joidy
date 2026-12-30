@@ -1,6 +1,6 @@
 """
 Joidy Worker — runs background tasks concurrently:
-1. Obsidian vault watcher (file sync)
+1. Vault watcher (file sync)
 2. Daily generated-files writer
 3. Google Calendar sync trigger (#1134)
 """

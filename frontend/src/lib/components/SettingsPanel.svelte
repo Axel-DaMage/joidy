@@ -99,7 +99,7 @@
 
   let systemConfig: SystemConfig = $state({
     gemini_api_key: '',
-    obsidian_vault_path: '',
+    vault_path: '',
     daily_notes_folder: '',
     daily_notes_date_format: 'YYYY-MM-DD',
     vault_inbox_folder: '',
@@ -172,7 +172,7 @@
       configuredKeys = config.configured_keys;
       systemConfig = {
         gemini_api_key: config.gemini_api_key || '',
-        obsidian_vault_path: config.obsidian_vault_path || '',
+        vault_path: config.vault_path || '',
         daily_notes_folder: config.daily_notes_folder || '',
         daily_notes_date_format: config.daily_notes_date_format || 'YYYY-MM-DD',
         vault_inbox_folder: config.vault_inbox_folder || '',

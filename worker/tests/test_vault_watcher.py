@@ -1,4 +1,4 @@
-"""Integration tests for Obsidian vault watcher sync logic."""
+"""Integration tests for vault watcher sync logic."""
 
 import asyncio
 import os
@@ -1004,7 +1004,7 @@ class TestHiddenDirRejection(unittest.IsolatedAsyncioTestCase):
 
     @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
     async def test_trash_move_does_not_reimport_deleted_note(self):
-        """Obsidian 'delete' = move to .trash/: it fires deleted on the
+        """Editor 'delete' = move to .trash/: it fires deleted on the
         note and added on .trash/note.md. The trash add must produce zero
         sync calls — and must not pair with the delete as a rename (#2303)."""
         with tempfile.TemporaryDirectory() as vault:
@@ -1013,7 +1013,7 @@ class TestHiddenDirRejection(unittest.IsolatedAsyncioTestCase):
             trash = root / ".trash" / "note.md"
             content = "the deleted note body"
             self._write(note, content)
-            # note.md was synced before → fingerprint recorded; then Obsidian
+            # note.md was synced before → fingerprint recorded; then the editor
             # moved it to .trash/ — same content and size, a perfect naive
             # rename candidate for the delete+add pairing.
             vault_watcher._fingerprints[str(note)] = _Fingerprint(_fingerprint(content), len(content.encode("utf-8")))

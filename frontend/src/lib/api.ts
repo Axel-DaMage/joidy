@@ -2695,7 +2695,7 @@ export const api = {
 
   config: {
     setupStatus: () => req<{ needs_setup: boolean }>('GET', '/config/setup-status'),
-    setup: (auth_password: string, obsidian_vault_path?: string) =>
+    setup: (auth_password: string, vault_path?: string) =>
       req<{
         status: string;
         message: string;
@@ -2703,13 +2703,13 @@ export const api = {
         restart_reason?: string;
       }>('POST', '/config/setup', {
         auth_password,
-        obsidian_vault_path,
+        vault_path,
       }),
 
     get: (opts?: RequestOptions) =>
       req<{
         gemini_api_key: string | null;
-        obsidian_vault_path: string | null;
+        vault_path: string | null;
         daily_notes_folder: string | null;
         daily_notes_date_format: string | null;
         vault_objectives_folder: string | null;
@@ -2738,7 +2738,7 @@ export const api = {
       }>('GET', '/config', undefined, opts),
     update: (data: {
       gemini_api_key?: string;
-      obsidian_vault_path?: string;
+      vault_path?: string;
       daily_notes_folder?: string;
       daily_notes_date_format?: string;
       vault_inbox_folder?: string;
