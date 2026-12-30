@@ -278,6 +278,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             logger.exception("Failed to auto-restore goals from vault")
 
+    # Zero-config vault provisioning (#2491): a missing or completely empty
+    # vault dir gets materialized and seeded (managed folder skeleton,
+    # README.md, .gitignore, starter daily note). A non-empty vault is an
+    # existing user vault and is left untouched. Best-effort like the goal
+    # auto-restore above and skipped under APP_ENV=test.
+    if settings.app_env != "test":
+        try:
+            from database import SessionLocal
+            from services.vault_provision import provision_vault
+
+            with SessionLocal() as db:
+                provision_vault(db)
+        except Exception:
+            logger.exception("Failed to provision vault")
+
     # Managed vault inbox folder (#1811): create it on startup when a vault
     # is configured — never overwrites/empties an existing one. Best-effort
     # like the goal auto-restore above and skipped under APP_ENV=test.

@@ -531,6 +531,35 @@ def gitignore_set(
     flags.emit(client_mod.call(flags.client(), "PUT", "/vault/git/gitignore", body=body))
 
 
+@vault_app.command("provision")
+def provision(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Provision the configured vault: root dir + managed skeleton + seed files (#2491).
+
+    Idempotent — seeds only while the vault is missing or completely empty;
+    a non-empty vault is reported as "existing" and never modified.
+    """
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    _trigger("/vault/provision", flags)
+
+
 @vault_app.command("write-daily")
 def write_daily(
     ctx: typer.Context,

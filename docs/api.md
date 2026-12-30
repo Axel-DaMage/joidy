@@ -534,6 +534,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/vault/write-daily` | JWT | Trigger Write Daily | — | — | — |
 | POST | `/vault/write-objectives` | JWT | Trigger Write Objectives | — | — | — |
 | POST | `/vault/write-skills` | JWT | Trigger Write Skills | — | — | — |
+| POST | `/vault/provision` | JWT | Materialize + seed the configured vault when it is missing or empty (#2491). | — | — | — |
 | POST | `/vault/restore-goals` | JWT | Restore goals from joidy_managed files in Objetivos/ (#504). | — | — | — |
 | POST | `/vault/git/link` | JWT | Link a GitHub repo as the vault's git remote (#768). | — | `VaultGitLinkRequest` | (201) |
 | DELETE | `/vault/git/link` | JWT | Remove the vault's git link; the worker stops syncing on next check. | `vault_id` | — | — |

@@ -1057,6 +1057,16 @@ compose_up_stack() {
     fi
     if [ -n "$vault_host_path" ]; then
       export OBSIDIAN_VAULT_PATH="$vault_host_path"
+    else
+      # Zero-config vault (#2491): OBSIDIAN_VAULT_PATH unset → the Joidy-managed
+      # internal vault. Materialize it under JOIDY_DATA_DIR (host-user
+      # ownership — never let Docker fabricate a root-owned dir) and pin the
+      # mount explicitly: the compose fallback ./data/vault resolves against
+      # the compose file's directory, which is read-only on system installs
+      # (AUR, /usr/share/joidy). The API seeds the folder skeleton on boot.
+      mkdir -p -- "$JOIDY_DATA_DIR/vault"
+      export OBSIDIAN_VAULT_PATH="$JOIDY_DATA_DIR/vault"
+      print_status "Using the built-in Joidy vault at $JOIDY_DATA_DIR/vault (set OBSIDIAN_VAULT_PATH in $ENV_FILE to sync an existing folder)"
     fi
   else
     print_warn "vault_path_guard.sh not found next to joidy.sh — skipping vault path check"

@@ -77,6 +77,11 @@ import { refreshRitual } from '$lib/stores/ritual';
   let password = $state('');
   let confirmPassword = $state('');
   let vaultPath = $state('');
+  // Zero-config vault (#2491): "use default location" is pre-selected — the
+  // advanced <details> holds the manual path picker. Opening the collapse
+  // unchecks the default (and vice versa) via the handlers on the elements.
+  let useDefaultVault = $state(true);
+  let vaultAdvanced = $state(false);
   let loading = $state(false);
   let restartNotice = $state('');
   let passwordError = $state('');
@@ -287,7 +292,10 @@ import { refreshRitual } from '$lib/stores/ritual';
 
     loading = true;
     try {
-      const res = await api.config.setup(password, vaultPath || undefined);
+      // Default-location mode sends no path — the backend keeps (and
+      // provisions, #2491) the built-in internal vault.
+      const chosenVaultPath = useDefaultVault ? undefined : vaultPath.trim() || undefined;
+      const res = await api.config.setup(password, chosenVaultPath);
       showNotification($t('setupWizard.setupSuccess'), 'success');
       restartNotice = res.requires_restart ? res.restart_reason || '' : '';
       // Flag the personalization pass as pending *before* moving on — an
@@ -673,16 +681,42 @@ import { refreshRitual } from '$lib/stores/ritual';
             }}
           >
             <div class="field">
-              <label for="vault">{$t('setupWizard.vaultPath')}</label>
-              <input
-                id="vault"
-                type="text"
-                bind:value={vaultPath}
-                class="input mono"
-                placeholder={$t('setupWizard.vaultPathPlaceholder')}
-              />
-              <span class="field-hint mono">{$t('setupWizard.vaultPathHint')}</span>
+              <label class="vault-default">
+                <input
+                  type="checkbox"
+                  checked={useDefaultVault}
+                  onchange={(e) => {
+                    useDefaultVault = e.currentTarget.checked;
+                    if (useDefaultVault) vaultAdvanced = false;
+                  }}
+                />
+                <span class="vault-default-text">
+                  <span class="field-label">{$t('setupWizard.vaultUseDefault')}</span>
+                  <span class="field-hint">{$t('setupWizard.vaultUseDefaultHint')}</span>
+                </span>
+              </label>
             </div>
+
+            <details
+              class="vault-advanced"
+              bind:open={vaultAdvanced}
+              ontoggle={(e) => {
+                useDefaultVault = !e.currentTarget.open;
+              }}
+            >
+              <summary>{$t('setupWizard.vaultAdvanced')}</summary>
+              <div class="field">
+                <label for="vault">{$t('setupWizard.vaultPath')}</label>
+                <input
+                  id="vault"
+                  type="text"
+                  bind:value={vaultPath}
+                  class="input mono"
+                  placeholder={$t('setupWizard.vaultPathPlaceholder')}
+                />
+                <span class="field-hint mono">{$t('setupWizard.vaultPathHint')}</span>
+              </div>
+            </details>
 
             <div class="actions">
               <button
@@ -1180,6 +1214,45 @@ import { refreshRitual } from '$lib/stores/ritual';
 
   .field-hint.exists {
     color: var(--success, #3fb950);
+  }
+
+  .vault-default {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+  }
+
+  .vault-default input[type='checkbox'] {
+    margin-top: 2px;
+    accent-color: var(--xp);
+  }
+
+  .vault-default-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .vault-advanced {
+    margin-bottom: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    padding: 10px 12px;
+  }
+
+  .vault-advanced summary {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .vault-advanced .field {
+    margin-top: 10px;
+    margin-bottom: 0;
   }
 
   .field-error {

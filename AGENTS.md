@@ -68,9 +68,16 @@ cd frontend && npm run check
 
 ```bash
 GEMINI_API_KEY        # https://aistudio.google.com/
-OBSIDIAN_VAULT_PATH   # Absolute host path to Obsidian vault
 SECRET_KEY            # openssl rand -hex 32
 ```
+
+`OBSIDIAN_VAULT_PATH` is optional since #2491 (zero-config vault): unset or
+placeholder → `joidy up` materializes `$JOIDY_DATA_DIR/vault` with host-user
+ownership and the API seeds the managed skeleton + README/.gitignore +
+starter daily note on first boot (`api/services/vault_provision.py`,
+`POST /vault/provision`, `joidy vault provision`). Seeding runs only while
+the vault dir is missing or completely empty — an existing vault is never
+touched. Set it only to sync an existing folder.
 
 Optional: `GITHUB_CLIENT_ID/SECRET/TOKEN/USERNAME`, `TELEGRAM_BOT_TOKEN`,
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `COHERE_API_KEY`, `OLLAMA_BASE_URL`,
@@ -107,10 +114,10 @@ reverse-proxy/TLS or split-host collab deployments.
 main.py → routers/*.py → services/*.py → models/*.py
 ```
 - **routers/**: 32 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 6 more under `routers/integrations/`, Pydantic validation only
-- **services/**: 51 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, etc.)
+- **services/**: 52 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_provision.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
 - **alembic/versions/**: 50 migration files (`make migrate`)
-- **tests/**: 138 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **tests/**: 139 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`
