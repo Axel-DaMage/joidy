@@ -161,6 +161,176 @@ describe('renderMarkdown — wikilinks (Obsidian)', () => {
   });
 });
 
+describe('renderMarkdown — callouts (> [!type], #2528)', () => {
+  const CALLOUT_TYPES = [
+    'note',
+    'abstract',
+    'info',
+    'todo',
+    'tip',
+    'success',
+    'question',
+    'warning',
+    'failure',
+    'danger',
+    'bug',
+    'example',
+    'quote',
+  ];
+
+  it('renders a callout div with the canonical type class', () => {
+    const result = renderMarkdown('> [!note]\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    const callout = doc.querySelector('.callout');
+    expect(callout).not.toBeNull();
+    expect(callout?.classList.contains('callout-note')).toBe(true);
+    expect(callout?.querySelector('.callout-title')?.textContent).toBe('Note');
+    expect(callout?.querySelector('.callout-body')?.textContent).toContain('body');
+  });
+
+  it('renders every Obsidian callout type', () => {
+    for (const type of CALLOUT_TYPES) {
+      const result = renderMarkdown(`> [!${type}]\n> x`);
+      const doc = new DOMParser().parseFromString(result, 'text/html');
+      expect(doc.querySelector(`.callout-${type}`), `type ${type}`).not.toBeNull();
+    }
+  });
+
+  it('maps aliases to canonical classes', () => {
+    const aliases: Record<string, string> = {
+      summary: 'abstract',
+      tldr: 'abstract',
+      hint: 'tip',
+      important: 'tip',
+      check: 'success',
+      done: 'success',
+      help: 'question',
+      faq: 'question',
+      caution: 'warning',
+      attention: 'warning',
+      fail: 'failure',
+      missing: 'failure',
+      error: 'danger',
+      cite: 'quote',
+    };
+    for (const [alias, canonical] of Object.entries(aliases)) {
+      const result = renderMarkdown(`> [!${alias}]\n> x`);
+      const doc = new DOMParser().parseFromString(result, 'text/html');
+      expect(doc.querySelector(`.callout-${canonical}`), `alias ${alias}`).not.toBeNull();
+    }
+  });
+
+  it('is case-insensitive on the type marker', () => {
+    const result = renderMarkdown('> [!WARNING]\n> x');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelector('.callout-warning')).not.toBeNull();
+  });
+
+  it('uses the text after the marker as the title', () => {
+    const result = renderMarkdown('> [!note] Custom heading\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelector('.callout-title')?.textContent).toBe('Custom heading');
+  });
+
+  it('renders inline markdown inside the title', () => {
+    const result = renderMarkdown('> [!note] A **bold** title\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelector('.callout-title strong')?.textContent).toBe('bold');
+  });
+
+  it('marks foldable callouts: `-` collapses, `+` expands', () => {
+    const folded = renderMarkdown('> [!note]- Hidden\n> folded body');
+    const expanded = renderMarkdown('> [!tip]+ Shown\n> expanded body');
+    expect(folded).toContain('callout-folded');
+    expect(folded).toContain('Hidden');
+    expect(expanded).toContain('callout-expanded');
+    expect(expanded).not.toContain('callout-folded');
+  });
+
+  it('renders nested markdown inside the callout body', () => {
+    const md = '> [!example]\n> **bold** and [link](https://example.com)\n> - item';
+    const doc = new DOMParser().parseFromString(renderMarkdown(md), 'text/html');
+    const body = doc.querySelector('.callout-body');
+    expect(body?.querySelector('strong')).not.toBeNull();
+    expect(body?.querySelector('a')?.getAttribute('href')).toBe('https://example.com');
+    expect(body?.querySelector('li')?.textContent).toContain('item');
+  });
+
+  it('renders wikilinks inside callout bodies', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('> [!note]\n> See [[target note]]'),
+      'text/html'
+    );
+    expect(doc.querySelector('.callout-body .wikilink')?.getAttribute('data-title')).toBe(
+      'target note'
+    );
+  });
+
+  it('does not wrap the callout div in a paragraph', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('intro\n> [!note]\n> body\n\nafter'),
+      'text/html'
+    );
+    expect(doc.querySelector('.callout')).not.toBeNull();
+    expect(doc.querySelector('p .callout')).toBeNull();
+    expect(doc.body.textContent).toContain('intro');
+    expect(doc.body.textContent).toContain('after');
+  });
+
+  it('handles unknown types as callouts with their own class', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('> [!custom-type]\n> x'),
+      'text/html'
+    );
+    expect(doc.querySelector('.callout-custom-type')).not.toBeNull();
+    expect(doc.querySelector('.callout-title')?.textContent).toBe('Custom-type');
+  });
+
+  it('keeps plain blockquotes unchanged (regression)', () => {
+    const result = renderMarkdown('> just a quote\n> more');
+    expect(result).toContain('<blockquote>');
+    expect(result).not.toContain('callout');
+    expect(result).toContain('just a quote');
+  });
+
+  it('keeps list-item quotes unchanged', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('- > [!note] nested in list'),
+      'text/html'
+    );
+    expect(doc.querySelector('.callout')).toBeNull();
+  });
+
+  it('leaves callout markers inside code fences as literal code', () => {
+    const result = renderMarkdown('```md\n> [!note] stays literal\n```');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelector('.callout')).toBeNull();
+    expect(doc.querySelector('code')?.textContent).toContain('[!note]');
+  });
+
+  it('does not treat [!note<img …>] as a callout (XSS-safe)', () => {
+    const result = renderMarkdown('> [!note<img src=x onerror=alert(1)>]\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    // The marker charset is strict alnum+hyphen — this stays a blockquote.
+    expect(doc.querySelector('.callout')).toBeNull();
+    expect(doc.querySelector('blockquote')).not.toBeNull();
+    expect(result).not.toContain('onerror');
+  });
+
+  it('sanitizes markup injected through the callout title', () => {
+    const result = renderMarkdown('> [!note] <img src=x onerror=alert(1)>\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(result).not.toContain('onerror');
+    expect(doc.querySelector('.callout')).not.toBeNull();
+  });
+
+  it('sanitizes markup injected through the callout body', () => {
+    const result = renderMarkdown('> [!note]\n> <script>alert(1)</script> safe');
+    expect(result).not.toContain('<script>');
+    expect(result).toContain('safe');
+  });
+});
+
 describe('renderMarkdown — sanitization (DOMPurify)', () => {
   it('strips script tags', () => {
     const result = renderMarkdown('<script>alert("xss")</script>');

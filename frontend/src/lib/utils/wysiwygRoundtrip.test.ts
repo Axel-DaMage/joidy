@@ -13,10 +13,16 @@
  *
  * The turndown config mirrors WysiwygEditor.svelte — keep them in sync.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+// Mock $app/env so `browser` is true (jsdom): markdown.ts's session/api
+// imports resolve the same way they do in markdown.test.ts.
+vi.mock('$app/env', () => ({ browser: true, dev: false }));
+
 import { marked } from 'marked';
 import TurndownService from 'turndown';
 import { gfm as turndownGfm } from 'turndown-plugin-gfm';
+import { restoreCalloutMarkers, tagCalloutBlockquotes } from './markdown';
 
 function makeTurndown(): TurndownService {
   const turndown = new TurndownService({
@@ -74,5 +80,57 @@ describe('WYSIWYG mirror round-trip', () => {
     // not the exact spacing.
     expect(back).toMatch(/-\s+one/);
     expect(back).toMatch(/-\s+two/);
+  });
+});
+
+describe('WYSIWYG callout round-trip (#2528)', () => {
+  it('tagCalloutBlockquotes marks > [!type] quotes but keeps the marker text', () => {
+    const html = String(marked.parse('> [!warning] Hey\n> body\n', { gfm: true, breaks: true }));
+    const tagged = tagCalloutBlockquotes(html);
+    expect(tagged).toContain('data-callout="warning"');
+    // The marker stays in the document so the turndown mirror round-trips it.
+    expect(tagged).toContain('[!warning]');
+  });
+
+  it('tagCalloutBlockquotes records fold state', () => {
+    const html = String(marked.parse('> [!tip]- Title\n> body\n', { gfm: true, breaks: true }));
+    const tagged = tagCalloutBlockquotes(html);
+    expect(tagged).toContain('data-callout-fold="collapsed"');
+    expect(tagged).toContain('[!tip]-');
+  });
+
+  it('leaves ordinary blockquotes untagged', () => {
+    const html = String(marked.parse('> plain quote\n', { gfm: true }));
+    expect(tagCalloutBlockquotes(html)).toBe(html);
+  });
+
+  it('turndown callout markers survive serialization (no \\[! escape)', () => {
+    const md = '> [!note] Title\n> body **bold**\n';
+    const html = String(marked.parse(md, { gfm: true, breaks: true }));
+    const back = restoreCalloutMarkers(makeTurndown().turndown(html));
+    expect(back).toContain('> [!note] Title');
+    expect(back).not.toContain('\\[!');
+    // The restored markdown is still a callout marker on re-parse — marked
+    // emits the same [!note] blockquote again (stable loop).
+    const reparsed = String(marked.parse(back, { gfm: true, breaks: true }));
+    expect(tagCalloutBlockquotes(reparsed)).toContain('data-callout="note"');
+  });
+
+  it('restores fold markers and handles nested quotes', () => {
+    const back = restoreCalloutMarkers('> \\[!tip\\]- T\n> > \\[!note\\] nested\n');
+    expect(back).toContain('> [!tip]- T');
+    expect(back).toContain('> > [!note] nested');
+  });
+
+  it('does not unescape brackets that are not callout markers', () => {
+    const back = restoreCalloutMarkers('> \\[link\\] text\nplain \\[x\\]\n');
+    expect(back).toBe('> \\[link\\] text\nplain \\[x\\]\n');
+  });
+
+  it('plain blockquotes still round-trip', () => {
+    const md = '> just a quote\n';
+    const html = String(marked.parse(md, { gfm: true }));
+    const back = restoreCalloutMarkers(makeTurndown().turndown(html));
+    expect(back).toContain('> just a quote');
   });
 });

@@ -166,6 +166,42 @@ describe('WysiwygEditor cached markdown mirror (#2024)', () => {
   });
 });
 
+describe('WysiwygEditor callouts (#2528)', () => {
+  beforeEach(() => {
+    cleanup();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('keeps data-callout on seeded blockquotes so they style as callouts', async () => {
+    const { container } = render(WysiwygEditor, {
+      content: '> [!warning] Watch out\n> body text',
+    });
+    await tick();
+
+    const quote = container.querySelector('blockquote[data-callout]');
+    expect(quote).not.toBeNull();
+    expect(quote?.getAttribute('data-callout')).toBe('warning');
+    // The [!type] marker stays in the document — the turndown mirror
+    // serializes it back so the saved markdown keeps Obsidian syntax.
+    expect(quote?.textContent).toContain('[!warning]');
+    expect(quote?.textContent).toContain('body text');
+  });
+
+  it('leaves plain blockquotes untagged', async () => {
+    const { container } = render(WysiwygEditor, {
+      content: '> an ordinary quote',
+    });
+    await tick();
+
+    const quote = container.querySelector('blockquote');
+    expect(quote).not.toBeNull();
+    expect(quote?.hasAttribute('data-callout')).toBe(false);
+  });
+});
+
 describe('WysiwygEditor collab resilience (#771)', () => {
   const fakeSession = (token: string): UserSession => ({
     id: '42',
