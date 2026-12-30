@@ -45,7 +45,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **42 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
+El esquema activo consta de **43 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -1187,6 +1187,35 @@ CREATE INDEX ix_telegram_events_command ON telegram_events(command);
 
 ### 2.13 Autenticación y Push Notifications
 
+#### users
+
+Cuentas de usuario registradas — base de identidad multi-usuario (#2586, épica #2554). La migración `y8z9a0b1c2d3` siembra el admin bootstrap `id=1` ligado a la credencial `AUTH_PASSWORD` del despliegue (username `"user"`, el default que ya envían el formulario de login y el CLI), de modo que las instalaciones single-user existentes siguen autenticando igual.
+
+```sql
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(150) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role userrole NOT NULL DEFAULT 'viewer',
+    must_set_password BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT now(),
+    updated_at TIMESTAMP NOT NULL DEFAULT now(),
+    CONSTRAINT users_username_key UNIQUE (username)
+);
+CREATE UNIQUE INDEX ix_users_username ON users(username);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key (serial; la secuencia se avanza tras el seed explícito de `id=1`) |
+| username | VARCHAR(150) | Login único (constraint `users_username_key` + índice) |
+| password_hash | VARCHAR(255) | Hash bcrypt; `""` preserva el modo dev sin contraseña |
+| role | `userrole` (ENUM) | `admin` / `editor` / `commenter` / `viewer` — `commenter` reservado para el sistema de comentarios (#2575, fase 2) |
+| must_set_password | BOOLEAN | Marca cuentas creadas por un admin que deben elegir contraseña en el primer acceso (#2587) |
+| created_at / updated_at | DATETIME | Alta y última modificación (UTC naive, `now()`) |
+
+---
+
 #### refresh_tokens
 
 Registro en servidor de refresh tokens JWT para rotación y detección de reutilización (#1457).
@@ -1530,6 +1559,14 @@ Estos tipos `enum.Enum` (subclase de `str`) respaldan columnas `Enum` de SQLAlch
 | `pull_request` | Evento de pull request |
 | `issue_comment` | Evento de comentario de issue |
 | `push` | Evento de push |
+
+### `UserRole` (`api/models/user.py`)
+| Valor | Descripción |
+|-------|-------------|
+| `admin` | Acceso total al workspace |
+| `editor` | Puede crear y editar contenido |
+| `commenter` | Solo comentar (reservado para el sistema de comentarios, #2575 fase 2) |
+| `viewer` | Solo lectura |
 
 ---
 
@@ -2042,6 +2079,7 @@ erDiagram
 | `sync_state.py` | `SyncState` | `sync_state` |
 | `telegram_event.py` | `TelegramEvent` | `telegram_events` |
 | `usage_event.py` | `UsageEvent` | `usage_events` |
+| `user.py` | `User` | `users` |
 | `vault_git.py` | `VaultGitLink`, `VaultGitSyncState` | `vault_git_link`, `vault_git_sync_state` |
 
 > - `api_usage` no tiene modelo ORM; se crea vía migración (`d4e5f6a7b8c9_add_api_usage.py`) y se escribe directamente con SQLAlchemy Core en `ai-service`.
@@ -2107,12 +2145,12 @@ docker compose exec api alembic revision -m "description"
 
 La carpeta `api/alembic/versions/` contiene las migraciones incrementales desde el esquema inicial consolidado (`2f638d55375d_schema.py`); el historial mantiene múltiples heads de Alembic que se fusionan periódicamente (p. ej. `h2i3j4k5l6m7_merge_parallel_heads.py`, `v4w5x6y7z8a9_merge_git_conditions_head.py`). Principales grupos de migraciones:
 
-- **Base e índices:** `2f638d55375d_schema.py`, `256cd4e9a94a_db_perf_opts.py` (HNSW y parciales), `e5f6a7b8c9d0_add_missing_indexes.py`, `c6d7e8f9a0b1_add_fk_timestamp_indexes.py`, `e7f8a9b0c1d2_drop_writeonly_columns.py`, `i3j4k5l6m7n8_repair_dropped_columns.py`, `r0s1t2u3v4w5_add_query_pattern_indexes.py`.
+- **Base e índices:** `2f638d55375d_schema.py`, `256cd4e9a94a_db_perf_opts.py` (HNSW y parciales), `e5f6a7b8c9d0_add_missing_indexes.py`, `c6d7e8f9a0b1_add_fk_timestamp_indexes.py`, `e7f8a9b0c1d2_drop_writeonly_columns.py`, `i3j4k5l6m7n8_repair_dropped_columns.py`, `r0s1t2u3v4w5_add_query_pattern_indexes.py`, `x7y8z9a0b1c2_fk_cascade_retention_indexes.py` (#2279: índices FK faltantes + retención de eventos).
 - **Objetivos, planificación y calendario:** `9f3e2d1c4b5a_add_goal_priority.py`, `c1d2e3f4a5b6_add_goal_context_and_inbox.py`, `d9a0fdaa6f90_add_oneoff_to_temporality.py`, `e4f5a6b7c8d9_planning_assignment_source_event.py`, `b7c8d9e0f1a2_add_calendar_tasks.py`, `c8d9e0f1a2b3_add_google_calendar_sync.py`, `d2e3f4a5b6c7_calendar_task_date_nullable.py`, `d3e4f5a6b7c8_gcal_event_colors.py`, `f4a5b6c7d8e9_calendar_task_recurrence_reminders.py`, `g1h2i3j4k5l6_calendar_task_event_fields.py`, `u3v4w5x6y7z8_add_google_sync_queue.py` (#2091: `calendar_tasks.google_sync_pending` + `google_event_deletions`).
 - **Gamificación, rachas, ritual y foco:** `3a4b5c6d7e8f_add_snowball_mode_to_personal_streaks.py`, `a9b8c7d6e5f4_add_achievements.py`, `f7a8b9c0d1e2_add_xp_event_dedup_key.py`, `d418080a1b2c_add_daily_sessions.py`, `j1k2l3m4n5o6_add_system_streaks.py`, `k2l3m4n5o6p7_add_failed_to_streak_checkins.py`, `l3m4n5o6p7q8_add_focus_mode_v2.py`, `m3n4o5p6q7r8_add_xp_levels_and_streak_freezes.py`, `q9r0s1t2u3v4_add_xp_events_note_id.py` (#2016), `t2u3v4w5x6y7_xp_events_metadata_json_text.py` (#2141).
 - **Integraciones, chat, ánimo y analítica:** `bce8f3a471d1_add_push_subscriptions_table.py`, `c3d4e5f6a7b8_add_google_tokens.py`, `d4e5f6a7b8c9_add_api_usage.py`, `8261da3f5e9d_add_sync_state.py`, `a7b8c9d0e1f2_add_usage_events.py`, `b8e9f0a1b2c3_add_chat_sessions.py`, `f5a6b7c8d9e0_add_telegram_events.py`, `s1t2u3v4w5x6_telegram_update_id_unique.py` (#2139), `f6a7b8c9d0e1_add_mood_entries.py`, `a2b3c4d5e6f7_add_integration_tokens.py`, `f0e1d2c3b4a5_add_email_accounts.py`, `e6f7a8b9c0d1_add_email_messages.py` y `p8q9r0s1t2u3_drop_email_messages.py` (#1990), `o7p8q9r0s1t2_add_github_orgs.py` (#766).
 - **Vault Git y colaboración en notas:** `n4o5p6q7r8s9_add_vault_git.py` (#768: `vault_git_link`, `vault_git_sync_state`), `p5q6r7s8t9u0_add_vault_git_conditions.py` (#772), `c011ab771a01_add_note_collab_crdt_and_shares.py` (#771: `notes.crdt_state` + `note_shares`).
-- **Seguridad y mantenimiento:** `b4c5d6e7f8a9_add_refresh_tokens.py`, `f8a9b0c1d2e3_encrypt_secrets_at_rest.py`, `a1b2c3d4e5f6_cleanup_hex_named_tags.py`, `h2i3j4k5l6m7_merge_parallel_heads.py`, `v4w5x6y7z8a9_merge_git_conditions_head.py`.
+- **Seguridad y mantenimiento:** `b4c5d6e7f8a9_add_refresh_tokens.py`, `f8a9b0c1d2e3_encrypt_secrets_at_rest.py`, `a1b2c3d4e5f6_cleanup_hex_named_tags.py`, `h2i3j4k5l6m7_merge_parallel_heads.py`, `v4w5x6y7z8a9_merge_git_conditions_head.py`, `y8z9a0b1c2d3_add_users_table.py` (#2586: `users` + enum `userrole` + seed del admin bootstrap).
 
 ---
 
