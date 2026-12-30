@@ -1700,9 +1700,6 @@
     "streakDays": "¡Racha de {days} días!",
     "xpToLevel": "+{xp} XP para NVL {level}",
     "maxLevel": "NIVEL MÁX",
-    "freezeAction": "Usar un congelador de racha",
-    "freezeTitle": "Congelador de racha — protege tu racha si fallas un día",
-    "freezeEmpty": "Aún no tienes congeladores de racha",
     "freezeUsed": "Congelador de racha activado",
     "freezeError": "No se pudo usar el congelador de racha."
   },
