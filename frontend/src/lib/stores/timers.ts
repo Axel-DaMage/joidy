@@ -165,6 +165,27 @@ export const nextTimer = derived([timers, now], ([$timers, $now]) => {
   return best;
 });
 
+/** In-flight progress on this engine that a focus session must respect
+ *  (#2484): a countdown running or paused mid-flight, the stopwatch
+ *  accumulating time, a snoozed alarm pending re-fire, or a ringing alarm.
+ *  Enabled-but-scheduled alarms, done timers and a paused countdown reset to
+ *  full length hold no elapsed progress, so they do NOT count — mirroring the
+ *  pomodoro side's `secondsLeft < totalSeconds` progress check. */
+export const timerEngineActive = derived(
+  [timers, stopwatch, alarms, activeAlert, now],
+  ([$timers, $stopwatch, $alarms, $activeAlert, $now]) => {
+    if ($activeAlert?.kind === 'alarm') return true;
+    if ($stopwatch.running || $stopwatch.baseMs > 0) return true;
+    for (const tm of $timers) {
+      if (tm.status === 'running' && tm.endsAt !== null) return true;
+      if (tm.status === 'paused' && tm.remainingMs > 0 && tm.remainingMs < tm.totalMs) {
+        return true;
+      }
+    }
+    return $alarms.some((a) => typeof a.snoozedUntil === 'number' && a.snoozedUntil > $now);
+  }
+);
+
 // ── Constants & helpers ─────────────────────────────────────────────────────
 
 const ALARMS_CACHE_KEY = 'joidy-alarms-cache-v1';

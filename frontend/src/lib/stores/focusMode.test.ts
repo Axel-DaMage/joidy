@@ -42,6 +42,7 @@ vi.mock('$lib/utils/logger', () => ({
 }));
 
 vi.mock('./gamification', () => ({
+  applyStats: vi.fn(),
   showNotification: vi.fn(),
   showXPGain: vi.fn(),
   pingActivity: vi.fn(() => Promise.resolve()),
@@ -57,6 +58,7 @@ import { focusSession, isActive, startFocusMode, stopFocusMode } from './focusMo
 import {
   breakMins,
   phase,
+  pomodorosDone,
   resetTimer,
   running,
   secondsLeft,
@@ -64,7 +66,17 @@ import {
   totalSec,
   workMins,
 } from './pomodoro';
+import { activeAlert, alarms, stopwatch, timers } from './timers';
 import { patchUserSettings } from '$lib/utils/userSettings';
+
+/** Reset the /timers engine stores — focus-mode session detection now reads
+ * them, so leftover state must never leak between tests (#2484). */
+function resetTimersEngine() {
+  timers.set([]);
+  stopwatch.set({ running: false, startedAt: null, baseMs: 0, laps: [] });
+  alarms.set([]);
+  activeAlert.set(null);
+}
 
 // NOTE: initPomodoroSettings() is intentionally never called here, so
 // `pomodoroPrefsReady` stays false and patchUserSettings must never fire —
@@ -77,12 +89,14 @@ describe('focus mode pomodoro personalization (#1890)', () => {
     workMins.set(25);
     breakMins.set(5);
     resetTimer();
+    resetTimersEngine();
   });
 
   afterEach(() => {
     stopFocusMode();
     isActive.set(false);
     resetTimer();
+    resetTimersEngine();
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.clearAllMocks();
@@ -176,5 +190,206 @@ describe('focus mode pomodoro personalization (#1890)', () => {
 
     expect(get(secondsLeft)).toBe(remaining);
     expect(get(totalSec)).toBe(50 * 60);
+  });
+});
+
+describe('focus mode timer-engine preservation (#2484)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLAudioElement.prototype, 'play').mockResolvedValue(undefined);
+    apiMock.gamification.pomodoro.mockResolvedValue({ xp_awarded: 15 });
+    workMins.set(25);
+    breakMins.set(5);
+    resetTimer();
+    resetTimersEngine();
+  });
+
+  afterEach(() => {
+    stopFocusMode();
+    isActive.set(false);
+    resetTimer();
+    resetTimersEngine();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it('never resets or mints a competing pomodoro while a /timers countdown runs', () => {
+    workMins.set(30);
+    resetTimer();
+    const endsAt = Date.now() + 12 * 60_000;
+    timers.set([
+      {
+        id: 'tm-1',
+        label: 'deep work',
+        totalMs: 20 * 60_000,
+        endsAt,
+        remainingMs: 12 * 60_000,
+        status: 'running',
+      },
+    ]);
+
+    startFocusMode();
+
+    // The enforcement overlay activates…
+    expect(get(isActive)).toBe(true);
+    // …but the pomodoro is exactly as it was — no reset, no fresh countdown.
+    expect(get(running)).toBe(false);
+    expect(get(phase)).toBe('work');
+    expect(get(secondsLeft)).toBe(30 * 60);
+    expect(get(pomodorosDone)).toBe(0);
+    // The real countdown is untouched.
+    expect(get(timers)[0].status).toBe('running');
+    expect(get(timers)[0].endsAt).toBe(endsAt);
+  });
+
+  it('respects a paused countdown that still holds partial progress', () => {
+    resetTimer();
+    timers.set([
+      {
+        id: 'tm-2',
+        label: '',
+        totalMs: 10 * 60_000,
+        endsAt: null,
+        remainingMs: 4 * 60_000,
+        status: 'paused',
+      },
+    ]);
+
+    startFocusMode();
+
+    expect(get(isActive)).toBe(true);
+    expect(get(running)).toBe(false);
+    expect(get(timers)[0].remainingMs).toBe(4 * 60_000);
+  });
+
+  it('ignores inert engine state — done timers, reset timers and scheduled alarms', () => {
+    resetTimer();
+    timers.set([
+      {
+        id: 'tm-done',
+        label: '',
+        totalMs: 10 * 60_000,
+        endsAt: null,
+        remainingMs: 0,
+        status: 'done',
+      },
+      {
+        // Paused back at full length (post-reset) — no elapsed progress.
+        id: 'tm-reset',
+        label: '',
+        totalMs: 10 * 60_000,
+        endsAt: null,
+        remainingMs: 10 * 60_000,
+        status: 'paused',
+      },
+    ]);
+    alarms.set([
+      {
+        id: 'a-sched',
+        hour: 8,
+        minute: 0,
+        label: '',
+        days: [1, 2, 3],
+        enabled: true,
+        snoozeMinutes: 10,
+        sound: 'beep',
+      },
+    ]);
+
+    startFocusMode();
+
+    // None of that is in-flight progress → a normal pomodoro starts.
+    expect(get(isActive)).toBe(true);
+    expect(get(running)).toBe(true);
+    expect(get(phase)).toBe('work');
+    expect(get(secondsLeft)).toBe(25 * 60);
+  });
+
+  it('respects a running stopwatch — no fresh pomodoro is minted', () => {
+    resetTimer();
+    stopwatch.set({ running: true, startedAt: Date.now() - 90_000, baseMs: 0, laps: [] });
+
+    startFocusMode();
+
+    expect(get(isActive)).toBe(true);
+    expect(get(running)).toBe(false);
+    expect(get(secondsLeft)).toBe(25 * 60);
+    expect(get(stopwatch).running).toBe(true);
+  });
+
+  it('treats a snoozed alarm as in-flight but a merely scheduled one as inert', () => {
+    resetTimer();
+    alarms.set([
+      {
+        id: 'a-snooze',
+        hour: 8,
+        minute: 0,
+        label: '',
+        days: [],
+        enabled: true,
+        snoozeMinutes: 10,
+        sound: 'beep',
+        snoozedUntil: Date.now() + 5 * 60_000,
+      },
+    ]);
+
+    startFocusMode();
+
+    expect(get(isActive)).toBe(true);
+    expect(get(running)).toBe(false); // the snooze countdown owns the clock
+  });
+
+  it('treats a ringing alarm alert as in-flight', () => {
+    resetTimer();
+    activeAlert.set({ kind: 'alarm', id: 'a-ring', label: 'stand up', sound: 'beep' });
+
+    startFocusMode();
+
+    expect(get(isActive)).toBe(true);
+    expect(get(running)).toBe(false);
+  });
+
+  it('keeps pomodorosDone and resumes a work pomodoro paused at full length', () => {
+    workMins.set(30);
+    resetTimer();
+    // The regression: paused work phase at full length with 2 pomodoros done —
+    // the old `currentSecLeft < totalSeconds` check read this as idle and
+    // resetTimer() zeroed the count.
+    pomodorosDone.set(2);
+
+    startFocusMode();
+
+    expect(get(isActive)).toBe(true);
+    expect(get(pomodorosDone)).toBe(2);
+    expect(get(secondsLeft)).toBe(30 * 60);
+    // The paused countdown resumes rather than being reset.
+    expect(get(running)).toBe(true);
+  });
+
+  it('does not resume a paused pomodoro while the timers engine is active', () => {
+    workMins.set(30);
+    resetTimer();
+    pomodorosDone.set(1);
+    secondsLeft.set(12 * 60); // paused mid-work
+    timers.set([
+      {
+        id: 'tm-3',
+        label: '',
+        totalMs: 20 * 60_000,
+        endsAt: Date.now() + 12 * 60_000,
+        remainingMs: 12 * 60_000,
+        status: 'running',
+      },
+    ]);
+
+    startFocusMode();
+
+    // The timers engine owns the clock — the pomodoro is preserved verbatim,
+    // not silently resumed into a second competing countdown.
+    expect(get(isActive)).toBe(true);
+    expect(get(running)).toBe(false);
+    expect(get(secondsLeft)).toBe(12 * 60);
+    expect(get(pomodorosDone)).toBe(1);
   });
 });
