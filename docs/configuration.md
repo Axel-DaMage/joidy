@@ -111,7 +111,8 @@ Todas las variables definidas en `.env.example` (activas y opcionales comentadas
 | `API_PORT` | No | `8000` | Puerto publicado en el host para la API FastAPI. |
 | `YJS_PORT` | No | `8003` | Puerto publicado en el host para el servidor WebSocket de colaboración en tiempo real Yjs (#771). |
 | `YJS_MAX_PAYLOAD_BYTES` | No | `4194304` | Tamaño máximo (bytes) de cada mensaje WebSocket Yjs; los superiores se rechazan con close 1009 (#2313). |
-| `YJS_MAX_MESSAGES_PER_SECOND` | No | `50` | Tope de mensajes por segundo por conexión Yjs; al superarlo la conexión se cierra con código 4429 (#2313). |
+| `YJS_MAX_MESSAGES_PER_SECOND` | No | `50` | Tope sostenido de mensajes por segundo por conexión Yjs (token bucket — ver `YJS_MAX_MESSAGE_BURST`); agotado el presupuesto de ráfaga, la conexión se cierra con código 4429 (#2313). |
+| `YJS_MAX_MESSAGE_BURST` | No | `500` | Presupuesto de ráfaga del tope anterior (por defecto 10 × `YJS_MAX_MESSAGES_PER_SECOND`): mensajes extra permitidos antes del cierre 4429; se recarga a razón del tope sostenido. Tolera ráfagas legítimas de edición — cada tecla emite un update del documento + un mensaje de awareness del caret (~2 msg/tecla) — sin debilitar el límite ante una inundación sostenida (#2313). |
 | `YJS_MAX_ROOMS` | No | `1000` | Número máximo de salas de colaboración (`Y.Doc`) simultáneas; los upgrades que lo superan se cierran con código 1013 (#2313). |
 | `YJS_MAX_UPGRADES_PER_MINUTE` | No | `60` | Presupuesto de upgrades WebSocket por minuto y por IP de origen; el exceso recibe HTTP 429 (#2313). |
 | `YJS_AUTHORIZE_TIMEOUT_MS` | No | `5000` | Timeout del fetch `authorize()` del servidor yjs → api durante el upgrade (#2313). |

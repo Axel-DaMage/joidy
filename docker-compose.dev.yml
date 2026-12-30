@@ -87,7 +87,7 @@ services:
       - ./api:/app
       - ./data/db:/data/db
       - ./data/uploads:/data/uploads
-      - ./.env:/app/.env
+      - ${JOIDY_ENV_FILE:-./.env}:/app/.env
       - ${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-./data/vault}}:/vault
     environment:
       - APP_ENV=development
@@ -125,7 +125,7 @@ services:
     volumes:
       - ./ai-service:/app
       - ./data/db:/data/db
-      - ./.env:/app/.env:ro
+      - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
     command: uvicorn main:app --host 0.0.0.0 --port 8002 --reload
 
   worker:
@@ -149,7 +149,7 @@ services:
       - ./data/logs:/data/logs
       # Read-only like production and ai-service — the worker never writes
       # to .env (#1332); env writes go through the API's write_env().
-      - ./.env:/app/.env:ro
+      - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
       # Read-write like production — vault git sync (#768) pulls/checks out
       # remote changes into the vault when GIT_SYNC_ENABLED is on. Generated
       # file writes still go through the API's joidy_vault_writer (#1300).

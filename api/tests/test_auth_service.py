@@ -209,6 +209,19 @@ class TokenClaimsTest(unittest.TestCase):
         self.assertEqual(payload["typ"], TOKEN_TYPE_ACCESS)
         self.assertIn("iat", payload)
 
+    def test_access_token_carries_role_claim(self):
+        # #2586: tokens carry the account's users-table role; the default is
+        # ``admin`` — the effective role of the legacy single-user credential.
+        self.assertEqual(self._unsigned_payload(create_access_token(42, "alice"))["role"], "admin")
+        self.assertEqual(
+            self._unsigned_payload(create_access_token(42, "alice", role="editor"))["role"],
+            "editor",
+        )
+
+    def test_refresh_token_carries_role_claim(self):
+        self.assertEqual(self._unsigned_payload(create_refresh_token(1))["role"], "admin")
+        self.assertEqual(self._unsigned_payload(create_refresh_token(1, role="viewer"))["role"], "viewer")
+
     def test_access_token_ttl_matches_configured_lifetime(self):
         # Default ACCESS_TOKEN_EXPIRE_MINUTES=720 (12h) — inside the 12–24h
         # bound required by #1285.
