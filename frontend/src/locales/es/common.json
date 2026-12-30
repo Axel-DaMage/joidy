@@ -807,10 +807,8 @@
       "title": "Arranque",
       "loading": "Consultando el ritual de hoy…",
       "unavailable": "El ritual diario aún no está disponible — se activa cuando llegue el servicio de arranque.",
-      "pending": "Tu ritual de arranque te está esperando.",
-      "in_progress": "Arranque en curso — retómalo donde lo dejaste.",
-      "completed": "Arranque completado. Que tengas un gran día.",
-      "closed": "El día está cerrado. Nos vemos mañana.",
+      "valueProp": "Define tu día en ~5 min",
+      "skipToday": "Omitir por hoy",
       "status": {
         "pending": "Pendiente",
         "in_progress": "En curso",
@@ -835,11 +833,17 @@
       "title": "Objetivos de hoy",
       "empty": "Nada planeado para hoy todavía.",
       "primary": "Principal",
+      "checkLabel": "Marcar hoy: {name}",
+      "uncheckLabel": "Quitar el check de hoy: {name}",
       "source": {
         "ritual": "De tu plan de arranque",
         "planned": "Planeado para hoy",
         "active": "Objetivos activos"
       }
+    },
+    "complete": {
+      "title": "Día completo",
+      "summary": "{streaks} rachas al día · {goals} objetivos completados"
     }
   },
   "mood": {

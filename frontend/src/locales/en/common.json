@@ -807,10 +807,8 @@
       "title": "Startup",
       "loading": "Checking today's ritual…",
       "unavailable": "The daily ritual isn't available yet — it turns on when the startup service ships.",
-      "pending": "Your startup ritual is waiting for you.",
-      "in_progress": "Startup in progress — pick up where you left off.",
-      "completed": "Startup completed. Have a great day.",
-      "closed": "The day is closed. See you tomorrow.",
+      "valueProp": "Define your day in ~5 min",
+      "skipToday": "Skip for today",
       "status": {
         "pending": "Pending",
         "in_progress": "In progress",
@@ -835,11 +833,17 @@
       "title": "Today's goals",
       "empty": "Nothing planned for today yet.",
       "primary": "Primary",
+      "checkLabel": "Check off today: {name}",
+      "uncheckLabel": "Undo today's check: {name}",
       "source": {
         "ritual": "From your startup plan",
         "planned": "Planned for today",
         "active": "Active goals"
       }
+    },
+    "complete": {
+      "title": "Day complete",
+      "summary": "{streaks} streaks alive · {goals} goals checked"
     }
   },
   "mood": {

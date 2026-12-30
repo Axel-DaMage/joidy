@@ -445,6 +445,36 @@ export interface Goal {
   updated_at: string;
 }
 
+// ── Goal day-checks (#2518) — per-goal per-day "done today" marker, the
+// daily-acknowledgment twin of the streak check-in. Orthogonal to measurement:
+// checking off never mutates progress_pct/state and awards no XP in v1.
+export interface GoalDayCheck {
+  id: number;
+  goal_id: number;
+  /** Local day key (YYYY-MM-DD) the check applies to (#1306). */
+  check_date: string;
+  checked_at: string | null;
+  source: 'manual' | 'ritual' | 'system';
+}
+
+/** `GET /goals/day-checks` — all of today's checks in one call (no N+1). */
+export interface GoalDayChecks {
+  date: string;
+  goal_ids: number[];
+  total: number;
+  checks: GoalDayCheck[];
+}
+
+/** `POST/DELETE /goals/{id}/checkin` — the goal plus the day's check state. */
+export interface GoalDayCheckinResult {
+  goal: Goal;
+  day_check: GoalDayCheck | null;
+  check_date: string;
+  checked_today: boolean;
+  already_checked?: boolean;
+  removed?: boolean;
+}
+
 /** Weekly goal review status (#1817). Scheduling state lives in the
  *  ``user_settings:goal-review`` blob; the API computes due-ness and the
  *  active-vs-cap counts. */
@@ -1713,6 +1743,27 @@ export const api = {
       req<GoalReviewStatus>('PUT', '/goals/review/settings', data),
     delete: (id: number) => req<void>('DELETE', `/goals/${id}`),
     streak: () => req<{ current_streak: number; best_streak: number }>('GET', '/goals/streak'),
+    // ── Day check-off (#2518) — lands with PR #2543; until it ships every
+    // call 404s and callers fall back to display-only (`silent` on reads).
+    /** All goal day-checks for one local day — one fetch for the whole panel. */
+    dayChecks: (check_date?: string, opts?: RequestOptions) =>
+      req<GoalDayChecks>(
+        'GET',
+        `/goals/day-checks${check_date ? `?check_date=${encodeURIComponent(check_date)}` : ''}`,
+        undefined,
+        opts
+      ),
+    /** Mark a goal done for the given local day (idempotent per goal+day). */
+    checkinDay: (id: number, check_date?: string) =>
+      req<GoalDayCheckinResult>('POST', `/goals/${id}/checkin`, {
+        ...(check_date ? { check_date } : {}),
+      }),
+    /** Remove a day's check-off (mis-tap). Idempotent. */
+    uncheckDay: (id: number, check_date?: string) =>
+      req<GoalDayCheckinResult>(
+        'DELETE',
+        `/goals/${id}/checkin${check_date ? `?check_date=${encodeURIComponent(check_date)}` : ''}`
+      ),
     resolveRemoval: (id: number, action: 'delete' | 'manual' | 'cancel') =>
       req<Goal | { status: string }>('POST', `/goals/${id}/resolve-removal`, { action }),
     getContent: (id: number) =>
