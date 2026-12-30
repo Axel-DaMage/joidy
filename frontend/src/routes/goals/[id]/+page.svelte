@@ -157,8 +157,8 @@
   }
 
   // #1141 — crear una nota nueva desde el picker y enlazarla al objetivo.
-  // Returns the created note so the GoalEditor properties panel (#935) can
-  // persist the link via api.goals.update as well.
+  // Returns the created note so callers (settings modal, the editor's
+  // pomodoro link action #2522) can persist the link via api.goals.update.
   async function createNoteAndLink(title: string): Promise<Note | void> {
     try {
       const n = await api.notes.create({
@@ -205,8 +205,9 @@
     if (goal) goal = { ...goal, ...detail.goal, context: detail.context };
   }
 
-  // Properties panel edits (#935) also persist immediately — merge the
-  // server-updated goal into local state for the same reason.
+  // Editor-side updates that bypass the settings modal (the pomodoro
+  // popover's create-and-link-note action, #2522) persist immediately —
+  // merge the server-updated goal into local state for the same reason.
   function handleGoalUpdate(detail: { goal: Goal }) {
     if (goal) goal = { ...goal, ...detail.goal };
   }
@@ -222,8 +223,6 @@
       <GoalEditor
         {goal}
         content={goalContent}
-        {notes}
-        {tags}
         onCreateNote={createNoteAndLink}
         onSave={handleSave}
         onEdit={openSettings}
