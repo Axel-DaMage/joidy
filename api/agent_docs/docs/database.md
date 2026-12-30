@@ -29,6 +29,7 @@ engine = create_engine(
     settings.database_url,  # postgresql://joidy:joidy@postgres:5432/joidy
 )
 
+
 # pgvector extension is created on init_db()
 def init_db():
     with engine.connect() as conn:
@@ -2055,6 +2056,7 @@ from sqlalchemy import Integer, String, Text, DateTime, ForeignKey, Index, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
 
+
 class Note(Base):
     __tablename__ = "notes"
 
@@ -2079,6 +2081,7 @@ class Note(Base):
 # api/database.py
 from alembic import command
 from alembic.config import Config
+
 
 def _run_migrations():
     alembic_ini = Path(__file__).resolve().parent / "alembic.ini"

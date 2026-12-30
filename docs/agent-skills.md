@@ -66,10 +66,10 @@ Initial packs:
 
 ```python
 from skills.loader import (
-    list_packs,                  # -> [SkillPack], sorted by name
-    get_pack,                    # (name) -> SkillPack, KeyError on unknown
+    list_packs,  # -> [SkillPack], sorted by name
+    get_pack,  # (name) -> SkillPack, KeyError on unknown
     render_system_prompt_block,  # (names=None) -> <joidy_skills>…</joidy_skills>
-    reload_packs,                # drop the parse cache (tests/hot-edit)
+    reload_packs,  # drop the parse cache (tests/hot-edit)
 )
 ```
 

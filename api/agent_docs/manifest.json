@@ -126,16 +126,16 @@
       "kind": "doc",
       "path": "docs/agent-skills.md",
       "source": "docs/agent-skills.md",
-      "sha256": "5aef00971f48d79f711fd75921f1633f01684d00bc2c8a4fe4a8ae63b1f1eb7e",
-      "bytes": 5533
+      "sha256": "e7cfd607eaf68465a1e3a20bf3a8dbbbfc0da9ab926f92ee45850d35b2e90a01",
+      "bytes": 5485
     },
     {
       "id": "docs/ai-service",
       "kind": "doc",
       "path": "docs/ai-service.md",
       "source": "docs/ai-service.md",
-      "sha256": "a131672d70b2d9530281d0bff5d551f18776f0c749ef4802df734d4406cfee47",
-      "bytes": 29457
+      "sha256": "240bcd56d5809b32033dcdee7fc387f52bef5d0e871dcff856dae7ccefa7d029",
+      "bytes": 29440
     },
     {
       "id": "docs/ai-transparency",
@@ -158,8 +158,8 @@
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "0627be0f838e7d8a340be978d98e7b1003a4f8c9b2000fdc6c5ccb2979b9b928",
-      "bytes": 46493
+      "sha256": "56d0d1a314565b663c979a955b3df216b52d7f11b9a403fda8c3fda63d9d944b",
+      "bytes": 46455
     },
     {
       "id": "docs/ci-pipeline",
@@ -182,8 +182,8 @@
       "kind": "doc",
       "path": "docs/database.md",
       "source": "docs/database.md",
-      "sha256": "74c91f2a4fdc5b28598dff53c8d2d9c48c907f39c63e020050c45db444ba40b0",
-      "bytes": 85017
+      "sha256": "2381cf3a4f5695d92bf46e0e576dc6760a51427e00c10a47efdf85f18b121dfb",
+      "bytes": 85020
     },
     {
       "id": "docs/desktop",
@@ -198,8 +198,8 @@
       "kind": "doc",
       "path": "docs/development.md",
       "source": "docs/development.md",
-      "sha256": "ba7c4b582b898c47c6b79badc70a48872f81fc7768db69a51d08e30dc30f0568",
-      "bytes": 13689
+      "sha256": "378391158bc36b82475d33dbc9ecf36268878ae01011c8f95766393cfc0f023c",
+      "bytes": 13704
     },
     {
       "id": "docs/frontend",
@@ -214,8 +214,8 @@
       "kind": "doc",
       "path": "docs/gamification.md",
       "source": "docs/gamification.md",
-      "sha256": "b488c7611fe44ad63c8e4859baceff8614a38e59d94c18d5b98459245adcbd78",
-      "bytes": 19413
+      "sha256": "9322ba2b04d8c1bdb4edfc0c8b225d6fa53c7a989ed37f6dd366aa5343363d3c",
+      "bytes": 19376
     },
     {
       "id": "docs/import",
