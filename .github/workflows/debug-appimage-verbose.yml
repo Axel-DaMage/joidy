@@ -4,6 +4,8 @@ name: debug-appimage-verbose
 # (tauri-action/bundler swallows it behind a bare "failed to run linuxdeploy").
 on:
   workflow_dispatch:
+  push:
+    branches: [debug/appimage-linuxdeploy]
 
 permissions: {}
 
