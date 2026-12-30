@@ -150,18 +150,18 @@ class TestWebhookLoopbackOnly:
     def test_webhook_non_loopback_dev_requires_auth(self, real_auth_client, dev_no_password, monkeypatch):
         """No webhook secret and no AUTH_PASSWORD: only loopback bypasses —
         a LAN peer falls through to JWT auth and gets 401 (#1282)."""
-        monkeypatch.setattr(settings, "obsidian_webhook_secret", "")
+        monkeypatch.setattr(settings, "vault_webhook_secret", "")
         resp = real_auth_client(PUBLIC_PEER[0]).post(
-            "/webhook/obsidian",
+            "/webhook/vault",
             json={"event": "create", "path": "/vault/lan-peer.md", "content": "x"},
         )
         assert resp.status_code == 401
 
     def test_webhook_non_loopback_accepts_bearer(self, real_auth_client, dev_no_password, monkeypatch):
-        monkeypatch.setattr(settings, "obsidian_webhook_secret", "")
+        monkeypatch.setattr(settings, "vault_webhook_secret", "")
         token = create_access_token(1)
         resp = real_auth_client(PUBLIC_PEER[0]).post(
-            "/webhook/obsidian",
+            "/webhook/vault",
             json={"event": "create", "path": "/vault/lan-token.md", "content": "x"},
             headers={"Authorization": f"Bearer {token}"},
         )

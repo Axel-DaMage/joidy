@@ -34,7 +34,7 @@ Joidy stores the following user data, all of it inside your own deployment:
 
 | Data | Where it is stored |
 |------|--------------------|
-| Notes, tags, links, embeddings | `notes`, `tags`, `note_tags`, `note_links`, `note_embeddings`, `tag_cooccurrences`, `embedding_failures` tables in the `postgres` container (Docker volume `postgres_data`); note content is also mirrored as `.md` files in your Obsidian vault (`OBSIDIAN_VAULT_PATH`) |
+| Notes, tags, links, embeddings | `notes`, `tags`, `note_tags`, `note_links`, `note_embeddings`, `tag_cooccurrences`, `embedding_failures` tables in the `postgres` container (Docker volume `postgres_data`); note content is also mirrored as `.md` files in your vault (`JOIDY_VAULT_PATH`) |
 | Goals, streaks, mood, gamification state | `goals`, `personal_streaks`, `streak_checkins`, `mood_entries`, `xp_events`, `streak_records`, `user_stats`, `achievements` tables |
 | Google OAuth tokens | `google_tokens` table — the refresh token is encrypted at rest with Fernet, keyed by your `SECRET_KEY` |
 | Google Calendar data (cached copy) | `google_calendar_events`, `google_calendar_sync_state`, `calendar_tasks` tables |

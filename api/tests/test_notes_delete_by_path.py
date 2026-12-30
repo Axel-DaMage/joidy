@@ -14,7 +14,7 @@ from config import settings
 @pytest.fixture
 def vault(tmp_path, monkeypatch):
     """Point the effective vault root at a per-test temp dir."""
-    monkeypatch.setattr(settings, "obsidian_vault_path", str(tmp_path))
+    monkeypatch.setattr(settings, "vault_path", str(tmp_path))
     return tmp_path
 
 

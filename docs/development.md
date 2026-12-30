@@ -34,7 +34,7 @@ make setup
 # 3. Editar configuración
 nano .env
 #   - GEMINI_API_KEY (requerido para IA)
-#   - OBSIDIAN_VAULT_PATH (ruta a tu vault)
+#   - JOIDY_VAULT_PATH (ruta a tu vault)
 
 # 4. Iniciar servicios
 make dev

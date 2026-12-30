@@ -27,14 +27,14 @@ def _daily_filename_pattern() -> str:
 def _vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     vault = tmp_path / "vault"
     vault.mkdir()
-    monkeypatch.setattr(settings, "obsidian_vault_path", str(vault))
+    monkeypatch.setattr(settings, "vault_path", str(vault))
     return vault
 
 
 def test_provisions_missing_vault_root(db_session, tmp_path, monkeypatch):
     """A configured vault path that does not exist is created and seeded."""
     vault = tmp_path / "fresh-vault"
-    monkeypatch.setattr(settings, "obsidian_vault_path", str(vault))
+    monkeypatch.setattr(settings, "vault_path", str(vault))
 
     result = provision_vault(db_session)
 
@@ -150,7 +150,7 @@ def test_respects_configured_folder_names(db_session, tmp_path, monkeypatch):
 
 
 def test_no_vault_configured(db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    monkeypatch.setattr(settings, "vault_path", "")
     result = provision_vault(db_session)
     assert result["status"] == "no_vault"
     assert result["provisioned"] is False
@@ -159,7 +159,7 @@ def test_no_vault_configured(db_session, monkeypatch):
 def test_vault_path_that_is_a_file(db_session, tmp_path, monkeypatch):
     f = tmp_path / "vault"
     f.write_text("not a dir", encoding="utf-8")
-    monkeypatch.setattr(settings, "obsidian_vault_path", str(f))
+    monkeypatch.setattr(settings, "vault_path", str(f))
 
     result = provision_vault(db_session)
     assert result["status"] == "not_a_directory"

@@ -174,7 +174,7 @@ describe('OnboardingTour', () => {
       await fireEvent.click(next!);
     }
 
-    // Last step (obsidian): clicking the real settings gear completes the
+    // Last step (id 'obsidian' — the vault-connect step): clicking the real settings gear completes the
     // tour via the target-click path (not the CTA button).
     await fireEvent.click(gear);
 

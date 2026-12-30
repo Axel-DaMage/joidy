@@ -18,7 +18,7 @@ from services.template_service import DEFAULT_TEMPLATES_FOLDER, TEMPLATES_FOLDER
 def _vault(tmp_path, monkeypatch) -> str:
     vault = str(tmp_path / "vault")
     os.makedirs(vault, exist_ok=True)
-    monkeypatch.setattr(settings, "obsidian_vault_path", vault)
+    monkeypatch.setattr(settings, "vault_path", vault)
     return vault
 
 
@@ -98,7 +98,7 @@ def test_list_templates_empty_when_folder_missing(client, db_session, tmp_path, 
 
 
 def test_list_templates_empty_when_no_vault(client, db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    monkeypatch.setattr(settings, "vault_path", "")
     resp = client.get("/vault/templates")
     assert resp.status_code == 200
     assert resp.json()["templates"] == []

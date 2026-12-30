@@ -112,7 +112,7 @@ cd joidy
 make setup   # crea .env desde .env.example, genera los secretos obligatorios
              # (POSTGRES_PASSWORD, INTERNAL_SECRET, INTERNAL_API_TOKEN)
              # y los directorios de datos
-# Edita .env con tus claves (GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, SECRET_KEY, etc.)
+# Edita .env con tus claves (GEMINI_API_KEY, JOIDY_VAULT_PATH, SECRET_KEY, etc.)
 make dev     # levanta frontend, api, ai-service y worker con hot reload
 ```
 

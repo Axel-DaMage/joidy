@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/folders", tags=["folders"])
 
-# Characters forbidden in Obsidian folder names (mirrors note sanitization).
+# Characters forbidden in vault folder names (mirrors note sanitization).
 _INVALID_NAME_CHARS = re.compile(r'[\\/:*?"<>|]')
 
 
@@ -92,7 +92,7 @@ def _list_vault_folders(vault: str) -> list[str]:
 def list_folders(user: dict = Depends(get_current_user)) -> Any:
     vault = get_effective_vault_path()
     if not vault:
-        raise HTTPException(status_code=400, detail="OBSIDIAN_VAULT_PATH not set")
+        raise HTTPException(status_code=400, detail="Vault path is not configured")
 
     try:
         folders = _list_vault_folders(vault)
@@ -109,7 +109,7 @@ def create_folder(
 ) -> Any:
     vault = get_effective_vault_path()
     if not vault:
-        raise HTTPException(status_code=400, detail="OBSIDIAN_VAULT_PATH not set")
+        raise HTTPException(status_code=400, detail="Vault path is not configured")
 
     _validate_folder_name(folder.path)
     full_path = _get_safe_path(vault, folder.path)
@@ -131,7 +131,7 @@ def delete_folder(
 ) -> Any:
     vault = get_effective_vault_path()
     if not vault:
-        raise HTTPException(status_code=400, detail="OBSIDIAN_VAULT_PATH not set")
+        raise HTTPException(status_code=400, detail="Vault path is not configured")
 
     # Same contract as create (#1313): reject "."/".."/empty segments and
     # invalid characters before the resolved path ever reaches rmtree.

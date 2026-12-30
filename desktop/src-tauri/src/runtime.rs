@@ -159,7 +159,7 @@ impl DesktopRuntime {
             ("INTERNAL_SECRET", internal_secret.clone()),
             ("INTERNAL_API_TOKEN", internal_api_token.clone()),
             ("OLLAMA_BASE_URL", ollama_base_url),
-            ("OBSIDIAN_VAULT_PATH", vault_dir.display().to_string()),
+            ("JOIDY_VAULT_PATH", vault_dir.display().to_string()),
             ("VAULT_PATH", vault_dir.display().to_string()),
             ("UPLOAD_DIR", uploads_dir.display().to_string()),
             ("LOG_DIR", logs_dir.display().to_string()),
@@ -412,12 +412,18 @@ fn ensure_environment_file(path: &Path, vault_dir: &Path) -> Result<(), String> 
         ("SECRET_KEY", random_token()),
         ("INTERNAL_SECRET", random_token()),
         ("INTERNAL_API_TOKEN", random_token()),
-        ("OBSIDIAN_VAULT_PATH", vault_dir.display().to_string()),
+        ("JOIDY_VAULT_PATH", vault_dir.display().to_string()),
     ];
     for (key, value) in entries {
         if !contents.lines().any(|line| {
-            line.split_once('=')
-                .is_some_and(|(name, value)| name == key && !value.trim().is_empty())
+            line.split_once('=').is_some_and(|(name, existing)| {
+                !existing.trim().is_empty()
+                    && (name == key
+                        // The deprecated pre-#2492 name still satisfies the
+                        // vault path — do not overwrite a user's existing
+                        // OBSIDIAN_VAULT_PATH setting with the managed dir.
+                        || (key == "JOIDY_VAULT_PATH" && name == "OBSIDIAN_VAULT_PATH"))
+            })
         }) {
             if !contents.is_empty() && !contents.ends_with('\n') {
                 contents.push('\n');

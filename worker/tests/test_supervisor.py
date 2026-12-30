@@ -271,6 +271,19 @@ class SupervisorTest(unittest.TestCase):
             [INITIAL_BACKOFF, INITIAL_BACKOFF * 2, INITIAL_BACKOFF],
         )
 
+    def test_no_free_running_heartbeat_task(self):
+        """#2306: _supervise must not spawn a heartbeat task that stamps
+        record_activity unconditionally — that kept last_activity fresh for
+        a deadlocked task and made /health blind to stalls. Tasks record
+        their own progress now."""
+        task_names = []
+
+        async def factory():
+            task_names.extend(t.get_name() for t in asyncio.all_tasks())
+
+        asyncio.run(_supervise("t", factory))
+        self.assertFalse(any(name.endswith("_heartbeat") for name in task_names))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,7 +33,7 @@ def _no_embedding_trigger(monkeypatch):
 def _vault(tmp_path, monkeypatch) -> str:
     vault = str(tmp_path / "vault")
     os.makedirs(vault, exist_ok=True)
-    monkeypatch.setattr(settings, "obsidian_vault_path", vault)
+    monkeypatch.setattr(settings, "vault_path", vault)
     return vault
 
 
@@ -89,7 +89,7 @@ def test_ensure_inbox_folder_never_empties_existing(db_session, tmp_path, monkey
 
 
 def test_ensure_inbox_folder_no_vault_noop(db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    monkeypatch.setattr(settings, "vault_path", "")
     assert inbox_service.ensure_inbox_folder(db_session) is None
 
 
@@ -131,7 +131,7 @@ def test_set_inbox_folder_adopts_existing_target_leaves_old(db_session, tmp_path
 
 
 def test_set_inbox_folder_no_vault_saves_only(db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    monkeypatch.setattr(settings, "vault_path", "")
     result = inbox_service.set_inbox_folder(db_session, "Bandeja")
     assert result["action"] == "saved"
     assert ConfigRepository(db_session).get(INBOX_FOLDER_CONFIG_KEY) == "Bandeja"
@@ -209,7 +209,7 @@ def test_quick_capture_unique_filename_on_collision(client, db_session, tmp_path
 
 
 def test_quick_capture_no_vault_stays_folderless(client, db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    monkeypatch.setattr(settings, "vault_path", "")
     resp = client.post("/notes/", json={"title": "Idea", "content": "x", "tags": ["inbox"]})
     assert resp.status_code == 201
     assert resp.json()["source_path"] is None
@@ -274,7 +274,7 @@ def test_inbox_lists_untagged_note_file_in_folder(client, db_session, tmp_path, 
 
 
 def test_inbox_no_vault_db_items_still_work(client, db_session, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    monkeypatch.setattr(settings, "vault_path", "")
     _inbox_note(db_session, title="folderless")
     _inbox_goal(db_session)
     resp = client.get("/inbox")
