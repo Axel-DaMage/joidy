@@ -120,6 +120,15 @@ export function createYjsServer(options = {}) {
     options.maxPayloadBytes ?? Number(process.env.YJS_MAX_PAYLOAD_BYTES || 4 * 1024 * 1024);
   const maxMessagesPerSecond =
     options.maxMessagesPerSecond ?? Number(process.env.YJS_MAX_MESSAGES_PER_SECOND || 50);
+  // Burst allowance for the per-connection message cap, enforced as a token
+  // bucket: legit editing bursts past ANY fixed per-second window because one
+  // keystroke emits a doc update AND a caret awareness message (~2 msgs/char),
+  // so automated/rapid typing crosses 50/s within ~25 chars and a flat cap
+  // killed live connections mid-edit (close 4429 is terminal for the frontend
+  // shouldReconnect predicate). The bucket still bounds a sustained flood:
+  // it drains in ~burst/rate seconds and the conn then gets the same 4429.
+  const maxMessageBurst =
+    options.maxMessageBurst ?? Number(process.env.YJS_MAX_MESSAGE_BURST || maxMessagesPerSecond * 10);
   const maxRooms = options.maxRooms ?? Number(process.env.YJS_MAX_ROOMS || 1000);
   const maxUpgradesPerMinute =
     options.maxUpgradesPerMinute ?? Number(process.env.YJS_MAX_UPGRADES_PER_MINUTE || 60);
@@ -596,8 +605,8 @@ export function createYjsServer(options = {}) {
       shareId: auth.share_id ?? null,
       expiresAtMs: auth.expires_at ? Date.parse(auth.expires_at) : null,
       user: auth.user || { id: 'anon', name: 'Guest', color: '#2f81f7' },
-      msgWindowStart: 0,
-      msgCount: 0,
+      msgLastRefill: Date.now(),
+      msgTokens: maxMessageBurst,
     };
     room.conns.set(ws, meta);
 
@@ -629,17 +638,23 @@ export function createYjsServer(options = {}) {
 
     ws.on('message', (raw) => {
       try {
-        // Per-connection message rate cap (#2313): sliding 1s window.
+        // Per-connection message rate cap (#2313): token bucket —
+        // `maxMessageBurst` tokens refilled at `maxMessagesPerSecond`/s. See
+        // the knob comment above: a flat per-second window closed live editor
+        // connections during legitimate typing bursts, which broke collab
+        // sync mid-edit. Sustained floods still drain the bucket and get the
+        // same 4429 close.
         const now = Date.now();
-        if (now - meta.msgWindowStart >= 1000) {
-          meta.msgWindowStart = now;
-          meta.msgCount = 0;
-        }
-        meta.msgCount += 1;
-        if (meta.msgCount > maxMessagesPerSecond) {
+        meta.msgTokens = Math.min(
+          maxMessageBurst,
+          meta.msgTokens + ((now - meta.msgLastRefill) * maxMessagesPerSecond) / 1000
+        );
+        meta.msgLastRefill = now;
+        if (meta.msgTokens < 1) {
           ws.close(4429, 'Rate limit exceeded');
           return;
         }
+        meta.msgTokens -= 1;
         if (meta.expiresAtMs && now >= meta.expiresAtMs) {
           ws.close(4003, 'Share expired');
           return;
