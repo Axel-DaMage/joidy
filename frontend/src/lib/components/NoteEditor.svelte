@@ -3,6 +3,7 @@
   import 'highlight.js/styles/github-dark.css';
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
   import NoteTagsBar from './NoteTagsBar.svelte';
+  import NotePropertiesPanel from './NotePropertiesPanel.svelte';
   import NoteEditorContent from './NoteEditorContent.svelte';
   import NoteTitleRow from './NoteTitleRow.svelte';
   import NoteShareModal from './NoteShareModal.svelte';
@@ -13,6 +14,7 @@
   import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
   import { api, type Note } from '$lib/api';
   import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
+  import { setFrontmatterInContent } from '$lib/utils/frontmatter';
   import { computeFormatEdit, applyWysiwygFormat, insertTextAt } from '$lib/utils/markdownFormat';
   import { UndoHistory } from '$lib/utils/undoHistory';
   import { handleEditorKeydown } from '$lib/utils/editorKeys';
@@ -220,6 +222,17 @@
     onContentChange();
   }
 
+  // Properties panel (#2529): frontmatter edits rewrite the hidden `---` slice
+  // directly on `content`, so they flow through the same recompose path as
+  // every other edit and the 2s REST autosave persists them. Collab caveat:
+  // frontmatter lives OUTSIDE the Yjs doc — property edits are not synced to
+  // collab peers in realtime, REST autosave is the only persistence path.
+  function handleFrontmatterChange(yamlBody: string) {
+    scheduleSnapshot();
+    content = setFrontmatterInContent(content, yamlBody);
+    onContentChange();
+  }
+
   function onContentChange() {
     triggerAutosave();
     if (!note || momentary || content.length < 20) return;
@@ -404,6 +417,12 @@
 
   <!-- Tags bar -->
   <NoteTagsBar bind:tags bind:content bind:previousContentTags {onTagsChange} />
+
+  <!-- Frontmatter properties panel (#2529): typed rows over the hidden YAML
+       block. Augments the raw view — when `showFrontmatter` is on the same
+       YAML also appears in the raw textarea; edits stay consistent either
+       way since both write through `content`. -->
+  <NotePropertiesPanel {rawFrontmatter} onFrontmatterChange={handleFrontmatterChange} />
 
   <!-- Content area -->
   <NoteEditorContent

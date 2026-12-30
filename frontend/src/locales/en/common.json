@@ -1747,7 +1747,18 @@
     "dismissSuggestion": "Dismiss suggestion",
     "previewEmpty": "Write something to see the preview...",
     "shareNote": "Share note",
-    "share": "Share"
+    "share": "Share",
+    "properties": "Properties",
+    "propertiesAdd": "Add property",
+    "propertiesRemove": "Remove property",
+    "propertiesManaged": "Managed by Joidy — locked properties are regenerated automatically",
+    "propertiesLocked": "Managed by Joidy — read-only",
+    "propertiesComplex": "Complex value — edit it as raw YAML",
+    "propertiesRaw": "Line preserved verbatim (not parsed)",
+    "propertiesKeyPlaceholder": "key",
+    "propertiesValuePlaceholder": "value",
+    "propertiesListHint": "a, b, c",
+    "propertiesEmpty": "No properties"
   },
   "goalEditor": {
     "zenMode": "Zen Mode (Esc to exit)",
