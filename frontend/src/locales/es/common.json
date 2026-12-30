@@ -316,10 +316,16 @@
       "watchStopped": "Watch detenido",
       "watchError": "No se pudo actualizar el watch",
       "watchTopicLabel": "Topic de Pub/Sub",
-      "watchTopicHint": "Las notificaciones push necesitan un topic de Pub/Sub. Créalo en Google Cloud Console (Pub/Sub → Topics) y pega su nombre completo aquí.",
-      "watchTopicLink": "Google Cloud Pub/Sub",
       "watchTopicSaved": "Topic de Pub/Sub guardado",
-      "watchTopicError": "No se pudo guardar el topic de Pub/Sub"
+      "watchTopicError": "No se pudo guardar el topic de Pub/Sub",
+      "watchTopicInvalid": "Formato inválido — se espera projects/<project>/topics/<topic>",
+      "pushGuideTitle": "Configurar notificaciones push",
+      "pushStep1": "Elige o crea un proyecto de Google Cloud y habilita la API de Gmail en él — usa el mismo proyecto que tu cliente OAuth.",
+      "pushStep1Link": "Habilitar la API de Gmail",
+      "pushStep2": "Crea un topic de Pub/Sub en ese proyecto (Pub/Sub → Topics → Crear topic) y pega abajo su nombre de recurso completo.",
+      "pushStep2Link": "Abrir topics de Pub/Sub",
+      "pushStep3": "En el topic, abre Permisos y concede el rol Publicador de Pub/Sub a gmail-api-push@system.gserviceaccount.com — si lo omites, el registro del watch falla en silencio.",
+      "pushStep4": "Google entrega los eventos push por HTTPS, así que tu API de Joidy debe ser accesible públicamente para recibirlos en tiempo real (en desarrollo local, expónla con un túnel como cloudflared o ngrok). El polling sigue funcionando en cualquier caso."
     },
     "accounts": {
       "title": "Buzones conectados",

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { Mail, ExternalLink } from '$lib/icons';
+  import { Mail, ExternalLink, ChevronDown, ListOrdered } from '$lib/icons';
   import { api, type EmailAccount, type GmailStatus, type GmailWatchState } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
   import { locale } from '$lib/stores/locale';
@@ -22,6 +22,9 @@
   let watchBusy = $state(false);
   let topicDraft = $state('');
   let topicBusy = $state(false);
+  // Guided Pub/Sub setup (#2506): expanded by default while unconfigured —
+  // that is exactly the state a first-time user needs the steps for.
+  let pushGuideOpen = $state(true);
 
   // ── Per-account mailboxes (#1659) ─────────────────────────────────────────
   let accounts = $state<EmailAccount[]>([]);
@@ -188,12 +191,19 @@
     }
   }
 
+  /** GCP Pub/Sub topic resource name (#2506). Validated inline so a
+   * malformed value is rejected before it ever reaches /config. */
+  const TOPIC_RE = /^projects\/[a-z0-9-]+\/topics\/[A-Za-z0-9\-_.~+%]+$/;
+  const topicValue = $derived(topicDraft.trim());
+  const topicValid = $derived(TOPIC_RE.test(topicValue));
+  const topicInvalid = $derived(topicValue.length > 0 && !topicValid);
+
   /** Save the Pub/Sub topic through /config — no .env hand-editing (#1897).
    * The topic is a public (non-secret) config key, so it round-trips through
    * the same update endpoint as the other integration settings. */
   async function saveTopic(): Promise<void> {
-    const value = topicDraft.trim();
-    if (!value || topicBusy) return;
+    const value = topicValue;
+    if (!value || topicBusy || !topicValid) return;
     topicBusy = true;
     try {
       await api.config.update({ google_gmail_pubsub_topic: value });
@@ -293,40 +303,94 @@
       <div class="watch-block">
         <span class="watch-title">{$t('gmail.settings.watchTitle')}</span>
         {#if !status.watch.configured}
-          <div class="watch-topic">
-            <div class="watch-topic-row">
-              <input
-                type="text"
-                class="setting-input mono"
-                placeholder="projects/<project>/topics/<topic>"
-                aria-label={$t('gmail.settings.watchTopicLabel')}
-                autocomplete="off"
-                bind:value={topicDraft}
-                onkeydown={(e) => {
-                  if (e.key === 'Enter') void saveTopic();
-                }}
-              />
-              <button
-                class="intg-btn"
-                style="white-space: nowrap;"
-                onclick={() => void saveTopic()}
-                disabled={topicBusy || !topicDraft.trim()}
-              >
-                {topicBusy ? $t('common.saving') : $t('common.save')}
-              </button>
-            </div>
-            <p class="hint">
-              {$t('gmail.settings.watchTopicHint')}
-              <a
-                href="https://console.cloud.google.com/cloudpubsub/topic/list"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="external-setting-link"
-              >
-                <span>{$t('gmail.settings.watchTopicLink')}</span>
-                <ExternalLink size={10} />
-              </a>
-            </p>
+          <!-- Guided Pub/Sub setup (#2506): the raw input alone assumed GCP
+               fluency — a collapsible stepper walks through project → topic →
+               IAM → reachability, and the topic is format-validated inline
+               before it ever hits /config. -->
+          <div class="push-guide">
+            <button
+              type="button"
+              class="push-guide-toggle"
+              aria-expanded={pushGuideOpen}
+              onclick={() => (pushGuideOpen = !pushGuideOpen)}
+            >
+              <ListOrdered size={12} />
+              <span>{$t('gmail.settings.pushGuideTitle')}</span>
+              <span class={['push-guide-chev', { open: pushGuideOpen }]}>
+                <ChevronDown size={12} />
+              </span>
+            </button>
+            {#if pushGuideOpen}
+              <ol class="push-steps">
+                <li class="push-step">
+                  <span class="step-num" aria-hidden="true">1</span>
+                  <div class="step-body">
+                    <p class="hint step-text">{$t('gmail.settings.pushStep1')}</p>
+                    <a
+                      href="https://console.cloud.google.com/apis/library/gmail.googleapis.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="external-setting-link"
+                    >
+                      <span>{$t('gmail.settings.pushStep1Link')}</span>
+                      <ExternalLink size={10} />
+                    </a>
+                  </div>
+                </li>
+                <li class="push-step">
+                  <span class="step-num" aria-hidden="true">2</span>
+                  <div class="step-body">
+                    <p class="hint step-text">{$t('gmail.settings.pushStep2')}</p>
+                    <a
+                      href="https://console.cloud.google.com/cloudpubsub/topic/list"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="external-setting-link"
+                    >
+                      <span>{$t('gmail.settings.pushStep2Link')}</span>
+                      <ExternalLink size={10} />
+                    </a>
+                    <div class="watch-topic-row">
+                      <input
+                        type="text"
+                        class={['setting-input', 'mono', { invalid: topicInvalid }]}
+                        placeholder="projects/<project>/topics/<topic>"
+                        aria-label={$t('gmail.settings.watchTopicLabel')}
+                        aria-invalid={topicInvalid}
+                        autocomplete="off"
+                        bind:value={topicDraft}
+                        onkeydown={(e) => {
+                          if (e.key === 'Enter') void saveTopic();
+                        }}
+                      />
+                      <button
+                        class="intg-btn"
+                        style="white-space: nowrap;"
+                        onclick={() => void saveTopic()}
+                        disabled={topicBusy || !topicValid}
+                      >
+                        {topicBusy ? $t('common.saving') : $t('common.save')}
+                      </button>
+                    </div>
+                    {#if topicInvalid}
+                      <p class="hint error" role="alert">{$t('gmail.settings.watchTopicInvalid')}</p>
+                    {/if}
+                  </div>
+                </li>
+                <li class="push-step">
+                  <span class="step-num" aria-hidden="true">3</span>
+                  <div class="step-body">
+                    <p class="hint step-text">{$t('gmail.settings.pushStep3')}</p>
+                  </div>
+                </li>
+                <li class="push-step">
+                  <span class="step-num" aria-hidden="true">4</span>
+                  <div class="step-body">
+                    <p class="hint step-text">{$t('gmail.settings.pushStep4')}</p>
+                  </div>
+                </li>
+              </ol>
+            {/if}
           </div>
         {:else if !connected}
           <span class="hint">{$t('gmail.settings.notConnectedHint')}</span>
@@ -500,24 +564,98 @@
     color: var(--text-secondary);
   }
 
-  .watch-topic {
+  /* Guided Pub/Sub setup card (#2506) — one bordered panel holding the
+     collapsible stepper; the topic input lives inside step 2. */
+  .push-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+  }
+
+  .push-guide-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 11px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .push-guide-toggle:hover {
+    color: var(--text-primary);
+  }
+
+  .push-guide-chev {
+    display: inline-flex;
+    margin-left: auto;
+    transition: transform var(--t-fast);
+  }
+
+  .push-guide-chev.open {
+    transform: rotate(180deg);
+  }
+
+  .push-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .push-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .step-num {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 9px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+  }
+
+  .step-body {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    flex: 1 1 100%;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .hint.error {
+    color: var(--error);
+  }
+
+  .setting-input.invalid {
+    border-color: var(--error);
   }
 
   .watch-topic-row {
     display: flex;
     gap: 8px;
     align-items: center;
-  }
-
-  .watch-topic .hint {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
   }
 
   .setting-input {
