@@ -7,11 +7,13 @@ import { derived, readable } from 'svelte/store';
 import { browser } from '$app/env';
 import { locale as localeStore } from '$lib/stores/locale';
 import { use24HourClock } from '$lib/stores/settings';
+import { everyWhenVisible } from '$lib/utils/timer';
 
 export const now = readable<Date>(new Date(), (set) => {
   if (!browser) return () => {};
-  const interval = setInterval(() => set(new Date()), 1000);
-  return () => clearInterval(interval);
+  // Paused while the tab is hidden; the catch-up tick on resume repaints
+  // the status-bar clock immediately (#2532).
+  return everyWhenVisible(() => set(new Date()), 1000);
 });
 
 export const currentTime = derived(
