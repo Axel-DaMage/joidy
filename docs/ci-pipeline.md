@@ -157,6 +157,12 @@ job. Changes made to cut demand and critical path:
   and `frontend/**` for `desktop-shell`, since its build stages the
   frontend bundle). Release and `workflow_dispatch` events still run
   the full matrix.
+- **CodeQL per-language scoping**: each `Analyze (<language>)` leg
+  diffs the event (PR base or last green push, same rule as `changes`)
+  and skips extraction when no file of its language changed — a
+  Python-only merge no longer pays the ~50s javascript-typescript run.
+  Step-level gating keeps the required check names reporting success;
+  schedule/unknown diffs always scan both.
 
 ## Docs-only changes (#2031)
 
