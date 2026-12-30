@@ -408,9 +408,12 @@ jobs:
           )
 
           # Keep generated changelog notes below the user-facing download links.
+          # $() strips trailing newlines from DOWNLOADS, so the blank line
+          # before ${BODY} must be added explicitly or the changelog header
+          # collides with the last downloads paragraph.
           BODY=$(gh release view "$VERSION" --json body -q .body)
           PREPEND=""
           if [ "$PRERELEASE" = "true" ]; then
             PREPEND=$(printf '## ⚠️ Pre-Release — Non-Production Ready\n\nThis is a **pre-release**. Expect breaking changes, bugs, and incomplete features. Do **not** use in production.\n\n')
           fi
-          gh release edit "$VERSION" --notes "${PREPEND}${DOWNLOADS}${BODY}"
+          gh release edit "$VERSION" --notes "$(printf '%s\n\n%s' "${PREPEND}${DOWNLOADS}" "${BODY}")"

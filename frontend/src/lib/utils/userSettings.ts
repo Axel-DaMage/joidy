@@ -28,13 +28,11 @@ export interface UserSettings {
   notesUi?: {
     panelWidth?: number;
     sortMode?: string;
-    viewMode?: 'tree' | 'list';
     allCollapsed?: boolean;
     collapsedPaths?: string[];
     search?: string;
     selectedNoteId?: number | null;
     treeScrollTop?: number;
-    listScrollTop?: number;
   };
   streaksUi?: {
     panelWidth?: number;

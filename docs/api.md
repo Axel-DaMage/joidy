@@ -256,7 +256,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/github/webhook` | No | Receive webhook events from GitHub. | — | — | — |
 | GET | `/integrations/github/status` | JWT | Github Status | — | — | — |
 | GET | `/integrations/github/user` | JWT | Get Current User | — | — | — |
-| GET | `/integrations/github/repos` | JWT | List Repos | `page`, `per_page`, `sort`, `is_dark` | — | — |
+| GET | `/integrations/github/repos` | JWT | List Repos | `page`, `per_page`, `sort`, `type`, `affiliation`, `is_dark` | — | — |
 | GET | `/integrations/github/repos/{owner}/{repo}` | JWT | Get Repo | — | — | — |
 | GET | `/integrations/github/repos/db` | JWT | List Repos In Db | `limit`, `offset` | — | — |
 | POST | `/integrations/github/repos/db` | JWT | Add Repo To Db | `full_name` | — | — |

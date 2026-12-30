@@ -316,10 +316,16 @@
       "watchStopped": "Watch stopped",
       "watchError": "Could not update the watch",
       "watchTopicLabel": "Pub/Sub topic",
-      "watchTopicHint": "Push notifications need a Pub/Sub topic. Create one in Google Cloud Console (Pub/Sub → Topics) and paste its full resource name here.",
-      "watchTopicLink": "Google Cloud Pub/Sub",
       "watchTopicSaved": "Pub/Sub topic saved",
-      "watchTopicError": "Could not save the Pub/Sub topic"
+      "watchTopicError": "Could not save the Pub/Sub topic",
+      "watchTopicInvalid": "Invalid format — expected projects/<project>/topics/<topic>",
+      "pushGuideTitle": "Set up push notifications",
+      "pushStep1": "Pick or create a Google Cloud project and enable the Gmail API on it — use the same project as your OAuth client.",
+      "pushStep1Link": "Enable the Gmail API",
+      "pushStep2": "Create a Pub/Sub topic in that project (Pub/Sub → Topics → Create topic) and paste its full resource name below.",
+      "pushStep2Link": "Open Pub/Sub topics",
+      "pushStep3": "On the topic, open Permissions and grant the Pub/Sub Publisher role to gmail-api-push@system.gserviceaccount.com — skipping this makes watch registration fail silently.",
+      "pushStep4": "Google delivers push events over HTTPS, so your Joidy API must be publicly reachable for real-time delivery (in local dev, expose it with a tunnel like cloudflared or ngrok). Polling keeps working either way."
     },
     "accounts": {
       "title": "Connected mailboxes",
@@ -781,6 +787,11 @@
     "toggle": "Sticky note",
     "toggleTitle": "Sticky note — quick capture (Ctrl+Shift+N)",
     "minimize": "Minimize note",
+    "expand": "Expand sticky note",
+    "expandPreview": "Expand sticky note: {preview}",
+    "clear": "Clear sticky note",
+    "clearConfirmTitle": "Clear sticky note?",
+    "clearConfirmMessage": "This empties the sticky note draft. Notes you already saved are kept.",
     "placeholder": "Jot something down...",
     "hint": "Ctrl+Enter to save · Esc minimizes",
     "defaultTitle": "Sticky note",
@@ -1464,8 +1475,6 @@
     "createFolderError": "Could not create the folder",
     "expandAll": "Expand all",
     "collapseAll": "Collapse all",
-    "folderView": "Folder view",
-    "listView": "List view",
     "deselectAll": "Deselect all",
     "selectAll": "Select all",
     "addTags": "Tag",
@@ -1668,10 +1677,6 @@
     "freezeUsed": "Streak freeze equipped",
     "freezeError": "Could not use the streak freeze."
   },
-  "noteCard": {
-    "customize": "Customize",
-    "select": "Select note {title}"
-  },
   "modalDialog": {
     "close": "Close"
   },
@@ -1748,23 +1753,14 @@
     "close": "Close",
     "titlePlaceholder": "Goal title...",
     "contentPlaceholder": "Write in markdown... (auto-saved)",
-    "properties": "Properties",
-    "savingProps": "Saving…",
-    "propertiesEmpty": "Save the goal first to edit its properties.",
-    "deadline": "Deadline",
-    "created": "Created",
-    "completedAt": "Completed",
-    "milestones": "Milestones",
-    "progress": "Progress",
-    "linkedNotes": "Linked notes",
-    "autoTracking": "Auto-tracking",
     "tabEditor": "Editor",
-    "tabProperties": "Properties",
-    "paneSwitcher": "Editor panes",
     "editorPaneLabel": "Markdown editor",
-    "propertiesPaneLabel": "Goal properties",
     "markPending": "Mark as pending",
-    "deleteConfirmMessage": "Delete goal \"{title}\"? This action cannot be undone."
+    "deleteConfirmMessage": "Delete goal \"{title}\"? This action cannot be undone.",
+    "pomodoro": "Pomodoro",
+    "pomodoroDuration": "Pomodoro length",
+    "pomodoroLinked": "Session linked to this goal’s note",
+    "pomodoroCreateNote": "Create linked note"
   },
   "goalFilters": {
     "searchPlaceholder": "Search goals...",
@@ -3138,9 +3134,7 @@
     "revokeError": "Error revoking share link"
   },
   "relativeTime": {
-    "today": "today",
     "yesterday": "yesterday",
-    "daysLong": "{count} days ago",
     "now": "now",
     "minutes": "{count}m ago",
     "hours": "{count}h ago",

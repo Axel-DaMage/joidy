@@ -14,11 +14,15 @@ export function highlightMarkdown(text: string): string {
     return `<span style="color: var(--md-h${level}); font-weight: 500;">${hashes}${rest}</span>`;
   });
 
-  // Blockquotes
-  html = html.replace(
-    /^(&gt;\s*)(.*)$/gm,
-    '<span style="color: var(--text-secondary); border-left: 2px solid var(--border); padding-left: 6px; font-style: italic;">$1$2</span>'
-  );
+  // Blockquotes — a leading `[!type]` marker (Obsidian callout, #2528) gets
+  // an accent span; the rest of the quote keeps the plain quote styling.
+  html = html.replace(/^(&gt;\s*)(.*)$/gm, (_match, quote: string, rest: string) => {
+    const styled = rest.replace(
+      /^\[!([A-Za-z0-9-]+)\][+-]?/,
+      '<span style="color: var(--info); font-weight: 600;">$&</span>'
+    );
+    return `<span style="color: var(--text-secondary); border-left: 2px solid var(--border); padding-left: 6px; font-style: italic;">${quote}${styled}</span>`;
+  });
 
   // Lists (unordered and ordered)
   html = html.replace(

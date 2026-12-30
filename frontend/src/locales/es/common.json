@@ -316,10 +316,16 @@
       "watchStopped": "Watch detenido",
       "watchError": "No se pudo actualizar el watch",
       "watchTopicLabel": "Topic de Pub/Sub",
-      "watchTopicHint": "Las notificaciones push necesitan un topic de Pub/Sub. Créalo en Google Cloud Console (Pub/Sub → Topics) y pega su nombre completo aquí.",
-      "watchTopicLink": "Google Cloud Pub/Sub",
       "watchTopicSaved": "Topic de Pub/Sub guardado",
-      "watchTopicError": "No se pudo guardar el topic de Pub/Sub"
+      "watchTopicError": "No se pudo guardar el topic de Pub/Sub",
+      "watchTopicInvalid": "Formato inválido — se espera projects/<project>/topics/<topic>",
+      "pushGuideTitle": "Configurar notificaciones push",
+      "pushStep1": "Elige o crea un proyecto de Google Cloud y habilita la API de Gmail en él — usa el mismo proyecto que tu cliente OAuth.",
+      "pushStep1Link": "Habilitar la API de Gmail",
+      "pushStep2": "Crea un topic de Pub/Sub en ese proyecto (Pub/Sub → Topics → Crear topic) y pega abajo su nombre de recurso completo.",
+      "pushStep2Link": "Abrir topics de Pub/Sub",
+      "pushStep3": "En el topic, abre Permisos y concede el rol Publicador de Pub/Sub a gmail-api-push@system.gserviceaccount.com — si lo omites, el registro del watch falla en silencio.",
+      "pushStep4": "Google entrega los eventos push por HTTPS, así que tu API de Joidy debe ser accesible públicamente para recibirlos en tiempo real (en desarrollo local, expónla con un túnel como cloudflared o ngrok). El polling sigue funcionando en cualquier caso."
     },
     "accounts": {
       "title": "Buzones conectados",
@@ -781,6 +787,11 @@
     "toggle": "Nota adhesiva",
     "toggleTitle": "Nota adhesiva — captura rápida (Ctrl+Shift+N)",
     "minimize": "Minimizar nota",
+    "expand": "Expandir nota adhesiva",
+    "expandPreview": "Expandir nota adhesiva: {preview}",
+    "clear": "Vaciar nota adhesiva",
+    "clearConfirmTitle": "¿Vaciar la nota adhesiva?",
+    "clearConfirmMessage": "Esto vacía el borrador de la nota adhesiva. Las notas que ya guardaste se conservan.",
     "placeholder": "Anota algo...",
     "hint": "Ctrl+Enter para guardar · Esc minimiza",
     "defaultTitle": "Nota adhesiva",
@@ -1464,8 +1475,6 @@
     "createFolderError": "Error al crear carpeta",
     "expandAll": "Expandir todo",
     "collapseAll": "Comprimir todo",
-    "folderView": "Vista de carpetas",
-    "listView": "Vista de lista",
     "deselectAll": "Deseleccionar todo",
     "selectAll": "Seleccionar todo",
     "addTags": "Etiquetar",
@@ -1668,10 +1677,6 @@
     "freezeUsed": "Congelador de racha activado",
     "freezeError": "No se pudo usar el congelador de racha."
   },
-  "noteCard": {
-    "customize": "Personalizar",
-    "select": "Seleccionar nota {title}"
-  },
   "modalDialog": {
     "close": "Cerrar"
   },
@@ -1748,23 +1753,14 @@
     "close": "Cerrar",
     "titlePlaceholder": "Título del objetivo...",
     "contentPlaceholder": "Escribe en markdown... (guardado automático)",
-    "properties": "Propiedades",
-    "savingProps": "Guardando…",
-    "propertiesEmpty": "Guarda el objetivo primero para editar sus propiedades.",
-    "deadline": "Fecha límite",
-    "created": "Creado",
-    "completedAt": "Completado",
-    "milestones": "Hitos",
-    "progress": "Progreso",
-    "linkedNotes": "Notas vinculadas",
-    "autoTracking": "Auto-rastreo",
     "tabEditor": "Editor",
-    "tabProperties": "Propiedades",
-    "paneSwitcher": "Paneles del editor",
     "editorPaneLabel": "Editor de markdown",
-    "propertiesPaneLabel": "Propiedades del objetivo",
     "markPending": "Marcar como pendiente",
-    "deleteConfirmMessage": "¿Eliminar el objetivo «{title}»? Esta acción no se puede deshacer."
+    "deleteConfirmMessage": "¿Eliminar el objetivo «{title}»? Esta acción no se puede deshacer.",
+    "pomodoro": "Pomodoro",
+    "pomodoroDuration": "Duración del pomodoro",
+    "pomodoroLinked": "Sesión vinculada a la nota del objetivo",
+    "pomodoroCreateNote": "Crear nota vinculada"
   },
   "goalFilters": {
     "searchPlaceholder": "Buscar objetivos...",
@@ -3138,9 +3134,7 @@
     "revokeError": "Error al revocar el enlace para compartir"
   },
   "relativeTime": {
-    "today": "hoy",
     "yesterday": "ayer",
-    "daysLong": "hace {count} días",
     "now": "ahora",
     "minutes": "hace {count}m",
     "hours": "hace {count}h",
