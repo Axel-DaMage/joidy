@@ -333,7 +333,7 @@ más `IGNORE_OBSIDIAN_GIT_CONFIG` para ignorar los overrides de obsidian-git.
 **Adjuntos del vault (#2495):** las imágenes y archivos pegados o arrastrados
 al editor se guardan dentro del vault en `VAULT_ATTACHMENTS_FOLDER` (default
 `attachments/`), así que el auto-commit/push los sincroniza como cualquier
-otro archivo del repo — una nota con `![](attachments/x.png)` se ve completa
+otro archivo del repo — una nota que embebe `attachments/x.png` se ve completa
 tras un pull en otra máquina. Consideraciones de tamaño: los adjuntos son
 binarios y git los versiona íntegros en cada push (límite de subida del API:
 `UPLOAD_MAX_IMAGE_BYTES`/`UPLOAD_MAX_FILE_BYTES`). Para vaults con muchos

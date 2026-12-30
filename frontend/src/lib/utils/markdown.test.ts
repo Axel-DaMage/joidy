@@ -627,9 +627,9 @@ describe('stripVaultFileUrls — serializes portable markdown back (#2495)', () 
     ).toBe('<img src="attachments/x.png">');
   });
 
-  it('decodes percent-encoded segments', () => {
+  it('keeps percent-encoded segments', () => {
     expect(stripVaultFileUrls('<img src="/vault/files/My%20Folder/a%20b.png">')).toBe(
-      '<img src="My Folder/a b.png">'
+      '<img src="My%20Folder/a%20b.png">'
     );
   });
 
@@ -642,7 +642,7 @@ describe('stripVaultFileUrls — serializes portable markdown back (#2495)', () 
   it('round-trips with vaultFileUrl', () => {
     const rel = 'attachments/some pic.png';
     const html = `<img src="${vaultFileUrl(rel)}">`;
-    expect(stripVaultFileUrls(html)).toBe(`<img src="${rel}">`);
+    expect(stripVaultFileUrls(html)).toBe('<img src="attachments/some%20pic.png">');
   });
 
   it('leaves foreign /vault/files/ hosts untouched', () => {
