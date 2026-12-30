@@ -42,6 +42,11 @@ function parseNoteIdFromPath(pathname) {
   return match ? Number(match[1]) : null;
 }
 
+// JWT extraction order: `?token=` query first, then the first non-'bearer'
+// Sec-WebSocket-Protocol offer. The frontend sends `['bearer', jwt]` as
+// subprotocols so the token never lands in request URLs or access logs
+// (#2488); the query-param fallback is retained for backward compatibility
+// with older clients and can be removed once none remain.
 function extractJwtFromRequest(req, urlObj) {
   const queryToken = urlObj.searchParams.get('token');
   if (queryToken) return queryToken;

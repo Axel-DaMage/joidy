@@ -13,9 +13,9 @@ import { applyMarkdownToXmlFragment, xmlFragmentToMarkdown } from '../markdown.j
 
 const MESSAGE_SYNC = 0;
 
-function connectYjsClient(port, path, doc) {
+function connectYjsClient(port, path, doc, protocols = []) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`, protocols);
     ws.binaryType = 'arraybuffer';
     let synced = false;
 
@@ -155,6 +155,83 @@ test('two editors sync concurrently without conflicts and persist state', async 
 
     await clientA.close();
     await clientB.close();
+  } finally {
+    await server.close();
+  }
+});
+
+test('authenticates via Sec-WebSocket-Protocol subprotocol (bearer + JWT)', async () => {
+  let seenJwt = null;
+  let seenShare = null;
+  let seenName = null;
+  const server = createYjsServer({
+    internalSecret: 'test-secret',
+    authorize: async ({ jwtToken, shareToken, displayName }) => {
+      seenJwt = jwtToken;
+      seenShare = shareToken;
+      seenName = displayName;
+      if (jwtToken === 'token-carol') {
+        return {
+          allowed: true,
+          role: 'editor',
+          user: { id: '3', name: 'Carol', color: '#bf3989' },
+        };
+      }
+      return { allowed: false, reason: 'Unauthorized' };
+    },
+    loadState: async () => ({ note_id: 7, content: 'Sub', crdt_state_b64: null }),
+    saveState: async () => ({ status: 'persisted' }),
+  });
+
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+
+  try {
+    const doc = new Y.Doc();
+    // The JWT travels in the subprotocol offer so it never lands in the URL;
+    // only non-credential metadata (share_token, name) stays in the query
+    // string — matching what the frontend sends since #2488.
+    const client = await connectYjsClient(
+      port,
+      '/yjs/7?share_token=shr-1&name=Carol',
+      doc,
+      ['bearer', 'token-carol']
+    );
+
+    // The server negotiates 'bearer' back so browser clients accept the
+    // handshake, and authorize() received the JWT from the header.
+    assert.equal(client.ws.protocol, 'bearer');
+    assert.equal(seenJwt, 'token-carol');
+    assert.equal(seenShare, 'shr-1');
+    assert.equal(seenName, 'Carol');
+
+    await client.close();
+  } finally {
+    await server.close();
+  }
+});
+
+test('subprotocol auth takes effect when no ?token= query param is present', async () => {
+  const server = createYjsServer({
+    internalSecret: 'test-secret',
+    authorize: async ({ jwtToken }) => ({
+      allowed: jwtToken === 'token-dave',
+      ...(jwtToken === 'token-dave'
+        ? { role: 'editor', user: { id: '4', name: 'Dave', color: '#1f6feb' } }
+        : { reason: 'Unauthorized' }),
+    }),
+    loadState: async () => ({ note_id: 8, content: '', crdt_state_b64: null }),
+    saveState: async () => ({ status: 'persisted' }),
+  });
+
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+
+  try {
+    const doc = new Y.Doc();
+    const client = await connectYjsClient(port, '/yjs/8', doc, ['bearer', 'token-dave']);
+    assert.equal(client.ws.protocol, 'bearer');
+    await client.close();
   } finally {
     await server.close();
   }
