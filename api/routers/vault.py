@@ -293,7 +293,7 @@ def _write_raw_conditions(db: Session, vault_id: str, conditions: GitSyncConditi
 
 
 def _open_vault_dir_fd() -> int:
-    vault = settings.obsidian_vault_path
+    vault = settings.vault_path
     if not vault:
         raise PermissionError("Vault path is not configured")
     vault_real = os.path.realpath(vault)

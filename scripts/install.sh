@@ -21,7 +21,7 @@
 #      update path; a non-repo directory is never overwritten.
 #   3. Bootstraps .env from .env.example and auto-generates SECRET_KEY and
 #      POSTGRES_PASSWORD.
-#   4. Interactively asks for GEMINI_API_KEY and the Obsidian vault path —
+#   4. Interactively asks for GEMINI_API_KEY and the vault path —
 #      the only configuration Joidy needs — and writes them to .env.
 #   5. Installs the `joidy` CLI into ~/.local/bin and wires PATH.
 #   6. Runs `joidy up` when an engine is ready and a terminal is attached,
@@ -308,7 +308,7 @@ if [ "$CAN_PROMPT" = "1" ]; then
   fi
 
   VAULT=""
-  read_tty "  Path to your Obsidian vault (e.g. ~/Documents/MyVault): " VAULT
+  read_tty "  Path to your vault (e.g. ~/Documents/MyVault): " VAULT
   if [ -n "$VAULT" ]; then
     # Docker needs an absolute host path; keep the raw value in .env (the CLI
     # expands ~ itself) but warn early if the directory does not exist.
@@ -318,13 +318,20 @@ if [ "$CAN_PROMPT" = "1" ]; then
     else
       warn "Directory does not exist yet: $VAULT_CHECK (create it before 'joidy up')"
     fi
-    set_env OBSIDIAN_VAULT_PATH "$VAULT" .env
-    ok "OBSIDIAN_VAULT_PATH saved to .env"
+    # Canonical name is JOIDY_VAULT_PATH (#2492); a pre-existing
+    # OBSIDIAN_VAULT_PATH line (deprecated name) is migrated in place.
+    if ! grep -qE '^JOIDY_VAULT_PATH=' .env && grep -qE '^OBSIDIAN_VAULT_PATH=' .env; then
+      esc=$(printf '%s' "$VAULT" | sed -e 's/\([\\&|]\)/\\\1/g')
+      printf 's|^OBSIDIAN_VAULT_PATH=.*|JOIDY_VAULT_PATH=%s|\n' "$esc" | sed -i.bak -f - .env && rm -f .env.bak
+    else
+      set_env JOIDY_VAULT_PATH "$VAULT" .env
+    fi
+    ok "JOIDY_VAULT_PATH saved to .env"
   fi
 else
   echo "  Non-interactive run — set these in $DIR/.env before 'joidy up':"
   echo "    GEMINI_API_KEY        (free at https://aistudio.google.com/)"
-  echo "    OBSIDIAN_VAULT_PATH   (absolute path to your Obsidian vault)"
+  echo "    JOIDY_VAULT_PATH      (absolute path to your vault)"
 fi
 
 # ── Install 'joidy' CLI ───────────────────────────────────────────────────────
@@ -476,11 +483,12 @@ else
     echo ""
     STEP_N=$((STEP_N + 1))
   fi
-  VAULT_CFG="$(grep -E '^OBSIDIAN_VAULT_PATH=' .env 2>/dev/null | head -1 | cut -d'=' -f2- || true)"
+  VAULT_CFG="$(grep -E '^JOIDY_VAULT_PATH=' .env 2>/dev/null | head -1 | cut -d'=' -f2- || true)"
+  [ -n "$VAULT_CFG" ] || VAULT_CFG="$(grep -E '^OBSIDIAN_VAULT_PATH=' .env 2>/dev/null | head -1 | cut -d'=' -f2- || true)"
   VAULT_DIR="${VAULT_CFG/#\~/$HOME}"
   if [ -z "$VAULT_CFG" ] || [ ! -d "$VAULT_DIR" ]; then
-    echo "  $STEP_N. Set your Obsidian vault path in .env:"
-    echo "       OBSIDIAN_VAULT_PATH=~/Documents/MyVault"
+    echo "  $STEP_N. Set your vault path in .env:"
+    echo "       JOIDY_VAULT_PATH=~/Documents/MyVault"
     echo ""
     STEP_N=$((STEP_N + 1))
   fi

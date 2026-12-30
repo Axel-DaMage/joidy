@@ -409,7 +409,7 @@
     "previousStep": "Paso anterior",
     "nextStep": "Siguiente paso",
     "skipForNow": "Saltar por ahora",
-    "configureObsidian": "Configurar Obsidian",
+    "configureObsidian": "Configurar vault",
     "interactHint": "El elemento resaltado está activo: haz clic para probarlo ahora, o pulsa Siguiente para continuar.",
     "welcome": {
       "title": "Bienvenida a Joidy",
@@ -418,7 +418,7 @@
     },
     "notes": {
       "title": "Crea tu primera nota",
-      "content": "En la página de Notas puedes crear y organizar tu conocimiento. Cada nota admite etiquetas, iconos y colores, y se sincroniza con tu bóveda de Obsidian.",
+      "content": "En la página de Notas puedes crear y organizar tu conocimiento. Cada nota admite etiquetas, iconos y colores, y se sincroniza con tu vault.",
       "hint": "Toca Notas en la barra lateral para continuar."
     },
     "tags": {
@@ -437,8 +437,8 @@
       "hint": "Toca Rachas en la barra lateral para continuar."
     },
     "obsidian": {
-      "title": "Conecta Obsidian (opcional)",
-      "content": "Joidy se sincroniza con tu bóveda de Obsidian para mantener tus notas en formato Markdown. Puedes configurarlo ahora desde Ajustes, o saltar este paso y hacerlo más tarde.",
+      "title": "Conecta tu vault (opcional)",
+      "content": "Joidy se sincroniza con tu vault para mantener tus notas en formato Markdown. Puedes configurarlo ahora desde Ajustes, o saltar este paso y hacerlo más tarde.",
       "hint": "Toca el engranaje de Ajustes en el encabezado para terminar, o usa los botones de abajo."
     }
   },
@@ -462,7 +462,7 @@
       "appearance": "Tema, formato de hora, idioma, colores de acento e iconos.",
       "advanced": "Metadatos, carpetas ocultas, papelera y línea de etiquetas.",
       "editor": "Modo de edición, vim, fuente, corrector, ajuste, máquina de escribir y autoguardado.",
-      "vault": "Ubicación del vault de Obsidian y modo de escritura.",
+      "vault": "Ubicación del vault y modo de escritura.",
       "git-sync": "Vincula el vault a GitHub y configura commit, push y pull automáticos.",
       "integrations": "Conexiones con GitHub, Google, Strava, contactos y Spotify.",
       "ai": "Claves y modelos de IA (Gemini, OpenAI-compatible, embeddings).",
@@ -492,7 +492,7 @@
     },
     "vault": {
       "inboxFolder": "Carpeta de Inbox del vault",
-      "inboxFolderHint": "Carpeta gestionada dentro de tu vault donde aterrizan las capturas rápidas y las notas que sueltes desde Obsidian. Se crea automáticamente; al cambiar el nombre se renombra (o adopta) sin borrar nada.",
+      "inboxFolderHint": "Carpeta gestionada dentro de tu vault donde aterrizan las capturas rápidas y las notas que sueltes desde tu editor. Se crea automáticamente; al cambiar el nombre se renombra (o adopta) sin borrar nada.",
       "templatesFolder": "Carpeta de plantillas",
       "templatesFolderHint": "Carpeta del vault donde viven tus plantillas de notas (archivos .md). Insértalas desde la paleta de comandos → \"Insertar plantilla\"; soporta las variables {{date}}, {{time}} y {{title}}.",
       "directory": "Directorio del Vault",
@@ -1240,7 +1240,7 @@
       "strava": "Strava",
       "tag": "Tags",
       "topic_connected": "Conexiones",
-      "note_imported_obsidian": "Obsidian",
+      "note_imported_obsidian": "Vault",
       "day_fully_planned": "Planificación"
     },
     "goals": {
@@ -1722,14 +1722,28 @@
     "streakDays": "¡Racha de {days} días!",
     "xpToLevel": "+{xp} XP para NVL {level}",
     "maxLevel": "NIVEL MÁX",
-    "freezeAction": "Usar un congelador de racha",
-    "freezeTitle": "Congelador de racha — protege tu racha si fallas un día",
-    "freezeEmpty": "Aún no tienes congeladores de racha",
     "freezeUsed": "Congelador de racha activado",
     "freezeError": "No se pudo usar el congelador de racha."
   },
   "modalDialog": {
     "close": "Cerrar"
+  },
+  "integrations": {
+    "health": {
+      "navAlert": "Una integración necesita atención",
+      "offline": "Desconectado",
+      "offlineTitle": "{name} desconectado — abre Ajustes para reconectar",
+      "disconnected": "Se perdió la conexión con {name} — reconéctalo en Ajustes",
+      "reauth": "{name} necesita reautorización — reconéctalo en Ajustes",
+      "recovered": "{name} está conectado de nuevo",
+      "names": {
+        "github": "GitHub",
+        "google": "Google",
+        "gmail": "Gmail",
+        "spotify": "Spotify",
+        "strava": "Strava"
+      }
+    }
   },
   "iconPicker": {
     "title": "Iconos",
@@ -1905,11 +1919,11 @@
     "title": "Conflicto de Sincronización",
     "file": "Archivo",
     "local": "Local (Joidy)",
-    "remote": "Remoto (Obsidian)",
+    "remote": "Remoto (vault)",
     "keepLocal": "Mantener Local",
-    "keepLocalDesc": "Descartar cambios de Obsidian, conservar Joidy",
+    "keepLocalDesc": "Descartar cambios del vault, conservar Joidy",
     "keepRemote": "Mantener Remoto",
-    "keepRemoteDesc": "Sobrescribir Joidy con el contenido de Obsidian",
+    "keepRemoteDesc": "Sobrescribir Joidy con el contenido del vault",
     "mergeManual": "Fusionar Manualmente",
     "mergeManualDesc": "Editar el contenido combinado",
     "mergedContent": "Contenido fusionado",
@@ -1918,7 +1932,7 @@
     "resolving": "Resolviendo...",
     "resolve": "Resolver",
     "morePending": "{count, plural, one {# conflicto más pendiente} other {# conflictos más pendientes}}",
-    "description": "Se detectaron cambios simultáneos en \"{title}\" desde Joidy y Obsidian. Elige cómo resolver el conflicto.",
+    "description": "Se detectaron cambios simultáneos en \"{title}\" desde Joidy y el vault. Elige cómo resolver el conflicto.",
     "resolved": "Conflicto resuelto",
     "resolveError": "Error al resolver conflicto",
     "pending": "{count, plural, one {# conflicto de sincronización pendiente} other {# conflictos de sincronización pendientes}}"
@@ -3209,10 +3223,10 @@
     "button": "Inicializar vault en GitHub",
     "title": "Crear repositorio de GitHub para el vault",
     "nameLabel": "Nombre del repositorio",
-    "namePlaceholder": "mi-obsidian-vault",
+    "namePlaceholder": "mi-vault",
     "nameError": "Usa minúsculas, números y guiones (debe empezar y terminar con letra o número, mínimo 2 caracteres).",
     "descriptionLabel": "Descripción (opcional)",
-    "descriptionPlaceholder": "Vault personal de Obsidian sincronizado con Joidy",
+    "descriptionPlaceholder": "Vault personal sincronizado con Joidy",
     "visibilityLabel": "Visibilidad",
     "private": "Privado",
     "public": "Público",

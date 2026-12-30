@@ -12,7 +12,7 @@ from .. import output
 from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
 
 folders_app = typer.Typer(
-    help="List, create and delete Obsidian vault folders (aliases: list, create, delete).",
+    help="List, create and delete vault folders (aliases: list, create, delete).",
     no_args_is_help=True,
 )
 

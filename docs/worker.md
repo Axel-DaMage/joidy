@@ -433,7 +433,7 @@ worker:
     - ${JOIDY_DATA_DIR:-./data}/db:/data/db            # event log SQLite
     - ${JOIDY_DATA_DIR:-./data}/logs:/data/logs        # worker.log
     - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
-    - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:rw   # rw desde #768 (git sync)
+    - ${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-./data/vault}}:/vault:rw   # rw desde #768 (git sync)
   environment:
     - API_URL=http://api:8000
     - VAULT_PATH=/vault
@@ -478,7 +478,7 @@ worker:
 
 | Error | Causa | Solución |
 |-------|-------|----------|
-| `Vault path … does not exist` | `OBSIDIAN_VAULT_PATH` inválido | Corregir la ruta en `.env` y reiniciar |
+| `Vault path … does not exist` | `JOIDY_VAULT_PATH` inválido | Corregir la ruta en `.env` y reiniciar |
 | `Persistent event log unavailable` | `/data/db` no escribible (volumen root-owned) | `make fix-permissions`; el recovery queda off pero el watcher funciona |
 | `/health` → 503 `degraded` | Un task superó `MAX_RESTARTS` | `make logs-worker` — el campo `error` indica el tipo de excepción |
 | `Skipping oversized file` | `.md` > `MAX_NOTE_FILE_SIZE` | Reducir el archivo o subir el cap |

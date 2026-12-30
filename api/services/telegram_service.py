@@ -3,7 +3,7 @@
 Translates Telegram bot commands received on ``POST /telegram/webhook``
 into Joidy operations:
 
-- ``/note <text>``    → creates a note persisted to the Obsidian vault
+- ``/note <text>``    → creates a note persisted to the vault
 - ``/goal <text>``    → creates a goal
 - ``/checkin <1-5> [note]`` → records today's mood entry
 - ``/ask <question>`` → answers via the ai-service ``/rag`` endpoint
@@ -308,7 +308,7 @@ def _note_source_path(title: str) -> str | None:
     Returns ``None`` when no vault is configured — the note is still created
     in the database, just without a backing ``.md`` file.
     """
-    vault = (settings.obsidian_vault_path or "").rstrip("/")
+    vault = (settings.vault_path or "").rstrip("/")
     if not vault:
         return None
     now = get_local_now()

@@ -27,7 +27,7 @@ def test_persisted_values_default_to_empty():
     """Without the opt-in fixture seeding values, nothing is persisted."""
     assert get_persisted("AUTH_PASSWORD") == ""
     assert get_persisted("SECRET_KEY") == ""
-    assert get_persisted("OBSIDIAN_WEBHOOK_SECRET") == ""
+    assert get_persisted("VAULT_WEBHOOK_SECRET") == ""
 
 
 def test_persisted_env_fixture_seeds_values(persisted_env):
