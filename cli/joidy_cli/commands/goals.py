@@ -18,7 +18,8 @@ from .. import output
 from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
 
 goals_app = typer.Typer(
-    help="Create, list, edit, complete, pause and fail goals (aliases: list, create, complete, delete).",
+    help="Create, list, edit, complete, pause, fail and day-check goals "
+    "(aliases: list, create, complete, check-in, delete).",
     no_args_is_help=True,
 )
 
@@ -394,6 +395,105 @@ def queue(
     flags.emit(client_mod.call(flags.client(), "GET", "/goals/execution-queue", params={"context": ctx_val}))
 
 
+DAY_CHECK_SOURCES = ["manual", "ritual", "system"]
+
+
+@goals_app.command("checkin")
+def checkin(
+    ctx: typer.Context,
+    goal_id: Annotated[int, typer.Argument(help="Goal ID.")],
+    date: Annotated[str | None, typer.Option("--date", help="Local day key YYYY-MM-DD (default: today).")] = None,
+    source: Annotated[str, typer.Option("--source", help=f"Check origin: {', '.join(DAY_CHECK_SOURCES)}.")] = "manual",
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Check off a goal for today (or --date). Idempotent per goal+day (#2518).
+
+    A daily acknowledgment only — it does not change progress or goal state.
+    """
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    source = source.lower()
+    if source not in DAY_CHECK_SOURCES:
+        output.die(f"invalid --source '{source}' (allowed: {', '.join(DAY_CHECK_SOURCES)})", output.EXIT_USAGE)
+    body: dict = {"source": source}
+    if date is not None:
+        body["check_date"] = date
+    flags.emit(client_mod.call(flags.client(), "POST", f"/goals/{goal_id}/checkin", body=body))
+
+
+@goals_app.command("uncheckin")
+def uncheckin(
+    ctx: typer.Context,
+    goal_id: Annotated[int, typer.Argument(help="Goal ID.")],
+    date: Annotated[str | None, typer.Option("--date", help="Local day key YYYY-MM-DD (default: today).")] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Remove a goal's day check-off (mis-tap). Idempotent (#2518)."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    params: dict = {}
+    if date is not None:
+        params["check_date"] = date
+    flags.emit(client_mod.call(flags.client(), "DELETE", f"/goals/{goal_id}/checkin", params=params))
+
+
+@goals_app.command("day-checks")
+def day_checks(
+    ctx: typer.Context,
+    date: Annotated[str | None, typer.Option("--date", help="Local day key YYYY-MM-DD (default: today).")] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """List all goal day-checks for a date in one call (no N+1, #2518)."""
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    params: dict = {}
+    if date is not None:
+        params["check_date"] = date
+    flags.emit(client_mod.call(flags.client(), "GET", "/goals/day-checks", params=params))
+
+
 @goals_app.command("rm")
 def rm(
     ctx: typer.Context,
@@ -758,4 +858,5 @@ def content_set(
 goals_app.command("list", hidden=True)(ls)
 goals_app.command("create", hidden=True)(new)
 goals_app.command("complete", hidden=True)(done)
+goals_app.command("check-in", hidden=True)(checkin)
 goals_app.command("delete", hidden=True)(rm)

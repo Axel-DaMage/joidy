@@ -45,7 +45,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **41 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
+El esquema activo consta de **42 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -275,6 +275,34 @@ CREATE INDEX ix_goals_completed_at ON goals(completed_at);
 | pending_removal | BOOLEAN | Marcado para retiro diferido |
 | note_id / tag_id / parent_id | INTEGER (nullable) | FKs opcionales con `ON DELETE SET NULL` |
 | source_path | VARCHAR(1000) | Ruta en el vault si se sincronizó con `Objetivos/` |
+
+#### goal_day_checks
+
+Marcador "hecho hoy" por objetivo y por día (#2518) — gemelo diario del
+check-in de rachas (`streak_checkins`). Es una capa de reconocimiento
+diario ortogonal a la medición del objetivo: marcar no muta
+`progress_pct`/`current_value`/`state` ni otorga XP en v1 (#1828).
+
+```sql
+CREATE TABLE goal_day_checks (
+    id INTEGER PRIMARY KEY,
+    goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL DEFAULT 1,
+    check_date DATE NOT NULL,
+    checked_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    source VARCHAR(20) DEFAULT 'manual',
+    CONSTRAINT uq_goal_day_check_date UNIQUE (goal_id, check_date)
+);
+CREATE INDEX ix_goal_day_checks_user_date ON goal_day_checks(user_id, check_date);
+CREATE INDEX ix_goal_day_checks_goal_id ON goal_day_checks(goal_id);
+```
+
+| Campo | Tipo | Valores / Notas |
+|-------|------|-----------------|
+| goal_id | INTEGER | FK a `goals.id` (`ON DELETE CASCADE`) |
+| check_date | DATE | Clave de día local (`localDayKey`, mismo convenio que `streak_checkins`, #1306) — única por objetivo |
+| checked_at | DATETIME | Timestamp del check-off |
+| source | VARCHAR(20) | `manual`, `ritual`, `system` |
 
 ---
 

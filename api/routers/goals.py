@@ -1,5 +1,5 @@
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from database import get_db
@@ -8,14 +8,16 @@ from models.calendar_task import CalendarTask
 from models.goal import (
     Goal,
     GoalContext,
+    GoalDayCheck,
     GoalFailConfig,
     GoalMeasurement,
     GoalState,
     GoalTemporality,
 )
 from models.note import Note
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from services import ritual_service, task_google_sync
+from services.auth_service import get_current_user
 from services.gamification_engine import no_award_result, process_event
 from services.goal_service import (
     MAX_ACTIVE_GOAL_CAP,
@@ -40,7 +42,8 @@ from services.joidy_vault_writer import (
 from services.note_service import write_to_vault
 from services.sanitizer import sanitize_color, sanitize_content, sanitize_emoji, sanitize_theme, sanitize_title
 from services.sync_service import update_local_mtime
-from services.timezone_utils import get_local_now
+from services.timezone_utils import get_local_now, get_logical_today
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -678,6 +681,185 @@ def goal_review_complete(data: GoalReviewComplete, db: Session = Depends(get_db)
     status = mark_goal_review_done(db, skipped=data.skipped)
     db.commit()
     return status
+
+
+# ─── Daily goal check-off (#2518) ──────────────────────────────────────────
+# A per-goal, per-day "done for today" marker — the daily-acknowledgment twin
+# of the streak check-in (POST /personal-streaks/{id}/checkin). Deliberately
+# orthogonal to goal measurement: checking off never mutates ``progress_pct``,
+# ``current_value`` or ``state``, and awards no XP in v1 (#1828). The day key
+# is the client-sent localDayKey (#1306), defaulting server-side to the
+# logical (cutoff-aware) today (#1818).
+#
+# ``GET /day-checks`` must stay declared BEFORE ``/{goal_id}`` routes or
+# "day-checks" would be parsed as a goal id.
+
+MAX_DAY_CHECK_HISTORY_DAYS = 5 * 366  # ~5 years — same window as streak check-ins (#1321)
+MAX_DAY_CHECK_FUTURE_DAYS = 1  # +1d tolerance: browser-local date may lead server tz (#864)
+
+
+def _validate_day_check_window(v: date | None) -> date | None:
+    """Reject day keys outside [today - ~5y, today + 1d] (streak bounds)."""
+    if v is None:
+        return v
+    today = get_logical_today()
+    if v < today - timedelta(days=MAX_DAY_CHECK_HISTORY_DAYS):
+        raise ValueError("check_date cannot be more than ~5 years in the past")
+    if v > today + timedelta(days=MAX_DAY_CHECK_FUTURE_DAYS):
+        raise ValueError("check_date cannot be in the future")
+    return v
+
+
+def _check_day_window_422(v: date) -> date:
+    """HTTP 422 wrapper for day keys arriving as query params."""
+    try:
+        _validate_day_check_window(v)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return v
+
+
+class GoalDayCheckIn(BaseModel):
+    # extra="forbid" turns mass-assignment attempts (e.g. user_id,
+    # checked_at — server-computed fields) into a loud 422 (#1321).
+    model_config = ConfigDict(extra="forbid")
+
+    check_date: date | None = None
+    source: Literal["manual", "ritual", "system"] = "manual"
+
+    @field_validator("check_date")
+    @classmethod
+    def check_date_in_window(cls, v: date | None) -> date | None:
+        return _validate_day_check_window(v)
+
+
+def _serialize_day_check(check: GoalDayCheck) -> dict:
+    return {
+        "id": check.id,
+        "goal_id": check.goal_id,
+        "check_date": check.check_date.isoformat(),
+        "checked_at": check.checked_at.isoformat() if check.checked_at else None,
+        "source": check.source,
+    }
+
+
+def _get_goal_or_404(db: Session, goal_id: int) -> Goal:
+    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+    if not goal:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    return goal
+
+
+def _get_day_check(db: Session, goal_id: int, day: date) -> GoalDayCheck | None:
+    return (
+        db.query(GoalDayCheck)
+        .filter(
+            GoalDayCheck.goal_id == goal_id,
+            GoalDayCheck.check_date == day,
+        )
+        .first()
+    )
+
+
+@router.get("/day-checks")
+def list_day_checks(
+    check_date: date | None = Query(None),
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    """All goal day-checks for one local day (#2518).
+
+    The /today page pulls this once to render the n/m done state instead of
+    one request per goal (no N+1). Defaults to the logical today.
+    """
+    day = check_date or get_logical_today()
+    _check_day_window_422(day)
+    checks = (
+        db.query(GoalDayCheck)
+        .filter(
+            GoalDayCheck.user_id == user_id,
+            GoalDayCheck.check_date == day,
+        )
+        .order_by(GoalDayCheck.goal_id)
+        .all()
+    )
+    return {
+        "date": day.isoformat(),
+        "goal_ids": [c.goal_id for c in checks],
+        "total": len(checks),
+        "checks": [_serialize_day_check(c) for c in checks],
+    }
+
+
+@router.post("/{goal_id}/checkin")
+def checkin_goal_day(
+    goal_id: int,
+    data: GoalDayCheckIn | None = None,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    """Mark a goal as done for the given local day (idempotent per goal+day)."""
+    if data is None:
+        data = GoalDayCheckIn()
+
+    goal = _get_goal_or_404(db, goal_id)
+    day = data.check_date or get_logical_today()
+    check = _get_day_check(db, goal_id, day)
+    already_checked = check is not None
+    if check is None:
+        check = GoalDayCheck(
+            goal_id=goal_id,
+            user_id=user_id,
+            check_date=day,
+            source=data.source,
+        )
+        db.add(check)
+        try:
+            db.commit()
+        except IntegrityError:
+            # A concurrent POST won the (goal_id, check_date) race — its row is
+            # the canonical check; idempotent semantics hold either way.
+            db.rollback()
+            check = _get_day_check(db, goal_id, day)
+            already_checked = True
+        else:
+            db.refresh(check)
+
+    return {
+        "goal": _serialize_goal(goal, db),
+        "day_check": _serialize_day_check(check) if check is not None else None,
+        "check_date": day.isoformat(),
+        "checked_today": True,
+        "already_checked": already_checked,
+    }
+
+
+@router.delete("/{goal_id}/checkin")
+def uncheck_goal_day(
+    goal_id: int,
+    check_date: date | None = Query(None),
+    db: Session = Depends(get_db),
+) -> Any:
+    """Remove a day's check-off (mis-tap). Idempotent — unchecking a day with
+    no check is a no-op, mirroring DELETE /personal-streaks/{id}/checkin."""
+    goal = _get_goal_or_404(db, goal_id)
+    day = check_date or get_logical_today()
+    _check_day_window_422(day)
+
+    check = _get_day_check(db, goal_id, day)
+    removed = False
+    if check is not None:
+        db.delete(check)
+        db.commit()
+        removed = True
+
+    return {
+        "goal": _serialize_goal(goal, db),
+        "day_check": None,
+        "check_date": day.isoformat(),
+        "checked_today": False,
+        "removed": removed,
+    }
 
 
 # Non-terminal state transitions with side-effect symmetry to /fail:
