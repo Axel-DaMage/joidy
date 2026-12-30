@@ -63,12 +63,13 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 22 | [SBOM y Licencias](sbom.md) | SBOMs SPDX/CycloneDX y licencias de terceros publicados por release |
 | 23 | [Marcas Registradas](TRADEMARKS.md) | Marcas de terceros mencionadas en la interfaz y su uso |
 | 24 | [Canales de instalación](install-channels.md) | Docker/systemd, PWA y Desktop — modo residente, autostart, suspensión y cierre por canal |
+| 25 | [Joidy Vault Format](vault-format.md) | Específación del formato del vault: frontmatter, secciones gestionadas, carpetas reservadas, `vault doctor` |
 
 ### Architecture Decision Records
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 25 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
+| 26 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
 
 ---
 

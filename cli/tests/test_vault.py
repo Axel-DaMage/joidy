@@ -242,3 +242,71 @@ def test_vault_init_repo_org_and_no_auto_push(invoke, api):
 def test_vault_init_repo_requires_name_non_tty(invoke):
     result = invoke("vault", "init-repo", stdin="")
     assert result.exit_code == 2
+
+
+# ─── vault doctor (#2496) ────────────────────────────────────────────────────
+
+DOCTOR_RESP = {
+    "status": "ok",
+    "vault_path": "/vault",
+    "folders": [
+        {
+            "name": "inbox",
+            "setting": "system_config:vault_inbox_folder",
+            "configured": None,
+            "resolved": "0 - Inbox",
+            "valid": True,
+            "exists": True,
+        }
+    ],
+    "files": {
+        "markdown_total": 3,
+        "watcher_importable": 2,
+        "skipped_hidden": 0,
+        "skipped_symlink": 0,
+        "skipped_non_regular": 0,
+        "skipped_oversized": 0,
+        "skipped_generated": 1,
+        "managed": 1,
+        "unreadable": 0,
+    },
+    "issues": [],
+    "issue_count": 0,
+    "issues_truncated": False,
+}
+
+
+def test_vault_doctor_ok(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=DOCTOR_RESP)
+    result = invoke("vault", "doctor", "--json")
+    assert result.exit_code == 0, combined(result)
+    req = api.records[-1]
+    assert req.method == "GET"
+    assert req.url.path == "/vault/doctor"
+    assert output_json(result)["files"]["watcher_importable"] == 2
+
+
+def test_vault_doctor_warn_exits_nonzero_but_emits(invoke, api):
+    warn_resp = {
+        **DOCTOR_RESP,
+        "status": "warn",
+        "issues": [{"severity": "warn", "code": "unmarked_managed_sections", "path": "stray.md", "detail": "x"}],
+        "issue_count": 1,
+    }
+    api.respond["fn"] = lambda req: httpx.Response(200, json=warn_resp)
+    result = invoke("vault", "doctor", "--json")
+    assert result.exit_code == 1
+    # The report is still emitted for agents/scripts to inspect.
+    assert output_json(result)["issues"][0]["code"] == "unmarked_managed_sections"
+
+
+def test_vault_doctor_no_vault_exits_nonzero(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json={**DOCTOR_RESP, "status": "no_vault"})
+    result = invoke("vault", "doctor")
+    assert result.exit_code == 1
+
+
+def test_vault_doctor_error_propagates(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(503, json={"detail": "Vault not ready"})
+    result = invoke("vault", "doctor")
+    assert result.exit_code != 0

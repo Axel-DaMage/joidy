@@ -658,3 +658,38 @@ def restore_goals(
         token=token,
     )
     flags.emit(client_mod.call(flags.client(), "POST", "/vault/restore-goals"))
+
+
+@vault_app.command("doctor")
+def doctor(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Validate the configured vault against the Joidy vault format spec (#2496).
+
+    Runs the same checks as GET /vault/doctor: managed-folder resolution,
+    orphan joidy_managed/joidy_generated markers and managed sections, and
+    watcher-importable file counts. Emits the full report; exits 0 only when
+    status is "ok" — "warn" (issues found) and "no_vault" (not configured)
+    exit 1.
+    """
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    report = client_mod.call(flags.client(), "GET", "/vault/doctor")
+    flags.emit(report)
+    if isinstance(report, dict) and report.get("status") != "ok":
+        raise typer.Exit(output.EXIT_ERROR)
