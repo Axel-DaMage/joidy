@@ -172,6 +172,29 @@ jobs:
           }
           "tauri-args=$tauriArgs" >> $env:GITHUB_OUTPUT
 
+      # tauri-action v1 rewrites name+body of any published release it finds by
+      # tagName (getOrCreateRelease → updateRelease with an empty releaseBody),
+      # which wiped the canonical notes release.yml writes — v2.6.0/v2.6.1
+      # shipped titled "Joidy Desktop …" with empty bodies. Resolving the
+      # release ID up front and passing releaseId instead of tagName makes the
+      # action upload assets only, never touching release metadata.
+      - name: Resolve release target
+        id: release-target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          TAG_NAME="${TAG_NAME#refs/tags/}"
+          if [ -n "$TAG_NAME" ] && RELEASE_ID=$(gh release view "$TAG_NAME" --json databaseId --jq .databaseId 2>/dev/null); then
+            echo "release ${TAG_NAME} exists (id ${RELEASE_ID}) — will upload by releaseId"
+            echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+            echo "tag_name=" >> "$GITHUB_OUTPUT"
+          else
+            echo "no existing release for '${TAG_NAME:-<none>}' — tauri-action will create/find it by tag"
+            echo "release_id=" >> "$GITHUB_OUTPUT"
+            echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build bundles and upload to release
         uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
@@ -185,10 +208,14 @@ jobs:
         with:
           projectPath: desktop
           args: ${{ steps.windows-signing.outputs.tauri-args || steps.desktop-config.outputs.tauri-args }}
-          # Empty TAG_NAME falls back to the app version in tauri.conf.json
-          # inside the action (new draft release — dispatch smoke tests only).
-          tagName: ${{ env.TAG_NAME }}
-          releaseName: Joidy Desktop ${{ env.TAG_NAME }}
+          # releaseId (resolved above) makes the action upload assets only.
+          # tagName is passed only when no release exists yet, so tauri-action
+          # creates it (dispatch smoke tests) — give it the canonical
+          # 'Joidy <tag>' name and let GitHub generate the notes.
+          tagName: ${{ steps.release-target.outputs.tag_name }}
+          releaseId: ${{ steps.release-target.outputs.release_id }}
+          releaseName: Joidy ${{ env.TAG_NAME }}
+          generateReleaseNotes: 'true'
           prerelease: ${{ env.PRERELEASE }}
           # NSIS setup.exe is the preferred Windows updater artifact (MSI is
           # still uploaded to the release for manual installs).
