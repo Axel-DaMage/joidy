@@ -57,6 +57,12 @@ services:
       # every /config request fails.
       - ${JOIDY_ENV_FILE:-./.env}:/app/.env
       - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault
+      # Persistent file logs (#2553): api/logging_config.py writes
+      # data/logs/api.log (rotated, 5x5MB) under WORKDIR=/app — this mounts
+      # the same shared log dir as worker's (#1720) so api.log, worker.log
+      # and ai-service.log all land in ${JOIDY_DATA_DIR:-./data}/logs and the
+      # /diagnostics/logs endpoint can tail them.
+      - ${JOIDY_DATA_DIR:-./data}/logs:/app/data/logs
       # The container engine socket is NOT mounted by default (#1278): it
       # grants full daemon control (effectively host root) to any code exec
       # inside this container. Power management from Settings → Servicios is
@@ -110,6 +116,9 @@ services:
     volumes:
       - ${JOIDY_DATA_DIR:-./data}/db:/data/db
       - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
+      # Persistent file logs (#2553): ai-service/logging_config.py writes
+      # /data/logs/ai-service.log — same shared mount as worker (#1720).
+      - ${JOIDY_DATA_DIR:-./data}/logs:/data/logs
     environment:
       - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-joidy}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-joidy}
       - APP_ENV=${APP_ENV:-production}

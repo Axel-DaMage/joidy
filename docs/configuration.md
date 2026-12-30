@@ -364,6 +364,7 @@ Genera el par de claves con `npx web-push generate-vapid-keys`:
 | `UPLOAD_MAX_IMAGE_BYTES` | `10485760` (10 MB) | Tamaño máximo en bytes permitido para subidas de imágenes. |
 | `UPLOAD_MAX_FILE_BYTES` | `52428800` (50 MB) | Tamaño máximo en bytes permitido para subidas de archivos generales. |
 | `LOG_DIR` | `data/logs` | Directorio de logs de aplicación dentro del contenedor `api`. |
+| `LOG_LEVEL` | `INFO` | Verbosidad del log del backend (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). También ajustable en caliente desde Settings → Developer (#2553). |
 | `XP_TABLE_JSON` | *(tabla interna)* | Objeto JSON que sobrescribe premios de XP por evento (p. ej. `{"note_created":10,"note_edited":5,"daily_activity":15,"goal_completed":50}`); se fusiona sobre `DEFAULT_XP_TABLE` en `api/services/gamification_engine.py`. |
 | `EMBEDDING_RETRY_MAX_ATTEMPTS` | `8` | Reintentos máximos del pipeline de embeddings antes de mover un fallo a dead-letter. |
 | `EMBEDDING_RETRY_BASE_SECONDS` | `60` | Espera base en segundos entre reintentos de embeddings. |

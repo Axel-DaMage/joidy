@@ -26,6 +26,7 @@ from routers import (
     calendar_tasks,
     collaboration,
     config,
+    diagnostics,
     export,
     focus,
     folders,
@@ -570,6 +571,11 @@ app.include_router(analytics.router, dependencies=[Depends(get_current_user)])
 app.include_router(sync.router, dependencies=[Depends(get_current_user)])
 app.include_router(user_settings.router, dependencies=[Depends(get_current_user)])
 app.include_router(upload.router, dependencies=[Depends(get_current_user)])
+# /diagnostics (#2553): Settings → Developer utilities — whitelisted file-log
+# tails, the redacted diagnostics bundle, agent context and log-level control.
+# JWT-gated like the rest of the API; reads are confined to the mounted log
+# dir, no docker socket.
+app.include_router(diagnostics.router, dependencies=[Depends(get_current_user)])
 # /vault/files/* serves vault attachments (#2495) and authenticates itself:
 # rendered <img>/<a> embeds cannot send Authorization headers, so the handler
 # accepts Bearer or ?token= exactly like the /uploads mount below. It must NOT

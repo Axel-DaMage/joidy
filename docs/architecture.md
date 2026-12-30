@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/routers/integrations/`), lo que equivale a **44 sitios de llamada `app.include_router(...)`** (43 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`).
+La API registra **39 módulos de routers** (33 en `api/routers/` + 6 en `api/routers/integrations/`), lo que equivale a **45 sitios de llamada `app.include_router(...)`** (44 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -212,6 +212,7 @@ La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/rou
 | `push` | `/push` | `get_current_user` | Suscripciones y envíos Web Push (VAPID) |
 | `upload` | `/upload` | `get_current_user` | Subida validada de imágenes y archivos |
 | `user_settings` | `/user-settings` | `get_current_user` | Preferencias del usuario |
+| `diagnostics` | `/diagnostics` | `get_current_user` | Logs de servicios, bundle de diagnósticos redactado, contexto de agente y nivel de log (#2553) |
 | `system` | `/system/power` | `get_current_user` | Gestión de energía de contenedores (`router` si `POWER_MANAGEMENT_ENABLED=true`, si no `disabled_router`) |
 | `websocket` | `/ws` | Subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`) | Eventos en tiempo real |
 | `obsidian` | `/webhook/obsidian` | `OBSIDIAN_WEBHOOK_SECRET` o JWT | Webhooks desde Obsidian |
@@ -240,9 +241,9 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 32 routers + 6 de integraciones
+├── routers/                     # 33 routers + 6 de integraciones
 │   ├── achievements.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
-│   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
+│   ├── collaboration.py, config.py, diagnostics.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, obsidian.py,
 │   ├── personal_streaks.py, planning.py, push.py, ritual.py, shortlist.py,
@@ -255,12 +256,12 @@ api/
 │       ├── google.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 55 módulos de lógica de negocio + email_providers/
+├── services/                    # 56 módulos de lógica de negocio + email_providers/
 │   ├── auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
-│   ├── sync_service.py, sanitizer.py, http_client.py, ...
+│   ├── sync_service.py, sanitizer.py, http_client.py, diagnostics_service.py, ...
 │   └── email_providers/         # base.py, gmail.py
 ├── models/                      # 26 módulos SQLAlchemy ORM (42 tablas)
 ├── alembic/

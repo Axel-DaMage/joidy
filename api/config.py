@@ -73,6 +73,11 @@ class Settings(BaseSettings):
 
     # Logging
     log_dir: str = "data/logs"
+    # Backend log verbosity (Settings → Developer, #2553). Applied to the
+    # root logger at startup by logging_config.setup_logging and mutable at
+    # runtime via POST /diagnostics/log-level; unknown values fall back to
+    # INFO rather than failing boot.
+    log_level: str = "INFO"
 
     # Web Push (VAPID) for real push notifications
     vapid_private_key: str = ""
