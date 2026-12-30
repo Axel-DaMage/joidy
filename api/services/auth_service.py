@@ -195,18 +195,33 @@ def _create_token(
         claims["username"] = username
     if token_type == TOKEN_TYPE_REFRESH:
         claims["jti"] = jti or secrets.token_urlsafe(16)
-        if family_id:
-            claims["fam"] = family_id
+    if family_id:
+        # ``fam`` on refresh tokens traces the rotation chain; on access
+        # tokens it lets GET /auth/sessions flag the caller's own family
+        # (#2588).
+        claims["fam"] = family_id
     return jwt.encode(claims, secret, algorithm=ALGORITHM)
 
 
-def create_access_token(user_id: int, username: str = "user", role: str = "admin") -> str:
-    """Create a short-lived JWT access token (#1285)."""
+def create_access_token(
+    user_id: int,
+    username: str = "user",
+    role: str = "admin",
+    family_id: str | None = None,
+) -> str:
+    """Create a short-lived JWT access token (#1285).
+
+    ``family_id`` carries the session's refresh-token family into the ``fam``
+    claim so the sessions API can mark which listed family the calling
+    credential belongs to (#2588); tokens minted outside a session flow leave
+    it unset.
+    """
     return _create_token(
         user_id,
         username,
         TOKEN_TYPE_ACCESS,
         timedelta(minutes=settings.access_token_expire_minutes),
+        family_id=family_id,
         role=role,
     )
 

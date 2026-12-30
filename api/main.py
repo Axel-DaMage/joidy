@@ -41,6 +41,7 @@ from routers import (
     planning,
     push,
     ritual,
+    sessions,
     shortlist,
     skills,
     stats,
@@ -622,6 +623,11 @@ app.include_router(vault_webhook.deprecated_router)
 # at the endpoint level (#1132).
 app.include_router(telegram.router)
 app.include_router(auth.router)
+# Sessions API (#2588): self-service routes are JWT-protected at router level;
+# the admin revocation route enforces its own role check per endpoint
+# (per-route auth, like telegram/google).
+app.include_router(sessions.router, dependencies=[Depends(get_current_user)])
+app.include_router(sessions.admin_router)
 app.include_router(export.router, dependencies=[Depends(get_current_user)])
 app.include_router(stats.router, dependencies=[Depends(get_current_user)])
 app.include_router(analytics.router, dependencies=[Depends(get_current_user)])
