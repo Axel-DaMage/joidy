@@ -34,6 +34,19 @@ _LLM_FALLBACK_MODELS = {
     "ollama": _OLLAMA_LLM_FALLBACK_MODEL,
 }
 
+# Tool-calling transport per provider (#2549): "native" = real function
+# calling, "json_mode" = prompted-contract fallback in BaseLLMClient. Surfaced
+# in GET /providers so the api/frontends can tell a degraded chain member
+# from a native one.
+LLM_TOOL_CAPABILITIES: dict[str, str] = {
+    "gemini": "native",
+    "openai": "native",
+    "anthropic": "native",
+    "openrouter": "native",
+    "cohere": "json_mode",
+    "ollama": "json_mode",
+}
+
 
 class ClientFactory:
     """Factory for creating LLM and embedding clients based on model configuration.

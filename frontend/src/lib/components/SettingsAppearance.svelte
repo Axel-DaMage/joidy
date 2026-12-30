@@ -12,19 +12,16 @@
   import { CLOCK_STYLES } from '$lib/utils/clock';
   import { locale as localeStore, setLocale } from '$lib/stores/locale';
   import { t } from 'svelte-i18n';
-  import { mapToSupportedLocale, type SupportedLocale } from '$lib/i18n';
+  import {
+    LANGUAGE_OPTIONS,
+    mapToSupportedLocale,
+    type SupportedLocale,
+  } from '$lib/i18n';
 
   const ICON_PACKS: { value: IconPack; label: string }[] = $derived([
     { value: 'lucide', label: $t('settings.iconPackDefault') },
     { value: 'phosphor', label: 'Phosphor' },
   ]);
-
-  // Language selector options (#370). The store holds the full BCP-47 tag
-  // (e.g. "es-CL"); we map it to a supported base locale for the dropdown.
-  const LANGUAGE_OPTIONS: { value: SupportedLocale; label: string }[] = [
-    { value: 'es', label: 'Español' },
-    { value: 'en', label: 'English' },
-  ];
 
   const currentLocale = $derived(mapToSupportedLocale($localeStore));
 

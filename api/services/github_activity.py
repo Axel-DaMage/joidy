@@ -17,6 +17,7 @@ Results are cached in-process for ``CACHE_TTL`` seconds so opening the page
 repeatedly does not burn the GitHub rate limit.
 """
 
+import asyncio
 import logging
 import statistics
 import time
@@ -45,6 +46,13 @@ EVENT_BUCKET = {
 }
 
 _cache: dict[str, tuple[float, dict]] = {}
+# In-flight coalescing (#2276): concurrent /analytics hits during a cache
+# miss must share ONE upstream fetch — each miss otherwise re-runs the whole
+# GraphQL + events fan-out against GitHub's rate limit. Tasks are paired
+# with their owning loop because asyncio tasks are loop-bound: an entry left
+# by a closed loop (``asyncio.run`` callers, tests) must never be awaited
+# from another loop.
+_in_flight: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Task[dict]]] = {}
 
 _CONTRIB_FIELDS = (
     "totalCommitContributions totalPullRequestContributions totalIssueContributions totalPullRequestReviewContributions"
@@ -360,9 +368,31 @@ async def fetch_weekly_activity(today: date | None = None) -> dict | None:
         return None
     login_hint = settings.github_username or "token"
     cached = _cache.get(login_hint)
-    now = time.monotonic()
-    if cached and now - cached[0] < CACHE_TTL:
+    if cached and time.monotonic() - cached[0] < CACHE_TTL:
         return cached[1]
+    loop = asyncio.get_running_loop()
+    flight = _in_flight.get(login_hint)
+    if flight is not None and flight[0] is loop:
+        # A refresh for this account is already in flight on this loop:
+        # share its result instead of duplicating the upstream fan-out
+        # (#2276). shield() keeps one caller's cancellation from killing
+        # the shared fetch for the others.
+        return await asyncio.shield(flight[1])
+    task = asyncio.create_task(_refresh_weekly_activity(login_hint, cached, today))
+    _in_flight[login_hint] = (loop, task)
+    try:
+        return await asyncio.shield(task)
+    finally:
+        if _in_flight.get(login_hint, (None, None))[1] is task:
+            del _in_flight[login_hint]
+
+
+async def _refresh_weekly_activity(login_hint: str, cached: tuple[float, dict] | None, today: date | None) -> dict:
+    """One upstream refresh behind ``fetch_weekly_activity``'s coalescing.
+
+    ``cached`` is the expired entry kept for the stale-on-failure fallback.
+    """
+    now = time.monotonic()
     now_dt = datetime.now(UTC)
     today = today or now_dt.date()
     result: dict | None = None

@@ -89,6 +89,20 @@ class Settings(BaseSettings):
     # Internal auth: shared secret for API → ai-service communication
     internal_secret: str = ""
 
+    # Agent tool-calling layer (#2549): tool executions call back into the
+    # api's /internal/agent-tools endpoints — the api is the only path to the
+    # DB/vault. api_base_url defaults to the compose-network service name;
+    # unlike provider base URLs, http:// is expected here (trusted internal
+    # boundary, not egress).
+    api_base_url: str = "http://api:8000"
+    # Hard caps — a runaway agent can never exceed these regardless of the
+    # request payload.
+    agent_max_iterations: int = 8
+    agent_max_tool_calls_per_turn: int = 4
+    agent_timeout_seconds: float = 60.0
+    agent_tool_timeout_seconds: float = 15.0
+    agent_tool_result_max_chars: int = 8000
+
     # CORS
     cors_allowed_origins: str = ""
 

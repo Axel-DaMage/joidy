@@ -10,6 +10,7 @@ available — the probe below is cached for a short TTL, so installing a key
 or fixing a base URL takes effect without a restart.
 """
 
+import asyncio
 import logging
 import time
 
@@ -20,20 +21,45 @@ logger = logging.getLogger(__name__)
 
 _HEALTH_TTL_SECONDS = 60.0
 _health_cache: tuple[dict | None, float] | None = None
+# In-flight coalescing (#2276): concurrent TTL misses must share a single
+# /health probe instead of each firing a duplicate request. The task is
+# paired with its owning loop because asyncio tasks are loop-bound — an
+# entry left by a closed loop (``asyncio.run`` callers, tests) must never
+# be awaited from another loop.
+_health_in_flight: tuple[asyncio.AbstractEventLoop, asyncio.Task[dict]] | None = None
 
 
 def reset_ai_health_cache() -> None:
     """Drop the cached ai-service /health body — testing hook."""
-    global _health_cache
+    global _health_cache, _health_in_flight
     _health_cache = None
+    _health_in_flight = None
 
 
 async def ai_service_health() -> dict:
     """Fetch (cached) the ai-service /health body; ``{}`` when unreachable."""
-    global _health_cache
+    global _health_in_flight
     now = time.monotonic()
     if _health_cache is not None and now - _health_cache[1] < _HEALTH_TTL_SECONDS:
         return _health_cache[0] or {}
+    loop = asyncio.get_running_loop()
+    if _health_in_flight is not None and _health_in_flight[0] is loop:
+        # A probe is already running on this loop — share its result rather
+        # than firing a duplicate /health request. shield() keeps one
+        # caller's cancellation from killing the shared probe.
+        return await asyncio.shield(_health_in_flight[1])
+    task = asyncio.create_task(_probe_health())
+    _health_in_flight = (loop, task)
+    try:
+        return await asyncio.shield(task)
+    finally:
+        if _health_in_flight is not None and _health_in_flight[1] is task:
+            _health_in_flight = None
+
+
+async def _probe_health() -> dict:
+    """Single upstream /health probe behind ``ai_service_health``'s gate."""
+    global _health_cache
     body: dict | None = None
     try:
         async with http_client(timeout=3.0) as client:
@@ -42,7 +68,7 @@ async def ai_service_health() -> dict:
                 body = r.json()
     except Exception:
         logger.warning("[ai] ai-service health check failed, assuming unavailable", exc_info=True)
-    _health_cache = (body, now)
+    _health_cache = (body, time.monotonic())
     return body or {}
 
 
