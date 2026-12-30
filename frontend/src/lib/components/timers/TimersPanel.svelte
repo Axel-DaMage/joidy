@@ -85,7 +85,8 @@
 
   const pomodoroActive = $derived($pomodoroRunning || $pomodoroSecondsLeft < $pomodoroTotalSec);
 
-  // Finished first (they need an answer), then whatever ends soonest.
+  // The strip renders in insertion order so cards never jump around when one
+  // is selected or as countdowns tick (#2486).
   const countdowns = $derived.by(() => {
     const list: Countdown[] = $timers.map((timer) => ({
       key: timer.id,
@@ -104,11 +105,17 @@
         status: $pomodoroRunning ? 'running' : 'paused',
       });
     }
-    return list.sort(
-      (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.remainingMs - b.remainingMs
-    );
+    return list;
   });
-  const featured = $derived(countdowns.find((c) => c.key === selectedKey) ?? countdowns[0] ?? null);
+  // With nothing selected, surface the most actionable countdown — finished
+  // first (they need an answer), then whatever ends soonest. A copy is sorted
+  // so the strip keeps its insertion order.
+  const defaultFeatured = $derived(
+    [...countdowns].sort(
+      (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.remainingMs - b.remainingMs
+    )[0] ?? null
+  );
+  const featured = $derived(countdowns.find((c) => c.key === selectedKey) ?? defaultFeatured);
   const others = $derived(countdowns.filter((c) => c !== featured));
 
   // The dial gives way when the panel gets shorter (options open, small
