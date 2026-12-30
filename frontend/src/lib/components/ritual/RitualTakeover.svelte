@@ -19,10 +19,13 @@
 
   import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import {
     api,
     type CalendarTask,
     type Goal,
+    type Note,
     type RitualInboxItem,
     type RitualShortlist,
   } from '$lib/api';
@@ -40,9 +43,18 @@
     dismissTakeover,
     refreshRitual,
     ritualSession,
+    ritualTakeoverOpen,
   } from '$lib/stores/ritual';
   import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
+  import {
+    formatDailyDateKey,
+    getTodayKey,
+    isDailyNoteDateFormat,
+    DEFAULT_DAILY_NOTE_DATE_FORMAT,
+  } from '$lib/utils/clock';
+  import { openDaily, resolveManagedFolder } from '$lib/utils/notesPage';
+  import { dailyNotesConfigured } from '$lib/stores/notesUi';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import StepCloseYesterday from './StepCloseYesterday.svelte';
   import StepCheckin from './StepCheckin.svelte';
@@ -50,6 +62,8 @@
   import StepChoose from './StepChoose.svelte';
   import StepSchedule from './StepSchedule.svelte';
   import StepLaunch from './StepLaunch.svelte';
+  import StepDailyNote from './StepDailyNote.svelte';
+  import StepEmails from './StepEmails.svelte';
   import { IMPLEMENTED_STEP_IDS } from './steps';
   import {
     applicableSteps,
@@ -96,6 +110,9 @@
     calendarAvailable: false,
     scheduledGoalIds: new Set<number>(),
     orderedGoalIds: [],
+    // `emails` auto-skips unless the probe below upgrades this to `true`
+    // (#2513); an unreachable endpoint keeps the pessimistic default.
+    gmailConnected: false,
   });
 
   // Entity data the steps render / mutate.
@@ -105,6 +122,14 @@
   let shortlist = $state<RitualShortlist | null>(null);
   let shortlistFailed = $state(false);
   let templateNotes = $state<{ id: number; title: string }[]>([]);
+
+  // `daily_note`/`emails` orientation data (#2513): today's daily note row
+  // when it exists (generated daily files are never imported — `openDaily`
+  // is the fallback), daily-notes readiness, and the Gmail mailbox the
+  // `emails` step links to.
+  let dailyNote = $state<Note | null>(null);
+  let dailyNoteConfigured = $state(false);
+  let gmailAccount = $state<string | null>(null);
 
   let carryOver = $state(true);
   // Routine-template picks captured inside the locked calendar (schedule
@@ -220,13 +245,16 @@
   // `/ritual/shortlist` 404 → top active goals by priority; no calendar
   // integration → ordering mode.)
   async function loadContext(): Promise<void> {
-    const [inboxRes, shortlistRes, goalsRes, calRes, notesRes] = await Promise.allSettled([
-      api.ritual.inbox(),
-      api.ritual.shortlist(),
-      api.goals.list(undefined, undefined, undefined, { silent: true }),
-      api.google.calendarStatus(),
-      api.notes.list(),
-    ]);
+    const [inboxRes, shortlistRes, goalsRes, calRes, notesRes, configRes, gmailRes] =
+      await Promise.allSettled([
+        api.ritual.inbox(),
+        api.ritual.shortlist(),
+        api.goals.list(undefined, undefined, undefined, { silent: true }),
+        api.google.calendarStatus(),
+        api.notes.list(),
+        api.config.get(),
+        api.gmail.status(),
+      ]);
     void loadMood();
 
     if (inboxRes.status === 'fulfilled') {
@@ -268,6 +296,56 @@
       templateNotes = notesRes.value
         .filter((n) => n.source_path?.startsWith(`${folder}/`))
         .map((n) => ({ id: n.id, title: n.title }));
+    }
+
+    // `daily_note` data (#2513): resolve today's note row the same way the
+    // notes page builds the path — persisted folder through the backend's
+    // safe-default policy + the configured filename preset (#2481/#2482).
+    // The filename belongs to the cutoff-aware ritual day (`ritual_day`,
+    // same source `write_daily` uses) — not wall-clock today. Stored
+    // `source_path`s live on the canonical vault domain, so match on the
+    // `<folder>/<file>.md` tail rather than an absolute prefix.
+    if (configRes.status === 'fulfilled') {
+      const cfg = configRes.value;
+      dailyNoteConfigured = Boolean(
+        cfg.obsidian_vault_path?.trim() && cfg.daily_notes_folder?.trim()
+      );
+      const dailyFolder = resolveManagedFolder(cfg.daily_notes_folder, 'Diario');
+      const dateFormat = isDailyNoteDateFormat(cfg.daily_notes_date_format)
+        ? cfg.daily_notes_date_format
+        : DEFAULT_DAILY_NOTE_DATE_FORMAT;
+      const isoDay = ctx.session?.ritual_day ?? getTodayKey();
+      const dayKey = formatDailyDateKey(isoDay, dateFormat);
+      const tail = `${dailyFolder}/${dayKey}.md`;
+      if (notesRes.status === 'fulfilled') {
+        dailyNote =
+          notesRes.value.find((n) => {
+            const sp = (n.source_path ?? '').replace(/\\/g, '/');
+            return sp === tail || sp.endsWith(`/${tail}`);
+          }) ?? null;
+      }
+    }
+
+    // `emails` data (#2513): silent-fail like the other optional
+    // integrations — a missing/old backend keeps `gmailConnected: false`
+    // and the step auto-skips. The unread badge is best-effort: labels
+    // 404 on pre-#2090 backends, which leaves `gmailUnread` unset and the
+    // step degrades to a generic prompt.
+    if (gmailRes.status === 'fulfilled' && gmailRes.value.connected) {
+      ctx.gmailConnected = true;
+      gmailAccount =
+        gmailRes.value.accounts.find((a) => a.is_active)?.email_address ??
+        gmailRes.value.accounts[0]?.email_address ??
+        null;
+      try {
+        const labels = await api.gmail.labels();
+        ctx.gmailUnread =
+          labels.find((l) => l.id === 'INBOX')?.messages_unread ??
+          labels.find((l) => l.id === 'UNREAD')?.messages_unread ??
+          null;
+      } catch (e) {
+        logger.warn('[ritual] gmail labels probe failed:', e);
+      }
     }
 
     ctx.inboxRemaining = inboxItems.length;
@@ -502,6 +580,37 @@
     } finally {
       advancing = false;
     }
+  }
+
+  // ── Deep-link steps (#2513) ──────────────────────────────────────────────
+  // The takeover is a hard lock — no route is reachable while the session is
+  // actionable, so the daily-note/Gmail deep-links are the escape valve the
+  // epic describes: finish the route in its resolved plan mode (`open` for
+  // light/decide_later; `auto` → `open` for admin's orientation head) and
+  // only then navigate. If `finish()` fails the takeover stays on screen
+  // and the navigation never happens.
+
+  /** Today's daily note: existing row → the note editor; none yet → the
+   * notes page's `openDaily` composer bound to the daily path (generated
+   * daily files are never imported into the notes table). */
+  async function openDailyNote(): Promise<void> {
+    await finish();
+    if (get(ritualTakeoverOpen)) return;
+    if (dailyNote) {
+      await goto(resolve(`/notes?id=${dailyNote.id}`));
+      return;
+    }
+    // `openDaily` gates on `dailyNotesConfigured` — seed it from the probe
+    // result: when unconfigured it detours to Settings (now reachable).
+    dailyNotesConfigured.set(dailyNoteConfigured);
+    await goto(resolve('/notes'));
+    await openDaily();
+  }
+
+  async function openGmail(): Promise<void> {
+    await finish();
+    if (get(ritualTakeoverOpen)) return;
+    await goto(resolve('/gmail'));
   }
 
   async function confirmSkip(): Promise<void> {
@@ -780,6 +889,18 @@
               <StepLaunch {primaryGoal} secondaryCount={ctx.secondaryGoalIds.length}
                 blockCount={ctx.scheduledGoalIds.size} {lightTaskIds} bind:focusMins
                 {primaryTemplateTitle} />
+            {:else if currentStep.id === 'daily_note'}
+              <StepDailyNote
+                note={dailyNote}
+                configured={dailyNoteConfigured}
+                onOpen={openDailyNote}
+              />
+            {:else if currentStep.id === 'emails'}
+              <StepEmails
+                unread={ctx.gmailUnread ?? null}
+                account={gmailAccount}
+                onOpen={openGmail}
+              />
             {/if}
           </div>
         {/key}

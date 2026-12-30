@@ -51,9 +51,16 @@ export interface RitualContext {
   /** Step ids with a UI implementation registered (the takeover fills this
    * from its component map). `undefined` — tests and headless callers —
    * means "every step renders". Steps whose component has not landed yet
-   * (sibling issues #2512 `goals_review`, #2513 `daily_note` + `emails`)
-   * auto-skip (#2511). */
+   * (sibling issue #2512 `goals_review`) auto-skip (#2511). */
   implementedSteps?: ReadonlySet<RitualStepId>;
+  /** Gmail integration probe (#2513): `true` only after the takeover's
+   * status call reports a connected mailbox; explicit `false` auto-skips
+   * the `emails` step; `undefined` — unprobed/headless ctx — stays
+   * optimistic, same policy as the other optional gates. */
+  gmailConnected?: boolean;
+  /** Unread inbox count rendered by the `emails` step badge;
+   * `null`/`undefined` = unknown (the step degrades to a generic prompt). */
+  gmailUnread?: number | null;
 }
 
 /** Chosen goals in display order: primary first, then secondaries. */
@@ -181,19 +188,22 @@ export const RITUAL_STEPS: RitualStepDef[] = [
     canContinue: () => true,
   },
   {
-    // 7 — daily note (#2511 registers the id; sibling issue #2513 builds the
-    // component). Same contract as `goals_review`.
+    // 7 — daily note (#2513): orientation + deep-link, never a gate. Same
+    // contract as `goals_review`.
     id: 'daily_note',
     index: 7,
     isApplicable: (ctx) => implemented('daily_note', ctx),
     canContinue: () => true,
   },
   {
-    // 8 — morning email triage (#2511 registers the id; sibling issue #2513
-    // builds the component). Same contract as `goals_review`.
+    // 8 — morning email triage (#2513). Pointless without a connected
+    // mailbox: an explicit `gmailConnected: false` probe result auto-skips
+    // it. An unprobed ctx (`undefined`) stays optimistic so headless
+    // callers keep the same "everything applies" fallback the other
+    // optional gates use.
     id: 'emails',
     index: 8,
-    isApplicable: (ctx) => implemented('emails', ctx),
+    isApplicable: (ctx) => implemented('emails', ctx) && ctx.gmailConnected !== false,
     canContinue: () => true,
   },
 ];
