@@ -12,6 +12,7 @@ import logging
 import uuid
 
 import httpx
+import task_status
 from config import settings
 from logging_config import set_correlation_id
 
@@ -94,4 +95,5 @@ async def calendar_sync_loop() -> None:
     """Trigger a Google Calendar sync periodically (first run after one interval)."""
     while True:
         await asyncio.sleep(settings.calendar_sync_interval)
+        task_status.record_activity("calendar_sync")  # #2306 — loop progress
         await _run_sync_with_retry()

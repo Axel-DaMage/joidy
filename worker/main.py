@@ -16,7 +16,7 @@ from typing import Any
 
 from logging_config import setup_logging
 from metrics_server import set_main_loop, start_metrics_server
-from task_status import mark_crashed, mark_stopped, record_activity, record_start
+from task_status import mark_crashed, mark_stopped, record_start
 from tasks.calendar_sync import calendar_sync_loop
 from tasks.joidy_daily_writer import schedule_daily_writes
 from watchers.git_sync_watcher import watch_git_sync
@@ -25,7 +25,6 @@ from watchers.vault_watcher import shutdown_event, watch_vault
 logger = logging.getLogger(__name__)
 
 SHUTDOWN_TIMEOUT = 15.0
-HEARTBEAT_INTERVAL = 30.0
 
 # Restart policy for crashed background tasks (#815). A cold-start race
 # (e.g. the API still running migrations) used to crash vault_watcher once
@@ -52,13 +51,6 @@ def request_shutdown() -> None:
         _shutdown_requested.set()
 
 
-async def _heartbeat(name: str) -> None:
-    """Refresh the last-seen-alive timestamp for ``name`` while it runs."""
-    while True:
-        record_activity(name)
-        await asyncio.sleep(HEARTBEAT_INTERVAL)
-
-
 async def _supervise(name: str, coro_factory: Callable[[], Coroutine[Any, Any, Any]]) -> None:
     """Run a background task with restart-on-crash semantics.
 
@@ -77,74 +69,74 @@ async def _supervise(name: str, coro_factory: Callable[[], Coroutine[Any, Any, A
     the counter and backoff reset before the next failure is tallied
     (#2304). Clean completion exits immediately; ``CancelledError``
     (graceful shutdown) propagates.
+
+    ``last_activity`` is stamped only by the task itself via
+    ``task_status.record_activity`` at real progress points (#2306) — a
+    free-running supervisor heartbeat kept the timestamp fresh even for a
+    task deadlocked on a queue/lock/subprocess, making ``/health`` blind
+    to stalls. ``record_start`` stamps (re)start time as the baseline.
     """
     record_start(name)
-    heartbeat = asyncio.create_task(_heartbeat(name), name=f"{name}_heartbeat")
     restarts = 0
     backoff = INITIAL_BACKOFF
-    try:
-        while True:
-            started_at = time.monotonic()
-            try:
-                await coro_factory()
-                # Clean exit — task finished on its own. No restart.
+    while True:
+        started_at = time.monotonic()
+        try:
+            await coro_factory()
+            # Clean exit — task finished on its own. No restart.
+            return
+        except asyncio.CancelledError:
+            mark_stopped(name)
+            raise
+        except Exception as exc:
+            uptime = time.monotonic() - started_at
+            if uptime >= STABILITY_WINDOW and restarts:
+                # Task ran healthy past the stability window — this is a
+                # fresh incident, not a consecutive crash (#2304).
+                logger.info(
+                    "[worker] Task %s ran stable for %.1fs — resetting restart counter (%d → 0)",
+                    name,
+                    uptime,
+                    restarts,
+                )
+                restarts = 0
+                backoff = INITIAL_BACKOFF
+            if restarts >= MAX_RESTARTS:
+                logger.exception(
+                    "[worker] Task %s crashed %d times in a row; giving up",
+                    name,
+                    restarts + 1,
+                )
+                mark_crashed(name, exc)
                 return
+            restarts += 1
+            # Exception type only: str(exc)/tracebacks can embed request
+            # URLs and paths (#1299). The give-up path below still logs a
+            # full traceback — a permanently broken task needs it, and
+            # supervise-level exceptions cannot carry vault filenames
+            # (no source_path params in rebuild/sync endpoint URLs).
+            logger.warning(
+                "[worker] Task %s crashed (%d/%d): %s — restarting in %.1fs",
+                name,
+                restarts,
+                MAX_RESTARTS,
+                type(exc).__name__,
+                backoff,
+            )
+            # Do NOT mark crashed during retry — only mark it after
+            # MAX_RESTARTS consecutive failures (above). Marking crashed
+            # here would make /health oscillate between 200/503 during
+            # the backoff window, and the Docker healthcheck (10s
+            # interval, 5 retries) could catch a 503 snapshot and mark
+            # the container unhealthy while it is actively recovering
+            # — defeating the purpose of the retry (#815).
+            try:
+                await asyncio.sleep(backoff)
             except asyncio.CancelledError:
                 mark_stopped(name)
                 raise
-            except Exception as exc:
-                uptime = time.monotonic() - started_at
-                if uptime >= STABILITY_WINDOW and restarts:
-                    # Task ran healthy past the stability window — this is a
-                    # fresh incident, not a consecutive crash (#2304).
-                    logger.info(
-                        "[worker] Task %s ran stable for %.1fs — resetting restart counter (%d → 0)",
-                        name,
-                        uptime,
-                        restarts,
-                    )
-                    restarts = 0
-                    backoff = INITIAL_BACKOFF
-                if restarts >= MAX_RESTARTS:
-                    logger.exception(
-                        "[worker] Task %s crashed %d times in a row; giving up",
-                        name,
-                        restarts + 1,
-                    )
-                    mark_crashed(name, exc)
-                    return
-                restarts += 1
-                # Exception type only: str(exc)/tracebacks can embed request
-                # URLs and paths (#1299). The give-up path below still logs a
-                # full traceback — a permanently broken task needs it, and
-                # supervise-level exceptions cannot carry vault filenames
-                # (no source_path params in rebuild/sync endpoint URLs).
-                logger.warning(
-                    "[worker] Task %s crashed (%d/%d): %s — restarting in %.1fs",
-                    name,
-                    restarts,
-                    MAX_RESTARTS,
-                    type(exc).__name__,
-                    backoff,
-                )
-                # Do NOT mark crashed during retry — only mark it after
-                # MAX_RESTARTS consecutive failures (above). Marking crashed
-                # here would make /health oscillate between 200/503 during
-                # the backoff window, and the Docker healthcheck (10s
-                # interval, 5 retries) could catch a 503 snapshot and mark
-                # the container unhealthy while it is actively recovering
-                # — defeating the purpose of the retry (#815).
-                try:
-                    await asyncio.sleep(backoff)
-                except asyncio.CancelledError:
-                    mark_stopped(name)
-                    raise
-                backoff = min(backoff * 2, MAX_BACKOFF)
-                record_start(name)
-    finally:
-        heartbeat.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await heartbeat
+            backoff = min(backoff * 2, MAX_BACKOFF)
+            record_start(name)
 
 
 async def main() -> None:

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import auth as shared_auth
 import httpx
+import task_status
 from config import settings
 from logging_config import get_correlation_id, set_correlation_id
 from watchfiles import Change, awatch
@@ -1202,6 +1203,10 @@ async def _consume_vault_events(
 ) -> None:
     _in_flight: set[asyncio.Task] = set()
     while True:
+        # Iteration advancement = progress (#2306): the 1s queue.get timeout
+        # keeps this ticking while idle; a deadlock in batch processing
+        # stops the stamp so /health can see the task is stuck.
+        task_status.record_activity("vault_watcher")
         if shutdown_event.is_set():
             # Graceful shutdown phase 2: stop taking new batches, but let any
             # in-flight writes finish (handled below) before returning.
@@ -1326,6 +1331,7 @@ async def watch_vault() -> None:
                     async for changes in awatch(str(vault_path)):
                         if shutdown_event.is_set():
                             break
+                        task_status.record_activity("vault_watcher")  # #2306 — producer progress
                         retry_delay = 1.0
                         attempt = 0
                         for change_type, path in changes:

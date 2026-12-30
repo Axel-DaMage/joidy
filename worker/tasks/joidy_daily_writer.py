@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import auth as shared_auth
 import httpx
+import task_status
 from config import settings
 from logging_config import set_correlation_id
 
@@ -115,6 +116,7 @@ async def schedule_daily_writes() -> None:
     consecutive_failures = 0
 
     while True:
+        task_status.record_activity("daily_writer")  # #2306 — loop progress
         succeeded = await write_generated_files()
         if succeeded:
             consecutive_failures = 0

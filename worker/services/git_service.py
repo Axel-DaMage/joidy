@@ -4,11 +4,12 @@ Thin async wrapper around the ``git`` CLI. GitPython was considered but the
 CLI keeps the dependency surface at zero — git is already required inside the
 worker image for any of the Python bindings (GitPython shells out to it too).
 
-Authentication is HTTPS with a GitHub token embedded per-command in the
-remote URL (``https://x-access-token:<token>@host/owner/repo.git``) so no SSH
-keys or credential helpers are needed and no credential ever lands in
-``.git/config`` or on disk. Every command output/error is redacted before it
-reaches logs so the token cannot leak (#1299-style path/secret hygiene).
+Authentication is HTTPS with a GitHub token injected per-command via a
+transient ``-c http.extraHeader=Authorization: Basic …`` config flag so no
+SSH keys or credential helpers are needed and no credential ever lands in
+``.git/config`` or on disk — not even briefly during ``git clone`` (#2306).
+Every command output/error is redacted before it reaches logs so the token
+cannot leak (#1299-style path/secret hygiene).
 
 All methods are coroutines: ``git`` is invoked via
 ``asyncio.create_subprocess_exec`` (never a shell) so nothing blocks the
@@ -17,6 +18,7 @@ worker event loop.
 
 import asyncio
 import base64
+import contextlib
 import logging
 import os
 import re
@@ -250,6 +252,14 @@ class GitService:
             proc.kill()
             await proc.wait()
             raise GitError(f"git {args[0] if args else '?'} timed out after {timeout:.0f}s") from None
+        except asyncio.CancelledError:
+            # Cancellation (SIGTERM shutdown, _dispatch_git timeout) must not
+            # orphan the child — a mid-merge/rebase pull would keep writing
+            # the vault unsupervised (#2306). Kill, reap, then re-raise.
+            proc.kill()
+            with contextlib.suppress(asyncio.CancelledError):
+                await proc.wait()
+            raise
         return proc.returncode or 0, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
 
     async def _checked(self, *args: str, timeout: float = LOCAL_TIMEOUT) -> str:
@@ -372,19 +382,24 @@ class GitService:
     async def clone(self, repo_url: str, branch: str | None = None) -> None:
         """Clone ``repo_url`` into the (empty) vault path.
 
-        The token is injected into the clone URL only for the transfer; the
-        persisted ``origin`` URL is reset to the clean remote afterwards so
-        no credential is stored in ``.git/config``.
+        Auth travels in a per-command ``http.extraHeader`` (same mechanism as
+        every other remote op) — the clone URL itself stays clean, so
+        ``.git/config`` never contains the token even if the process is
+        killed between clone and cleanup (#2306). The persisted ``origin``
+        URL is still rewritten to ``repo_url`` afterwards as a defensive
+        normalization.
         """
         self.vault_path.mkdir(parents=True, exist_ok=True)
         if any(self.vault_path.iterdir()):
             raise GitError("vault path is not empty; use adopt_existing() instead")
         url = ssh_to_https(repo_url)
         assert_remote_allowed(url)  # before ANY network op (#768 review)
-        args = ["clone"]
+        # ``git -c … clone`` (flag before the subcommand) is transient config
+        # for this process only — never written into the new repo's config.
+        args = self._auth_extra_args() + ["clone"]
         if branch:
             args += ["--branch", branch]
-        args += [_authed_url(url, self._token), str(self.vault_path)]
+        args += [url, str(self.vault_path)]
         rc, out, err = await self._run(*args, cwd=self.vault_path.parent, timeout=REMOTE_TIMEOUT)
         if rc != 0:
             raise GitError(redact(err.strip() or out.strip() or "git clone failed"))
@@ -454,15 +469,21 @@ class GitService:
             raise GitError(detail, conflict=await self.has_conflicts())
         return redact(out.strip())
 
+    def _auth_extra_args(self) -> list[str]:
+        """``-c http.extraHeader=Authorization: Basic …`` flags carrying the
+        token for a single git invocation — transient process config, so the
+        credential never reaches ``.git/config`` or the persisted remote
+        URL (#2306)."""
+        if not self._token:
+            return []
+        basic = base64.b64encode(f"x-access-token:{self._token}".encode()).decode()
+        return ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
+
     async def _run_remote_with_auth(self, args: list[str]) -> tuple[int, str, str]:
         """Run a remote-bound git command with credential injected via
         ``-c http.extraHeader`` so no token reaches ``.git/config`` or the
         persisted remote URL."""
-        extra: list[str] = []
-        if self._token:
-            basic = base64.b64encode(f"x-access-token:{self._token}".encode()).decode()
-            extra = ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
-        return await self._run(*extra, *args, timeout=REMOTE_TIMEOUT)
+        return await self._run(*self._auth_extra_args(), *args, timeout=REMOTE_TIMEOUT)
 
     async def commit(self, message: str, files: list[str] | None = None) -> str | None:
         """Stage ``files`` (default: everything per .gitignore) and commit.
