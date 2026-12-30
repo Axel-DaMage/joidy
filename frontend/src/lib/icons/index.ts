@@ -2,6 +2,7 @@
 // Drop-in replacements for lucide-svelte exports, reactive to the
 // active icon pack. Import icons from here, never from lucide-svelte.
 
+export { default as ALargeSmall } from './wrappers/ALargeSmall.svelte';
 export { default as Activity } from './wrappers/Activity.svelte';
 export { default as AlarmClock } from './wrappers/AlarmClock.svelte';
 export { default as AlertTriangle } from './wrappers/AlertTriangle.svelte';
@@ -132,6 +133,7 @@ export { default as Lightbulb } from './wrappers/Lightbulb.svelte';
 export { default as Link } from './wrappers/Link.svelte';
 export { default as List } from './wrappers/List.svelte';
 export { default as ListFilter } from './wrappers/ListFilter.svelte';
+export { default as ListIndentIncrease } from './wrappers/ListIndentIncrease.svelte';
 export { default as ListMusic } from './wrappers/ListMusic.svelte';
 export { default as ListOrdered } from './wrappers/ListOrdered.svelte';
 export { default as ListPlus } from './wrappers/ListPlus.svelte';
@@ -166,6 +168,7 @@ export { default as PenTool } from './wrappers/PenTool.svelte';
 export { default as Pencil } from './wrappers/Pencil.svelte';
 export { default as Percent } from './wrappers/Percent.svelte';
 export { default as Phone } from './wrappers/Phone.svelte';
+export { default as Pilcrow } from './wrappers/Pilcrow.svelte';
 export { default as Pin } from './wrappers/Pin.svelte';
 export { default as Plane } from './wrappers/Plane.svelte';
 export { default as Play } from './wrappers/Play.svelte';
@@ -197,6 +200,7 @@ export { default as SlidersHorizontal } from './wrappers/SlidersHorizontal.svelt
 export { default as Smile } from './wrappers/Smile.svelte';
 export { default as Snowflake } from './wrappers/Snowflake.svelte';
 export { default as Sparkles } from './wrappers/Sparkles.svelte';
+export { default as SpellCheck2 } from './wrappers/SpellCheck2.svelte';
 export { default as Sprout } from './wrappers/Sprout.svelte';
 export { default as SquareCheckBig } from './wrappers/SquareCheckBig.svelte';
 export { default as SquarePen } from './wrappers/SquarePen.svelte';
@@ -209,6 +213,7 @@ export { default as Sunset } from './wrappers/Sunset.svelte';
 export { default as Tag } from './wrappers/Tag.svelte';
 export { default as Target } from './wrappers/Target.svelte';
 export { default as Terminal } from './wrappers/Terminal.svelte';
+export { default as TextWrap } from './wrappers/TextWrap.svelte';
 export { default as ThumbsUp } from './wrappers/ThumbsUp.svelte';
 export { default as Timer } from './wrappers/Timer.svelte';
 export { default as Trash2 } from './wrappers/Trash2.svelte';

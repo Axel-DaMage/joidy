@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-308 operations in 39 groups (grouped by OpenAPI tag; integrations by provider).
+310 operations in 40 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -91,6 +91,13 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/achievements/` | JWT | List the achievements unlocked by the authenticated user. | — | — | — |
 | POST | `/achievements/unlock` | JWT | Unlock an achievement (idempotent — replaying a key is a no-op). | — | `AchievementUnlock` | — |
+
+### agent-tools-internal
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/internal/agent-tools` | No | Advertise the registered tool specs (name → JSON schema). | — | — | — |
+| POST | `/internal/agent-tools/{tool_name}` | No | Validate arguments and run a registered read-only tool (#2549). | — | `ToolExecuteIn` | — |
 
 ### ai
 

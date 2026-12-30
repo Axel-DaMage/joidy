@@ -29,13 +29,26 @@ export default defineConfig({
 		setupFiles: ['./vitest.setup.ts'],
 		coverage: {
 			provider: 'v8',
-			include: ['src/lib/stores/**', 'src/lib/utils/**'],
+			// #2295: the floor used to measure stores+utils only — every component
+			// and route test contributed zero measured coverage. The include now
+			// spans components/routes too; the global floor below is the ratcheted
+			// aggregate over the widened surface (measured locally 2026-12-28:
+			// lines 68.6 / statements 65.4 / functions 63.6 / branches 53.8 —
+			// stores+utils alone sit at ~77-82 after the new tests; per-glob
+			// thresholds are per-file in vitest, so a per-directory floor isn't
+			// expressible). Ratchet up only — same convention as the API floor.
+			include: [
+				'src/lib/stores/**',
+				'src/lib/utils/**',
+				'src/lib/components/**',
+				'src/routes/**'
+			],
 			exclude: ['**/*.d.ts', '**/*.test.ts', 'src/lib/stores/index.ts'],
 			thresholds: {
-				lines: 25,
-				functions: 25,
-				statements: 24,
-				branches: 20
+				lines: 60,
+				functions: 55,
+				statements: 58,
+				branches: 48
 			},
 			reporter: ['text', 'html']
 		}

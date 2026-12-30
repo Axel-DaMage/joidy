@@ -32,6 +32,12 @@ class CohereClient(BaseLLMClient, EmbeddingClient):
     def provider_name(self) -> str:
         return "cohere"
 
+    @property
+    def tool_capability(self) -> str:
+        # No native tool calling — the base-class JSON-mode fallback handles
+        # chat_with_tools by prompting the contract and parsing it (#2549).
+        return "json_mode"
+
     async def embed_text(self, text: str) -> list[float]:
         return await self.embed(text)
 

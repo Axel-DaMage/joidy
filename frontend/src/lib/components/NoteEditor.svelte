@@ -18,6 +18,7 @@
   import { fetchAISuggestions } from '$lib/stores/notes';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
   import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
+  import { editorPrefs, loadEditorPrefs, type EditorDefaultMode } from '$lib/stores/editorPrefs';
   import { api, type Note } from '$lib/api';
   import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
   import { setFrontmatterInContent } from '$lib/utils/frontmatter';
@@ -26,8 +27,6 @@
   import { handleEditorKeydown } from '$lib/utils/editorKeys';
   import { t } from 'svelte-i18n';
   import type WysiwygEditor from './WysiwygEditor.svelte';
-
-  const AUTOSAVE_DELAY = 2000;
 
   interface NoteEditorProps {
     note?: Note | null;
@@ -108,11 +107,25 @@
   });
   let saving = $state(false);
   let saved = $state(false);
+  // previewMode and zenMode stay transient per session on purpose (#2556) —
+  // they are view states, not preferences, so they deliberately do NOT ride
+  // the synced settings blob.
   let previewMode = $state(false);
-  // Rendered markdown is the default editing surface (Obsidian-style): the
-  // WYSIWYG pane shows formatted content while typing; the toolbar toggle
-  // still drops to the raw textarea per session when needed.
-  let wysiwygMode = $state(true);
+  // The surface each note opens on comes from `editorUi.defaultMode` in the
+  // synced settings blob (#2556) — NotesEditorPanel remounts this component
+  // per note (`{#key}`), so the preference is applied on every note open
+  // while the toolbar / Ctrl+Shift+V toggle keeps working within the view.
+  let wysiwygMode = $state(loadEditorPrefs().defaultMode === 'wysiwyg');
+  // Persist the chosen surface so every note — every session, every device —
+  // opens on it. The guard skips the write while the toggle still matches
+  // the stored pref.
+  $effect(() => {
+    const mode: EditorDefaultMode = wysiwygMode ? 'wysiwyg' : 'raw';
+    if ($editorPrefs.defaultMode !== mode) editorPrefs.patch({ defaultMode: mode });
+  });
+  // Autosave debounce is a synced preference (#2555) — read the live value on
+  // every trigger so a Settings change applies without reload.
+  const autosaveDelayMs = $derived($editorPrefs.autosaveDelayMs);
   let wysiwygRef = $state<WysiwygEditor | undefined>();
   let contentRef = $state<NoteEditorContent | undefined>();
   let textareaEl = $state<HTMLTextAreaElement | undefined>();
@@ -258,7 +271,7 @@
     autosaveTimer = setTimeout(() => {
       if (title.trim()) handleSave();
       else hasUnsavedChanges = false;
-    }, AUTOSAVE_DELAY);
+    }, autosaveDelayMs);
   }
 
   // Browser-level guard (#1129): warn before closing the tab with unsaved work.
