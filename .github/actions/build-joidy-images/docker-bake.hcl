@@ -3,7 +3,7 @@
 #
 # Parallel BuildKit bake definition for the four CI dev/e2e images (#2136).
 #
-# Shared by e2e-images, docker-build, and e2e-image-warm via
+# Shared by docker-build, frontend-e2e legs, and e2e-image-warm via
 # .github/actions/build-joidy-images so tags, per-service GHA cache scopes,
 # and frontend UID/GID build args stay in lockstep.
 
