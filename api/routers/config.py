@@ -39,6 +39,7 @@ CONFIG_KEYS = {
     "daily_notes_date_format": "DAILY_NOTES_DATE_FORMAT",
     "vault_objectives_folder": "VAULT_OBJECTIVES_FOLDER",
     "vault_skills_folder": "VAULT_SKILLS_FOLDER",
+    "vault_attachments_folder": "VAULT_ATTACHMENTS_FOLDER",
     "github_token": "GITHUB_TOKEN",
     "github_username": "GITHUB_USERNAME",
     "github_client_id": "GITHUB_CLIENT_ID",
@@ -94,6 +95,7 @@ PUBLIC_KEYS = {
     "daily_notes_date_format": True,
     "vault_objectives_folder": True,
     "vault_skills_folder": True,
+    "vault_attachments_folder": True,
     "github_token": False,
     "github_username": True,
     "github_client_id": False,
@@ -141,6 +143,7 @@ class ConfigResponse(BaseModel):
     daily_notes_date_format: str | None = None
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
+    vault_attachments_folder: str | None = None
     github_username: str | None = None
     github_token: str | None = None
     github_client_id: str | None = None
@@ -170,6 +173,7 @@ class ConfigUpdate(BaseModel):
     daily_notes_date_format: str | None = None
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
+    vault_attachments_folder: str | None = None
     vault_inbox_folder: str | None = None
     public_url: str | None = None
     github_token: str | None = None
@@ -325,6 +329,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
         "daily_notes_folder": "Diario",
         "vault_objectives_folder": "Objetivos",
         "vault_skills_folder": "Habilidades",
+        "vault_attachments_folder": "attachments",
     }
     # Only the keys actually being changed go to write_env (#2142): it
     # re-reads the file under an exclusive lock and preserves every line it
@@ -443,6 +448,7 @@ def get_key_description(key: str) -> str:
         "daily_notes_date_format": "Date format preset for daily-note filenames and titles",
         "vault_objectives_folder": "Relative folder inside your vault for managed goal files",
         "vault_skills_folder": "Relative folder inside your vault for the generated skills overview",
+        "vault_attachments_folder": "Relative folder inside your vault for note attachments (images/files, #2495)",
         "github_token": "GitHub Personal Access Token",
         "github_username": "GitHub username",
         "github_client_id": "GitHub OAuth App client ID",

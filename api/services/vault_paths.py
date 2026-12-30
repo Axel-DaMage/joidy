@@ -24,7 +24,7 @@ import os
 import posixpath
 import re
 import stat
-from typing import IO, Literal
+from typing import IO, Literal, overload
 
 from config import settings
 from services.env_file import read_env
@@ -158,12 +158,30 @@ def resolve_confined_source_path(
     return resolved
 
 
+@overload
 def open_confined_vault_file(
     resolved_path: str,
     mode: Literal["r", "w"] = "r",
     *,
     create_parents: bool = False,
-) -> IO[str]:
+) -> IO[str]: ...
+
+
+@overload
+def open_confined_vault_file(
+    resolved_path: str,
+    mode: Literal["rb", "wb"],
+    *,
+    create_parents: bool = False,
+) -> IO[bytes]: ...
+
+
+def open_confined_vault_file(
+    resolved_path: str,
+    mode: Literal["r", "w", "rb", "wb"] = "r",
+    *,
+    create_parents: bool = False,
+) -> IO[str] | IO[bytes]:
     """Open a resolved vault path via ``dir_fd`` traversal with ``O_NOFOLLOW`` (#2148).
 
     Closes the symlink TOCTOU window between ``resolve_confined_source_path``
@@ -175,6 +193,9 @@ def open_confined_vault_file(
     Legitimate symlinks *inside* the vault still work because
     ``resolve_confined_source_path`` returns the ``realpath`` target, whose
     components relative to ``vault_real`` are regular directories and files.
+
+    ``"rb"``/``"wb"`` open the file in binary mode (no text decoding) — used
+    by vault-native attachments, which are never UTF-8 text (#2495).
     """
     effective = get_effective_vault_path()
     if not effective:
@@ -212,9 +233,9 @@ def open_confined_vault_file(
             cur_fd = next_fd
 
         leaf = parts[-1]
-        if mode == "r":
+        if mode in ("r", "rb"):
             file_flags = os.O_RDONLY | o_nofollow
-        elif mode == "w":
+        elif mode in ("w", "wb"):
             file_flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | o_nofollow
         else:
             raise ValueError(f"Unsupported mode: {mode}")
@@ -226,6 +247,8 @@ def open_confined_vault_file(
     try:
         if not stat.S_ISREG(os.fstat(file_fd).st_mode):
             raise PermissionError("Confined vault target is not a regular file")
+        if "b" in mode:
+            return os.fdopen(file_fd, mode)
         return os.fdopen(file_fd, mode, encoding="utf-8")
     except BaseException:
         os.close(file_fd)

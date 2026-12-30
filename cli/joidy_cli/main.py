@@ -39,6 +39,7 @@ from .commands.skills import skills_app
 from .commands.streaks import streaks_app
 from .commands.sync import sync_app
 from .commands.tags import tags_app
+from .commands.upload import upload_app
 from .commands.vault import vault_app
 
 _PASSTHROUGH = {"allow_extra_args": True, "ignore_unknown_options": True}
@@ -76,6 +77,7 @@ app.add_typer(calendar_app, name="calendar")
 app.add_typer(planning_app, name="planning")
 app.add_typer(mood_app, name="mood")
 app.add_typer(folders_app, name="folders")
+app.add_typer(upload_app, name="upload")
 app.add_typer(analytics_app, name="analytics")
 app.add_typer(export_app, name="export")
 

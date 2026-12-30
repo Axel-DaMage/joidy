@@ -4,6 +4,7 @@
   import StarterKit from '@tiptap/starter-kit';
   import { Blockquote } from '@tiptap/extension-blockquote';
   import { TableKit } from '@tiptap/extension-table';
+  import Image from '@tiptap/extension-image';
   import Link from '@tiptap/extension-link';
   import Placeholder from '@tiptap/extension-placeholder';
   import Collaboration from '@tiptap/extension-collaboration';
@@ -24,11 +25,17 @@
   } from '$lib/utils/collab';
   import {
     authorizeUploadUrls,
+    resolveVaultFileUrls,
     restoreCalloutMarkers,
     stripUploadAuth,
+    stripVaultFileUrls,
     tagCalloutBlockquotes,
   } from '$lib/utils/markdown';
+  import { attachmentHtml, uploadAttachment } from '$lib/utils/attachments';
   import { isAllowedLinkUrl } from '$lib/utils/markdownFormat';
+  import { showNotification } from '$lib/stores/gamification';
+  import { t } from 'svelte-i18n';
+  import { get } from 'svelte/store';
 
   interface Props {
     content: string;
@@ -178,19 +185,55 @@
   // token lives only in the editor document, never in saved markdown.
   // tagCalloutBlockquotes marks `> [!type]` quotes for styling — the marker
   // text itself stays in the document so the turndown mirror round-trips
-  // the Obsidian syntax verbatim (#2528).
+  // the Obsidian syntax verbatim (#2528). Vault-relative references
+  // (`![](attachments/x.png)`) resolve to the authenticated /vault/files/
+  // route the same way (#2495).
   function markdownToHtml(md: string): string {
     if (!md.trim()) return '';
     const html = marked.parse(md, { gfm: true, breaks: true });
-    return authorizeUploadUrls(tagCalloutBlockquotes(DOMPurify.sanitize(String(html))));
+    return authorizeUploadUrls(
+      resolveVaultFileUrls(tagCalloutBlockquotes(DOMPurify.sanitize(String(html))))
+    );
   }
 
   // Convert TipTap HTML → markdown. stripUploadAuth removes the ?token=
   // injected above so the JWT can't round-trip into note content (#1279);
   // restoreCalloutMarkers undoes turndown's \[ \] escaping on `> [!type]`
-  // markers, which would otherwise corrupt callouts on save (#2528).
+  // markers, which would otherwise corrupt callouts on save (#2528);
+  // stripVaultFileUrls restores the vault-relative path so the serialized
+  // markdown stays portable (#2495).
   function htmlToMarkdown(html: string): string {
-    return restoreCalloutMarkers(turndown.turndown(stripUploadAuth(html)));
+    return restoreCalloutMarkers(
+      turndown.turndown(stripVaultFileUrls(stripUploadAuth(html)))
+    );
+  }
+
+  // Paste / drag-drop attachments (#2495): files dropped on the visual editor
+  // upload into the vault attachments dir and land as <img>/<a> nodes; the
+  // markdown mirror keeps the portable vault-relative reference.
+  let uploadingAttachment = false;
+
+  async function insertDroppedFiles(files: File[]) {
+    if (uploadingAttachment) return;
+    uploadingAttachment = true;
+    try {
+      for (const file of files) {
+        const result = await uploadAttachment(file);
+        editor?.chain().focus().insertContent(attachmentHtml(result)).run();
+      }
+      const allImages = files.every((f) => f.type.startsWith('image/'));
+      showNotification(
+        get(t)(allImages ? 'noteEditor.imageUploaded' : 'noteEditor.fileUploaded'),
+        'success'
+      );
+    } catch (e) {
+      showNotification(
+        e instanceof Error ? e.message : get(t)('noteEditor.uploadError'),
+        'error'
+      );
+    } finally {
+      uploadingAttachment = false;
+    }
   }
 
   function teardownEditor() {
@@ -238,6 +281,10 @@
       // through TipTap's parse → render → turndown cycle (#2528).
       CalloutBlockquote,
       TableKit,
+      // Renders markdown `![](…)` images as document nodes instead of
+      // dropping them on HTML parse (#2495); the .tiptap-image class is
+      // already styled below.
+      Image.configure({ HTMLAttributes: { class: 'tiptap-image' } }),
       Link.configure({
         openOnClick: false,
         HTMLAttributes: { class: 'tiptap-link' },
@@ -476,6 +523,20 @@
             return true;
           }
           return false;
+        },
+        handlePaste: (_view, event) => {
+          const files = Array.from(event.clipboardData?.files ?? []);
+          if (!files.length) return false;
+          event.preventDefault();
+          void insertDroppedFiles(files);
+          return true;
+        },
+        handleDrop: (_view, event) => {
+          const files = Array.from(event.dataTransfer?.files ?? []);
+          if (!files.length) return false;
+          event.preventDefault();
+          void insertDroppedFiles(files);
+          return true;
         },
       },
     });

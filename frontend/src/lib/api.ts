@@ -634,6 +634,20 @@ export interface EmbeddingFailure {
   note_title?: string | null;
 }
 
+/** Result of POST /upload/{image,file} (#13, vault target #2495). */
+export interface UploadResult {
+  /** Absolute render URL — `/uploads/…` or `/vault/files/…` on the API origin. */
+  url: string;
+  filename: string;
+  mime: string;
+  size: number;
+  /** Vault-relative path (`attachments/x.png`) — only for `target=vault`. */
+  vault_path?: string;
+  /** Ready-to-insert portable markdown snippet — only for `target=vault`. */
+  markdown?: string;
+  target?: 'uploads' | 'vault';
+}
+
 export interface StreakStats {
   total_active: number;
   total_archived: number;
@@ -2799,43 +2813,41 @@ export const api = {
   },
 
   upload: {
-    image: async (file: File) => {
+    image: async (file: File, target: 'uploads' | 'vault' = 'uploads') => {
       const form = new FormData();
       form.append('file', file);
       const token = getToken();
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${BASE}/upload/image`, { method: 'POST', headers, body: form });
+      const res = await fetch(`${BASE}/upload/image?target=${target}`, {
+        method: 'POST',
+        headers,
+        body: form,
+      });
       if (!res.ok) {
         const err = await res.text().catch(() => res.statusText);
         throw new Error(`Upload failed: ${res.status} ${err}`);
       }
-      const result = (await res.json()) as {
-        url: string;
-        filename: string;
-        mime: string;
-        size: number;
-      };
+      const result = (await res.json()) as UploadResult;
       result.url = result.url.startsWith('http') ? result.url : `${BASE}${result.url}`;
       return result;
     },
-    file: async (file: File) => {
+    file: async (file: File, target: 'uploads' | 'vault' = 'uploads') => {
       const form = new FormData();
       form.append('file', file);
       const token = getToken();
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${BASE}/upload/file`, { method: 'POST', headers, body: form });
+      const res = await fetch(`${BASE}/upload/file?target=${target}`, {
+        method: 'POST',
+        headers,
+        body: form,
+      });
       if (!res.ok) {
         const err = await res.text().catch(() => res.statusText);
         throw new Error(`Upload failed: ${res.status} ${err}`);
       }
-      const result = (await res.json()) as {
-        url: string;
-        filename: string;
-        mime: string;
-        size: number;
-      };
+      const result = (await res.json()) as UploadResult;
       result.url = result.url.startsWith('http') ? result.url : `${BASE}${result.url}`;
       return result;
     },

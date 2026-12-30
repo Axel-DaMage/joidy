@@ -210,6 +210,7 @@ Estos límites evitan que una sola petición agote la cuota de proveedores de pa
 | `DAILY_NOTES_DATE_FORMAT` | No | `YYYY-MM-DD` | Preset de formato de fecha para el nombre de archivo y el título de las notas diarias: `YYYY-MM-DD`, `DD-MM-YYYY`, `MM-DD-YYYY`, `DD/MM/YYYY` o `YYYYMMDD`. |
 | `VAULT_OBJECTIVES_FOLDER` | No | `Objetivos` | Carpeta relativa al vault para los archivos gestionados de objetivos. |
 | `VAULT_SKILLS_FOLDER` | No | `Habilidades` | Carpeta relativa al vault para el resumen generado de habilidades. |
+| `VAULT_ATTACHMENTS_FOLDER` | No | `attachments` | Carpeta relativa al vault donde se guardan los adjuntos de notas (imágenes/archivos pegados o arrastrados, #2495). Viajan con la sincronización git del vault. |
 | `OBSIDIAN_WEBHOOK_SECRET` | No | *(vacío)* | Secreto opcional para validar llamadas a `/webhook/obsidian` (header `X-Webhook-Secret`). Recomendado si expones la API fuera de localhost. |
 
 #### Sincronización Git del Vault (`worker`, #768)

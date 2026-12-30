@@ -180,6 +180,7 @@ export function escapeHtml(text: string): string {
  * so `[[x|<img …>]]` injected allowlisted tags that survived DOMPurify.
  */
 const WIKILINK_TOKEN = '@@JOIDY_WIKILINK_';
+const EMBED_TOKEN = '@@JOIDY_EMBED_';
 
 /**
  * `[[Contact:Name]]` (case-insensitive prefix) links to a Google contact
@@ -190,29 +191,95 @@ const WIKILINK_TOKEN = '@@JOIDY_WIKILINK_';
  */
 const CONTACT_LINK_PREFIX = /^contact\s*:\s*/i;
 
-function extractWikilinks(md: string): { md: string; spans: string[] } {
-  const spans: string[] = [];
-  const out = md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_match, title, alias) => {
-    const rawTitle = String(title).trim();
-    const display = escapeHtml(alias || title);
-    const contactName = rawTitle.replace(CONTACT_LINK_PREFIX, '').trim();
-    if (contactName !== rawTitle && contactName !== '') {
-      spans.push(
-        `<span class="wikilink wikilink-contact" data-title="${escapeHtml(contactName)}">${display}</span>`
-      );
-    } else {
-      spans.push(`<span class="wikilink" data-title="${escapeHtml(rawTitle)}">${display}</span>`);
-    }
-    return `${WIKILINK_TOKEN}${spans.length - 1}@@`;
-  });
-  return { md: out, spans };
+/**
+ * Authenticated API route that streams vault files (#2495). Vault-relative
+ * markdown references (`![](attachments/x.png)`, `![[x.png]]`) resolve here
+ * at render time — the stored markdown stays portable plain vault paths.
+ */
+const VAULT_FILES_ROUTE = '/vault/files/';
+
+/** Raster image extensions rendered inline as `<img>`; every other vault
+ *  embed becomes a download link. Mirrors `_INLINE_EXTENSIONS` in
+ *  api/routers/upload.py — the endpoint forces the rest to
+ *  `Content-Disposition: attachment` anyway (#1279). */
+const VAULT_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif']);
+
+/**
+ * Build the authenticated render URL for a vault-relative path. Each segment
+ * is URI-encoded (already-encoded input is decoded first so `%20` never
+ * double-encodes); the API route re-decodes and confines it server-side.
+ */
+export function vaultFileUrl(vaultPath: string): string {
+  const encoded = vaultPath
+    .split('/')
+    .map((segment) => {
+      try {
+        return encodeURIComponent(decodeURIComponent(segment));
+      } catch {
+        return encodeURIComponent(segment);
+      }
+    })
+    .join('/');
+  return `${BASE}${VAULT_FILES_ROUTE}${encoded}`;
 }
 
-/** Swap wikilink placeholders for their escaped spans after sanitization. */
-function injectWikilinks(html: string, spans: string[]): string {
+/** True when an `![[target]]` embed names a file (has an extension that is
+ *  not `.md`) rather than a note. Note embeds keep the wikilink rendering. */
+function isVaultFileEmbedTarget(target: string): boolean {
+  const leaf = target.split('/').pop() ?? '';
+  const dot = leaf.lastIndexOf('.');
+  if (dot <= 0) return false;
+  return leaf.slice(dot).toLowerCase() !== '.md';
+}
+
+function buildVaultEmbed(target: string, alias: string | undefined): string {
+  const url = vaultFileUrl(target);
+  const label = alias || target.split('/').pop() || target;
+  const leaf = target.split('/').pop() ?? '';
+  const ext = leaf.slice(leaf.lastIndexOf('.')).toLowerCase();
+  if (VAULT_IMAGE_EXTENSIONS.has(ext)) {
+    return `<img src="${escapeHtml(url)}" alt="${escapeHtml(label)}" loading="lazy" decoding="async">`;
+  }
+  return `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
+}
+
+function extractWikilinks(md: string): { md: string; spans: string[]; embeds: string[] } {
+  const spans: string[] = [];
+  const embeds: string[] = [];
+  const out = md.replace(
+    /(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
+    (_match, bang: string, title, alias) => {
+      const rawTitle = String(title).trim();
+      // Obsidian embed syntax `![[file]]` (#2495): file targets become
+      // <img>/<a> against /vault/files/*; `![[note]]` stays a wikilink and
+      // the '!' prefix is preserved as literal text.
+      if (bang === '!' && isVaultFileEmbedTarget(rawTitle)) {
+        embeds.push(buildVaultEmbed(rawTitle, alias));
+        return `${EMBED_TOKEN}${embeds.length - 1}@@`;
+      }
+      const display = escapeHtml(alias || title);
+      const contactName = rawTitle.replace(CONTACT_LINK_PREFIX, '').trim();
+      if (contactName !== rawTitle && contactName !== '') {
+        spans.push(
+          `<span class="wikilink wikilink-contact" data-title="${escapeHtml(contactName)}">${display}</span>`
+        );
+      } else {
+        spans.push(`<span class="wikilink" data-title="${escapeHtml(rawTitle)}">${display}</span>`);
+      }
+      return `${bang}${WIKILINK_TOKEN}${spans.length - 1}@@`;
+    }
+  );
+  return { md: out, spans, embeds };
+}
+
+/** Swap wikilink/embed placeholders for their escaped markup after sanitization. */
+function injectWikilinks(html: string, spans: string[], embeds: string[] = []): string {
   let out = html;
   for (let i = 0; i < spans.length; i++) {
     out = out.replace(`${WIKILINK_TOKEN}${i}@@`, spans[i]);
+  }
+  for (let i = 0; i < embeds.length; i++) {
+    out = out.replace(`${EMBED_TOKEN}${i}@@`, embeds[i]);
   }
   return out;
 }
@@ -391,20 +458,43 @@ export function restoreCalloutMarkers(md: string): string {
  * rewritten — appending the JWT to a foreign `/uploads/` path would leak it
  * to that host.
  */
-const UPLOADS_URL_PATTERN = new RegExp(
-  `(src|href)="((?:${BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})?/uploads/[^"]*)"`,
+const ESCAPED_BASE = BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const AUTH_GATED_URL_PATTERN = new RegExp(
+  `(src|href)="((?:${ESCAPED_BASE})?/(?:uploads|vault/files)/[^"]*)"`,
   'g'
 );
 
 /**
- * Append the session JWT as `?token=` to `/uploads/` src/href URLs in a
- * rendered-HTML string. No-op when there is no session token (e.g. SSR or
- * logged out — auth is also bypassed in dev without AUTH_PASSWORD).
+ * Rewrite vault-relative `src`/`href` values — `![](attachments/x.png)`,
+ * `[doc](files/doc.pdf)` — to the authenticated `/vault/files/` route on the
+ * API origin (#2495). Anything carrying a scheme (`https:`, `mailto:`, …), a
+ * root-absolute or protocol-relative path, or a `#fragment` is left alone.
+ *
+ * Stored markdown keeps portable vault-relative references; resolution to a
+ * fetchable URL happens only at render time (same strategy as the `?token=`
+ * injection below).
+ */
+const RELATIVE_VAULT_URL_PATTERN =
+  /(src|href)="((?![a-zA-Z][a-zA-Z0-9+.-]*:|\/\/|\/|#)[^"\s][^"]*)"/g;
+
+export function resolveVaultFileUrls(html: string): string {
+  return html.replace(RELATIVE_VAULT_URL_PATTERN, (match, attr: string, url: string) => {
+    if (!url.trim()) return match;
+    return `${attr}="${vaultFileUrl(url)}"`;
+  });
+}
+
+/**
+ * Append the session JWT as `?token=` to auth-gated file URLs (`/uploads/`,
+ * `/vault/files/`) in a rendered-HTML string. No-op when there is no session
+ * token (e.g. SSR or logged out — auth is also bypassed in dev without
+ * AUTH_PASSWORD).
  */
 export function authorizeUploadUrls(html: string): string {
   const token = getToken();
   if (!token) return html;
-  return html.replace(UPLOADS_URL_PATTERN, (match, attr: string, url: string) => {
+  return html.replace(AUTH_GATED_URL_PATTERN, (match, attr: string, url: string) => {
     if (/[?&]token=/.test(url)) return match;
     const sep = url.includes('?') ? '&' : '?';
     return `${attr}="${url}${sep}token=${encodeURIComponent(token)}"`;
@@ -413,14 +503,39 @@ export function authorizeUploadUrls(html: string): string {
 
 /**
  * Inverse of {@link authorizeUploadUrls}: strip injected `?token=` params
- * from `/uploads/` URLs in rendered HTML. WysiwygEditor runs this before
- * serializing back to markdown so the JWT is never persisted into note
- * content or synced to the vault.
+ * from `/uploads/` and `/vault/files/` URLs in rendered HTML. WysiwygEditor
+ * runs this before serializing back to markdown so the JWT is never
+ * persisted into note content or synced to the vault.
  */
 export function stripUploadAuth(html: string): string {
   return html
-    .replace(/(\/uploads\/[^"'\s?]+)\?token=[^"'\s&]*/g, '$1')
-    .replace(/(\/uploads\/[^"'\s]*?)(?:&|&amp;)token=[^"'\s&]*/g, '$1');
+    .replace(/(\/(?:uploads|vault\/files)\/[^"'\s?]+)\?token=[^"'\s&]*/g, '$1')
+    .replace(/(\/(?:uploads|vault\/files)\/[^"'\s]*?)(?:&|&amp;)token=[^"'\s&]*/g, '$1');
+}
+
+/**
+ * Inverse of {@link resolveVaultFileUrls}: turn `/vault/files/<path>` URLs
+ * back into the vault-relative path so the WYSIWYG editor serializes
+ * portable markdown (`![](attachments/x.png)`) instead of API-origin URLs
+ * (#2495). Runs after {@link stripUploadAuth} — any remaining query on the
+ * URL is auth material and is dropped.
+ */
+const VAULT_FILES_URL_PATTERN = new RegExp(
+  `(src|href)="(?:${ESCAPED_BASE})?/vault/files/([^"]*)"`,
+  'g'
+);
+
+export function stripVaultFileUrls(html: string): string {
+  return html.replace(VAULT_FILES_URL_PATTERN, (_match, attr: string, url: string) => {
+    const path = url.split('?')[0];
+    let decoded = path;
+    try {
+      decoded = decodeURIComponent(path);
+    } catch {
+      // Malformed percent-encoding — keep the raw path.
+    }
+    return `${attr}="${decoded}"`;
+  });
 }
 
 /**
@@ -446,7 +561,7 @@ export function renderMarkdown(
 
   // Wikilinks first so `[[…]]` inside callout bodies also becomes a token and
   // survives the callout body's own marked pass below (#2528).
-  const { md: wikilinkTokenized, spans } = extractWikilinks(preprocessed);
+  const { md: wikilinkTokenized, spans, embeds } = extractWikilinks(preprocessed);
   const { md: tokenized, callouts } = extractCallouts(wikilinkTokenized);
 
   const html = String(mdParser.parse(tokenized));
@@ -458,5 +573,7 @@ export function renderMarkdown(
   // wikilink tokens (a `[[…]]` in the body or title) that the wikilink pass
   // must still find.
   const withCallouts = injectCallouts(DOMPurify.sanitize(html), callouts);
-  return authorizeUploadUrls(injectWikilinks(withCallouts, spans));
+  return authorizeUploadUrls(
+    resolveVaultFileUrls(injectWikilinks(withCallouts, spans, embeds))
+  );
 }

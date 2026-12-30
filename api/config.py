@@ -100,6 +100,10 @@ class Settings(BaseSettings):
     daily_notes_date_format: str = "YYYY-MM-DD"
     vault_objectives_folder: str = "Objetivos"  # Vault-relative folder for managed goal files
     vault_skills_folder: str = "Habilidades"  # Vault-relative folder for the generated skills overview
+    # Vault-native note attachments (#2495): uploaded images/files land in this
+    # vault-relative folder so they travel with vault git sync (#768) and stay
+    # portable plain-markdown references (![](attachments/x.png), ![[x.png]]).
+    vault_attachments_folder: str = "attachments"
 
     # Google OAuth (Calendar, Tasks, Gmail, Contacts)
     google_client_id: str = ""
