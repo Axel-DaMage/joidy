@@ -12,8 +12,10 @@ Mechanically verifies that repository documentation stays aligned with code:
 2. Env-var coverage — diffs ``.env.example`` variable names against
    ``docs/configuration.md`` (respecting ``scripts/docs_env_allowlist.txt``
    for intentionally-undocumented internals).
-3. Locale-key hygiene — asserts exact key parity between
-   ``frontend/src/locales/en/common.json`` and ``es/common.json``.
+3. Locale-key hygiene — asserts exact key parity across every
+   ``frontend/src/locales/<locale>/*.json`` catalog sharing a file name
+   (generalized from the en/es ``common.json`` pair to N locales, #2568;
+   mirrors ``check_i18n.py``'s parity gate).
 4. Schema-doc coverage (warn-only) — compares ``__tablename__`` definitions
    under ``api/models/`` against ``docs/database.md`` mentions.
 5. Inventory-count drift (strict) — recomputes module/file counts
@@ -258,24 +260,56 @@ def _flatten_json_keys(data: object, prefix: str = "") -> set[str]:
     return keys
 
 
+def _locale_catalogs(locales_dir: Path) -> dict[str, dict[str, set[str]]]:
+    """``{file_name: {locale: flattened_keys}}`` for every locale catalog."""
+    catalogs: dict[str, dict[str, set[str]]] = {}
+    if not locales_dir.exists():
+        return catalogs
+    for locale_dir in sorted(p for p in locales_dir.iterdir() if p.is_dir()):
+        for json_file in sorted(locale_dir.glob("*.json")):
+            keys = _flatten_json_keys(
+                json.loads(json_file.read_text(encoding="utf-8"))
+            )
+            catalogs.setdefault(json_file.name, {})[locale_dir.name] = keys
+    return catalogs
+
+
 def check_locale_parity(repo_root: Path = REPO_ROOT) -> tuple[list[str], int]:
-    """Verify exact key parity between ``en/common.json`` and ``es/common.json``."""
-    en_path = repo_root / "frontend" / "src" / "locales" / "en" / "common.json"
-    es_path = repo_root / "frontend" / "src" / "locales" / "es" / "common.json"
-    if not en_path.exists() or not es_path.exists():
-        return [], 0
+    """Verify exact key parity across every locale catalog: any
+    ``frontend/src/locales/<locale>/*.json`` sharing a file name must define
+    the identical flattened key set in all locales.
 
-    en_keys = _flatten_json_keys(json.loads(en_path.read_text(encoding="utf-8")))
-    es_keys = _flatten_json_keys(json.loads(es_path.read_text(encoding="utf-8")))
-
+    Generalized from the hardcoded ``en/`` vs ``es/`` ``common.json`` pair
+    (#2000) to N locale dirs and N catalog files (#2568) — same contract as
+    ``check_i18n.py``'s ``check_parity``.
+    """
+    catalogs = _locale_catalogs(repo_root / "frontend" / "src" / "locales")
     failures: list[str] = []
-    only_en = sorted(en_keys - es_keys)
-    only_es = sorted(es_keys - en_keys)
-    if only_en:
-        failures.append(f"locale keys present in en/common.json but missing in es/common.json: {', '.join(only_en)}")
-    if only_es:
-        failures.append(f"locale keys present in es/common.json but missing in en/common.json: {', '.join(only_es)}")
-    return failures, len(en_keys)
+    total = 0
+    for file_name, per_locale in catalogs.items():
+        if len(per_locale) < 2:
+            continue
+        ref_locale = min(per_locale)
+        ref_keys = per_locale[ref_locale]
+        total += len(ref_keys)
+        for locale, keys in per_locale.items():
+            if locale == ref_locale:
+                continue
+            only_ref = sorted(ref_keys - keys)
+            only_loc = sorted(keys - ref_keys)
+            if only_ref:
+                failures.append(
+                    f"{file_name}: keys present in {ref_locale}/ but missing in "
+                    f"{locale}/: {', '.join(only_ref[:10])}"
+                    f"{'…' if len(only_ref) > 10 else ''}"
+                )
+            if only_loc:
+                failures.append(
+                    f"{file_name}: keys present in {locale}/ but missing in "
+                    f"{ref_locale}/: {', '.join(only_loc[:10])}"
+                    f"{'…' if len(only_loc) > 10 else ''}"
+                )
+    return failures, total
 
 
 def check_schema_coverage(repo_root: Path = REPO_ROOT) -> tuple[list[str], int]:
@@ -463,11 +497,11 @@ def run_checks(
             f" {len(env_missing)} baselined in scripts/docs_baseline.txt"
         )
 
-    # Check 3: Locale-key parity (strict, zero debt)
+    # Check 3: Locale-key parity (strict, zero debt) — all locale dirs (#2568)
     locale_failures, locale_count = check_locale_parity(repo_root)
     failures.extend(locale_failures)
     if not locale_failures:
-        print(f"PASS  locale key parity: {locale_count} key(s) match between en/common.json and es/common.json")
+        print(f"PASS  locale key parity: {locale_count} key(s) identical across locale catalogs")
 
     # Check 4: Schema-doc coverage (informational, warn-only)
     missing_tables, total_tables = check_schema_coverage(repo_root)

@@ -11,6 +11,9 @@ export interface UserSettings {
     clockStyle?: ClockStyleId;
     /** Palette preset + dynamic switching preferences (#1820). */
     palette?: PalettePrefs;
+    /** UI locale (full BCP-47 tag, e.g. 'es-CL') — mirrors the `joidy:locale`
+     *  device cache so the language pref syncs across devices (#2568). */
+    locale?: string;
   };
   dashboard?: {
     moduleId?: string;
@@ -267,6 +270,15 @@ function applyRemoteBlob(remote: unknown): void {
   if (remote && typeof remote === 'object' && !Array.isArray(remote)) {
     const merged = mergeUserSettings(loadUserSettings(), remote as Partial<UserSettings>);
     localStorage.setItem(KEY, JSON.stringify(merged));
+    // Notify mirror modules (e.g. stores/locale.ts mirrors
+    // `appearance.locale` → `joidy:locale`) so remote values reach the live
+    // app — a DOM event, not a callback registry, so listeners never need to
+    // import this module (the same decoupled pattern as SESSION_RESET_EVENT).
+    if (browser) {
+      window.dispatchEvent(
+        new CustomEvent<UserSettings>(USER_SETTINGS_APPLIED_EVENT, { detail: merged })
+      );
+    }
   }
 }
 
@@ -384,6 +396,13 @@ export function ensureUserSettingsHydrated(): Promise<void> {
     });
   return hydratePromise;
 }
+
+// ── Applied-blob event (#2568) ──────────────────────────────────────────────
+// Dispatched on `window` (detail = the merged settings) after every remote
+// blob merge — hydrate and reconcile. Modules that mirror a blob field into
+// their own store/cache (e.g. stores/locale.ts mirrors `appearance.locale`
+// → `joidy:locale`) listen for it, so they never need to import this module.
+export const USER_SETTINGS_APPLIED_EVENT = 'joidy:user-settings-applied';
 
 // Session reset purges the localStorage blob (USER_DATA_KEYS in session.ts);
 // drop the module's remote-sync state with it so a re-login re-hydrates and a
