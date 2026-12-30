@@ -36,7 +36,7 @@
     MAX_LEVEL,
     showNotification,
   } from '$lib/stores/gamification';
-  import { running, secondsLeft, phase, initPomodoroSettings } from '$lib/stores/pomodoro';
+  import { initPomodoroSettings } from '$lib/stores/pomodoro';
   import { initTimersEngine } from '$lib/stores/timers';
   import {
     accentColors,
@@ -771,22 +771,7 @@
       <!-- Assigned GitHub PRs / Issues (#792) -->
       <StatusBarGitHub />
 
-      <!-- Mini global Pomodoro — links to the timers view (#1662) -->
-      <a
-        href={resolve('/timers')}
-        class={['mini-pomo', { 'is-running': $running, 'is-break': $phase !== 'work' }]}
-        title={$t('layout.globalTimer')}
-        aria-label="{$t('layout.globalTimer')} — {$t('layout.openTimers')}"
-      >
-        <span class="mono p-timer"
-          >{String(Math.floor($secondsLeft / 60)).padStart(2, '0')}:{String(
-            $secondsLeft % 60
-          ).padStart(2, '0')}</span
-        >
-        <span class={['p-dot', { beat: $running }]}></span>
-      </a>
-
-      <!-- Live timers/stopwatch/alarm widget (#1661) -->
+      <!-- Live timers/stopwatch/alarm/pomodoro widget (#1661, #2485) -->
       <StatusBarTimers />
 
       <!-- Sticky quick-capture note (#2468): toggles the floating scratch pad. -->
