@@ -23,7 +23,8 @@ Los adjuntos (imágenes, PDFs, …) se copian tal cual al árbol destino.
 2. Descomprime el `.zip` **dentro del vault**, en una carpeta de staging, por
    ejemplo `<vault>/staging/notion-export`. El directorio debe ser visible
    para el contenedor de la API (la ruta siempre se resuelve *dentro* del
-   vault — la API nunca lee rutas arbitrarias del host).
+   vault — la API nunca lee rutas arbitrarias del host). Si prefieres subir
+   el `.zip` tal cual, salta a la sección siguiente.
 3. Ejecuta el import:
 
    ```bash
@@ -42,6 +43,31 @@ Los adjuntos (imágenes, PDFs, …) se copian tal cual al árbol destino.
 5. El vault watcher ingiere automáticamente los `.md` nuevos como notas
    (`source: obsidian`, sin XP — igual que cualquier archivo tocado en disco).
 6. Borra la carpeta de staging cuando el resultado sea correcto.
+
+## Desde la UI (Settings → Vault)
+
+La sección **Importar desde Notion** dentro de `Settings → Vault` ofrece las
+dos variantes sin CLI:
+
+- **Ruta preparada**: un input de texto para la ruta del export
+  descomprimido (debe resolver dentro del montaje del vault — el endpoint lo
+  exige igual que en la variante por ruta).
+- **Subir `.zip`**: sube el `.zip` de Notion directamente. La API lo
+  descomprime en un directorio de staging oculto dentro del vault
+  (`.joidy-notion-import-*`, invisible para el watcher), ejecuta el mismo
+  pipeline y borra el staging al terminar. Equivalente a
+  `POST /vault/import/notion/upload` (multipart, campos `file`,
+  `target_folder`, `dry_run`) y a `joidy import notion --zip <archivo>`.
+
+Ambas variantes aceptan carpeta destino (por defecto `Notion/`) y un modo
+**simulacro** que calcula el reporte sin escribir nada. El resultado se
+muestra bajo los controles: contadores de `created`/`updated`/`skipped`/
+`failed` y la lista de warnings.
+
+Seguridad del upload: cada entrada del zip se valida antes de extraerse —
+se rechazan rutas absolutas, segmentos `..` (zip-slip), symlinks y otros
+tipos no regulares, y hay límites de número de entradas y tamaño total
+expandido. Un miembro inseguro aborta el import completo con un 400.
 
 ## Política de colisiones
 

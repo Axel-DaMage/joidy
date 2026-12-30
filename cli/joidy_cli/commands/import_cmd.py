@@ -4,12 +4,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from .. import client as client_mod
-from .. import config
+from .. import config, output
 from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
 
 import_app = typer.Typer(
@@ -22,12 +23,25 @@ import_app = typer.Typer(
 def notion(
     ctx: typer.Context,
     path: Annotated[
-        str,
+        str | None,
         typer.Argument(
             help="Path of the unzipped Notion export directory. Vault-relative, or an absolute path "
-            "under the vault — it must be visible to the API container (stage it inside the vault mount)."
+            "under the vault — it must be visible to the API container (stage it inside the vault mount). "
+            "Mutually exclusive with --zip."
         ),
-    ],
+    ] = None,
+    zip_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--zip",
+            help="Upload a local Notion export .zip instead of importing a staged directory — "
+            "the API unzips it inside the vault and runs the same pipeline.",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            resolve_path=True,
+        ),
+    ] = None,
     folder: Annotated[
         str,
         typer.Option("--folder", "-f", help="Vault folder to import into."),
@@ -44,12 +58,13 @@ def notion(
     api_url: ApiUrlOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Import a Notion "Markdown & CSV" export staged inside the vault.
+    """Import a Notion "Markdown & CSV" export into the vault.
 
-    Unzip the Notion export into a folder inside the vault first (e.g.
-    ``<vault>/staging/notion-export``), then run ``joidy import notion
-    staging/notion-export``. The report lists created/updated/skipped/failed
-    vault-relative paths plus warnings; user files are never overwritten.
+    Either stage the unzipped export inside the vault first and pass its path
+    (``joidy import notion staging/notion-export``), or upload the ``.zip``
+    Notion gives you directly (``joidy import notion --zip ~/Downloads/export.zip``).
+    The report lists created/updated/skipped/failed vault-relative paths plus
+    warnings; user files are never overwritten.
     """
     flags = Flags.make(
         ctx,
@@ -61,6 +76,28 @@ def notion(
         api_url=api_url,
         token=token,
     )
+    if (path is None) == (zip_file is None):
+        output.die(
+            "exactly one of PATH or --zip is required",
+            output.EXIT_USAGE,
+            hint="joidy import notion staging/export  — or —  joidy import notion --zip export.zip",
+        )
+    if zip_file is not None:
+        with zip_file.open("rb") as fh:
+            flags.emit(
+                client_mod.call(
+                    flags.client(),
+                    "POST",
+                    "/vault/import/notion/upload",
+                    files={"file": (zip_file.name, fh, "application/zip")},
+                    data={
+                        "target_folder": folder,
+                        "dry_run": "true" if dry_run else "false",
+                    },
+                    timeout=config.get_timeout(300.0),
+                )
+            )
+        return
     body = {"export_path": path, "target_folder": folder, "dry_run": dry_run}
     flags.emit(
         client_mod.call(

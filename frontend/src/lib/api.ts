@@ -3174,7 +3174,59 @@ export const api = {
     updateGitignore: (data: { content: string }) =>
       req<VaultGitignoreResponse>('PUT', '/vault/git/gitignore', data),
   },
+
+  // Notion "Markdown & CSV" export import (#2493 core / #2527 UI): the path
+  // variant imports an export already staged inside the vault mount; the
+  // upload variant streams a .zip that the API unzips in a hidden staging
+  // dir. Both return the same report shape.
+  vaultImport: {
+    notion: (
+      payload: { export_path: string; target_folder?: string | null; dry_run?: boolean },
+      opts?: RequestOptions
+    ) => req<NotionImportReport>('POST', '/vault/import/notion', payload, opts),
+    notionUpload: async (
+      file: File,
+      opts?: { targetFolder?: string; dryRun?: boolean }
+    ): Promise<NotionImportReport> => {
+      const form = new FormData();
+      form.append('file', file);
+      if (opts?.targetFolder) form.append('target_folder', opts.targetFolder);
+      form.append('dry_run', opts?.dryRun ? 'true' : 'false');
+      const token = getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${BASE}/vault/import/notion/upload`, {
+        method: 'POST',
+        headers,
+        body: form
+      });
+      if (!res.ok) {
+        const raw = await res.text().catch(() => res.statusText);
+        let msg = raw || res.statusText;
+        try {
+          const parsed = JSON.parse(raw);
+          msg = typeof parsed.detail === 'string' ? parsed.detail : raw;
+        } catch {
+          /* not JSON */
+        }
+        throw new Error(msg);
+      }
+      return (await res.json()) as NotionImportReport;
+    }
+  },
 };
+
+export interface NotionImportReport {
+  created: string[];
+  updated: string[];
+  skipped: string[];
+  failed: string[];
+  warnings: string[];
+  target_folder: string;
+  dry_run: boolean;
+  export_path?: string;
+  filename?: string;
+}
 
 export interface AutoCommitConditions {
   enabled: boolean;

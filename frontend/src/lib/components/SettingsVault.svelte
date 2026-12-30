@@ -6,6 +6,7 @@
   import { logger } from '$lib/utils/logger';
   import { DAILY_NOTE_DATE_FORMATS } from '$lib/utils/clock';
   import ManagedFolderPicker from './ManagedFolderPicker.svelte';
+  import SettingsNotionImport from './SettingsNotionImport.svelte';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
   interface Props {
@@ -128,6 +129,8 @@
   <p class="hint">
     {$_('settings.vault.writeHint')}
   </p>
+  <!-- Notion export import (#2527): staged path + zip upload. -->
+  <SettingsNotionImport folders={vaultFolders} />
 </div>
 
 <style>
