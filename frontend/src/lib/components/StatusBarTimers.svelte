@@ -7,7 +7,15 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { t } from 'svelte-i18n';
-  import { BellRing, ClockPlus, Hourglass, Pause, Play, RotateCcw, X } from '$lib/icons';
+  import { BellRing, ClockPlus, Hourglass, Pause, Play, RotateCcw, SkipForward, X } from '$lib/icons';
+  import {
+    phase as pomodoroPhase,
+    running as pomodoroRunning,
+    secondsLeft as pomodoroSecondsLeft,
+    skipTimer as skipPomodoro,
+    toggleTimer as togglePomodoro,
+    totalSec as pomodoroTotalSec,
+  } from '$lib/stores/pomodoro';
   import {
     activeAlert,
     dismissAlert,
@@ -28,9 +36,11 @@
 
   // Flattened display model so the template never has to narrow unions.
   interface WidgetView {
-    kind: 'alert' | 'timer' | 'stopwatch';
+    kind: 'alert' | 'timer' | 'stopwatch' | 'pomodoro';
     /** Paused countdown / paused stopwatch get a muted treatment. */
     paused: boolean;
+    /** Pomodoro only: break/longBreak phase keeps the old pill's green tint. */
+    isBreak?: boolean;
     label: string;
     /** Formatted clock text ('' for a ringing alert). */
     timeText: string;
@@ -82,7 +92,37 @@
       timerRunning: tm.status === 'running',
       isAlarm: false,
     });
-    for (const r of running) list.push(timerView(r.tm, r.rem));
+    // Pomodoro mirror (#2485): the removed .mini-pomo pill was the only
+    // footer surface for the pomodoro engine, which lives outside the
+    // timers.ts store. A live session ranks here as just another countdown —
+    // same mirror TimersPanel does (#2092), competing on the same
+    // soonest-first ordering.
+    const pomodoroActive = $pomodoroRunning || $pomodoroSecondsLeft < $pomodoroTotalSec;
+    const pomodoroRem = $pomodoroSecondsLeft * 1000;
+    const pomodoroView: WidgetView = {
+      kind: 'pomodoro',
+      paused: !$pomodoroRunning,
+      isBreak: $pomodoroPhase !== 'work',
+      label: $t('timers.timer.pomodoro'),
+      timeText: formatHMS(pomodoroRem),
+      progress:
+        $pomodoroTotalSec > 0
+          ? Math.max(0, Math.min(1, $pomodoroSecondsLeft / $pomodoroTotalSec))
+          : 0,
+      timerId: '',
+      timerRunning: $pomodoroRunning,
+      isAlarm: false,
+    };
+
+    const countdowns: { rem: number; view: WidgetView }[] = running.map((r) => ({
+      rem: r.rem,
+      view: timerView(r.tm, r.rem),
+    }));
+    if (pomodoroActive && $pomodoroRunning) {
+      countdowns.push({ rem: pomodoroRem, view: pomodoroView });
+      countdowns.sort((a, b) => a.rem - b.rem);
+    }
+    for (const c of countdowns) list.push(c.view);
 
     if ($stopwatch.running) {
       list.push({
@@ -98,6 +138,7 @@
     }
 
     for (const p of pausedTms) list.push(timerView(p.tm, p.rem));
+    if (pomodoroActive && !$pomodoroRunning) list.push(pomodoroView);
 
     if (!$stopwatch.running && $stopwatch.baseMs > 0) {
       list.push({
@@ -125,7 +166,12 @@
 
 {#if primary}
   {const p = $derived(primary)}
-  <div class={['sb-timers', { 'is-alert': p.kind === 'alert', 'is-paused': p.paused }]}>
+  <div
+    class={[
+      'sb-timers',
+      { 'is-alert': p.kind === 'alert', 'is-paused': p.paused, 'is-break': p.isBreak },
+    ]}
+  >
     <button
       type="button"
       class="sb-t-main"
@@ -139,7 +185,7 @@
           {p.label ||
             (p.isAlarm ? $t('timers.alert.alarmTitle') : $t('timers.alert.timerTitle'))}
         </span>
-      {:else if p.kind === 'timer'}
+      {:else if p.kind === 'timer' || p.kind === 'pomodoro'}
         <svg viewBox="0 0 16 16" class="sb-t-ring" aria-hidden="true">
           <circle cx="8" cy="8" r={R} class="sb-t-ring-bg" />
           <circle
@@ -167,7 +213,7 @@
       {/if}
     </button>
 
-    <!-- Quick actions revealed on hover/focus, matching .mini-pomo pills -->
+    <!-- Quick actions revealed on hover/focus -->
     <div class="sb-t-actions">
       {#if p.kind === 'alert'}
         {#if p.isAlarm}
@@ -211,6 +257,31 @@
           aria-label={$t('common.delete')}
           onclick={() => removeTimer(p.timerId)}><X size={12} /></button
         >
+      {:else if p.kind === 'pomodoro'}
+        {#if p.timerRunning}
+          <button
+            type="button"
+            class="sb-t-act"
+            title={$t('timers.timer.pause')}
+            aria-label={$t('timers.timer.pause')}
+            onclick={togglePomodoro}><Pause size={12} /></button
+          >
+        {:else}
+          <button
+            type="button"
+            class="sb-t-act"
+            title={$t('timers.timer.resume')}
+            aria-label={$t('timers.timer.resume')}
+            onclick={togglePomodoro}><Play size={12} /></button
+          >
+        {/if}
+        <button
+          type="button"
+          class="sb-t-act"
+          title={$t('timers.timer.skip')}
+          aria-label={$t('timers.timer.skip')}
+          onclick={skipPomodoro}><SkipForward size={12} /></button
+        >
       {:else}
         {#if p.paused}
           <button
@@ -242,8 +313,8 @@
 {/if}
 
 <style>
-  /* Mirrors .mini-pomo: an elevated pill in the statusbar right cluster that
-     tints with --xp while something is actively running. */
+  /* Elevated pill in the statusbar right cluster that tints with --xp while
+     something is actively running. */
   .sb-timers {
     display: flex;
     align-items: center;
@@ -260,6 +331,11 @@
     border-color: var(--border);
     background: var(--elevated);
     color: var(--text-muted);
+  }
+  .sb-timers.is-break {
+    border-color: var(--success);
+    background: color-mix(in srgb, var(--success) 5%, transparent);
+    color: var(--success);
   }
   .sb-timers.is-alert {
     border-color: var(--error);
