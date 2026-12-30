@@ -94,6 +94,7 @@ def stage_frontend() -> None:
     shutil.copytree(frontend / "build", destination / "build")
     run(npm_command("prune", "--omit=dev", "--no-audit", "--no-fund"), cwd=frontend)
     shutil.copytree(frontend / "node_modules", destination / "node_modules")
+    prune_musl_native_modules(destination / "node_modules")
     (destination / "start.mjs").write_text(
         "import { createInterface } from 'node:readline';\n"
         "await import('./build/index.js');\n"
@@ -112,6 +113,7 @@ def stage_pglite() -> None:
     destination = RUNTIME / "pglite"
     destination.mkdir()
     shutil.copytree(spike / "node_modules", destination / "node_modules")
+    prune_musl_native_modules(destination / "node_modules")
     shutil.copytree(spike / "src", destination / "src")
 
 
@@ -213,6 +215,63 @@ def build_service(name: str, spec: dict, work_root: Path) -> None:
         raise RuntimeError(f"PyInstaller did not produce the expected executable: {executable}")
 
 
+def prune_musl_native_modules(root: Path) -> None:
+    """Drop musl-linked native bindings that cannot load on glibc systems.
+
+    Packages such as lightningcss ship ``*-musl`` optional dependencies next
+    to the ``*-gnu`` ones; npm installs both because it does not filter on
+    libc. The musl ``.node`` binaries depend on ``libc.musl-*.so.1``, which
+    does not exist on glibc runners, so linuxdeploy aborts the AppImage build
+    with "Could not find dependency" while scanning the AppDir.
+    """
+    for path in root.rglob("*musl*"):
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        elif path.is_file() and is_elf(path):
+            path.unlink()
+
+
+def is_elf(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            return handle.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
+
+def fixup_linux_rpaths() -> None:
+    """Make bundled ELF sidecars self-contained for linuxdeploy.
+
+    The AppImage bundler resolves the dependencies of every ELF file it finds
+    in the AppDir — including the PyInstaller ``_internal`` payloads under
+    ``runtime/services``. PyInstaller relies on the executable's RPATH for
+    sibling lookups, which linuxdeploy's per-file resolver does not honour
+    transitively, so it aborts with "Could not find dependency". Appending
+    ``$ORIGIN``-relative entries keeps PyInstaller's own entries intact while
+    letting each file resolve siblings on its own.
+    """
+    patchelf = shutil.which("patchelf")
+    if patchelf is None or os.name == "nt":
+        return
+    extra = ("$ORIGIN", "$ORIGIN/_internal", "$ORIGIN/..", "$ORIGIN/../_internal")
+    for path in RUNTIME.rglob("*"):
+        if not path.is_file() or path.is_symlink() or not is_elf(path):
+            continue
+        printed = subprocess.run(
+            [patchelf, "--print-rpath", str(path)],
+            check=False,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        entries = [entry for entry in printed.split(":") if entry]
+        merged = entries + [entry for entry in extra if entry not in entries]
+        if merged != entries:
+            subprocess.run(
+                [patchelf, "--set-rpath", ":".join(merged), str(path)],
+                check=False,
+            )
+
+
 def main() -> None:
     if sys.version_info[:2] != (3, 12):
         raise RuntimeError(f"Python 3.12 is required to build service sidecars, found {platform.python_version()}")
@@ -224,6 +283,7 @@ def main() -> None:
         work_root = Path(temp)
         for service, spec in SERVICES.items():
             build_service(service, spec, work_root)
+    fixup_linux_rpaths()
     print(f"Native desktop runtimes staged in {RUNTIME}")
 
 
