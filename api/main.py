@@ -565,6 +565,11 @@ app.include_router(analytics.router, dependencies=[Depends(get_current_user)])
 app.include_router(sync.router, dependencies=[Depends(get_current_user)])
 app.include_router(user_settings.router, dependencies=[Depends(get_current_user)])
 app.include_router(upload.router, dependencies=[Depends(get_current_user)])
+# /vault/files/* serves vault attachments (#2495) and authenticates itself:
+# rendered <img>/<a> embeds cannot send Authorization headers, so the handler
+# accepts Bearer or ?token= exactly like the /uploads mount below. It must NOT
+# get the router-level Bearer-only dependency.
+app.include_router(upload.files_router)
 # /system/power is opt-in (#1278): the engine socket is only mounted via the
 # docker-compose.power.yml overlay. When the feature is off we register a
 # status-only stub so GET /system/power/status still answers cleanly

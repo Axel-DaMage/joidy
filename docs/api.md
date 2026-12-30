@@ -45,6 +45,12 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 Routes under `/notes` and `/vault` also accept the worker's
 `INTERNAL_API_TOKEN` as the Bearer token in place of a user JWT.
 
+`GET /vault/files/{path}` shows `Auth: No` in the table below only because it
+self-authenticates inside the handler instead of a router dependency — it
+requires a user JWT as `Authorization: Bearer` **or** a `?token=` query param
+(the latter so `<img>`/`<a>` embeds that cannot send headers still work), the
+same contract as the `/uploads` static mount (#1279, #2495).
+
 ---
 
 ## 2. Endpoints
@@ -520,8 +526,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| POST | `/upload/image` | JWT | Sube una imagen y devuelve la URL pública. | — | form | — |
-| POST | `/upload/file` | JWT | Sube un archivo adjunto y devuelve la URL pública. | — | form | — |
+| POST | `/upload/image` | JWT | Sube una imagen y devuelve la URL pública. | `target` | form | — |
+| POST | `/upload/file` | JWT | Sube un archivo adjunto y devuelve la URL pública. | `target` | form | — |
+| GET | `/vault/files/{path}` | No | Stream a vault file (attachment) to an authenticated client (#2495). | — | — | — |
 
 ### user-settings
 

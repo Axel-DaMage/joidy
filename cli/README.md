@@ -78,6 +78,7 @@ export JOIDY_TOKEN=<jwt>
 | `planning` | `get`, `set` |
 | `mood` | `today`, `log` (`set`), `history`, `stats` |
 | `folders` | `ls` (`list`), `new` (`create`), `rm` (`delete`) |
+| `upload` | `image <file>`, `file <file>` (`--target uploads\|vault`, default `vault` → vault attachments dir) |
 | `analytics` | `dashboard`, `overview`, `usage`, `stats`, `activity` |
 | `export` | `notes` (`--format markdown\|html\|zip`) |
 | `system` / top-level | `up`, `update`, `down`, `restart`, `sleep`, `wake`, `status`, `logs`, `pull`, `backup`, `restore`, `idle`, `doctor` |

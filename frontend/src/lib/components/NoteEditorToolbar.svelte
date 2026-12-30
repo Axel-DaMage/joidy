@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Eye, EyeOff, Trash2, X, ChevronLeft, ChevronRight, Bold, Italic, Strikethrough, Heading1, Heading2, Heading3, List, ListOrdered, Link, Quote, Code, Image, Paperclip, Type, Maximize } from '$lib/icons';
-                                            import { api, type Note } from '$lib/api';
+  import { type Note } from '$lib/api';
+  import { attachmentMarkdown, uploadAttachment } from '$lib/utils/attachments';
   import { showNotification } from '$lib/stores/gamification';
   import NoteExportMenu from './NoteExportMenu.svelte';
   import { t } from 'svelte-i18n';
@@ -58,16 +59,14 @@
   let fileInputEl = $state<HTMLInputElement | undefined>();
   let uploading = $state(false);
 
-  async function uploadAttachment(file: File, type: 'image' | 'file') {
+  async function uploadAndInsert(file: File, type: 'image' | 'file') {
     if (!file) return;
     uploading = true;
     try {
-      const result = type === 'image' ? await api.upload.image(file) : await api.upload.file(file);
-      const insertion =
-        type === 'image'
-          ? `![${result.filename}](${result.url})`
-          : `[${result.filename}](${result.url})`;
-      insertAtCursor(insertion);
+      // Vault-first (#2495): attachments land in the vault attachments dir
+      // (Obsidian-portable `![](attachments/…)`); falls back to /uploads.
+      const result = await uploadAttachment(file);
+      insertAtCursor(attachmentMarkdown(result));
       showNotification($t(type === 'image' ? 'noteEditor.imageUploaded' : 'noteEditor.fileUploaded'), 'success');
     } catch (e) {
       showNotification(e instanceof Error ? e.message : $t('noteEditor.uploadError'), 'error');
@@ -81,13 +80,13 @@
   async function handleImageUpload(e: Event) {
     const target = e.target as HTMLInputElement;
     const file = target.files?.[0];
-    if (file) await uploadAttachment(file, 'image');
+    if (file) await uploadAndInsert(file, 'image');
   }
 
   async function handleFileUpload(e: Event) {
     const target = e.target as HTMLInputElement;
     const file = target.files?.[0];
-    if (file) await uploadAttachment(file, 'file');
+    if (file) await uploadAndInsert(file, 'file');
   }
 
   function openImageUpload() {

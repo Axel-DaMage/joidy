@@ -94,11 +94,17 @@ class ApiClient:
         *,
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
         timeout: float | None = None,
         raw: bool = False,
     ) -> Any:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         req_kwargs: dict[str, Any] = {"params": params, "json": body, "headers": headers}
+        if files is not None:
+            # Multipart upload (``joidy upload``, #2495): mutually exclusive
+            # with a JSON body.
+            del req_kwargs["json"]
+            req_kwargs["files"] = files
         if timeout is not None:
             req_kwargs["timeout"] = timeout
         delays = _RETRY_DELAYS if method.upper() in _IDEMPOTENT_METHODS else ()

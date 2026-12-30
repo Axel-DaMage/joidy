@@ -7,6 +7,9 @@
   import { VimEngine } from '$lib/utils/vimEngine';
   import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
   import { highlightMarkdown } from '$lib/utils/markdownHighlight';
+  import { insertTextAt } from '$lib/utils/markdownFormat';
+  import { attachmentMarkdown, uploadAttachment } from '$lib/utils/attachments';
+  import { showNotification } from '$lib/stores/gamification';
   import { t } from 'svelte-i18n';
   import type { Note } from '$lib/api';
   import type { CollabStatus, CollabUser } from '$lib/utils/collab';
@@ -208,6 +211,57 @@
     if (textareaEl) vimCaret = textareaEl.selectionStart;
   }
 
+  // ── Paste / drag-drop attachments (#2495) ────────────────────────────────
+  // Files pasted or dropped onto the raw editor upload into the vault
+  // attachments dir (legacy /uploads fallback) and the portable markdown
+  // reference is inserted at the caret.
+  let uploadingAttachment = $state(false);
+
+  async function insertAttachmentFiles(files: File[]) {
+    if (uploadingAttachment) return;
+    uploadingAttachment = true;
+    try {
+      for (const file of files) {
+        const result = await uploadAttachment(file);
+        const snippet = attachmentMarkdown(result);
+        const start = textareaEl?.selectionStart ?? visibleEditorContent.length;
+        const end = textareaEl?.selectionEnd ?? start;
+        // Keep the snippet on its own segment so it can't glue onto prose.
+        const needsNl = start > 0 && visibleEditorContent[start - 1] !== '\n';
+        const text = `${needsNl ? '\n' : ''}${snippet}`;
+        const res = insertTextAt(visibleEditorContent, start, end, text);
+        applyVisibleValue(res.content);
+        await tick();
+        textareaEl?.setSelectionRange(res.caret, res.caret);
+      }
+      const allImages = files.every((f) => f.type.startsWith('image/'));
+      showNotification($t(allImages ? 'noteEditor.imageUploaded' : 'noteEditor.fileUploaded'), 'success');
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : $t('noteEditor.uploadError'), 'error');
+    } finally {
+      uploadingAttachment = false;
+    }
+  }
+
+  function handlePaste(e: ClipboardEvent) {
+    const files = Array.from(e.clipboardData?.files ?? []);
+    if (!files.length) return;
+    e.preventDefault();
+    void insertAttachmentFiles(files);
+  }
+
+  // dragover must be prevented for drop to fire on the textarea at all.
+  function handleDragOver(e: DragEvent) {
+    if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+  }
+
+  function handleDrop(e: DragEvent) {
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (!files.length) return;
+    e.preventDefault();
+    void insertAttachmentFiles(files);
+  }
+
   function handleVimKeydown(e: KeyboardEvent) {
     if (!vimActive || !textareaEl) return;
     // 229 = IME processing keyCode on some browsers; e.isComposing covers the
@@ -381,6 +435,9 @@
         bind:this={textareaEl}
         value={visibleEditorContent}
         oninput={updateVisibleContent}
+        onpaste={handlePaste}
+        ondragover={handleDragOver}
+        ondrop={handleDrop}
         onkeydown={handleVimKeydown}
         onclick={syncVimCaret}
         onkeyup={syncVimCaret}
