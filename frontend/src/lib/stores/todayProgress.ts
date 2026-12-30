@@ -130,6 +130,45 @@ export function refreshTodayData(force = false): Promise<void> {
   return refreshInflight;
 }
 
+/**
+ * Wire the background refresh that keeps `dayResolved` fresh when the user
+ * never mounts /today (#2520 — the nav rail consumes the flag from every
+ * route). Mirrors `initRitualPolling`: window focus / tab-visible re-reads
+ * the snapshot so changes made on other devices propagate, and
+ * `joidy:streaks-updated` re-syncs after check-ins from other surfaces
+ * (streaks page, widgets). The boot-time read is the layout's auth-gated
+ * effect. Returns the cleanup for the layout's onMount teardown.
+ */
+export function initTodayDataPolling(): () => void {
+  if (!browser) return () => {};
+
+  // Bursts (focus + visibilitychange landing together) already share the
+  // inflight read inside refreshTodayData; the 30s floor stops rapid
+  // alt-tabbing from re-fetching — same cadence footerStats uses (#2532).
+  const POLL_INTERVAL_MS = 30_000;
+  let lastPollAt = Date.now();
+  const poll = () => {
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (now - lastPollAt < POLL_INTERVAL_MS) return;
+    lastPollAt = now;
+    void refreshTodayData();
+  };
+  // User-paced event (a check-in on another surface): refresh immediately —
+  // unthrottled, still deduplicated by refreshTodayData's inflight guard.
+  const onStreaksUpdated = () => void refreshTodayData();
+
+  window.addEventListener('focus', poll);
+  document.addEventListener('visibilitychange', poll);
+  window.addEventListener('joidy:streaks-updated', onStreaksUpdated);
+
+  return () => {
+    window.removeEventListener('focus', poll);
+    document.removeEventListener('visibilitychange', poll);
+    window.removeEventListener('joidy:streaks-updated', onStreaksUpdated);
+  };
+}
+
 /** Merge a streak mutation response (check-in/uncheck) into the snapshot. */
 export function applyStreakUpdate(updated: PersonalStreak): void {
   todayData.update((d) =>
