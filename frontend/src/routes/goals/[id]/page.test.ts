@@ -92,6 +92,15 @@ describe('/goals/[id] — editor', () => {
     expect(find('.toolbar-btn.preview-toggle')).toBeNull();
   });
 
+  it('has no properties pane — single editor column with the pomodoro action (#2522)', async () => {
+    await openGoal();
+    expect(find('.pane-tabs')).toBeNull();
+    expect(find('.pane-properties')).toBeNull();
+    expect(find('#goal-pane-properties')).toBeNull();
+    expect(find('.editor-body')).not.toBeNull();
+    expect(find('.toolbar-btn[aria-label="Pomodoro"]')).not.toBeNull();
+  });
+
   it('autosaves a title edit after the debounce', async () => {
     await openGoal();
     vi.useFakeTimers();
@@ -135,6 +144,21 @@ describe('/goals/[id] — settings modal', () => {
     expect(find('.icon-type-btn', 'Emoji')).not.toBeNull();
     expect(find('.icon-type-btn', 'Icono')).not.toBeNull();
     expect(find('#edit-goal-measurement')).not.toBeNull();
+  });
+
+  // #2522 — every field the removed properties pane edited must be reachable
+  // from the settings modal.
+  it('covers every former properties-pane field', () => {
+    for (const selector of [
+      '#edit-goal-measurement',
+      '#edit-goal-target',
+      '#edit-goal-max-days',
+      '#edit-goal-priority',
+      '#edit-goal-note',
+      '#edit-goal-tag',
+    ]) {
+      expect(find(selector), selector).not.toBeNull();
+    }
   });
 
   it.each([
