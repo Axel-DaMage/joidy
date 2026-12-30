@@ -29,6 +29,7 @@ from .commands.focus import focus_app
 from .commands.folders import folders_app
 from .commands.gamification import gamification_app
 from .commands.goals import goals_app
+from .commands.import_cmd import import_app
 from .commands.inbox import inbox_app
 from .commands.integrations import integrations_app
 from .commands.mood import mood_app
@@ -80,6 +81,7 @@ app.add_typer(folders_app, name="folders")
 app.add_typer(upload_app, name="upload")
 app.add_typer(analytics_app, name="analytics")
 app.add_typer(export_app, name="export")
+app.add_typer(import_app, name="import")
 
 system_app = typer.Typer(help="Manage the Docker stack (delegated to scripts/joidy.sh).", no_args_is_help=True)
 app.add_typer(system_app, name="system")

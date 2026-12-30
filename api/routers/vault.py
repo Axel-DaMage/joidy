@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from models.config import SystemConfig
 from models.vault_git import VaultGitLink, VaultGitSyncState
 from pydantic import BaseModel, ConfigDict, Field
+from services import notion_import
 from services.auth_service import verify_internal_token
 from services.http_client import internal_headers
 from services.joidy_vault_writer import (
@@ -32,6 +33,11 @@ from services.joidy_vault_writer import (
 from services.timezone_utils import get_logical_today
 from services.url_security import URLValidationError, validate_public_https_url
 from services.vault_doctor import run_vault_doctor
+from services.vault_paths import (
+    get_effective_vault_path,
+    normalize_source_path,
+    resolve_confined_source_path,
+)
 from services.vault_provision import provision_vault
 from sqlalchemy.orm import Session
 
@@ -666,3 +672,51 @@ def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends
             }
         )
     return {"ok": True}
+
+
+# ── Notion export import (#2493) ──────────────────────────────────────────
+
+
+class NotionImportRequest(BaseModel):
+    """Import an unzipped Notion "Markdown & CSV" export staged in the vault."""
+
+    export_path: str = Field(min_length=1, max_length=1000)
+    target_folder: str | None = Field(default=None, max_length=255)
+    dry_run: bool = False
+
+
+@router.post("/import/notion")
+def import_notion_export(payload: NotionImportRequest) -> Any:
+    """Import a Notion export directory into the vault.
+
+    ``export_path`` may be vault-relative (``staging/notion-export``) or an
+    absolute path under the vault — it must always resolve *inside* the vault
+    root; the API never reads arbitrary host paths. Imported ``.md`` files are
+    written under ``target_folder`` (default ``Notion``) where the vault
+    watcher picks them up as regular imports.
+    """
+    normalized = normalize_source_path(payload.export_path)
+    resolved = resolve_confined_source_path(normalized, require_markdown=False)
+    # codeql[py/path-injection] — resolved is vault-confined by resolve_confined_source_path (realpath+commonpath)
+    if resolved is None or not os.path.isdir(resolved):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="export_path must be an existing directory inside the vault",
+        )
+    target = validate_managed_folder(payload.target_folder, notion_import.DEFAULT_TARGET_FOLDER)
+    target_resolved = resolve_confined_source_path(
+        os.path.join(get_effective_vault_path(), *target.split("/")), require_markdown=False
+    )
+    if target_resolved is not None and os.path.commonpath((resolved, target_resolved)) == resolved:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="target_folder must not be inside the export directory",
+        )
+    # codeql[py/path-injection] — resolved is vault-confined by resolve_confined_source_path (realpath+commonpath)
+    report = notion_import.run_import(resolved, target, dry_run=payload.dry_run)
+    return {
+        "export_path": resolved,
+        "target_folder": target,
+        "dry_run": payload.dry_run,
+        **report,
+    }

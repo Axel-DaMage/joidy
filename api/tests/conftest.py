@@ -445,7 +445,9 @@ def _isolated_vault(tmp_path, monkeypatch):
 
     for module_name in (
         "routers.notes",
+        "routers.vault",
         "services.note_service",
+        "services.notion_import",
         "services.sync_service",
         "services.webhook_sync",
     ):
