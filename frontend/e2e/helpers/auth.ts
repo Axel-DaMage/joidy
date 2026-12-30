@@ -126,6 +126,22 @@ export async function authGoto(page: Page, path: string): Promise<void> {
   // stays distinguishable in the output from a missing widget. The
   // assertion-level locators that follow carry their own auto-wait.
   await page.locator('main.app-main').waitFor({ state: 'visible', timeout: 30_000 });
+  // Hydration gate (#2294): `main.app-main` is SSR'd HTML — it is visible
+  // before Svelte attaches event handlers, so a click issued right after
+  // this wait can land pre-hydration and be silently dropped (the
+  // `.file-row` onclick never fires → `.editor-shell` never mounts →
+  // 5s locator timeout, seen flaking collab-editing.spec.ts on CI). The
+  // previous fixed sleeps masked this race; replace them with ordering
+  // signals: `load` waits for module-script execution, and a double rAF
+  // flushes the frame in which Svelte mounts handlers. Both resolve
+  // immediately when already satisfied — no fixed delay.
+  await page.waitForLoadState('load');
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  );
   // Conflict-modal gate (#2294): no fixed sleep. The layout polls
   // GET /sync/conflicts as soon as the session hydrates on boot, and the
   // response body decides whether the modal mounts — so the probe is armed
