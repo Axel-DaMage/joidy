@@ -52,6 +52,7 @@
   import { savePref } from '$lib/utils/persistedState';
   import { logger } from '$lib/utils/logger';
   import { isCreateIntent } from '$lib/utils/deepLinkIntent';
+  import { everyWhenVisible } from '$lib/utils/timer';
   import { t } from 'svelte-i18n';
 
   let goals = $state<Goal[]>([]);
@@ -147,12 +148,10 @@
 
   onMount(() => {
     // Re-derive "today" on a poll + tab focus so highlights, daily lists and
-    // planning buckets roll over at midnight without a reload (#1306).
-    const todayTimer = setInterval(syncToday, 30_000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') syncToday();
-    };
-    document.addEventListener('visibilitychange', onVisible);
+    // planning buckets roll over at midnight without a reload (#1306). The
+    // poll pauses while hidden; everyWhenVisible fires one catch-up tick on
+    // resume — that replaces the old visibilitychange listener (#2532).
+    const stopTodayPoll = everyWhenVisible(syncToday, 30_000);
 
     void (async () => {
     // Restore UI state immediately to prevent flash. All view prefs live
@@ -253,8 +252,7 @@
     consumeDeepLinkParams(page.url);
 
     return () => {
-      clearInterval(todayTimer);
-      document.removeEventListener('visibilitychange', onVisible);
+      stopTodayPoll();
     };
   });
 

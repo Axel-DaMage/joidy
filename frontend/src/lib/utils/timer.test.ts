@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createTimerRegistry } from './timer';
+import { createTimerRegistry, everyWhenVisible } from './timer';
 
 describe('createTimerRegistry', () => {
   afterEach(() => {
@@ -92,5 +92,90 @@ describe('createTimerRegistry', () => {
     timers.timeout(fn, 100);
     timers.clearAll();
     expect(() => timers.clearAll()).not.toThrow();
+  });
+});
+
+describe('everyWhenVisible (#2532)', () => {
+  const setVisibility = (state: 'visible' | 'hidden') => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('fires the callback on cadence while visible', () => {
+    vi.useFakeTimers();
+    const fn = vi.fn();
+    const cancel = everyWhenVisible(fn, 1000);
+
+    vi.advanceTimersByTime(3500);
+    expect(fn).toHaveBeenCalledTimes(3);
+    cancel();
+  });
+
+  it('does not fire while the document is hidden', () => {
+    vi.useFakeTimers();
+    const fn = vi.fn();
+    const cancel = everyWhenVisible(fn, 1000);
+
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    setVisibility('hidden');
+    vi.advanceTimersByTime(10_000);
+    expect(fn).toHaveBeenCalledTimes(1);
+    cancel();
+  });
+
+  it('fires a catch-up tick and resumes the cadence on becoming visible', () => {
+    vi.useFakeTimers();
+    const fn = vi.fn();
+    const cancel = everyWhenVisible(fn, 1000);
+
+    setVisibility('hidden');
+    vi.advanceTimersByTime(5_000);
+    setVisibility('visible');
+    // One immediate catch-up for the hidden stretch.
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(2500);
+    expect(fn).toHaveBeenCalledTimes(3);
+    cancel();
+  });
+
+  it('does not start the interval while hidden, but resumes on visible', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const fn = vi.fn();
+    const cancel = everyWhenVisible(fn, 1000);
+
+    vi.advanceTimersByTime(5_000);
+    expect(fn).not.toHaveBeenCalled();
+
+    setVisibility('visible');
+    expect(fn).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(2000);
+    expect(fn).toHaveBeenCalledTimes(3);
+    cancel();
+  });
+
+  it('cancel() stops the interval and removes the visibility listener', () => {
+    vi.useFakeTimers();
+    const fn = vi.fn();
+    const cancel = everyWhenVisible(fn, 1000);
+
+    vi.advanceTimersByTime(1000);
+    cancel();
+    vi.advanceTimersByTime(10_000);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    // The listener is gone: hide/show cycles must not resurrect the poll.
+    setVisibility('hidden');
+    setVisibility('visible');
+    vi.advanceTimersByTime(10_000);
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 });
