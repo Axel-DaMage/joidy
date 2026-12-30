@@ -376,7 +376,8 @@ requirement, and required status checks (strict up-to-date policy) with
 these exact contexts:
 
 `API Lint & Typecheck`, `API Tests (populated .env)`, `AI Service Tests`,
-`Frontend Typecheck`, `CLI Tests`, `Docker Build & Smoke Test`,
+`Frontend Typecheck`, `Frontend Unit Tests`, `CLI Tests`,
+`Docker Build & Smoke Test`,
 `E2E plan`, `Security Scanning`, `SBOM & License Policy (source preview)`,
 `Version Consistency`, `Worker Unit Tests`, `REUSE Lint`,
 `Analyze (python)`, `Analyze (javascript-typescript)`
