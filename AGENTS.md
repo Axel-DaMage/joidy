@@ -117,7 +117,7 @@ main.py → routers/*.py → services/*.py → models/*.py
 - **services/**: 57 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
 - **alembic/versions/**: 52 migration files (`make migrate`)
-- **tests/**: 146 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **tests/**: 147 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`
