@@ -284,3 +284,359 @@ test('viewer role cannot mutate document and external updates propagate to clien
     await server.close();
   }
 });
+
+// ---------------------------------------------------------------------------
+// Auth-failure and share-event coverage (#2336).
+//
+// These tests pin the CURRENT contract: isInternalAuthorized treats an unset
+// internalSecret as open (the internal compose network is the trust
+// boundary). A concurrent auth-hardening change (#2313) plans to make the
+// empty-secret path fail-closed — if so, update those cases at merge time.
+// ---------------------------------------------------------------------------
+
+/** Await a failed WS handshake and return the HTTP status the server sent. */
+function handshakeStatus(port, path, protocols) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`, protocols);
+    ws.on('unexpected-response', (_req, res) => resolve(res.statusCode));
+    ws.on('error', (err) => {
+      const match = /Unexpected server response: (\d+)/.exec(err.message || '');
+      resolve(match ? Number(match[1]) : err);
+    });
+    setTimeout(() => reject(new Error('handshake did not fail in time')), 3000);
+  });
+}
+
+function baseServer(overrides = {}) {
+  return createYjsServer({
+    internalSecret: 'test-secret',
+    authorize: async () => ({ allowed: false, reason: 'Unauthorized' }),
+    loadState: async () => ({ note_id: 1, content: '', crdt_state_b64: null }),
+    saveState: async () => ({ status: 'persisted' }),
+    ...overrides,
+  });
+}
+
+test('denied websocket auth gets HTTP 401 at upgrade', async () => {
+  const server = baseServer();
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    assert.equal(await handshakeStatus(port, '/yjs/1?token=bad'), 401);
+  } finally {
+    await server.close();
+  }
+});
+
+test('non-numeric note path fails the upgrade with 400', async () => {
+  const server = baseServer();
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    assert.equal(await handshakeStatus(port, '/yjs/not-a-note'), 400);
+    assert.equal(await handshakeStatus(port, '/other'), 400);
+  } finally {
+    await server.close();
+  }
+});
+
+test('authorize() throw produces HTTP 503, not a hang', async () => {
+  const server = baseServer({
+    authorize: async () => {
+      throw new Error('api unreachable');
+    },
+  });
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    assert.equal(await handshakeStatus(port, '/yjs/1?token=x'), 503);
+  } finally {
+    await server.close();
+  }
+});
+
+test('internal endpoints require the secret when configured (401)', async () => {
+  const server = baseServer();
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    for (const [method, path] of [
+      ['GET', '/internal/notes/1/collaborators'],
+      ['POST', '/internal/notes/1/external-update'],
+      ['POST', '/internal/notes/1/share-event'],
+    ]) {
+      const missing = await fetch(`http://127.0.0.1:${port}${path}`, { method });
+      assert.equal(missing.status, 401, `${method} ${path} without secret`);
+      const wrong = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        headers: { 'X-Internal-Secret': 'nope' },
+      });
+      assert.equal(wrong.status, 401, `${method} ${path} with wrong secret`);
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test('isInternalAuthorized opens internal endpoints when secret is empty', async () => {
+  // CURRENT contract (pre-#2313): unset INTERNAL_SECRET → open (internal
+  // network is the boundary). If #2313 lands first this must flip to 401.
+  const server = baseServer({ internalSecret: '' });
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/internal/notes/1/collaborators`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.note_id, 1);
+    assert.deepEqual(data.collaborators, []);
+  } finally {
+    await server.close();
+  }
+});
+
+test('share-event revoked closes matching connections with 4003', async () => {
+  const server = baseServer({
+    authorize: async ({ shareToken }) =>
+      shareToken === 'shr-live'
+        ? {
+            allowed: true,
+            role: 'editor',
+            share_id: 42,
+            user: { id: 'u1', name: 'Ed', color: '#111111' },
+          }
+        : { allowed: false, reason: 'Unauthorized' },
+  });
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    const doc = new Y.Doc();
+    const client = await connectYjsClient(port, '/yjs/7?share_token=shr-live', doc);
+
+    const closed = new Promise((resolve) =>
+      client.ws.on('close', (code, reason) => resolve([code, reason.toString()]))
+    );
+    const res = await fetch(`http://127.0.0.1:${port}/internal/notes/7/share-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': 'test-secret' },
+      body: JSON.stringify({ share_id: 42, action: 'revoked' }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.status, 'ok');
+    assert.equal(body.affected, 1);
+    const [code, reason] = await closed;
+    assert.equal(code, 4003);
+    assert.equal(reason, 'Share revoked');
+  } finally {
+    await server.close();
+  }
+});
+
+test('share-event for a different share_id or unknown note affects 0 conns', async () => {
+  const server = baseServer({
+    authorize: async () => ({
+      allowed: true,
+      role: 'editor',
+      share_id: 42,
+      user: { id: 'u1', name: 'Ed', color: '#111111' },
+    }),
+  });
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    const doc = new Y.Doc();
+    const client = await connectYjsClient(port, '/yjs/8?share_token=shr-live', doc);
+
+    const otherShare = await fetch(`http://127.0.0.1:${port}/internal/notes/8/share-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': 'test-secret' },
+      body: JSON.stringify({ share_id: 999, action: 'revoked' }),
+    });
+    assert.equal((await otherShare.json()).affected, 0);
+    assert.equal(client.ws.readyState, WebSocket.OPEN);
+
+    const noRoom = await fetch(`http://127.0.0.1:${port}/internal/notes/555/share-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': 'test-secret' },
+      body: JSON.stringify({ share_id: 42, action: 'revoked' }),
+    });
+    assert.equal(noRoom.status, 200);
+    assert.equal((await noRoom.json()).affected, 0);
+
+    await client.close();
+  } finally {
+    await server.close();
+  }
+});
+
+test('share-event updated enforces new role and expiry', async () => {
+  const server = baseServer({
+    authorize: async () => ({
+      allowed: true,
+      role: 'editor',
+      share_id: 9,
+      user: { id: 'u2', name: 'Ed2', color: '#222222' },
+    }),
+    loadState: async () => ({ note_id: 12, content: 'Base', crdt_state_b64: null }),
+  });
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    const doc = new Y.Doc();
+    const client = await connectYjsClient(port, '/yjs/12?share_token=shr', doc);
+
+    // Downgrade editor → viewer: subsequent edits must be ignored, and the
+    // collaborators view reports the updated role.
+    const res = await fetch(`http://127.0.0.1:${port}/internal/notes/12/share-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': 'test-secret' },
+      body: JSON.stringify({ share_id: 9, action: 'updated', role: 'viewer' }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).affected, 1);
+
+    const collab = await fetch(`http://127.0.0.1:${port}/internal/notes/12/collaborators`, {
+      headers: { 'X-Internal-Secret': 'test-secret' },
+    });
+    const users = (await collab.json()).collaborators;
+    assert.equal(users.find((u) => u.id === 'u2').role, 'viewer');
+
+    doc.transact(() => {
+      const p = new Y.XmlElement('paragraph');
+      const t = new Y.XmlText();
+      t.insert(0, 'should not land');
+      p.insert(0, [t]);
+      doc.getXmlFragment('default').insert(0, [p]);
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(
+      xmlFragmentToMarkdown(server.rooms.get(12).doc.getXmlFragment('default')),
+      'Base'
+    );
+    assert.equal(client.ws.readyState, WebSocket.OPEN);
+
+    await client.close();
+  } finally {
+    await server.close();
+  }
+});
+
+test('share-event updated with past expires_at closes conn 4003 Share expired', async () => {
+  const server = baseServer({
+    authorize: async () => ({
+      allowed: true,
+      role: 'editor',
+      share_id: 11,
+      user: { id: 'u3', name: 'Ed3', color: '#333333' },
+    }),
+  });
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    const doc = new Y.Doc();
+    const client = await connectYjsClient(port, '/yjs/13?share_token=shr', doc);
+    const closed = new Promise((resolve) =>
+      client.ws.on('close', (code, reason) => resolve([code, reason.toString()]))
+    );
+
+    const res = await fetch(`http://127.0.0.1:${port}/internal/notes/13/share-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': 'test-secret' },
+      body: JSON.stringify({
+        share_id: 11,
+        action: 'updated',
+        expires_at: '2020-01-01T00:00:00Z',
+      }),
+    });
+    assert.equal(res.status, 200);
+    const [code, reason] = await closed;
+    assert.equal(code, 4003);
+    assert.equal(reason, 'Share expired');
+  } finally {
+    await server.close();
+  }
+});
+
+test('connection with an already-expired share is closed 4003 on first frame', async () => {
+  const server = baseServer({
+    authorize: async () => ({
+      allowed: true,
+      role: 'editor',
+      share_id: 5,
+      expires_at: '2020-01-01T00:00:00Z', // accepted at upgrade, enforced on activity
+      user: { id: 'u4', name: 'Ed4', color: '#444444' },
+    }),
+  });
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    const outcome = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/yjs/21?share_token=shr`);
+      ws.binaryType = 'arraybuffer';
+      ws.on('open', () => ws.send(new Uint8Array([0]))); // any frame → expiry check
+      ws.on('close', (code, reason) => resolve([code, reason.toString()]));
+      ws.on('error', reject);
+      setTimeout(() => reject(new Error('connection was not closed')), 3000);
+    });
+    assert.deepEqual(outcome, [4003, 'Share expired']);
+  } finally {
+    await server.close();
+  }
+});
+
+test('malformed binary frames are dropped without killing the connection', async () => {
+  const server = baseServer({
+    authorize: async () => ({
+      allowed: true,
+      role: 'editor',
+      user: { id: 'u5', name: 'Ed5', color: '#555555' },
+    }),
+    loadState: async () => ({ note_id: 31, content: 'Seed', crdt_state_b64: null }),
+  });
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    const doc = new Y.Doc();
+    const client = await connectYjsClient(port, '/yjs/31?token=good', doc);
+
+    // Garbage bytes → decoder throws → handler catches and keeps the conn.
+    client.ws.send(new Uint8Array([0xff, 0xff, 0xff, 0xff]));
+    client.ws.send(new Uint8Array([42])); // unknown message type
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(client.ws.readyState, WebSocket.OPEN);
+
+    // …and the doc still syncs normally afterwards.
+    doc.transact(() => {
+      const p = new Y.XmlElement('paragraph');
+      const t = new Y.XmlText();
+      t.insert(0, 'after garbage');
+      p.insert(0, [t]);
+      doc.getXmlFragment('default').insert(doc.getXmlFragment('default').length, [p]);
+    });
+    await waitFor(() =>
+      xmlFragmentToMarkdown(server.rooms.get(31).doc.getXmlFragment('default')).includes(
+        'after garbage'
+      )
+    );
+    await client.close();
+  } finally {
+    await server.close();
+  }
+});
+
+test('share-event with malformed JSON body returns 400', async () => {
+  const server = baseServer();
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/internal/notes/1/share-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': 'test-secret' },
+      body: '{broken',
+    });
+    assert.equal(res.status, 400);
+  } finally {
+    await server.close();
+  }
+});
