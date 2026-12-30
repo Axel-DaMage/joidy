@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/routers/integrations/`), lo que equivale a **44 sitios de llamada `app.include_router(...)`** (43 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`).
+La API registra **39 módulos de routers** (32 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **45 sitios de llamada `app.include_router(...)`** (44 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -222,6 +222,7 @@ La API registra **38 módulos de routers** (32 en `api/routers/` + 6 en `api/rou
 | `integrations.contacts` | `/integrations/contacts` | `get_current_user` | Lectura de Google Contacts (People API) |
 | `integrations.strava` | `/integrations/strava` | Por ruta (`/callback` y `/webhook` públicos; resto con JWT) | OAuth, actividades, XP y webhooks de Strava |
 | `integrations.spotify` | `/integrations/spotify` | Por ruta (`/callback` público; resto con JWT) | OAuth, reproducción, playlists y top tracks |
+| `integrations.health` | `/integrations/health` | Por ruta (`GET` con JWT; `POST /check` acepta JWT o token interno) | Snapshot de salud de integraciones: probes, latch de notificación y broadcast WS (#2515) |
 
 Además, `api/main.py` define directamente: `GET /`, `GET /health`, `GET /health/ready`, `GET /health/cache` (JWT), `GET /debug` (JWT; devuelve 404 en producción) y el montaje `GET /uploads/*` (`SafeStaticFiles`, requiere JWT).
 
@@ -240,7 +241,7 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 32 routers + 6 de integraciones
+├── routers/                     # 32 routers + 7 de integraciones
 │   ├── achievements.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
 │   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py,
@@ -253,9 +254,10 @@ api/
 │       ├── github.py
 │       ├── gmail.py
 │       ├── google.py
+│       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 55 módulos de lógica de negocio + email_providers/
+├── services/                    # 56 módulos de lógica de negocio + email_providers/
 │   ├── auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,

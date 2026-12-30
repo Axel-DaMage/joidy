@@ -1579,6 +1579,24 @@ export interface FocusRulesExportDto {
   rules?: FocusRuleDto[];
 }
 
+// ── Integration connection health (#2515) ─────────────────────────────────
+export type IntegrationHealthState = 'connected' | 'needs_reauth' | 'error' | 'not_configured';
+
+export interface IntegrationHealthEntry {
+  state: IntegrationHealthState;
+  /** ISO timestamp when the current episode (degraded or healthy) began. */
+  since: string | null;
+  /** Consecutive degraded probe results — error requires 2 before notifying. */
+  strikes?: number;
+  /** Dedup latch: the backend already broadcast this episode. */
+  notified: boolean;
+}
+
+export interface IntegrationsHealthResponse {
+  checked_at: string | null;
+  integrations: Record<string, IntegrationHealthEntry>;
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
@@ -2562,6 +2580,14 @@ export const api = {
         { providerAuth: true }
       );
     },
+  },
+
+  // Aggregated connection-health snapshot (#2515): the periodic backend
+  // sweep's persisted per-provider states — cheap (no provider fan-out).
+  integrations: {
+    health: (opts?: RequestOptions) =>
+      req<IntegrationsHealthResponse>('GET', '/integrations/health', undefined, opts),
+    healthCheck: () => req<IntegrationsHealthResponse>('POST', '/integrations/health/check'),
   },
 
   // Spotify integration (#45). All endpoints accept an optional access-token

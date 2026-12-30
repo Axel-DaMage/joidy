@@ -410,3 +410,18 @@ async def notify_git_conflict(payload: dict) -> None:
 def broadcast_git_conflict(payload: dict) -> None:
     """Synchronous trigger for the notify_git_conflict broadcast (#772)."""
     _schedule_broadcast(notify_git_conflict(payload))
+
+
+async def notify_integration_health(payload: dict) -> None:
+    """Broadcast an integration connection-health transition (#2515).
+
+    Emitted by the periodic health sweep: ``event`` is ``degraded`` (a
+    grant/token died — frontend toasts once), ``recovered`` (episode ended —
+    frontend clears its indicator) or ``changed`` (silent state move).
+    """
+    await manager.broadcast({"type": "integration_health", **payload})
+
+
+def broadcast_integration_health(payload: dict) -> None:
+    """Synchronous trigger for the integration_health broadcast (#2515)."""
+    _schedule_broadcast(notify_integration_health(payload))
