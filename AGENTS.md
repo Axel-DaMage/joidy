@@ -106,11 +106,11 @@ reverse-proxy/TLS or split-host collab deployments.
 ```
 main.py → routers/*.py → services/*.py → models/*.py
 ```
-- **routers/**: 32 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 6 more under `routers/integrations/`, Pydantic validation only
-- **services/**: 51 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, etc.)
+- **routers/**: 32 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
+- **services/**: 52 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
 - **alembic/versions/**: 50 migration files (`make migrate`)
-- **tests/**: 138 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **tests/**: 139 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`
