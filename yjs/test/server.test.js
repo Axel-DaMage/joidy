@@ -288,10 +288,9 @@ test('viewer role cannot mutate document and external updates propagate to clien
 // ---------------------------------------------------------------------------
 // Auth-failure and share-event coverage (#2336).
 //
-// These tests pin the CURRENT contract: isInternalAuthorized treats an unset
-// internalSecret as open (the internal compose network is the trust
-// boundary). A concurrent auth-hardening change (#2313) plans to make the
-// empty-secret path fail-closed — if so, update those cases at merge time.
+// isInternalAuthorized fails CLOSED (#2313): an unset internalSecret disables
+// every /internal/* endpoint (401) — the internal network is not trusted
+// blindly. Compose injects the secret via ${INTERNAL_SECRET:?}.
 // ---------------------------------------------------------------------------
 
 /** Await a failed WS handshake and return the HTTP status the server sent. */
@@ -378,18 +377,26 @@ test('internal endpoints require the secret when configured (401)', async () => 
   }
 });
 
-test('isInternalAuthorized opens internal endpoints when secret is empty', async () => {
-  // CURRENT contract (pre-#2313): unset INTERNAL_SECRET → open (internal
-  // network is the boundary). If #2313 lands first this must flip to 401.
+test('isInternalAuthorized fails closed when secret is empty (#2313)', async () => {
+  // Unset INTERNAL_SECRET → every /internal/* endpoint answers 401, even
+  // when the caller presents a secret (there is nothing to compare against).
   const server = baseServer({ internalSecret: '' });
   await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
   const { port } = server.httpServer.address();
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/internal/notes/1/collaborators`);
-    assert.equal(res.status, 200);
-    const data = await res.json();
-    assert.equal(data.note_id, 1);
-    assert.deepEqual(data.collaborators, []);
+    for (const [method, path] of [
+      ['GET', '/internal/notes/1/collaborators'],
+      ['POST', '/internal/notes/1/external-update'],
+      ['POST', '/internal/notes/1/share-event'],
+    ]) {
+      const missing = await fetch(`http://127.0.0.1:${port}${path}`, { method });
+      assert.equal(missing.status, 401, `${method} ${path} without secret`);
+      const presented = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        headers: { 'X-Internal-Secret': 'anything' },
+      });
+      assert.equal(presented.status, 401, `${method} ${path} with a presented secret`);
+    }
   } finally {
     await server.close();
   }

@@ -13,6 +13,7 @@ through ``services.oauth_tokens`` (#1530); this module keeps only the
 
 import asyncio
 import logging
+import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -28,6 +29,7 @@ from services.oauth_tokens import (
     has_usable_refresh_token,
     resolve_expiry,
 )
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -81,6 +83,17 @@ def clear_tokens(db: Session) -> None:
     if row:
         db.delete(row)
         db.commit()
+
+
+# Serializes check → refresh → persist on the single ``google_tokens`` row
+# (#2272, like ``_provider_lock`` in ``integration_token_service``/#2143):
+# two concurrent callers with an expired token must not both hit Google's
+# token endpoint and race commits — the loser could persist a superseded
+# access token last. A ``threading.Lock`` (acquired via ``to_thread``) is
+# used instead of ``asyncio.Lock`` because this path runs on two different
+# loops inside the same process — the request loop and task_google_sync's
+# dedicated background loop — and asyncio waiters cannot span loops.
+_grant_lock = threading.Lock()
 
 
 # True once Google answered ``invalid_grant`` for the shared grant (#2483):
@@ -185,27 +198,47 @@ async def get_valid_access_token(db: Session) -> str | None:
     if _grant_revoked:
         return None
 
-    # Need to refresh
-    refresh_token = decrypt_token(row.refresh_token_encrypted)
-    if not refresh_token:
-        return None
+    # Refresh under the process-wide grant lock (#2272): a sibling request —
+    # or the Google-sync loop — holding it refreshes + commits first, so the
+    # re-read below usually finds a fresh access token and no second
+    # provider call happens.
+    await asyncio.to_thread(_grant_lock.acquire)
+    try:
+        # Re-read the row inside the lock before writing: the stored blob
+        # may have moved on while we waited, and committing a stale
+        # ``access_token``/``expires_at`` would clobber the winner's grant.
+        if not db.is_modified(row):
+            try:
+                await asyncio.to_thread(db.refresh, row)
+            except SQLAlchemyError:
+                return None  # row deleted by a concurrent disconnect
+        if access_token_fresh(row.access_token, row.expires_at):
+            return row.access_token
+        if _grant_revoked:
+            return None
 
-    data, error = await _refresh_grant(refresh_token)
-    if error == "invalid_grant":
-        _grant_revoked = True
-        return None
-    if not data:
-        return None
-    _grant_revoked = False
+        refresh_token = decrypt_token(row.refresh_token_encrypted)
+        if not refresh_token:
+            return None
 
-    new_access: str = data.get("access_token", "")
-    expires_in = data.get("expires_in", 3600)
+        data, error = await _refresh_grant(refresh_token)
+        if error == "invalid_grant":
+            _grant_revoked = True
+            return None
+        if not data:
+            return None
+        _grant_revoked = False
 
-    row.access_token = new_access
-    row.expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
-    await asyncio.to_thread(db.commit)
+        new_access: str = data.get("access_token", "")
+        expires_in = data.get("expires_in", 3600)
 
-    return new_access
+        row.access_token = new_access
+        row.expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
+        await asyncio.to_thread(db.commit)
+
+        return new_access
+    finally:
+        _grant_lock.release()
 
 
 async def has_valid_connection(db: Session) -> bool:

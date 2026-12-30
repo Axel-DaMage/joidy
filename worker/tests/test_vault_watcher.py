@@ -1,4 +1,4 @@
-"""Integration tests for Obsidian vault watcher sync logic."""
+"""Integration tests for vault watcher sync logic."""
 
 import asyncio
 import os
@@ -1004,7 +1004,7 @@ class TestHiddenDirRejection(unittest.IsolatedAsyncioTestCase):
 
     @patch("watchers.vault_watcher.get_auth_token", new=AsyncMock(return_value="token"))
     async def test_trash_move_does_not_reimport_deleted_note(self):
-        """Obsidian 'delete' = move to .trash/: it fires deleted on the
+        """Editor 'delete' = move to .trash/: it fires deleted on the
         note and added on .trash/note.md. The trash add must produce zero
         sync calls — and must not pair with the delete as a rename (#2303)."""
         with tempfile.TemporaryDirectory() as vault:
@@ -1013,7 +1013,7 @@ class TestHiddenDirRejection(unittest.IsolatedAsyncioTestCase):
             trash = root / ".trash" / "note.md"
             content = "the deleted note body"
             self._write(note, content)
-            # note.md was synced before → fingerprint recorded; then Obsidian
+            # note.md was synced before → fingerprint recorded; then the editor
             # moved it to .trash/ — same content and size, a perfect naive
             # rename candidate for the delete+add pairing.
             vault_watcher._fingerprints[str(note)] = _Fingerprint(_fingerprint(content), len(content.encode("utf-8")))
@@ -1302,3 +1302,105 @@ class TestWatcherRetryDefects(unittest.IsolatedAsyncioTestCase):
             assert sum("attempt 1/5" in line for line in logs.output) == 2
             # …and still reached the ceiling on consecutive failures.
             assert sum("attempt 5/5" in line for line in logs.output) == 1
+
+
+class TestFileLockEviction(unittest.IsolatedAsyncioTestCase):
+    """_file_locks entries are refcounted and evicted on last release (#2307)."""
+
+    def setUp(self):
+        vault_watcher._file_locks.clear()
+        vault_watcher._file_lock_refs.clear()
+
+    def tearDown(self):
+        vault_watcher._file_locks.clear()
+        vault_watcher._file_lock_refs.clear()
+
+    async def test_lock_evicted_after_last_release(self):
+        async with vault_watcher._locked_file("/vault/a.md"):
+            assert "/vault/a.md" in vault_watcher._file_locks
+        assert "/vault/a.md" not in vault_watcher._file_locks
+        assert "/vault/a.md" not in vault_watcher._file_lock_refs
+
+    async def test_waiter_keeps_entry_until_both_release(self):
+        order = []
+
+        async def first():
+            async with vault_watcher._locked_file("/vault/x.md"):
+                order.append("first-in")
+                await asyncio.sleep(0.05)
+                order.append("first-out")
+
+        async def second():
+            async with vault_watcher._locked_file("/vault/x.md"):
+                order.append("second")
+
+        await asyncio.gather(first(), second())
+        # Mutual exclusion held while the lock lived...
+        assert order == ["first-in", "first-out", "second"]
+        # ...and the entry was evicted once the last user released it.
+        assert vault_watcher._file_locks == {}
+        assert vault_watcher._file_lock_refs == {}
+
+    async def test_stale_release_never_evicts_fresh_lock(self):
+        lock_v1 = await vault_watcher._get_file_lock("/vault/y.md")
+        await vault_watcher._release_file_lock("/vault/y.md", lock_v1)
+        lock_v2 = await vault_watcher._get_file_lock("/vault/y.md")
+        assert lock_v2 is not lock_v1
+        # A late release of the retired lock object must not drop the new entry.
+        await vault_watcher._release_file_lock("/vault/y.md", lock_v1)
+        assert vault_watcher._file_locks["/vault/y.md"] is lock_v2
+        await vault_watcher._release_file_lock("/vault/y.md", lock_v2)
+        assert "/vault/y.md" not in vault_watcher._file_locks
+
+
+class TestFingerprintBound(unittest.TestCase):
+    """_fingerprints is LRU-bounded at _MAX_FINGERPRINTS (#2307)."""
+
+    def setUp(self):
+        vault_watcher._fingerprints.clear()
+
+    def tearDown(self):
+        vault_watcher._fingerprints.clear()
+        vault_watcher._unbind_event_log()
+
+    def test_record_fingerprint_evicts_oldest_beyond_cap(self):
+        with (
+            patch.object(vault_watcher, "_MAX_FINGERPRINTS", 5),
+            patch.object(vault_watcher, "_event_log", None),
+        ):
+            for i in range(7):
+                vault_watcher._record_fingerprint(f"/vault/f{i}.md", f"h{i}", i)
+        assert len(vault_watcher._fingerprints) == 5
+        assert "/vault/f0.md" not in vault_watcher._fingerprints
+        assert "/vault/f1.md" not in vault_watcher._fingerprints
+        assert "/vault/f6.md" in vault_watcher._fingerprints
+
+    def test_rerecording_refreshes_lru_position(self):
+        with (
+            patch.object(vault_watcher, "_MAX_FINGERPRINTS", 3),
+            patch.object(vault_watcher, "_event_log", None),
+        ):
+            vault_watcher._record_fingerprint("/vault/a.md", "ha", 1)
+            vault_watcher._record_fingerprint("/vault/b.md", "hb", 1)
+            vault_watcher._record_fingerprint("/vault/c.md", "hc", 1)
+            # Re-recording a.md makes b.md the oldest — it is evicted next.
+            vault_watcher._record_fingerprint("/vault/a.md", "ha2", 2)
+            vault_watcher._record_fingerprint("/vault/d.md", "hd", 1)
+        assert "/vault/b.md" not in vault_watcher._fingerprints
+        assert "/vault/a.md" in vault_watcher._fingerprints
+
+    def test_bind_event_log_seeds_only_the_most_recent_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = PersistentEventLog(Path(tmp) / "events.db")
+            for i in range(6):
+                log.set_fingerprint(f"/vault/f{i}.md", f"h{i}", i)
+            try:
+                with patch.object(vault_watcher, "_MAX_FINGERPRINTS", 4):
+                    vault_watcher._bind_event_log(log)
+            finally:
+                vault_watcher._unbind_event_log()
+                log.close()
+        assert len(vault_watcher._fingerprints) == 4
+        # Newest persisted rows win: f0/f1 evicted, f5 kept.
+        assert "/vault/f5.md" in vault_watcher._fingerprints
+        assert "/vault/f0.md" not in vault_watcher._fingerprints

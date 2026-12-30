@@ -18,7 +18,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"fake-png-data"
 
 def _vault() -> Path:
     """The per-test vault root installed by the autouse _isolated_vault fixture."""
-    return Path(settings.obsidian_vault_path)
+    return Path(settings.vault_path)
 
 
 def _upload_vault_image(client: TestClient, name: str = "pic.png"):
@@ -117,7 +117,7 @@ def test_upload_vault_unsafe_attachments_folder_falls_back(client: TestClient, m
 
 
 def test_upload_vault_no_vault_configured(client: TestClient, monkeypatch):
-    monkeypatch.setattr(settings, "obsidian_vault_path", "")
+    monkeypatch.setattr(settings, "vault_path", "")
     response = _upload_vault_image(client)
     assert response.status_code == 503
 

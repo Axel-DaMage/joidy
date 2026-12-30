@@ -112,7 +112,7 @@ function Generate-Secret($Length) {
   return -join ($bytes | ForEach-Object { $_.ToString("x2") })
 }
 
-# Raw (unexpanded) OBSIDIAN_VAULT_PATH from .env — consumed by the vault
+# Raw (unexpanded) JOIDY_VAULT_PATH from .env — consumed by the vault
 # bind-mount guard (#2260) to detect placeholder values before compose up.
 $script:JoidyVaultRaw = $null
 
@@ -161,15 +161,19 @@ if ($EnvFile -and (Test-Path $EnvFile)) {
   if ($changed) {
     $envContent | Set-Content $EnvFile -NoNewline
     Write-Warn "Auto-generated required secrets in $EnvFile"
-    Write-Warn "Edit $EnvFile to add: GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, etc."
+    Write-Warn "Edit $EnvFile to add: GEMINI_API_KEY, JOIDY_VAULT_PATH, etc."
   }
 
-  # Expand ~ in OBSIDIAN_VAULT_PATH - Docker bind mounts require absolute
+  # Expand ~ in JOIDY_VAULT_PATH - Docker bind mounts require absolute
   # paths and do not expand `~`. The settings UI lets users enter home-relative
   # paths (e.g. ~/Documentos/notas/mi-vault). Export the expanded value for
   # this compose run; .env keeps the raw ~/... form so the UI stays clean.
-  if ($envContent -match '(?m)^OBSIDIAN_VAULT_PATH=(.+)$') {
-    $vaultRaw = $Matches[1].Trim()
+  # JOIDY_VAULT_PATH is canonical; OBSIDIAN_VAULT_PATH is the deprecated
+  # fallback name pre-#2492 .env files still carry — prefer the new one.
+  $vaultMatch = [regex]::Match($envContent, '(?m)^JOIDY_VAULT_PATH=(.+)$')
+  if (-not $vaultMatch.Success) { $vaultMatch = [regex]::Match($envContent, '(?m)^OBSIDIAN_VAULT_PATH=(.+)$') }
+  if ($vaultMatch.Success) {
+    $vaultRaw = $vaultMatch.Groups[1].Value.Trim()
     $script:JoidyVaultRaw = $vaultRaw
     $vaultExpanded = $vaultRaw
     if ($vaultRaw -eq '~') {
@@ -179,8 +183,11 @@ if ($EnvFile -and (Test-Path $EnvFile)) {
     }
     $vaultExpanded = $vaultExpanded -replace '\\', '/'
     if ($vaultExpanded -ne $vaultRaw) {
-      Write-Ok "Expanded OBSIDIAN_VAULT_PATH: $vaultRaw -> $vaultExpanded"
+      Write-Ok "Expanded JOIDY_VAULT_PATH: $vaultRaw -> $vaultExpanded"
     }
+    # Export the deprecated name too so compose overrides that still
+    # reference ${OBSIDIAN_VAULT_PATH} keep working (#2492).
+    $env:JOIDY_VAULT_PATH = $vaultExpanded
     $env:OBSIDIAN_VAULT_PATH = $vaultExpanded
   }
 }
@@ -436,12 +443,13 @@ function Update-JoidyImages {
 
 # Vault bind-mount guard (#2260): mirrors scripts/vault_path_guard.sh. Docker
 # auto-creates missing bind-mount sources on the host as directories, so a
-# typo'd or placeholder OBSIDIAN_VAULT_PATH would fabricate e.g.
+# typo'd or placeholder JOIDY_VAULT_PATH would fabricate e.g.
 # ~\Documentos\... instead of using the real vault. Placeholder values (and a
 # placeholder pointing at an existing-but-empty dir, i.e. one Docker already
 # fabricated) fall back to the internal vault; any other missing path aborts.
 function Resolve-VaultPathGuard {
   $raw = $script:JoidyVaultRaw
+  if (-not $raw) { $raw = $env:JOIDY_VAULT_PATH }
   if (-not $raw) { $raw = $env:OBSIDIAN_VAULT_PATH }
   if (-not $raw) { return }  # unset → compose default ./data/vault applies
 
@@ -461,26 +469,29 @@ function Resolve-VaultPathGuard {
     if ($isPlaceholder) {
       $hasEntries = [bool](Get-ChildItem -Force -LiteralPath $expanded -ErrorAction SilentlyContinue | Select-Object -First 1)
       if (-not $hasEntries) {
-        Write-Warn "OBSIDIAN_VAULT_PATH is a placeholder pointing at an empty directory ($expanded), likely auto-created by Docker — using the internal vault (data\vault)."
-        $env:OBSIDIAN_VAULT_PATH = (Join-Path $ProjectDir "data\vault") -replace '\\', '/'
+        Write-Warn "JOIDY_VAULT_PATH is a placeholder pointing at an empty directory ($expanded), likely auto-created by Docker — using the internal vault (data\vault)."
+        $env:JOIDY_VAULT_PATH = (Join-Path $ProjectDir "data\vault") -replace '\\', '/'
+        $env:OBSIDIAN_VAULT_PATH = $env:JOIDY_VAULT_PATH
         return
       }
     }
+    $env:JOIDY_VAULT_PATH = $expanded
     $env:OBSIDIAN_VAULT_PATH = $expanded
     return
   }
 
   if ($isPlaceholder) {
-    Write-Warn "OBSIDIAN_VAULT_PATH is still a placeholder — using the internal vault (data\vault)."
-    Write-Host "  Set your real vault path in .env to enable Obsidian sync."
-    $env:OBSIDIAN_VAULT_PATH = (Join-Path $ProjectDir "data\vault") -replace '\\', '/'
+    Write-Warn "JOIDY_VAULT_PATH is still a placeholder — using the internal vault (data\vault)."
+    Write-Host "  Set your real vault path in .env to enable vault sync."
+    $env:JOIDY_VAULT_PATH = (Join-Path $ProjectDir "data\vault") -replace '\\', '/'
+    $env:OBSIDIAN_VAULT_PATH = $env:JOIDY_VAULT_PATH
     return
   }
 
-  Write-Err "OBSIDIAN_VAULT_PATH does not exist: $expanded"
+  Write-Err "JOIDY_VAULT_PATH does not exist: $expanded"
   Write-Host "  Docker would auto-create it as an empty directory on the host."
   Write-Host "  Create the directory first, fix the path in .env, or remove"
-  Write-Host "  OBSIDIAN_VAULT_PATH to use Joidy's internal vault (data\vault)."
+  Write-Host "  JOIDY_VAULT_PATH to use Joidy's internal vault (data\vault)."
   exit 1
 }
 
@@ -627,7 +638,8 @@ function Test-IdleDb {
 
 # Signal 3: a vault file changed since the previous poll (marker file mtime).
 function Test-IdleVault {
-  $vault = $env:OBSIDIAN_VAULT_PATH
+  $vault = $env:JOIDY_VAULT_PATH
+  if (-not $vault) { $vault = $env:OBSIDIAN_VAULT_PATH }
   if (-not $vault) { $vault = Join-Path $DataDir 'vault' }
   if (-not (Test-Path $vault)) { return $false }
   $marker = Join-Path $IdleDir 'vault.marker'
@@ -994,7 +1006,7 @@ function Show-Help {
   Write-Host "On first run, .env is auto-created from .env.example with generated"
   Write-Host "POSTGRES_PASSWORD, SECRET_KEY, INTERNAL_SECRET, and GRAFANA_ADMIN_PASSWORD."
   Write-Host "For system installs (read-only project dir), .env is stored in"
-  Write-Host "~/.config/joidy/.env. Edit it to add GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, etc."
+  Write-Host "~/.config/joidy/.env. Edit it to add GEMINI_API_KEY, JOIDY_VAULT_PATH, etc."
   Write-Host ""
   Write-Host "The project directory is auto-detected from the script location."
 }
