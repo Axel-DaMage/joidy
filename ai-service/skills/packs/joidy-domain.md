@@ -159,7 +159,7 @@ check-in `{"energy": 1-5}`), `/startup/complete`, `/startup/plan`,
 ## 7. Integrations catalog
 
 Backend lives in `api/routers/integrations/` (+ `telegram.py`,
-`obsidian.py` webhook). Read vs write reach:
+`vault_webhook.py` webhook). Read vs write reach:
 
 | Integration | Reads | Writes |
 |-------------|-------|--------|

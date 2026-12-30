@@ -15,7 +15,7 @@ lists, no YAML engine):
     release: 2.5.1
     description: one-line summary
     sources: docs/vault-format.md, api/services/joidy_vault_writer.py
-    claims: OBSIDIAN_VAULT_PATH, resolve_confined_source_path
+    claims: JOIDY_VAULT_PATH, resolve_confined_source_path
     ---
 
 ``sources`` lists the repo files the pack was grounded in and ``claims``

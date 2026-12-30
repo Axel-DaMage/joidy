@@ -1249,3 +1249,87 @@ def test_get_account_access_token_refresh_non_numeric_expires_in(db_session, mon
     expires_at = datetime.fromisoformat(stored["expires_at"])
     delta = (expires_at - datetime.now(UTC)).total_seconds()
     assert 3500 < delta <= 3600
+
+
+# ---------------------------------------------------------------------------
+# Token refresh races (#2272)
+# ---------------------------------------------------------------------------
+
+
+def test_get_account_access_token_concurrent_refresh_is_single_flight(db_session, monkeypatch):
+    """#2272: two concurrent refreshes of the same expired gmail grant
+    serialize on the per-account lock — one provider call, one consistent
+    persisted credential."""
+    account = _connect_account(db_session, monkeypatch, expires_in=-100)
+
+    calls = 0
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def gated_refresh(refresh_token):
+        nonlocal calls
+        calls += 1
+        entered.set()
+        # Hold the race window open deterministically (#2332): the sibling
+        # queues on the account lock while the refresh is gated.
+        await release.wait()
+        return {"access_token": "RENEWED", "expires_in": 3600}
+
+    async def run_both():
+        first = asyncio.ensure_future(eas.get_account_access_token(db_session, account))
+        second = asyncio.ensure_future(eas.get_account_access_token(db_session, account))
+        await entered.wait()
+        await asyncio.sleep(0)
+        release.set()
+        return await asyncio.gather(first, second)
+
+    with patch("services.google_token_service.refresh_access_token", new=AsyncMock(side_effect=gated_refresh)):
+        results = asyncio.run(run_both())
+
+    # The loser re-read the account inside the lock and reused the winner's
+    # fresh token instead of calling Google again.
+    assert results == ["RENEWED", "RENEWED"]
+    assert calls == 1
+    assert json.loads(account.credentials)["access_token"] == "RENEWED"
+
+
+def test_get_account_access_token_merges_into_freshest_blob(db_session, monkeypatch):
+    """#2272: a credentials-blob change committed while the provider call is
+    in flight is not clobbered — the renewed pair merges into the newest
+    snapshot instead of a stale copy."""
+    from models.email_account import EmailAccount
+    from sqlalchemy import update
+
+    account = _connect_account(db_session, monkeypatch, expires_in=-100)
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def gated_refresh(refresh_token):
+        entered.set()
+        await release.wait()
+        return {"access_token": "RENEWED", "expires_in": 3600}
+
+    async def run():
+        refresh = asyncio.ensure_future(eas.get_account_access_token(db_session, account))
+        await entered.wait()
+        # A sibling writer commits a blob change mid-refresh — bulk UPDATE so
+        # the ORM snapshot on ``account`` stays stale, the case the re-read
+        # before write-back guards against.
+        blob = json.loads(account.credentials)
+        blob["sync_marker"] = "sibling-write"
+        db_session.execute(
+            update(EmailAccount).where(EmailAccount.id == account.id).values(credentials=json.dumps(blob))
+        )
+        db_session.commit()
+        release.set()
+        return await refresh
+
+    with patch("services.google_token_service.refresh_access_token", new=AsyncMock(side_effect=gated_refresh)):
+        token = asyncio.run(run())
+
+    assert token == "RENEWED"
+    db_session.refresh(account)
+    stored = json.loads(account.credentials)
+    assert stored["access_token"] == "RENEWED"
+    assert stored["sync_marker"] == "sibling-write"

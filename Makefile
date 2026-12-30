@@ -18,9 +18,16 @@ dotenv = $(shell grep -E '^$(1)=' .env 2>/dev/null | tail -n1 | cut -d'=' -f2-)
 
 # env_key is the recipe-side twin of dotenv for the one case the environment
 # cannot cover: re-reading .env inside a recipe AFTER an earlier recipe line
-# rewrote it (`start` sed-updates OBSIDIAN_VAULT_PATH). ALWAYS expand it inside
+# rewrote it (`start` sed-updates JOIDY_VAULT_PATH). ALWAYS expand it inside
 # double quotes — the substituted bytes are then data, never shell syntax.
 env_key = $$(grep -E '^$(1)=' .env 2>/dev/null | tail -n1 | cut -d'=' -f2-)
+
+# Vault path: JOIDY_VAULT_PATH is canonical; OBSIDIAN_VAULT_PATH remains a
+# deprecated read fallback for pre-#2492 .env files. dotenv_vault prefers
+# the new name; vault_env_key is the recipe-side twin that re-reads .env
+# after a recipe rewrote it (same pattern as env_key).
+dotenv_vault = $(or $(call dotenv,JOIDY_VAULT_PATH),$(call dotenv,OBSIDIAN_VAULT_PATH))
+vault_env_key = $$(v=$$(grep -E '^JOIDY_VAULT_PATH=' .env 2>/dev/null | tail -n1 | cut -d'=' -f2-); echo "$${v:-$$(grep -E '^OBSIDIAN_VAULT_PATH=' .env 2>/dev/null | tail -n1 | cut -d'=' -f2-)}")
 
 # Host UID/GID passed to the dev compose overlay so dev containers run as the
 # host user and bind-mounted artifacts (.svelte-kit, data/logs) never need sudo
@@ -72,7 +79,7 @@ setup: ## First-time setup: copy .env, create data directories
 		echo "$(YELLOW)Next steps:$(NC)"; \
 		echo "  1. Edit .env with your API keys"; \
 		echo "     - GEMINI_API_KEY: get free at https://aistudio.google.com/"; \
-		echo "     - OBSIDIAN_VAULT_PATH: path to your vault (supports ~, e.g. ~/Documentos/notas/mi-vault)"; \
+		echo "     - JOIDY_VAULT_PATH: path to your vault (supports ~, e.g. ~/Documentos/notas/mi-vault)"; \
 		echo "  2. Run: make dev"; \
 	else \
 		echo "$(GREEN)✓$(NC) .env already exists"; \
@@ -83,34 +90,39 @@ setup: ## First-time setup: copy .env, create data directories
 	@echo "Or use 'make start' for a guided setup + start!"
 	@echo "────────────────────────────────────────────────────"
 
-dev: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
+dev: export JOIDY_VAULT_PATH := $(call dotenv_vault)
+# Keep exporting the deprecated name too so user compose overrides that
+# still reference ${OBSIDIAN_VAULT_PATH} keep working (#2492).
+dev: export OBSIDIAN_VAULT_PATH := $(call dotenv_vault)
 dev: ## Start all services in development mode (with hot reload)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
-	export OBSIDIAN_VAULT_PATH; \
+	@JOIDY_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$JOIDY_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
+	export JOIDY_VAULT_PATH OBSIDIAN_VAULT_PATH="$$JOIDY_VAULT_PATH"; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build
 
-dev-d: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
+dev-d: export JOIDY_VAULT_PATH := $(call dotenv_vault)
+dev-d: export OBSIDIAN_VAULT_PATH := $(call dotenv_vault)
 dev-d: ## Start all services in development mode (detached)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
-	export OBSIDIAN_VAULT_PATH; \
+	@JOIDY_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$JOIDY_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
+	export JOIDY_VAULT_PATH OBSIDIAN_VAULT_PATH="$$JOIDY_VAULT_PATH"; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build -d
 
-dev-reset: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
+dev-reset: export JOIDY_VAULT_PATH := $(call dotenv_vault)
+dev-reset: export OBSIDIAN_VAULT_PATH := $(call dotenv_vault)
 dev-reset: ## Recreate all services in development mode from scratch (one command)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
-	export OBSIDIAN_VAULT_PATH; \
+	@JOIDY_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$JOIDY_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
+	export JOIDY_VAULT_PATH OBSIDIAN_VAULT_PATH="$$JOIDY_VAULT_PATH"; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai down --remove-orphans --volumes
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
-	export OBSIDIAN_VAULT_PATH; \
+	@JOIDY_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$JOIDY_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
+	export JOIDY_VAULT_PATH OBSIDIAN_VAULT_PATH="$$JOIDY_VAULT_PATH"; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build -d --force-recreate --remove-orphans --wait
 	@echo "✓ Services recreated. Use 'make logs' to follow output."
 
@@ -118,15 +130,16 @@ dev-reset: ## Recreate all services in development mode from scratch (one comman
 # it also resolves free ports, exports JOIDY_ENV_FILE/JOIDY_DATA_DIR and
 # layers the power-management overlay. This target covers the common clone
 # case: project name + ai/backup profile flags read from .env.
-prod: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
+prod: export JOIDY_VAULT_PATH := $(call dotenv_vault)
+prod: export OBSIDIAN_VAULT_PATH := $(call dotenv_vault)
 prod: export AI_SERVICE_ENABLED := $(call dotenv,AI_SERVICE_ENABLED)
 prod: export BACKUP_ENABLED := $(call dotenv,BACKUP_ENABLED)
 prod: ## Start all services in production mode (prefer `joidy up` for port fallback + power mgmt)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
-	export OBSIDIAN_VAULT_PATH; \
+	@JOIDY_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$JOIDY_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
+	export JOIDY_VAULT_PATH OBSIDIAN_VAULT_PATH="$$JOIDY_VAULT_PATH"; \
 	PROFILES=""; \
 	if [ "$$AI_SERVICE_ENABLED" = "true" ]; then PROFILES="$$PROFILES --profile ai"; fi; \
 	if [ "$$BACKUP_ENABLED" != "false" ]; then PROFILES="$$PROFILES --profile backup"; fi; \
@@ -300,7 +313,7 @@ install-deps: ## Check and show Docker installation instructions
 	@echo ""
 
 doctor: export GEMINI_API_KEY := $(call dotenv,GEMINI_API_KEY)
-doctor: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
+doctor: export JOIDY_VAULT_PATH := $(call dotenv_vault)
 doctor: ## Verify all prerequisites are met
 	@echo "── $(BLUE)Joidy Doctor$(NC) ────────────────────────────────────"
 	@echo ""
@@ -359,12 +372,12 @@ doctor: ## Verify all prerequisites are met
 	else \
 		echo "$(GREEN)✓$(NC) GEMINI_API_KEY configured"; \
 	fi; \
-	if [ -z "$$OBSIDIAN_VAULT_PATH" ] || [ "$$OBSIDIAN_VAULT_PATH" = "/path/to/your/obsidian/vault" ] || [ "$$OBSIDIAN_VAULT_PATH" = "~/Documentos/notas/mi-vault" ]; then \
-		echo "$(YELLOW)⚠$(NC) OBSIDIAN_VAULT_PATH not configured"; \
+	if [ -z "$$JOIDY_VAULT_PATH" ] || [ "$$JOIDY_VAULT_PATH" = "/path/to/your/obsidian/vault" ] || [ "$$JOIDY_VAULT_PATH" = "~/Documentos/notas/mi-vault" ]; then \
+		echo "$(YELLOW)⚠$(NC) JOIDY_VAULT_PATH not configured"; \
 		EXIT_CODE=1; \
 	else \
-		echo "$(GREEN)✓$(NC) OBSIDIAN_VAULT_PATH: $$OBSIDIAN_VAULT_PATH"; \
-		VAULT_CHECK="$$OBSIDIAN_VAULT_PATH"; \
+		echo "$(GREEN)✓$(NC) JOIDY_VAULT_PATH: $$JOIDY_VAULT_PATH"; \
+		VAULT_CHECK="$$JOIDY_VAULT_PATH"; \
 		case "$$VAULT_CHECK" in ~/*) VAULT_CHECK="$(HOME)/$${VAULT_CHECK#~/}";; ~) VAULT_CHECK="$(HOME)";; esac; \
 		if [ -d "$$VAULT_CHECK" ]; then \
 			echo "$(GREEN)  ✓ Vault directory exists$(NC)"; \
@@ -406,7 +419,7 @@ doctor: ## Verify all prerequisites are met
 	exit $$EXIT_CODE
 
 start: export GEMINI_API_KEY := $(call dotenv,GEMINI_API_KEY)
-start: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
+start: export JOIDY_VAULT_PATH := $(call dotenv_vault)
 start: ## 🚀 Quick start: setup + start all services
 	@echo ""
 	@echo "── $(BLUE)Joidy Quick Start$(NC) ────────────────────────────────"
@@ -448,24 +461,30 @@ start: ## 🚀 Quick start: setup + start all services
 			exit 1; \
 		fi; \
 	fi
-	@if [ -z "$$OBSIDIAN_VAULT_PATH" ] || [ "$$OBSIDIAN_VAULT_PATH" = "/path/to/your/obsidian/vault" ] || [ "$$OBSIDIAN_VAULT_PATH" = "~/Documentos/notas/mi-vault" ]; then \
+	@if [ -z "$$JOIDY_VAULT_PATH" ] || [ "$$JOIDY_VAULT_PATH" = "/path/to/your/obsidian/vault" ] || [ "$$JOIDY_VAULT_PATH" = "~/Documentos/notas/mi-vault" ]; then \
 		echo ""; \
-		echo "$(YELLOW)⚠ OBSIDIAN_VAULT_PATH not set in .env$(NC)"; \
-		echo "  Enter the path to your Obsidian vault (supports ~):"; \
-		echo "  (e.g., ~/Documentos/notas/mi-vault or /home/username/Documents/Obsidian)"; \
+		echo "$(YELLOW)⚠ JOIDY_VAULT_PATH not set in .env$(NC)"; \
+		echo "  Enter the path to your vault (supports ~):"; \
+		echo "  (e.g., ~/Documentos/notas/mi-vault or /home/username/Documents/MyVault)"; \
 		echo ""; \
 		echo -n "$(BLUE)Vault path (or press Enter to skip):$(NC) "; \
 		read -r VAULT_PATH; \
 		if [ -n "$$VAULT_PATH" ]; then \
-			$(SED_INPLACE) "s|^OBSIDIAN_VAULT_PATH=.*|OBSIDIAN_VAULT_PATH=$$VAULT_PATH|" .env; \
-			echo "  ✓ Updated OBSIDIAN_VAULT_PATH in .env"; \
+			if grep -qE '^JOIDY_VAULT_PATH=' .env; then \
+				$(SED_INPLACE) "s|^JOIDY_VAULT_PATH=.*|JOIDY_VAULT_PATH=$$VAULT_PATH|" .env; \
+			elif grep -qE '^OBSIDIAN_VAULT_PATH=' .env; then \
+				$(SED_INPLACE) "s|^OBSIDIAN_VAULT_PATH=.*|JOIDY_VAULT_PATH=$$VAULT_PATH|" .env; \
+			else \
+				printf '\nJOIDY_VAULT_PATH=%s\n' "$$VAULT_PATH" >> .env; \
+			fi; \
+			echo "  ✓ Updated JOIDY_VAULT_PATH in .env"; \
 		fi; \
 	fi
 	@bash scripts/env_bootstrap.sh .env
 	@echo ""
 	@echo "Step 2: Starting services..."
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$(call env_key,OBSIDIAN_VAULT_PATH)" "$(CURDIR)/data/vault") || exit 1; \
-	export OBSIDIAN_VAULT_PATH; \
+	@JOIDY_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$(call vault_env_key)" "$(CURDIR)/data/vault") || exit 1; \
+	export JOIDY_VAULT_PATH OBSIDIAN_VAULT_PATH="$$JOIDY_VAULT_PATH"; \
 	$(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 	@echo ""
 	@echo "── $(GREEN)Joidy is running!$(NC) ───────────────────────────────"

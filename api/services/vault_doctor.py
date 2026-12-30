@@ -307,7 +307,7 @@ def run_vault_doctor(db: Session) -> dict[str, Any]:
     status = STATUS_NO_VAULT if vault_root is None else (STATUS_WARN if issue_count else STATUS_OK)
     return {
         "status": status,
-        "vault_path": settings.obsidian_vault_path or None,
+        "vault_path": settings.vault_path or None,
         "folders": folders,
         "files": files,
         "issues": issues,

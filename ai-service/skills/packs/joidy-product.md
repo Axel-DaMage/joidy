@@ -111,7 +111,7 @@ reachable from the CLI too.
 | Agent docs (this corpus) | `/agent/docs` |
 | AI chat/status | `/ai` |
 | Integrations | `/integrations/*` |
-| Obsidian import webhook | `/webhook/obsidian` |
+| Vault change webhook (Obsidian) | `/webhook/vault` |
 | System/power (opt-in) | `/system` |
 
 Full generated index: `docs/api.md` (`make api-docs`, #1999).

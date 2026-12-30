@@ -4,7 +4,7 @@ version: 1
 release: 2.5.1
 description: Joidy/Obsidian vault conventions — note candidates, frontmatter, managed sections and folders, write-path confinement, wikilinks, vault doctor.
 sources: docs/vault-format.md, api/services/joidy_vault_writer.py, api/services/vault_paths.py, api/services/vault_provision.py, worker/watchers/vault_watcher.py, api/routers/vault.py, api/routers/folders.py
-claims: OBSIDIAN_VAULT_PATH, VAULT_OBJECTIVES_FOLDER, DAILY_NOTES_FOLDER, VAULT_SKILLS_FOLDER, vault_inbox_folder, joidy_generated, joidy_managed, resolve_confined_source_path, open_confined_vault_file, normalize_source_path, validate_managed_folder, write_goal_file, write_daily, restore_goals_from_vault
+claims: JOIDY_VAULT_PATH, VAULT_OBJECTIVES_FOLDER, DAILY_NOTES_FOLDER, VAULT_SKILLS_FOLDER, vault_inbox_folder, joidy_generated, joidy_managed, resolve_confined_source_path, open_confined_vault_file, normalize_source_path, validate_managed_folder, write_goal_file, write_daily, restore_goals_from_vault
 ---
 <!--
 SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
@@ -22,7 +22,8 @@ every rule below — the same rules are enforced by the writers and by
 
 - A directory tree of UTF-8 `*.md` files. No manifest, no required layout —
   a Joidy vault **is** a valid Obsidian vault and vice versa.
-- Vault root comes from `OBSIDIAN_VAULT_PATH` (host path in `.env`); inside
+- Vault root comes from `JOIDY_VAULT_PATH` (host path in `.env`, deprecated
+  alias `OBSIDIAN_VAULT_PATH`); inside
   containers it is mounted at `/vault`. Since #2491 it is optional: unset →
   `joidy up` provisions `$JOIDY_DATA_DIR/vault` and the API seeds a managed
   skeleton on first boot (`api/services/vault_provision.py`,

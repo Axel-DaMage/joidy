@@ -92,7 +92,12 @@ export async function loadNotes(tag?: string, force = false): Promise<void> {
     if (force || tag !== lastTag) queuedLoad = { tag, force };
     return;
   }
-  if (!force && notesLoaded && get(notes).length > 0 && lastTag === tag) return;
+  if (!force && notesLoaded && get(notes).length > 0 && lastTag === tag) {
+    // A previous drain may have been interrupted (offline, navigation) —
+    // resume it if pages remain unfetched.
+    if (get(hasMoreNotes)) void drainRemainingNotes();
+    return;
+  }
   
   if (!force && !cacheLoadDone) {
     const cached = loadNotesCache();
@@ -119,6 +124,11 @@ export async function loadNotes(tag?: string, force = false): Promise<void> {
     if (browser) {
       putNotes(data).catch(() => {});
     }
+    // Page 1 paints immediately; the remaining pages stream in behind it so
+    // the tree, search and counters see the full set — loadMore lost its only
+    // caller when the list view was removed (#2535), which left vaults with
+    // >NOTES_PAGE_SIZE notes permanently truncated.
+    void drainRemainingNotes();
   } catch (e) {
     logger.error('[notes] Failed to load:', e);
     // The load did NOT produce authoritative data — leave `notesLoaded` false
@@ -187,6 +197,38 @@ export async function loadMore(): Promise<void> {
     hasMoreNotes.set(false);
   } finally {
     loadingMore.set(false);
+  }
+}
+
+// Serial guard: only one drain loop at a time — a forced reload landing
+// mid-drain re-triggers drainRemainingNotes and must not start a second
+// loop racing loadMore's in-flight guard.
+let drainInFlight = false;
+// Safety bound (~20k notes) so a pathological API can't loop forever.
+const MAX_DRAIN_PAGES = 100;
+
+/**
+ * Fetch every remaining page after the first one so the store holds the
+ * complete note set. Fire-and-forget: the first page already rendered, the
+ * rest append incrementally via loadMore (which de-dupes by id).
+ */
+async function drainRemainingNotes(): Promise<void> {
+  if (drainInFlight) return;
+  drainInFlight = true;
+  try {
+    let fetched = 0;
+    while (get(hasMoreNotes) && fetched < MAX_DRAIN_PAGES) {
+      if (get(loadingMore)) {
+        // A scroll-triggered page fetch is in flight — wait for it instead
+        // of spinning on loadMore's in-flight early-return.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        continue;
+      }
+      await loadMore();
+      fetched++;
+    }
+  } finally {
+    drainInFlight = false;
   }
 }
 
@@ -449,6 +491,7 @@ if (browser) {
     cacheLoadDone = false;
     lastTag = undefined;
     queuedLoad = null;
+    drainInFlight = false;
   });
 }
 

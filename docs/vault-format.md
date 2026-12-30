@@ -29,7 +29,8 @@ Joidy-specific semantics are additive markers inside ordinary `.md` files
 (frontmatter keys and HTML comments), which Obsidian and every other
 Markdown tool parse harmlessly.
 
-The vault path is configured via `OBSIDIAN_VAULT_PATH` (host path in `.env`,
+The vault path is configured via `JOIDY_VAULT_PATH` (host path in `.env`,
+deprecated alias `OBSIDIAN_VAULT_PATH`,
 mounted inside the containers at `/vault`).
 
 ## 2. Traversal rules — what counts as a note candidate
@@ -151,7 +152,7 @@ Filenames produced by Joidy:
 
 ## 6. `source_path` domain
 
-Note rows store `source_path` as `{OBSIDIAN_VAULT_PATH}/<vault-relative>`
+Note rows store `source_path` as `{JOIDY_VAULT_PATH}/<vault-relative>`
 in the *container* domain — canonically `/vault/<rel>` (#1099). The frontend
 file tree assumes that domain. `normalize_source_path`
 (`api/services/vault_paths.py`) rewrites host-domain paths (the raw `.env`
@@ -238,7 +239,7 @@ Issue codes:
 | `generated_without_sections` | `joidy_generated` file with no managed sections. |
 | `marker_outside_managed_folder` | A `joidy_managed`/`joidy_generated` file outside every resolved managed folder — Joidy never writes there, so the marker is orphaned. |
 
-`status` is `no_vault` when `OBSIDIAN_VAULT_PATH` is unset or not a
+`status` is `no_vault` when `JOIDY_VAULT_PATH` is unset or not a
 directory, `warn` when `issue_count > 0`, else `ok`. The CLI exits 0 only
 on `ok`.
 
@@ -248,7 +249,7 @@ on `ok`.
   `api/services/inbox_service.py`, `api/services/vault_doctor.py`
 - Watcher: `worker/watchers/vault_watcher.py`, `worker/config.py`
 - API: `api/routers/vault.py`, `api/routers/folders.py`,
-  `api/routers/obsidian.py` (external webhook)
+  `api/routers/vault_webhook.py` (external webhook)
 - CLI: `cli/joidy_cli/commands/vault.py`
 - Related issues: #1811 (managed folders), #1821 (`_joidy/` removal),
   #2303 (dot-dir ignore), #768 (git sync), #1099 (`source_path` domain),

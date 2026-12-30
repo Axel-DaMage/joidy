@@ -30,8 +30,8 @@ describe('/settings', () => {
     vi.clearAllMocks();
     devMode.enable();
     apiMock.config.get.mockResolvedValue({
-      configured_keys: ['obsidian_vault_path'],
-      obsidian_vault_path: '/vault',
+      configured_keys: ['vault_path'],
+      vault_path: '/vault',
     });
   });
 

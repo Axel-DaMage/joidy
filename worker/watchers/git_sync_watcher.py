@@ -32,6 +32,7 @@ from pathlib import Path
 
 import auth as shared_auth
 import httpx
+import task_status
 from config import settings
 from services.git_conditions import GitConditionEngine, resolve_conditions
 from services.git_service import GitError, GitService
@@ -473,6 +474,9 @@ async def _sync_loop(client: httpx.AsyncClient, git: GitService) -> None:
         _engine.last_change_at = _pending_change_at
 
     while not vault_watcher.shutdown_event.is_set():
+        # Each iteration proves the loop still advances — record_activity is
+        # task-driven (#2306), so /health goes stale when the loop stalls.
+        task_status.record_activity("git_sync")
         if _reload_event is not None and _reload_event.is_set():
             _reload_event.clear()
             return  # outer loop re-fetches the link + stored conditions
@@ -509,6 +513,7 @@ async def watch_git_sync() -> None:
 
     async with httpx.AsyncClient(timeout=LINK_FETCH_TIMEOUT) as client:
         while not vault_watcher.shutdown_event.is_set():
+            task_status.record_activity("git_sync")  # #2306 — loop progress
             link = await _fetch_link(client)
             if not link or not link.get("linked"):
                 _state["linked"] = False
