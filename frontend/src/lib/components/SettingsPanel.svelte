@@ -24,6 +24,7 @@
   import { get } from 'svelte/store';
   import { isValidFolderPath } from '$lib/utils/onboardingPrefs';
   import { devMode } from '$lib/stores/settings';
+  import { degradedIntegrations } from '$lib/stores/integrationHealth';
   import { deferredPrompt, isAppInstalled } from '$lib/stores/pwa';
   import { isTauriRuntime } from '$lib/utils/tauri';
   import { logger } from '$lib/utils/logger';
@@ -295,6 +296,16 @@
       >
         <DynamicIcon name={s.icon} size={14} />
         <span>{$t(`settings.nav.${s.id}`)}</span>
+        {#if s.id === 'integrations' && $degradedIntegrations.length > 0}
+          <!-- #2515 — persistent warning dot while any integration sits in
+               a degraded state (dead grant / probe failure). -->
+          <span
+            class="settings-nav-alert"
+            role="img"
+            aria-label={$t('integrations.health.navAlert')}
+            title={$t('integrations.health.navAlert')}
+          ></span>
+        {/if}
       </button>
     {/each}
   </nav>
@@ -535,6 +546,15 @@
     background: var(--hover);
     color: var(--text-primary);
     font-weight: 500;
+  }
+  /* Degraded-integration warning dot on the nav item (#2515). */
+  .settings-nav-alert {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--warning, #f59e0b);
+    margin-left: auto;
+    flex-shrink: 0;
   }
 
   /* ── Content pane ── */

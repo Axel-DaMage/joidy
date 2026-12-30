@@ -1669,6 +1669,23 @@
   "modalDialog": {
     "close": "Cerrar"
   },
+  "integrations": {
+    "health": {
+      "navAlert": "Una integración necesita atención",
+      "offline": "Desconectado",
+      "offlineTitle": "{name} desconectado — abre Ajustes para reconectar",
+      "disconnected": "Se perdió la conexión con {name} — reconéctalo en Ajustes",
+      "reauth": "{name} necesita reautorización — reconéctalo en Ajustes",
+      "recovered": "{name} está conectado de nuevo",
+      "names": {
+        "github": "GitHub",
+        "google": "Google",
+        "gmail": "Gmail",
+        "spotify": "Spotify",
+        "strava": "Strava"
+      }
+    }
+  },
   "iconPicker": {
     "title": "Iconos",
     "searchPlaceholder": "Buscar iconos..."
