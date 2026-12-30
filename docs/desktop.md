@@ -128,6 +128,36 @@ adelante" a una pre-release (el manifiesto `latest.json` las ignora por
 diseño del endpoint). Esto es una limitación conocida de GitHub Releases,
 no del plugin.
 
+## Bandeja del sistema y modo en segundo plano
+
+Introducido por #2531 : Joidy Desktop puede vivir en la bandeja del sistema en
+lugar de cerrarse con la ventana — los servicios locales (API, IA, worker,
+base de datos) siguen activos y la app se reabre al instante.
+
+El modo es **opt-in y está desactivado por defecto** : actívalo en
+*Ajustes → Escritorio → « Mantener en segundo plano »*. Sin el
+toggle, cerrar la ventana apaga la app con normalidad.
+
+- **Cerrar la ventana** (con el modo activado) minimiza la app en la bandeja
+  (comportamiento « cerrar hacia la bandeja ») sin detener los servicios.
+- **Clic en el icono** reabre la ventana.
+- **Salir por completo :** menú del icono de la bandeja → « Salir » — apaga
+  los servicios y termina la app. Es la única forma de cerrar Joidy del todo
+  cuando la bandeja está activa.
+
+Notas por entorno de escritorio (Linux) :
+
+- **KDE Plasma, Cinnamon, XFCE** — bandeja/StatusNotifier nativa, nada que
+  instalar.
+- **GNOME** — sin bandeja por defecto : instala la extensión
+  « AppIndicator and KStatusNotifierItem Support »
+  (extensions.gnome.org) para ver el icono. Sin ella, cerrar la ventana
+  cierra la app directamente.
+- **Entornos sin bandeja** (tiling WMs minimalistas, etc.) — el icono no
+  aparece y cerrar la ventana apaga la app.
+
+En Windows el icono va a la zona de notificación de la barra de tareas.
+
 ## Firmas de releases (secretos)
 
 | Secreto (Settings → Secrets → Actions) | Contenido |

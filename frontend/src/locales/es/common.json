@@ -674,7 +674,8 @@
     },
     "app": {
       "hint": "Instala Joidy en tu dispositivo para acceso rápido y sin conexión.",
-      "install": "Instalar Joidy"
+      "install": "Instalar Joidy",
+      "installed": "Joidy está instalada en este dispositivo."
     },
     "iconPackDefault": "Lucide (Por Defecto)",
     "iconPack": "Set de Iconos (Alternativa Emojis)",

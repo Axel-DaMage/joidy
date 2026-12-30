@@ -42,7 +42,8 @@
 
   // Section order mirrors the old drawer stack (#1671). `devOnly`/`installOnly`
   // sections only exist when their child would render content (SettingsAI is
-  // devMode-gated, SettingsApp only while a PWA install prompt is available).
+  // devMode-gated, SettingsApp while a PWA install prompt is available or the
+  // app is installed).
   const SECTIONS: {
     id: string;
     icon: string;
@@ -64,7 +65,10 @@
     { id: 'developer', icon: 'Code' },
   ];
 
-  const installable = $derived(!!$deferredPrompt && !$isAppInstalled);
+  // La section « App » existe dès qu'un prompt d'install PWA est capturé OU que
+  // l'app est installée (état « installé » — #2533). Sans prompt ni install
+  // (Firefox & co) elle disparaît — no-op gracieux.
+  const appSectionVisible = $derived(!!$deferredPrompt || $isAppInstalled);
   // Sync once at mount: the Tauri runtime flag doesn't change while the window
   // lives, so the desktop section can't flip on/off mid-session (#1911).
   const desktopRuntime = isTauriRuntime();
@@ -72,7 +76,7 @@
     SECTIONS.filter(
       (s) =>
         (!s.devOnly || $devMode) &&
-        (!s.installOnly || installable) &&
+        (!s.installOnly || appSectionVisible) &&
         (!s.desktopOnly || desktopRuntime)
     )
   );
