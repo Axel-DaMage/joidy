@@ -53,7 +53,9 @@ describe('locale catalogs', () => {
     expect(flatten(en).sort()).toEqual(flatten(es).sort());
   });
 
-  it('components do not hardcode Spanish text (#2052)', () => {
+  // Parses every .svelte file with the compiler — needs headroom beyond the
+  // 5s default under CI/loaded-host conditions (#2524).
+  it('components do not hardcode Spanish text (#2052)', { timeout: 60_000 }, () => {
     const files = globSync('src/**/*.svelte').filter((f) => !f.includes('__stubs__'));
     expect(files.length).toBeGreaterThan(0);
     expect(files.flatMap(hardcodedSpanish)).toEqual([]);
