@@ -2,7 +2,7 @@
 
 export interface SystemConfig {
   gemini_api_key: string;
-  obsidian_vault_path: string;
+  vault_path: string;
   daily_notes_folder: string;
   daily_notes_date_format: string;
   vault_inbox_folder: string;

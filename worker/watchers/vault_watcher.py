@@ -1,11 +1,11 @@
 """
-Obsidian Vault Watcher
+Vault Watcher
 
 Monitors the vault directory for user-editable .md file changes.
 On change: imports the note via the API → triggers AI classification.
 
 Uses debouncing: waits 2s after the last change to a file before processing,
-to avoid reading files while Obsidian is still writing them.
+to avoid reading files while an external editor is still writing them.
 """
 
 import asyncio
@@ -14,12 +14,15 @@ import logging
 import re
 import sqlite3
 import uuid
-from collections.abc import Callable
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import auth as shared_auth
 import httpx
+import task_status
 from config import settings
 from logging_config import get_correlation_id, set_correlation_id
 from watchfiles import Change, awatch
@@ -34,6 +37,22 @@ SHUTDOWN_TIMEOUT = 15.0  # seconds to let in-flight writes finish on shutdown
 # move) cannot fire hundreds of concurrent requests and exhaust the httpx
 # pool (#1536).
 BATCH_CONCURRENCY = 4
+
+# Live-event queue bound and backpressure observability (#2307). When the
+# consumer falls behind, ``await queue.put`` blocks the awatch producer loop
+# and watchfiles' internal channel can overflow, silently dropping raw
+# filesystem events BEFORE they reach the durable event log. The queue still
+# blocks (events persisted via event_log.add() stay replayable on restart),
+# but crossing the near-full watermark now logs a warning — and crossing back
+# below half of it resets the flag so sustained pressure re-warns.
+EVENT_QUEUE_MAXSIZE = 1000
+EVENT_QUEUE_WARN_FRACTION = 0.9
+
+# Upper bound on the in-memory fingerprint table (#2307): months of vault
+# churn would otherwise grow it monotonically inside the 512M-capped worker
+# container. Entries are kept in LRU order — eviction degrades gracefully
+# (a rename falls back to delete+create and initial_scan resyncs).
+_MAX_FINGERPRINTS = 10_000
 
 
 @dataclass(frozen=True)
@@ -57,8 +76,12 @@ class _Fingerprint:
 
 
 # Per-file locks so rapid successive edits to the same file cannot start
-# concurrent imports for that file (#364).
+# concurrent imports for that file (#364). Each entry carries a refcount and
+# is evicted when its last user releases the lock (#2307), so the dict tracks
+# paths with active work instead of growing monotonically with every path
+# ever seen in a long-lived worker.
 _file_locks: dict[str, asyncio.Lock] = {}
+_file_lock_refs: dict[str, int] = {}
 _file_locks_guard = asyncio.Lock()
 
 # Last-synced content fingerprint per path, used to detect renames: a deleted
@@ -67,8 +90,9 @@ _file_locks_guard = asyncio.Lock()
 # persistent event log (see _record_fingerprint) so rename detection still
 # works when a delete+add pair spans a worker restart (#1302). Each entry
 # also records the file's byte size so rename candidates can be rejected on
-# a cheap stat() instead of a full read (#1537).
-_fingerprints: dict[str, _Fingerprint] = {}
+# a cheap stat() instead of a full read (#1537). Kept LRU-bounded at
+# _MAX_FINGERPRINTS (#2307).
+_fingerprints: OrderedDict[str, _Fingerprint] = OrderedDict()
 
 # Set by the worker's signal handler to trigger a graceful two-phase shutdown:
 # stop accepting new filesystem events, then let in-flight writes finish (#371).
@@ -100,12 +124,50 @@ def _notify_vault_event_listeners(path: str, change_type: Change) -> None:
 
 
 async def _get_file_lock(path: str) -> asyncio.Lock:
+    """Return the per-path lock, incrementing its refcount (#2307).
+
+    Pairs with ``_release_file_lock`` — or use the ``_locked_file`` context
+    manager, which handles both. The refcount (not lock state) decides
+    eviction: checking ``locked()``/waiters after release has a race window
+    where a woken waiter has not re-set ``_locked`` yet, which would evict a
+    lock another task is about to hold.
+    """
     async with _file_locks_guard:
         lock = _file_locks.get(path)
         if lock is None:
             lock = asyncio.Lock()
             _file_locks[path] = lock
+            _file_lock_refs[path] = 0
+        _file_lock_refs[path] += 1
         return lock
+
+
+async def _release_file_lock(path: str, lock: asyncio.Lock) -> None:
+    """Decrement ``path``'s lock refcount, evicting the entry at zero (#2307).
+
+    The identity check skips entries already evicted and replaced — a stale
+    release must never drop another task's freshly created lock.
+    """
+    async with _file_locks_guard:
+        if _file_locks.get(path) is not lock:
+            return
+        refs = _file_lock_refs.get(path, 1) - 1
+        if refs <= 0:
+            del _file_locks[path]
+            del _file_lock_refs[path]
+        else:
+            _file_lock_refs[path] = refs
+
+
+@asynccontextmanager
+async def _locked_file(path: str) -> AsyncIterator[None]:
+    """Hold ``path``'s per-file lock, releasing its refcount on exit (#2307)."""
+    lock = await _get_file_lock(path)
+    try:
+        async with lock:
+            yield
+    finally:
+        await _release_file_lock(path, lock)
 
 
 def _fingerprint(content: str) -> str:
@@ -288,11 +350,19 @@ class PersistentEventLog:
             logger.warning("[vault] Failed to remove fingerprint for %s: %s", _log_name(path), type(exc).__name__)
 
     def fingerprints(self) -> dict[str, _Fingerprint]:
-        """All persisted fingerprints, used to seed rename detection (#1302)."""
+        """Persisted fingerprints, used to seed rename detection (#1302).
+
+        Capped at ``_MAX_FINGERPRINTS`` most-recent rows (#2307 — REPLACE
+        re-inserts, so rowid order tracks recency) so a churned table cannot
+        blow the in-memory bound on startup.
+        """
         if self._conn is None:
             return {}
         try:
-            rows = self._conn.execute("SELECT path, fingerprint, size FROM fingerprints").fetchall()
+            rows = self._conn.execute(
+                "SELECT path, fingerprint, size FROM fingerprints ORDER BY rowid DESC LIMIT ?",
+                (_MAX_FINGERPRINTS,),
+            ).fetchall()
             return {path: _Fingerprint(fp, size) for path, fp, size in rows}
         except Exception as exc:
             logger.warning("[vault] Failed to read fingerprints: %s", type(exc).__name__)
@@ -325,12 +395,23 @@ def _bind_event_log(event_log: PersistentEventLog) -> None:
     """
     global _event_log
     _event_log = event_log
-    _fingerprints.update(event_log.fingerprints())
+    # fingerprints() returns newest-first; inserting oldest-first keeps the
+    # freshest entries at the OrderedDict tail so _trim_fingerprints evicts
+    # the oldest (#2307).
+    for path, fp in reversed(list(event_log.fingerprints().items())):
+        _fingerprints[path] = fp
+    _trim_fingerprints()
 
 
 def _unbind_event_log() -> None:
     global _event_log
     _event_log = None
+
+
+def _trim_fingerprints() -> None:
+    """Evict the oldest fingerprints until the table fits its bound (#2307)."""
+    while len(_fingerprints) > _MAX_FINGERPRINTS:
+        _fingerprints.popitem(last=False)
 
 
 def _record_fingerprint(path: str, fingerprint: str, size: int | None) -> None:
@@ -345,6 +426,8 @@ def _record_fingerprint(path: str, fingerprint: str, size: int | None) -> None:
     pre-filter.
     """
     _fingerprints[path] = _Fingerprint(fingerprint, size)
+    _fingerprints.move_to_end(path)  # LRU: freshest entries evict last (#2307)
+    _trim_fingerprints()
     if _event_log is not None:
         _event_log.set_fingerprint(path, fingerprint, size)
 
@@ -1098,8 +1181,7 @@ async def _process_batch(
                 logger.warning("[vault] Skipping invalid queued path %s", _log_name(path))
                 event_log.remove(path)
                 return
-            lock = await _get_file_lock(path)
-            async with lock:
+            async with _locked_file(path):
                 try:
                     if change_type == Change.deleted and Path(path).exists():
                         # The file reappeared after the delete event fired —
@@ -1152,8 +1234,7 @@ async def _process_batch(
                 event_log.remove(old_path)
                 event_log.remove(new_path)
                 return
-            lock = await _get_file_lock(old_path)
-            async with lock:
+            async with _locked_file(old_path):
                 try:
                     ok = await asyncio.shield(rename_note_path(old_path, Path(new_path), client, token))
                     if ok:
@@ -1202,6 +1283,10 @@ async def _consume_vault_events(
 ) -> None:
     _in_flight: set[asyncio.Task] = set()
     while True:
+        # Iteration advancement = progress (#2306): the 1s queue.get timeout
+        # keeps this ticking while idle; a deadlock in batch processing
+        # stops the stamp so /health can see the task is stuck.
+        task_status.record_activity("vault_watcher")
         if shutdown_event.is_set():
             # Graceful shutdown phase 2: stop taking new batches, but let any
             # in-flight writes finish (handled below) before returning.
@@ -1307,7 +1392,9 @@ async def watch_vault() -> None:
 
             await initial_scan(vault_path, client, token)
 
-            queue: asyncio.Queue[VaultEvent] = asyncio.Queue(maxsize=1000)
+            queue: asyncio.Queue[VaultEvent] = asyncio.Queue(maxsize=EVENT_QUEUE_MAXSIZE)
+            warn_at = int(EVENT_QUEUE_MAXSIZE * EVENT_QUEUE_WARN_FRACTION)
+            backpressure_warned = False
 
             consumer = asyncio.create_task(
                 _consume_vault_events(queue, client, token, event_log),
@@ -1326,6 +1413,7 @@ async def watch_vault() -> None:
                     async for changes in awatch(str(vault_path)):
                         if shutdown_event.is_set():
                             break
+                        task_status.record_activity("vault_watcher")  # #2306 — producer progress
                         retry_delay = 1.0
                         attempt = 0
                         for change_type, path in changes:
@@ -1333,6 +1421,30 @@ async def watch_vault() -> None:
                             if not _is_valid_vault_path(path, change_type, vault_path):
                                 continue
                             event_log.add(path, change_type)
+                            # Backpressure observability (#2307): once the
+                            # queue nears full, ``await queue.put`` stalls
+                            # the awatch loop and watchfiles may drop raw
+                            # events upstream — warn instead of dropping
+                            # silently. Hysteresis (re-arm below half the
+                            # watermark) keeps a saturated queue from
+                            # spamming one warning per event.
+                            if queue.qsize() >= warn_at:
+                                if not backpressure_warned:
+                                    backpressure_warned = True
+                                    logger.warning(
+                                        "[vault] Event queue backpressure: %d/%d events pending — "
+                                        "consumer is behind; filesystem events may be delayed or "
+                                        "dropped by the OS watcher",
+                                        queue.qsize(),
+                                        queue.maxsize,
+                                    )
+                            elif backpressure_warned and queue.qsize() <= warn_at // 2:
+                                backpressure_warned = False
+                                logger.info(
+                                    "[vault] Event queue drained below backpressure threshold: %d/%d pending",
+                                    queue.qsize(),
+                                    queue.maxsize,
+                                )
                             await queue.put(VaultEvent(path=path, change_type=change_type))
                     break
                 except Exception as e:

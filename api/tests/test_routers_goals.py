@@ -264,7 +264,7 @@ def test_save_content_theme_injection_leaves_vault_file_untouched(client: TestCl
     .md file — frontmatter bytes stay identical (#1319)."""
     from config import settings
 
-    monkeypatch.setattr(settings, "obsidian_vault_path", str(tmp_path))
+    monkeypatch.setattr(settings, "vault_path", str(tmp_path))
 
     goal = client.post("/goals/", json={"title": "Vault goal"}).json()
     obj_dir = tmp_path / "Objetivos"

@@ -69,7 +69,7 @@ const PERSONAL_REPOS = [
     id: 1,
     name: 'my-vault',
     full_name: 'alice/my-vault',
-    description: 'Personal Obsidian notes',
+    description: 'Personal vault notes',
     private: true,
     url: 'https://github.com/alice/my-vault',
     default_branch: 'main',

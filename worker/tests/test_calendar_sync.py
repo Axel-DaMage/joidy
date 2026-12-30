@@ -15,6 +15,7 @@ import httpx
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from config import Settings
 from tasks import calendar_sync
 
 
@@ -177,6 +178,35 @@ class CalendarSyncRetryTest(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual(trigger.await_count, 1)
         sleep.assert_not_awaited()
+
+
+class CalendarSyncIntervalFloorTest(unittest.TestCase):
+    """Settings clamps calendar_sync_interval to the 60s floor (#2307)."""
+
+    def test_zero_and_small_intervals_clamped(self):
+        assert Settings(calendar_sync_interval=0).calendar_sync_interval == 60
+        assert Settings(calendar_sync_interval=30).calendar_sync_interval == 60
+        assert Settings(calendar_sync_interval=900).calendar_sync_interval == 900
+
+    def test_failure_logs_exception_type_not_url(self):
+        req = httpx.Request("POST", "http://api:8000/integrations/google/calendar/sync?token_hint=x")
+        err = httpx.HTTPStatusError(
+            "unavailable",
+            request=req,
+            response=httpx.Response(503, request=req),
+        )
+        trigger = AsyncMock(side_effect=err)
+        with (
+            patch.object(calendar_sync, "trigger_calendar_sync", new=trigger),
+            patch.object(calendar_sync.asyncio, "sleep", new=AsyncMock()),
+            self.assertLogs("tasks.calendar_sync", level="ERROR") as logs,
+        ):
+            result = _run(calendar_sync._run_sync_with_retry(max_attempts=2, initial_backoff=1.0))
+
+        self.assertFalse(result)
+        self.assertTrue(any("HTTPStatusError" in msg for msg in logs.output))
+        # str(exc) would embed the request URL — never logged (#1299, #2307).
+        self.assertFalse(any("calendar/sync" in msg for msg in logs.output))
 
 
 if __name__ == "__main__":

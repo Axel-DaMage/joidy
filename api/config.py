@@ -1,6 +1,7 @@
 import os
 from typing import Literal
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -95,9 +96,20 @@ class Settings(BaseSettings):
     # there and bcrypt was the slowest single test in the suite (#996).
     bcrypt_rounds: int | None = None
 
-    # Obsidian
-    obsidian_webhook_secret: str | None = None  # Optional secret for /webhook/obsidian
-    obsidian_vault_path: str = "/vault"  # Container-internal mount path of the Obsidian vault
+    # Vault
+    # Canonical env var: VAULT_WEBHOOK_SECRET. OBSIDIAN_WEBHOOK_SECRET remains
+    # a deprecated read-fallback for one release (#2492).
+    vault_webhook_secret: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("VAULT_WEBHOOK_SECRET", "OBSIDIAN_WEBHOOK_SECRET"),
+    )  # Optional secret for /webhook/vault
+    # Canonical env var: JOIDY_VAULT_PATH. OBSIDIAN_VAULT_PATH remains a
+    # deprecated read-fallback for one release (#2492). Inside the containers
+    # compose pins this to the /vault mount point.
+    vault_path: str = Field(
+        default="/vault",
+        validation_alias=AliasChoices("JOIDY_VAULT_PATH", "OBSIDIAN_VAULT_PATH"),
+    )  # Container-internal mount path of the vault
     daily_notes_folder: str = "Diario"  # Vault-relative folder for generated daily notes
     # Daily-note filename/H1 date format preset (#2482). One of
     # YYYY-MM-DD, DD-MM-YYYY, MM-DD-YYYY, DD/MM/YYYY, YYYYMMDD — never raw

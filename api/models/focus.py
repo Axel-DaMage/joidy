@@ -60,6 +60,9 @@ class FocusSession(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "client_session_id", name="uq_focus_session_user_client"),
         Index("ix_focus_sessions_user_started", "user_id", "started_at"),
+        # FK on the SET NULL path: a note delete would otherwise seq scan
+        # focus_sessions to null out note_id (#2279).
+        Index("ix_focus_sessions_note_id", "note_id"),
     )
 
 

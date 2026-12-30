@@ -409,7 +409,7 @@
     "previousStep": "Previous step",
     "nextStep": "Next step",
     "skipForNow": "Skip for now",
-    "configureObsidian": "Configure Obsidian",
+    "configureObsidian": "Configure vault",
     "interactHint": "The highlighted item is live — click it to try it now, or press Next to keep going.",
     "welcome": {
       "title": "Welcome to Joidy",
@@ -418,7 +418,7 @@
     },
     "notes": {
       "title": "Create your first note",
-      "content": "On the Notes page you can create and organize your knowledge. Each note supports tags, icons, and colors, and syncs with your Obsidian vault.",
+      "content": "On the Notes page you can create and organize your knowledge. Each note supports tags, icons, and colors, and syncs with your vault.",
       "hint": "Tap Notes in the sidebar to continue."
     },
     "tags": {
@@ -437,8 +437,8 @@
       "hint": "Tap Streaks in the sidebar to continue."
     },
     "obsidian": {
-      "title": "Connect Obsidian (optional)",
-      "content": "Joidy syncs with your Obsidian vault to keep your notes in Markdown format. You can set it up now from Settings, or skip this step and do it later.",
+      "title": "Connect your vault (optional)",
+      "content": "Joidy syncs with your vault to keep your notes in Markdown format. You can set it up now from Settings, or skip this step and do it later.",
       "hint": "Tap the Settings gear in the header to finish, or use the buttons below."
     }
   },
@@ -462,7 +462,7 @@
       "appearance": "Theme, time format, language, accent colors and icons.",
       "advanced": "Metadata, hidden folders, trash and the tags line.",
       "editor": "Vim mode for the markdown editor.",
-      "vault": "Obsidian vault location and write mode.",
+      "vault": "Vault location and write mode.",
       "git-sync": "Link the vault to GitHub and configure automatic commit, push, and pull.",
       "integrations": "Connections to GitHub, Google, Strava, contacts and Spotify.",
       "ai": "AI keys and models (Gemini, OpenAI-compatible, embeddings).",
@@ -492,7 +492,7 @@
     },
     "vault": {
       "inboxFolder": "Vault inbox folder",
-      "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from Obsidian land. Created automatically; changing the name renames (or adopts) the folder without deleting anything.",
+      "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from your editor land. Created automatically; changing the name renames (or adopts) the folder without deleting anything.",
       "templatesFolder": "Templates folder",
       "templatesFolderHint": "Vault folder your note templates live in (.md files). Insert them from the command palette → \"Insert template\"; supports {{date}}, {{time}} and {{title}} variables.",
       "directory": "Vault Directory",
@@ -1218,7 +1218,7 @@
       "strava": "Strava",
       "tag": "Tags",
       "topic_connected": "Connections",
-      "note_imported_obsidian": "Obsidian",
+      "note_imported_obsidian": "Vault",
       "day_fully_planned": "Planning"
     },
     "goals": {
@@ -1700,14 +1700,28 @@
     "streakDays": "{days}-day streak!",
     "xpToLevel": "+{xp} XP to LVL {level}",
     "maxLevel": "MAX LEVEL",
-    "freezeAction": "Use a streak freeze",
-    "freezeTitle": "Streak freeze — protects your streak if you miss a day",
-    "freezeEmpty": "No streak freezes stocked yet",
     "freezeUsed": "Streak freeze equipped",
     "freezeError": "Could not use the streak freeze."
   },
   "modalDialog": {
     "close": "Close"
+  },
+  "integrations": {
+    "health": {
+      "navAlert": "An integration needs attention",
+      "offline": "Disconnected",
+      "offlineTitle": "{name} disconnected — open Settings to reconnect",
+      "disconnected": "{name} connection lost — reconnect in Settings",
+      "reauth": "{name} needs re-authorization — reconnect in Settings",
+      "recovered": "{name} is connected again",
+      "names": {
+        "github": "GitHub",
+        "google": "Google",
+        "gmail": "Gmail",
+        "spotify": "Spotify",
+        "strava": "Strava"
+      }
+    }
   },
   "iconPicker": {
     "title": "Icons",
@@ -1883,11 +1897,11 @@
     "title": "Sync Conflict",
     "file": "File",
     "local": "Local (Joidy)",
-    "remote": "Remote (Obsidian)",
+    "remote": "Remote (vault)",
     "keepLocal": "Keep Local",
-    "keepLocalDesc": "Discard Obsidian changes, keep Joidy",
+    "keepLocalDesc": "Discard vault changes, keep Joidy",
     "keepRemote": "Keep Remote",
-    "keepRemoteDesc": "Overwrite Joidy with Obsidian content",
+    "keepRemoteDesc": "Overwrite Joidy with vault content",
     "mergeManual": "Merge Manually",
     "mergeManualDesc": "Edit the combined content",
     "mergedContent": "Merged content",
@@ -1896,7 +1910,7 @@
     "resolving": "Resolving...",
     "resolve": "Resolve",
     "morePending": "{count, plural, one {# more pending conflict} other {# more pending conflicts}}",
-    "description": "Simultaneous changes to \"{title}\" were detected from Joidy and Obsidian. Choose how to resolve the conflict.",
+    "description": "Simultaneous changes to \"{title}\" were detected from Joidy and the vault. Choose how to resolve the conflict.",
     "resolved": "Conflict resolved",
     "resolveError": "Could not resolve the conflict",
     "pending": "{count, plural, one {# pending sync conflict} other {# pending sync conflicts}}"
@@ -3187,10 +3201,10 @@
     "button": "Initialize vault on GitHub",
     "title": "Create GitHub repository for vault",
     "nameLabel": "Repository name",
-    "namePlaceholder": "my-obsidian-vault",
+    "namePlaceholder": "my-vault",
     "nameError": "Use lowercase letters, numbers, and hyphens (must start and end with a letter or number, at least 2 characters).",
     "descriptionLabel": "Description (optional)",
-    "descriptionPlaceholder": "Personal Obsidian vault synced with Joidy",
+    "descriptionPlaceholder": "Personal vault synced with Joidy",
     "visibilityLabel": "Visibility",
     "private": "Private",
     "public": "Public",

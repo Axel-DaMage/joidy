@@ -326,13 +326,13 @@ def test_gitignore_roundtrip(client: TestClient):
     assert put.status_code == 200
     assert put.json() == {"content": content, "exists": True}
 
-    vault = Path(vault_router.settings.obsidian_vault_path)
+    vault = Path(vault_router.settings.vault_path)
     assert (vault / ".gitignore").read_text(encoding="utf-8") == content
     assert client.get("/vault/git/gitignore").json() == {"content": content, "exists": True}
 
 
 def test_gitignore_rejects_symlinked_file(client: TestClient):
-    vault = Path(vault_router.settings.obsidian_vault_path)
+    vault = Path(vault_router.settings.vault_path)
     outside = vault.parent / "outside-gitignore-target"
     outside.write_text("outside\n", encoding="utf-8")
     (vault / ".gitignore").symlink_to(outside)
@@ -343,7 +343,7 @@ def test_gitignore_rejects_symlinked_file(client: TestClient):
 
 
 def test_gitignore_failed_write_preserves_existing_file(client: TestClient, monkeypatch):
-    vault = Path(vault_router.settings.obsidian_vault_path)
+    vault = Path(vault_router.settings.vault_path)
     (vault / ".gitignore").write_text("original-rules\n", encoding="utf-8")
 
     def boom(*_args, **_kwargs):
