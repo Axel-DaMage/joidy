@@ -694,15 +694,14 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      # Coverage floor (#2125): @vitest/coverage-v8 is already configured in
-      # vitest.config.ts (include: src/lib/stores + src/lib/utils) but was
-      # never enabled — bare `vitest run` skips it. Floors = measured totals
-      # on development (local run, 2026-12-28: lines 62.4 / statements 60.2 /
-      # functions 61.3 / branches 54.5) rounded down with headroom;
-      # ratchet up only — matching the api/ai-service/worker convention.
+      # Coverage floor (#2125, widened by #2295): @vitest/coverage-v8 is
+      # configured in vitest.config.ts; bare `vitest run` skips coverage so
+      # CI passes --coverage explicitly. The include/thresholds live in the
+      # config (src/lib/stores + utils + components + src/routes) — no CLI
+      # overrides here so the config owns the ratcheted floor.
       - name: Unit tests (vitest + coverage floor)
         working-directory: frontend
-        run: npm run test:run -- --coverage --coverage.thresholds.lines=55 --coverage.thresholds.functions=55 --coverage.thresholds.statements=55 --coverage.thresholds.branches=50
+        run: npm run test:run -- --coverage
 
   cli-tests:
     name: CLI Tests
