@@ -91,11 +91,12 @@ def process_webhook_event(
 GITHUB_API = "https://api.github.com"
 
 # Scopes the current deployment requires on the stored GitHub token. Tokens
-# minted before #766 lack ``read:org``; GitHub echoes granted scopes in the
-# ``X-OAuth-Scopes`` response header on every authenticated call, which lets
-# us detect the gap and signal re-auth instead of failing org endpoints with
-# a bare 403/404 (no silent downgrade).
-REQUIRED_OAUTH_SCOPES = frozenset({"read:org"})
+# minted before #766 lack ``read:org`` and tokens minted before #2505 lack
+# ``repo`` (vault-git sync needs private-repo read/write); GitHub echoes
+# granted scopes in the ``X-OAuth-Scopes`` response header on every
+# authenticated call, which lets us detect the gap and signal re-auth instead
+# of failing org endpoints with a bare 403/404 (no silent downgrade).
+REQUIRED_OAUTH_SCOPES = frozenset({"repo", "read:org"})
 
 
 class ReauthRequired(HTTPException):
@@ -106,14 +107,15 @@ class ReauthRequired(HTTPException):
     """
 
     def __init__(self) -> None:
+        required = ", ".join(sorted(REQUIRED_OAUTH_SCOPES))
         super().__init__(
             status_code=428,
             detail={
                 "reauth_required": True,
-                "required_scope": "read:org",
+                "required_scope": required,
                 "message": (
                     "GitHub re-authorization required — the stored token "
-                    "lacks the read:org scope. Reconnect the integration."
+                    f"lacks the {required} scope. Reconnect the integration."
                 ),
             },
         )

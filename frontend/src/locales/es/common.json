@@ -316,10 +316,16 @@
       "watchStopped": "Watch detenido",
       "watchError": "No se pudo actualizar el watch",
       "watchTopicLabel": "Topic de Pub/Sub",
-      "watchTopicHint": "Las notificaciones push necesitan un topic de Pub/Sub. Créalo en Google Cloud Console (Pub/Sub → Topics) y pega su nombre completo aquí.",
-      "watchTopicLink": "Google Cloud Pub/Sub",
       "watchTopicSaved": "Topic de Pub/Sub guardado",
-      "watchTopicError": "No se pudo guardar el topic de Pub/Sub"
+      "watchTopicError": "No se pudo guardar el topic de Pub/Sub",
+      "watchTopicInvalid": "Formato inválido — se espera projects/<project>/topics/<topic>",
+      "pushGuideTitle": "Configurar notificaciones push",
+      "pushStep1": "Elige o crea un proyecto de Google Cloud y habilita la API de Gmail en él — usa el mismo proyecto que tu cliente OAuth.",
+      "pushStep1Link": "Habilitar la API de Gmail",
+      "pushStep2": "Crea un topic de Pub/Sub en ese proyecto (Pub/Sub → Topics → Crear topic) y pega abajo su nombre de recurso completo.",
+      "pushStep2Link": "Abrir topics de Pub/Sub",
+      "pushStep3": "En el topic, abre Permisos y concede el rol Publicador de Pub/Sub a gmail-api-push@system.gserviceaccount.com — si lo omites, el registro del watch falla en silencio.",
+      "pushStep4": "Google entrega los eventos push por HTTPS, así que tu API de Joidy debe ser accesible públicamente para recibirlos en tiempo real (en desarrollo local, expónla con un túnel como cloudflared o ngrok). El polling sigue funcionando en cualquier caso."
     },
     "accounts": {
       "title": "Buzones conectados",
@@ -480,11 +486,15 @@
       "downloadingPercent": "Descargando… {percent}%",
       "installed": "Actualización instalada — reinicia para aplicarla",
       "restart": "Reiniciar ahora",
-      "error": "No se pudo comprobar si hay actualizaciones"
+      "error": "No se pudo comprobar si hay actualizaciones",
+      "closeToTray": "Mantener en segundo plano",
+      "closeToTrayHint": "Al cerrar la ventana, Joidy sigue corriendo en la bandeja del sistema. Usa el icono de la bandeja para mostrar o cerrar la app."
     },
     "vault": {
       "inboxFolder": "Carpeta de Inbox del vault",
       "inboxFolderHint": "Carpeta gestionada dentro de tu vault donde aterrizan las capturas rápidas y las notas que sueltes desde Obsidian. Se crea automáticamente; al cambiar el nombre se renombra (o adopta) sin borrar nada.",
+      "templatesFolder": "Carpeta de plantillas",
+      "templatesFolderHint": "Carpeta del vault donde viven tus plantillas de notas (archivos .md). Insértalas desde la paleta de comandos → \"Insertar plantilla\"; soporta las variables {{date}}, {{time}} y {{title}}.",
       "directory": "Directorio del Vault",
       "directoryPlaceholder": "~/Documentos/notas/mi-vault",
       "dailyFolder": "Carpeta de notas diarias",
@@ -498,6 +508,26 @@
       "folderInvalid": "No es una ruta de carpeta válida dentro del vault.",
       "writeHint": "Joidy escribe sus archivos generados en las carpetas configuradas arriba. Las notas de usuario nunca se sobrescriben.",
       "directoryHint": "Ruta a tu vault desde tu `home`. Ej: `~/Documentos/notas/mi-vault`. Al guardar, `joidy up` expande `~` automáticamente.",
+      "import": {
+        "title": "Importar desde Notion",
+        "targetFolder": "Carpeta destino",
+        "pathLabel": "Ruta del export preparado",
+        "pathPlaceholder": "staging/notion-export",
+        "run": "Importar",
+        "running": "Importando…",
+        "or": "o",
+        "zipButton": "Subir .zip",
+        "dryRun": "Simulacro (sin escrituras)",
+        "hint": "Importa un export \"Markdown & CSV\" de Notion: indica la ruta de la carpeta descomprimida dentro de tu vault, o sube directamente el .zip que te da Notion. Los archivos del usuario nunca se sobrescriben.",
+        "report": "Reporte de importación",
+        "dryRunReport": "Reporte de simulacro — no se escribió nada",
+        "created": "{count} creados",
+        "updated": "{count} actualizados",
+        "skipped": "{count} omitidos",
+        "failed": "{count} fallidos",
+        "more": "+{count} más",
+        "error": "Error en la importación"
+      },
       "gitConditions": {
         "title": "Automatización",
         "loading": "Cargando condiciones…",
@@ -668,7 +698,8 @@
     },
     "app": {
       "hint": "Instala Joidy en tu dispositivo para acceso rápido y sin conexión.",
-      "install": "Instalar Joidy"
+      "install": "Instalar Joidy",
+      "installed": "Joidy está instalada en este dispositivo."
     },
     "iconPackDefault": "Lucide (Por Defecto)",
     "iconPack": "Set de Iconos (Alternativa Emojis)",
@@ -713,7 +744,13 @@
       "reauthTitle": "Reconectar GitHub",
       "reconnect": "Reconectar",
       "reconnecting": "Reconectando…",
-      "reauthCodeHint": "Introduce este código en la página de GitHub que se acaba de abrir:"
+      "reauthCodeHint": "Introduce este código en la página de GitHub que se acaba de abrir:",
+      "connectTitle": "Conectar GitHub",
+      "enterCode": "Introduce este código en la página de GitHub para autorizar Joidy:",
+      "copyCode": "Copiar código",
+      "copied": "Copiado",
+      "openGithub": "Abrir GitHub",
+      "waitingAuth": "Esperando autorización en GitHub…"
     },
     "google": {
       "connected": "Google conectado correctamente",
@@ -775,6 +812,11 @@
     "toggle": "Nota adhesiva",
     "toggleTitle": "Nota adhesiva — captura rápida (Ctrl+Shift+N)",
     "minimize": "Minimizar nota",
+    "expand": "Expandir nota adhesiva",
+    "expandPreview": "Expandir nota adhesiva: {preview}",
+    "clear": "Vaciar nota adhesiva",
+    "clearConfirmTitle": "¿Vaciar la nota adhesiva?",
+    "clearConfirmMessage": "Esto vacía el borrador de la nota adhesiva. Las notas que ya guardaste se conservan.",
     "placeholder": "Anota algo...",
     "hint": "Ctrl+Enter para guardar · Esc minimiza",
     "defaultTitle": "Nota adhesiva",
@@ -790,10 +832,8 @@
       "title": "Arranque",
       "loading": "Consultando el ritual de hoy…",
       "unavailable": "El ritual diario aún no está disponible — se activa cuando llegue el servicio de arranque.",
-      "pending": "Tu ritual de arranque te está esperando.",
-      "in_progress": "Arranque en curso — retómalo donde lo dejaste.",
-      "completed": "Arranque completado. Que tengas un gran día.",
-      "closed": "El día está cerrado. Nos vemos mañana.",
+      "valueProp": "Define tu día en ~5 min",
+      "skipToday": "Omitir por hoy",
       "status": {
         "pending": "Pendiente",
         "in_progress": "En curso",
@@ -818,11 +858,17 @@
       "title": "Objetivos de hoy",
       "empty": "Nada planeado para hoy todavía.",
       "primary": "Principal",
+      "checkLabel": "Marcar hoy: {name}",
+      "uncheckLabel": "Quitar el check de hoy: {name}",
       "source": {
         "ritual": "De tu plan de arranque",
         "planned": "Planeado para hoy",
         "active": "Objetivos activos"
       }
+    },
+    "complete": {
+      "title": "Día completo",
+      "summary": "{streaks} rachas al día · {goals} objetivos completados"
     }
   },
   "mood": {
@@ -1458,8 +1504,6 @@
     "createFolderError": "Error al crear carpeta",
     "expandAll": "Expandir todo",
     "collapseAll": "Comprimir todo",
-    "folderView": "Vista de carpetas",
-    "listView": "Vista de lista",
     "deselectAll": "Deseleccionar todo",
     "selectAll": "Seleccionar todo",
     "addTags": "Etiquetar",
@@ -1662,10 +1706,6 @@
     "freezeUsed": "Congelador de racha activado",
     "freezeError": "No se pudo usar el congelador de racha."
   },
-  "noteCard": {
-    "customize": "Personalizar",
-    "select": "Seleccionar nota {title}"
-  },
   "modalDialog": {
     "close": "Cerrar"
   },
@@ -1748,7 +1788,18 @@
     "dismissSuggestion": "Descartar sugerencia",
     "previewEmpty": "Escribe algo para ver el preview...",
     "shareNote": "Compartir nota",
-    "share": "Compartir"
+    "share": "Compartir",
+    "properties": "Propiedades",
+    "propertiesAdd": "Agregar propiedad",
+    "propertiesRemove": "Eliminar propiedad",
+    "propertiesManaged": "Gestionado por Joidy — las propiedades bloqueadas se regeneran automáticamente",
+    "propertiesLocked": "Gestionado por Joidy — solo lectura",
+    "propertiesComplex": "Valor complejo — edítalo como YAML crudo",
+    "propertiesRaw": "Línea preservada verbatim (no parseable)",
+    "propertiesKeyPlaceholder": "clave",
+    "propertiesValuePlaceholder": "valor",
+    "propertiesListHint": "a, b, c",
+    "propertiesEmpty": "Sin propiedades"
   },
   "goalEditor": {
     "zenMode": "Modo Zen (Esc para salir)",
@@ -1759,23 +1810,14 @@
     "close": "Cerrar",
     "titlePlaceholder": "Título del objetivo...",
     "contentPlaceholder": "Escribe en markdown... (guardado automático)",
-    "properties": "Propiedades",
-    "savingProps": "Guardando…",
-    "propertiesEmpty": "Guarda el objetivo primero para editar sus propiedades.",
-    "deadline": "Fecha límite",
-    "created": "Creado",
-    "completedAt": "Completado",
-    "milestones": "Hitos",
-    "progress": "Progreso",
-    "linkedNotes": "Notas vinculadas",
-    "autoTracking": "Auto-rastreo",
     "tabEditor": "Editor",
-    "tabProperties": "Propiedades",
-    "paneSwitcher": "Paneles del editor",
     "editorPaneLabel": "Editor de markdown",
-    "propertiesPaneLabel": "Propiedades del objetivo",
     "markPending": "Marcar como pendiente",
-    "deleteConfirmMessage": "¿Eliminar el objetivo «{title}»? Esta acción no se puede deshacer."
+    "deleteConfirmMessage": "¿Eliminar el objetivo «{title}»? Esta acción no se puede deshacer.",
+    "pomodoro": "Pomodoro",
+    "pomodoroDuration": "Duración del pomodoro",
+    "pomodoroLinked": "Sesión vinculada a la nota del objetivo",
+    "pomodoroCreateNote": "Crear nota vinculada"
   },
   "goalFilters": {
     "searchPlaceholder": "Buscar objetivos...",
@@ -1887,8 +1929,11 @@
     "confirmPassword": "Confirmar Contraseña",
     "back": "Atrás",
     "next": "Siguiente",
-    "vaultTitle": "Conecta tu Vault (Opcional)",
-    "vaultDesc": "Si usas Obsidian, introduce la ruta a tu bóveda (ej: ~/Documentos/notas/mi-vault). Si no, déjalo en blanco y Joidy usará su almacenamiento interno.",
+    "vaultTitle": "Tu Vault",
+    "vaultDesc": "Joidy funciona de inmediato con su propio vault — markdown plano, sin herramientas externas.",
+    "vaultUseDefault": "Usar la ubicación por defecto (recomendado)",
+    "vaultUseDefaultHint": "Joidy crea un vault listo para usar por ti. Puedes apuntar a una carpeta existente después en Ajustes.",
+    "vaultAdvanced": "Avanzado: usar una carpeta existente",
     "vaultPath": "Ruta del Vault (ej: ~/Documentos/notas/mi-vault)",
     "vaultPathPlaceholder": "~/Documentos/notas/mi-vault",
     "vaultPathHint": "Ej: ~/Documentos/notas/mi-vault — joidy up expande ~ automáticamente",
@@ -2081,9 +2126,21 @@
       "toggleDevMode": "Toggle dev mode",
       "exportNotes": "Exportar notas",
       "exportHint": "Exportar",
+      "insertTemplate": "Insertar plantilla",
+      "insertTemplateHint": "Nota",
       "closeDay": "Cerrar día",
       "closeDayHint": "Ritual"
     }
+  },
+  "templates": {
+    "title": "Insertar plantilla",
+    "searchLabel": "Buscar plantillas",
+    "searchPlaceholder": "Buscar plantillas...",
+    "listLabel": "Plantillas",
+    "loading": "Cargando plantillas…",
+    "loadError": "No se pudieron cargar las plantillas",
+    "noMatches": "Ninguna plantilla coincide",
+    "empty": "No hay plantillas en \"{folder}\" — suelta archivos .md en esa carpeta del vault."
   },
   "topicClusters": {
     "analyzing": "Analizando...",
@@ -2942,6 +2999,56 @@
         "label": "Lanzar",
         "title": "Lanza tu día",
         "hint": "Todo listo. Un último vistazo y entra en modo foco."
+      },
+      "goals_review": {
+        "label": "Revisión de metas",
+        "title": "Revisa tus metas",
+        "hint": "Un repaso rápido de tus metas activas antes de empezar el día."
+      },
+      "daily_note": {
+        "label": "Nota diaria",
+        "title": "La nota de hoy",
+        "hint": "Un espacio para el día — anota lo que necesites.",
+        "exists": "La nota de hoy está lista — {title}",
+        "pending": "Todavía no existe — ábrela para empezar a escribir.",
+        "notConfigured": "Las notas diarias no están configuradas — al abrir vas a Ajustes.",
+        "previewLabel": "Vista previa",
+        "open": "Abrir nota diaria"
+      },
+      "emails": {
+        "label": "Correos",
+        "title": "Correo de la mañana",
+        "hint": "Clasifica lo que llegó a tu bandeja durante la noche.",
+        "unread": "{count, plural, one {# sin leer} other {# sin leer}}",
+        "noUnread": "Bandeja al día — nada sin leer.",
+        "unknown": "Mirá lo que espera en tu bandeja.",
+        "open": "Abrir Gmail"
+      }
+    },
+    "routes": {
+      "label": "Modo de arranque",
+      "title": "¿Cómo empezás hoy?",
+      "hint": "Elegí la ruta del arranque de hoy. Podés cambiarla en cualquier momento antes de terminar.",
+      "suggested": "Sugerida",
+      "remember": "Recordar mi elección",
+      "change": "Cambiar ruta",
+      "finishDay": "Empezar el día",
+      "finishEarly": "Terminar arranque",
+      "focus": {
+        "name": "Enfoque",
+        "desc": "El recorrido completo: vaciar la bandeja, elegir metas, agendar y lanzar."
+      },
+      "admin": {
+        "name": "Gestión",
+        "desc": "Primero orientarse: bandeja, metas, nota y correo — planificá si querés."
+      },
+      "light": {
+        "name": "Ligero",
+        "desc": "Solo un check-in y tu nota diaria."
+      },
+      "decide_later": {
+        "name": "Decidir después",
+        "desc": "Vaciá la bandeja y empezá el día; planificá cuando estés listo."
       }
     },
     "choose": {
@@ -2995,6 +3102,22 @@
         "goal": "Meta",
         "vault_note": "Nota del vault"
       }
+    },
+    "goalsReview": {
+      "activeTitle": "Metas activas",
+      "inboxLabel": "Bandeja de metas",
+      "createLabel": "Capturar una meta nueva",
+      "createPlaceholder": "Título de la meta…",
+      "temporalityLabel": "Horizonte",
+      "createAction": "Crear",
+      "createError": "No se pudo crear la meta.",
+      "activate": "Activar",
+      "snooze": "Posponer",
+      "dismiss": "Descartar",
+      "openEditor": "Editor",
+      "openEditorHint": "Abrir el editor completo en una pestaña nueva",
+      "allTriaged": "Bandeja de metas vacía. ¡Buen trabajo!",
+      "triageError": "No se pudo actualizar la meta."
     },
     "launch": {
       "blocks": "Bloques agendados",
@@ -3149,9 +3272,7 @@
     "revokeError": "Error al revocar el enlace para compartir"
   },
   "relativeTime": {
-    "today": "hoy",
     "yesterday": "ayer",
-    "daysLong": "hace {count} días",
     "now": "ahora",
     "minutes": "hace {count}m",
     "hours": "hace {count}h",

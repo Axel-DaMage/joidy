@@ -29,6 +29,7 @@ from .commands.focus import focus_app
 from .commands.folders import folders_app
 from .commands.gamification import gamification_app
 from .commands.goals import goals_app
+from .commands.import_cmd import import_app
 from .commands.inbox import inbox_app
 from .commands.integrations import integrations_app
 from .commands.mood import mood_app
@@ -39,6 +40,7 @@ from .commands.skills import skills_app
 from .commands.streaks import streaks_app
 from .commands.sync import sync_app
 from .commands.tags import tags_app
+from .commands.upload import upload_app
 from .commands.vault import vault_app
 
 _PASSTHROUGH = {"allow_extra_args": True, "ignore_unknown_options": True}
@@ -76,8 +78,10 @@ app.add_typer(calendar_app, name="calendar")
 app.add_typer(planning_app, name="planning")
 app.add_typer(mood_app, name="mood")
 app.add_typer(folders_app, name="folders")
+app.add_typer(upload_app, name="upload")
 app.add_typer(analytics_app, name="analytics")
 app.add_typer(export_app, name="export")
+app.add_typer(import_app, name="import")
 
 system_app = typer.Typer(help="Manage the Docker stack (delegated to scripts/joidy.sh).", no_args_is_help=True)
 app.add_typer(system_app, name="system")

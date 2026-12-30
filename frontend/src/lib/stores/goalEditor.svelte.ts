@@ -1,14 +1,13 @@
 // Shared state for the Goal Editor (#935). The module-level runes store is the
-// single source of truth for the editor container and its panes
-// (GoalEditorContent / GoalPropertiesPanel), so nothing is prop-drilled deeper
-// than one level.
+// single source of truth for the editor container and its content pane
+// (GoalEditorContent), so nothing is prop-drilled deeper than one level.
+// The responsive properties pane was removed in #2522 — every field it edited
+// lives in the Settings modal now.
 import type { Goal } from '$lib/api';
-
-export type GoalEditorPane = 'editor' | 'properties';
 
 export interface GoalEditorState {
   /** The goal being edited — synced from the page prop and updated in place
-   *  when the properties panel persists field changes. */
+   *  when editor-side actions persist field changes. */
   goal: Goal | null;
   title: string;
   content: string;
@@ -18,8 +17,6 @@ export interface GoalEditorState {
   zenMode: boolean;
   deleteConfirm: boolean;
   contextSaving: boolean;
-  /** Narrow layouts (<768px): which pane the tab bar shows. */
-  mobilePane: GoalEditorPane;
 }
 
 const initialState = (): GoalEditorState => ({
@@ -32,7 +29,6 @@ const initialState = (): GoalEditorState => ({
   zenMode: false,
   deleteConfirm: false,
   contextSaving: false,
-  mobilePane: 'editor',
 });
 
 export const goalEditor: GoalEditorState = $state(initialState());

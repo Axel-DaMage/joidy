@@ -32,36 +32,41 @@ Two separate problems were conflated as "every run gets cancelled":
 
 | Job | Purpose | Typical |
 |-----|---------|---------|
-| `changes` | path gate — computes which areas the diff touches (#2010) | ~15 s |
+| `changes` | path gate — computes which areas the diff touches (#2010); on pushes diffs against the last green push run (#perf-overhaul) | ~15 s |
 | `api-lint` | compileall, ruff lint + format, pre-commit/requirements-dev/env-docs/postgres-image sync checks, quality baseline ratchet | ~1 min |
 | `api-mypy` | mypy per service (api, ai-service, worker) | ~1 min |
 | `api-tests` | alembic upgrade/downgrade round-trip, pytest + coverage (85% floor) on real Postgres/pgvector | ~2 min |
 | `api-tests-populated-env` | full api suite re-run against a populated `.env` (hermeticity guard, #991) | ~2 min |
-| `ai-service-test` | pytest + coverage (80% floor) | ~1 min |
+| `ai-service-test` | pytest + coverage (80% floor) — **paused** by default via `vars.JOIDY_AI_SERVICE_CI` (#perf-overhaul); Skipped satisfies the required check | ~1 min |
 | `worker-test` | `coverage run -m unittest discover` (60% floor) | ~1 min |
-| `frontend-check` | icon-set freshness, i18n hygiene, `npm run check`, eslint, production build, vitest + coverage floor | ~2 min |
+| `frontend-check` | icon-set freshness, i18n hygiene, `npm run check`, eslint, production build (required check "Frontend Typecheck") | ~1.5 min |
+| `frontend-unit-tests` | vitest + coverage floor (required check "Frontend Unit Tests") — split from `frontend-check` so the required path runs both legs in parallel (#perf-overhaul) | ~2 min |
 | `cli-tests` | CLI unit tests | <1 min |
 | `docker-build` | build 4 images, boot stack, API health + CLI live smoke test | ~1.5 min |
-| `e2e-plan` | decide e2e scope + shard count | ~15 s |
-| `e2e-images` | single build of the dev images, exported as a workflow artifact for every shard leg (#2136) | ~1-4 min |
-| `frontend-e2e` | Playwright, sharded matrix, one bounded `--last-failed` retry | ~5-10 min wall |
-| `security` | bandit, pip-audit ×3, npm audit, trivy | ~1 min |
+| `e2e-plan` | decide e2e scope + shard count (route-scoped on PRs **and** pushes, #perf-overhaul) | ~15 s |
+| `frontend-e2e` | Playwright, builds images in-leg, sharded matrix, one bounded `--last-failed` retry | ~4-8 min wall |
+| `security` | bandit, pip-audit ×3 (ai-service leg paused with the suite), npm audit, trivy | ~1 min |
 | `sbom` | source SBOM + license policy preview | <1 min |
 | `version-consistency` | `release_bump.sh --check` — every versioned file matches root `VERSION` | <15 s |
 | `docs-check` | broken doc links/paths, `.env.example` coverage, locale key parity, schema-doc warnings | <15 s |
 
-`frontend-e2e` (plus its `e2e-images` build) is the critical path;
+`frontend-e2e` is the critical path on e2e-touching diffs;
 everything else is under ~2.5 min.
 
 ## e2e sharding policy
 
 - **`e2e-plan`** computes the diff for the event and emits `run`,
   `specs`, `shards` (JSON matrix array).
-- **Push to `main`/`development`**: the **full suite** unless docs-only — post-merge
-  verification stays complete — split across `SHARD_COUNT` (default 1)
-  parallel legs via `npx playwright test --shard=n/M`. Each shard boots
-  its **own** docker stack + Postgres, so tests remain serial per shard
-  (`workers: 1`, matching the config's CI posture) and fully isolated.
+- **Push to `main`/`development`**: scoped like a PR (#perf-overhaul)
+  against the **cumulative diff since the last green push run** — the
+  union of every unverified merge decides the spec set, so a merge storm
+  is still covered but a frontend-only merge no longer pays for the
+  whole suite. A push with no known base (first run, compare API
+  failure, non-fast-forward) keeps the full suite. When the suite does
+  run it splits across `SHARD_COUNT` (default 1) parallel legs via
+  `npx playwright test --shard=n/M`. Each shard boots its **own** docker
+  stack + Postgres, so tests remain serial per shard (`workers: 1`,
+  matching the config's CI posture) and fully isolated.
 - **Pull requests**: smoke + route-scoped specs on **one leg**
   (`src/routes/<dir>/` → `e2e/<dir>.spec.ts`, same mapping as #1255),
   unless shared frontend code changed (`src/lib`, root layout, `e2e/`,
@@ -88,13 +93,16 @@ jsdom cannot — real
 `DataTransfer` drag & drop, canvas, layout overflow, app shell wiring and a
 few write paths. Modal state, filters, search and page structure belong in
 vitest (`src/routes/**/page.test.ts`, helpers in `src/lib/testing/`). The
-fixed setup per leg (image artifact download+load + stack boot — the
-build itself runs once in `e2e-images`, #2136) outweighs the
+fixed setup per leg (in-leg image build ~50s warm + stack boot, #perf-overhaul)
+outweighs the
 tests themselves, hence a single shard — it was 12 before the migration.
 If a shard leg starts approaching the step bound,
 raise `SHARD_COUNT` in `e2e-plan` — do **not** raise Playwright
 `workers`: tests share the shard's API + DB and are only guaranteed
-serially safe.
+serially safe. If `SHARD_COUNT` ever goes above 1, re-add the
+`e2e-images` artifact-hop job (build once, `docker save` + upload, legs
+`docker load`) — N legs paying N warm builds is slower than one build +
+N loads.
 
 Failure bounds (#1701, #2116): `maxFailures: 8` (CI only, counts a test
 only after its retries are exhausted) stops a systematically-broken leg
@@ -113,6 +121,49 @@ job-killed leg would leave no traces at all. A runaway leg therefore
 Artifacts are per-shard (`playwright-report-<n>`) because
 `upload-artifact` v4+ rejects duplicate names across parallel legs.
 
+## Runner economy (#perf-overhaul)
+
+Measured against real run timings, the CI's bottleneck was runner-slot
+demand (jobs queued up to ~29 min during merge storms), not any single
+job. Changes made to cut demand and critical path:
+
+- **Push path scoping**: `changes` now diffs pushes against the last
+  green push run (the `base` output of `detect-docs-only`, full history
+  via `fetch-depth: 0`) instead of running every filter unconditionally.
+  The cumulative diff since the last verified commit is the union of all
+  unverified merges, so merge storms stay covered while a single-area
+  merge skips the other legs. Pushes with no known base still run full
+  CI, and `docker-build` remains the unconditional non-docs smoke.
+- **`ai-service-test` paused**: the service is not in production use
+  yet, so its job and the ai-service `pip-audit` leg are gated behind
+  the `JOIDY_AI_SERVICE_CI` repo variable (unset = paused; a skipped
+  job satisfies the required check). Re-enable with
+  `gh variable set JOIDY_AI_SERVICE_CI --body true`. CodeQL and SBOM
+  still cover the code, and the image still builds for compose.
+- **Frontend split**: vitest + coverage moved from `frontend-check`
+  into its own `Frontend Unit Tests` job, so the required
+  "Frontend Typecheck" check runs static checks + build (~80s) in
+  parallel with unit tests (~110s) instead of ~176s serially. Both
+  contexts are required by the rulesets.
+- **uv for Python installs**: `astral-sh/setup-uv` with `enable-cache`
+  replaces `pip` + `actions/cache` in every Python install site —
+  resolution and install are ~10-50x faster (ai-service's
+  numpy/scipy/sklearn set went ~34s → ~8s).
+- **Postgres health checks**: service containers poll every 2s
+  (`--health-interval 2s --health-retries 15`) instead of 10s, saving
+  ~8s per API test job.
+- **`dist-smoke.yml` per-job gating**: a `changes` job maps each of the
+  6 smoke legs to the paths it actually exercises (e.g. `desktop/**`
+  and `frontend/**` for `desktop-shell`, since its build stages the
+  frontend bundle). Release and `workflow_dispatch` events still run
+  the full matrix.
+- **CodeQL per-language scoping**: each `Analyze (<language>)` leg
+  diffs the event (PR base or last green push, same rule as `changes`)
+  and skips extraction when no file of its language changed — a
+  Python-only merge no longer pays the ~50s javascript-typescript run.
+  Step-level gating keeps the required check names reporting success;
+  schedule/unknown diffs always scan both.
+
 ## Docs-only changes (#2031)
 
 `.github/actions/detect-docs-only` decides whether a push or PR touches only
@@ -126,7 +177,7 @@ there; `ci.yml` and `codeql.yml` both read it.
 |-----------------------|------|
 | Always run | `docs-check`, `version-consistency`, `e2e-plan`, REUSE Lint |
 | Run only if their own input changed | `API Tests (populated .env)` (`docs/api.md`), `api-lint` (`docs/configuration.md`, `.pre-commit-config.yaml`), `security` (`.trivyignore`), `sbom` (`REUSE.toml`, `LICENSES/`), `api-lint`/`api-mypy`/`security`/`cli-tests` for a README inside their directories |
-| Skipped | Other API tests, ai-service tests, `frontend-check`, `docker-build`, `frontend-e2e`, CodeQL analysis |
+| Skipped | Other API tests, ai-service tests, `frontend-check`, `frontend-unit-tests`, `docker-build`, `frontend-e2e`, CodeQL analysis |
 
 - **CI changes are never docs-only.** Any file under `.github/workflows/` or
   `.github/actions/` counts as touching every `ci.yml` area, and CodeQL
@@ -142,7 +193,8 @@ there; `ci.yml` and `codeql.yml` both read it.
 
 ### Required checks and skipping
 
-The rulesets require 14 check contexts (listed in `AGENTS.md`, #1252). How a
+The rulesets require 15 check contexts (listed in `AGENTS.md`, #1252;
+`Frontend Unit Tests` added by #perf-overhaul). How a
 job is skipped decides whether a PR can still merge:
 
 | Skip mechanism | Required check result | Used |
@@ -155,22 +207,26 @@ job is skipped decides whether a PR can still merge:
 `release.yml` also needs a completed `ci.yml` run for the released commit,
 which `paths-ignore` would not create.
 
-## e2e image sharing (#2136)
+## e2e image sharing
 
-Each `frontend-e2e` leg used to run its own `build-joidy-images` BuildKit
-build (~4 min cold, ~1 min on a `type=gha` cache hit). Since #2136 the
-dev images are built once in `e2e-images`, exported as a raw `docker
-save` tar (the `e2e-stack-images` artifact, gzip level 1 on upload), and
-every shard leg `docker load`s it — a fixed ~1-min download+load per leg
-instead of N cold builds. `docker-build` keeps its own build: it is
-independent of the e2e chain (on pushes it runs alongside it; on PRs it
-fills the gap when `frontend-e2e` is skipped), and the BuildKit
-`type=gha` cache makes its rebuild a ~1-min hit. Pushing to a registry
-instead would need `packages: write` credentials — not available to
-fork-PR runs, which must stay secrets-free by policy. The composite
-actions in `.github/actions/` (`build-joidy-images`, `boot-joidy-stack`)
-keep the definitions shared so tags/env/health-checks can't drift between
-jobs.
+Each `frontend-e2e` leg builds the dev images itself via the shared
+`build-joidy-images` composite action (~50s on a `type=gha` cache hit,
+~4 min cold). #2136 briefly routed every leg through a single
+`e2e-images` job that exported a `docker save` tar as a workflow
+artifact — that hop cost ~117s of critical path (85s build + ~30s
+download/load) for zero benefit at `SHARD_COUNT=1`, so #perf-overhaul
+removed it and legs build in place again. The composite actions in
+`.github/actions/` (`build-joidy-images`, `boot-joidy-stack`) keep the
+definitions shared so tags/env/health-checks can't drift between jobs,
+and `e2e-image-warm.yml` keeps the BuildKit `type=gha` cache scopes warm
+on `development` so the in-leg build stays on the fast path.
+`docker-build` keeps its own build: it is independent of the e2e chain
+(on pushes it runs alongside it; on PRs it fills the gap when
+`frontend-e2e` is skipped). Pushing to a registry instead would need
+`packages: write` credentials — not available to fork-PR runs, which
+must stay secrets-free by policy. If `SHARD_COUNT` goes above 1,
+re-introduce the artifact hop (see the NOTE above `frontend-e2e` in
+`ci.yml`).
 
 ## Release gate
 

@@ -8,7 +8,7 @@ from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from services import collab_service, inbox_service
+from services import collab_service, inbox_service, template_service
 from services.auth_service import get_current_user, hash_password
 from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
     ENV_FILE,
@@ -25,6 +25,8 @@ from services.joidy_vault_writer import (
     get_skills_dir,
     validate_managed_folder,
 )
+from services.template_service import TemplatesValidationError
+from services.vault_provision import provision_vault
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -38,6 +40,7 @@ CONFIG_KEYS = {
     "daily_notes_date_format": "DAILY_NOTES_DATE_FORMAT",
     "vault_objectives_folder": "VAULT_OBJECTIVES_FOLDER",
     "vault_skills_folder": "VAULT_SKILLS_FOLDER",
+    "vault_attachments_folder": "VAULT_ATTACHMENTS_FOLDER",
     "github_token": "GITHUB_TOKEN",
     "github_username": "GITHUB_USERNAME",
     "github_client_id": "GITHUB_CLIENT_ID",
@@ -74,11 +77,14 @@ CONFIG_KEYS = {
 # (#1811); "" resets it to the default managed inbox folder.
 # ``public_url`` is also DB-backed (``system_config``, #771); "" un-configures
 # the public base URL used for share links and guest collab WebSockets.
+# ``vault_templates_folder`` is DB-backed too (#2530); "" resets it to the
+# default templates folder.
 CLEARABLE_KEYS = {
     "github_token",
     "github_username",
     "daily_notes_folder",
     "vault_inbox_folder",
+    "vault_templates_folder",
     "public_url",
     # Public (non-secret) value, so "" is an unambiguous "clear the topic"
     # request — the Gmail push-watch settings row uses it to un-configure
@@ -93,6 +99,7 @@ PUBLIC_KEYS = {
     "daily_notes_date_format": True,
     "vault_objectives_folder": True,
     "vault_skills_folder": True,
+    "vault_attachments_folder": True,
     "github_token": False,
     "github_username": True,
     "github_client_id": False,
@@ -140,6 +147,7 @@ class ConfigResponse(BaseModel):
     daily_notes_date_format: str | None = None
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
+    vault_attachments_folder: str | None = None
     github_username: str | None = None
     github_token: str | None = None
     github_client_id: str | None = None
@@ -154,6 +162,7 @@ class ConfigResponse(BaseModel):
     app_env: str | None = None
     ritual_day_cutoff_hour: str | None = None
     vault_inbox_folder: str | None = None
+    vault_templates_folder: str | None = None
     public_url: str | None = None
     git_sync_enabled: str | None = None
     git_sync_commit_interval: str | None = None
@@ -169,7 +178,9 @@ class ConfigUpdate(BaseModel):
     daily_notes_date_format: str | None = None
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
+    vault_attachments_folder: str | None = None
     vault_inbox_folder: str | None = None
+    vault_templates_folder: str | None = None
     public_url: str | None = None
     github_token: str | None = None
     github_username: str | None = None
@@ -222,6 +233,14 @@ def get_config(db: Session = Depends(get_db)) -> Any:
     response_data["vault_inbox_folder"] = inbox_service.get_inbox_folder(db)
     if stored_inbox is not None and stored_inbox.strip():
         configured.append("vault_inbox_folder")
+
+    # Templates folder (#2530): DB-backed like the inbox folder — effective
+    # value always present (default "Templates"); "configured" only when the
+    # user stored a custom name.
+    stored_templates = ConfigRepository(db).get(template_service.TEMPLATES_FOLDER_CONFIG_KEY)
+    response_data["vault_templates_folder"] = template_service.get_templates_folder(db)
+    if stored_templates is not None and stored_templates.strip():
+        configured.append("vault_templates_folder")
 
     # Public base URL (#771): DB-backed setting used to build absolute share
     # links and the guest collab WebSocket URL. Absent by default — share
@@ -304,6 +323,16 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
         except InboxConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    # Vault templates folder (#2530): DB-backed like vault_inbox_folder, but
+    # read-only — setting it never creates/renames vault folders.
+    templates_folder_result: dict | None = None
+    if "vault_templates_folder" in update_data:
+        raw_templates = update_data.pop("vault_templates_folder")
+        try:
+            templates_folder_result = template_service.set_templates_folder(db, raw_templates)
+        except TemplatesValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     # Public base URL for share links / guest collab (#771): DB-backed like
     # vault_inbox_folder — changing it must not require a container restart.
     if "public_url" in update_data:
@@ -324,6 +353,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
         "daily_notes_folder": "Diario",
         "vault_objectives_folder": "Objetivos",
         "vault_skills_folder": "Habilidades",
+        "vault_attachments_folder": "attachments",
     }
     # Only the keys actually being changed go to write_env (#2142): it
     # re-reads the file under an exclusive lock and preserves every line it
@@ -387,6 +417,8 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     result: dict = {"status": "ok", "message": "Configuration updated."}
     if inbox_folder_result is not None:
         result["vault_inbox_folder"] = inbox_folder_result
+    if templates_folder_result is not None:
+        result["vault_templates_folder"] = templates_folder_result
     if vault_changed:
         result["requires_restart"] = True
         result["restart_reason"] = (
@@ -419,19 +451,36 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     return result
 
 
+# DB-backed keys (``system_config``, not .env) accepted by POST /config.
+# Listed by GET /config/keys so `joidy config set` accepts them (#1825).
+SYSTEM_CONFIG_KEYS = (
+    "vault_inbox_folder",
+    "vault_templates_folder",
+    "public_url",
+)
+
+
 @router.get("/keys", dependencies=[Depends(get_current_user)])
 def get_available_keys() -> Any:
-    return {
-        "keys": [
-            {
-                "key": short_key,
-                "env_key": env_key,
-                "public": PUBLIC_KEYS.get(short_key, False),
-                "description": get_key_description(short_key),
-            }
-            for short_key, env_key in CONFIG_KEYS.items()
-        ]
-    }
+    keys = [
+        {
+            "key": short_key,
+            "env_key": env_key,
+            "public": PUBLIC_KEYS.get(short_key, False),
+            "description": get_key_description(short_key),
+        }
+        for short_key, env_key in CONFIG_KEYS.items()
+    ]
+    keys.extend(
+        {
+            "key": key,
+            "env_key": None,
+            "public": True,
+            "description": get_key_description(key),
+        }
+        for key in SYSTEM_CONFIG_KEYS
+    )
+    return {"keys": keys}
 
 
 def get_key_description(key: str) -> str:
@@ -442,6 +491,10 @@ def get_key_description(key: str) -> str:
         "daily_notes_date_format": "Date format preset for daily-note filenames and titles",
         "vault_objectives_folder": "Relative folder inside your vault for managed goal files",
         "vault_skills_folder": "Relative folder inside your vault for the generated skills overview",
+        "vault_attachments_folder": "Relative folder inside your vault for note attachments (images/files, #2495)",
+        "vault_inbox_folder": "Relative folder inside your vault for unified inbox captures",
+        "vault_templates_folder": "Relative folder inside your vault for note templates",
+        "public_url": "Public base URL for share links and guest collaboration",
         "github_token": "GitHub Personal Access Token",
         "github_username": "GitHub username",
         "github_client_id": "GitHub OAuth App client ID",
@@ -696,6 +749,18 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     if vault_path:
         os.environ["OBSIDIAN_VAULT_PATH"] = vault_path
         settings.obsidian_vault_path = vault_path
+
+    # Zero-config vault (#2491): materialize + seed the vault when it is
+    # missing or empty — covers both the built-in internal vault (no
+    # OBSIDIAN_VAULT_PATH configured) and a fresh user-provided path. A
+    # non-empty vault is an existing user vault and is never touched.
+    # Best-effort: an unwritable path no-ops.
+    try:
+        provision_vault(db)
+    except Exception:
+        logger.exception("Vault provisioning failed during setup")
+
+    if vault_path:
         # Fresh vault → the managed inbox folder exists after setup without
         # any manual action (#1811). Best-effort: an unwritable path no-ops.
         inbox_service.ensure_inbox_folder(db)

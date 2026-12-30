@@ -78,6 +78,7 @@ function makeSession(overrides: Partial<RitualSession> = {}): RitualSession {
     skipped_at: null,
     closed_at: null,
     close_mode: null,
+    plan_mode: null,
     plan: { primary_goal_id: 1, secondary_goal_ids: [2] },
     retro_line: null,
     created_at: null,
@@ -108,6 +109,7 @@ describe('CloseDayControls (#1813)', () => {
       makeSession({
         closed_at: '2026-12-08T20:00:00Z',
         close_mode: 'manual',
+        plan_mode: 'committed',
         plan: openSession.plan,
       }),
     );

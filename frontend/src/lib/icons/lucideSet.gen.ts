@@ -87,7 +87,6 @@ import Folder from 'lucide-svelte/icons/folder';
 import FolderGit2 from 'lucide-svelte/icons/folder-git-2';
 import FolderPlus from 'lucide-svelte/icons/folder-plus';
 import FolderRoot from 'lucide-svelte/icons/folder-root';
-import FolderTree from 'lucide-svelte/icons/folder-tree';
 import FolderX from 'lucide-svelte/icons/folder-x';
 import Footprints from 'lucide-svelte/icons/footprints';
 import Frown from 'lucide-svelte/icons/frown';
@@ -310,7 +309,6 @@ export const LUCIDE_SET: Record<string, any> = {
   FolderGit2,
   FolderPlus,
   FolderRoot,
-  FolderTree,
   FolderX,
   Footprints,
   Frown,

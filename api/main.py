@@ -311,6 +311,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             logger.exception("Failed to auto-restore goals from vault")
 
+    # Zero-config vault provisioning (#2491): a missing or completely empty
+    # vault dir gets materialized and seeded (managed folder skeleton,
+    # README.md, .gitignore, starter daily note). A non-empty vault is an
+    # existing user vault and is left untouched. Best-effort like the goal
+    # auto-restore above and skipped under APP_ENV=test.
+    if settings.app_env != "test":
+        try:
+            from database import SessionLocal
+            from services.vault_provision import provision_vault
+
+            with SessionLocal() as db:
+                provision_vault(db)
+        except Exception:
+            logger.exception("Failed to provision vault")
+
     # Managed vault inbox folder (#1811): create it on startup when a vault
     # is configured — never overwrites/empties an existing one. Best-effort
     # like the goal auto-restore above and skipped under APP_ENV=test.
@@ -491,8 +506,13 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(RequestTimingMiddleware)
 # Body cap runs ahead of routing/JSON parsing, inside the rate limiter so
 # rejected 413s still count against the quota. /upload is exempt — it
-# enforces upload_max_*_bytes with a streamed read (#2273).
-app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.request_max_body_bytes)
+# enforces upload_max_*_bytes with a streamed read (#2273); the Notion zip
+# import endpoint does the same (#2527).
+app.add_middleware(
+    BodySizeLimitMiddleware,
+    max_bytes=settings.request_max_body_bytes,
+    exempt_prefixes=("/upload", "/vault/import/notion/upload"),
+)
 app.add_middleware(RateLimitMiddleware)
 # Metrics must wrap the rate limiter — middleware added later runs further
 # out, and 429s returned inside RateLimitMiddleware used to bypass request
@@ -595,6 +615,11 @@ app.include_router(analytics.router, dependencies=[Depends(get_current_user)])
 app.include_router(sync.router, dependencies=[Depends(get_current_user)])
 app.include_router(user_settings.router, dependencies=[Depends(get_current_user)])
 app.include_router(upload.router, dependencies=[Depends(get_current_user)])
+# /vault/files/* serves vault attachments (#2495) and authenticates itself:
+# rendered <img>/<a> embeds cannot send Authorization headers, so the handler
+# accepts Bearer or ?token= exactly like the /uploads mount below. It must NOT
+# get the router-level Bearer-only dependency.
+app.include_router(upload.files_router)
 # /system/power is opt-in (#1278): the engine socket is only mounted via the
 # docker-compose.power.yml overlay. When the feature is off we register a
 # status-only stub so GET /system/power/status still answers cleanly

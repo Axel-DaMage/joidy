@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fromAction } from 'svelte/attachments';
-  import { Search, X, List, FolderTree, FolderPlus, ChevronsUpDown, ArrowUpDown, SquareCheckBig, FilePen } from '$lib/icons';
+  import { Search, X, FolderPlus, ChevronsUpDown, ArrowUpDown, SquareCheckBig, FilePen } from '$lib/icons';
   import {
     notes,
     selectedNoteIds,
@@ -12,21 +12,18 @@
   } from '$lib/stores/notes';
   import {
     search,
-    viewMode,
     sortMode,
     allCollapsed,
     filtered,
     totalNotes,
     deleteModalOpen,
     deleteMode,
-    notesPrefsReady,
   } from '$lib/stores/notesUi';
   import {
     openNew,
     setSortMode,
     toggleCollapseAll,
     handleCreateFolder,
-    persist,
   } from '$lib/utils/notesPage';
   import type { SortMode } from '$lib/utils/fileTree';
   import PromptDialog from './PromptDialog.svelte';
@@ -169,33 +166,6 @@
       <ChevronsUpDown size={13} />
     </button>
   </div>
-
-  <div class="actions-right">
-    <button
-      class={['icon-btn', { active: $viewMode === 'tree' }]}
-      title={$t('notesPage.folderView')}
-      aria-label={$t('notesPage.folderView')}
-      aria-pressed={$viewMode === 'tree'}
-      onclick={() => {
-        $viewMode = 'tree';
-        if ($notesPrefsReady) persist();
-      }}
-    >
-      <FolderTree size={13} />
-    </button>
-    <button
-      class={['icon-btn', { active: $viewMode === 'list' }]}
-      title={$t('notesPage.listView')}
-      aria-label={$t('notesPage.listView')}
-      aria-pressed={$viewMode === 'list'}
-      onclick={() => {
-        $viewMode = 'list';
-        if ($notesPrefsReady) persist();
-      }}
-    >
-      <List size={13} />
-    </button>
-  </div>
 </div>
 
 <div class="list-toolbar">
@@ -332,12 +302,6 @@
     gap: 2px;
   }
 
-  .actions-right {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-
   .sort-wrapper {
     position: relative;
     display: inline-block;
@@ -444,11 +408,6 @@
     background: var(--elevated);
     color: var(--text-secondary);
     border-color: var(--border);
-  }
-  .icon-btn.active {
-    color: var(--text-primary);
-    border-color: var(--border);
-    background: var(--elevated);
   }
 
   .toolbar-btn {

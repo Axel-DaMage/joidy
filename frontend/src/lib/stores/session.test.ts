@@ -79,7 +79,6 @@ const SURVIVING_KEYS = [
   'joidy.goals.editorGoalId',
   'joidy.notes.panelWidth',
   'joidy.notes.sortMode',
-  'joidy.notes.viewMode',
   'joidy.notes.allCollapsed',
   'joidy.calendar.view',
   'joidy.calendar.cursor',
@@ -244,6 +243,7 @@ const NON_STORAGE_LITERALS = new Set([
   'joidy:skip-waiting',
   'joidy:escape',
   'joidy:export-notes',
+  'joidy:insert-template',
   'joidy:new-goal',
   'joidy:new-streak',
   'joidy:open-settings',
@@ -265,6 +265,10 @@ const NON_STORAGE_LITERALS = new Set([
   'joidy-spotlight-ring',
   'joidy-*', // doc literal for the CacheStorage wipe in clearServiceWorkerCaches()
   'joidy-cache-*', // doc literal naming legacy SW cache entries
+  'joidy_', // YAML frontmatter key prefix (lib/utils/frontmatter.ts, #2529)
+  'joidy_*', // doc literal for the frontmatter managed-key prefix
+  'joidy_managed', // YAML frontmatter managed flag
+  'joidy_generated', // YAML frontmatter generated flag
 ]);
 // Template-literal prefixes that are not storage keys: notification tags,
 // service-worker cache names, export filenames, download names.

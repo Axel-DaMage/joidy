@@ -6,6 +6,7 @@
   import { logger } from '$lib/utils/logger';
   import { DAILY_NOTE_DATE_FORMATS } from '$lib/utils/clock';
   import ManagedFolderPicker from './ManagedFolderPicker.svelte';
+  import SettingsNotionImport from './SettingsNotionImport.svelte';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
   interface Props {
@@ -125,9 +126,26 @@
       {$_('settings.vault.inboxFolderHint')}
     </p>
   </div>
+  <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
+    <div class="row-label">
+      <span id="sv-templates-folder-label">{$_('settings.vault.templatesFolder')}</span>
+      {#if isConfigured('vault_templates_folder')}<span class="configured-badge">✓</span>{/if}
+    </div>
+    <ManagedFolderPicker
+      bind:value={systemConfig.vault_templates_folder}
+      folders={vaultFolders}
+      labelId="sv-templates-folder-label"
+      placeholder="Templates"
+    />
+    <p class="hint">
+      {$_('settings.vault.templatesFolderHint')}
+    </p>
+  </div>
   <p class="hint">
     {$_('settings.vault.writeHint')}
   </p>
+  <!-- Notion export import (#2527): staged path + zip upload. -->
+  <SettingsNotionImport folders={vaultFolders} />
 </div>
 
 <style>

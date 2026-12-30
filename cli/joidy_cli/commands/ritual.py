@@ -82,7 +82,17 @@ def step(
 @ritual_app.command("complete")
 def complete(
     ctx: typer.Context,
-    primary_goal_id: Annotated[int, typer.Option("--primary", help="Primary goal ID for today.")],
+    primary_goal_id: Annotated[
+        int | None, typer.Option("--primary", help="Primary goal ID for today (required in committed mode).")
+    ] = None,
+    plan_mode: Annotated[
+        str,
+        typer.Option(
+            "--plan-mode",
+            help="Startup plan mode: 'committed' requires --primary; 'open' completes without one "
+            "(commit later via `joidy ritual plan`).",
+        ),
+    ] = "committed",
     secondary: Annotated[list[int] | None, typer.Option("--secondary", help="Secondary goal ID (repeatable).")] = None,
     light_task: Annotated[list[int] | None, typer.Option("--light-task", help="Light task ID (repeatable).")] = None,
     json: JSONOpt = False,
@@ -97,6 +107,39 @@ def complete(
     flags = Flags.make(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
+    if plan_mode not in ("committed", "open"):
+        output.die(f"invalid --plan-mode {plan_mode!r}: expected 'committed' or 'open'", output.EXIT_USAGE)
+    if plan_mode == "committed" and primary_goal_id is None:
+        output.die("--primary is required for --plan-mode committed", output.EXIT_USAGE)
+    body = {
+        "plan": {
+            "plan_mode": plan_mode,
+            "primary_goal_id": primary_goal_id,
+            "secondary_goal_ids": secondary or [],
+            "light_task_ids": light_task or [],
+        }
+    }
+    flags.emit(client_mod.call(flags.client(), "POST", "/ritual/startup/complete", body=body))
+
+
+@ritual_app.command("plan")
+def plan(
+    ctx: typer.Context,
+    primary_goal_id: Annotated[int, typer.Option("--primary", help="Primary goal ID to commit for today.")],
+    secondary: Annotated[list[int] | None, typer.Option("--secondary", help="Secondary goal ID (repeatable).")] = None,
+    light_task: Annotated[list[int] | None, typer.Option("--light-task", help="Light task ID (repeatable).")] = None,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Commit a plan on today's open-mode Startup (open → committed)."""
+    flags = Flags.make(
+        ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
+    )
     body = {
         "plan": {
             "primary_goal_id": primary_goal_id,
@@ -104,7 +147,7 @@ def complete(
             "light_task_ids": light_task or [],
         }
     }
-    flags.emit(client_mod.call(flags.client(), "POST", "/ritual/startup/complete", body=body))
+    flags.emit(client_mod.call(flags.client(), "POST", "/ritual/startup/plan", body=body))
 
 
 @ritual_app.command("skip")

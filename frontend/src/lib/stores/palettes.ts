@@ -49,6 +49,7 @@ import {
   supportsPaletteTransitions,
 } from '$lib/utils/paletteTransition';
 import { prefersReducedMotion } from '$lib/utils/motion';
+import { everyWhenVisible } from '$lib/utils/timer';
 
 // Every token the engine writes is a <color> custom property except
 // --primary-rgb (r,g,b triplet) and --accent-gradient (gradient) — listed
@@ -114,7 +115,7 @@ export const paletteResolution = writable<PaletteResolution>({
 export const palettePreview = writable<{ presetId: string } | null>(null);
 
 let initialized = false;
-let tickTimer: ReturnType<typeof setInterval> | null = null;
+let tickTimer: (() => void) | null = null;
 let colorSchemeQuery: MediaQueryList | null = null;
 let cancelApply: (() => void) | null = null;
 let unsubAccents: (() => void) | null = null;
@@ -384,14 +385,16 @@ export function initPalettes(): () => void {
     colorSchemeQuery.addEventListener?.('change', onSchemeChange);
   }
 
-  tickTimer = setInterval(() => reResolve(true), TICK_MS);
+  // Visibility-gated: no re-resolves while the tab is hidden; one catch-up
+  // re-resolve fires on resume (#2532).
+  tickTimer = everyWhenVisible(() => reResolve(true), TICK_MS);
 
   initialized = true;
   applyResolution(resolvePalette(prefs, buildContext()), false);
 
   return () => {
     initialized = false;
-    if (tickTimer) clearInterval(tickTimer);
+    tickTimer?.();
     tickTimer = null;
     colorSchemeQuery?.removeEventListener?.('change', onSchemeChange);
     colorSchemeQuery = null;

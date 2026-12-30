@@ -77,6 +77,26 @@ JOIDY_SERVER_URL="http://192.168.1.10:3000" ./joidy_*.AppImage
 > las funciones privilegiadas desde el frontend (p. ej. "Buscar
 > actualizaciones" en Settings) no están disponibles.
 
+## Bandeja del sistema
+
+La app muestra un icono en la bandeja del sistema con un menú «Mostrar» /
+«Cerrar Joidy» (#2531). En Settings → Escritorio, el interruptor «Mantener en
+segundo plano» hace que cerrar la ventana la oculte en la bandeja en lugar de
+salir — los servicios locales siguen corriendo. Está desactivado por defecto
+y la preferencia persiste en `/user-settings/desktop`.
+
+«Cerrar Joidy» desde la bandeja detiene todos los servicios empaquetados
+antes de salir, igual que cerrar la ventana.
+
+En Linux el icono requiere un host StatusNotifierItem/AppIndicator en el
+escritorio: KDE Plasma, Cinnamon, XFCE y GNOME con la extensión AppIndicator
+lo soportan. En GNOME sin extensión (o en WMs mínimas) la app no muestra
+icono de bandeja y el interruptor no aparece — ocultar la ventana sin una
+vía para recuperarla dejaría los servicios huérfanos, así que el cierre
+sigue saliendo de la app. Al igual que el resto del IPC privilegiado, el
+interruptor tampoco está disponible cuando `JOIDY_SERVER_URL` apunta a un
+origen no loopback.
+
 ## Instalación
 
 Descarga el artefacto de tu plataforma desde
@@ -127,6 +147,36 @@ exista una release estable más nueva. El updater tampoco instala "hacia
 adelante" a una pre-release (el manifiesto `latest.json` las ignora por
 diseño del endpoint). Esto es una limitación conocida de GitHub Releases,
 no del plugin.
+
+## Bandeja del sistema y modo en segundo plano
+
+Introducido por #2531 : Joidy Desktop puede vivir en la bandeja del sistema en
+lugar de cerrarse con la ventana — los servicios locales (API, IA, worker,
+base de datos) siguen activos y la app se reabre al instante.
+
+El modo es **opt-in y está desactivado por defecto** : actívalo en
+*Ajustes → Escritorio → « Mantener en segundo plano »*. Sin el
+toggle, cerrar la ventana apaga la app con normalidad.
+
+- **Cerrar la ventana** (con el modo activado) minimiza la app en la bandeja
+  (comportamiento « cerrar hacia la bandeja ») sin detener los servicios.
+- **Clic en el icono** reabre la ventana.
+- **Salir por completo :** menú del icono de la bandeja → « Salir » — apaga
+  los servicios y termina la app. Es la única forma de cerrar Joidy del todo
+  cuando la bandeja está activa.
+
+Notas por entorno de escritorio (Linux) :
+
+- **KDE Plasma, Cinnamon, XFCE** — bandeja/StatusNotifier nativa, nada que
+  instalar.
+- **GNOME** — sin bandeja por defecto : instala la extensión
+  « AppIndicator and KStatusNotifierItem Support »
+  (extensions.gnome.org) para ver el icono. Sin ella, cerrar la ventana
+  cierra la app directamente.
+- **Entornos sin bandeja** (tiling WMs minimalistas, etc.) — el icono no
+  aparece y cerrar la ventana apaga la app.
+
+En Windows el icono va a la zona de notificación de la barra de tareas.
 
 ## Firmas de releases (secretos)
 

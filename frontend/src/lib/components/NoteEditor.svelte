@@ -1,18 +1,26 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import 'highlight.js/styles/github-dark.css';
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
   import NoteTagsBar from './NoteTagsBar.svelte';
+  import NotePropertiesPanel from './NotePropertiesPanel.svelte';
   import NoteEditorContent from './NoteEditorContent.svelte';
   import NoteTitleRow from './NoteTitleRow.svelte';
   import NoteShareModal from './NoteShareModal.svelte';
   import PromptDialog from './PromptDialog.svelte';
+  import TemplatePicker from './TemplatePicker.svelte';
   import type { CollabStatus, CollabUser } from '$lib/utils/collab';
+  import {
+    INSERT_TEMPLATE_EVENT,
+    applyTemplateVars,
+    type VaultTemplate,
+  } from '$lib/utils/templates';
   import { fetchAISuggestions } from '$lib/stores/notes';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
   import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
   import { api, type Note } from '$lib/api';
   import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
+  import { setFrontmatterInContent } from '$lib/utils/frontmatter';
   import { computeFormatEdit, applyWysiwygFormat, insertTextAt } from '$lib/utils/markdownFormat';
   import { UndoHistory } from '$lib/utils/undoHistory';
   import { handleEditorKeydown } from '$lib/utils/editorKeys';
@@ -220,6 +228,17 @@
     onContentChange();
   }
 
+  // Properties panel (#2529): frontmatter edits rewrite the hidden `---` slice
+  // directly on `content`, so they flow through the same recompose path as
+  // every other edit and the 2s REST autosave persists them. Collab caveat:
+  // frontmatter lives OUTSIDE the Yjs doc — property edits are not synced to
+  // collab peers in realtime, REST autosave is the only persistence path.
+  function handleFrontmatterChange(yamlBody: string) {
+    scheduleSnapshot();
+    content = setFrontmatterInContent(content, yamlBody);
+    onContentChange();
+  }
+
   function onContentChange() {
     triggerAutosave();
     if (!note || momentary || content.length < 20) return;
@@ -295,6 +314,12 @@
     }
   });
 
+  onMount(() => {
+    const openTemplatePicker = () => (templatePickerOpen = true);
+    window.addEventListener(INSERT_TEMPLATE_EVENT, openTemplatePicker);
+    return () => window.removeEventListener(INSERT_TEMPLATE_EVENT, openTemplatePicker);
+  });
+
   onDestroy(() => {
     if (typeof document !== 'undefined') {
       document.body.classList.remove('zen-mode-active');
@@ -304,6 +329,18 @@
   // Link-URL dialog state (replaces window.prompt(), #1308).
   let linkDialogOpen = $state(false);
   let linkDialogUrl = $state('');
+
+  // Template picker (#2530): the command palette's "Insert template" action
+  // dispatches INSERT_TEMPLATE_EVENT; a mounted editor opens the picker and
+  // inserts the chosen template — variables substituted — at the cursor.
+  let templatePickerOpen = $state(false);
+
+  function insertTemplate(template: VaultTemplate) {
+    insertAtCursor(applyTemplateVars(template.content, { title: title.trim() }));
+    // Programmatic inserts don't go through the input handlers — schedule
+    // the autosave/AI pass explicitly like a real edit.
+    onContentChange();
+  }
 
   // The textarea edits `visibleEditorContent` (frontmatter/tags line may be
   // stripped), so selection indices are visible-space. Format/insert must run
@@ -405,6 +442,12 @@
   <!-- Tags bar -->
   <NoteTagsBar bind:tags bind:content bind:previousContentTags {onTagsChange} />
 
+  <!-- Frontmatter properties panel (#2529): typed rows over the hidden YAML
+       block. Augments the raw view — when `showFrontmatter` is on the same
+       YAML also appears in the raw textarea; edits stay consistent either
+       way since both write through `content`. -->
+  <NotePropertiesPanel {rawFrontmatter} onFrontmatterChange={handleFrontmatterChange} />
+
   <!-- Content area -->
   <NoteEditorContent
     bind:this={contentRef}
@@ -440,6 +483,12 @@
     confirmLabel={$t('noteEditor.linkUrlInsert')}
     onSubmit={(url) => wysiwygRef?.setLink(url)}
     onClose={() => (linkDialogOpen = false)}
+  />
+
+  <TemplatePicker
+    open={templatePickerOpen}
+    onSelect={insertTemplate}
+    onClose={() => (templatePickerOpen = false)}
   />
 
   <NoteShareModal

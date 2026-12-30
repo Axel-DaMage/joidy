@@ -292,7 +292,7 @@ def _connection_host(conn: Any) -> str | None:
 
 def get_current_user(
     request: Request,
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ) -> int | None:
     """Dependency to get current user from Bearer token.
 

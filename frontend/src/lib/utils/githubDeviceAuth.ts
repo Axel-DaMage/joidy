@@ -79,13 +79,23 @@ export function startGithubDeviceAuth(
   void (async () => {
     try {
       const data = await api.github.startDeviceAuth();
+      // A cancel() that landed while device/start was in flight must not
+      // still surface the code, open a tab, or keep polling (#2504).
+      if (settled) return;
       pollToken = data.poll_token;
       pollInterval = data.interval || 5;
       expiresAt = Date.now() + (data.expires_in || 900) * 1000;
-      if (data.verification_uri) {
-        await openExternal(data.verification_uri);
-      }
+      // Surface the code first: a blocked/failed window.open must not keep
+      // the caller from rendering it — the connect dialog's "Open GitHub"
+      // button is the graceful fallback for popup-blocked browsers (#2504).
       opts.onCode?.(data.user_code, data.verification_uri);
+      if (data.verification_uri) {
+        try {
+          await openExternal(data.verification_uri);
+        } catch {
+          /* popup blocked or opener failed — the caller's UI links the URI */
+        }
+      }
       void poll();
     } catch {
       settle('error');

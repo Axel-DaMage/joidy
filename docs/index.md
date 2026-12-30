@@ -62,12 +62,15 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 21 | [Rollback de Release](rollback.md) | Runbook de backup pre-release y rollback de un release |
 | 22 | [SBOM y Licencias](sbom.md) | SBOMs SPDX/CycloneDX y licencias de terceros publicados por release |
 | 23 | [Marcas Registradas](TRADEMARKS.md) | Marcas de terceros mencionadas en la interfaz y su uso |
+| 24 | [Canales de instalación](install-channels.md) | Docker/systemd, PWA y Desktop — modo residente, autostart, suspensión y cierre por canal |
+| 25 | [Joidy Vault Format](vault-format.md) | Específación del formato del vault: frontmatter, secciones gestionadas, carpetas reservadas, `vault doctor` |
+| 26 | [Importar desde Notion](import.md) | Importador de exports "Markdown & CSV" de Notion al vault |
 
 ### Architecture Decision Records
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 24 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
+| 27 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
 
 ---
 

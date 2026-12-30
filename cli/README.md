@@ -61,7 +61,7 @@ export JOIDY_TOKEN=<jwt>
 |-------|----------|
 | `auth` | `login`, `status`, `token`, `refresh`, `logout` |
 | `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`, or `--path`), `search`, `backlinks`, `similar`, `collaborators`, `shares`, `share`, `share-update`, `unshare`, `rebuild-derived`, `bulk-delete`, `bulk-tag`, `bulk-untag`, `accept-tag`, `source-paths`, `embeddings` (`retry-failed`/`dead-letters`/`reset`/`purge`) |
-| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `rm` (`delete`), `sort`, `resolve-removal`, `review` (`status`/`settings`/`decision`/`complete`), `content` (`get`/`set`) |
+| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `checkin` (`check-in`), `uncheckin`, `day-checks`, `rm` (`delete`), `sort`, `resolve-removal`, `review` (`status`/`settings`/`decision`/`complete`), `content` (`get`/`set`) |
 | `streaks` | `ls` (`list`), `get`, `new` (`create`), `edit`, `checkin` (`check-in`), `uncheckin`, `freeze`, `fail`, `history`, `stats`, `categories`, `rm` (`delete`) |
 | `tags` | `ls` (`list`), `new` (`create`), `set-parent`, `tree`, `graph` |
 | `skills` | `ls` (`list`), `tree`, `sync` |
@@ -70,14 +70,15 @@ export JOIDY_TOKEN=<jwt>
 | `sync` | `status`, `conflicts`, `resolve`, `trigger` |
 | `gamification` | `status` (`stats`), `xp`, `history`, `ping`, `pomodoro`, `freeze`, `achievements`, `unlock` |
 | `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` |
-| `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `init-repo`, `conditions` (`get`/`set`/`reset`), `gitignore` (`get`/`set`), `write-daily`, `write-objectives`, `write-skills`, `restore-goals` |
+| `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `init-repo`, `conditions` (`get`/`set`/`reset`), `gitignore` (`get`/`set`), `write-daily`, `write-objectives`, `write-skills`, `restore-goals`, `provision` |
 | `inbox` | `ls` (`list`), `triage` |
-| `ritual` | `today`, `shortlist`, `step`, `complete`, `skip`, `close` |
+| `ritual` | `today`, `shortlist`, `step`, `complete`, `plan`, `skip`, `close` |
 | `focus` | `ls` (`list`), `start`, `event`, `finish`, `stats`, `rules` |
 | `calendar` | `ls` (`list`), `queue`, `new` (`create`), `edit`, `done`, `rm` (`delete`), `metrics` |
 | `planning` | `get`, `set` |
 | `mood` | `today`, `log` (`set`), `history`, `stats` |
 | `folders` | `ls` (`list`), `new` (`create`), `rm` (`delete`) |
+| `upload` | `image <file>`, `file <file>` (`--target uploads\|vault`, default `vault` → vault attachments dir) |
 | `analytics` | `dashboard`, `overview`, `usage`, `stats`, `activity` |
 | `export` | `notes` (`--format markdown\|html\|zip`) |
 | `system` / top-level | `up`, `update`, `down`, `restart`, `sleep`, `wake`, `status`, `logs`, `pull`, `backup`, `restore`, `idle`, `doctor` |

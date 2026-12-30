@@ -6,18 +6,22 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import stat
+import tempfile
 from datetime import datetime
-from typing import IO, Any
+from typing import IO, Annotated, Any
 from urllib.parse import urlparse
 
+import aiofiles
 import httpx
 from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from models.config import SystemConfig
 from models.vault_git import VaultGitLink, VaultGitSyncState
 from pydantic import BaseModel, ConfigDict, Field
+from services import notion_import, template_service
 from services.auth_service import verify_internal_token
 from services.http_client import internal_headers
 from services.joidy_vault_writer import (
@@ -31,9 +35,17 @@ from services.joidy_vault_writer import (
 )
 from services.timezone_utils import get_logical_today
 from services.url_security import URLValidationError, validate_public_https_url
+from services.vault_doctor import run_vault_doctor
+from services.vault_paths import (
+    get_effective_vault_path,
+    normalize_source_path,
+    resolve_confined_source_path,
+)
+from services.vault_provision import provision_vault
 from sqlalchemy.orm import Session
 
 from routers import websocket
+from routers.upload import _UPLOAD_CHUNK_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +93,20 @@ def trigger_write_skills(db: Session = Depends(get_db)) -> Any:
     return {"status": "ok" if ok else "no_vault"}
 
 
+@router.post("/provision")
+def trigger_provision_vault(db: Session = Depends(get_db)) -> Any:
+    """Materialize + seed the configured vault when it is missing or empty (#2491).
+
+    Idempotent and safe to call on demand: a non-empty vault is reported as
+    ``existing`` and never modified. See services/vault_provision.py.
+    """
+    try:
+        return provision_vault(db)
+    except Exception as exc:
+        logger.exception("Failed to provision vault")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
+
+
 @router.post("/restore-goals")
 def trigger_restore_goals(db: Session = Depends(get_db)) -> Any:
     """Restore goals from joidy_managed files in Objetivos/ (#504)."""
@@ -89,6 +115,33 @@ def trigger_restore_goals(db: Session = Depends(get_db)) -> Any:
     except Exception:
         logger.exception("Failed to restore goals from vault")
         raise HTTPException(status_code=503, detail="Vault not ready")
+
+
+@router.get("/doctor")
+def vault_doctor(db: Session = Depends(get_db)) -> Any:
+    """Validate the configured vault against the format spec (#2496).
+
+    Read-only health report: managed-folder resolution, orphan
+    ``joidy_managed``/``joidy_generated`` markers and managed sections, and
+    watcher-importable file counts — see ``docs/vault-format.md``.
+    """
+    try:
+        return run_vault_doctor(db)
+    except Exception as exc:
+        logger.exception("Vault doctor check failed")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
+
+
+@router.get("/templates")
+def list_vault_templates(db: Session = Depends(get_db)) -> Any:
+    """List note templates from the configured vault templates folder (#2530).
+
+    The folder is the DB-backed ``vault_templates_folder`` system_config key
+    (default ``Templates``, set via ``POST /config``); the listing is a
+    confined read of its direct ``.md`` children and always succeeds — an
+    unconfigured/missing vault or folder yields an empty list.
+    """
+    return template_service.list_templates(db)
 
 
 # ── Vault Git Sync (#768) ────────────────────────────────────────────────
@@ -635,3 +688,128 @@ def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends
             }
         )
     return {"ok": True}
+
+
+# ── Notion export import (#2493) ──────────────────────────────────────────
+
+
+class NotionImportRequest(BaseModel):
+    """Import an unzipped Notion "Markdown & CSV" export staged in the vault."""
+
+    export_path: str = Field(min_length=1, max_length=1000)
+    target_folder: str | None = Field(default=None, max_length=255)
+    dry_run: bool = False
+
+
+@router.post("/import/notion")
+def import_notion_export(payload: NotionImportRequest) -> Any:
+    """Import a Notion export directory into the vault.
+
+    ``export_path`` may be vault-relative (``staging/notion-export``) or an
+    absolute path under the vault — it must always resolve *inside* the vault
+    root; the API never reads arbitrary host paths. Imported ``.md`` files are
+    written under ``target_folder`` (default ``Notion``) where the vault
+    watcher picks them up as regular imports.
+    """
+    normalized = normalize_source_path(payload.export_path)
+    resolved = resolve_confined_source_path(normalized, require_markdown=False)
+    # codeql[py/path-injection] — resolved is vault-confined by resolve_confined_source_path (realpath+commonpath)
+    if resolved is None or not os.path.isdir(resolved):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="export_path must be an existing directory inside the vault",
+        )
+    target = validate_managed_folder(payload.target_folder, notion_import.DEFAULT_TARGET_FOLDER)
+    target_resolved = resolve_confined_source_path(
+        os.path.join(get_effective_vault_path(), *target.split("/")), require_markdown=False
+    )
+    if target_resolved is not None and os.path.commonpath((resolved, target_resolved)) == resolved:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="target_folder must not be inside the export directory",
+        )
+    # codeql[py/path-injection] — resolved is vault-confined by resolve_confined_source_path (realpath+commonpath)
+    report = notion_import.run_import(resolved, target, dry_run=payload.dry_run)
+    return {
+        "export_path": resolved,
+        "target_folder": target,
+        "dry_run": payload.dry_run,
+        **report,
+    }
+
+
+# Browsers disagree on the zip media type (application/zip on Chrome,
+# application/octet-stream on Safari, x-zip-compressed elsewhere) — the gate
+# is the PK magic + valid-zipfile check downstream, not the declared type.
+_NOTION_ZIP_CONTENT_TYPES = {
+    "application/zip",
+    "application/x-zip-compressed",
+    "multipart/x-zip",
+    "application/octet-stream",
+}
+
+
+@router.post("/import/notion/upload")
+async def import_notion_export_upload(
+    file: UploadFile = File(...),
+    target_folder: Annotated[str | None, Form(max_length=255)] = None,
+    dry_run: Annotated[bool, Form()] = False,
+) -> Any:
+    """Import a zipped Notion "Markdown & CSV" export uploaded from the UI (#2527).
+
+    Streams the body under the ``upload_max_file_bytes`` cap — this route is
+    exempt from the global JSON body cap (``BodySizeLimitMiddleware``) and
+    enforces its own streamed gate like ``routers/upload.py`` — then unzips
+    into a hidden staging dir inside the vault (``/.joidy-notion-import-*``:
+    hidden segments are ignored by the vault watcher), runs the same
+    ``run_import`` pipeline as ``POST /vault/import/notion`` and always
+    removes the staging dir afterwards. Unsafe zip members (absolute paths,
+    ``..`` traversal, symlinks, decompression bombs) abort with 400 before a
+    single byte is extracted.
+    """
+    content_type = (file.content_type or "application/octet-stream").split(";")[0].strip().lower()
+    if content_type not in _NOTION_ZIP_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El archivo debe ser un .zip de export de Notion",
+        )
+
+    vault_root = get_effective_vault_path()
+    vault_real = os.path.realpath(vault_root) if vault_root else ""
+    if not vault_real or not os.path.isdir(vault_real):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Vault not ready")
+
+    target = validate_managed_folder(target_folder, notion_import.DEFAULT_TARGET_FOLDER)
+    # Hidden staging dir inside the vault: mkdtemp anchors it under the real
+    # vault root, and the dot prefix keeps it out of the watcher (#2527).
+    staging = tempfile.mkdtemp(prefix=".joidy-notion-import-", dir=vault_real)
+    try:
+        zip_path = os.path.join(staging, "export.zip")
+        extract_dir = os.path.join(staging, "tree")
+        os.makedirs(extract_dir)
+
+        # Same streamed gate as routers/upload._save_upload (#2273): the body
+        # cap middleware exempts this route, so this loop is the only bound —
+        # it aborts the moment the running total crosses the limit.
+        received = 0
+        async with aiofiles.open(zip_path, "wb") as dst:
+            while chunk := await file.read(_UPLOAD_CHUNK_BYTES):
+                received += len(chunk)
+                if received > settings.upload_max_file_bytes:
+                    raise HTTPException(status_code=413, detail="Archivo demasiado grande")
+                await dst.write(chunk)
+
+        try:
+            export_root = await asyncio.to_thread(notion_import.extract_export_zip, zip_path, extract_dir)
+        except notion_import.UnsafeZipEntryError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        report = await asyncio.to_thread(notion_import.run_import, export_root, target, dry_run=dry_run)
+        return {
+            "filename": file.filename or "export.zip",
+            "target_folder": target,
+            "dry_run": dry_run,
+            **report,
+        }
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)

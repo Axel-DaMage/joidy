@@ -16,6 +16,8 @@
     "updater:default",
     "process:allow-restart",
     "opener:default",
-    "mcp-bridge:default"
+    "mcp-bridge:default",
+    "allow-set-close-to-tray",
+    "allow-get-tray-state"
   ]
 }

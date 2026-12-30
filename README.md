@@ -130,7 +130,7 @@ Edita `.env` después de clonar:
 | Variable | Descripción | Fuente |
 |----------|-------------|--------|
 | `GEMINI_API_KEY` | Key del servicio de IA | [Google AI Studio](https://aistudio.google.com/app/apikey) |
-| `OBSIDIAN_VAULT_PATH` | Ruta a tu vault de Obsidian | ej. `/home/user/Documents/Obsidian` |
+| `OBSIDIAN_VAULT_PATH` | Ruta a un vault existente (opcional — sin ella Joidy usa y siembra su vault integrado) | ej. `/home/user/Documents/Obsidian` |
 | `OBSIDIAN_WEBHOOK_SECRET` | Secreto compartido para auth del webhook de Obsidian | Opcional, cualquier string aleatorio |
 | `SECRET_KEY` | Clave de firma de sesiones | Se autogenera en la primera instalación |
 

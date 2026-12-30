@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum as PyEnum
 from typing import TYPE_CHECKING
 
 from database import Base
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -105,6 +107,12 @@ class Goal(Base):
 
     tag: Mapped["Tag | None"] = relationship("Tag")
     note: Mapped["Note | None"] = relationship("Note")
+    day_checks: Mapped[list["GoalDayCheck"]] = relationship(
+        "GoalDayCheck",
+        back_populates="goal",
+        cascade="all, delete-orphan",
+        order_by="GoalDayCheck.check_date",
+    )
 
     __table_args__ = (
         # PostgreSQL does not auto-create indexes on FKs. These cover the
@@ -115,4 +123,37 @@ class Goal(Base):
         Index("ix_goals_state", "state"),
         # get_completed_since filters on completed_at (#1524).
         Index("ix_goals_completed_at", "completed_at"),
+    )
+
+
+class GoalDayCheck(Base):
+    """Per-goal, per-day "done for today" marker (#2518).
+
+    Mirrors the streak check-in contract: one row per (goal, local day key)
+    acknowledging the goal was handled today. It is deliberately orthogonal
+    to goal measurement — checking off does NOT mutate ``progress_pct``,
+    ``current_value`` or ``state`` — and awards no XP in v1 (#1828).
+    """
+
+    __tablename__ = "goal_day_checks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    goal_id: Mapped[int] = mapped_column(Integer, ForeignKey("goals.id", ondelete="CASCADE"), nullable=False)
+    # Single-user app (user_id=1) like the other user-scoped tables; kept as a
+    # column so the day-checks list query stays per-user if multi-user lands.
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # Local day key (YYYY-MM-DD as a DATE) — same convention as streak
+    # check-ins: the client sends its localDayKey; the server default is the
+    # logical (cutoff-aware) today (#1306, #1818).
+    check_date: Mapped[date] = mapped_column(Date, nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    # Who wrote the check: 'manual' (user tap) | 'ritual' | 'system'.
+    source: Mapped[str] = mapped_column(String(20), default="manual")
+
+    goal: Mapped["Goal"] = relationship("Goal", back_populates="day_checks")
+
+    __table_args__ = (
+        UniqueConstraint("goal_id", "check_date", name="uq_goal_day_check_date"),
+        Index("ix_goal_day_checks_user_date", "user_id", "check_date"),
+        Index("ix_goal_day_checks_goal_id", "goal_id"),
     )

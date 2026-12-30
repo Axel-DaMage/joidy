@@ -180,6 +180,7 @@ export function escapeHtml(text: string): string {
  * so `[[x|<img …>]]` injected allowlisted tags that survived DOMPurify.
  */
 const WIKILINK_TOKEN = '@@JOIDY_WIKILINK_';
+const EMBED_TOKEN = '@@JOIDY_EMBED_';
 
 /**
  * `[[Contact:Name]]` (case-insensitive prefix) links to a Google contact
@@ -190,31 +191,259 @@ const WIKILINK_TOKEN = '@@JOIDY_WIKILINK_';
  */
 const CONTACT_LINK_PREFIX = /^contact\s*:\s*/i;
 
-function extractWikilinks(md: string): { md: string; spans: string[] } {
-  const spans: string[] = [];
-  const out = md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_match, title, alias) => {
-    const rawTitle = String(title).trim();
-    const display = escapeHtml(alias || title);
-    const contactName = rawTitle.replace(CONTACT_LINK_PREFIX, '').trim();
-    if (contactName !== rawTitle && contactName !== '') {
-      spans.push(
-        `<span class="wikilink wikilink-contact" data-title="${escapeHtml(contactName)}">${display}</span>`
-      );
-    } else {
-      spans.push(`<span class="wikilink" data-title="${escapeHtml(rawTitle)}">${display}</span>`);
-    }
-    return `${WIKILINK_TOKEN}${spans.length - 1}@@`;
-  });
-  return { md: out, spans };
+/**
+ * Authenticated API route that streams vault files (#2495). Vault-relative
+ * markdown references (`![](attachments/x.png)`, `![[x.png]]`) resolve here
+ * at render time — the stored markdown stays portable plain vault paths.
+ */
+const VAULT_FILES_ROUTE = '/vault/files/';
+
+/** Raster image extensions rendered inline as `<img>`; every other vault
+ *  embed becomes a download link. Mirrors `_INLINE_EXTENSIONS` in
+ *  api/routers/upload.py — the endpoint forces the rest to
+ *  `Content-Disposition: attachment` anyway (#1279). */
+const VAULT_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif']);
+
+/**
+ * Build the authenticated render URL for a vault-relative path. Each segment
+ * is URI-encoded (already-encoded input is decoded first so `%20` never
+ * double-encodes); the API route re-decodes and confines it server-side.
+ */
+export function vaultFileUrl(vaultPath: string): string {
+  const encoded = vaultPath
+    .split('/')
+    .map((segment) => {
+      try {
+        return encodeURIComponent(decodeURIComponent(segment));
+      } catch {
+        return encodeURIComponent(segment);
+      }
+    })
+    .join('/');
+  return `${BASE}${VAULT_FILES_ROUTE}${encoded}`;
 }
 
-/** Swap wikilink placeholders for their escaped spans after sanitization. */
-function injectWikilinks(html: string, spans: string[]): string {
+/** True when an `![[target]]` embed names a file (has an extension that is
+ *  not `.md`) rather than a note. Note embeds keep the wikilink rendering. */
+function isVaultFileEmbedTarget(target: string): boolean {
+  const leaf = target.split('/').pop() ?? '';
+  const dot = leaf.lastIndexOf('.');
+  if (dot <= 0) return false;
+  return leaf.slice(dot).toLowerCase() !== '.md';
+}
+
+function buildVaultEmbed(target: string, alias: string | undefined): string {
+  const url = vaultFileUrl(target);
+  const label = alias || target.split('/').pop() || target;
+  const leaf = target.split('/').pop() ?? '';
+  const ext = leaf.slice(leaf.lastIndexOf('.')).toLowerCase();
+  if (VAULT_IMAGE_EXTENSIONS.has(ext)) {
+    return `<img src="${escapeHtml(url)}" alt="${escapeHtml(label)}" loading="lazy" decoding="async">`;
+  }
+  return `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
+}
+
+function extractWikilinks(md: string): { md: string; spans: string[]; embeds: string[] } {
+  const spans: string[] = [];
+  const embeds: string[] = [];
+  const out = md.replace(
+    /(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
+    (_match, bang: string, title, alias) => {
+      const rawTitle = String(title).trim();
+      // Obsidian embed syntax `![[file]]` (#2495): file targets become
+      // <img>/<a> against /vault/files/*; `![[note]]` stays a wikilink and
+      // the '!' prefix is preserved as literal text.
+      if (bang === '!' && isVaultFileEmbedTarget(rawTitle)) {
+        embeds.push(buildVaultEmbed(rawTitle, alias));
+        return `${EMBED_TOKEN}${embeds.length - 1}@@`;
+      }
+      const display = escapeHtml(alias || title);
+      const contactName = rawTitle.replace(CONTACT_LINK_PREFIX, '').trim();
+      if (contactName !== rawTitle && contactName !== '') {
+        spans.push(
+          `<span class="wikilink wikilink-contact" data-title="${escapeHtml(contactName)}">${display}</span>`
+        );
+      } else {
+        spans.push(`<span class="wikilink" data-title="${escapeHtml(rawTitle)}">${display}</span>`);
+      }
+      return `${bang}${WIKILINK_TOKEN}${spans.length - 1}@@`;
+    }
+  );
+  return { md: out, spans, embeds };
+}
+
+/** Swap wikilink/embed placeholders for their escaped markup after sanitization. */
+function injectWikilinks(html: string, spans: string[], embeds: string[] = []): string {
   let out = html;
   for (let i = 0; i < spans.length; i++) {
     out = out.replace(`${WIKILINK_TOKEN}${i}@@`, spans[i]);
   }
+  for (let i = 0; i < embeds.length; i++) {
+    out = out.replace(`${EMBED_TOKEN}${i}@@`, embeds[i]);
+  }
   return out;
+}
+
+/**
+ * Obsidian callouts (`> [!type]` blocks, #2528) — same two-phase
+ * token-placeholder pattern as wikilinks: {@link extractCallouts} runs before
+ * marked and leaves inert `@@JOIDY_CALLOUT_n@@` tokens, {@link injectCallouts}
+ * swaps in the finished markup after DOMPurify. The callout body is itself
+ * parsed through `mdParser` + `DOMPurify.sanitize`, so nested markdown works
+ * and note-author content never reaches the output unescaped.
+ */
+
+/** Obsidian callout aliases → canonical type (drives `callout-<type>` class). */
+const CALLOUT_ALIASES: Record<string, string> = {
+  note: 'note',
+  abstract: 'abstract',
+  summary: 'abstract',
+  tldr: 'abstract',
+  info: 'info',
+  todo: 'todo',
+  tip: 'tip',
+  hint: 'tip',
+  important: 'tip',
+  success: 'success',
+  check: 'success',
+  done: 'success',
+  question: 'question',
+  help: 'question',
+  faq: 'question',
+  warning: 'warning',
+  caution: 'warning',
+  attention: 'warning',
+  failure: 'failure',
+  fail: 'failure',
+  missing: 'failure',
+  danger: 'danger',
+  error: 'danger',
+  bug: 'bug',
+  example: 'example',
+  quote: 'quote',
+  cite: 'quote',
+};
+
+const CALLOUT_TOKEN = '@@JOIDY_CALLOUT_';
+
+// `> [!type]` / `> [!type]-` (folded) / `> [!type]+` (expanded) + optional
+// title. The type charset is strict (alnum + hyphen) so `[!x<img …>]` can
+// never match and stays an ordinary blockquote (#2528 XSS criterion).
+const CALLOUT_MARKER_RE = /^[ \t]{0,3}>[ \t]*\[!([A-Za-z0-9-]+)\]([+-])?[ \t]*(.*)$/;
+const CALLOUT_BODY_LINE_RE = /^[ \t]{0,3}>/;
+const CALLOUT_FENCE_RE = /^[ \t]{0,3}(`{3,}|~{3,})/;
+
+/** Build the `<div class="callout …">` markup injected after sanitization. */
+function buildCalloutHtml(
+  type: string,
+  fold: string | undefined,
+  titleRaw: string,
+  bodyLines: string[]
+): string {
+  const lower = type.toLowerCase();
+  const canonical = CALLOUT_ALIASES[lower] ?? lower;
+  const classes = ['callout', `callout-${canonical}`];
+  if (fold === '-') classes.push('callout-folded');
+  else if (fold === '+') classes.push('callout-expanded');
+
+  const title = titleRaw.trim();
+  // Titles default to the (canonical) type name, as in Obsidian. Author
+  // titles render as inline markdown — sanitized, so markup cannot inject.
+  const titleHtml = title
+    ? DOMPurify.sanitize(String(mdParser.parseInline(title)))
+    : escapeHtml(canonical.charAt(0).toUpperCase() + canonical.slice(1));
+
+  const bodyMd = bodyLines.join('\n').trim();
+  const bodyHtml = bodyMd ? DOMPurify.sanitize(String(mdParser.parse(bodyMd))) : '';
+  return (
+    `<div class="${classes.join(' ')}">` +
+    `<div class="callout-title">${titleHtml}</div>` +
+    `<div class="callout-body">${bodyHtml}</div></div>`
+  );
+}
+
+/**
+ * Extract `> [!type]` callout blocks, replacing each with a standalone
+ * placeholder line. Marker lines inside fenced code blocks are left alone so
+ * documentation of the syntax itself is not consumed.
+ */
+function extractCallouts(md: string): { md: string; callouts: string[] } {
+  const callouts: string[] = [];
+  const lines = md.split('\n');
+  const out: string[] = [];
+  let fenceChar = '';
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = CALLOUT_FENCE_RE.exec(line);
+    if (fence) {
+      if (!fenceChar) fenceChar = fence[1][0];
+      else if (fence[1][0] === fenceChar) fenceChar = '';
+      out.push(line);
+      continue;
+    }
+    if (fenceChar) {
+      out.push(line);
+      continue;
+    }
+    const m = CALLOUT_MARKER_RE.exec(line);
+    if (!m) {
+      out.push(line);
+      continue;
+    }
+    const bodyLines: string[] = [];
+    while (i + 1 < lines.length && CALLOUT_BODY_LINE_RE.test(lines[i + 1])) {
+      i++;
+      bodyLines.push(lines[i].replace(/^[ \t]{0,3}>[ \t]?/, ''));
+    }
+    callouts.push(buildCalloutHtml(m[1], m[2], m[3], bodyLines));
+    // Blank lines around the token keep it a standalone <p> even when the
+    // callout directly abutted other text.
+    out.push('', `${CALLOUT_TOKEN}${callouts.length - 1}@@`, '');
+  }
+  return { md: out.join('\n'), callouts };
+}
+
+/** Swap callout placeholders for their markup after sanitization. */
+function injectCallouts(html: string, callouts: string[]): string {
+  let out = html;
+  for (let i = 0; i < callouts.length; i++) {
+    const token = `${CALLOUT_TOKEN}${i}@@`;
+    // Unwrap the <p> marked put around the standalone token so the callout
+    // <div> does not nest inside a paragraph (invalid HTML).
+    out = out.replace(`<p>${token}</p>`, callouts[i]);
+    out = out.replace(token, callouts[i]);
+  }
+  return out;
+}
+
+/**
+ * Tag `<blockquote>` elements in marked output whose first line is a callout
+ * marker (`[!type]`, optional `-`/`+` fold) with `data-callout` attributes so
+ * the WYSIWYG editor can style them (#2528). The marker text is kept in the
+ * document: TipTap models callouts as ordinary blockquotes and the turndown
+ * mirror round-trips `> [!type]` verbatim.
+ */
+export function tagCalloutBlockquotes(html: string): string {
+  return html.replace(
+    /<blockquote>(\s*<p>)\[!([A-Za-z0-9-]+)\]([+-])?/g,
+    (_match, pTag: string, type: string, fold: string | undefined) => {
+      const foldAttr = fold ? ` data-callout-fold="${fold === '-' ? 'collapsed' : 'expanded'}"` : '';
+      return `<blockquote data-callout="${type.toLowerCase()}"${foldAttr}>${pTag}[!${type}]${fold ?? ''}`;
+    }
+  );
+}
+
+/**
+ * Inverse of turndown's `\[`/`\]` escaping for callout markers: `> \[!note\]`
+ * corrupts the Obsidian syntax on WYSIWYG save (#2528). Only markers at the
+ * start of a blockquote line are restored — all other escaped brackets stay
+ * as the user (and turndown) wrote them.
+ */
+export function restoreCalloutMarkers(md: string): string {
+  return md.replace(
+    /^((?:>[ ]*)+)\\\[!(?<type>[A-Za-z0-9-]+)\\\]/gm,
+    (_match, prefix: string, type: string) => `${prefix}[!${type}]`
+  );
 }
 
 /**
@@ -229,20 +458,43 @@ function injectWikilinks(html: string, spans: string[]): string {
  * rewritten — appending the JWT to a foreign `/uploads/` path would leak it
  * to that host.
  */
-const UPLOADS_URL_PATTERN = new RegExp(
-  `(src|href)="((?:${BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})?/uploads/[^"]*)"`,
+const ESCAPED_BASE = BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const AUTH_GATED_URL_PATTERN = new RegExp(
+  `(src|href)="((?:${ESCAPED_BASE})?/(?:uploads|vault/files)/[^"]*)"`,
   'g'
 );
 
 /**
- * Append the session JWT as `?token=` to `/uploads/` src/href URLs in a
- * rendered-HTML string. No-op when there is no session token (e.g. SSR or
- * logged out — auth is also bypassed in dev without AUTH_PASSWORD).
+ * Rewrite vault-relative `src`/`href` values — `![](attachments/x.png)`,
+ * `[doc](files/doc.pdf)` — to the authenticated `/vault/files/` route on the
+ * API origin (#2495). Anything carrying a scheme (`https:`, `mailto:`, …), a
+ * root-absolute or protocol-relative path, or a `#fragment` is left alone.
+ *
+ * Stored markdown keeps portable vault-relative references; resolution to a
+ * fetchable URL happens only at render time (same strategy as the `?token=`
+ * injection below).
+ */
+const RELATIVE_VAULT_URL_PATTERN =
+  /(src|href)="((?![a-zA-Z][a-zA-Z0-9+.-]*:|\/\/|\/|#)[^"\s][^"]*)"/g;
+
+export function resolveVaultFileUrls(html: string): string {
+  return html.replace(RELATIVE_VAULT_URL_PATTERN, (match, attr: string, url: string) => {
+    if (!url.trim()) return match;
+    return `${attr}="${vaultFileUrl(url)}"`;
+  });
+}
+
+/**
+ * Append the session JWT as `?token=` to auth-gated file URLs (`/uploads/`,
+ * `/vault/files/`) in a rendered-HTML string. No-op when there is no session
+ * token (e.g. SSR or logged out — auth is also bypassed in dev without
+ * AUTH_PASSWORD).
  */
 export function authorizeUploadUrls(html: string): string {
   const token = getToken();
   if (!token) return html;
-  return html.replace(UPLOADS_URL_PATTERN, (match, attr: string, url: string) => {
+  return html.replace(AUTH_GATED_URL_PATTERN, (match, attr: string, url: string) => {
     if (/[?&]token=/.test(url)) return match;
     const sep = url.includes('?') ? '&' : '?';
     return `${attr}="${url}${sep}token=${encodeURIComponent(token)}"`;
@@ -251,14 +503,37 @@ export function authorizeUploadUrls(html: string): string {
 
 /**
  * Inverse of {@link authorizeUploadUrls}: strip injected `?token=` params
- * from `/uploads/` URLs in rendered HTML. WysiwygEditor runs this before
- * serializing back to markdown so the JWT is never persisted into note
- * content or synced to the vault.
+ * from `/uploads/` and `/vault/files/` URLs in rendered HTML. WysiwygEditor
+ * runs this before serializing back to markdown so the JWT is never
+ * persisted into note content or synced to the vault.
  */
 export function stripUploadAuth(html: string): string {
   return html
-    .replace(/(\/uploads\/[^"'\s?]+)\?token=[^"'\s&]*/g, '$1')
-    .replace(/(\/uploads\/[^"'\s]*?)(?:&|&amp;)token=[^"'\s&]*/g, '$1');
+    .replace(/(\/(?:uploads|vault\/files)\/[^"'\s?]+)\?token=[^"'\s&]*/g, '$1')
+    .replace(/(\/(?:uploads|vault\/files)\/[^"'\s]*?)(?:&|&amp;)token=[^"'\s&]*/g, '$1');
+}
+
+/**
+ * Inverse of {@link resolveVaultFileUrls}: turn `/vault/files/<path>` URLs
+ * back into the vault-relative path so the WYSIWYG editor serializes
+ * portable markdown (`![](attachments/x.png)`) instead of API-origin URLs
+ * (#2495). Runs after {@link stripUploadAuth} — any remaining query on the
+ * URL is auth material and is dropped.
+ */
+const VAULT_FILES_URL_PATTERN = new RegExp(
+  `(src|href)="(?:${ESCAPED_BASE})?/vault/files/([^"]*)"`,
+  'g'
+);
+
+export function stripVaultFileUrls(html: string): string {
+  return html.replace(VAULT_FILES_URL_PATTERN, (_match, attr: string, url: string) => {
+    // Keep the percent-encoded form: decoding would emit literal spaces
+    // into the markdown destination, which marked truncates at the space —
+    // the embed would die on the next render. vaultFileUrl() is idempotent
+    // on already-encoded input, so the round-trip stays stable.
+    const path = url.split('?')[0];
+    return `${attr}="${path}"`;
+  });
 }
 
 /**
@@ -282,12 +557,21 @@ export function renderMarkdown(
     preprocessed = preprocessed.replace(/^#\s*Tags?:\s*.*$/gim, '');
   }
 
-  const { md: tokenized, spans } = extractWikilinks(preprocessed);
+  // Wikilinks first so `[[…]]` inside callout bodies also becomes a token and
+  // survives the callout body's own marked pass below (#2528).
+  const { md: wikilinkTokenized, spans, embeds } = extractWikilinks(preprocessed);
+  const { md: tokenized, callouts } = extractCallouts(wikilinkTokenized);
 
   const html = String(mdParser.parse(tokenized));
   // Without a DOM, dompurify@3 returns the input unsanitized — never emit that
   // markup. Rendering is client-side only, so an empty string is the safe
   // SSR fallback (#1317).
   if (typeof window === 'undefined') return '';
-  return authorizeUploadUrls(injectWikilinks(DOMPurify.sanitize(html), spans));
+  // Callouts inject before wikilinks: callout markup can itself carry
+  // wikilink tokens (a `[[…]]` in the body or title) that the wikilink pass
+  // must still find.
+  const withCallouts = injectCallouts(DOMPurify.sanitize(html), callouts);
+  return authorizeUploadUrls(
+    resolveVaultFileUrls(injectWikilinks(withCallouts, spans, embeds))
+  );
 }

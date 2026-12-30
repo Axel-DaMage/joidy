@@ -531,6 +531,35 @@ def gitignore_set(
     flags.emit(client_mod.call(flags.client(), "PUT", "/vault/git/gitignore", body=body))
 
 
+@vault_app.command("provision")
+def provision(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Provision the configured vault: root dir + managed skeleton + seed files (#2491).
+
+    Idempotent — seeds only while the vault is missing or completely empty;
+    a non-empty vault is reported as "existing" and never modified.
+    """
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    _trigger("/vault/provision", flags)
+
+
 @vault_app.command("write-daily")
 def write_daily(
     ctx: typer.Context,
@@ -606,6 +635,36 @@ def write_skills(
     flags.emit(client_mod.call(flags.client(), "POST", "/vault/write-skills"))
 
 
+@vault_app.command("templates")
+def templates_list(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """List note templates from the configured vault templates folder (#2530).
+
+    Returns ``{"folder": ..., "templates": [{"name", "content"}]}`` read from
+    the ``vault_templates_folder`` setting (change it via
+    ``joidy config set vault_templates_folder <name>``).
+    """
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    flags.emit(client_mod.call(flags.client(), "GET", "/vault/templates"))
+
+
 @vault_app.command("restore-goals")
 def restore_goals(
     ctx: typer.Context,
@@ -629,3 +688,38 @@ def restore_goals(
         token=token,
     )
     flags.emit(client_mod.call(flags.client(), "POST", "/vault/restore-goals"))
+
+
+@vault_app.command("doctor")
+def doctor(
+    ctx: typer.Context,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Validate the configured vault against the Joidy vault format spec (#2496).
+
+    Runs the same checks as GET /vault/doctor: managed-folder resolution,
+    orphan joidy_managed/joidy_generated markers and managed sections, and
+    watcher-importable file counts. Emits the full report; exits 0 only when
+    status is "ok" — "warn" (issues found) and "no_vault" (not configured)
+    exit 1.
+    """
+    flags = Flags.make(
+        ctx,
+        json=json,
+        output_format=output_format,
+        jq=jq,
+        yes=yes,
+        no_color=no_color,
+        api_url=api_url,
+        token=token,
+    )
+    report = client_mod.call(flags.client(), "GET", "/vault/doctor")
+    flags.emit(report)
+    if isinstance(report, dict) and report.get("status") != "ok":
+        raise typer.Exit(output.EXIT_ERROR)

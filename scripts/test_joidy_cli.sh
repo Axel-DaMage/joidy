@@ -493,6 +493,29 @@ run_cli up
 assert_rc 0 "joidy up must succeed with an existing vault path"
 grep -q "^compose up -d" "$STATE/events.log" || fail "joidy up must start the stack with a valid vault"
 
+# 17b. Zero-config vault (#2491): with OBSIDIAN_VAULT_PATH unset `joidy up`
+#      materializes the Joidy-managed internal vault under JOIDY_DATA_DIR
+#      (host-user ownership, never a Docker-fabricated root-owned dir) and
+#      pins it explicitly so the mount does not resolve inside the install
+#      dir on system installs.
+reset_state
+rm -rf "$PROJECT/data/vault"
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 0 "joidy up must succeed with no OBSIDIAN_VAULT_PATH"
+assert_contains "built-in Joidy vault" "joidy up must announce the internal vault"
+[ -d "$PROJECT/data/vault" ] || fail "joidy up must materialize JOIDY_DATA_DIR/vault before compose up"
+grep -q "^compose up -d" "$STATE/events.log" || fail "joidy up must start the stack with the internal vault"
+
 # Restore the vault-less .env for any later additions.
 cat >"$PROJECT/.env" <<'ENV'
 POSTGRES_PASSWORD=test-pg-password-0123456789abcdef

@@ -120,7 +120,12 @@
   // call returns a cleanup invoked from the onMount teardown so HMR and
   // navigation cannot leak timers, listeners or sockets.
   import { currentTime, currentDate } from '$lib/stores/clock';
-  import { buildNavItems } from '$lib/services/navItems';
+  import { buildNavItems, navItemVisible } from '$lib/services/navItems';
+  import {
+    initTodayDataPolling,
+    refreshTodayData,
+    todayProgress,
+  } from '$lib/stores/todayProgress';
   import { onHeaderTabKeydown } from '$lib/services/headerTabs';
   import {
     initWebSocketClient,
@@ -157,8 +162,14 @@
   // Initialize i18n once — syncs svelte-i18n with the locale store (#370).
   initI18n();
 
-  // Reactive so labels re-render when the locale changes.
-  const navItems = $derived(buildNavItems($t));
+  // Reactive so labels re-render when the locale changes. The visibility
+  // predicate drops "Hoy" once the day resolved (#2520) — `dayResolved` is
+  // fail-open (missing data or an unavailable ritual backend keeps it false),
+  // so the tab never hides on gaps. Desktop rail and the mobile bottom bar
+  // share this single list.
+  const navItems = $derived(
+    buildNavItems($t, (path) => navItemVisible(path, $todayProgress.dayResolved))
+  );
 
   // Clock engine (#969): alarms must keep ticking wherever the user is in the
   // app. Only starts once authenticated — it pulls persisted alarms from the
@@ -205,6 +216,14 @@
   // reports pending/in_progress only the takeover renders.
   $effect(() => {
     if (browser && $isAuthenticated) void refreshRitual();
+  });
+
+  // Day-state snapshot (#2520): the nav reads `dayResolved` on every route,
+  // so the store needs a boot read before /today ever mounts — gated on auth
+  // like the ritual read above. Focus/visibility/`streaks-updated` refresh
+  // is wired in onMount via initTodayDataPolling().
+  $effect(() => {
+    if (browser && $isAuthenticated) void refreshTodayData();
   });
 
   // The palette must never navigate while the ritual takeover or the setup
@@ -329,6 +348,10 @@
     // Ritual lock polling (#1809): re-reads /ritual/today on window focus and
     // tab-visible so completions on other devices unlock (or re-lock) here.
     const cleanupRitual = initRitualPolling();
+    // "Hoy" tab lifecycle (#2520): re-reads the day-state snapshot on focus /
+    // tab-visible / `joidy:streaks-updated` so the rail entry hides and
+    // re-appears without a reload even when /today never mounts.
+    const cleanupTodayData = initTodayDataPolling();
     if ($isAuthenticated) {
       trackSessionStart();
     }
@@ -371,6 +394,7 @@
       if (cleanupConnection) cleanupConnection();
       cleanupFocusTracking();
       cleanupRitual();
+      cleanupTodayData();
       if (cleanupOfflineSync) cleanupOfflineSync();
       cleanupGoogleSession();
       cleanupIntegrationHealth();

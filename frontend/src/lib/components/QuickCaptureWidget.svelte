@@ -6,6 +6,10 @@
   import { logger } from '$lib/utils/logger';
   import { Send, Inbox } from '$lib/icons';
 
+  // `compact` renders the single-row bar used by /today's demoted capture
+  // (#2519): textarea + inline icon-only actions.
+  const { compact = false }: { compact?: boolean } = $props();
+
   let text = $state('');
   let submitting = $state(false);
   let submittingInbox = $state(false);
@@ -74,7 +78,7 @@
   }
 </script>
 
-<div class="quick-capture">
+<div class={['quick-capture', { compact }]}>
   <textarea
     bind:value={text}
     bind:this={textareaEl}
@@ -206,5 +210,30 @@
     to {
       transform: rotate(360deg);
     }
+  }
+
+  /* Compact single-row bar (#2519): textarea + inline icon-only actions for
+     /today's demoted capture state. */
+  .quick-capture.compact {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+  }
+  .quick-capture.compact textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    max-height: 40px;
+    resize: none;
+  }
+  .quick-capture.compact .qc-actions {
+    flex-shrink: 0;
+  }
+  .quick-capture.compact .qc-btn {
+    padding: 6px 10px;
+  }
+  .quick-capture.compact .qc-btn > span {
+    display: none;
   }
 </style>

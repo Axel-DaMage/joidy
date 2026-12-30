@@ -1,21 +1,23 @@
 <script lang="ts">
   // Goal Editor — container component (#935). Owns the shared `goalEditor`
-  // store and orchestrates the responsive two-pane layout:
-  //   ≥1200px    editor | properties
-  //   768–1199px editor stacked over the properties panel
-  //   <768px     single column with a tab bar to switch panes
-  // Panes (GoalEditorContent / GoalPropertiesPanel) read and write the store
-  // directly — no prop drilling past one level.
+  // store and renders a single-column editing surface at every breakpoint:
+  // the responsive properties pane was removed in #2522 — every field it
+  // edited lives in the Settings modal now, and focus sessions launch from
+  // the pomodoro toolbar action.
+  // GoalEditorContent reads and writes the store directly — no prop drilling
+  // past one level.
   import { onDestroy } from 'svelte';
-  import { Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Pencil, SlidersHorizontal } from '$lib/icons';
+  import { get } from 'svelte/store';
+  import { Trash2, X, Maximize, Settings, CheckCircle2, Sun, Moon, Zap, Timer, Play, NotebookPen } from '$lib/icons';
                           import 'highlight.js/styles/github-dark.css';
-  import { api, type Goal, type GoalContext, type Note, type Tag as TagType } from '$lib/api';
+  import { api, type Goal, type GoalContext, type Note } from '$lib/api';
   import { t } from 'svelte-i18n';
   import { logger } from '$lib/utils/logger';
   import { createTimerRegistry } from '$lib/utils/timer';
-  import { goalEditor, type GoalEditorPane } from '$lib/stores/goalEditor.svelte';
+  import { goalEditor } from '$lib/stores/goalEditor.svelte';
+  import { workMins } from '$lib/stores/pomodoro';
+  import { startFocusMode, isActive as focusActive } from '$lib/stores/focusMode';
   import GoalEditorContent from './GoalEditorContent.svelte';
-  import GoalPropertiesPanel from './GoalPropertiesPanel.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
 
   const timers = createTimerRegistry();
@@ -26,8 +28,6 @@
     goal?: Goal | null;
     /** Initial body content (markdown). After mount the store owns it. */
     content?: string;
-    notes?: Note[];
-    tags?: TagType[];
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onCreateNote?: (title: string) => void | Note | Promise<void | Note>;
     // Runes-style callback props — the Svelte 5 replacement for
@@ -40,7 +40,8 @@
     onEdit?: () => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onContextChange?: (detail: { context: GoalContext; goal: Goal }) => void;
-    /** Fired when the properties panel persists a field change (#935). */
+    /** Fired when the editor persists a field change outside the settings
+     *  modal (e.g. the pomodoro popover's create-and-link-note action). */
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onGoalUpdate?: (detail: { goal: Goal }) => void;
   }
@@ -48,8 +49,6 @@
   const {
     goal = null,
     content = '',
-    notes = [],
-    tags = [],
     onCreateNote,
     onSave = undefined,
     onCancel = undefined,
@@ -61,12 +60,12 @@
   }: Props = $props();
 
   // ── Store sync ─────────────────────────────────────────────────────────────
-  // The store is the single source of truth for panes; props flow in one way.
+  // The store is the single source of truth for the editor; props flow in one way.
   $effect(() => {
     goalEditor.goal = goal ?? null;
   });
   // Only overwrite the title when the incoming goal actually carries a
-  // different one (reload, goal→goal navigation). Property-panel saves swap
+  // different one (reload, goal→goal navigation). Settings-modal saves swap
   // the goal object with the same title — mirroring unconditionally would
   // clobber in-progress title edits (#935).
   let lastSyncedGoal: { id: number | null; title: string } | null = null;
@@ -82,16 +81,16 @@
     goalEditor.content = content ?? '';
   });
 
-  // Reset transient pane state when navigating goal → goal without remounting
+  // Reset transient state when navigating goal → goal without remounting
   // (the [id] page reuses this component for client-side navigation).
   let lastGoalId: number | null = null;
   $effect(() => {
     const id = goal?.id ?? null;
     if (id !== lastGoalId) {
       lastGoalId = id;
-      goalEditor.mobilePane = 'editor';
       goalEditor.deleteConfirm = false;
       goalEditor.saved = false;
+      pomodoroOpen = false;
     }
   });
 
@@ -188,22 +187,48 @@
     timers.timeout(() => (goalEditor.saved = false), 2000);
   }
 
-  // ── Pane switching ─────────────────────────────────────────────────────────
-  function handleGoalUpdate(updated: Goal) {
-    onGoalUpdate?.({ goal: updated });
+  // ── Pomodoro toolbar action (#2522) ─────────────────────────────────────────
+  // Small duration picker that launches a focus session via the canonical
+  // startFocusMode path — it handles the pomodoro timer override, zen mode
+  // and the server-side session sync (POST /focus/sessions). When the goal
+  // has a linked note the session attaches to it server-side; otherwise it
+  // starts generic, and the popover offers the existing create-and-link flow.
+  const POMODORO_PRESETS = [15, 25, 45, 60];
+
+  let pomodoroOpen = $state(false);
+  // The user's configured work length is the natural default; the picker only
+  // applies a transient per-session override (setSessionWorkMinutes), never
+  // touching the persisted pomodoro prefs (#1890).
+  let pomodoroMins = $state(get(workMins));
+  let linkingNote = $state(false);
+
+  const linkedNoteId = $derived(goalEditor.goal?.note_id ?? goal?.note_id ?? null);
+
+  function startPomodoro() {
+    const mins = Math.max(5, Math.min(180, Math.round(pomodoroMins) || 25));
+    pomodoroOpen = false;
+    startFocusMode(linkedNoteId != null ? String(linkedNoteId) : undefined, mins);
   }
 
-  const PANE_ORDER: GoalEditorPane[] = ['editor', 'properties'];
-
-  function onTablistKeydown(e: KeyboardEvent) {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault();
-    const idx = PANE_ORDER.indexOf(goalEditor.mobilePane);
-    const next =
-      e.key === 'ArrowRight'
-        ? (idx + 1) % PANE_ORDER.length
-        : (idx + PANE_ORDER.length - 1) % PANE_ORDER.length;
-    goalEditor.mobilePane = PANE_ORDER[next];
+  // Offered when the goal has no linked note: reuse the page's
+  // createNoteAndLink flow, then persist the new link so the session — and
+  // any later save — carries it.
+  async function linkNoteForFocus() {
+    const g = goalEditor.goal ?? goal;
+    if (!g || !onCreateNote || linkingNote) return;
+    linkingNote = true;
+    try {
+      const created = await onCreateNote(goalEditor.title.trim() || g.title || '');
+      if (created && typeof created === 'object' && 'id' in created) {
+        const updated = await api.goals.update(g.id, { note_id: created.id });
+        goalEditor.goal = updated;
+        onGoalUpdate?.({ goal: updated });
+      }
+    } catch (e) {
+      logger.error('[GoalEditor] linked-note creation failed:', e);
+    } finally {
+      linkingNote = false;
+    }
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -215,7 +240,9 @@
       if (goalEditor.deleteConfirm) return;
       e.preventDefault();
       e.stopPropagation();
-      if (goalEditor.zenMode) {
+      if (pomodoroOpen) {
+        pomodoroOpen = false;
+      } else if (goalEditor.zenMode) {
         goalEditor.zenMode = false;
       } else {
         onCancel?.();
@@ -269,6 +296,86 @@
         >
           <Maximize size={14} />
         </button>
+
+        <!-- Pomodoro action (#2522): duration picker → focus session. -->
+        {#if goal}
+          <div class="pomodoro-anchor">
+            <button
+              class={['toolbar-btn icon-only', { active: pomodoroOpen || $focusActive }]}
+              onclick={() => (pomodoroOpen = !pomodoroOpen)}
+              title={$t('goalEditor.pomodoro')}
+              aria-label={$t('goalEditor.pomodoro')}
+              aria-haspopup="dialog"
+              aria-expanded={pomodoroOpen}
+            >
+              <Timer size={14} />
+            </button>
+
+            {#if pomodoroOpen}
+              <!-- Backdrop to close the picker on outside click -->
+              <div
+                class="pomodoro-backdrop"
+                onclick={() => (pomodoroOpen = false)}
+                role="presentation"
+                tabindex="-1"
+              ></div>
+
+              <div
+                class="pomodoro-pop"
+                role="dialog"
+                aria-label={$t('goalEditor.pomodoro')}
+                tabindex="-1"
+              >
+                <span class="pomodoro-label">{$t('goalEditor.pomodoroDuration')}</span>
+                <div
+                  class="pomodoro-presets"
+                  role="group"
+                  aria-label={$t('goalEditor.pomodoroDuration')}
+                >
+                  {#each POMODORO_PRESETS as mins (mins)}
+                    <button
+                      type="button"
+                      class={['pomodoro-chip', { selected: pomodoroMins === mins }]}
+                      aria-pressed={pomodoroMins === mins}
+                      onclick={() => (pomodoroMins = mins)}
+                    >
+                      {mins}
+                    </button>
+                  {/each}
+                  <input
+                    type="number"
+                    class="pomodoro-custom"
+                    min="5"
+                    max="180"
+                    bind:value={pomodoroMins}
+                    aria-label={$t('ritual.launch.minutesShort', {
+                      values: { count: pomodoroMins },
+                    })}
+                  />
+                </div>
+
+                {#if linkedNoteId != null}
+                  <span class="pomodoro-note-hint">{$t('goalEditor.pomodoroLinked')}</span>
+                {:else if onCreateNote}
+                  <button
+                    type="button"
+                    class="pomodoro-link"
+                    onclick={linkNoteForFocus}
+                    disabled={linkingNote}
+                  >
+                    <NotebookPen size={12} />
+                    <span>{$t('goalEditor.pomodoroCreateNote')}</span>
+                  </button>
+                {/if}
+
+                <button type="button" class="pomodoro-start" onclick={startPomodoro}>
+                  <Play size={13} />
+                  <span>{$t('home.startFocusMode')}</span>
+                </button>
+              </div>
+            {/if}
+          </div>
+        {/if}
 
         <button
           class={['toolbar-btn complete-btn', { completed: goal?.is_completed }]}
@@ -333,63 +440,10 @@
     />
   </div>
 
-  <!-- Mobile pane switcher — only rendered <768px (see .pane-tabs styles) -->
-  <div
-    class="pane-tabs"
-    role="tablist"
-    aria-label={$t('goalEditor.paneSwitcher')}
-    tabindex="-1"
-    onkeydown={onTablistKeydown}
-  >
-    <button
-      type="button"
-      role="tab"
-      id="goal-tab-editor"
-      class={['pane-tab', { active: goalEditor.mobilePane === 'editor' }]}
-      aria-selected={goalEditor.mobilePane === 'editor'}
-      aria-controls="goal-pane-editor"
-      tabindex={goalEditor.mobilePane === 'editor' ? 0 : -1}
-      onclick={() => (goalEditor.mobilePane = 'editor')}
-    >
-      <Pencil size={13} />
-      <span>{$t('goalEditor.tabEditor')}</span>
-    </button>
-    <button
-      type="button"
-      role="tab"
-      id="goal-tab-properties"
-      class={['pane-tab', { active: goalEditor.mobilePane === 'properties' }]}
-      aria-selected={goalEditor.mobilePane === 'properties'}
-      aria-controls="goal-pane-properties"
-      tabindex={goalEditor.mobilePane === 'properties' ? 0 : -1}
-      onclick={() => (goalEditor.mobilePane = 'properties')}
-    >
-      <SlidersHorizontal size={13} />
-      <span>{$t('goalEditor.tabProperties')}</span>
-    </button>
-  </div>
-
-  <!-- Responsive pane grid: columns/rows are driven by media queries; which
-       pane is visible below 768px is driven by data-pane. -->
-  <div class="panes" data-pane={goalEditor.mobilePane}>
-    <div
-      class="pane pane-editor"
-      id="goal-pane-editor"
-      role="tabpanel"
-      aria-labelledby="goal-tab-editor"
-      aria-label={$t('goalEditor.editorPaneLabel')}
-    >
-      <GoalEditorContent onInput={triggerAutosave} onSave={handleSave} />
-    </div>
-    <div
-      class="pane pane-properties"
-      id="goal-pane-properties"
-      role="tabpanel"
-      aria-labelledby="goal-tab-properties"
-      aria-label={$t('goalEditor.propertiesPaneLabel')}
-    >
-      <GoalPropertiesPanel {notes} {tags} onUpdate={handleGoalUpdate} {onCreateNote} />
-    </div>
+  <!-- Single-column editing surface at every breakpoint (#2522) — the
+       properties pane was consolidated into the Settings modal. -->
+  <div class="editor-body" role="region" aria-label={$t('goalEditor.editorPaneLabel')}>
+    <GoalEditorContent onInput={triggerAutosave} onSave={handleSave} />
   </div>
 </div>
 
@@ -603,110 +657,152 @@
     flex-shrink: 0;
   }
 
-  /* ── Pane switcher (mobile only) ── */
-  .pane-tabs {
-    display: none;
-    align-items: stretch;
-    gap: 4px;
-    padding: 6px 12px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-    flex-shrink: 0;
+  /* ── Pomodoro picker (#2522) ── */
+  .pomodoro-anchor {
+    position: relative;
+    display: inline-block;
+    z-index: auto;
   }
 
-  .pane-tab {
+  .pomodoro-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-dropdown);
+    cursor: default;
+  }
+
+  .pomodoro-pop {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 220px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 10px 12px 12px;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+    z-index: var(--z-modal);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .pomodoro-label {
+    font-size: 10px;
+    font-family: var(--font-mono);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+
+  .pomodoro-presets {
+    display: flex;
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  .pomodoro-chip {
     flex: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    padding: 7px 10px;
+    padding: 7px 0;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: transparent;
     color: var(--text-muted);
-    font-size: 12px;
-    font-family: var(--font-sans);
+    font-size: 11px;
+    font-family: var(--font-mono);
     cursor: pointer;
     transition: all var(--t-fast);
   }
-  .pane-tab:hover {
+  .pomodoro-chip:hover {
     color: var(--text-primary);
     background: var(--elevated);
   }
-  .pane-tab.active,
-  .pane-tab[aria-selected='true'] {
+  .pomodoro-chip.selected {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-contrast-text, var(--bg));
     font-weight: 600;
   }
-  .pane-tab:focus-visible {
+  .pomodoro-chip:focus-visible {
     outline: 2px solid var(--xp);
     outline-offset: 2px;
   }
 
-  /* ── Responsive pane grid ──
-     ≥1200px (default): two columns — editor | properties. */
-  .panes {
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1.6fr) minmax(260px, 320px);
+  .pomodoro-custom {
+    width: 56px;
+    padding: 7px 6px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+    background: var(--surface-hover);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    text-align: center;
+  }
+  .pomodoro-custom:focus-visible {
+    outline: 2px solid var(--xp);
+    outline-offset: 1px;
   }
 
-  .pane {
-    min-width: 0;
+  .pomodoro-note-hint {
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+  }
+
+  .pomodoro-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px dashed var(--border);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-family: var(--font-sans);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .pomodoro-link:hover:not(:disabled) {
+    color: var(--text-primary);
+    border-color: var(--text-secondary);
+  }
+  .pomodoro-link:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .pomodoro-start {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--accent);
+    border-radius: var(--r);
+    background: var(--accent);
+    color: var(--accent-contrast-text, var(--bg));
+    font-size: 11px;
+    font-weight: 600;
+    font-family: var(--font-sans);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .pomodoro-start:hover {
+    filter: brightness(1.08);
+  }
+
+  /* ── Editor body — single column at every breakpoint (#2522). ── */
+  .editor-body {
+    flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-  }
-
-  /* Divider between editor and properties at the two-column breakpoint. */
-  .pane-properties {
-    border-left: 1px solid var(--border-light, var(--border));
-  }
-
-  /* Zen mode focuses on writing: editor pane only. */
-  .editor-shell.zen-mode .panes {
-    grid-template-columns: 1fr;
-  }
-  .editor-shell.zen-mode .pane-properties,
-  .editor-shell.zen-mode .pane-tabs {
-    display: none;
-  }
-
-  /* 768–1199px: editor stacked over the properties panel */
-  @media (min-width: 768px) and (max-width: 1199px) {
-    .panes {
-      grid-template-columns: 1fr;
-      grid-template-rows: minmax(0, 1fr) auto;
-    }
-    .pane-properties {
-      max-height: 42%;
-      border-top: 1px solid var(--border);
-      border-left: none;
-    }
-  }
-
-  /* <768px: single column — the tab bar picks the visible pane */
-  @media (max-width: 767px) {
-    .panes {
-      grid-template-columns: 1fr;
-    }
-    .panes .pane {
-      display: none;
-    }
-    .panes[data-pane='editor'] .pane-editor,
-    .panes[data-pane='properties'] .pane-properties {
-      display: flex;
-    }
-    .pane-properties {
-      border-left: none;
-    }
-    .pane-tabs {
-      display: flex;
-    }
   }
 </style>

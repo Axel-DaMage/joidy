@@ -32,6 +32,7 @@ MANAGED_HEADER = "joidy_managed: true"
 # the default, not a hard-coded location.
 OBJECTIVES_DIR = "Objetivos"
 DAILY_DIR = "Diario"
+SKILLS_DIR = "Habilidades"
 logger = logging.getLogger(__name__)
 
 # Daily-note date format presets (#2482). ``daily_notes_date_format`` only
@@ -195,7 +196,7 @@ def get_daily_dir() -> Path | None:
 
 
 def get_skills_dir() -> Path | None:
-    return _managed_dir(settings.vault_skills_folder, "Habilidades")
+    return _managed_dir(settings.vault_skills_folder, SKILLS_DIR)
 
 
 def _atomic_write_text(path: Path, content: str) -> None:

@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 import pytest
+from models.calendar_task import CalendarTask
 from models.config import SystemConfig
 from models.daily_session import DailySession
 from models.goal import Goal, GoalState
@@ -19,7 +20,11 @@ from services.exceptions import (
     RitualFutureDayCloseError,
     RitualPlanGoalNotFound,
     RitualPlanGoalNotPlannable,
+    RitualPlanModeInvalid,
+    RitualPlanPrimaryRequired,
+    RitualPlanTaskNotFound,
     RitualSessionNotFound,
+    RitualStartupNotCompleted,
 )
 from services.timezone_utils import get_ritual_day
 from sqlalchemy import create_engine
@@ -246,6 +251,7 @@ class TestSkipAndComplete:
         s2 = self._goal(db_session, "S2")
         session = ritual_service.complete_startup(db_session, USER, p.id, [s1.id, s2.id, s1.id], [])
         assert session.plan_json == {
+            "plan_mode": "committed",
             "primary_goal_id": p.id,
             "secondary_goal_ids": [s1.id, s2.id],
             "light_task_ids": [],
@@ -268,6 +274,159 @@ class TestSkipAndComplete:
         session = ritual_service.skip_startup(db_session, USER)
         assert session.startup_status == "completed"
         assert session.skipped_at is None
+
+
+class TestPlanMode:
+    """``plan_mode`` — the #2510 orientation-first escape valve (epic #2514).
+
+    ``committed`` keeps the pre-#2510 rule (primary required); ``open``
+    completes the Startup without a primary, and ``commit_plan`` transitions
+    the day ``open → committed`` later the same ritual day.
+    """
+
+    def _goal(self, db_session, title="G", state=GoalState.ACTIVE) -> Goal:
+        goal = Goal(title=title, state=state)
+        db_session.add(goal)
+        db_session.commit()
+        return goal
+
+    def _light_task(self, db_session, title="T") -> CalendarTask:
+        task = CalendarTask(title=title, date=_today())
+        db_session.add(task)
+        db_session.commit()
+        return task
+
+    # ── completing in open mode ──────────────────────────────────────────
+
+    def test_open_mode_completes_without_primary(self, db_session):
+        session = ritual_service.complete_startup(db_session, USER, None, [], [], plan_mode="open")
+        assert session.startup_status == "completed"
+        assert session.plan_json["plan_mode"] == "open"
+        assert session.plan_json["primary_goal_id"] is None
+
+    def test_open_mode_allows_secondaries_and_light_tasks(self, db_session):
+        s1 = self._goal(db_session, "S1")
+        s2 = self._goal(db_session, "S2")
+        task = self._light_task(db_session)
+        session = ritual_service.complete_startup(db_session, USER, None, [s1.id, s2.id], [task.id], plan_mode="open")
+        assert session.plan_json["plan_mode"] == "open"
+        assert session.plan_json["secondary_goal_ids"] == [s1.id, s2.id]
+        assert session.plan_json["light_task_ids"] == [task.id]
+
+    def test_open_mode_with_tentative_primary_stays_open(self, db_session):
+        """A primary may ride along in open mode (e.g. the user already had
+        one in mind) — the day still reports ``open`` until it is committed."""
+        goal = self._goal(db_session)
+        session = ritual_service.complete_startup(db_session, USER, goal.id, [], [], plan_mode="open")
+        assert session.plan_json["plan_mode"] == "open"
+        assert session.plan_json["primary_goal_id"] == goal.id
+
+    def test_open_mode_still_validates_goal_refs(self, db_session):
+        with pytest.raises(RitualPlanGoalNotFound):
+            ritual_service.complete_startup(db_session, USER, None, [999999], [], plan_mode="open")
+        terminal = self._goal(db_session, "Done", state=GoalState.COMPLETED)
+        with pytest.raises(RitualPlanGoalNotPlannable):
+            ritual_service.complete_startup(db_session, USER, None, [terminal.id], [], plan_mode="open")
+        with pytest.raises(RitualPlanTaskNotFound):
+            ritual_service.complete_startup(db_session, USER, None, [], [424242], plan_mode="open")
+
+    # ── committed mode keeps the primary-required rule ───────────────────
+
+    def test_committed_mode_requires_primary(self, db_session):
+        with pytest.raises(RitualPlanPrimaryRequired):
+            ritual_service.complete_startup(db_session, USER, None, [], [], plan_mode="committed")
+
+    def test_default_mode_is_committed(self, db_session):
+        """Omitting plan_mode keeps the original primary-required rule."""
+        with pytest.raises(RitualPlanPrimaryRequired):
+            ritual_service.complete_startup(db_session, USER, None, [], [])
+        goal = self._goal(db_session)
+        session = ritual_service.complete_startup(db_session, USER, goal.id, [], [])
+        assert session.plan_json["plan_mode"] == "committed"
+
+    def test_invalid_plan_mode_rejected(self, db_session):
+        goal = self._goal(db_session)
+        with pytest.raises(RitualPlanModeInvalid):
+            ritual_service.complete_startup(db_session, USER, goal.id, [], [], plan_mode="decide-later")
+
+    # ── commit_plan: the intraday open → committed transition ────────────
+
+    def test_commit_plan_transitions_open_to_committed(self, db_session):
+        ritual_service.complete_startup(db_session, USER, None, [], [], plan_mode="open")
+        goal = self._goal(db_session)
+        session = ritual_service.commit_plan(db_session, USER, goal.id, [], [])
+        assert session.startup_status == "completed"
+        assert session.plan_json["plan_mode"] == "committed"
+        assert session.plan_json["primary_goal_id"] == goal.id
+
+    def test_commit_plan_requires_primary(self, db_session):
+        ritual_service.complete_startup(db_session, USER, None, [], [], plan_mode="open")
+        with pytest.raises(RitualPlanPrimaryRequired):
+            ritual_service.commit_plan(db_session, USER, None, [], [])
+
+    def test_commit_plan_validates_refs(self, db_session):
+        ritual_service.complete_startup(db_session, USER, None, [], [], plan_mode="open")
+        with pytest.raises(RitualPlanGoalNotFound):
+            ritual_service.commit_plan(db_session, USER, 999999, [], [])
+        terminal = self._goal(db_session, "Done", state=GoalState.COMPLETED)
+        with pytest.raises(RitualPlanGoalNotPlannable):
+            ritual_service.commit_plan(db_session, USER, terminal.id, [], [])
+
+    def test_commit_plan_before_completion_rejected(self, db_session):
+        goal = self._goal(db_session)
+        with pytest.raises(RitualStartupNotCompleted):
+            ritual_service.commit_plan(db_session, USER, goal.id, [], [])
+        ritual_service.record_step(db_session, USER, "choose")
+        with pytest.raises(RitualStartupNotCompleted):
+            ritual_service.commit_plan(db_session, USER, goal.id, [], [])
+
+    def test_commit_plan_on_committed_session_is_noop(self, db_session):
+        """A committed day is terminal — ``complete``-style idempotency:
+        later plan calls (even with a different primary) leave it untouched."""
+        first = self._goal(db_session, "First")
+        ritual_service.complete_startup(db_session, USER, first.id, [], [])
+        other = self._goal(db_session, "Other")
+        session = ritual_service.commit_plan(db_session, USER, other.id, [], [])
+        assert session.plan_json["plan_mode"] == "committed"
+        assert session.plan_json["primary_goal_id"] == first.id
+
+    def test_commit_plan_second_commit_is_noop(self, db_session):
+        ritual_service.complete_startup(db_session, USER, None, [], [], plan_mode="open")
+        first = self._goal(db_session, "First")
+        ritual_service.commit_plan(db_session, USER, first.id, [], [])
+        other = self._goal(db_session, "Other")
+        session = ritual_service.commit_plan(db_session, USER, other.id, [], [])
+        assert session.plan_json["primary_goal_id"] == first.id
+
+    def test_commit_plan_preserves_checkin_data(self, db_session):
+        ritual_service.record_step(db_session, USER, "empty", {"energy": 4})
+        ritual_service.complete_startup(db_session, USER, None, [], [], plan_mode="open")
+        goal = self._goal(db_session)
+        session = ritual_service.commit_plan(db_session, USER, goal.id, [], [])
+        assert session.plan_json["checkin"] == {"energy": 4}
+
+    def test_open_completion_replay_keeps_open_mode(self, db_session):
+        """A replayed ``complete`` after an open completion does not flip the
+        mode — completed sessions are terminal."""
+        ritual_service.complete_startup(db_session, USER, None, [], [], plan_mode="open")
+        goal = self._goal(db_session)
+        session = ritual_service.complete_startup(db_session, USER, goal.id, [], [], plan_mode="committed")
+        assert session.plan_json["plan_mode"] == "open"
+        assert session.plan_json["primary_goal_id"] is None
+
+    # ── derived plan_mode for serialization ──────────────────────────────
+
+    def test_session_plan_mode_none_before_plan(self, db_session):
+        session = ritual_service.get_or_create_session(db_session, USER, _today())
+        assert ritual_service.session_plan_mode(session) is None
+
+    def test_session_plan_mode_legacy_row_is_committed(self, db_session):
+        """Pre-#2510 rows have no plan_mode key but always required a
+        primary → they derive as committed."""
+        session = _seed_session(db_session, day=_today(), status="completed")
+        session.plan_json = {"primary_goal_id": 1, "secondary_goal_ids": [], "light_task_ids": []}
+        db_session.commit()
+        assert ritual_service.session_plan_mode(session) == "committed"
 
 
 class TestClose:
@@ -450,6 +609,69 @@ class TestRouter:
         assert body["closed_at"] is not None
         assert body["close_mode"] == "manual"
         assert body["retro_line"] == "Good day"
+
+    def test_complete_endpoint_open_mode(self, client, db_session):
+        """#2510: ``plan_mode="open"`` completes the Startup with no primary."""
+        resp = client.post("/ritual/startup/complete", json={"plan": {"plan_mode": "open"}})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["startup_status"] == "completed"
+        assert body["plan_mode"] == "open"
+        assert body["plan"]["plan_mode"] == "open"
+        assert body["plan"]["primary_goal_id"] is None
+
+    def test_complete_endpoint_committed_requires_primary(self, client):
+        """#2510 AC: committed mode without a primary still 422s as before."""
+        resp = client.post("/ritual/startup/complete", json={"plan": {}})
+        assert resp.status_code == 422
+        resp = client.post(
+            "/ritual/startup/complete",
+            json={"plan": {"plan_mode": "committed", "primary_goal_id": None}},
+        )
+        assert resp.status_code == 422
+
+    def test_complete_endpoint_rejects_bad_plan_mode(self, client):
+        resp = client.post(
+            "/ritual/startup/complete",
+            json={"plan": {"plan_mode": "maybe", "primary_goal_id": 1}},
+        )
+        assert resp.status_code == 422
+
+    def test_today_exposes_plan_mode(self, client):
+        """#2510: GET /ritual/today derives plan_mode from plan_json."""
+        assert client.get("/ritual/today").json()["session"]["plan_mode"] is None
+        client.post("/ritual/startup/complete", json={"plan": {"plan_mode": "open"}})
+        assert client.get("/ritual/today").json()["session"]["plan_mode"] == "open"
+
+    def test_plan_endpoint_commits_open_session(self, client, db_session):
+        goal = Goal(title="Late primary")
+        db_session.add(goal)
+        db_session.commit()
+        client.post("/ritual/startup/complete", json={"plan": {"plan_mode": "open"}})
+        resp = client.post("/ritual/startup/plan", json={"plan": {"primary_goal_id": goal.id}})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["plan_mode"] == "committed"
+        assert body["plan"]["plan_mode"] == "committed"
+        assert body["plan"]["primary_goal_id"] == goal.id
+
+    def test_plan_endpoint_before_completion_422(self, client, db_session):
+        goal = Goal(title="Early")
+        db_session.add(goal)
+        db_session.commit()
+        resp = client.post("/ritual/startup/plan", json={"plan": {"primary_goal_id": goal.id}})
+        assert resp.status_code == 422
+
+    def test_plan_endpoint_is_idempotent(self, client, db_session):
+        first = Goal(title="First")
+        other = Goal(title="Other")
+        db_session.add_all([first, other])
+        db_session.commit()
+        client.post("/ritual/startup/complete", json={"plan": {"plan_mode": "open"}})
+        client.post("/ritual/startup/plan", json={"plan": {"primary_goal_id": first.id}})
+        resp = client.post("/ritual/startup/plan", json={"plan": {"primary_goal_id": other.id}})
+        assert resp.status_code == 200
+        assert resp.json()["plan"]["primary_goal_id"] == first.id
 
     def test_close_endpoint_empty_body(self, client):
         resp = client.post("/ritual/close")

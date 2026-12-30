@@ -1,11 +1,18 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
-  import { Download } from '$lib/icons';
+  import { CircleCheckBig, Download } from '$lib/icons';
   import { deferredPrompt, isAppInstalled, showInstallBanner } from '$lib/stores/pwa';
 </script>
 
 <!-- Aplicación (PWA) — el marco (título/descripción/borde) lo aporta SettingsSection (#1671). -->
-{#if $deferredPrompt && !$isAppInstalled}
+{#if $isAppInstalled}
+  <div class="section-content">
+    <div class="row installed-row">
+      <CircleCheckBig size={14} />
+      <span>{$t('settings.app.installed')}</span>
+    </div>
+  </div>
+{:else if $deferredPrompt}
   <div class="section-content">
     <div class="row" style="flex-direction: column; align-items: stretch; gap: 8px;">
       <p class="hint" style="margin-top: 0;">
@@ -44,6 +51,17 @@
     align-items: center;
     justify-content: space-between;
     padding: 6px 0;
+  }
+
+  .installed-row {
+    justify-content: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .installed-row :global(svg) {
+    color: var(--success, var(--xp));
+    flex-shrink: 0;
   }
 
   .save-config-btn {

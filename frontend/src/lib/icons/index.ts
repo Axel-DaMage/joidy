@@ -93,7 +93,6 @@ export { default as Folder } from './wrappers/Folder.svelte';
 export { default as FolderGit2 } from './wrappers/FolderGit2.svelte';
 export { default as FolderPlus } from './wrappers/FolderPlus.svelte';
 export { default as FolderRoot } from './wrappers/FolderRoot.svelte';
-export { default as FolderTree } from './wrappers/FolderTree.svelte';
 export { default as FolderX } from './wrappers/FolderX.svelte';
 export { default as Footprints } from './wrappers/Footprints.svelte';
 export { default as Frown } from './wrappers/Frown.svelte';

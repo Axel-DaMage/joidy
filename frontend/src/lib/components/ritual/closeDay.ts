@@ -26,7 +26,7 @@ export interface CloseDaySummary {
 export function plannedGoalIds(plan: RitualPlan | null | undefined): number[] {
   if (!plan) return [];
   const ids = [
-    ...(plan.primary_goal_id !== undefined ? [plan.primary_goal_id] : []),
+    ...(plan.primary_goal_id != null ? [plan.primary_goal_id] : []),
     ...(plan.secondary_goal_ids ?? []),
   ];
   return Array.from(new Set(ids));

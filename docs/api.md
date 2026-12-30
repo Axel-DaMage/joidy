@@ -45,6 +45,12 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 Routes under `/notes` and `/vault` also accept the worker's
 `INTERNAL_API_TOKEN` as the Bearer token in place of a user JWT.
 
+`GET /vault/files/{path}` shows `Auth: No` in the table below only because it
+self-authenticates inside the handler instead of a router dependency — it
+requires a user JWT as `Authorization: Bearer` **or** a `?token=` query param
+(the latter so `<img>`/`<a>` embeds that cannot send headers still work), the
+same contract as the `/uploads` static mount (#1279, #2495).
+
 ---
 
 ## 2. Endpoints
@@ -67,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-291 operations in 39 groups (grouped by OpenAPI tag; integrations by provider).
+301 operations in 39 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -220,6 +226,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PUT | `/goals/review/settings` | JWT | Goal Review Settings | — | `GoalReviewSettingsUpdate` | — |
 | POST | `/goals/review/decision` | JWT | Goal Review Decision | — | `GoalReviewDecision` | — |
 | POST | `/goals/review/complete` | JWT | Goal Review Complete | — | `GoalReviewComplete` | — |
+| GET | `/goals/day-checks` | JWT | All goal day-checks for one local day (#2518). | `check_date` | — | — |
+| POST | `/goals/{goal_id}/checkin` | JWT | Mark a goal as done for the given local day (idempotent per goal+day). | — | `GoalDayCheckIn \| None` | — |
+| DELETE | `/goals/{goal_id}/checkin` | JWT | Remove a day's check-off (mis-tap). Idempotent — unchecking a day with no check is a no-op, mirroring DELETE /personal-streaks/{id}/checkin. | `check_date` | — | — |
 | POST | `/goals/{goal_id}/pause` | JWT | ACTIVE → PAUSED: drops the goal out of the execution queue and every active listing without cancelling it (#1817). | — | — | — |
 | POST | `/goals/{goal_id}/resume` | JWT | PAUSED → ACTIVE (#1817). | — | — | — |
 | GET | `/goals/{goal_id}/content` | JWT | Get Goal Content | — | — | — |
@@ -256,7 +265,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/github/webhook` | No | Receive webhook events from GitHub. | — | — | — |
 | GET | `/integrations/github/status` | JWT | Github Status | — | — | — |
 | GET | `/integrations/github/user` | JWT | Get Current User | — | — | — |
-| GET | `/integrations/github/repos` | JWT | List Repos | `page`, `per_page`, `sort`, `is_dark` | — | — |
+| GET | `/integrations/github/repos` | JWT | List Repos | `page`, `per_page`, `sort`, `type`, `affiliation`, `is_dark` | — | — |
 | GET | `/integrations/github/repos/{owner}/{repo}` | JWT | Get Repo | — | — | — |
 | GET | `/integrations/github/repos/db` | JWT | List Repos In Db | `limit`, `offset` | — | — |
 | POST | `/integrations/github/repos/db` | JWT | Add Repo To Db | `full_name` | — | — |
@@ -464,7 +473,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/ritual/today` | JWT | Current ritual day's session (created lazily), the applicable Startup steps, and whether the previous day's session is still open. | — | — | — |
 | POST | `/ritual/startup/step` | JWT | Persist step progress so a reload or a second device resumes in place. `data` (optional) stores the step's payload — e.g. the check-in energy. | — | `StartupStepPayload` | — |
-| POST | `/ritual/startup/complete` | JWT | Complete today's Startup. Idempotent; the plan is validated server-side (primary goal required, all goals must be plannable). | — | `CompletePayload` | — |
+| POST | `/ritual/startup/complete` | JWT | Complete today's Startup. Idempotent; the plan is validated server-side (`committed` mode requires a primary goal, `open` mode accepts none; all referenced goals must be plannable). | — | `CompletePayload` | — |
+| POST | `/ritual/startup/plan` | JWT | Commit a plan on today's `open`-mode session (#2510): `open → committed` by supplying a primary goal (`plan.plan_mode` is ignored — this endpoint always commits). Same-day only; a session whose Startup is not completed is rejected, and once committed the plan is terminal — later calls are idempotent no-ops. | — | `CompletePayload` | — |
 | POST | `/ritual/startup/skip` | JWT | Skip today — unlocks the app; the Startup can still be completed later the same ritual day. | — | — | — |
 | POST | `/ritual/close` | JWT | Close a ritual day. Today's close is `close_mode=manual`; passing a past `day` resolves that still-open session with `close_mode=auto` (the Startup step-0 path). Idempotent. | — | `ClosePayload \| None` | — |
 | GET | `/ritual/shortlist` | JWT | Ranked shortlist for the current ritual day. | `context` | — | — |
@@ -523,8 +533,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| POST | `/upload/image` | JWT | Sube una imagen y devuelve la URL pública. | — | form | — |
-| POST | `/upload/file` | JWT | Sube un archivo adjunto y devuelve la URL pública. | — | form | — |
+| POST | `/upload/image` | JWT | Sube una imagen y devuelve la URL pública. | `target` | form | — |
+| POST | `/upload/file` | JWT | Sube un archivo adjunto y devuelve la URL pública. | `target` | form | — |
+| GET | `/vault/files/{path}` | No | Stream a vault file (attachment) to an authenticated client (#2495). | — | — | — |
 
 ### user-settings
 
@@ -540,7 +551,10 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/vault/write-daily` | JWT | Trigger Write Daily | — | — | — |
 | POST | `/vault/write-objectives` | JWT | Trigger Write Objectives | — | — | — |
 | POST | `/vault/write-skills` | JWT | Trigger Write Skills | — | — | — |
+| POST | `/vault/provision` | JWT | Materialize + seed the configured vault when it is missing or empty (#2491). | — | — | — |
 | POST | `/vault/restore-goals` | JWT | Restore goals from joidy_managed files in Objetivos/ (#504). | — | — | — |
+| GET | `/vault/doctor` | JWT | Validate the configured vault against the format spec (#2496). | — | — | — |
+| GET | `/vault/templates` | JWT | List note templates from the configured vault templates folder (#2530). | — | — | — |
 | POST | `/vault/git/link` | JWT | Link a GitHub repo as the vault's git remote (#768). | — | `VaultGitLinkRequest` | (201) |
 | DELETE | `/vault/git/link` | JWT | Remove the vault's git link; the worker stops syncing on next check. | `vault_id` | — | — |
 | GET | `/vault/git/status` | JWT | Stored git-sync state (branch, ahead/behind, dirty, conflict). | `vault_id` | — | — |
@@ -554,6 +568,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PUT | `/vault/git/gitignore` | JWT | Write the vault-root `.gitignore` from the Git Sync settings editor. | — | `VaultGitignorePayload` | — |
 | GET | `/vault/git/internal/link` | JWT | Worker-facing link lookup: repo coordinates, resolved auth token, and conditions. | `vault_id` | — | — |
 | POST | `/vault/git/internal/state` | JWT | Worker-facing sync-state report: persisted + broadcast as `vault.git.status` (and `notify_git_conflict` on conflicts) over WebSocket (#768, #772). | — | `VaultGitStateReport` | — |
+| POST | `/vault/import/notion` | JWT | Import a Notion export directory into the vault. | — | `NotionImportRequest` | — |
+| POST | `/vault/import/notion/upload` | JWT | Import a zipped Notion "Markdown & CSV" export uploaded from the UI (#2527). | — | form | — |
 
 <!-- END GENERATED ENDPOINTS -->
 

@@ -8,7 +8,7 @@ dev stack, the Docker install, or a remote instance.
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import urlparse
 
 import httpx
@@ -94,11 +94,20 @@ class ApiClient:
         *,
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
+        files: dict[str, tuple[str, bytes | BinaryIO, str]] | None = None,
+        data: dict[str, str] | None = None,
         timeout: float | None = None,
         raw: bool = False,
     ) -> Any:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-        req_kwargs: dict[str, Any] = {"params": params, "json": body, "headers": headers}
+        req_kwargs: dict[str, Any] = {"params": params, "headers": headers}
+        if files is not None:
+            # Multipart upload: form fields go in `data`, never `json` —
+            # httpx derives the boundary and Content-Type itself.
+            req_kwargs["files"] = files
+            req_kwargs["data"] = data
+        else:
+            req_kwargs["json"] = body
         if timeout is not None:
             req_kwargs["timeout"] = timeout
         delays = _RETRY_DELAYS if method.upper() in _IDEMPOTENT_METHODS else ()

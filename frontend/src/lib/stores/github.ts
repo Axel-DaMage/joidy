@@ -32,6 +32,11 @@ const STATUS_TTL_MS = 60_000;
 
 let cached: { data: GithubStatus; ts: number } | null = null;
 let inflight: Promise<GithubStatus> | null = null;
+// Monotonic request generation: a response may only write `cached` / the
+// reauth flag when no newer request was started after it. This is what lets
+// `force` bypass a stale in-flight request without a late-resolving
+// pre-change response overwriting the fresh state (#2504).
+let requestSeq = 0;
 
 // ── Re-auth prompt (#2489) ──────────────────────────────────────────────────
 // Mirrors googleSession's reconnect flag: dismissal is sticky until the next
@@ -110,7 +115,10 @@ if (browser) {
 /** Fetch the GitHub connection status, sharing one in-flight request and a
  * 60s result cache across consumers. `force` bypasses the cache — required
  * for flows that must observe a just-changed state (connect/disconnect in
- * the Settings panel).
+ * the Settings panel). `force` also refuses to join a request already in
+ * flight: that request started before the change and can resolve with the
+ * pre-change snapshot — e.g. the always-mounted status-bar poll firing just
+ * before the OAuth exchange completes (#2504).
  *
  * A 428 re-auth response resolves to `{ connected:false, reauthRequired:
  * true }` rather than rejecting (#2489): it is a known state with dedicated
@@ -119,28 +127,35 @@ export function getGithubStatus(force = false): Promise<GithubStatus> {
   if (!force && cached && Date.now() - cached.ts < STATUS_TTL_MS) {
     return Promise.resolve(cached.data);
   }
-  if (!inflight) {
-    inflight = api.github
-      .status({ silent: true })
-      .then((status) => {
-        cached = { data: status, ts: Date.now() };
-        updateReauthFlag(status);
-        return status;
-      })
-      .catch((e) => {
-        if (!isGithubReauthError(e)) throw e;
-        const status: GithubStatus = {
-          connected: false,
-          username: null,
-          reauthRequired: true,
-        };
-        cached = { data: status, ts: Date.now() };
-        updateReauthFlag(status);
-        return status;
-      })
-      .finally(() => {
-        inflight = null;
-      });
+  if (!force && inflight) {
+    return inflight;
   }
-  return inflight;
+  const seq = ++requestSeq;
+  const req = api.github
+    .status({ silent: true })
+    .then((status) => {
+      if (seq === requestSeq) {
+        cached = { data: status, ts: Date.now() };
+        updateReauthFlag(status);
+      }
+      return status;
+    })
+    .catch((e) => {
+      if (!isGithubReauthError(e)) throw e;
+      const status: GithubStatus = {
+        connected: false,
+        username: null,
+        reauthRequired: true,
+      };
+      if (seq === requestSeq) {
+        cached = { data: status, ts: Date.now() };
+        updateReauthFlag(status);
+      }
+      return status;
+    })
+    .finally(() => {
+      if (inflight === req) inflight = null;
+    });
+  inflight = req;
+  return req;
 }

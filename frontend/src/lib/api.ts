@@ -445,6 +445,36 @@ export interface Goal {
   updated_at: string;
 }
 
+// ── Goal day-checks (#2518) — per-goal per-day "done today" marker, the
+// daily-acknowledgment twin of the streak check-in. Orthogonal to measurement:
+// checking off never mutates progress_pct/state and awards no XP in v1.
+export interface GoalDayCheck {
+  id: number;
+  goal_id: number;
+  /** Local day key (YYYY-MM-DD) the check applies to (#1306). */
+  check_date: string;
+  checked_at: string | null;
+  source: 'manual' | 'ritual' | 'system';
+}
+
+/** `GET /goals/day-checks` — all of today's checks in one call (no N+1). */
+export interface GoalDayChecks {
+  date: string;
+  goal_ids: number[];
+  total: number;
+  checks: GoalDayCheck[];
+}
+
+/** `POST/DELETE /goals/{id}/checkin` — the goal plus the day's check state. */
+export interface GoalDayCheckinResult {
+  goal: Goal;
+  day_check: GoalDayCheck | null;
+  check_date: string;
+  checked_today: boolean;
+  already_checked?: boolean;
+  removed?: boolean;
+}
+
 /** Weekly goal review status (#1817). Scheduling state lives in the
  *  ``user_settings:goal-review`` blob; the API computes due-ness and the
  *  active-vs-cap counts. */
@@ -602,6 +632,20 @@ export interface EmbeddingFailure {
   last_error: string;
   updated_at: string | null;
   note_title?: string | null;
+}
+
+/** Result of POST /upload/{image,file} (#13, vault target #2495). */
+export interface UploadResult {
+  /** Absolute render URL — `/uploads/…` or `/vault/files/…` on the API origin. */
+  url: string;
+  filename: string;
+  mime: string;
+  size: number;
+  /** Vault-relative path (`attachments/x.png`) — only for `target=vault`. */
+  vault_path?: string;
+  /** Ready-to-insert portable markdown snippet — only for `target=vault`. */
+  markdown?: string;
+  target?: 'uploads' | 'vault';
 }
 
 export interface StreakStats {
@@ -1318,18 +1362,34 @@ export interface ContactWriteInput {
 
 export type RitualStartupStatus = 'pending' | 'in_progress' | 'completed' | 'skipped';
 
-/** Canonical Startup step ids in pipeline order (`api/services/ritual_service.py`). */
+/** #2510: `committed` requires a primary goal; `open` is the
+ * orientation-first escape valve — complete the Startup without one and
+ * commit later the same ritual day via `POST /ritual/startup/plan`. */
+export type RitualPlanMode = 'committed' | 'open';
+
+/** Canonical Startup step ids (`api/services/ritual_service.py`) plus the
+ * route-only ids registered in #2511 — the backend stores `startup_step`
+ * verbatim and never validates against the canonical list, so route steps
+ * are ids the API simply doesn't enumerate in `GET /ritual/today.steps`.
+ * `goals_review` lands with #2512; `daily_note` and `emails` with #2513. */
 export type RitualStepId =
   | 'close_yesterday'
   | 'checkin'
   | 'empty'
   | 'choose'
   | 'schedule'
-  | 'launch';
+  | 'launch'
+  | 'goals_review'
+  | 'daily_note'
+  | 'emails';
 
 /** The day's plan stored in `plan_json` (validated server-side on completion). */
 export interface RitualPlan {
-  primary_goal_id?: number;
+  /** #2510 — absent on rows written before plan modes existed (they behave
+   * as `committed`). */
+  plan_mode?: RitualPlanMode;
+  /** `null` on open-mode days that have not committed a plan yet. */
+  primary_goal_id?: number | null;
   secondary_goal_ids?: number[];
   light_task_ids?: number[];
   carry_over_goal_ids?: number[];
@@ -1346,13 +1406,18 @@ export interface RitualSession {
   /** ISO date (YYYY-MM-DD) of the ritual day (post-cutoff). */
   day: string;
   startup_status: RitualStartupStatus;
-  /** Resume pointer the takeover reopens at — a step id string. */
+  /** Resume pointer the takeover reopens at — a step id string, or a
+   * `"<route>:<step>"` encoded pointer since #2511 (the backend stores it
+   * verbatim). */
   startup_step: string | null;
   startup_started_at: string | null;
   startup_completed_at: string | null;
   skipped_at: string | null;
   closed_at: string | null;
   close_mode: 'manual' | 'auto' | null;
+  /** Derived server-side from `plan` (#2510): `null` until a plan exists;
+   * pre-#2510 rows report `'committed'`. */
+  plan_mode: RitualPlanMode | null;
   plan: RitualPlan | null;
   retro_line: string | null;
   created_at: string | null;
@@ -1719,6 +1784,27 @@ export const api = {
       req<GoalReviewStatus>('PUT', '/goals/review/settings', data),
     delete: (id: number) => req<void>('DELETE', `/goals/${id}`),
     streak: () => req<{ current_streak: number; best_streak: number }>('GET', '/goals/streak'),
+    // ── Day check-off (#2518) — lands with PR #2543; until it ships every
+    // call 404s and callers fall back to display-only (`silent` on reads).
+    /** All goal day-checks for one local day — one fetch for the whole panel. */
+    dayChecks: (check_date?: string, opts?: RequestOptions) =>
+      req<GoalDayChecks>(
+        'GET',
+        `/goals/day-checks${check_date ? `?check_date=${encodeURIComponent(check_date)}` : ''}`,
+        undefined,
+        opts
+      ),
+    /** Mark a goal done for the given local day (idempotent per goal+day). */
+    checkinDay: (id: number, check_date?: string) =>
+      req<GoalDayCheckinResult>('POST', `/goals/${id}/checkin`, {
+        ...(check_date ? { check_date } : {}),
+      }),
+    /** Remove a day's check-off (mis-tap). Idempotent. */
+    uncheckDay: (id: number, check_date?: string) =>
+      req<GoalDayCheckinResult>(
+        'DELETE',
+        `/goals/${id}/checkin${check_date ? `?check_date=${encodeURIComponent(check_date)}` : ''}`
+      ),
     resolveRemoval: (id: number, action: 'delete' | 'manual' | 'cancel') =>
       req<Goal | { status: string }>('POST', `/goals/${id}/resolve-removal`, { action }),
     getContent: (id: number) =>
@@ -2641,6 +2727,7 @@ export const api = {
         embedding_model: string | null;
         app_env: string | null;
         vault_inbox_folder: string | null;
+        vault_templates_folder: string | null;
         public_url: string | null;
         ritual_day_cutoff_hour: string | null;
         git_sync_enabled: string | null;
@@ -2655,6 +2742,7 @@ export const api = {
       daily_notes_folder?: string;
       daily_notes_date_format?: string;
       vault_inbox_folder?: string;
+      vault_templates_folder?: string;
       public_url?: string;
       vault_objectives_folder?: string;
       vault_skills_folder?: string;
@@ -2686,7 +2774,7 @@ export const api = {
       }>('POST', '/config', data),
     keys: () =>
       req<{
-        keys: { key: string; env_key: string; public: boolean; description: string }[];
+        keys: { key: string; env_key: string | null; public: boolean; description: string }[];
       }>('GET', '/config/keys'),
     gamification: () =>
       req<{
@@ -2753,43 +2841,41 @@ export const api = {
   },
 
   upload: {
-    image: async (file: File) => {
+    image: async (file: File, target: 'uploads' | 'vault' = 'uploads') => {
       const form = new FormData();
       form.append('file', file);
       const token = getToken();
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${BASE}/upload/image`, { method: 'POST', headers, body: form });
+      const res = await fetch(`${BASE}/upload/image?target=${target}`, {
+        method: 'POST',
+        headers,
+        body: form,
+      });
       if (!res.ok) {
         const err = await res.text().catch(() => res.statusText);
         throw new Error(`Upload failed: ${res.status} ${err}`);
       }
-      const result = (await res.json()) as {
-        url: string;
-        filename: string;
-        mime: string;
-        size: number;
-      };
+      const result = (await res.json()) as UploadResult;
       result.url = result.url.startsWith('http') ? result.url : `${BASE}${result.url}`;
       return result;
     },
-    file: async (file: File) => {
+    file: async (file: File, target: 'uploads' | 'vault' = 'uploads') => {
       const form = new FormData();
       form.append('file', file);
       const token = getToken();
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${BASE}/upload/file`, { method: 'POST', headers, body: form });
+      const res = await fetch(`${BASE}/upload/file?target=${target}`, {
+        method: 'POST',
+        headers,
+        body: form,
+      });
       if (!res.ok) {
         const err = await res.text().catch(() => res.statusText);
         throw new Error(`Upload failed: ${res.status} ${err}`);
       }
-      const result = (await res.json()) as {
-        url: string;
-        filename: string;
-        mime: string;
-        size: number;
-      };
+      const result = (await res.json()) as UploadResult;
       result.url = result.url.startsWith('http') ? result.url : `${BASE}${result.url}`;
       return result;
     },
@@ -2986,19 +3072,29 @@ export const api = {
   ritual: {
     /** Lazily creates/returns today's session — drives the app-wide lock. */
     today: () => req<RitualToday>('GET', '/ritual/today', undefined, { silent: true }),
-    /** Persist the resume pointer (step id) so a reload or a second device
-     * resumes in place — plus an optional `data` bag for step payloads
-     * (e.g. the check-in step's `{ energy }`). Idempotent; a completed
-     * Startup is terminal. */
-    startupStep: (step: RitualStepId, data?: Record<string, unknown>) =>
+    /** Persist the resume pointer so a reload or a second device resumes in
+     * place — a bare step id, or the `"<route>:<step>"` encoded pointer the
+     * route-driven wizard writes since #2511 (stored verbatim server-side) —
+     * plus an optional `data` bag for step payloads (e.g. the check-in
+     * step's `{ energy }`). Idempotent; a completed Startup is terminal. */
+    startupStep: (step: RitualStepId | string, data?: Record<string, unknown>) =>
       req<RitualSession>('POST', '/ritual/startup/step', { step, ...(data ? { data } : {}) }),
-    /** Server-validated, idempotent completion of the Startup. The plan is
-     * required: a primary goal plus optional secondaries and light tasks. */
+    /** Server-validated, idempotent completion of the Startup. `committed`
+     * mode (default) requires a primary goal; `open` mode (#2510) completes
+     * without one so the plan can be committed later the same ritual day. */
     startupComplete: (plan: {
-      primary_goal_id: number;
+      plan_mode?: RitualPlanMode;
+      primary_goal_id?: number | null;
       secondary_goal_ids?: number[];
       light_task_ids?: number[];
     }) => req<RitualSession>('POST', '/ritual/startup/complete', { plan }),
+    /** Commit a plan on today's open-mode session (#2510): open → committed.
+     * Idempotent — a committed day ignores further calls. */
+    commitPlan: (plan: {
+      primary_goal_id: number;
+      secondary_goal_ids?: number[];
+      light_task_ids?: number[];
+    }) => req<RitualSession>('POST', '/ritual/startup/plan', { plan }),
     /** "Skip today" — unlocks the app; a "Do Startup" entry stays available
      * until completed or the ritual day rolls over. */
     startupSkip: () => req<RitualSession>('POST', '/ritual/startup/skip'),
@@ -3074,6 +3170,12 @@ export const api = {
     exportRules: () => req<FocusRulesExportDto>('GET', '/focus/rules/export', undefined, { silent: true }),
     importRules: (payload: unknown) => req<FocusRuleSetDto>('POST', '/focus/rules/import', payload),
   },
+  vault: {
+    // Note templates (#2530): confined listing of the configured templates
+    // folder's .md files.
+    templates: (opts?: RequestOptions) =>
+      req<VaultTemplatesResponse>('GET', '/vault/templates', undefined, opts),
+  },
   vaultGit: {
     getConditions: (vaultId = 'default') =>
       req<GitSyncConditions>(
@@ -3106,7 +3208,59 @@ export const api = {
     updateGitignore: (data: { content: string }) =>
       req<VaultGitignoreResponse>('PUT', '/vault/git/gitignore', data),
   },
+
+  // Notion "Markdown & CSV" export import (#2493 core / #2527 UI): the path
+  // variant imports an export already staged inside the vault mount; the
+  // upload variant streams a .zip that the API unzips in a hidden staging
+  // dir. Both return the same report shape.
+  vaultImport: {
+    notion: (
+      payload: { export_path: string; target_folder?: string | null; dry_run?: boolean },
+      opts?: RequestOptions
+    ) => req<NotionImportReport>('POST', '/vault/import/notion', payload, opts),
+    notionUpload: async (
+      file: File,
+      opts?: { targetFolder?: string; dryRun?: boolean }
+    ): Promise<NotionImportReport> => {
+      const form = new FormData();
+      form.append('file', file);
+      if (opts?.targetFolder) form.append('target_folder', opts.targetFolder);
+      form.append('dry_run', opts?.dryRun ? 'true' : 'false');
+      const token = getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${BASE}/vault/import/notion/upload`, {
+        method: 'POST',
+        headers,
+        body: form
+      });
+      if (!res.ok) {
+        const raw = await res.text().catch(() => res.statusText);
+        let msg = raw || res.statusText;
+        try {
+          const parsed = JSON.parse(raw);
+          msg = typeof parsed.detail === 'string' ? parsed.detail : raw;
+        } catch {
+          /* not JSON */
+        }
+        throw new Error(msg);
+      }
+      return (await res.json()) as NotionImportReport;
+    }
+  },
 };
+
+export interface NotionImportReport {
+  created: string[];
+  updated: string[];
+  skipped: string[];
+  failed: string[];
+  warnings: string[];
+  target_folder: string;
+  dry_run: boolean;
+  export_path?: string;
+  filename?: string;
+}
 
 export interface AutoCommitConditions {
   enabled: boolean;
@@ -3149,6 +3303,16 @@ export interface GitSyncConditionsPatch {
 export interface VaultGitignoreResponse {
   content: string;
   exists: boolean;
+}
+
+export interface VaultTemplate {
+  name: string;
+  content: string;
+}
+
+export interface VaultTemplatesResponse {
+  folder: string;
+  templates: VaultTemplate[];
 }
 
 export interface VaultGitSchedule {

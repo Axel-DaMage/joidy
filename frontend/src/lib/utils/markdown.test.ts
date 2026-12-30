@@ -4,7 +4,14 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 // and api.ts resolves BASE to http://localhost:8000.
 vi.mock('$app/env', () => ({ browser: true, dev: false }));
 
-import { authorizeUploadUrls, renderMarkdown, stripUploadAuth } from './markdown';
+import {
+  authorizeUploadUrls,
+  renderMarkdown,
+  resolveVaultFileUrls,
+  stripUploadAuth,
+  stripVaultFileUrls,
+  vaultFileUrl,
+} from './markdown';
 
 describe('renderMarkdown — basic markdown', () => {
   it('returns placeholder for empty input', () => {
@@ -158,6 +165,176 @@ describe('renderMarkdown — wikilinks (Obsidian)', () => {
   it('keeps [[Contact:]] (empty name) as a regular note wikilink', () => {
     const result = renderMarkdown('See [[Contact:]]');
     expect(result).not.toContain('wikilink-contact');
+  });
+});
+
+describe('renderMarkdown — callouts (> [!type], #2528)', () => {
+  const CALLOUT_TYPES = [
+    'note',
+    'abstract',
+    'info',
+    'todo',
+    'tip',
+    'success',
+    'question',
+    'warning',
+    'failure',
+    'danger',
+    'bug',
+    'example',
+    'quote',
+  ];
+
+  it('renders a callout div with the canonical type class', () => {
+    const result = renderMarkdown('> [!note]\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    const callout = doc.querySelector('.callout');
+    expect(callout).not.toBeNull();
+    expect(callout?.classList.contains('callout-note')).toBe(true);
+    expect(callout?.querySelector('.callout-title')?.textContent).toBe('Note');
+    expect(callout?.querySelector('.callout-body')?.textContent).toContain('body');
+  });
+
+  it('renders every Obsidian callout type', () => {
+    for (const type of CALLOUT_TYPES) {
+      const result = renderMarkdown(`> [!${type}]\n> x`);
+      const doc = new DOMParser().parseFromString(result, 'text/html');
+      expect(doc.querySelector(`.callout-${type}`), `type ${type}`).not.toBeNull();
+    }
+  });
+
+  it('maps aliases to canonical classes', () => {
+    const aliases: Record<string, string> = {
+      summary: 'abstract',
+      tldr: 'abstract',
+      hint: 'tip',
+      important: 'tip',
+      check: 'success',
+      done: 'success',
+      help: 'question',
+      faq: 'question',
+      caution: 'warning',
+      attention: 'warning',
+      fail: 'failure',
+      missing: 'failure',
+      error: 'danger',
+      cite: 'quote',
+    };
+    for (const [alias, canonical] of Object.entries(aliases)) {
+      const result = renderMarkdown(`> [!${alias}]\n> x`);
+      const doc = new DOMParser().parseFromString(result, 'text/html');
+      expect(doc.querySelector(`.callout-${canonical}`), `alias ${alias}`).not.toBeNull();
+    }
+  });
+
+  it('is case-insensitive on the type marker', () => {
+    const result = renderMarkdown('> [!WARNING]\n> x');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelector('.callout-warning')).not.toBeNull();
+  });
+
+  it('uses the text after the marker as the title', () => {
+    const result = renderMarkdown('> [!note] Custom heading\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelector('.callout-title')?.textContent).toBe('Custom heading');
+  });
+
+  it('renders inline markdown inside the title', () => {
+    const result = renderMarkdown('> [!note] A **bold** title\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelector('.callout-title strong')?.textContent).toBe('bold');
+  });
+
+  it('marks foldable callouts: `-` collapses, `+` expands', () => {
+    const folded = renderMarkdown('> [!note]- Hidden\n> folded body');
+    const expanded = renderMarkdown('> [!tip]+ Shown\n> expanded body');
+    expect(folded).toContain('callout-folded');
+    expect(folded).toContain('Hidden');
+    expect(expanded).toContain('callout-expanded');
+    expect(expanded).not.toContain('callout-folded');
+  });
+
+  it('renders nested markdown inside the callout body', () => {
+    const md = '> [!example]\n> **bold** and [link](https://example.com)\n> - item';
+    const doc = new DOMParser().parseFromString(renderMarkdown(md), 'text/html');
+    const body = doc.querySelector('.callout-body');
+    expect(body?.querySelector('strong')).not.toBeNull();
+    expect(body?.querySelector('a')?.getAttribute('href')).toBe('https://example.com');
+    expect(body?.querySelector('li')?.textContent).toContain('item');
+  });
+
+  it('renders wikilinks inside callout bodies', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('> [!note]\n> See [[target note]]'),
+      'text/html'
+    );
+    expect(doc.querySelector('.callout-body .wikilink')?.getAttribute('data-title')).toBe(
+      'target note'
+    );
+  });
+
+  it('does not wrap the callout div in a paragraph', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('intro\n> [!note]\n> body\n\nafter'),
+      'text/html'
+    );
+    expect(doc.querySelector('.callout')).not.toBeNull();
+    expect(doc.querySelector('p .callout')).toBeNull();
+    expect(doc.body.textContent).toContain('intro');
+    expect(doc.body.textContent).toContain('after');
+  });
+
+  it('handles unknown types as callouts with their own class', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('> [!custom-type]\n> x'),
+      'text/html'
+    );
+    expect(doc.querySelector('.callout-custom-type')).not.toBeNull();
+    expect(doc.querySelector('.callout-title')?.textContent).toBe('Custom-type');
+  });
+
+  it('keeps plain blockquotes unchanged (regression)', () => {
+    const result = renderMarkdown('> just a quote\n> more');
+    expect(result).toContain('<blockquote>');
+    expect(result).not.toContain('callout');
+    expect(result).toContain('just a quote');
+  });
+
+  it('keeps list-item quotes unchanged', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('- > [!note] nested in list'),
+      'text/html'
+    );
+    expect(doc.querySelector('.callout')).toBeNull();
+  });
+
+  it('leaves callout markers inside code fences as literal code', () => {
+    const result = renderMarkdown('```md\n> [!note] stays literal\n```');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelector('.callout')).toBeNull();
+    expect(doc.querySelector('code')?.textContent).toContain('[!note]');
+  });
+
+  it('does not treat [!note<img …>] as a callout (XSS-safe)', () => {
+    const result = renderMarkdown('> [!note<img src=x onerror=alert(1)>]\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    // The marker charset is strict alnum+hyphen — this stays a blockquote.
+    expect(doc.querySelector('.callout')).toBeNull();
+    expect(doc.querySelector('blockquote')).not.toBeNull();
+    expect(result).not.toContain('onerror');
+  });
+
+  it('sanitizes markup injected through the callout title', () => {
+    const result = renderMarkdown('> [!note] <img src=x onerror=alert(1)>\n> body');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(result).not.toContain('onerror');
+    expect(doc.querySelector('.callout')).not.toBeNull();
+  });
+
+  it('sanitizes markup injected through the callout body', () => {
+    const result = renderMarkdown('> [!note]\n> <script>alert(1)</script> safe');
+    expect(result).not.toContain('<script>');
+    expect(result).toContain('safe');
   });
 });
 
@@ -326,5 +503,176 @@ describe('stripUploadAuth — keeps JWT out of saved markdown (#1279)', () => {
   it('leaves non-upload token params untouched', () => {
     const html = '<a href="https://x.test/page?token=keep">l</a>';
     expect(stripUploadAuth(html)).toBe(html);
+  });
+});
+
+describe('vaultFileUrl — vault-relative → /vault/files API URLs (#2495)', () => {
+  it('builds an API-origin URL for a vault-relative path', () => {
+    expect(vaultFileUrl('attachments/pic.png')).toBe(
+      'http://localhost:8000/vault/files/attachments/pic.png'
+    );
+  });
+
+  it('percent-encodes each path segment', () => {
+    expect(vaultFileUrl('My Folder/a file.png')).toBe(
+      'http://localhost:8000/vault/files/My%20Folder/a%20file.png'
+    );
+  });
+
+  it('does not double-encode already-encoded input', () => {
+    expect(vaultFileUrl('attachments/a%20file.png')).toBe(
+      'http://localhost:8000/vault/files/attachments/a%20file.png'
+    );
+  });
+});
+
+describe('renderMarkdown — Obsidian file embeds ![[file]] (#2495)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('renders ![[image.png]] as an <img> against /vault/files/', () => {
+    const out = renderMarkdown('![[attachments/pic.png]]');
+    expect(out).toContain('<img');
+    expect(out).toContain('/vault/files/attachments/pic.png');
+  });
+
+  it('renders a bare ![[pic.png]] against /vault/files/ (attachments dir resolution is server-side)', () => {
+    const out = renderMarkdown('![[pic.png]]');
+    expect(out).toContain('/vault/files/pic.png');
+  });
+
+  it('renders ![[doc.pdf]] as a download link, not an image', () => {
+    const out = renderMarkdown('![[attachments/doc.pdf]]');
+    expect(out).toContain('<a');
+    expect(out).toContain('/vault/files/attachments/doc.pdf');
+    expect(out).not.toContain('<img');
+  });
+
+  it('uses the alias as label for non-image embeds', () => {
+    const out = renderMarkdown('![[attachments/doc.pdf|the report]]');
+    expect(out).toContain('the report');
+  });
+
+  it('keeps ![[Note Title]] as a wikilink (note embeds are not file embeds)', () => {
+    const out = renderMarkdown('![[Some Note]]');
+    expect(out).toContain('class="wikilink"');
+    expect(out).not.toContain('/vault/files/');
+  });
+
+  it('keeps ![[note.md]] as a wikilink (.md targets are notes)', () => {
+    const out = renderMarkdown('![[some-note.md]]');
+    expect(out).toContain('class="wikilink"');
+    expect(out).not.toContain('/vault/files/');
+  });
+
+  it('escapes HTML injected via the embed alias', () => {
+    const out = renderMarkdown('![[pic.png|<img src=x onerror=alert(1)>]]');
+    // The alias lands fully escaped inside alt="…" — no second element or
+    // live onerror attribute materializes.
+    expect(out).not.toContain('onerror="');
+    expect(out.match(/<img/g)).toHaveLength(1);
+  });
+
+  it('appends the session token to vault-file embeds', () => {
+    localStorage.setItem('joidy_session', JSON.stringify({ token: 'jwt-v' }));
+    const out = renderMarkdown('![[attachments/pic.png]]');
+    expect(out).toContain('token=jwt-v');
+  });
+});
+
+describe('resolveVaultFileUrls — portable vault-relative references (#2495)', () => {
+  it('rewrites a relative img src to /vault/files/', () => {
+    expect(resolveVaultFileUrls('<img src="attachments/x.png">')).toBe(
+      '<img src="http://localhost:8000/vault/files/attachments/x.png">'
+    );
+  });
+
+  it('rewrites a relative href', () => {
+    expect(resolveVaultFileUrls('<a href="files/doc.pdf">d</a>')).toBe(
+      '<a href="http://localhost:8000/vault/files/files/doc.pdf">d</a>'
+    );
+  });
+
+  it('leaves absolute/scheme/protocol-relative/fragment URLs alone', () => {
+    for (const url of [
+      'https://example.com/x.png',
+      'http://example.com/x.png',
+      'mailto:a@b.c',
+      '/already/absolute.png',
+      '//cdn.example.com/x.png',
+      '#fragment',
+    ]) {
+      const html = `<img src="${url}">`;
+      expect(resolveVaultFileUrls(html)).toBe(html);
+    }
+  });
+
+  it('renderMarkdown resolves portable ![](attachments/x.png) embeds', () => {
+    const out = renderMarkdown('![pic](attachments/x.png)');
+    expect(out).toContain('/vault/files/attachments/x.png');
+  });
+
+  it('renderMarkdown gives vault embeds the auth token too', () => {
+    localStorage.setItem('joidy_session', JSON.stringify({ token: 'jwt-r' }));
+    const out = renderMarkdown('![pic](attachments/x.png)');
+    expect(out).toContain('/vault/files/attachments/x.png?token=jwt-r');
+  });
+});
+
+describe('stripVaultFileUrls — serializes portable markdown back (#2495)', () => {
+  it('turns /vault/files/ URLs back into vault-relative paths', () => {
+    expect(
+      stripVaultFileUrls('<img src="http://localhost:8000/vault/files/attachments/x.png">')
+    ).toBe('<img src="attachments/x.png">');
+  });
+
+  it('keeps percent-encoded segments', () => {
+    expect(stripVaultFileUrls('<img src="/vault/files/My%20Folder/a%20b.png">')).toBe(
+      '<img src="My%20Folder/a%20b.png">'
+    );
+  });
+
+  it('drops any residual query (auth material) with the URL', () => {
+    expect(
+      stripVaultFileUrls('<img src="/vault/files/attachments/x.png?token=secret">')
+    ).toBe('<img src="attachments/x.png">');
+  });
+
+  it('round-trips with vaultFileUrl', () => {
+    const rel = 'attachments/some pic.png';
+    const html = `<img src="${vaultFileUrl(rel)}">`;
+    expect(stripVaultFileUrls(html)).toBe('<img src="attachments/some%20pic.png">');
+  });
+
+  it('leaves foreign /vault/files/ hosts untouched', () => {
+    const html = '<img src="https://evil.example/vault/files/x.png">';
+    expect(stripVaultFileUrls(html)).toBe(html);
+  });
+});
+
+describe('authorizeUploadUrls/stripUploadAuth — /vault/files parity (#2495)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('appends the token to /vault/files/ URLs', () => {
+    localStorage.setItem('joidy_session', JSON.stringify({ token: 'jwt-vf' }));
+    const html = '<img src="/vault/files/attachments/x.png">';
+    expect(authorizeUploadUrls(html)).toBe(
+      '<img src="/vault/files/attachments/x.png?token=jwt-vf">'
+    );
+  });
+
+  it('does not leak the token to foreign /vault/files/ hosts', () => {
+    localStorage.setItem('joidy_session', JSON.stringify({ token: 'jwt-vf' }));
+    const html = '<img src="https://evil.example/vault/files/x.png">';
+    expect(authorizeUploadUrls(html)).toBe(html);
+  });
+
+  it('strips ?token= from /vault/files/ URLs', () => {
+    expect(stripUploadAuth('<img src="/vault/files/x.png?token=T">')).toBe(
+      '<img src="/vault/files/x.png">'
+    );
   });
 });
