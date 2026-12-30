@@ -1,0 +1,60 @@
+name: debug-appimage-verbose
+# Diagnostic: replicate the desktop-release Linux job but run `tauri build`
+# directly with --verbose so linuxdeploy's stderr is visible in the log
+# (tauri-action/bundler swallows it behind a bare "failed to run linuxdeploy").
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.19.0'
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libsoup-3.0-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            pkg-config \
+            build-essential
+
+      - name: Install desktop npm dependencies
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Build bundled native runtimes
+        run: python scripts/build_desktop_runtime.py
+
+      - name: Unsigned bundler config
+        run: |
+          printf '%s\n' \
+            '{' \
+            '  "bundle": {"createUpdaterArtifacts": false},' \
+            '  "plugins": {"updater": {"pubkey": ""}}' \
+            '}' > desktop/src-tauri/unsigned.json
+
+      - name: Build with verbose bundler output
+        working-directory: desktop
+        run: npm run tauri build -- --config src-tauri/unsigned.json --verbose
