@@ -9,6 +9,11 @@ import typer
 from .. import client as client_mod
 from .. import output
 from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
+from .contacts_cmd import contacts_app
+from .github_cmd import github_app
+from .gmail_cmd import gmail_app
+from .spotify_cmd import spotify_app
+from .strava_cmd import strava_app
 
 integrations_app = typer.Typer(
     help=(
@@ -289,3 +294,11 @@ def disconnect(
 
 
 integrations_app.command("ls", hidden=True)(list_integrations)
+
+# Data-plane sub-groups (#2308): connection lifecycle lives in the commands
+# above; these cover each provider's operational endpoints.
+integrations_app.add_typer(gmail_app, name="gmail")
+integrations_app.add_typer(github_app, name="github")
+integrations_app.add_typer(contacts_app, name="contacts")
+integrations_app.add_typer(strava_app, name="strava")
+integrations_app.add_typer(spotify_app, name="spotify")

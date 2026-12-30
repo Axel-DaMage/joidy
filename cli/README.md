@@ -69,7 +69,7 @@ export JOIDY_TOKEN=<jwt>
 | `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`), `setup-status`, `setup` |
 | `sync` | `status`, `conflicts`, `resolve`, `trigger` |
 | `gamification` | `status` (`stats`), `xp`, `history`, `ping`, `pomodoro`, `freeze`, `achievements`, `unlock` |
-| `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` |
+| `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` + data-plane sub-groups: `gmail` (accounts, account-edit, account-rm, labels, ls, get, send, attachment, archive, trash, untrash, mark-read, mark-unread, star, unstar, watch start/status/stop, history), `github` (user, repos, repo, orgs, org, org-repos, branches, issues, pulls, activity, repo-issues, issue, issue-new, issue-edit, issue-close, comments, comment, repo-pulls, commits, track, tracked, untrack, items, link-goal, unlink-goal, events, sync, init-repo, oauth-poll, scopes), `contacts` (groups, ls, get, new, edit, rm), `strava` (activities, activity, streams, athlete, stats, routes, sync), `spotify` (now, recent, top-artists, top-tracks, playlists, playlist, play, pause, next, previous) |
 | `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `init-repo`, `conditions` (`get`/`set`/`reset`), `gitignore` (`get`/`set`), `write-daily`, `write-objectives`, `write-skills`, `restore-goals`, `provision` |
 | `inbox` | `ls` (`list`), `triage` |
 | `ritual` | `today`, `shortlist`, `step`, `complete`, `plan`, `skip`, `close` |
@@ -79,9 +79,11 @@ export JOIDY_TOKEN=<jwt>
 | `mood` | `today`, `log` (`set`), `history`, `stats` |
 | `folders` | `ls` (`list`), `new` (`create`), `rm` (`delete`) |
 | `upload` | `image <file>`, `file <file>` (`--target uploads\|vault`, default `vault` → vault attachments dir) |
+| `push` | `vapid-key`, `subscribe` (`--endpoint/--p256dh/--auth` or `--file` with PushSubscription JSON), `unsubscribe`, `test --title --body` |
+| `metrics` | Prometheus exposition (`--output plain` for raw text; JSON mode wraps it as a string) |
 | `analytics` | `dashboard`, `overview`, `usage`, `stats`, `activity` |
 | `export` | `notes` (`--format markdown\|html\|zip`) |
-| `system` / top-level | `up`, `update`, `down`, `restart`, `sleep`, `wake`, `status`, `logs`, `pull`, `backup`, `restore`, `idle`, `doctor` |
+| `system` / top-level | `up`, `update`, `down`, `restart`, `sleep`, `wake`, `status`, `logs`, `pull`, `backup`, `restore`, `idle`, `doctor` + `system power` (`status`, `sleep`, `wake`, `shutdown` — the `/system/power` API, distinct from the `sleep`/`wake` stack passthroughs) |
 | meta | `commands`, `completion <bash\|zsh\|fish>`, `--commands-json` |
 
 ## Examples

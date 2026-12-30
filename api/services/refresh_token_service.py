@@ -15,6 +15,7 @@ from typing import cast
 
 from config import settings
 from models.refresh_token import RefreshToken
+from models.user import User
 from services.auth_service import create_refresh_token
 from sqlalchemy import delete, update
 from sqlalchemy.engine import CursorResult
@@ -45,18 +46,20 @@ def issue_refresh_token(
     user_id: int,
     username: str,
     family_id: str | None = None,
+    role: str = "admin",
 ) -> str:
     """Mint a refresh token and register its ``jti`` in ``refresh_tokens``.
 
     ``family_id=None`` starts a new family (login); passing the consumed
     token's family continues the rotation chain. The same ``jti``/``family``
     go into the JWT claims (``jti``/``fam``) and the row, so the database —
-    not the token — is the source of truth at redemption time.
+    not the token — is the source of truth at redemption time. ``role`` is
+    the account's users-table role (#2586).
     """
     jti = secrets.token_urlsafe(16)
     family = family_id or secrets.token_urlsafe(16)
     now = _now()
-    token = create_refresh_token(user_id, username, jti=jti, family_id=family)
+    token = create_refresh_token(user_id, username, jti=jti, family_id=family, role=role)
     db.add(
         RefreshToken(
             jti=jti,
@@ -98,7 +101,13 @@ def rotate_refresh_token(db: Session, jti: str) -> str:
     )
     if consumed.rowcount == 1:
         consumed_row = db.query(RefreshToken).filter_by(jti=jti).one()
-        return issue_refresh_token(db, consumed_row.user_id, consumed_row.username, consumed_row.family_id)
+        # The successor carries the account's *current* role from the users
+        # table — a role change propagates to rotated tokens instead of
+        # freezing at login time (#2586). No row → ``admin`` (the legacy
+        # single-user default).
+        user = db.get(User, consumed_row.user_id)
+        role = user.role.value if user is not None else "admin"
+        return issue_refresh_token(db, consumed_row.user_id, consumed_row.username, consumed_row.family_id, role=role)
 
     row = db.query(RefreshToken).filter_by(jti=jti).first()
     if row is None or row.revoked_at is not None:
