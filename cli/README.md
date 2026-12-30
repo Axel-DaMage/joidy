@@ -72,7 +72,7 @@ export JOIDY_TOKEN=<jwt>
 | `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` |
 | `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `init-repo`, `conditions` (`get`/`set`/`reset`), `gitignore` (`get`/`set`), `write-daily`, `write-objectives`, `write-skills`, `restore-goals` |
 | `inbox` | `ls` (`list`), `triage` |
-| `ritual` | `today`, `shortlist`, `step`, `complete`, `skip`, `close` |
+| `ritual` | `today`, `shortlist`, `step`, `complete`, `plan`, `skip`, `close` |
 | `focus` | `ls` (`list`), `start`, `event`, `finish`, `stats`, `rules` |
 | `calendar` | `ls` (`list`), `queue`, `new` (`create`), `edit`, `done`, `rm` (`delete`), `metrics` |
 | `planning` | `get`, `set` |
