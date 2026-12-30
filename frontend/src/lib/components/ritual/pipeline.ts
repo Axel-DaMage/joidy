@@ -43,6 +43,14 @@ export interface RitualContext {
   /** Any calendar integration connected → real calendar in locked mode
    * (#1812); otherwise the step degrades to ordering the chosen list. */
   calendarAvailable: boolean;
+  /** Goals still sitting in INBOX awaiting triage (#2512). `undefined` —
+   * headless contexts — reads as 0. */
+  goalInboxCount?: number;
+  /** `GET /goals` is reachable → the goals_review step can triage AND offer
+   * inline capture (#2512). `undefined` means "unknown → assume available";
+   * only an explicit `false` with an empty goal inbox auto-skips the step
+   * (nothing to review and creation off the table). */
+  goalsAvailable?: boolean;
   /** Chosen goal ids that already have a block today (timed or explicitly
    * all-day "no fixed time" — both are normal calendar tasks). */
   scheduledGoalIds: ReadonlySet<number>;
@@ -51,7 +59,7 @@ export interface RitualContext {
   /** Step ids with a UI implementation registered (the takeover fills this
    * from its component map). `undefined` — tests and headless callers —
    * means "every step renders". Steps whose component has not landed yet
-   * (sibling issue #2512 `goals_review`) auto-skip (#2511). */
+   * auto-skip (#2511). */
   implementedSteps?: ReadonlySet<RitualStepId>;
   /** Gmail integration probe (#2513): `true` only after the takeover's
    * status call reports a connected mailbox; explicit `false` auto-skips
@@ -178,13 +186,17 @@ export const RITUAL_STEPS: RitualStepDef[] = [
     canContinue: (ctx) => ctx.primaryGoalId !== null,
   },
   {
-    // 6 — orientation-first review of active goals (#2511 registers the id;
-    // sibling issue #2512 builds the component). The server step list can't
-    // gate ids it doesn't know, so applicability is the implementation gate
-    // alone until #2512 refines it.
+    // 6 — goal inbox triage + inline capture (#2512). Applicable whenever
+    // there is something to review OR capture is still on the table; it
+    // auto-skips only when the goal surface is entirely absent — no inbox
+    // goals AND creation declined (`GET /goals` unreachable). The server
+    // step list can't gate ids it doesn't know. `canContinue` never
+    // hard-blocks: creating is optional and triage defers like `empty`.
     id: 'goals_review',
     index: 6,
-    isApplicable: (ctx) => implemented('goals_review', ctx),
+    isApplicable: (ctx) =>
+      implemented('goals_review', ctx) &&
+      ((ctx.goalInboxCount ?? 0) > 0 || ctx.goalsAvailable !== false),
     canContinue: () => true,
   },
   {

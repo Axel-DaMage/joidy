@@ -3052,6 +3052,22 @@
         "vault_note": "Nota del vault"
       }
     },
+    "goalsReview": {
+      "activeTitle": "Metas activas",
+      "inboxLabel": "Bandeja de metas",
+      "createLabel": "Capturar una meta nueva",
+      "createPlaceholder": "Título de la meta…",
+      "temporalityLabel": "Horizonte",
+      "createAction": "Crear",
+      "createError": "No se pudo crear la meta.",
+      "activate": "Activar",
+      "snooze": "Posponer",
+      "dismiss": "Descartar",
+      "openEditor": "Editor",
+      "openEditorHint": "Abrir el editor completo en una pestaña nueva",
+      "allTriaged": "Bandeja de metas vacía. ¡Buen trabajo!",
+      "triageError": "No se pudo actualizar la meta."
+    },
     "launch": {
       "blocks": "Bloques agendados",
       "lights": "Tareas ligeras",
