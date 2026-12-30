@@ -90,5 +90,80 @@ class TestCheckI18n(unittest.TestCase):
         self.assertEqual(check_i18n.run_checks(self.root, baseline_file=baseline), 1)
 
 
+class TestLiteralAttrProse(unittest.TestCase):
+    """Check 3 (#2459): literal aria-label/title/placeholder prose."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.src = self.root / "frontend" / "src"
+        self.locales = self.root / "frontend" / "src" / "locales"
+        # Empty catalogs: keeps checks 1-2 green so failures isolate check 3.
+        _write_json(self.locales / "en" / "common.json", {})
+        _write_json(self.locales / "es" / "common.json", {})
+        self.allowlist = self.root / "scripts" / "i18n_attr_allowlist.txt"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _svelte(self, markup: str, rel: str = "x.svelte") -> None:
+        _write(self.src / rel, markup)
+
+    def _run(self) -> int:
+        return check_i18n.run_checks(
+            self.root,
+            baseline_file=self.root / "scripts" / "i18n_baseline.txt",
+            attr_allowlist_file=self.allowlist,
+        )
+
+    def test_literal_prose_is_flagged(self) -> None:
+        self._svelte('<button aria-label="Share note">x</button>')
+        findings = check_i18n.find_literal_attr_prose(self.src)
+        self.assertEqual(findings, [("x.svelte", 1, "aria-label", "Share note")])
+
+    def test_literal_prose_fails_gate(self) -> None:
+        self._svelte('<div title="Initialization progress"></div>')
+        self.assertEqual(self._run(), 1)
+
+    def test_technical_literals_pass(self) -> None:
+        self._svelte(
+            "<input"
+            ' title="STRAVA_CLIENT_ID"'
+            ' placeholder="https://api.example.com"'
+            ' aria-label="ghp_..."'
+            " />"
+            '<input placeholder="#RRGGBB" />'
+            '<input placeholder="0 - Inbox" />'
+            '<input placeholder="Objetivos" />'
+            '<input placeholder="projects/<project>/topics/<topic>" />'
+        )
+        self.assertEqual(check_i18n.find_literal_attr_prose(self.src), [])
+        self.assertEqual(self._run(), 0)
+
+    def test_interpolated_and_bound_values_pass(self) -> None:
+        self._svelte('<div title="{dynamic} value" aria-label="{$t(\'a.b\')} — {x}" placeholder={ph}></div>')
+        self.assertEqual(check_i18n.find_literal_attr_prose(self.src), [])
+
+    def test_suffix_attribute_names_ignored(self) -> None:
+        self._svelte('<Comp subtitle="Not An Aria Label" data-title="Skip me" />')
+        self.assertEqual(check_i18n.find_literal_attr_prose(self.src), [])
+
+    def test_allowlisted_literal_passes(self) -> None:
+        # Entity-encoded braces (&#123;&#123;date&#125;&#125;) are how the
+        # real SettingsVaultGitConditions.svelte writes "{{date}}" — the raw
+        # source has no '{', so the heuristic still flags it as prose.
+        self._svelte('<input placeholder="vault sync: &#123;&#123;date&#125;&#125;" />')
+        _write(
+            self.allowlist,
+            "attr x.svelte placeholder vault sync: &#123;&#123;date&#125;&#125;\n",
+        )
+        self.assertEqual(self._run(), 0)
+
+    def test_stale_allowlist_entry_fails(self) -> None:
+        self._svelte("<p>clean</p>")
+        _write(self.allowlist, "attr gone.svelte title Old prose\n")
+        self.assertEqual(self._run(), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

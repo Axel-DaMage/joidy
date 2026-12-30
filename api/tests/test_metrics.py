@@ -5,6 +5,22 @@ from types import SimpleNamespace
 from middleware.metrics import MetricsCollector, _route_roots
 
 
+def test_metrics_endpoint_reachable_without_jwt(client_no_auth):
+    """Prometheus scrapes /metrics without credentials — the endpoint must
+    answer 200 even when every other route would 401 (#2321). Same public
+    posture as ai-service (#406) and the worker metrics server; the trust
+    boundary is the internal compose network."""
+    resp = client_no_auth.get("/metrics")
+    assert resp.status_code == 200
+    assert "http_requests_total" in resp.text or "python_info" in resp.text
+
+
+def test_other_routes_still_require_jwt(client_no_auth):
+    """Making /metrics public must not weaken the rest of the API surface —
+    router-level auth stays on every other route (#2321)."""
+    assert client_no_auth.get("/notes/").status_code == 401
+
+
 def test_metrics_endpoint_returns_prometheus_format(client):
     """The /metrics endpoint should return Prometheus-compatible output."""
     resp = client.get("/metrics")

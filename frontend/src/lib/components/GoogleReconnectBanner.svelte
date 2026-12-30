@@ -100,7 +100,7 @@
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
-    transition: opacity var(--t-fast, 120ms);
+    transition: opacity var(--t-fast);
   }
   .google-reconnect-btn:hover:not(:disabled) {
     opacity: 0.88;

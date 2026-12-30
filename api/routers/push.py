@@ -4,7 +4,7 @@ from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException
 from models.push_subscription import PushSubscription
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from services.auth_service import get_current_user
 from services.push_service import send_push_to_user
 from services.url_security import URLValidationError, validate_public_https_url
@@ -12,10 +12,28 @@ from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/push", tags=["push"])
 
+# Bound subscription payloads (#2274): endpoints are URLs (~2 KiB max) and
+# real Web Push keys are ~100 bytes; anything far larger is abuse.
+MAX_ENDPOINT_LENGTH = 2048
+MAX_PUSH_KEYS = 16
+MAX_PUSH_KEY_LENGTH = 512
+
 
 class SubscriptionIn(BaseModel):
-    endpoint: str
+    endpoint: str = Field(max_length=MAX_ENDPOINT_LENGTH)
     keys: dict
+
+    @field_validator("keys")
+    @classmethod
+    def keys_are_bounded(cls, v: dict) -> dict:
+        if len(v) > MAX_PUSH_KEYS:
+            raise ValueError(f"keys cannot contain more than {MAX_PUSH_KEYS} entries")
+        for name, value in v.items():
+            if not isinstance(value, str):
+                raise ValueError("push subscription key values must be strings")
+            if len(value) > MAX_PUSH_KEY_LENGTH:
+                raise ValueError(f"push subscription key '{name}' exceeds {MAX_PUSH_KEY_LENGTH} chars")
+        return v
 
 
 class PushMessageIn(BaseModel):

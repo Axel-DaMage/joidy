@@ -33,6 +33,12 @@ MANAGED_HEADER = "joidy_managed: true"
 OBJECTIVES_DIR = "Objetivos"
 logger = logging.getLogger(__name__)
 
+# Batch bound for the bulk vault-write endpoints (#2275): ``write_objectives``
+# and ``write_skills`` used to hydrate whole tables and run one file write
+# per row on the request path. Rows beyond the cap are picked up by the next
+# scheduled/triggered write.
+_VAULT_WRITE_BATCH_LIMIT = 500
+
 _INVALID_FOLDER_CHARS = re.compile(r'[\\/:*?"<>|]')
 _DRIVE_ABSOLUTE = re.compile(r"^[A-Za-z]:[/\\]")
 _SECTION_BEGIN = re.compile(r"^<!-- joidy:begin id=([a-z0-9_-]+) -->$")
@@ -371,7 +377,7 @@ def update_goal_file(goal_id: int, title: str, content: str, metadata: dict) -> 
     if content:
         content_lines.append(f"\n{content}\n")
 
-    filepath.write_text("\n".join(content_lines), encoding="utf-8")
+    _atomic_write_text(filepath, "\n".join(content_lines))
     return filepath
 
 
@@ -404,8 +410,15 @@ def restore_goals_from_vault(db: Session) -> dict:
     pending_refs: list[tuple[int, dict]] = []
 
     for f in sorted(obj_dir.glob("*.md")):
-        content = f.read_text(encoding="utf-8")
-        parsed = _parse_goal_content(content)
+        try:
+            content = f.read_text(encoding="utf-8")
+            parsed = _parse_goal_content(content)
+        except Exception:
+            # Per-file isolation: one unreadable or non-UTF-8 file must not
+            # abort the whole restore — count it and keep going (#2351).
+            logger.warning("Skipping unreadable goal vault file: %s", f, exc_info=True)
+            failed += 1
+            continue
 
         if not parsed.get("joidy_managed"):
             continue
@@ -760,7 +773,9 @@ def write_objectives(db: Session) -> bool:
     if not obj_dir:
         return False
 
-    goals = db.query(Goal).order_by(Goal.created_at.desc()).all()
+    # Bounded batch (#2275): most recent goals first; a vault with more
+    # goals than the cap writes the rest on the next pass.
+    goals = db.query(Goal).order_by(Goal.created_at.desc()).limit(_VAULT_WRITE_BATCH_LIMIT).all()
     for goal in goals:
         write_goal_file(db, goal, obj_dir)
     # #1583 — ``write_goal_file`` only assigns ``source_path`` in-memory;
@@ -807,7 +822,7 @@ def write_goal_file(db: Session, goal: Goal, obj_dir: Path) -> Path | None:
     if goal.description:
         content_lines.append(f"\n{goal.description}\n")
 
-    filepath.write_text("\n".join(content_lines), encoding="utf-8")
+    _atomic_write_text(filepath, "\n".join(content_lines))
 
     goal.source_path = goal_file_source_path(filepath)
     return filepath
@@ -829,8 +844,17 @@ def write_skills(db: Session) -> bool:
         return False
     filepath = skills_dir / "skills.md"
 
-    skills = db.query(Skill).filter(Skill.level != "locked").order_by(Skill.note_count.desc()).all()
-    tags = {t.id: t for t in db.query(Tag).all()}
+    # Bounded batch (#2275): top skills by note count, and only the tags the
+    # tree actually renders — previously this hydrated the whole Tag table.
+    skills = (
+        db.query(Skill)
+        .filter(Skill.level != "locked")
+        .order_by(Skill.note_count.desc())
+        .limit(_VAULT_WRITE_BATCH_LIMIT)
+        .all()
+    )
+    tag_ids = {skill.tag_id for skill in skills}
+    tags = {t.id: t for t in db.query(Tag).filter(Tag.id.in_(tag_ids)).all()} if tag_ids else {}
 
     lines = []
     root_skills = [s for s in skills if tags.get(s.tag_id) and tags[s.tag_id].parent_id is None]

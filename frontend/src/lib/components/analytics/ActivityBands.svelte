@@ -137,7 +137,7 @@
     border-radius: 3px;
     background: color-mix(in srgb, var(--xp) 55%, transparent);
     transform-origin: left;
-    animation: band-grow 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: m-grow-x var(--t-grow) both;
     animation-delay: calc(var(--i) * 70ms);
   }
   .chart-empty {
@@ -147,14 +147,6 @@
     justify-content: center;
     color: var(--text-muted);
     font-size: 12px;
-  }
-  @keyframes band-grow {
-    from {
-      transform: scaleX(0);
-    }
-    to {
-      transform: scaleX(1);
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     .band-fill {

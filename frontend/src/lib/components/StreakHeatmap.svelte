@@ -236,7 +236,7 @@
     {#each cells as cell, i (cell.key)}
       <button
         class={['day-cell', { out: !cell.inMonth, checked: cell.checked, failed: cell.failed, today: cell.isToday, target: cell.isTarget, selected: cell.isSelected }]}
-        in:popIn={{ delay: staggerDelay(i, { step: 8, max: 340 }), duration: 300 }}
+        in:popIn={{ delay: staggerDelay(i, { step: 8, max: 340 }) }}
         onclick={() => selectDay(cell.key)}
         title={cellLabel(cell)}
         aria-label={cellLabel(cell)}

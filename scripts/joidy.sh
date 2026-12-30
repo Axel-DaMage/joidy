@@ -40,12 +40,24 @@
 
 set -e
 
-# Colors
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+# Colors — emitted only on a real terminal and when NO_COLOR is unset
+# (CLI parity rule #1825; pipes and agents must never see ANSI escapes, #2367).
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  RED='\033[0;31m'
+  GREEN='\033[0;32m'
+  YELLOW='\033[0;33m'
+  BLUE='\033[0;34m'
+  NC='\033[0m' # No Color
+else
+  RED=''
+  GREEN=''
+  YELLOW=''
+  BLUE=''
+  NC=''
+fi
+
+# Exit codes (CLI contract — cli/README.md): usage errors exit 2, not 1.
+EXIT_USAGE=2
 
 print_status() {
   echo -e "${BLUE}[$(date +%H:%M:%S)]${NC} $1"
@@ -61,6 +73,21 @@ print_warn() {
 
 print_err() {
   echo -e "${RED}✗${NC} $1"
+}
+
+# Usage errors go to stderr and exit 2 per the CLI contract (cli/README.md),
+# so agents never confuse them with generic failures or parse them as output.
+die_usage() {
+  print_err "$1" >&2
+  [ -n "${2:-}" ] && echo "  Usage: $2" >&2
+  exit "$EXIT_USAGE"
+}
+
+no_extra_args() {
+  # $1 = command name; every remaining arg is unexpected → usage error.
+  local name="$1"
+  shift
+  [ "$#" -eq 0 ] || die_usage "Unknown argument for 'joidy $name': $1" "joidy $name"
 }
 
 # Resolve project directory.
@@ -122,6 +149,75 @@ case "${1:-help}" in
     ;;
 esac
 
+# ─── .env write serialization (#2350) ─────────────────────────────
+# Two processes mutate .env: this CLI (bootstrap secrets, GID/socket
+# persistence) and the API's write_env() (POST /config, /config/setup, OAuth
+# token persistence — api/services/env_file.py). The api container receives
+# ./.env as a SINGLE-FILE bind mount at /app/.env, so a sibling ./.env.lock on
+# the host is a different inode from the container's /app/.env.lock and can
+# never serialize host↔container writes — the .env inode itself is the only
+# lock target both sides share, and write_env() flocks it too. Acquisition
+# order is fixed everywhere: .env.lock first, then .env — no deadlock.
+#
+# Two consequences of that design:
+#   * Mutations MUST stay in place (envfile_sed / printf >> below): a
+#     temp+rename (sed -i) swaps the inode — the container keeps the orphaned
+#     mount and every later write_env() lands where the host never reads it.
+#   * The sibling "<env>.lock" is still created (0600, next to .env): it
+#     serializes against an API running OUTSIDE Docker and any host-side
+#     writer honoring the convention.
+# Reads never take either lock, so `joidy status`/`logs` are never delayed.
+# flock(1) is util-linux (absent on macOS): degrade to unlocked writes with a
+# one-time warning rather than breaking the CLI.
+ENV_LOCK_WAIT=30 # seconds to wait for a held lock before proceeding unlocked
+
+env_lock_acquire() {
+  # $1 = env file to serialize on (defaults to $ENV_FILE). Re-entrant-safe:
+  # each fd is taken at most once per process and released on exit anyway.
+  local target="${1:-${ENV_FILE:-}}"
+  local lock_file
+  [ -n "$target" ] || return 0
+  if ! command -v flock >/dev/null 2>&1; then
+    if [ -z "${ENV_LOCK_WARNED:-}" ]; then
+      ENV_LOCK_WARNED=1
+      print_warn "flock(1) not found — .env writes are not serialized against the API"
+    fi
+    return 0
+  fi
+  lock_file="${target}.lock"
+  if [ -z "${ENV_LOCK_FD_HELD:-}" ]; then
+    # Create the sibling lock 0600 when missing; never delete+recreate an
+    # existing one — that would strand every process holding the old inode.
+    if [ ! -e "$lock_file" ]; then
+      (umask 077; : >>"$lock_file") 2>/dev/null || true
+    fi
+    chmod 600 "$lock_file" 2>/dev/null || true
+    # NOTE: the { ...; } group matters — a bare `exec N<>file 2>/dev/null`
+    # would redirect the WHOLE script's stderr to /dev/null permanently
+    # (exec with only redirections applies them to the shell itself).
+    if { exec 9<>"$lock_file"; } 2>/dev/null || { exec 9<"$lock_file"; } 2>/dev/null; then
+      ENV_LOCK_FD_HELD=1
+      flock -x -w "$ENV_LOCK_WAIT" 9 2>/dev/null \
+        || print_warn "Timed out waiting for $lock_file — continuing unlocked"
+    fi
+  fi
+  if [ -z "${ENV_INODE_FD_HELD:-}" ] && [ -e "$target" ]; then
+    if { exec 8<>"$target"; } 2>/dev/null || { exec 8<"$target"; } 2>/dev/null; then
+      ENV_INODE_FD_HELD=1
+      flock -x -w "$ENV_LOCK_WAIT" 8 2>/dev/null \
+        || print_warn "Timed out waiting for $target — continuing unlocked"
+    fi
+  fi
+  return 0
+}
+
+env_lock_release() {
+  # Closing the fds releases the flocks; safe with nothing held.
+  { exec 9>&-; exec 9<&-; exec 8>&-; exec 8<&-; } 2>/dev/null || true
+  ENV_LOCK_FD_HELD=""
+  ENV_INODE_FD_HELD=""
+}
+
 # ─── .env bootstrap ───────────────────────────────────────────────
 # Bootstrap tiers (#1556): commands that drive the stack get the full
 # bootstrap, which may create .env from .env.example, generate missing
@@ -159,7 +255,10 @@ if [ "$BOOTSTRAP_MODE" != "none" ]; then
     ENV_FILE_ARG=(--env-file "$ENV_FILE")
   elif [ "$BOOTSTRAP_MODE" = "full" ] && [ -f "$PROJECT_DIR/.env.example" ]; then
     if [ -w "$PROJECT_DIR" ]; then
-      # Project dir is writable (git clone) — create .env there
+      # Project dir is writable (git clone) — create .env there. The lock is
+      # taken before the cp so a concurrent write_env() can't be clobbered
+      # by the fresh file (the .env inode lock engages once the file exists).
+      env_lock_acquire "$PROJECT_DIR/.env"
       cp -- "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"
       ENV_FILE="$PROJECT_DIR/.env"
       print_status "Created .env from .env.example"
@@ -167,6 +266,7 @@ if [ "$BOOTSTRAP_MODE" != "none" ]; then
       # Project dir is read-only (AUR install) — use user config dir
       mkdir -p -- "$CONFIG_DIR_JOIDY"
       ENV_FILE="$CONFIG_DIR_JOIDY/.env"
+      env_lock_acquire "$ENV_FILE"
       cp -- "$PROJECT_DIR/.env.example" "$ENV_FILE"
       print_status "Created .env in $CONFIG_DIR_JOIDY (project dir is read-only)"
       ENV_FILE_ARG=(--env-file "$ENV_FILE")
@@ -179,6 +279,38 @@ fi
 # arguments end-to-end.
 dc() { "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"; }
 
+# Bounded dc() for non-interactive calls: a wedged container engine makes a
+# plain `dc` block forever, so calls that must terminate wrap it in a
+# deadline (#2349). `timeout` kills the engine client only — in-container
+# processes are untouched. Same degradation ladder as remote_image_digest:
+# coreutils `timeout` → gtimeout (macOS coreutils) → unbounded when neither
+# exists. $1 is the deadline in seconds (non-numeric → 60s fallback).
+dc_timed() {
+  local budget="$1"; shift
+  case "$budget" in ''|*[!0-9]*) budget=60 ;; esac
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$budget" "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then
+    gtimeout "$budget" "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"
+  else
+    "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"
+  fi
+}
+
+# Bounded compose probe (ps, pg_isready, count queries) with a clear message
+# when the deadline hits: exit 124 → "engine not responding" and 1 for the
+# caller; any other status propagates unmodified (#2349).
+# JOIDY_DC_PROBE_TIMEOUT overrides the default 15s budget.
+dc_probe() {
+  local budget="${JOIDY_DC_PROBE_TIMEOUT:-15}" rc=0
+  dc_timed "$budget" "$@" || rc=$?
+  if [ "$rc" -eq 124 ]; then
+    print_err "Timed out after ${budget}s waiting for the container engine — is the Docker daemon responsive?" >&2
+    return 1
+  fi
+  return "$rc"
+}
+
 # ─── Power management flag (#1278) ────────────────────────────────
 # Resolved once here: env var → .env → default off. When true, `joidy up` adds
 # the docker-compose.power.yml overlay (mounts the engine socket into api) and
@@ -187,7 +319,7 @@ dc() { "${DOCKER_CMD[@]}" "${ENV_FILE_ARG[@]}" "$@"; }
 # container engine (see SECURITY.md § "Gestión de energía").
 POWER_MGMT_ENABLED="${POWER_MANAGEMENT_ENABLED:-}"
 if [ -z "$POWER_MGMT_ENABLED" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-  POWER_MGMT_ENABLED=$(grep -E '^POWER_MANAGEMENT_ENABLED=' "$ENV_FILE" | head -1 | cut -d'=' -f2-)
+  POWER_MGMT_ENABLED=$(grep -E '^POWER_MANAGEMENT_ENABLED=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
 fi
 [ "$POWER_MGMT_ENABLED" = "true" ] || POWER_MGMT_ENABLED="false"
 
@@ -202,19 +334,39 @@ generate_secret() {
   fi
 }
 
+# Rewrite $1 through a sed program read from stdin, IN PLACE — never via
+# temp+rename. `sed -i` would swap the inode the api container bind-mounts at
+# /app/.env: the container keeps the orphaned inode (writes the host never
+# sees) and the flock on $ENV_FILE would be stranded on it (#2350). The
+# result is filtered through a temp file so a sed failure never leaves a
+# truncated .env; callers hold env_lock_acquire while this runs.
+envfile_sed() {
+  local file="$1" tmp rc
+  tmp=$(mktemp "${TMPDIR:-/tmp}/joidy-env.XXXXXX") || return 1
+  if sed -f - "$file" >"$tmp"; then
+    if cat -- "$tmp" >"$file"; then rc=0; else rc=1; fi
+  else
+    rc=1
+  fi
+  rm -f -- "$tmp"
+  return "$rc"
+}
+
 # Replace `KEY=...` (optionally commented) in the env file WITHOUT putting the
 # secret on the process argv — `sed -i "s|...|KEY=${SECRET}|"` exposes the
 # value in /proc/<pid>/cmdline and `ps` for anyone on the host while it runs
 # (#1332). The sed program is fed through stdin instead.
 envfile_set_secret() {
   local key="$1" value="$2" file="$3"
-  printf 's|^#\\?%s=.*|%s=%s|\n' "$key" "$key" "$value" | sed -i -f - "$file"
+  printf 's|^#\\?%s=.*|%s=%s|\n' "$key" "$key" "$value" | envfile_sed "$file"
 }
 
 if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+  # Serialize the whole check-then-mutate block against write_env() (#2350).
+  env_lock_acquire "$ENV_FILE"
   CHANGED=0
   # POSTGRES_PASSWORD
-  PG_PW=$(grep -E '^POSTGRES_PASSWORD=' "$ENV_FILE" | cut -d'=' -f2-)
+  PG_PW=$(grep -E '^POSTGRES_PASSWORD=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$PG_PW" ]; then
     NEW_PW=$(generate_secret 24)
     envfile_set_secret POSTGRES_PASSWORD "$NEW_PW" "$ENV_FILE"
@@ -222,7 +374,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     CHANGED=1
   fi
   # SECRET_KEY
-  SK=$(grep -E '^SECRET_KEY=' "$ENV_FILE" | cut -d'=' -f2-)
+  SK=$(grep -E '^SECRET_KEY=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$SK" ] || [ "$SK" = "change_this_to_a_random_secret_key" ]; then
     NEW_SK=$(generate_secret 32)
     envfile_set_secret SECRET_KEY "$NEW_SK" "$ENV_FILE"
@@ -232,7 +384,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   # INTERNAL_SECRET — shared secret for API → ai-service auth (#1277).
   # .env files predating #1277 have no INTERNAL_SECRET line at all, so append
   # it when missing instead of relying on sed substitution alone.
-  IS=$(grep -E '^INTERNAL_SECRET=' "$ENV_FILE" | cut -d'=' -f2-)
+  IS=$(grep -E '^INTERNAL_SECRET=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$IS" ]; then
     NEW_IS=$(generate_secret 32)
     if grep -qE '^#?INTERNAL_SECRET=' "$ENV_FILE"; then
@@ -244,7 +396,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     CHANGED=1
   fi
   # GRAFANA_ADMIN_PASSWORD
-  GRAFANA_PW=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' "$ENV_FILE" | cut -d'=' -f2-)
+  GRAFANA_PW=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$GRAFANA_PW" ]; then
     NEW_GRAFANA_PW=$(generate_secret 24)
     envfile_set_secret GRAFANA_ADMIN_PASSWORD "$NEW_GRAFANA_PW" "$ENV_FILE"
@@ -252,7 +404,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     CHANGED=1
   fi
   # INTERNAL_API_TOKEN — dedicated service credential for worker (#1275)
-  IAT=$(grep -E '^INTERNAL_API_TOKEN=' "$ENV_FILE" | cut -d'=' -f2-)
+  IAT=$(grep -E '^INTERNAL_API_TOKEN=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -z "$IAT" ]; then
     NEW_IAT=$(generate_secret 32)
     if grep -qE '^INTERNAL_API_TOKEN=' "$ENV_FILE"; then
@@ -315,9 +467,9 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   # Skip for Podman: rootless containers already have socket access via UID
   # mapping, so no group_add is needed for access (see the Podman section).
   if [ "$POWER_MGMT_ENABLED" = "true" ] && [ "$CONTAINER_ENGINE" != "podman" ]; then
-    DOCKER_GID_CURRENT=$(grep -E '^DOCKER_GID=' "$ENV_FILE" | cut -d'=' -f2-)
+    DOCKER_GID_CURRENT=$(grep -E '^DOCKER_GID=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
     if [ -z "$DOCKER_GID_CURRENT" ]; then
-      DOCKER_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | cut -d'=' -f2-)
+      DOCKER_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
       [ -z "$DOCKER_SOCK" ] && DOCKER_SOCK="/var/run/docker.sock"
       DETECTED_GID=""
       if [ -S "$DOCKER_SOCK" ]; then
@@ -325,7 +477,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
       fi
       if [ -n "$DETECTED_GID" ]; then
         if grep -qE '^#?DOCKER_GID=' "$ENV_FILE"; then
-          sed -i "s|^#\?DOCKER_GID=.*|DOCKER_GID=${DETECTED_GID}|" "$ENV_FILE"
+          printf 's|^#\\?DOCKER_GID=.*|DOCKER_GID=%s|\n' "$DETECTED_GID" | envfile_sed "$ENV_FILE"
         else
           printf '\nDOCKER_GID=%s\n' "$DETECTED_GID" >>"$ENV_FILE"
         fi
@@ -345,7 +497,7 @@ fi
 # so compose receives an absolute path. The raw value is kept in .env so the
 # UI always shows the clean ~/... form the user typed.
 if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-  VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | head -1 | cut -d'=' -f2-)
+  VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -n "$VAULT_RAW" ]; then
     VAULT_EXPANDED="$VAULT_RAW"
     # Expand leading ~/ or bare ~ to $HOME. The strip pattern must escape the
@@ -417,10 +569,10 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ "$CONTAINER_ENGINE" = "podman" ]; then
     fi
     # Ensure the env file has the Podman socket path for compose
     if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-      CURRENT_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | cut -d'=' -f2-)
+      CURRENT_SOCK=$(grep -E '^DOCKER_SOCK_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
       if [ "$CURRENT_SOCK" != "$PODMAN_SOCK" ]; then
         if grep -qE '^#?DOCKER_SOCK_PATH=' "$ENV_FILE"; then
-          sed -i "s|^#\?DOCKER_SOCK_PATH=.*|DOCKER_SOCK_PATH=${PODMAN_SOCK}|" "$ENV_FILE"
+          printf 's|^#\\?DOCKER_SOCK_PATH=.*|DOCKER_SOCK_PATH=%s|\n' "$PODMAN_SOCK" | envfile_sed "$ENV_FILE"
         else
           printf '\nDOCKER_SOCK_PATH=%s\n' "$PODMAN_SOCK" >>"$ENV_FILE"
         fi
@@ -450,6 +602,10 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
     fi
   fi
 fi
+
+# All .env mutations for this invocation are done — release the flock before
+# compose runs so a long `docker compose up` never stalls an API write.
+env_lock_release
 
 # Detect the LAN IP address (exclude loopback, docker, virbr, etc.)
 get_lan_ip() {
@@ -499,12 +655,16 @@ print_access_url() {
 PROFILE_ARGS=()
 profile_args() {
   PROFILE_ARGS=()
-  if [ -n "$ENV_FILE" ] && grep -q '^AI_SERVICE_ENABLED=true' "$ENV_FILE" 2>/dev/null; then
+  local ai_flag=""
+  if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+    ai_flag=$(grep -E '^AI_SERVICE_ENABLED=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-)
+  fi
+  if [ "$ai_flag" = "true" ]; then
     PROFILE_ARGS+=(--profile ai)
   fi
   local backup_flag=""
   if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-    backup_flag=$(grep -E '^BACKUP_ENABLED=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d'=' -f2-)
+    backup_flag=$(grep -E '^BACKUP_ENABLED=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-)
   fi
   if [ "$backup_flag" != "false" ]; then
     PROFILE_ARGS+=(--profile backup)
@@ -533,13 +693,14 @@ power_compose_args() {
 # by our own compose project's containers are reused (idempotent). If no free
 # port is found, abort without running `compose up`.
 
-# Read a setting: env var → .env file → default.
+# Read a setting: env var → .env file → default. tail -1 resolves the last
+# KEY= line, matching env_file.read_env()'s last-wins semantics (#2374).
 read_setting() {
   local var="$1" default="$2" val=""
   if [ -n "${!var:-}" ]; then
     val="${!var}"
   elif [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-    val=$(grep -E "^${var}=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d'=' -f2-)
+    val=$(grep -E "^${var}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-)
   fi
   [ -z "$val" ] && val="$default"
   echo "$val"
@@ -607,6 +768,18 @@ resolve_ports() {
   local api_def frontend_def
   api_def=$(read_port API_PORT 8000)
   frontend_def=$(read_port FRONTEND_PORT 3000)
+
+  # Validate before any arithmetic (#2358): a non-numeric value (API_PORT=abc
+  # resolves to 0 in $((...)); "80 00" is an arithmetic syntax error that
+  # aborts mid-`up` under set -e) must die here with a clear message.
+  case "$api_def" in ''|*[!0-9]*)
+    print_err "Invalid API_PORT '$api_def' — must be a numeric port (e.g. 8000)."
+    exit 1 ;;
+  esac
+  case "$frontend_def" in ''|*[!0-9]*)
+    print_err "Invalid FRONTEND_PORT '$frontend_def' — must be a numeric port (e.g. 3000)."
+    exit 1 ;;
+  esac
 
   RESOLVED_PORTS=()
   local api frontend
@@ -738,7 +911,11 @@ maybe_update_images() {
   [ "${#outdated_images[@]}" -gt 0 ] || return 0
 
   local should_pull=1
-  if [ -t 0 ]; then
+  if [ "${JOIDY_YES:-0}" = "1" ]; then
+    # --yes / -y mapped by the joidy CLI wrapper (#2367): confirmation prompts
+    # are auto-accepted — pull without asking.
+    print_status "Auto-accepting image pull (JOIDY_YES/--yes)."
+  elif [ -t 0 ]; then
     local reply=""
     printf "Pull updated images now? [Y/n] "
     read -r reply || reply="n"
@@ -797,19 +974,27 @@ wait_for_postgres() {
 
 # Probe TCP password auth exactly as api/ai-service do (-h 127.0.0.1 forces
 # the md5/scram path; the local socket is `trust` and would always succeed).
+# The password is piped into the exec over stdin — never placed on argv:
+# `env PGPASSWORD=…` on the command line would leak it into host
+# ps/`/proc/*/cmdline` (#2373). printf is a shell builtin, so the writer side
+# of the pipe spawns no process carrying it either; the `sh -c` script text
+# and psql's argv inside the container stay secret-free (a container
+# process's argv is also host-visible).
 postgres_auth_ok() {
   local pg_user pg_db pg_pw
   pg_user=$(read_setting POSTGRES_USER joidy)
   pg_db=$(read_setting POSTGRES_DB joidy)
   pg_pw=$(read_setting POSTGRES_PASSWORD "")
   [ -n "$pg_pw" ] || return 0
-  dc exec -T postgres env PGPASSWORD="$pg_pw" \
-    psql -h 127.0.0.1 -U "$pg_user" -d "$pg_db" -tAc "SELECT 1" >/dev/null 2>&1
+  printf '%s' "$pg_pw" | dc exec -T postgres \
+    sh -c 'PGPASSWORD=$(cat); export PGPASSWORD; psql -h 127.0.0.1 -U "$1" -d "$2" -tAc "SELECT 1"' \
+    sh "$pg_user" "$pg_db" >/dev/null 2>&1
 }
 
-# Repair: ALTER USER over the local trust socket, then re-probe. The password
-# is embedded in the SQL statement, never on argv beyond the psql -c argument
-# inside the container — single quotes are doubled per SQL literal rules.
+# Repair: ALTER USER over the local trust socket, then re-probe. The SQL —
+# password literal included — is fed to psql on stdin (-f -) instead of a
+# `-c` argument, so it never appears on the host-side argv of the exec or
+# the psql process (#2373); single quotes are doubled per SQL literal rules.
 repair_postgres_auth() {
   local pg_user pg_db pg_pw esc_pw
   pg_user=$(read_setting POSTGRES_USER joidy)
@@ -817,15 +1002,15 @@ repair_postgres_auth() {
   pg_pw=$(read_setting POSTGRES_PASSWORD "")
   [ -n "$pg_pw" ] || return 0
   esc_pw=${pg_pw//\'/\'\'}
-  if dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -q \
-      -c "ALTER USER \"$pg_user\" WITH PASSWORD '$esc_pw'" >/dev/null 2>&1 \
+  if printf 'ALTER USER "%s" WITH PASSWORD '\''%s'\'';\n' "$pg_user" "$esc_pw" \
+      | dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -q -f - >/dev/null 2>&1 \
     && postgres_auth_ok; then
     print_ok "POSTGRES_PASSWORD drift repaired (ALTER USER $pg_user) — services can connect now"
     return 0
   fi
   print_err "POSTGRES_PASSWORD auto-repair failed — apply it manually:"
-  echo "  docker exec ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db \\"
-  echo "    -c \"ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD from $ENV_FILE>'\""
+  echo "  docker exec -it ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db"
+  echo "    then run: ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD from $ENV_FILE>';"
   return 1
 }
 
@@ -856,6 +1041,25 @@ compose_up_stack() {
   elif [ "$POWER_MGMT_ENABLED" = "true" ]; then
     print_warn "POWER_MANAGEMENT_ENABLED=true but docker-compose.power.yml not found in $PROJECT_DIR"
     print_warn "The socket will NOT be mounted and Settings → Servicios will show Docker as unavailable."
+  fi
+  # Vault bind-mount guard (#2260): Docker auto-creates missing host paths as
+  # root-owned directory trees — a typo'd OBSIDIAN_VAULT_PATH would fabricate
+  # e.g. ~/Documentos/... instead of using the real vault. The guard resolves
+  # ~, falls back to the internal vault for placeholder values (including a
+  # placeholder pointing at an empty dir Docker already fabricated), and
+  # aborts on an explicit-but-missing path after listing detected vault
+  # candidates. Missing script = packaging bug, not fatal.
+  local vault_guard="$SCRIPT_DIR/vault_path_guard.sh"
+  if [ -f "$vault_guard" ]; then
+    local vault_host_path
+    if ! vault_host_path=$(bash "$vault_guard" "${VAULT_RAW:-${OBSIDIAN_VAULT_PATH:-}}" "$JOIDY_DATA_DIR/vault"); then
+      return 1
+    fi
+    if [ -n "$vault_host_path" ]; then
+      export OBSIDIAN_VAULT_PATH="$vault_host_path"
+    fi
+  else
+    print_warn "vault_path_guard.sh not found next to joidy.sh — skipping vault path check"
   fi
   dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d "$@"
   heal_postgres_auth
@@ -964,15 +1168,38 @@ cmd_restart() {
 }
 
 cmd_status() {
+  local arg json=0
+  for arg in "$@"; do
+    case "$arg" in
+      --json) json=1 ;;
+      *) die_usage "Unknown option: $arg" "joidy status [--json]" ;;
+    esac
+  done
+  if [ "$json" = "1" ]; then
+    # One JSON object per line, matching `docker compose ps --format json`;
+    # the joidy CLI wrapper collects these into a JSON array for agents.
+    # Bounded: a wedged daemon must fail, not hang the caller (#2349).
+    dc_probe ps --format json || return 1
+    return 0
+  fi
   print_status "Joidy service status:"
   echo ""
-  dc ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc ps
+  # Both the --format listing and the plain-ps fallback are bounded — a wedged
+  # daemon fails fast instead of hanging `joidy status` forever (#2349).
+  dc_probe ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc_probe ps
 }
 
 cmd_logs() {
-  local svc="${1:-}"
-  if [ -n "$svc" ]; then
-    dc logs -f -- "$svc"
+  # Args are service names only — anything starting with '-' would have been
+  # silently treated as a service name before (#2367); report a usage error.
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      -*) die_usage "Unknown option: $arg" "joidy logs [service ...]" ;;
+    esac
+  done
+  if [ "$#" -gt 0 ]; then
+    dc logs -f -- "$@"
   else
     dc logs -f
   fi
@@ -1212,7 +1439,13 @@ cmd_idle_run() {
         idle_do_sleep "$hibernate_db"
       fi
     fi
-    sleep "$poll_s" || true
+    # Foreground `sleep` would delay the TERM/INT trap until it returns —
+    # `joidy idle disable` and systemd stop then wait out the whole poll
+    # interval before escalating to kill -9. Run it in the background so
+    # `wait` is interrupted and the trap fires immediately (#2358; same
+    # idiom as db_backup_loop.sh's sleep_interruptible).
+    sleep "$poll_s" &
+    wait "$!" 2>/dev/null || true
   done
 }
 
@@ -1221,7 +1454,7 @@ cmd_idle_enable() {
   for arg in "$@"; do
     case "$arg" in
       --idle-hibernate-db) hibernate_db=1 ;;
-      *) print_err "Unknown option: $arg"; return 1 ;;
+      *) die_usage "Unknown option: $arg" "joidy idle enable [--idle-hibernate-db]" ;;
     esac
   done
   mkdir -p -- "$IDLE_STATE_DIR"
@@ -1311,16 +1544,14 @@ cmd_idle_status() {
 
 cmd_idle() {
   local sub="${1:-status}"
+  [ "$#" -gt 0 ] && shift
   case "$sub" in
-    enable)  shift; cmd_idle_enable "$@" ;;
-    disable) cmd_idle_disable ;;
-    status)  cmd_idle_status ;;
-    run)     cmd_idle_run ;;  # foreground loop — used by enable/systemd
-    *)
-      print_err "Unknown idle subcommand: $sub"
-      echo "  Usage: joidy idle enable [--idle-hibernate-db] | disable | status" >&2
-      exit 1
-      ;;
+    enable)  cmd_idle_enable "$@" ;;
+    disable) no_extra_args "idle disable" "$@"; cmd_idle_disable ;;
+    status)  no_extra_args "idle status" "$@";  cmd_idle_status ;;
+    run)     no_extra_args "idle run" "$@";     cmd_idle_run ;;  # foreground loop — used by enable/systemd
+    *) die_usage "Unknown idle subcommand: $sub" \
+         "joidy idle enable [--idle-hibernate-db] | disable | status" ;;
   esac
 }
 
@@ -1335,10 +1566,17 @@ backup_dir() {
 }
 
 pg_ready_or_fail() {
-  local pg_user pg_db
+  local pg_user pg_db rc=0
   pg_user=$(read_setting POSTGRES_USER joidy)
   pg_db=$(read_setting POSTGRES_DB joidy)
-  if ! dc exec -T postgres pg_isready -U "$pg_user" -d "$pg_db" >/dev/null 2>&1; then
+  # Bounded probe (#2349): a wedged engine reports a timeout instead of
+  # hanging `joidy backup|restore` on `compose exec` forever.
+  dc_timed "${JOIDY_DC_PROBE_TIMEOUT:-15}" exec -T postgres \
+    pg_isready -U "$pg_user" -d "$pg_db" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq 124 ]; then
+    print_err "Timed out after ${JOIDY_DC_PROBE_TIMEOUT:-15}s waiting for the container engine — is the Docker daemon responsive?"
+    exit 1
+  elif [ "$rc" -ne 0 ]; then
     print_err "The 'postgres' service is not running — start it first (joidy up or make dev)."
     exit 1
   fi
@@ -1346,7 +1584,7 @@ pg_ready_or_fail() {
 
 cmd_backup() {
   pg_ready_or_fail
-  local pg_user pg_db dir file ts
+  local pg_user pg_db dir file ts dump_rc=0
   pg_user=$(read_setting POSTGRES_USER joidy)
   pg_db=$(read_setting POSTGRES_DB joidy)
   dir=$(backup_dir)
@@ -1373,22 +1611,34 @@ cmd_backup() {
   # makes the archive owner-only from creation — dumps contain the full DB
   # contents, including secrets (#1281). With BACKUP_ENCRYPTION_KEY set the
   # dump stream is piped through openssl AES-256-CBC so plaintext never
-  # touches disk (#1286).
+  # touches disk (#1286); pipefail in that subshell propagates pg_dump's
+  # exit status past openssl's so a failed dump can't encrypt+archive a
+  # truncated stream as a valid .enc (#2371).
   if [ "$encrypt" -eq 1 ]; then
-    if (umask 077; dc exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" \
+    if (umask 077; set -o pipefail; dc_timed "${JOIDY_BACKUP_TIMEOUT:-300}" exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" \
       | BACKUP_ENCRYPTION_KEY="$enc_key" openssl enc -aes-256-cbc -pbkdf2 -salt \
         -pass env:BACKUP_ENCRYPTION_KEY > "$file.tmp"); then
       mv -- "$file.tmp" "$file"
     else
+      dump_rc=$?
       rm -f -- "$file.tmp"
-      print_err "pg_dump/encryption failed"
+      if [ "$dump_rc" -eq 124 ]; then
+        print_err "pg_dump timed out after ${JOIDY_BACKUP_TIMEOUT:-300}s — is the Docker daemon responsive?"
+      else
+        print_err "pg_dump/encryption failed"
+      fi
       exit 1
     fi
-  elif (umask 077; dc exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" > "$file.tmp"); then
+  elif (umask 077; dc_timed "${JOIDY_BACKUP_TIMEOUT:-300}" exec -T postgres pg_dump -Fc -U "$pg_user" -d "$pg_db" > "$file.tmp"); then
     mv -- "$file.tmp" "$file"
   else
+    dump_rc=$?
     rm -f -- "$file.tmp"
-    print_err "pg_dump failed"
+    if [ "$dump_rc" -eq 124 ]; then
+      print_err "pg_dump timed out after ${JOIDY_BACKUP_TIMEOUT:-300}s — is the Docker daemon responsive?"
+    else
+      print_err "pg_dump failed"
+    fi
     exit 1
   fi
   print_ok "Backup written: $file ($(du -h -- "$file" | cut -f1))"
@@ -1413,12 +1663,17 @@ cmd_restore() {
   for arg in "$@"; do
     case "$arg" in
       --force|-f) force=1 ;;
-      *) [ -z "$file" ] && file="$arg" ;;
+      -*) die_usage "Unknown option: $arg" "joidy restore <file.dump> [--force]" ;;
+      *) [ -n "$file" ] && die_usage "Unexpected extra argument: $arg" \
+           "joidy restore <file.dump> [--force]"
+         file="$arg" ;;
     esac
   done
+  # --yes / -y from the joidy CLI wrapper maps to the same overwrite
+  # confirmation as --force (#2367).
+  [ "${JOIDY_YES:-0}" = "1" ] && force=1
   if [ -z "$file" ]; then
-    print_err "Usage: joidy restore <file.dump> [--force]"
-    exit 1
+    die_usage "Missing backup file" "joidy restore <file.dump> [--force]"
   fi
   if [ ! -f "$file" ]; then
     print_err "Backup file not found: $file"
@@ -1455,20 +1710,48 @@ cmd_restore() {
     exit 1
   fi
   pg_ready_or_fail
-  local pg_user pg_db n_tables
+  local pg_user pg_db n_tables probe_ok=1
   pg_user=$(read_setting POSTGRES_USER joidy)
   pg_db=$(read_setting POSTGRES_DB joidy)
-  n_tables=$(dc exec -T postgres psql -U "$pg_user" -d "$pg_db" -tAc \
-    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>/dev/null || echo "")
-  if [ -n "$n_tables" ] && [ "$n_tables" -gt 0 ] && [ "$force" -ne 1 ]; then
-    print_err "Database '$pg_db' is live ($n_tables tables) — refusing to overwrite without --force."
-    echo "  The restore runs pg_restore --clean, which drops existing objects first."
-    echo "  To proceed:  joidy restore $display_name --force"
-    exit 1
+  # The probe's exit status must distinguish "DB is empty" from "count
+  # unknown". A probe failure (auth, transient container error) previously
+  # produced an empty n_tables that skipped the guard entirely — failing
+  # *open* exactly when the DB is unreachable/sick and a mistaken
+  # `pg_restore --clean` is most destructive (#2371). Only an explicit
+  # numeric count clears the guard; --force bypasses it as before.
+  n_tables=$(dc_timed "${JOIDY_DC_PROBE_TIMEOUT:-15}" exec -T postgres psql -U "$pg_user" -d "$pg_db" -tAc \
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" 2>/dev/null) || probe_ok=0
+  case "$n_tables" in ''|*[!0-9]*) probe_ok=0 ;; esac
+  if [ "$force" -ne 1 ]; then
+    if [ "$probe_ok" -ne 1 ]; then
+      print_err "Could not verify that '$pg_db' is empty (table-count probe failed) — refusing to restore without --force."
+      echo "  The restore runs pg_restore --clean, which drops existing objects first."
+      echo "  To proceed anyway:  joidy restore $display_name --force"
+      exit 1
+    elif [ "$n_tables" -gt 0 ]; then
+      print_err "Database '$pg_db' is live ($n_tables tables) — refusing to overwrite without --force."
+      echo "  The restore runs pg_restore --clean, which drops existing objects first."
+      echo "  To proceed:  joidy restore $display_name --force"
+      exit 1
+    fi
   fi
   print_status "Restoring $display_name → '$pg_db'"
-  cat -- "$file" | dc exec -T postgres \
-    pg_restore -U "$pg_user" -d "$pg_db" --clean --if-exists --no-owner --no-privileges
+  # --single-transaction wraps the restore in one transaction so a mid-restore
+  # failure rolls back instead of leaving a half-restored, --clean-torn DB
+  # (#2371). It is only incompatible with -j, which we do not use. The engine
+  # call is bounded (#2349): on the deadline `timeout` kills the client and a
+  # wedged daemon fails with a clear message instead of hanging forever.
+  local restore_rc=0
+  cat -- "$file" | dc_timed "${JOIDY_RESTORE_TIMEOUT:-300}" exec -T postgres \
+    pg_restore -U "$pg_user" -d "$pg_db" --clean --if-exists --no-owner \
+    --no-privileges --single-transaction || restore_rc=$?
+  if [ "$restore_rc" -eq 124 ]; then
+    print_err "pg_restore timed out after ${JOIDY_RESTORE_TIMEOUT:-300}s — is the Docker daemon responsive?"
+    exit 1
+  elif [ "$restore_rc" -ne 0 ]; then
+    print_err "pg_restore failed"
+    exit 1
+  fi
   print_ok "Restore complete."
   print_warn "Restart the services so they pick up the restored state: joidy restart"
 }
@@ -1485,14 +1768,30 @@ DOCTOR_JSON=0
 DOCTOR_FAILED=0
 DOCTOR_RESULTS=()
 
+# Escape a string for embedding inside a JSON string literal: backslashes and
+# quotes first, then the named control escapes \n \r \t, then strip any other
+# control characters (<0x20, DEL) that JSON forbids raw. A detail carrying a
+# newline or tab (an env path, find output with odd filenames) must not
+# produce unparseable output for agent consumers (#2358).
+json_escape() {
+  local s="$1"
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  s=${s//$'\t'/\\t}
+  s=$(printf '%s' "$s" | tr -d '\000-\010\013\014\016-\037\177')
+  printf '%s' "$s"
+}
+
 doctor_check() {
   # $1 name, $2 status(ok|warn|fail), $3 detail, $4 fix hint (optional)
   local name="$1" status="$2" detail="$3" fix="${4:-}"
   [ "$status" = "fail" ] && DOCTOR_FAILED=1
   if [ "$DOCTOR_JSON" = "1" ]; then
     local d f
-    d=${detail//\\/\\\\}; d=${d//\"/\\\"}
-    f=${fix//\\/\\\\}; f=${f//\"/\\\"}
+    d=$(json_escape "$detail")
+    f=$(json_escape "$fix")
     DOCTOR_RESULTS+=("{\"check\":\"$name\",\"status\":\"$status\",\"detail\":\"$d\",\"fix\":\"$f\"}")
     return 0
   fi
@@ -1513,7 +1812,7 @@ cmd_doctor() {
   for arg in "$@"; do
     case "$arg" in
       --json) DOCTOR_JSON=1 ;;
-      *) print_err "Unknown option: $arg"; echo "  Usage: joidy doctor [--json]" >&2; exit 1 ;;
+      *) die_usage "Unknown option: $arg" "joidy doctor [--json]" ;;
     esac
   done
 
@@ -1556,7 +1855,7 @@ cmd_doctor() {
       doctor_check postgres-auth ok "env drift detected and auto-repaired (ALTER USER $pg_user)"
     else
       doctor_check postgres-auth fail "password auth rejected for '$pg_user' and auto-repair failed" \
-        "docker exec ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db -c \"ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD>'\""
+        "docker exec -it ${COMPOSE_PROJECT}-postgres-1 psql -U $pg_user -d $pg_db — then: ALTER USER $pg_user WITH PASSWORD '<POSTGRES_PASSWORD>';"
     fi
   else
     doctor_check postgres-auth warn "postgres container not running — auth probe skipped" \
@@ -1697,6 +1996,13 @@ files are written as *.dump.enc and `joidy restore` decrypts them with the
 same key (#1286). Dumps are plaintext otherwise — see SECURITY.md.
 Verify backups end-to-end with: make backup-verify
 
+Engine timeouts (#2349): non-interactive docker/compose calls in the
+status/backup/restore paths run under a deadline so a wedged daemon fails
+with a clear message instead of hanging forever. Budgets (seconds):
+JOIDY_DC_PROBE_TIMEOUT (default 15 — readiness/status/table-count probes),
+JOIDY_BACKUP_TIMEOUT and JOIDY_RESTORE_TIMEOUT (default 300 — pg_dump /
+pg_restore). Without coreutils `timeout` or `gtimeout`, calls run unbounded.
+
 Power management (Settings → Servicios): DISABLED by default (#1278).
 Set POWER_MANAGEMENT_ENABLED=true in .env and `joidy up` mounts the engine
 socket into the API via docker-compose.power.yml (DOCKER_GID auto-detected
@@ -1723,25 +2029,27 @@ HELP
 }
 
 # Main
+# Commands that take no arguments reject extras with a usage error (exit 2,
+# #2367) — previously they were silently ignored.
 case "${1:-help}" in
-  up)       cmd_up ;;
-  update)   cmd_update ;;
-  down)     cmd_down ;;
-  sleep)    cmd_sleep ;;
-  wake)     cmd_wake ;;
-  restart)  cmd_restart ;;
-  status)   cmd_status ;;
-  pull)     cmd_pull ;;
-  logs)     cmd_logs "${2:-}" ;;
+  up)       shift; no_extra_args up "$@";      cmd_up ;;
+  update)   shift; no_extra_args update "$@";  cmd_update ;;
+  down)     shift; no_extra_args down "$@";    cmd_down ;;
+  sleep)    shift; no_extra_args sleep "$@";   cmd_sleep ;;
+  wake)     shift; no_extra_args wake "$@";    cmd_wake ;;
+  restart)  shift; no_extra_args restart "$@"; cmd_restart ;;
+  status)   shift; cmd_status "$@" ;;
+  pull)     shift; no_extra_args pull "$@";    cmd_pull ;;
+  logs)     shift; cmd_logs "$@" ;;
   idle)     shift; cmd_idle "$@" ;;
-  backup)   cmd_backup ;;
+  backup)   shift; no_extra_args backup "$@";  cmd_backup ;;
   restore)  shift; cmd_restore "$@" ;;
   doctor)   shift; cmd_doctor "$@" ;;
   help|--help|-h) cmd_help ;;
   *)
-    print_err "Unknown command: $1"
-    echo ""
-    cmd_help
-    exit 1
+    print_err "Unknown command: $1" >&2
+    echo "" >&2
+    cmd_help >&2
+    exit "$EXIT_USAGE"
     ;;
 esac

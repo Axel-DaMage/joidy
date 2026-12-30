@@ -11,11 +11,16 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 import pytest
-from fastapi import HTTPException
 from models.config import SystemConfig
 from models.daily_session import DailySession
 from models.goal import Goal, GoalState
 from services import ritual_service
+from services.exceptions import (
+    RitualFutureDayCloseError,
+    RitualPlanGoalNotFound,
+    RitualPlanGoalNotPlannable,
+    RitualSessionNotFound,
+)
 from services.timezone_utils import get_ritual_day
 from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
@@ -247,15 +252,15 @@ class TestSkipAndComplete:
         }
 
     def test_complete_rejects_missing_goal(self, db_session):
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(RitualPlanGoalNotFound) as exc:
             ritual_service.complete_startup(db_session, USER, 999999, [], [])
-        assert exc.value.status_code == 422
+        assert "999999" in exc.value.detail
 
     def test_complete_rejects_terminal_goal(self, db_session):
         goal = self._goal(db_session, "Done", state=GoalState.COMPLETED)
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(RitualPlanGoalNotPlannable) as exc:
             ritual_service.complete_startup(db_session, USER, goal.id, [], [])
-        assert exc.value.status_code == 422
+        assert "not plannable" in exc.value.detail
 
     def test_skip_after_completed_is_noop(self, db_session):
         goal = self._goal(db_session)
@@ -299,14 +304,14 @@ class TestClose:
         assert session.close_mode == "auto"
 
     def test_close_future_day_rejected(self, db_session):
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(RitualFutureDayCloseError) as exc:
             ritual_service.close_session(db_session, USER, day=_today() + timedelta(days=1))
-        assert exc.value.status_code == 422
+        assert exc.value.detail == "Cannot close a future ritual day"
 
     def test_close_missing_past_day_404(self, db_session):
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(RitualSessionNotFound) as exc:
             ritual_service.close_session(db_session, USER, day=_today() - timedelta(days=5))
-        assert exc.value.status_code == 404
+        assert exc.value.detail == "No ritual session for that day"
 
 
 class TestAutoClose:

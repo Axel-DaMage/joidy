@@ -28,6 +28,25 @@ Two defect classes recur in the frontend's locale catalogs:
    frontend-check) — deliberately not duplicated here so the two gates
    cannot drift.
 
+3. **Literal attribute prose** (#2459) — ``aria-label`` / ``title`` /
+   ``placeholder`` values hardcoded in ``.svelte`` templates (the class
+   migrated to locale keys in #2290). The gate flags values that look like
+   prose: they start with a letter, contain whitespace (multi-word), and
+   have at least one lowercase letter. That heuristic deliberately passes
+   the technical literals found across the settings panels — single-word
+   format examples (``ghp_...``, ``AIzaSy...``, ``#RRGGBB``, URLs,
+   ``projects/<project>/topics/<topic>``), ALL-CAPS token lists
+   (``title="STRAVA_CLIENT_ID · …"``), values starting with a digit or
+   symbol (``0 - Inbox``, ``#c8a96e``) and anything Svelte-interpolated
+   (``title="{x} · {y}"``).
+
+   Prose-looking literals that must STAY literal (backend-mirroring
+   defaults like ``placeholder="vault sync: {{date}}"`` in
+   SettingsVaultGitConditions.svelte, matching api/routers/vault.py) are
+   pinned in ``scripts/i18n_attr_allowlist.txt``. The allowlist follows the
+   ratchet convention: a stale entry (the literal was edited away) fails
+   the gate — remove the line when the literal goes away.
+
 Usage:
     python3 scripts/check_i18n.py            # run all checks (CI gate)
     python3 scripts/check_i18n.py --update   # tighten scripts/i18n_baseline.txt
@@ -44,6 +63,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 LOCALES_DIR = REPO_ROOT / "frontend" / "src" / "locales"
 SRC_DIR = REPO_ROOT / "frontend" / "src"
 BASELINE_FILE = REPO_ROOT / "scripts" / "i18n_baseline.txt"
+ATTR_ALLOWLIST_FILE = REPO_ROOT / "scripts" / "i18n_attr_allowlist.txt"
 
 BASELINE_HEADER = """\
 # SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
@@ -74,6 +94,68 @@ TPL_PREFIX_RE = re.compile(r"""[`'"]([A-Za-z_][\w-]*(?:\.[\w-]*)+)\$\{""")
 # Concatenated prefix: 'items.' + kind / 'a.range' + n → same capture rule.
 CONCAT_PREFIX_RE = re.compile(r"""[`'"]([A-Za-z_][\w-]*(?:\.[\w-]*)+)[`'"]\s*\+""")
 
+# aria-label/title/placeholder="…" in .svelte markup — double or single
+# quoted. The (?<![\w-]) guard keeps suffix names (`subtitle=`,
+# `data-title=`) out; `="…{x}…"` interpolated values are filtered later.
+ATTR_VALUE_RE = re.compile(
+    r"""(?<![\w-])(aria-label|title|placeholder)\s*=\s*"([^"]*)"|"""
+    r"""(?<![\w-])(aria-label|title|placeholder)\s*=\s*'([^']*)'""",
+    re.DOTALL,
+)
+
+
+def _attr_value_is_prose(value: str) -> bool:
+    """Heuristic (#2459): flag attribute values that read as prose.
+
+    Prose = starts with a letter, is multi-word (has whitespace) and
+    contains a lowercase letter. Everything else is treated as a technical
+    literal: format examples (single tokens like ``ghp_...`` or URLs),
+    digit/symbol-led values (``0 - Inbox``, ``#RRGGBB``), ALL-CAPS env-var
+    lists (``STRAVA_CLIENT_ID · …``) and Svelte-interpolated ``{…}`` values.
+    """
+    v = value.strip()
+    if not v or "{" in v:
+        return False
+    if not v[0].isalpha():  # must start with a letter
+        return False
+    if not re.search(r"\s", v):  # single-token values are IDs/format examples
+        return False
+    return bool(re.search(r"[a-z]", v))  # ALL-CAPS lists are technical
+
+
+def find_literal_attr_prose(
+    src_dir: Path = SRC_DIR,
+) -> list[tuple[str, int, str, str]]:
+    """(rel_path, line, attribute, value) for prose-looking literal values."""
+    findings: list[tuple[str, int, str, str]] = []
+    for path in sorted(src_dir.rglob("*.svelte")):
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for m in ATTR_VALUE_RE.finditer(text):
+            attr = m.group(1) or m.group(3)
+            value = m.group(2) if m.group(2) is not None else m.group(4)
+            if not _attr_value_is_prose(value):
+                continue
+            line = text[: m.start()].count("\n") + 1
+            findings.append((str(path.relative_to(src_dir)), line, attr, value))
+    return findings
+
+
+def _read_attr_allowlist(path: Path) -> set[tuple[str, str, str]]:
+    """(rel_path, attribute, exact value) triples from the allowlist file."""
+    entries: set[tuple[str, str, str]] = set()
+    if not path.exists():
+        return entries
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 3)
+        if len(parts) == 4 and parts[0] == "attr":
+            entries.add((parts[1], parts[2], parts[3]))
+    return entries
+
 
 def _flatten(data: object, prefix: str = "") -> set[str]:
     if not isinstance(data, dict):
@@ -95,9 +177,7 @@ def _catalogs(locales_dir: Path) -> dict[str, dict[str, dict[str, object]]]:
         return catalogs
     for locale_dir in sorted(p for p in locales_dir.iterdir() if p.is_dir()):
         for json_file in sorted(locale_dir.glob("*.json")):
-            catalogs.setdefault(json_file.name, {})[locale_dir.name] = json.loads(
-                json_file.read_text(encoding="utf-8")
-            )
+            catalogs.setdefault(json_file.name, {})[locale_dir.name] = json.loads(json_file.read_text(encoding="utf-8"))
     return catalogs
 
 
@@ -185,8 +265,12 @@ def run_checks(
     repo_root: Path = REPO_ROOT,
     baseline_file: Path | None = None,
     update: bool = False,
+    attr_allowlist_file: Path | None = None,
 ) -> int:
     baseline_path = baseline_file if baseline_file is not None else repo_root / "scripts" / "i18n_baseline.txt"
+    attr_allowlist_path = (
+        attr_allowlist_file if attr_allowlist_file is not None else repo_root / "scripts" / "i18n_attr_allowlist.txt"
+    )
     failures: list[str] = []
 
     # Check 1: cross-locale key parity (strict, zero debt).
@@ -197,7 +281,10 @@ def run_checks(
         print(f"PASS  locale key parity: identical key sets across {n_locales} catalog(s)")
 
     # Check 2: orphan keys under the baseline ratchet.
-    live = {f"orphan {k}" for k in sorted(find_orphans(repo_root / "frontend" / "src" / "locales", repo_root / "frontend" / "src"))}
+    live = {
+        f"orphan {k}"
+        for k in sorted(find_orphans(repo_root / "frontend" / "src" / "locales", repo_root / "frontend" / "src"))
+    }
     baseline = _read_baseline(baseline_path)
     grown = sorted(live - baseline)
     shrunk = sorted(baseline - live)
@@ -217,8 +304,7 @@ def run_checks(
 
     for entry in grown:
         failures.append(
-            f"NEW orphan locale key ({entry}) — reference it in src/ or delete it "
-            "from every locale catalog"
+            f"NEW orphan locale key ({entry}) — reference it in src/ or delete it from every locale catalog"
         )
     if shrunk:
         failures.append(
@@ -227,8 +313,35 @@ def run_checks(
             " — tighten the ratchet: python3 scripts/check_i18n.py --update"
         )
     if not grown and not shrunk:
+        print(f"PASS  orphan keys: 0 new, {len(baseline)} baselined in scripts/i18n_baseline.txt")
+
+    # Check 3: literal prose in aria-label/title/placeholder attributes,
+    # minus the allowlisted technical literals.
+    attr_live = find_literal_attr_prose(repo_root / "frontend" / "src")
+    live_keys = {(rel, attr, value) for rel, _line, attr, value in attr_live}
+    attr_allowlist = _read_attr_allowlist(attr_allowlist_path)
+    flagged = [f for f in attr_live if (f[0], f[2], f[3]) not in attr_allowlist]
+    stale_attrs = sorted(attr_allowlist - live_keys)
+
+    for rel, line, attr, value in flagged:
+        failures.append(
+            f'literal {attr} prose in {rel}:{line} ("{value}") — move it to a '
+            "locale key or pin a justified exception in "
+            "scripts/i18n_attr_allowlist.txt"
+        )
+    if stale_attrs:
+        failures.append(
+            f"scripts/i18n_attr_allowlist.txt is STALE — {len(stale_attrs)} "
+            f"entr{'y' if len(stale_attrs) == 1 else 'ies'} no longer match a "
+            "live literal ("
+            + ", ".join(f"{a[0]} {a[1]}" for a in stale_attrs[:5])
+            + ("…" if len(stale_attrs) > 5 else "")
+            + ") — remove the line(s)"
+        )
+    if not flagged and not stale_attrs:
         print(
-            f"PASS  orphan keys: 0 new, {len(baseline)} baselined in scripts/i18n_baseline.txt"
+            f"PASS  attribute literals: no literal aria-label/title/placeholder "
+            f"prose ({len(attr_allowlist)} technical literal(s) allowlisted)"
         )
 
     for failure in failures:

@@ -77,7 +77,7 @@
     display: flex;
     align-items: center;
     gap: var(--s3);
-    animation: rd-in 0.4s ease both;
+    animation: rd-in var(--t-fade) both;
     animation-delay: calc(var(--i) * 40ms);
   }
   .rd-date {

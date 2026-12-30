@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 import shutil
@@ -10,6 +11,8 @@ from services.vault_paths import (
     get_effective_vault_path,
     resolve_confined_source_path,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/folders", tags=["folders"])
 
@@ -94,7 +97,8 @@ def list_folders(user: dict = Depends(get_current_user)) -> Any:
     try:
         folders = _list_vault_folders(vault)
         return {"folders": folders}
-    except Exception:
+    except Exception:  # noqa: BLE001 — filesystem failures surface as a logged 500
+        logger.exception("Failed to list folders")
         raise HTTPException(status_code=500, detail="Failed to list folders")
 
 
@@ -115,7 +119,8 @@ def create_folder(
     try:
         os.makedirs(full_path, exist_ok=True)
         return {"status": "ok", "path": folder.path}
-    except Exception:
+    except Exception:  # noqa: BLE001 — filesystem failures surface as a logged 500
+        logger.exception("Failed to create folder %s", folder.path)
         raise HTTPException(status_code=500, detail="Failed to create folder")
 
 
@@ -141,5 +146,6 @@ def delete_folder(
     try:
         shutil.rmtree(full_path)
         return {"status": "ok"}
-    except Exception:
+    except Exception:  # noqa: BLE001 — filesystem failures surface as a logged 500
+        logger.exception("Failed to delete folder %s", path)
         raise HTTPException(status_code=500, detail="Failed to delete folder")

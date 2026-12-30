@@ -7,7 +7,9 @@ dev stack, the Docker install, or a remote instance.
 
 from __future__ import annotations
 
+import time
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -40,6 +42,34 @@ _STATUS_EXIT = {
 }
 
 
+_LOCALHOST_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+# Transient-transport retry (#2358): only idempotent methods are retried — a
+# POST/PUT/PATCH/DELETE may have been applied before the connection dropped,
+# so replaying it is unsafe. ConnectError/ReadError/RemoteProtocolError cover
+# "connection reset / api container restarted mid-request"; timeouts keep
+# their dedicated error path and are not retried.
+_IDEMPOTENT_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_RETRYABLE_ERRORS = (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError)
+_RETRY_DELAYS = (0.2, 0.5)  # seconds; up to 3 attempts total
+
+
+def _warn_plain_http_token(base_url: str, token: str | None) -> None:
+    """Warn when a bearer token would travel to a remote host over plaintext HTTP."""
+    if not token:
+        return
+    parsed = urlparse(base_url)
+    if parsed.scheme != "http":
+        return
+    host = (parsed.hostname or "").lower()
+    if host in _LOCALHOST_HOSTS or host.endswith(".localhost"):
+        return
+    output.warn(
+        f"sending bearer token to {base_url} over plaintext HTTP — "
+        "credentials are exposed on the wire; use an https:// --api-url"
+    )
+
+
 class ApiClient:
     def __init__(
         self,
@@ -47,11 +77,15 @@ class ApiClient:
         token: str | None = None,
         *,
         timeout: float = 15.0,
+        verify: bool | str = True,
         transport: httpx.BaseTransport | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.token = token
-        self._http = httpx.Client(base_url=self.base_url, timeout=timeout, transport=transport)
+        self._http = httpx.Client(base_url=self.base_url, timeout=timeout, verify=verify, transport=transport)
+        if verify is False:
+            output.warn("TLS certificate verification disabled — traffic is not authenticated")
+        _warn_plain_http_token(self.base_url, self.token)
 
     def request(
         self,
@@ -67,8 +101,18 @@ class ApiClient:
         req_kwargs: dict[str, Any] = {"params": params, "json": body, "headers": headers}
         if timeout is not None:
             req_kwargs["timeout"] = timeout
+        delays = _RETRY_DELAYS if method.upper() in _IDEMPOTENT_METHODS else ()
         try:
-            response = self._http.request(method, path, **req_kwargs)
+            attempt = 0
+            while True:
+                try:
+                    response = self._http.request(method, path, **req_kwargs)
+                    break
+                except _RETRYABLE_ERRORS:
+                    if attempt >= len(delays):
+                        raise
+                    time.sleep(delays[attempt])
+                    attempt += 1
         except httpx.TimeoutException:
             raise ApiError(
                 f"request to {self.base_url} timed out",
@@ -101,7 +145,6 @@ class ApiClient:
         hint: str | None = None
         if code == EXIT_AUTH:
             hint = "run `joidy auth login` or set JOIDY_TOKEN"
-            message += f" — {hint}"
         elif code == EXIT_NOT_FOUND:
             hint = "Verify the resource ID or path exists."
         elif code == EXIT_SERVER:
@@ -127,7 +170,12 @@ def create(api_url: str | None = None, token: str | None = None) -> ApiClient:
     """Build a client from flag > env > stored config resolution order."""
     url = config.get_api_url(api_url)
     resolved_token, _source = config.get_token(token)
-    return ApiClient(url, resolved_token)
+    return ApiClient(
+        url,
+        resolved_token,
+        timeout=config.get_timeout(),
+        verify=config.get_tls_verify(),
+    )
 
 
 def call(client: ApiClient, method: str, path: str, **kwargs: Any) -> Any:

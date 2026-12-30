@@ -3,9 +3,10 @@
 
 <script lang="ts">
   import { api, type NoteShare } from '$lib/api';
-  import { Share2, Copy, Check, Trash2, X } from '$lib/icons';
+  import { Copy, Check, Trash2 } from '$lib/icons';
   import { showNotification } from '$lib/stores/gamification';
-  import { backdropIn, dialogIn } from '$lib/utils/motion';
+  import { t } from 'svelte-i18n';
+  import ModalDialog from './ModalDialog.svelte';
 
   interface Props {
     open: boolean;
@@ -40,7 +41,7 @@
       const res = await api.notes.listShares(noteId);
       shares = res.shares;
     } catch (e) {
-      showNotification(e instanceof Error ? e.message : 'Error loading shares', 'error');
+      showNotification(e instanceof Error ? e.message : $t('noteShare.loadError'), 'error');
     } finally {
       loading = false;
     }
@@ -62,9 +63,9 @@
       });
       shares = [created, ...shares];
       newLabel = '';
-      showNotification('Share link created', 'success');
+      showNotification($t('noteShare.created'), 'success');
     } catch (e) {
-      showNotification(e instanceof Error ? e.message : 'Error creating share link', 'error');
+      showNotification(e instanceof Error ? e.message : $t('noteShare.createError'), 'error');
     } finally {
       creating = false;
     }
@@ -76,7 +77,7 @@
       const updated = await api.notes.updateShare(noteId, share.id, { role });
       shares = shares.map((s) => (s.id === share.id ? updated : s));
     } catch (e) {
-      showNotification(e instanceof Error ? e.message : 'Error updating role', 'error');
+      showNotification(e instanceof Error ? e.message : $t('noteShare.updateRoleError'), 'error');
     }
   }
 
@@ -85,9 +86,9 @@
     try {
       await api.notes.deleteShare(noteId, share.id);
       shares = shares.filter((s) => s.id !== share.id);
-      showNotification('Share link revoked', 'success');
+      showNotification($t('noteShare.revoked'), 'success');
     } catch (e) {
-      showNotification(e instanceof Error ? e.message : 'Error revoking share link', 'error');
+      showNotification(e instanceof Error ? e.message : $t('noteShare.revokeError'), 'error');
     }
   }
 
@@ -103,153 +104,95 @@
       showNotification(url, 'info');
     }
   }
-
-  function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && open) {
-      onClose();
-    }
-  }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<ModalDialog
+  {open}
+  title={$t('noteShare.title', { values: { title: noteTitle || $t('noteShare.untitled') } })}
+  size="md"
+  {onClose}
+>
+  <div class="share-body">
+    <div class="create-row">
+      <input
+        class="text-input"
+        type="text"
+        bind:value={newLabel}
+        placeholder={$t('noteShare.labelPlaceholder')}
+        aria-label={$t('noteShare.labelAria')}
+      />
+      <select class="role-select" bind:value={newRole} aria-label={$t('noteShare.roleAria')}>
+        <option value="editor">{$t('noteShare.roleEditor')}</option>
+        <option value="viewer">{$t('noteShare.roleViewer')}</option>
+      </select>
+      <button
+        class="primary-btn"
+        type="button"
+        disabled={creating || !noteId}
+        onclick={handleCreate}
+      >
+        {$t('noteShare.createLink')}
+      </button>
+    </div>
 
-{#if open}
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="share-backdrop" transition:backdropIn onclick={onClose}>
-    <div
-      class="share-dialog"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Share note"
-      tabindex="-1"
-      transition:dialogIn
-      onclick={(e) => e.stopPropagation()}
-    >
-      <div class="dialog-header">
-        <div class="dialog-title">
-          <Share2 size={16} />
-          <span>Share "{noteTitle || 'Untitled'}"</span>
-        </div>
-        <button class="icon-btn" type="button" onclick={onClose} aria-label="Close">
-          <X size={15} />
-        </button>
-      </div>
-
-      <div class="create-row">
-        <input
-          class="text-input"
-          type="text"
-          bind:value={newLabel}
-          placeholder="Collaborator name or label (optional)"
-          aria-label="Collaborator label"
-        />
-        <select class="role-select" bind:value={newRole} aria-label="Collaborator role">
-          <option value="editor">Editor</option>
-          <option value="viewer">Viewer</option>
-        </select>
-        <button
-          class="primary-btn"
-          type="button"
-          disabled={creating || !noteId}
-          onclick={handleCreate}
-        >
-          Create link
-        </button>
-      </div>
-
-      <div class="shares-list">
-        {#if loading}
-          <p class="empty-msg">Loading share links…</p>
-        {:else if shares.length === 0}
-          <p class="empty-msg">No active share links yet. Create one above to invite collaborators.</p>
-        {:else}
-          {#each shares as share (share.id)}
-            <div class="share-item">
-              <div class="share-meta">
-                <span class="share-label">{share.label || 'Shared link'}</span>
-                <code class="share-url">{shareUrlFor(share)}</code>
-              </div>
-              <div class="share-actions">
-                <select
-                  class="role-select compact"
-                  value={share.role}
-                  aria-label="Role for share"
-                  onchange={(e) =>
-                    handleRoleChange(share, (e.currentTarget as HTMLSelectElement).value as 'viewer' | 'editor')}
-                >
-                  <option value="editor">Editor</option>
-                  <option value="viewer">Viewer</option>
-                </select>
-                <button
-                  class="icon-btn"
-                  type="button"
-                  title="Copy share link"
-                  aria-label="Copy share link"
-                  onclick={() => copyLink(share)}
-                >
-                  {#if copiedId === share.id}
-                    <Check size={14} />
-                  {:else}
-                    <Copy size={14} />
-                  {/if}
-                </button>
-                <button
-                  class="icon-btn danger"
-                  type="button"
-                  title="Revoke share link"
-                  aria-label="Revoke share link"
-                  onclick={() => handleDelete(share)}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
+    <div class="shares-list">
+      {#if loading}
+        <p class="empty-msg">{$t('noteShare.loading')}</p>
+      {:else if shares.length === 0}
+        <p class="empty-msg">{$t('noteShare.empty')}</p>
+      {:else}
+        {#each shares as share (share.id)}
+          <div class="share-item">
+            <div class="share-meta">
+              <span class="share-label">{share.label || $t('noteShare.defaultLabel')}</span>
+              <code class="share-url">{shareUrlFor(share)}</code>
             </div>
-          {/each}
-        {/if}
-      </div>
+            <div class="share-actions">
+              <select
+                class="role-select compact"
+                value={share.role}
+                aria-label={$t('noteShare.shareRoleAria')}
+                onchange={(e) =>
+                  handleRoleChange(share, (e.currentTarget as HTMLSelectElement).value as 'viewer' | 'editor')}
+              >
+                <option value="editor">{$t('noteShare.roleEditor')}</option>
+                <option value="viewer">{$t('noteShare.roleViewer')}</option>
+              </select>
+              <button
+                class="icon-btn"
+                type="button"
+                title={$t('noteShare.copyLink')}
+                aria-label={$t('noteShare.copyLink')}
+                onclick={() => copyLink(share)}
+              >
+                {#if copiedId === share.id}
+                  <Check size={14} />
+                {:else}
+                  <Copy size={14} />
+                {/if}
+              </button>
+              <button
+                class="icon-btn danger"
+                type="button"
+                title={$t('noteShare.revokeLink')}
+                aria-label={$t('noteShare.revokeLink')}
+                onclick={() => handleDelete(share)}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </div>
+        {/each}
+      {/if}
     </div>
   </div>
-{/if}
+</ModalDialog>
 
 <style>
-  .share-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.55);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: var(--z-modal, 1000);
-    padding: var(--s3);
-  }
-
-  .share-dialog {
-    width: 100%;
-    max-width: 560px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    padding: var(--s3);
+  .share-body {
     display: flex;
     flex-direction: column;
     gap: 14px;
-    color: var(--text-primary);
-  }
-
-  .dialog-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .dialog-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 15px;
-    font-weight: 600;
   }
 
   .create-row {
@@ -359,11 +302,20 @@
     justify-content: center;
     width: 28px;
     height: 28px;
+    position: relative;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r);
     color: var(--text-muted);
     cursor: pointer;
+  }
+
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 28px visual. */
+  .icon-btn::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 
   .icon-btn:hover {

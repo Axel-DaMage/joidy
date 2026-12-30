@@ -19,6 +19,7 @@ on patch means the remote event is gone and a fresh one is created.
 import asyncio
 import hashlib
 import logging
+import threading
 from datetime import timedelta
 from typing import Any
 
@@ -193,14 +194,51 @@ async def _sync_async(db: Session, task: CalendarTask) -> None:
         logger.warning("[google] Task %s not published, queued for retry", task.id, exc_info=True)
 
 
-def sync_task(db: Session, task: CalendarTask) -> None:
-    """Mirror ``task`` into Google Calendar, or leave it queued (sync wrapper)."""
+def queue_sync(db: Session, task: CalendarTask) -> bool:
+    """Flag ``task`` for mirroring inside the caller's transaction (#2356).
+
+    No commit here: the flag must land in the same commit as the mutation
+    that triggered it, so a failure between the two cannot leave the task
+    changed but unqueued. Returns True when the flag was set; the push itself
+    runs post-commit via ``push_task``, and whatever stays flagged is retried
+    by ``flush_pending``.
+    """
     try:
         if (task.date is None and not _remote_id(task)) or not _is_mirroring(db):
-            return
+            return False
         task.google_sync_pending = True
-        db.commit()
+        return True
+    except Exception:
+        logger.exception("[google] Failed to queue task %s for sync", task.id)
+        return False
+
+
+def push_task(db: Session, task: CalendarTask) -> None:
+    """Post-commit, best-effort push of a task flagged by ``queue_sync`` (#2356).
+
+    A crash or Google failure here only leaves the flag set —
+    ``flush_pending`` retries it. No-op when the task was never queued, so
+    callers pay no extra queries on the unlinked-Google path.
+    """
+    if not task.google_sync_pending:
+        return
+    try:
         asyncio.run(_sync_async(db, task))
+    except Exception:
+        logger.exception("[google] Task publish crashed for task %s", task.id)
+
+
+def sync_task(db: Session, task: CalendarTask) -> None:
+    """Queue ``task`` (with its own commit) and push it — standalone wrapper.
+
+    Request paths flag with ``queue_sync`` inside their own transaction and
+    push post-commit via ``push_task`` (#2356); this wrapper preserves the
+    old flag-then-push behavior for standalone callers.
+    """
+    try:
+        if queue_sync(db, task):
+            db.commit()
+            asyncio.run(_sync_async(db, task))
     except Exception:
         logger.exception("[google] Task publish crashed for task %s", task.id)
 
@@ -297,11 +335,92 @@ def _flush_all() -> None:
         logger.exception("[google] Pending sync after connecting failed")
 
 
+# Strong references to in-flight background flushes (#2355). A bare
+# create_task result can be garbage-collected before it completes, and an
+# unawaited flush would be killed mid-write on SIGTERM — tracking keeps
+# them alive until done callbacks release them and lets
+# aclose_pending_sync() drain them during lifespan shutdown. The lock
+# guards the sets because flush_in_background() may also run on an anyio
+# threadpool thread (no running loop → thread fallback below).
 _background: set[asyncio.Task[None]] = set()
+_background_threads: set[threading.Thread] = set()
+_background_lock = threading.Lock()
+
+
+def _on_flush_task_done(task: asyncio.Task[None]) -> None:
+    """Release the completed flush's strong ref and surface its exception."""
+    with _background_lock:
+        _background.discard(task)
+    try:
+        exc = task.exception()
+    except asyncio.CancelledError:
+        return
+    if exc is not None:
+        logger.error(
+            "[google] Background sync flush failed",
+            exc_info=(type(exc), exc, exc.__traceback__),
+        )
+
+
+def _flush_all_thread() -> None:
+    """Thread entry point for the no-running-loop fallback; self-releases."""
+    try:
+        _flush_all()
+    finally:
+        with _background_lock:
+            _background_threads.discard(threading.current_thread())
 
 
 def flush_in_background() -> None:
-    """Drain the queue without delaying the request that just connected Google."""
-    task = asyncio.create_task(asyncio.to_thread(_flush_all))
-    _background.add(task)
-    task.add_done_callback(_background.discard)
+    """Drain the queue without delaying the request that just connected Google.
+
+    Schedules onto the running loop when there is one. Called from a sync
+    or anyio-threadpool context with no running loop, a bare
+    ``asyncio.create_task`` would raise RuntimeError — fall back to a
+    daemon thread instead (#2355). Both paths are tracked so lifespan
+    shutdown can drain them.
+    """
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop is not None:
+        task = loop.create_task(asyncio.to_thread(_flush_all))
+        with _background_lock:
+            _background.add(task)
+        task.add_done_callback(_on_flush_task_done)
+        return
+    thread = threading.Thread(
+        target=_flush_all_thread,
+        name="google-sync-flush",
+        daemon=True,
+    )
+    with _background_lock:
+        _background_threads.add(thread)
+    thread.start()
+
+
+async def aclose_pending_sync(timeout: float = 15.0) -> None:
+    """Drain in-flight background flushes during shutdown (#2355).
+
+    Called from the app lifespan teardown so a SIGTERM does not kill a
+    flush mid-write against Google/DB: tracked tasks are awaited with a
+    bound so a wedged flush cannot stall shutdown either. Fallback
+    threads cannot be cancelled, so they are joined with the same bound.
+    """
+    with _background_lock:
+        tasks = [t for t in _background if not t.done()]
+        threads = [t for t in _background_threads if t.is_alive()]
+    if tasks:
+        _, pending = await asyncio.wait(tasks, timeout=timeout)
+        if pending:
+            for task in pending:
+                task.cancel()
+            logger.warning(
+                "[google] Sync flush drain timed out with %d task(s) still in flight",
+                len(pending),
+            )
+    for thread in threads:
+        await asyncio.to_thread(thread.join, timeout)
+        if thread.is_alive():
+            logger.warning("[google] Sync flush thread still running after shutdown drain")

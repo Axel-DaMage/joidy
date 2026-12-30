@@ -412,7 +412,7 @@ def test_update_goal_renames_pristine_calendar_mirror(client, db_session, monkey
     db_session.add_all([pristine, custom])
     db_session.commit()
     calls = []
-    monkeypatch.setattr("services.task_google_sync.sync_task", lambda db, task: calls.append(task.id))
+    monkeypatch.setattr("services.task_google_sync.push_task", lambda db, task: calls.append(task.id))
 
     resp = client.put(f"/goals/{goal.id}", json={"title": "new title"})
 

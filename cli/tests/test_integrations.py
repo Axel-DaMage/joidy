@@ -140,6 +140,32 @@ def test_status_auth_failure_exits_3(invoke, api):
     assert result.exit_code == 3
 
 
+def test_status_unreachable_api_exits_5(invoke, api):
+    """An unreachable API must not masquerade as a healthy report (#2368)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    api.respond["fn"] = handler
+    result = invoke("integrations", "status")
+    assert result.exit_code == 5
+
+
+def test_status_all_probes_failed_exits_nonzero(invoke, api):
+    """When every provider probe fails, the command must signal failure (#2368)."""
+    api.respond["fn"] = lambda req: httpx.Response(404, json={"detail": "not found"})
+    result = invoke("integrations", "status")
+    assert result.exit_code != 0
+
+
+def test_connect_google_code_rejected(invoke, api):
+    """There is no POST /integrations/google/connect — --code is a usage error (#2368)."""
+    api.respond["fn"] = _full_handler
+    result = invoke("integrations", "connect", "google", "--code", "oauth-code")
+    assert result.exit_code == 2
+    assert api.records == []
+
+
 def test_status_jq_filter(invoke, api):
     api.respond["fn"] = _full_handler
     result = invoke("integrations", "status", "--jq", "google.connected")

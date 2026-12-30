@@ -38,20 +38,32 @@ _WORKER_GIT_TIMEOUT = 130.0
 
 @router.post("/write-daily")
 def trigger_write_daily(db: Session = Depends(get_db)) -> Any:
-    ok = write_daily(db)
+    try:
+        ok = write_daily(db)
+    except Exception as exc:
+        logger.exception("Failed to write daily note to vault")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
     folder = settings.daily_notes_folder or "Diario"
     return {"status": "ok" if ok else "no_vault", "file": f"{folder}/{get_logical_today().isoformat()}.md"}
 
 
 @router.post("/write-objectives")
 def trigger_write_objectives(db: Session = Depends(get_db)) -> Any:
-    ok = write_objectives(db)
+    try:
+        ok = write_objectives(db)
+    except Exception as exc:
+        logger.exception("Failed to write objective files to vault")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
     return {"status": "ok" if ok else "no_vault"}
 
 
 @router.post("/write-skills")
 def trigger_write_skills(db: Session = Depends(get_db)) -> Any:
-    ok = write_skills(db)
+    try:
+        ok = write_skills(db)
+    except Exception as exc:
+        logger.exception("Failed to write skills file to vault")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
     return {"status": "ok" if ok else "no_vault"}
 
 

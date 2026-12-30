@@ -241,7 +241,7 @@
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: all var(--t-fast);
   }
 
   .icon-btn:hover {

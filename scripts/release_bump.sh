@@ -32,8 +32,9 @@
 #   frontend/package.json + package-lock.json (package version fields only),
 #   aur/PKGBUILD (pkgver + sha256sums), aur/.SRCINFO (regenerated),
 #   docker-compose.release.yml image tags,
-#   README.md badge + pinned installer URLs,
-#   INSTALL.md / scripts/install.sh / scripts/install.ps1 pinned URLs,
+#   README.md + README.en.md badges (image pin + alt text),
+#   README*.md / QUICKSTART.md / INSTALL.md /
+#   scripts/install.{sh,ps1} pinned installer URLs,
 #   docs/{index,api,architecture,troubleshooting}.md metadata,
 #   desktop/src-tauri/{tauri.conf.json,Cargo.toml,Cargo.lock} +
 #   desktop/package{,-lock}.json app version fields (only when desktop/
@@ -103,6 +104,20 @@ else
 fi
 
 sedi() { "${SED_INPLACE[@]}" "$@"; }
+
+# Files whose release-tag pins this script manages and verifies (#2319: the
+# old lists missed README.en.md + QUICKSTART.md and the badge alt text, so
+# stale tags accumulated every release). BADGE_FILES must equal the set of
+# docs actually carrying a badge — verify enforces it.
+readonly -a BADGE_FILES=(README.md README.en.md)
+readonly -a PIN_FILES=(README.md README.en.md QUICKSTART.md INSTALL.md \
+    scripts/install.sh scripts/install.ps1)
+
+# Every tracked *.md — the sweep source for coverage checks. Falls back to
+# find when .git is absent (--dry-run verifies inside a scratch tar copy).
+md_files() {
+    git ls-files '*.md' 2>/dev/null || find . -name '*.md' -type f | sed 's|^\./||'
+}
 
 # Escape a literal string for use inside an ERE pattern.
 ere() { printf '%s' "$1" | sed 's/[][\.*^$()+?{}|]/\\&/g'; }
@@ -222,17 +237,22 @@ bump_all() {
     # 1. Canonical source — rewritten first; everything else derives from it.
     printf '%s\n' "$VERSION_CLEAN" > VERSION
 
-    # 2. README badge. Consume everything up to the closing quote or '?',
+    # 2. README badges. Consume everything up to the closing quote or '?',
     #    then re-append the color: the historical bug was a character class
     #    that matched only "-b" of "-blue" and accumulated junk like
-    #    "v1.1.0-beta.7ta.6..." on every release.
-    sedi -E "s|badge/JOIDY-v[^\"?]*|badge/JOIDY-v${VERSION_CLEAN}-blue|g" README.md
+    #    "v1.1.0-beta.7ta.6..." on every release. The alt text carries the
+    #    plain tag — it must match the image pin (#2319).
+    for f in "${BADGE_FILES[@]}"; do
+        [ -f "$f" ] || die "missing $f"
+        sedi -E "s|badge/JOIDY-v[^\"?]*|badge/JOIDY-v${VERSION_CLEAN}-blue|g" "$f"
+        sedi -E "s|alt=\"JOIDY v[^\"]*\"|alt=\"JOIDY v${VERSION_CLEAN}\"|g" "$f"
+    done
 
     # 3. Pinned installer URLs (raw.githubusercontent.com/.../joidy/<ref>/
     #    scripts/install.{sh,ps1}). Concrete git refs — tags, branches, SHAs —
     #    are pinned to the release tag so one-shot installs are immutable
     #    (#1394). Template refs like ${TAG} are deliberately preserved.
-    for f in README.md INSTALL.md scripts/install.sh scripts/install.ps1; do
+    for f in "${PIN_FILES[@]}"; do
         [ -f "$f" ] || die "missing $f"
         # Single-quoted pattern keeps ${...} template refs literal for sed;
         # only the replacement version is expanded by the shell. ';'
@@ -257,7 +277,9 @@ bump_all() {
     mv "$tmp" aur/.SRCINFO
 
     # 6. docker-compose.release.yml — pinned image tags of the release it
-    #    ships with (#1394).
+    #    ships with (#1394). The pattern covers every d4mag3/joidy-* line
+    #    present in the overlay; verify_version additionally asserts the
+    #    pin set equals the publish.yml docker matrix (#2322).
     sedi -E "s|(image: d4mag3/joidy-[a-z-]+:)[0-9A-Za-z.+-]+|\1${VERSION_CLEAN}|g" docker-compose.release.yml
 
     # 7. docs metadata version fields (+ last_updated in troubleshooting).
@@ -337,7 +359,7 @@ bump_all() {
 # every versioned file must agree with the target version or the release
 # aborts before anything is committed.
 verify_version() {
-    local errors=0 f n ctags refs bad pbad pcount
+    local errors=0 f n ctags refs bad pbad pcount published pinned pmissing pextra
 
     vfail() { printf '%s: VERIFY FAIL: %s\n' "$PROG" "$*" >&2; errors=$((errors + 1)); }
     vok()   { info "ok: $*"; }
@@ -432,12 +454,58 @@ verify_version() {
         vfail "docker-compose.release.yml: image tags are '$ctags', expected only '$VERSION_CLEAN'"
     fi
 
-    # README badge.
-    if grep -qF "badge/JOIDY-v${VERSION_CLEAN}-blue" README.md; then
-        vok "README badge"
+    # The pin set must equal the set of images actually published to Docker
+    # Hub (#2322): the `service: [...]` matrix(es) in publish.yml are the
+    # source of truth. A published image missing from the overlay installs
+    # as mutable :latest; a pin for an image the matrix never pushes points
+    # at a tag that does not exist.
+    published="$(grep -ohE 'service:[[:space:]]*\[[^]]+\]' .github/workflows/publish.yml 2>/dev/null \
+        | sed -E 's/.*\[[[:space:]]*//; s/[[:space:]]*\].*//' \
+        | tr ',' '\n' \
+        | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' \
+        | grep -v '^$' | sort -u || true)"
+    pinned="$(grep -oE 'image: d4mag3/joidy-[a-z-]+:' docker-compose.release.yml 2>/dev/null \
+        | sed -E 's|.*joidy-([a-z-]+):.*|\1|' | sort -u || true)"
+    if [ -z "$published" ]; then
+        vfail "publish.yml: no 'service: [...]' matrix found — cannot verify the release overlay pin set"
+    elif [ -z "$pinned" ]; then
+        vfail "docker-compose.release.yml: no pinned d4mag3/joidy-* images found"
     else
-        vfail "README.md: missing 'badge/JOIDY-v$VERSION_CLEAN-blue'"
+        pmissing="$(comm -23 <(printf '%s\n' "$published") <(printf '%s\n' "$pinned"))"
+        pextra="$(comm -13 <(printf '%s\n' "$published") <(printf '%s\n' "$pinned"))"
+        if [ -z "$pmissing" ] && [ -z "$pextra" ]; then
+            vok "docker-compose.release.yml pins every published image"
+        else
+            if [ -n "$pmissing" ]; then
+                vfail "docker-compose.release.yml: published image(s) missing a pin — release installs pull mutable :latest: $(printf '%s' "$pmissing" | tr '\n' ' ')"
+            fi
+            if [ -n "$pextra" ]; then
+                vfail "docker-compose.release.yml: pinned image(s) absent from the publish.yml matrix: $(printf '%s' "$pextra" | tr '\n' ' ')"
+            fi
+        fi
     fi
+
+    # README badges + alt text — the badge-bearing doc set must be exactly
+    # BADGE_FILES, and every image pin / alt text in it must carry the
+    # release tag. Swept across all tracked *.md so a badge added outside
+    # the managed set fails the release instead of drifting (#2319).
+    bfiles="$(md_files | grep -v '^$' | xargs grep -lE 'badge/JOIDY-v|alt="JOIDY v' 2>/dev/null | sort -u || true)"
+    bwant="$(printf '%s\n' "${BADGE_FILES[@]}" | sort -u)"
+    if [ "$bfiles" = "$bwant" ]; then
+        vok "badge-bearing docs = ${BADGE_FILES[*]}"
+    else
+        vfail "badge-bearing docs drifted — found '$(printf '%s' "$bfiles" | tr '\n' ' ')', expected '${BADGE_FILES[*]}'"
+    fi
+    for f in ${bfiles:-README.md}; do
+        bad="$(grep -ohE 'badge/JOIDY-v[^"?]*|alt="JOIDY v[^"]*"' "$f" 2>/dev/null \
+            | grep -vxF "badge/JOIDY-v${VERSION_CLEAN}-blue" \
+            | grep -vxF "alt=\"JOIDY v${VERSION_CLEAN}\"" || true)"
+        if [ -z "$bad" ]; then
+            vok "$f badge + alt text"
+        else
+            vfail "$f: badge refs not at v$VERSION_CLEAN: $(printf '%s' "$bad" | tr '\n' ' ')"
+        fi
+    done
 
     # docs metadata version fields.
     for f in docs/index.md docs/api.md docs/architecture.md docs/troubleshooting.md; do
@@ -449,12 +517,14 @@ verify_version() {
     done
 
     # Pinned installer URLs — every concrete ref must be the release tag;
-    # template refs like ${TAG} are intentionally preserved.
-    refs="$(grep -ohE 'joidy/[^/${}]+/scripts/install\.(sh|ps1)' \
-        README.md INSTALL.md scripts/install.sh scripts/install.ps1 2>/dev/null \
+    # template refs like ${TAG} are intentionally preserved. Swept across
+    # all tracked *.md + scripts/install.* so a pinned URL outside the bump
+    # set fails the release instead of drifting (#2319).
+    refs="$( { md_files; printf '%s\n' scripts/install.sh scripts/install.ps1; } \
+        | grep -v '^$' | xargs grep -ohE 'joidy/[^/${}]+/scripts/install\.(sh|ps1)' 2>/dev/null \
         | sed 's|^joidy/||; s|/scripts/install\..*||' | sort -u || true)"
     if [ -z "$refs" ]; then
-        vfail "installer URLs: none found in README.md/INSTALL.md/scripts/install.*"
+        vfail "installer URLs: none found in docs/scripts/install.*"
     else
         bad="$(printf '%s\n' "$refs" | grep -vxF "v${VERSION_CLEAN}" | grep -vxF '${TAG}' | grep -v '^$' || true)"
         if [ -z "$bad" ]; then

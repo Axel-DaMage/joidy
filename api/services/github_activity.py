@@ -17,6 +17,7 @@ Results are cached in-process for ``CACHE_TTL`` seconds so opening the page
 repeatedly does not burn the GitHub rate limit.
 """
 
+import logging
 import statistics
 import time
 from datetime import UTC, date, datetime, timedelta
@@ -25,6 +26,8 @@ from typing import Any
 import httpx
 from config import settings
 from services.http_client import http_client
+
+logger = logging.getLogger(__name__)
 
 GITHUB_API = "https://api.github.com"
 WEEKS = 12
@@ -231,7 +234,8 @@ async def fetch_graphql_extras(login: str, today: date, now: datetime) -> dict |
         if body.get("errors") or not body.get("data"):
             return None
         return parse_extras(body["data"], today)
-    except Exception:
+    except Exception:  # noqa: BLE001 — extras are strictly optional, but the degradation must be logged
+        logger.warning("fetch_graphql_extras failed for %s", login, exc_info=True)
         return None
 
 

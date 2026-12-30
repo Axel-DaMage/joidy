@@ -11,9 +11,10 @@ from typing import Any
 import bcrypt
 import jwt
 from config import settings
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from services.env_file import get_effective_secret, get_persisted
+from services.exceptions import AuthenticationError
 
 logger = logging.getLogger(__name__)
 
@@ -305,8 +306,7 @@ def get_current_user(
     auth_password = _effective_auth_password()
     if not auth_password:
         if settings.app_env == "production":
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
+            raise AuthenticationError(
                 detail="Authentication not configured. Set AUTH_PASSWORD in .env.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
@@ -321,15 +321,13 @@ def get_current_user(
             )
 
     if not credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             detail="Not authenticated",
             headers={"WWW-Authenticate": "Bearer"},
         )
     user_id = get_current_user_id(credentials.credentials)
     if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+        raise AuthenticationError(
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
         )

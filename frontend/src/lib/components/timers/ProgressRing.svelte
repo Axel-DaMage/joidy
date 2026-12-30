@@ -65,7 +65,7 @@
     stroke-linecap: round;
     /* Smooths the shared engine's 250ms tick — kept intentionally, it is the
        tick cadence rather than an entrance/transition. */
-    transition: stroke-dashoffset 0.25s linear;
+    transition: stroke-dashoffset var(--t-normal);
   }
   .ring-fg.finished {
     stroke: var(--success);

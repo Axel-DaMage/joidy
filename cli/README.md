@@ -38,12 +38,17 @@ joidy auth login                              # prompts for the API password
 printf 'pw' | joidy auth login --password -   # non-interactive
 joidy auth status                             # API URL, token source, reachability
 joidy auth token                              # print active bearer token (exit 3 if none)
-joidy auth refresh                            # refresh and store a fresh JWT
-joidy auth logout
+joidy auth refresh                            # rotate the stored refresh token, store the new pair
+joidy auth logout                             # revoke the server session, then clear local tokens
 ```
 
-The JWT is stored in `~/.config/joidy/config.toml` (mode `0600`). Environment
-variables override the file — this is how agents target any instance:
+Login stores both the access token and the refresh token in
+`~/.config/joidy/config.toml` (mode `0600`). `auth refresh` exchanges the
+stored refresh token for a rotated pair (exit `3` when none is stored) and
+`auth logout` revokes the server-side session — best-effort, so an
+unreachable API never blocks local logout — before clearing the file.
+Environment variables override the file — this is how agents target any
+instance:
 
 ```bash
 export JOIDY_API_URL=http://localhost:8000   # or a remote instance
@@ -55,17 +60,17 @@ export JOIDY_TOKEN=<jwt>
 | Group | Commands |
 |-------|----------|
 | `auth` | `login`, `status`, `token`, `refresh`, `logout` |
-| `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`), `search`, `backlinks`, `similar` |
-| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `rm` (`delete`) |
-| `streaks` | `ls` (`list`), `get`, `new` (`create`), `edit`, `checkin` (`check-in`), `freeze`, `fail`, `history`, `stats`, `categories`, `rm` (`delete`) |
+| `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`, or `--path`), `search`, `backlinks`, `similar`, `collaborators`, `shares`, `share`, `share-update`, `unshare`, `rebuild-derived`, `bulk-delete`, `bulk-tag`, `bulk-untag`, `accept-tag`, `source-paths`, `embeddings` (`retry-failed`/`dead-letters`/`reset`/`purge`) |
+| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `rm` (`delete`), `sort`, `resolve-removal`, `review` (`status`/`settings`/`decision`/`complete`), `content` (`get`/`set`) |
+| `streaks` | `ls` (`list`), `get`, `new` (`create`), `edit`, `checkin` (`check-in`), `uncheckin`, `freeze`, `fail`, `history`, `stats`, `categories`, `rm` (`delete`) |
 | `tags` | `ls` (`list`), `new` (`create`), `set-parent`, `tree`, `graph` |
 | `skills` | `ls` (`list`), `tree`, `sync` |
 | `ai` | `chat`, `history`, `clear-history`, `classify`, `cluster`, `daily-recap`, `usage` (`status`) |
-| `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`) |
+| `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`), `setup-status`, `setup` |
 | `sync` | `status`, `conflicts`, `resolve`, `trigger` |
 | `gamification` | `status` (`stats`), `xp`, `history`, `ping`, `pomodoro`, `freeze`, `achievements`, `unlock` |
 | `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` |
-| `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `write-daily`, `write-objectives`, `write-skills`, `restore-goals` |
+| `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `init-repo`, `conditions` (`get`/`set`/`reset`), `gitignore` (`get`/`set`), `write-daily`, `write-objectives`, `write-skills`, `restore-goals` |
 | `inbox` | `ls` (`list`), `triage` |
 | `ritual` | `today`, `shortlist`, `step`, `complete`, `skip`, `close` |
 | `focus` | `ls` (`list`), `start`, `event`, `finish`, `stats`, `rules` |
@@ -154,6 +159,21 @@ joidy completion bash > ~/.local/share/bash-completion/completions/joidy
 `$JOIDY_STACK_CLI`, `$JOIDY_DIR`, `~/.config/joidy/path`, `/etc/joidy/path`,
 `/usr/share/joidy`, or a shell `joidy` on `PATH`. `joidy status --json` (or
 piped) emits `docker compose ps` as a JSON array.
+
+Global flags are mapped to stack equivalents, never forwarded verbatim:
+
+- `--json` / `--output json` works on commands with a JSON envelope —
+  `status` (JSON array) and `doctor` (object with a `checks` array). On every
+  other stack command it fails with exit `2` rather than being silently
+  ignored.
+- `--no-color` exports `NO_COLOR=1` for the delegated process; `joidy.sh`
+  also suppresses ANSI on its own whenever stdout is not a TTY or `NO_COLOR`
+  is set.
+- `--yes` / `-y` exports `JOIDY_YES=1`, auto-accepting the `up`/`restart`
+  image-pull prompt and the `restore` overwrite guard (same as `--force`).
+- `--jq`, `--api-url`, `--token`, and `--output table|plain` have no stack
+  equivalent and fail with exit `2`. Usage errors from `joidy.sh` itself
+  (unknown commands/options, unexpected arguments) also exit `2`.
 
 ## Development
 

@@ -35,7 +35,7 @@
   <section
     class={['compose-dock', { minimized }]}
     aria-label={$t('gmail.compose')}
-    transition:dialogIn={{ duration: 180 }}
+    transition:dialogIn
   >
     <header class="dock-head">
       <button

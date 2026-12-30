@@ -12,6 +12,7 @@
       {
         "label": "main",
         "title": "Joidy",
+        "url": "joidy-splash://localhost/index.html",
         "width": 1280,
         "height": 800,
         "minWidth": 940,

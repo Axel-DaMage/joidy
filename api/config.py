@@ -1,4 +1,5 @@
 import os
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -17,7 +18,12 @@ class Settings(BaseSettings):
     secret_key: str = ""
     internal_secret: str = ""  # Shared secret for API → ai-service auth
     internal_api_token: str = ""  # Dedicated service token for worker → API auth (#1275)
-    app_env: str = "development"
+    # Constrained on purpose (#2270): every dev-only security posture is gated
+    # on `== "production"`, so an unconstrained value (APP_ENV=prod, a typo)
+    # would silently enable wildcard CORS, /docs+/openapi.json, /debug and the
+    # loopback auth bypass. Unknown values must fail settings validation at
+    # startup instead.
+    app_env: Literal["development", "production", "test"] = "development"
     cors_allowed_origins: str = (
         ""  # Comma-separated origins for production (e.g. "https://joidy.app,https://www.joidy.app")
     )
@@ -59,6 +65,11 @@ class Settings(BaseSettings):
     upload_dir: str = "data/uploads"
     upload_max_image_bytes: int = 10 * 1024 * 1024  # 10 MB
     upload_max_file_bytes: int = 50 * 1024 * 1024  # 50 MB
+
+    # Request bodies (#2273): global cap enforced by BodySizeLimitMiddleware
+    # ahead of routing/JSON parsing. /upload is exempt — it applies the
+    # per-type caps above via a streamed read.
+    request_max_body_bytes: int = 10 * 1024 * 1024  # 10 MB
 
     # Logging
     log_dir: str = "data/logs"

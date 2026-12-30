@@ -416,6 +416,21 @@ def _read_vault_file(path: Path) -> tuple[str, int] | None:
     return path.read_text(encoding="utf-8", errors="replace"), size
 
 
+def _has_hidden_segment(rel_path: Path) -> bool:
+    """True when any segment of a vault-relative path is hidden/internal
+    (#2303).
+
+    Dot-dirs like ``.obsidian/``, ``.trash/`` and ``.git/`` — and dotfiles
+    themselves — are vault internals, never user notes: Obsidian's delete
+    moves files to ``.trash/x.md``, whose ``added`` event would re-import
+    the note as a duplicate, and every plugin ``README.md`` under
+    ``.obsidian/plugins/**`` would become a note with embedding/XP churn.
+    Mirrors the folders API's ``_is_hidden_or_internal`` denylist (#1313)
+    and the worker's own DEFAULT_GITIGNORE (#768).
+    """
+    return any(part.startswith(".") for part in rel_path.parts)
+
+
 def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bool:
     """Validate a vault event path before trusting it (#1294).
 
@@ -425,9 +440,11 @@ def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bo
     would otherwise be read and exfiltrated into a note on next startup.
 
     Checks: ``.md`` suffix, containment under
-    ``vault_root`` after symlink resolution, and — for events that will read
-    the file — non-symlink regular file. ``deleted`` events skip the
-    existence checks: the file is already gone by definition.
+    ``vault_root`` after symlink resolution, no hidden/internal segment in
+    the resolved vault-relative path (#2303 — checked on the resolved path
+    so a symlinked parent cannot smuggle a dot-dir in), and — for events
+    that will read the file — non-symlink regular file. ``deleted`` events
+    skip the existence checks: the file is already gone by definition.
     """
     if not path.endswith(".md"):
         return False
@@ -438,6 +455,8 @@ def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bo
             candidate = root / candidate
         resolved = candidate.resolve()
         if not resolved.is_relative_to(root):
+            return False
+        if _has_hidden_segment(resolved.relative_to(root)):
             return False
     except OSError:
         return False
@@ -908,9 +927,10 @@ async def _fetch_known_source_paths(client: httpx.AsyncClient) -> set[str] | Non
 
 async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) -> None:
     """On startup, import all user-editable .md files."""
-    # Same validation as live events: skips dirs named *.md and symlinks
-    # (Obsidian does not index them either) and anything resolving outside
-    # the vault root (#1294).
+    # Same validation as live events: skips dirs named *.md, symlinks
+    # (Obsidian does not index them either), anything resolving outside
+    # the vault root (#1294), and markdown under hidden/internal dot-dirs
+    # like .obsidian/, .trash/ and .git/ (#2303).
     md_files = [p for p in vault_path.rglob("*.md") if _is_valid_vault_path(str(p), Change.modified, vault_path)]
 
     # Unchanged-file short-circuit (#1535): _record_fingerprint only writes a
@@ -961,18 +981,36 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
 
     await asyncio.gather(*(process_file(filepath) for filepath in to_sync), return_exceptions=True)
 
-    for _attempt in range(2):
-        current_token = await get_auth_token(client)
-        headers = {"X-Request-ID": get_correlation_id()}
-        if current_token:
-            headers["Authorization"] = f"Bearer {current_token}"
-        r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
-        if r.status_code == 401:
-            logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
-            await get_auth_token(client, force=True)
-            continue
-        r.raise_for_status()
-        break
+    # Best-effort derived-data rebuild (#2305): a persistent 4xx/5xx or a
+    # transport error here must not propagate out of watch_vault — it used
+    # to abort the whole watcher before awatch started, and the supervisor
+    # restarting into the same failure turned a non-critical rebuild into
+    # permanent vault-sync death. Log with context and continue; the next
+    # worker start retries the rebuild.
+    try:
+        for _attempt in range(2):
+            current_token = await get_auth_token(client)
+            headers = {"X-Request-ID": get_correlation_id()}
+            if current_token:
+                headers["Authorization"] = f"Bearer {current_token}"
+            r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
+            if r.status_code == 401:
+                logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
+                await get_auth_token(client, force=True)
+                continue
+            if r.status_code >= 400:
+                logger.warning(
+                    "[vault] rebuild-derived failed with HTTP %d; continuing to live watch",
+                    r.status_code,
+                )
+            break
+    except Exception as e:
+        # Exception type only — str(e) can embed request URLs carrying
+        # sensitive params; tracebacks leak the same (#1299, #1301).
+        logger.warning(
+            "[vault] rebuild-derived request failed (%s); continuing to live watch",
+            type(e).__name__,
+        )
 
 
 async def _process_batch(
@@ -1278,12 +1316,18 @@ async def watch_vault() -> None:
 
             max_retries = 5
             retry_delay = 1.0
-            for attempt in range(max_retries):
+            # Manual counter instead of `for attempt in range(max_retries)`:
+            # a delivered batch proves the watcher is healthy, so the failure
+            # count resets alongside the backoff — intermittent errors months
+            # apart must not accumulate toward the ceiling (#2357).
+            attempt = 0
+            while True:
                 try:
                     async for changes in awatch(str(vault_path)):
                         if shutdown_event.is_set():
                             break
                         retry_delay = 1.0
+                        attempt = 0
                         for change_type, path in changes:
                             _notify_vault_event_listeners(path, change_type)
                             if not _is_valid_vault_path(path, change_type, vault_path):
@@ -1294,10 +1338,9 @@ async def watch_vault() -> None:
                 except Exception as e:
                     if shutdown_event.is_set():
                         break
-                    logger.error(
-                        "[vault] Watcher error (attempt %d/%d): %s", attempt + 1, max_retries, type(e).__name__
-                    )
-                    if attempt == max_retries - 1:
+                    attempt += 1
+                    logger.error("[vault] Watcher error (attempt %d/%d): %s", attempt, max_retries, type(e).__name__)
+                    if attempt >= max_retries:
                         raise
                     await asyncio.sleep(retry_delay)
                     retry_delay = min(retry_delay * 2, 60.0)
@@ -1316,6 +1359,19 @@ async def watch_vault() -> None:
                     except (asyncio.CancelledError, Exception):  # noqa: S110 — shutdown path: swallow the expected cancellation
                         pass
         finally:
+            # Crash path (#2357): when awatch exhausts max_retries and raises,
+            # the drain above never runs — cancel the consumer here too or it
+            # is orphaned awaiting queue.get() on a dead queue, and a consumer
+            # that already failed keeps its exception unretrieved. Events it
+            # never processed stay in the persistent event log and are
+            # replayed on the next startup.
+            if consumer is not None:
+                if not consumer.done():
+                    consumer.cancel()
+                try:
+                    await consumer
+                except (asyncio.CancelledError, Exception):  # noqa: S110 — shutdown path: swallow the expected cancellation
+                    pass
             _unbind_event_log()
             event_log.close()
             logger.info("[vault] Watcher stopped cleanly")

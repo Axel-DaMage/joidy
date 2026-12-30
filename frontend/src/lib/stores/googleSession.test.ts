@@ -8,7 +8,7 @@ const statusMock = vi.fn();
 vi.mock('$lib/api', () => ({
   api: {
     google: {
-      status: () => statusMock(),
+      status: (...args: unknown[]) => statusMock(...args),
     },
   },
 }));
@@ -18,6 +18,7 @@ import {
   refreshGoogleSession,
   dismissGoogleReconnect,
   markGoogleIntentionallyDisconnected,
+  initGoogleSessionWatch,
 } from './googleSession';
 
 const WAS_KEY = 'joidy-google-was-connected';
@@ -93,5 +94,33 @@ describe('googleSession watch (#2237)', () => {
     statusMock.mockRejectedValue(new Error('api down'));
     await refreshGoogleSession();
     expect(get(googleReconnectNeeded)).toBe(false);
+  });
+
+  it('polls silently so an outage never spams network-error toasts (#2285)', async () => {
+    statusMock.mockResolvedValue({ connected: false });
+    await refreshGoogleSession();
+    expect(statusMock).toHaveBeenCalledWith({ silent: true });
+  });
+
+  it('re-init clears the previous interval instead of leaking it (#2296)', async () => {
+    vi.useFakeTimers();
+    try {
+      statusMock.mockResolvedValue({ connected: false });
+      const cleanup1 = initGoogleSessionWatch();
+      const cleanup2 = initGoogleSessionWatch();
+      const callsAfterInit = statusMock.mock.calls.length;
+
+      // One poll tick must produce exactly one status check — a leaked
+      // interval would fire a second one.
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(statusMock.mock.calls.length).toBe(callsAfterInit + 1);
+
+      cleanup1();
+      cleanup2();
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(statusMock.mock.calls.length).toBe(callsAfterInit + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

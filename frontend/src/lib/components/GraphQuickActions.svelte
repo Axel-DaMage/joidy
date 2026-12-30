@@ -128,7 +128,7 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: all var(--t-fast);
   }
 
   .quick-btn:hover {

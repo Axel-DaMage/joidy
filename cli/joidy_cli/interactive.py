@@ -131,10 +131,15 @@ def _new_goal(api: client_mod.ApiClient) -> None:
         _input("temporality [ONEOFF/DAILY/WEEKLY/MONTHLY/ANNUAL] (default ONEOFF): ").strip().upper() or "ONEOFF"
     )
     target = _input("target value (default 1): ").strip() or "1"
+    try:
+        target_value = float(target)
+    except ValueError:
+        output.err(f"invalid number '{target}'")
+        return
     goal = api.request(
         "POST",
         "/goals/",
-        body={"title": title, "temporality": temporality, "target_value": float(target)},
+        body={"title": title, "temporality": temporality, "target_value": target_value},
     )
     typer.echo(f"created goal id={goal.get('id')} — {goal.get('title')} [{goal.get('temporality')}]")
 
@@ -184,8 +189,8 @@ def _list(api: client_mod.ApiClient, path: str, columns: list[str]) -> None:
 def _login(api: client_mod.ApiClient) -> None:
     username = _input(f"username [{'user'}]: ").strip() or "user"
     password = typer.prompt("password", hide_input=True)
-    token = do_login(api, username, password)
-    path = config.store_token(token, api.base_url)
+    token, refresh_token = do_login(api, username, password)
+    path = config.store_token(token, api.base_url, refresh_token=refresh_token)
     api.token = token
     typer.echo(f"logged in — token stored in {path}")
 

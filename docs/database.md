@@ -45,7 +45,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **36 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). Adicionalmente existe 1 tabla huérfana pendiente de eliminación (`email_messages`, ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
+El esquema activo consta de **41 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -58,9 +58,11 @@ CREATE TABLE notes (
     content TEXT DEFAULT '',
     source VARCHAR(50) DEFAULT 'joidy',
     source_path VARCHAR(1000),
+    crdt_state BYTEA,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX ix_notes_source ON notes(source);
 CREATE INDEX ix_notes_source_path ON notes(source_path);
 CREATE INDEX ix_notes_created_at ON notes(created_at);
 CREATE INDEX ix_notes_updated_at ON notes(updated_at);
@@ -73,6 +75,7 @@ CREATE INDEX ix_notes_updated_at ON notes(updated_at);
 | content | TEXT | - | Contenido markdown |
 | source | VARCHAR(50) | `joidy`, `obsidian` | Origen de la nota |
 | source_path | VARCHAR(1000) | - | Ruta en Obsidian (nullable) |
+| crdt_state | BYTEA | - | Estado binario del documento Yjs para edición colaborativa en tiempo real (#771); persiste el CRDT entre reinicios del servidor |
 | created_at | DATETIME | - | Fecha de creación (UTC) |
 | updated_at | DATETIME | - | Fecha de modificación (UTC) |
 
@@ -192,6 +195,35 @@ Vector de embeddings por nota (`pgvector`, dimensión 768 = Gemini). Un solo emb
 
 ---
 
+#### note_shares
+
+Enlaces de compartición por nota y roles de colaborador para la edición colaborativa en tiempo real (#771, migración `c011ab771a01`).
+
+```sql
+CREATE TABLE note_shares (
+    id INTEGER PRIMARY KEY,
+    note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    share_token VARCHAR(64) UNIQUE NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'viewer',  -- viewer | editor
+    label VARCHAR(200),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME
+);
+CREATE INDEX ix_note_shares_note_id ON note_shares(note_id);
+CREATE INDEX ix_note_shares_share_token ON note_shares(share_token);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key |
+| note_id | INTEGER | FK a `notes.id` (`ON DELETE CASCADE`, indexado) |
+| share_token | VARCHAR(64) | Token único del enlace de compartición (indexado) |
+| role | VARCHAR(20) | Rol del colaborador: `viewer` o `editor` |
+| label | VARCHAR(200) | Etiqueta opcional del enlace |
+| expires_at | DATETIME | Expiración opcional del enlace |
+
+---
+
 ### 2.2 Objetivos
 
 #### goals
@@ -257,11 +289,14 @@ CREATE TABLE xp_events (
     id INTEGER PRIMARY KEY,
     event_type VARCHAR(100) NOT NULL,
     xp INTEGER NOT NULL,
-    metadata_json VARCHAR(500) DEFAULT '{}',
+    metadata_json TEXT DEFAULT '{}',
     dedup_key VARCHAR(200),
+    note_id INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX ix_xp_events_created_at ON xp_events(created_at);
+CREATE INDEX ix_xp_events_type_created ON xp_events(event_type, created_at);
+CREATE INDEX ix_xp_events_note_id ON xp_events(note_id);
 CREATE UNIQUE INDEX uq_xp_events_type_dedup
     ON xp_events(event_type, dedup_key)
     WHERE dedup_key IS NOT NULL;
@@ -272,8 +307,9 @@ CREATE UNIQUE INDEX uq_xp_events_type_dedup
 | id | INTEGER | Primary key |
 | event_type | VARCHAR(100) | Tipo de evento (ver `DEFAULT_XP_TABLE` en `api/services/gamification_engine.py`) |
 | xp | INTEGER | XP otorgado (puede ser `0` en filas de auditoría como `streak_freeze_earned`/`consumed`) |
-| metadata_json | VARCHAR(500) | Contexto JSON del evento |
+| metadata_json | TEXT | Contexto JSON del evento (ampliado a `TEXT` en `t2u3v4w5x6y7`, #2141) |
 | dedup_key | VARCHAR(200) | Clave de idempotencia opcional (#1320, ej. `pomodoro:<uuid>`, `goal:<id>`); el índice único parcial impide premiar dos veces |
+| note_id | INTEGER (nullable) | Atribución a nota desnormalizada desde `metadata_json.note_id` (#2016, indexado); sin FK a propósito: las filas del ledger conservan la atribución tras borrar la nota |
 | created_at | DATETIME | Timestamp UTC (indexado) |
 
 **Eventos base principales (`DEFAULT_XP_TABLE`):**
@@ -824,6 +860,36 @@ CREATE INDEX ix_chat_sessions_user_updated ON chat_sessions(user_id, updated_at)
 
 ### 2.11 Integración GitHub
 
+#### github_orgs
+
+Organizaciones de GitHub a las que pertenece el usuario conectado (#766, migración `o7p8q9r0s1t2`); se pueblan desde los endpoints de exploración de organizaciones.
+
+```sql
+CREATE TABLE github_orgs (
+    id INTEGER PRIMARY KEY,
+    external_id INTEGER UNIQUE NOT NULL,
+    login VARCHAR(200) UNIQUE NOT NULL,
+    name VARCHAR(200),
+    avatar_url VARCHAR(500),
+    description TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX ix_github_orgs_external_id ON github_orgs(external_id);
+CREATE UNIQUE INDEX ix_github_orgs_login ON github_orgs(login);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key |
+| external_id | INTEGER | ID de la organización en GitHub (único, indexado) |
+| login | VARCHAR(200) | Login de la organización (único, indexado) |
+| name | VARCHAR(200) | Nombre visible |
+| avatar_url | VARCHAR(500) | URL del avatar |
+| description | TEXT | Descripción de la organización |
+| created_at | DATETIME | Fecha de registro local |
+
+---
+
 #### github_repos
 
 ```sql
@@ -838,10 +904,13 @@ CREATE TABLE github_repos (
     status github_repo_status DEFAULT 'ACTIVE',  -- ACTIVE | PAUSED | DISABLED
     webhook_id INTEGER,
     webhook_secret TEXT,                         -- EncryptedText (Fernet, #1329)
+    org_id INTEGER REFERENCES github_orgs(id) ON DELETE SET NULL,
+    removed BOOLEAN DEFAULT FALSE,
     last_synced_at DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX ix_github_repos_org_id ON github_repos(org_id);
 ```
 
 | Campo | Tipo | Descripción |
@@ -856,6 +925,8 @@ CREATE TABLE github_repos (
 | status | Enum (`GitHubRepoStatus`) | `ACTIVE`, `PAUSED` o `DISABLED` |
 | webhook_id | INTEGER | ID del webhook de GitHub |
 | webhook_secret | `EncryptedText` (TEXT) | Secreto para verificar firma del webhook, cifrado en reposo con Fernet (#1329) |
+| org_id | INTEGER | FK opcional a `github_orgs.id` (`ON DELETE SET NULL`, indexado); `NULL` = repo de cuenta personal (#766) |
+| removed | BOOLEAN | Soft-delete: la sincronización de org marca como `removed` los repos ausentes del listado completo en vez de borrarlos, conservando el historial de items/eventos |
 | last_synced_at | DATETIME | Última sincronización |
 | created_at / updated_at | DATETIME | Timestamps |
 
@@ -1015,7 +1086,7 @@ CREATE TABLE integration_tokens (
 
 Cuentas de correo conectadas para la integración nativa multi-cuenta (#1659, Gmail hoy; diseño agnóstico preparado para Outlook/IMAP sin cambiar esquema).
 
-> Esta es la tabla **activa** de correo nativo. No confundir con la tabla huérfana `email_messages` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
+> Esta es la tabla **activa** de correo nativo. No confundir con la antigua tabla `email_messages`, ya eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
 
 ```sql
 CREATE TABLE email_accounts (
@@ -1065,14 +1136,16 @@ CREATE TABLE telegram_events (
     error TEXT,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX ix_telegram_events_update_id ON telegram_events(update_id);
+CREATE UNIQUE INDEX uq_telegram_events_update_id
+    ON telegram_events(update_id)
+    WHERE status <> 'ignored';
 CREATE INDEX ix_telegram_events_status_created ON telegram_events(status, created_at);
 CREATE INDEX ix_telegram_events_command ON telegram_events(command);
 ```
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
-| update_id | BIGINT | ID de update de Telegram (indexado; usado para deduplicar reintentos si ya existe con `status = 'processed'`) |
+| update_id | BIGINT | ID de update de Telegram; el índice único parcial `uq_telegram_events_update_id` (#2139) garantiza claim exactly-once: como máximo una fila no-`ignored` por `update_id` (los `NULL` y las filas `ignored` quedan exentos) |
 | telegram_user_id / chat_id | BIGINT | Identificadores de usuario y chat de Telegram |
 | command | VARCHAR(32) | Comando invocado (indexado) |
 | message_text | TEXT | Texto del mensaje entrante |
@@ -1177,6 +1250,70 @@ CREATE TABLE sync_state (
 
 ---
 
+#### vault_git_link
+
+Vínculo activo entre el vault de Obsidian y un repositorio de GitHub para Vault Git Sync (#768, migración `n4o5p6q7r8s9`): una fila por `vault_id` (`"default"` en el despliegue mono-vault). El worker resuelve la credencial real vía `auth_ref` en tiempo de lectura; los secretos nunca se almacenan aquí.
+
+```sql
+CREATE TABLE vault_git_link (
+    id INTEGER PRIMARY KEY,
+    vault_id VARCHAR(100) UNIQUE NOT NULL DEFAULT 'default',
+    repo_url VARCHAR(500) NOT NULL,
+    branch VARCHAR(200),
+    auth_ref VARCHAR(100) NOT NULL DEFAULT 'env:GITHUB_TOKEN',
+    conditions JSON,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key |
+| vault_id | VARCHAR(100) | Clave de ámbito del vault (único; un vínculo activo por vault) |
+| repo_url | VARCHAR(500) | URL del repositorio GitHub del vault |
+| branch | VARCHAR(200) | Rama a sincronizar; `NULL` = rama por defecto del remoto |
+| auth_ref | VARCHAR(100) | Referencia a la credencial que resuelve el worker para auth HTTPS (ej. `env:GITHUB_TOKEN`); nunca contiene el secreto |
+| conditions | JSON | Condiciones automatizadas de commit/push/pull por vault (#772, migración `p5q6r7s8t9u0`) |
+| created_at / updated_at | DATETIME | Timestamps |
+
+---
+
+#### vault_git_sync_state
+
+Último estado de sincronización reportado por el worker de Vault Git (rama, ahead/behind, dirty, conflicto, timestamps) para que `GET /vault/git/status` sea rápido y el estado sobreviva reinicios del worker; la API lo difunde por WebSocket como `vault.git.status` (#768).
+
+```sql
+CREATE TABLE vault_git_sync_state (
+    id INTEGER PRIMARY KEY,
+    vault_id VARCHAR(100) UNIQUE NOT NULL DEFAULT 'default',
+    branch VARCHAR(200),
+    commits_ahead INTEGER NOT NULL DEFAULT 0,
+    commits_behind INTEGER NOT NULL DEFAULT 0,
+    dirty BOOLEAN NOT NULL DEFAULT FALSE,
+    conflict_state VARCHAR(50),
+    detail TEXT,
+    last_commit_at DATETIME,
+    last_push_at DATETIME,
+    last_pull_at DATETIME,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key |
+| vault_id | VARCHAR(100) | Clave de ámbito del vault (único) |
+| branch | VARCHAR(200) | Rama actual reportada por el worker |
+| commits_ahead / commits_behind | INTEGER | Commits por delante / por detrás del remoto |
+| dirty | BOOLEAN | Si el working tree del vault tiene cambios sin commitear |
+| conflict_state | VARCHAR(50) | `NULL` o `conflict` — activo mientras un pull queda detenido por conflictos de merge |
+| detail | TEXT | Detalle libre del último estado/error |
+| last_commit_at / last_push_at / last_pull_at | DATETIME | Timestamps de las últimas operaciones del worker |
+| updated_at | DATETIME | Última actualización del estado |
+
+---
+
 ### 2.15 Configuración
 
 #### system_config
@@ -1263,12 +1400,11 @@ CREATE INDEX ix_api_usage_operation ON api_usage(operation);
 
 ### 2.18 Esquema Huérfano / En Desuso
 
-#### `email_messages` (esquema muerto — ver [#1990](https://github.com/Axel-DaMage/joidy/issues/1990))
+#### `email_messages` (eliminada — ver [#1990](https://github.com/Axel-DaMage/joidy/issues/1990))
 
-La tabla `email_messages` fue creada por la migración `e6f7a8b9c0d1_add_email_messages.py` para la antigua ingesta push de correos basada en n8n. Esa integración fue reemplazada en [#1508](https://github.com/Axel-DaMage/joidy/issues/1508) y [#1659](https://github.com/Axel-DaMage/joidy/issues/1659) por la integración nativa de Gmail (`email_accounts`): el modelo ORM, el router y el servicio de `email_messages` fueron eliminados del código, pero la tabla todavía existe físicamente en PostgreSQL porque nunca se creó una migración forward con `DROP TABLE`.
+La tabla `email_messages` fue creada por la migración `e6f7a8b9c0d1_add_email_messages.py` para la antigua ingesta push de correos basada en n8n. Esa integración fue reemplazada en [#1508](https://github.com/Axel-DaMage/joidy/issues/1508) y [#1659](https://github.com/Axel-DaMage/joidy/issues/1659) por la integración nativa de Gmail (`email_accounts`), y el modelo ORM, el router y el servicio fueron eliminados del código.
 
-- **No debe leerse ni escribirse en código nuevo.**
-- Su eliminación definitiva mediante migración Alembic está rastreada en [#1990](https://github.com/Axel-DaMage/joidy/issues/1990).
+La tabla quedó huérfana hasta que la migración `p8q9r0s1t2u3_drop_email_messages.py` (#1990) ejecutó el `DROP TABLE` con guarda de existencia (el `downgrade` recrea el esquema original para rollback). **Ya no forma parte del esquema activo**: esta sección se conserva solo como referencia histórica para despliegues que aún no hayan aplicado las migraciones.
 
 ---
 
@@ -1381,6 +1517,7 @@ erDiagram
     notes ||--|| note_embeddings : "embedded"
     notes ||--o{ embedding_failures : "fails"
     notes ||--o| sync_state : "synced"
+    notes ||--o{ note_shares : "shares"
     notes ||--o{ focus_sessions : "note_id"
     notes ||--o{ calendar_tasks : "note_id"
 
@@ -1396,6 +1533,7 @@ erDiagram
     goals  ||--o{ github_items : "goal_id"
     notes  ||--o{ github_items : "note_id"
 
+    github_orgs ||--o{ github_repos : "org_id"
     github_repos ||--o{ github_items : "contains"
     github_repos ||--o{ github_events : "receives"
 
@@ -1407,6 +1545,7 @@ erDiagram
         text content
         string source
         string source_path
+        bytes crdt_state
         datetime created_at
         datetime updated_at
     }
@@ -1451,6 +1590,39 @@ erDiagram
         datetime remote_mtime
         boolean conflict
         datetime created_at
+        datetime updated_at
+    }
+    note_shares {
+        integer id PK
+        integer note_id FK
+        string share_token
+        string role
+        string label
+        datetime created_at
+        datetime expires_at
+    }
+    vault_git_link {
+        integer id PK
+        string vault_id
+        string repo_url
+        string branch
+        string auth_ref
+        json conditions
+        datetime created_at
+        datetime updated_at
+    }
+    vault_git_sync_state {
+        integer id PK
+        string vault_id
+        string branch
+        integer commits_ahead
+        integer commits_behind
+        boolean dirty
+        string conflict_state
+        text detail
+        datetime last_commit_at
+        datetime last_push_at
+        datetime last_pull_at
         datetime updated_at
     }
     goals {
@@ -1630,8 +1802,9 @@ erDiagram
         integer id PK
         string event_type
         integer xp
-        string metadata_json
+        text metadata_json
         string dedup_key
+        integer note_id
         datetime created_at
     }
     streak_records {
@@ -1685,6 +1858,15 @@ erDiagram
         text auth
         datetime created_at
     }
+    github_orgs {
+        integer id PK
+        integer external_id
+        string login
+        string name
+        string avatar_url
+        text description
+        datetime created_at
+    }
     github_repos {
         integer id PK
         string name
@@ -1696,6 +1878,8 @@ erDiagram
         enum status
         integer webhook_id
         text webhook_secret
+        integer org_id FK
+        boolean removed
         datetime last_synced_at
         datetime created_at
         datetime updated_at
@@ -1813,7 +1997,7 @@ erDiagram
 | `email_account.py` | `EmailAccount` | `email_accounts` |
 | `focus.py` | `FocusSession`, `FocusRuleSet` | `focus_sessions`, `focus_rulesets` |
 | `gamification.py` | `XPEvent`, `StreakRecord`, `UserStats` | `xp_events`, `streak_records`, `user_stats` |
-| `github.py` | `GitHubRepo`, `GitHubItem`, `GitHubEvent` | `github_repos`, `github_items`, `github_events` |
+| `github.py` | `GitHubOrg`, `GitHubRepo`, `GitHubItem`, `GitHubEvent` | `github_orgs`, `github_repos`, `github_items`, `github_events` |
 | `goal.py` | `Goal` | `goals` |
 | `google_calendar_event.py` | `GoogleCalendarEvent` | `google_calendar_events` |
 | `google_calendar_sync.py` | `GoogleCalendarSyncState` | `google_calendar_sync_state` |
@@ -1821,7 +2005,7 @@ erDiagram
 | `google_token.py` | `GoogleToken` | `google_tokens` |
 | `integration_token.py` | `IntegrationToken` | `integration_tokens` |
 | `mood_entry.py` | `MoodEntry` | `mood_entries` |
-| `note.py` | `Note`, `Tag`, `NoteTag`, `NoteLink`, `TagCooccurrence`, `EmbeddingFailure`, `NoteEmbedding` | `notes`, `tags`, `note_tags`, `note_links`, `tag_cooccurrences`, `embedding_failures`, `note_embeddings` |
+| `note.py` | `Note`, `Tag`, `NoteTag`, `NoteLink`, `TagCooccurrence`, `EmbeddingFailure`, `NoteEmbedding`, `NoteShare` | `notes`, `tags`, `note_tags`, `note_links`, `tag_cooccurrences`, `embedding_failures`, `note_embeddings`, `note_shares` |
 | `personal_streaks.py` | `PersonalStreak`, `StreakCheckIn` | `personal_streaks`, `streak_checkins` |
 | `planning.py` | `PlanningAssignment` | `planning_assignments` |
 | `push_subscription.py` | `PushSubscription` | `push_subscriptions` |
@@ -1830,9 +2014,10 @@ erDiagram
 | `sync_state.py` | `SyncState` | `sync_state` |
 | `telegram_event.py` | `TelegramEvent` | `telegram_events` |
 | `usage_event.py` | `UsageEvent` | `usage_events` |
+| `vault_git.py` | `VaultGitLink`, `VaultGitSyncState` | `vault_git_link`, `vault_git_sync_state` |
 
 > - `api_usage` no tiene modelo ORM; se crea vía migración (`d4e5f6a7b8c9_add_api_usage.py`) y se escribe directamente con SQLAlchemy Core en `ai-service`.
-> - `email_messages` tampoco tiene modelo ORM: es una tabla huérfana pendiente de borrado (#1990).
+> - `email_messages` tampoco tiene modelo ORM: fue una tabla huérfana eliminada por la migración `p8q9r0s1t2u3_drop_email_messages.py` (#1990); ya no existe en el esquema activo.
 
 ### 5.2 Ejemplo de Modelo
 
@@ -1892,13 +2077,14 @@ docker compose exec api alembic revision -m "description"
 
 ### 6.3 Historia de migraciones (`api/alembic/versions/`)
 
-La carpeta `api/alembic/versions/` contiene las migraciones incrementales desde el esquema inicial consolidado (`2f638d55375d_schema.py`) hasta el head actual (`m3n4o5p6q7r8_add_xp_levels_and_streak_freezes.py`). Principales grupos de migraciones:
+La carpeta `api/alembic/versions/` contiene las migraciones incrementales desde el esquema inicial consolidado (`2f638d55375d_schema.py`); el historial mantiene múltiples heads de Alembic que se fusionan periódicamente (p. ej. `h2i3j4k5l6m7_merge_parallel_heads.py`, `v4w5x6y7z8a9_merge_git_conditions_head.py`). Principales grupos de migraciones:
 
-- **Base e índices:** `2f638d55375d_schema.py`, `256cd4e9a94a_db_perf_opts.py` (HNSW y parciales), `e5f6a7b8c9d0_add_missing_indexes.py`, `c6d7e8f9a0b1_add_fk_timestamp_indexes.py`, `e7f8a9b0c1d2_drop_writeonly_columns.py`, `i3j4k5l6m7n8_repair_dropped_columns.py`.
-- **Objetivos, planificación y calendario:** `9f3e2d1c4b5a_add_goal_priority.py`, `c1d2e3f4a5b6_add_goal_context_and_inbox.py`, `d9a0fdaa6f90_add_oneoff_to_temporality.py`, `e4f5a6b7c8d9_planning_assignment_source_event.py`, `b7c8d9e0f1a2_add_calendar_tasks.py`, `c8d9e0f1a2b3_add_google_calendar_sync.py`, `d2e3f4a5b6c7_calendar_task_date_nullable.py`, `d3e4f5a6b7c8_gcal_event_colors.py`, `f4a5b6c7d8e9_calendar_task_recurrence_reminders.py`, `g1h2i3j4k5l6_calendar_task_event_fields.py`.
-- **Gamificación, rachas, ritual y foco:** `3a4b5c6d7e8f_add_snowball_mode_to_personal_streaks.py`, `a9b8c7d6e5f4_add_achievements.py`, `f7a8b9c0d1e2_add_xp_event_dedup_key.py`, `d418080a1b2c_add_daily_sessions.py`, `j1k2l3m4n5o6_add_system_streaks.py`, `k2l3m4n5o6p7_add_failed_to_streak_checkins.py`, `l3m4n5o6p7q8_add_focus_mode_v2.py`, `m3n4o5p6q7r8_add_xp_levels_and_streak_freezes.py`.
-- **Integraciones, chat, ánimo y analítica:** `bce8f3a471d1_add_push_subscriptions_table.py`, `c3d4e5f6a7b8_add_google_tokens.py`, `d4e5f6a7b8c9_add_api_usage.py`, `8261da3f5e9d_add_sync_state.py`, `a7b8c9d0e1f2_add_usage_events.py`, `b8e9f0a1b2c3_add_chat_sessions.py`, `f5a6b7c8d9e0_add_telegram_events.py`, `f6a7b8c9d0e1_add_mood_entries.py`, `a2b3c4d5e6f7_add_integration_tokens.py`, `f0e1d2c3b4a5_add_email_accounts.py`, `e6f7a8b9c0d1_add_email_messages.py` (huérfana, #1990).
-- **Seguridad y mantenimiento:** `b4c5d6e7f8a9_add_refresh_tokens.py`, `f8a9b0c1d2e3_encrypt_secrets_at_rest.py`, `a1b2c3d4e5f6_cleanup_hex_named_tags.py`, `h2i3j4k5l6m7_merge_parallel_heads.py`.
+- **Base e índices:** `2f638d55375d_schema.py`, `256cd4e9a94a_db_perf_opts.py` (HNSW y parciales), `e5f6a7b8c9d0_add_missing_indexes.py`, `c6d7e8f9a0b1_add_fk_timestamp_indexes.py`, `e7f8a9b0c1d2_drop_writeonly_columns.py`, `i3j4k5l6m7n8_repair_dropped_columns.py`, `r0s1t2u3v4w5_add_query_pattern_indexes.py`.
+- **Objetivos, planificación y calendario:** `9f3e2d1c4b5a_add_goal_priority.py`, `c1d2e3f4a5b6_add_goal_context_and_inbox.py`, `d9a0fdaa6f90_add_oneoff_to_temporality.py`, `e4f5a6b7c8d9_planning_assignment_source_event.py`, `b7c8d9e0f1a2_add_calendar_tasks.py`, `c8d9e0f1a2b3_add_google_calendar_sync.py`, `d2e3f4a5b6c7_calendar_task_date_nullable.py`, `d3e4f5a6b7c8_gcal_event_colors.py`, `f4a5b6c7d8e9_calendar_task_recurrence_reminders.py`, `g1h2i3j4k5l6_calendar_task_event_fields.py`, `u3v4w5x6y7z8_add_google_sync_queue.py` (#2091: `calendar_tasks.google_sync_pending` + `google_event_deletions`).
+- **Gamificación, rachas, ritual y foco:** `3a4b5c6d7e8f_add_snowball_mode_to_personal_streaks.py`, `a9b8c7d6e5f4_add_achievements.py`, `f7a8b9c0d1e2_add_xp_event_dedup_key.py`, `d418080a1b2c_add_daily_sessions.py`, `j1k2l3m4n5o6_add_system_streaks.py`, `k2l3m4n5o6p7_add_failed_to_streak_checkins.py`, `l3m4n5o6p7q8_add_focus_mode_v2.py`, `m3n4o5p6q7r8_add_xp_levels_and_streak_freezes.py`, `q9r0s1t2u3v4_add_xp_events_note_id.py` (#2016), `t2u3v4w5x6y7_xp_events_metadata_json_text.py` (#2141).
+- **Integraciones, chat, ánimo y analítica:** `bce8f3a471d1_add_push_subscriptions_table.py`, `c3d4e5f6a7b8_add_google_tokens.py`, `d4e5f6a7b8c9_add_api_usage.py`, `8261da3f5e9d_add_sync_state.py`, `a7b8c9d0e1f2_add_usage_events.py`, `b8e9f0a1b2c3_add_chat_sessions.py`, `f5a6b7c8d9e0_add_telegram_events.py`, `s1t2u3v4w5x6_telegram_update_id_unique.py` (#2139), `f6a7b8c9d0e1_add_mood_entries.py`, `a2b3c4d5e6f7_add_integration_tokens.py`, `f0e1d2c3b4a5_add_email_accounts.py`, `e6f7a8b9c0d1_add_email_messages.py` y `p8q9r0s1t2u3_drop_email_messages.py` (#1990), `o7p8q9r0s1t2_add_github_orgs.py` (#766).
+- **Vault Git y colaboración en notas:** `n4o5p6q7r8s9_add_vault_git.py` (#768: `vault_git_link`, `vault_git_sync_state`), `p5q6r7s8t9u0_add_vault_git_conditions.py` (#772), `c011ab771a01_add_note_collab_crdt_and_shares.py` (#771: `notes.crdt_state` + `note_shares`).
+- **Seguridad y mantenimiento:** `b4c5d6e7f8a9_add_refresh_tokens.py`, `f8a9b0c1d2e3_encrypt_secrets_at_rest.py`, `a1b2c3d4e5f6_cleanup_hex_named_tags.py`, `h2i3j4k5l6m7_merge_parallel_heads.py`, `v4w5x6y7z8a9_merge_git_conditions_head.py`.
 
 ---
 
@@ -1913,15 +2099,15 @@ Además de las primary keys y los índices implícitos en columnas con `index=Tr
 | `note_links` | `ix_note_links_target_note_id` | `target_note_id` (backlinks) |
 | `embedding_failures` | `ix_embedding_failures_next_retry_at` | `next_retry_at` |
 | `goals` | `ix_goals_parent_id`, `ix_goals_note_id`, `ix_goals_tag_id`, `ix_goals_state`, `ix_goals_completed_at` | FKs, estado y fecha de cierre |
-| `xp_events` | `uq_xp_events_type_dedup` | `(event_type, dedup_key)` UNIQUE parcial `WHERE dedup_key IS NOT NULL` |
+| `xp_events` | `uq_xp_events_type_dedup`, `ix_xp_events_type_created`, `ix_xp_events_note_id` | `(event_type, dedup_key)` UNIQUE parcial `WHERE dedup_key IS NOT NULL`; `(event_type, created_at)` y `note_id` para consultas por tipo y atribución a nota |
 | `personal_streaks` | `ix_personal_streaks_active` | `(id)` parcial `WHERE is_archived = FALSE` |
 | `personal_streaks` | `uq_personal_streaks_system_key` | `system_key` (UNIQUE) |
 | `streak_checkins` | `ix_streak_checkins_query` | `(streak_id, check_date)` |
-| `calendar_tasks` | `ix_calendar_tasks_date_priority`, `ix_calendar_tasks_done`, `ix_calendar_tasks_start_time`, `ix_calendar_tasks_created_at`, `ix_calendar_tasks_goal_id` | Cola de ejecución y planificación |
+| `calendar_tasks` | `ix_calendar_tasks_date_priority`, `ix_calendar_tasks_done`, `ix_calendar_tasks_start_time`, `ix_calendar_tasks_created_at`, `ix_calendar_tasks_goal_id`, `ix_calendar_tasks_google_sync_pending` | Cola de ejecución, planificación y write-back pendiente a Google |
 | `google_calendar_events` | `ix_gcal_events_user_start`, `ix_gcal_events_user_cal_start` | `(user_id, start_at)`, `(user_id, calendar_id, start_at)` |
 | `focus_sessions` | `ix_focus_sessions_user_started` | `(user_id, started_at)` |
 | `chat_sessions` | `ix_chat_sessions_user_updated` | `(user_id, updated_at)` |
-| `telegram_events` | `ix_telegram_events_status_created`, `ix_telegram_events_command` | `(status, created_at)`, `command` |
+| `telegram_events` | `uq_telegram_events_update_id`, `ix_telegram_events_status_created`, `ix_telegram_events_command` | `update_id` UNIQUE parcial `WHERE status <> 'ignored'` (#2139), `(status, created_at)`, `command` |
 | `usage_events` | `ix_usage_events_user_created`, `ix_usage_events_type` | `(user_id, created_at)`, `event_type` |
 | `api_usage` | `ix_api_usage_created_at`, `ix_api_usage_operation` | `created_at`, `operation` |
 
@@ -1929,7 +2115,7 @@ Además de las primary keys y los índices implícitos en columnas con `index=Tr
 
 ## 8. Foreign Keys
 
-Las relaciones padre-hijo propietarias usan `ON DELETE CASCADE` (`note_tags`, `note_links`, `tag_cooccurrences`, `embedding_failures`, `note_embeddings`, `sync_state`, `skills`, `planning_assignments`, `streak_checkins`, `github_items.repo_id`, `github_events.repo_id`).
+Las relaciones padre-hijo propietarias usan `ON DELETE CASCADE` (`note_tags`, `note_links`, `tag_cooccurrences`, `embedding_failures`, `note_embeddings`, `note_shares`, `sync_state`, `skills`, `planning_assignments`, `streak_checkins`, `github_items.repo_id`, `github_events.repo_id`).
 
 Las referencias opcionales usan `ON DELETE SET NULL`:
 - `tags.parent_id` → `tags.id`
@@ -1937,6 +2123,7 @@ Las referencias opcionales usan `ON DELETE SET NULL`:
 - `calendar_tasks.goal_id` → `goals.id`, `calendar_tasks.note_id` → `notes.id`
 - `focus_sessions.note_id` → `notes.id`
 - `github_items.goal_id` → `goals.id`, `github_items.note_id` → `notes.id`
+- `github_repos.org_id` → `github_orgs.id`
 
 ---
 

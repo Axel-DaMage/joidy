@@ -127,7 +127,7 @@
     flex-basis: 0;
     min-width: 4px;
     transform-origin: left;
-    animation: gs-grow 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: m-grow-x var(--t-grow) both;
     animation-delay: calc(var(--i) * 70ms);
   }
   .gs-legend {
@@ -173,14 +173,6 @@
     justify-content: center;
     color: var(--text-muted);
     font-size: 12px;
-  }
-  @keyframes gs-grow {
-    from {
-      transform: scaleX(0);
-    }
-    to {
-      transform: scaleX(1);
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     .gs-seg {

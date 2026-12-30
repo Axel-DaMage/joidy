@@ -32,18 +32,26 @@ Two separate problems were conflated as "every run gets cancelled":
 
 | Job | Purpose | Typical |
 |-----|---------|---------|
-| `api-lint` | compileall, ruff, mypy, baseline ratchet, alembic round-trip, pytest + coverage (85% floor), populated-.env re-run | ~2 min |
+| `changes` | path gate — computes which areas the diff touches (#2010) | ~15 s |
+| `api-lint` | compileall, ruff lint + format, pre-commit/requirements-dev/env-docs/postgres-image sync checks, quality baseline ratchet | ~1 min |
+| `api-mypy` | mypy per service (api, ai-service, worker) | ~1 min |
+| `api-tests` | alembic upgrade/downgrade round-trip, pytest + coverage (85% floor) on real Postgres/pgvector | ~2 min |
+| `api-tests-populated-env` | full api suite re-run against a populated `.env` (hermeticity guard, #991) | ~2 min |
 | `ai-service-test` | pytest + coverage (80% floor) | ~1 min |
-| `frontend-check` | `npm run check`, eslint, production build, vitest | ~2 min |
+| `worker-test` | `coverage run -m unittest discover` (60% floor) | ~1 min |
+| `frontend-check` | icon-set freshness, i18n hygiene, `npm run check`, eslint, production build, vitest + coverage floor | ~2 min |
 | `cli-tests` | CLI unit tests | <1 min |
-| `docker-build` | build 4 images, boot stack, API health | ~1.5 min |
+| `docker-build` | build 4 images, boot stack, API health + CLI live smoke test | ~1.5 min |
 | `e2e-plan` | decide e2e scope + shard count | ~15 s |
-| `frontend-e2e` | Playwright, sharded matrix | ~5-10 min wall |
+| `e2e-images` | single build of the dev images, exported as a workflow artifact for every shard leg (#2136) | ~1-4 min |
+| `frontend-e2e` | Playwright, sharded matrix, one bounded `--last-failed` retry | ~5-10 min wall |
 | `security` | bandit, pip-audit ×3, npm audit, trivy | ~1 min |
 | `sbom` | source SBOM + license policy preview | <1 min |
+| `version-consistency` | `release_bump.sh --check` — every versioned file matches root `VERSION` | <15 s |
 | `docs-check` | broken doc links/paths, `.env.example` coverage, locale key parity, schema-doc warnings | <15 s |
 
-`frontend-e2e` is the critical path; everything else is under ~2.5 min.
+`frontend-e2e` (plus its `e2e-images` build) is the critical path;
+everything else is under ~2.5 min.
 
 ## e2e sharding policy
 
@@ -74,24 +82,33 @@ Two separate problems were conflated as "every run gets cancelled":
 
 ### Tuning
 
-Since #2011 the suite is a thin browser-only layer: 18 tests (under a
-minute serially, measured locally) covering what jsdom cannot — real
+Since #2011 the suite is a thin browser-only layer: 20 tests across 6
+spec files (under a minute serially, measured locally) covering what
+jsdom cannot — real
 `DataTransfer` drag & drop, canvas, layout overflow, app shell wiring and a
 few write paths. Modal state, filters, search and page structure belong in
 vitest (`src/routes/**/page.test.ts`, helpers in `src/lib/testing/`). The
-~4 min of fixed setup per leg (image build + stack boot) outweighs the
+fixed setup per leg (image artifact download+load + stack boot — the
+build itself runs once in `e2e-images`, #2136) outweighs the
 tests themselves, hence a single shard — it was 12 before the migration.
 If a shard leg starts approaching the step bound,
 raise `SHARD_COUNT` in `e2e-plan` — do **not** raise Playwright
 `workers`: tests share the shard's API + DB and are only guaranteed
 serially safe.
 
-Failure bounds (#1701): `maxFailures: 8` (CI only, counts a test only
-after its retries are exhausted) stops a systematically-broken leg after
-~9-10 min of timeouts instead of running to the job cap; the e2e step's
-`timeout-minutes: 15` sits under the job's `timeout-minutes: 20` so a
-runaway leg **fails** — artifacts upload, stack tears down — rather than
-being **cancelled** with zero diagnostics.
+Failure bounds (#1701, #2116): `maxFailures: 8` (CI only, counts a test
+only after its retries are exhausted) stops a systematically-broken leg
+early instead of running to the job cap. The job's `timeout-minutes: 30`
+bounds the whole leg; the first-attempt step caps at `timeout-minutes: 15`,
+and a failed attempt triggers exactly one bounded retry —
+`npx playwright test --last-failed` under `timeout-minutes: 10` (#2116) —
+after which a classify step tags the outcome: pass-on-retry = flaky
+(green with a warning annotation), fail-twice = real failure (red).
+Worst case ≈ setup (~4 min) + 15 + 10 ≈ 29 min, so the classify and
+artifact-upload steps stay reachable when attempt 1 times out — a
+job-killed leg would leave no traces at all. A runaway leg therefore
+**fails** — artifacts upload, stack tears down — rather than being
+**cancelled** with zero diagnostics.
 
 Artifacts are per-shard (`playwright-report-<n>`) because
 `upload-artifact` v4+ rejects duplicate names across parallel legs.
@@ -138,17 +155,22 @@ job is skipped decides whether a PR can still merge:
 `release.yml` also needs a completed `ci.yml` run for the released commit,
 which `paths-ignore` would not create.
 
-## Why not shared image artifacts
+## e2e image sharing (#2136)
 
-`docker-build` and every `frontend-e2e` leg build the same 4 service
-images, but each leg is a separate runner and the BuildKit GitHub
-Actions cache (`type=gha`, per-service scopes) makes the rebuild a ~1-min
-cache hit. `docker save` + `upload-artifact` would move ~1-2 GB per leg
-(slower), and pushing to a registry would need `packages: write`
-credentials — not available to fork-PR runs, which must stay
-secrets-free by policy. The composite actions in `.github/actions/`
-(`build-joidy-images`, `boot-joidy-stack`) keep the definitions shared so
-tags/env/health-checks can't drift between jobs.
+Each `frontend-e2e` leg used to run its own `build-joidy-images` BuildKit
+build (~4 min cold, ~1 min on a `type=gha` cache hit). Since #2136 the
+dev images are built once in `e2e-images`, exported as a raw `docker
+save` tar (the `e2e-stack-images` artifact, gzip level 1 on upload), and
+every shard leg `docker load`s it — a fixed ~1-min download+load per leg
+instead of N cold builds. `docker-build` keeps its own build: it is
+independent of the e2e chain (on pushes it runs alongside it; on PRs it
+fills the gap when `frontend-e2e` is skipped), and the BuildKit
+`type=gha` cache makes its rebuild a ~1-min hit. Pushing to a registry
+instead would need `packages: write` credentials — not available to
+fork-PR runs, which must stay secrets-free by policy. The composite
+actions in `.github/actions/` (`build-joidy-images`, `boot-joidy-stack`)
+keep the definitions shared so tags/env/health-checks can't drift between
+jobs.
 
 ## Release gate
 

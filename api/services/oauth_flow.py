@@ -24,9 +24,9 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
-from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
 from services import oauth_state
+from services.exceptions import AuthenticationError
 from sqlalchemy.orm import Session
 
 # The provider's code-exchange call: code → normalized token payload.
@@ -37,7 +37,7 @@ TokenPersist = Callable[[Session, dict[str, Any]], Awaitable[None]]
 # Resolve the stored, auto-refreshed access token for a provider.
 StoredTokenResolver = Callable[[Session], Awaitable[str | None]]
 # Extra gate on the stored-token path (e.g. Gmail/Contacts capability
-# checks); raises HTTPException when the stored grant is under-scoped.
+# checks); raises an HTTP-mapped error when the stored grant is under-scoped.
 CapabilityCheck = Callable[[Session], None]
 
 
@@ -174,7 +174,7 @@ async def resolve_access_token(
         return header_token
     token = await get_stored(db)
     if not token:
-        raise HTTPException(status_code=401, detail=not_connected_detail)
+        raise AuthenticationError(detail=not_connected_detail)
     if check_capability is not None:
         # Sync DB work (e.g. a scope lookup) must not block the event loop.
         await asyncio.to_thread(check_capability, db)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -24,7 +25,15 @@ def runner() -> CliRunner:
 def isolated_config(tmp_path, monkeypatch):
     """Every test gets a throwaway config dir and a clean env."""
     monkeypatch.setenv("JOIDY_CONFIG_DIR", str(tmp_path / "cfg"))
-    for var in ("JOIDY_TOKEN", "JOIDY_API_URL", "JOIDY_DIR", "JOIDY_STACK_CLI"):
+    for var in (
+        "JOIDY_TOKEN",
+        "JOIDY_API_URL",
+        "JOIDY_DIR",
+        "JOIDY_STACK_CLI",
+        "JOIDY_API_TIMEOUT",
+        "JOIDY_TLS_VERIFY",
+        "JOIDY_CA_BUNDLE",
+    ):
         monkeypatch.delenv(var, raising=False)
     yield
 
@@ -76,3 +85,16 @@ def output_json(result) -> Any:
 
 def combined(result) -> str:
     return (result.output or "") + (getattr(result, "stderr", "") or "")
+
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def plain(result) -> str:
+    """ANSI-stripped combined output.
+
+    Rich/click colorize ``--help`` output when the environment forces color
+    (``FORCE_COLOR``, ``CLICOLOR_FORCE``, a ``TERM`` CI sets), splitting flag
+    names across escape sequences so substring assertions on raw output fail.
+    """
+    return _ANSI_RE.sub("", combined(result))

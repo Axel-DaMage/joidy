@@ -295,7 +295,7 @@
       {#if history.length === 0}
         <div class="panel-empty caption">{$t('focusPage.historyEmpty')}</div>
       {:else}
-        <div class="history-list" in:rise={{ duration: 240 }}>
+        <div class="history-list" in:rise>
           {#each history as s, i (s.id || i)}
             <div class="history-row" style={staggerStyle(i)}>
               <span class={['h-status', { abandoned: s.status === 'abandoned' }]}>
@@ -435,7 +435,7 @@
         </div>
 
         {#if importOpen}
-          <div class="import-box" in:rise={{ duration: 160, y: 4 }}>
+          <div class="import-box" in:rise={{ y: 4 }}>
             <textarea
               class="import-textarea"
               bind:value={importText}
@@ -506,7 +506,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 2px;
-    animation: m-rise-in var(--t-slow) var(--ease-out) both;
+    animation: m-rise-in var(--t-slow) both;
     animation-delay: calc(var(--m-i, 0) * 60ms);
   }
   .kpi-icon {
@@ -594,7 +594,7 @@
     background: var(--bg);
     border: 1px solid var(--border-light);
     border-radius: var(--r);
-    animation: m-rise-in var(--t-slow) var(--ease-out) both;
+    animation: m-rise-in var(--t-slow) both;
     animation-delay: calc(var(--m-i, 0) * 60ms);
   }
   .h-status {

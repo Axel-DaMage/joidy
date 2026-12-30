@@ -404,3 +404,247 @@ def test_schedule_broadcast_without_any_loop_warns(caplog):
         websocket._schedule_broadcast(notify())
 
     assert "Broadcast dropped" in caplog.text
+
+
+# --- Broadcast task lifecycle (#2353) ----------------------------------------
+
+
+def test_schedule_broadcast_keeps_strong_ref_until_done():
+    """An in-flight broadcast task is strongly referenced so it cannot be
+    garbage-collected mid-send (#2353)."""
+
+    from routers import websocket
+
+    async def _run():
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def notify():
+            started.set()
+            await release.wait()
+
+        websocket._schedule_broadcast(notify())
+        await started.wait()
+        assert len(websocket._broadcast_tasks) == 1
+
+        release.set()
+        for _ in range(100):
+            if not websocket._broadcast_tasks:
+                break
+            await asyncio.sleep(0.01)
+        assert not websocket._broadcast_tasks
+
+    asyncio.run(_run())
+
+
+def test_schedule_broadcast_logs_task_exception(caplog):
+    """A broadcast task that raises gets its exception retrieved and logged —
+    never silently dropped (#2353)."""
+
+    from routers import websocket
+
+    async def _run():
+        async def notify():
+            raise RuntimeError("boom")
+
+        websocket._schedule_broadcast(notify())
+        for _ in range(100):
+            if not websocket._broadcast_tasks:
+                break
+            await asyncio.sleep(0.01)
+        assert not websocket._broadcast_tasks
+
+    with caplog.at_level(logging.ERROR, logger="routers.websocket"):
+        asyncio.run(_run())
+
+    assert "Broadcast task failed" in caplog.text
+    assert "boom" in caplog.text
+
+
+def test_schedule_broadcast_cancelled_task_logs_nothing(caplog):
+    """Cancellation during the drain is normal shutdown, not an error."""
+
+    from routers import websocket
+
+    async def _run():
+        started = asyncio.Event()
+
+        async def notify():
+            started.set()
+            await asyncio.sleep(60)
+
+        websocket._schedule_broadcast(notify())
+        await started.wait()
+        for task in list(websocket._broadcast_tasks):
+            task.cancel()
+        for _ in range(100):
+            if not websocket._broadcast_tasks:
+                break
+            await asyncio.sleep(0.01)
+        assert not websocket._broadcast_tasks
+
+    with caplog.at_level(logging.ERROR, logger="routers.websocket"):
+        asyncio.run(_run())
+
+    assert "Broadcast task failed" not in caplog.text
+
+
+def test_schedule_broadcast_threadsafe_future_tracked(caplog):
+    """The run_coroutine_threadsafe path keeps its Future strongly referenced
+    and logs its exception (#2353)."""
+
+    from routers import websocket
+
+    ran = []
+
+    async def _main():
+        websocket.set_main_loop(asyncio.get_running_loop())
+
+        async def notify():
+            ran.append(True)
+            await asyncio.sleep(0.2)
+            raise RuntimeError("thread-boom")
+
+        worker = threading.Thread(target=websocket._schedule_broadcast, args=(notify(),))
+        worker.start()
+        worker.join()
+
+        # The future is strongly referenced while the send is in flight.
+        assert websocket._broadcast_futures
+
+        for _ in range(100):
+            if not websocket._broadcast_futures:
+                break
+            await asyncio.sleep(0.01)
+        assert not websocket._broadcast_futures
+        assert ran
+
+    try:
+        with caplog.at_level(logging.ERROR, logger="routers.websocket"):
+            asyncio.run(_main())
+    finally:
+        websocket.set_main_loop(None)
+
+    assert "Broadcast task failed" in caplog.text
+    assert "thread-boom" in caplog.text
+
+
+def test_drain_broadcasts_cancels_and_awaits_tasks():
+    """drain_broadcasts() cancels every in-flight send and awaits their
+    completion — the lifespan-shutdown drain (#2353)."""
+
+    from routers import websocket
+
+    async def _run():
+        started = asyncio.Event()
+
+        async def notify():
+            started.set()
+            await asyncio.sleep(60)
+
+        websocket._schedule_broadcast(notify())
+        await started.wait()
+        pending = set(websocket._broadcast_tasks)
+        assert pending
+
+        await websocket.drain_broadcasts(timeout=1.0)
+
+        assert all(t.done() for t in pending)
+        assert all(t.cancelled() for t in pending)
+        # Done callbacks release the strong refs on the next loop tick.
+        for _ in range(100):
+            if not websocket._broadcast_tasks:
+                break
+            await asyncio.sleep(0.01)
+        assert not websocket._broadcast_tasks
+
+    asyncio.run(_run())
+
+
+def test_drain_broadcasts_cancels_threadsafe_futures():
+    """Futures submitted from the threadpool are cancelled too — the cancel
+    propagates to the wrapped task via _chain_future (#2353)."""
+
+    from routers import websocket
+
+    async def _main():
+        websocket.set_main_loop(asyncio.get_running_loop())
+
+        async def notify():
+            await asyncio.sleep(60)
+
+        worker = threading.Thread(target=websocket._schedule_broadcast, args=(notify(),))
+        worker.start()
+        worker.join()
+        pending = set(websocket._broadcast_futures)
+        assert pending
+
+        await websocket.drain_broadcasts(timeout=1.0)
+
+        assert all(f.done() for f in pending)
+        for _ in range(100):
+            if not websocket._broadcast_futures:
+                break
+            await asyncio.sleep(0.01)
+        assert not websocket._broadcast_futures
+
+    try:
+        asyncio.run(_main())
+    finally:
+        websocket.set_main_loop(None)
+
+
+def test_drain_broadcasts_empty_is_noop():
+    """Draining with nothing in flight returns immediately."""
+
+    from routers import websocket
+
+    async def _run():
+        await websocket.drain_broadcasts(timeout=0.05)
+
+    asyncio.run(_run())
+
+
+# --- Idle/heartbeat timeout on the receive loop (#2353) -----------------------
+
+
+def test_ws_idle_timeout_disconnects_silent_client(client: TestClient, monkeypatch):
+    """A client that never sends a frame is closed within the bounded idle
+    window — it no longer waits for the next broadcast to be reaped (#2353)."""
+    from routers import websocket as ws_module
+
+    monkeypatch.setattr(settings, "auth_password", "")
+    monkeypatch.setattr(settings, "app_env", "development")
+    monkeypatch.setattr(ws_module, "_HEARTBEAT_INTERVAL", 0.05)
+    monkeypatch.setattr(ws_module, "_IDLE_TIMEOUT", 0.2)
+
+    with client.websocket_connect("/ws") as websocket:
+        got_heartbeat = False
+        # Heartbeat pongs arrive first; the server close then surfaces as a
+        # WebSocketDisconnect inside the bounded idle window.
+        with pytest.raises(WebSocketDisconnect):
+            for _ in range(50):
+                if websocket.receive_json() == {"type": "pong"}:
+                    got_heartbeat = True
+        assert got_heartbeat
+
+
+def test_ws_active_client_survives_past_idle_window(client: TestClient, monkeypatch):
+    """Inbound traffic resets the idle window: a client exchanging pings stays
+    connected well beyond _IDLE_TIMEOUT (#2353)."""
+    from routers import websocket as ws_module
+
+    monkeypatch.setattr(settings, "auth_password", "")
+    monkeypatch.setattr(settings, "app_env", "development")
+    monkeypatch.setattr(ws_module, "_HEARTBEAT_INTERVAL", 0.05)
+    monkeypatch.setattr(ws_module, "_IDLE_TIMEOUT", 0.2)
+
+    with client.websocket_connect("/ws") as websocket:
+        # Five ping rounds spaced over ~0.5s — comfortably past the 0.2s idle
+        # window, yet the connection must stay up because traffic keeps
+        # arriving. Heartbeat pongs may interleave; every frame is a pong.
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            websocket.send_text(json.dumps({"type": "ping"}))
+            assert websocket.receive_json() == {"type": "pong"}
+            time.sleep(0.05)

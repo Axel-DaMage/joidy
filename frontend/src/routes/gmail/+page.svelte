@@ -1500,7 +1500,7 @@
       background: var(--elevated);
       border-right: 1px solid var(--border);
       transform: translateX(-100%);
-      transition: transform var(--t-normal) var(--ease-out);
+      transition: transform var(--t-normal);
       z-index: var(--z-modal);
       overflow-y: auto;
     }

@@ -93,11 +93,20 @@ class UserRateLimiter:
         self._max_login_attempts = max_login_attempts
 
     def _client_ip(self, request: Request) -> str:
-        """Direct peer IP; X-Forwarded-For is honored only when the peer is a
-        configured trusted proxy (#1276)."""
+        """Client IP used for rate-limit/lockout bucketing.
+
+        X-Forwarded-For is honored only when the direct peer is a configured
+        trusted proxy (#1276), and the client is resolved by walking the chain
+        from the right: the rightmost entry was appended by the outermost
+        trusted proxy and each trusted hop is skipped until the first
+        *untrusted* address — the real client boundary — is reached. Picking
+        the leftmost entry instead let a client-supplied header survive a
+        ``$proxy_add_x_forwarded_for`` append, minting a fresh bucket (and a
+        fresh /auth/login lockout key) per request (#2269). Falls back to the
+        direct peer when the header is absent or every listed hop is trusted.
+        """
         peer = request.client.host if request.client else "unknown"
-        forwarded = request.headers.get("X-Forwarded-For")
-        if not forwarded or not self._trusted_networks:
+        if not self._trusted_networks:
             return peer
         try:
             peer_addr = ipaddress.ip_address(peer)
@@ -105,7 +114,22 @@ class UserRateLimiter:
             return peer
         if not any(peer_addr in net for net in self._trusted_networks):
             return peer
-        return forwarded.split(",")[0].strip() or peer
+        forwarded = request.headers.get("X-Forwarded-For")
+        if not forwarded:
+            return peer
+        for entry in reversed(forwarded.split(",")):
+            entry = entry.strip()
+            if not entry:
+                continue
+            try:
+                addr = ipaddress.ip_address(entry)
+            except ValueError:
+                # An unparseable hop cannot be a configured trusted proxy, so
+                # it marks the untrusted boundary of the chain.
+                return entry
+            if not any(addr in net for net in self._trusted_networks):
+                return str(addr)
+        return peer
 
     def _decode_bearer_sub(self, token: str) -> str | None:
         """Validate a Bearer JWT and return its ``sub``, or None when invalid.

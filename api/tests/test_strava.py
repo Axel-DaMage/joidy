@@ -97,7 +97,7 @@ def test_strava_auth_url_configured(client, monkeypatch):
     resp = client.get("/integrations/strava/auth")
     assert resp.status_code == 200
     data = resp.json()
-    assert "strava.com" in data["url"]
+    assert urlparse(data["url"]).hostname == "www.strava.com"
     assert "strava-client-id" in data["url"]
     # CSRF nonce must be embedded so Strava echoes it back to /callback (#1328).
     state = parse_qs(urlparse(data["url"]).query)["state"][0]

@@ -415,8 +415,34 @@ class TestEmbedEndpoint:
         assert client.post("/embed", json=payload).json()["status"] == "success"
         resp = client.post("/embed", json=payload)
         assert resp.json()["status"] == "success"
-        assert resp.json()["provider"] == "gemini"  # model prefix on cache hit
+        # #2301: the hit reports the provider that actually served the cached
+        # vector, not the configured model prefix.
+        assert resp.json()["provider"] == "fake-emb"
         ai_enabled.emb.embed.assert_awaited_once()
+
+    def test_cache_hit_does_not_record_usage(self, ai_enabled):
+        """#2301: a cache hit performs no provider call, so it must not
+        inflate api_usage rows / estimated_cost_usd."""
+        client = _client()
+        payload = {"note_id": 3, "content": "bill me once"}
+        assert client.post("/embed", json=payload).json()["status"] == "success"
+        main.record_usage.assert_called_once_with("embed", input_tokens=3)
+        assert client.post("/embed", json=payload).json()["status"] == "success"
+        # The second request was served from cache — still exactly one
+        # billed call.
+        main.record_usage.assert_called_once()
+
+    def test_concurrent_misses_record_usage_once(self, ai_enabled):
+        """#2301: coalesced misses share one provider call — and therefore
+        one billed usage record, not one per waiter."""
+
+        async def run():
+            req = main.EmbedRequest(note_id=1, content="coalesced bill", persist=False)
+            await asyncio.gather(*(main.embed(req) for _ in range(4)))
+
+        asyncio.run(run())
+        ai_enabled.emb.embed.assert_awaited_once()
+        main.record_usage.assert_called_once()
 
     def test_concurrent_identical_embed_misses_call_provider_once(self, ai_enabled):
         import asyncio
@@ -517,6 +543,23 @@ class TestClassifyEndpoint:
             for r in responses
         )
 
+    def test_cache_hit_not_billed_and_reports_serving_provider(self, ai_enabled):
+        """#2301: a classify cache hit must not record usage, and the
+        reported provider is the one that actually computed the cached
+        suggestions — not the configured model prefix."""
+        client = _client()
+        payload = {"note_id": 1, "content": "classify me", "existing_tags": ["t"]}
+
+        r1 = client.post("/classify", json=payload)
+        assert r1.json()["provider"] == "fake-llm"
+        main.record_usage.assert_called_once_with("classify", input_tokens=2)
+
+        r2 = client.post("/classify", json=payload)
+        assert r2.json()["status"] == "success"
+        assert r2.json()["provider"] == "fake-llm"  # provenance from cache
+        ai_enabled.llm.classify.assert_awaited_once()
+        main.record_usage.assert_called_once()  # hit — no extra billing
+
 
 # ── /rag ───────────────────────────────────────────────────────────────
 
@@ -570,6 +613,44 @@ class TestRagEndpoint:
         body = resp.json()
         assert body["status"] == "circuit_open"
         assert "error" in body
+
+
+# ── /daily-recap ───────────────────────────────────────────────────────
+
+
+class TestDailyRecapEndpoint:
+    def test_disabled_when_ai_not_configured(self, ai_disabled):
+        resp = _client().post("/daily-recap", json={"date": "2025-01-15"})
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "disabled"
+
+    def test_acquires_shared_rate_limiter(self, ai_enabled):
+        """#2297: /daily-recap must draw from the shared RPM budget like every
+        other provider-bound endpoint — one provider call, so one slot."""
+        resp = _client().post("/daily-recap", json={"date": "2025-01-15"})
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "success"
+        ai_enabled.limiter.acquire.assert_awaited_once_with()
+
+    def test_records_usage_with_operation_name(self, ai_enabled):
+        """#2297: recap calls must land in api_usage so /usage counts spend."""
+        resp = _client().post("/daily-recap", json={"date": "2025-01-15"})
+        assert resp.status_code == 200
+        main.record_usage.assert_called_once()
+        args, kwargs = main.record_usage.call_args
+        assert args[0] == "daily-recap"
+        assert kwargs["input_tokens"] > 0
+
+    def test_disabled_skips_limiter_and_usage(self, ai_disabled, monkeypatch):
+        """The disabled gate must not burn a budget slot or write usage rows."""
+        limiter = SimpleNamespace(acquire=AsyncMock())
+        monkeypatch.setattr(main, "get_limiter", lambda *a, **k: limiter)
+        record = MagicMock()
+        monkeypatch.setattr(main, "record_usage", record)
+        resp = _client().post("/daily-recap", json={"date": "2025-01-15"})
+        assert resp.json()["status"] == "disabled"
+        limiter.acquire.assert_not_awaited()
+        record.assert_not_called()
 
 
 # ── /chat (sanity) ─────────────────────────────────────────────────────

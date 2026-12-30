@@ -235,7 +235,7 @@
           placeholder={isConfigured('google_client_id')
             ? `•••••••••••••••••••••••• (${$t('settings.google.configuredShort')})`
             : '1234567890-abc.apps.googleusercontent.com'}
-          aria-label="Google OAuth Client ID"
+          aria-label={$t('settings.google.clientIdLabel')}
           autocomplete="off"
           bind:value={systemConfig.google_client_id}
         />
@@ -263,7 +263,7 @@
           placeholder={isConfigured('google_client_secret') && !systemConfig.google_client_secret
             ? `•••••••••••••••• (${$t('settings.google.configuredShort')})`
             : 'GOCSPX-...'}
-          aria-label="Google OAuth Client Secret"
+          aria-label={$t('settings.google.clientSecretLabel')}
           autocomplete="off"
           bind:value={systemConfig.google_client_secret}
         />
@@ -278,7 +278,7 @@
           class="setting-input mono"
           style="font-size: 11px; padding: 4px 8px;"
           placeholder="http://localhost:8000/integrations/google/callback"
-          aria-label="Redirect URI"
+          aria-label={$t('settings.google.redirectUriLabel')}
           autocomplete="off"
           bind:value={systemConfig.google_redirect_uri}
         />

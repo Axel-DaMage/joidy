@@ -175,7 +175,11 @@ def test_global_stats_aggregation_correct(client: TestClient, db_session):
     The tables are empty at test start (SAVEPOINT isolation), so the seeded
     streaks fully determine the expected values.
     """
-    today = date.today()
+    # Logical (cutoff-aware) day, matching the stats endpoint's clock (#1818):
+    # between 00:00 and the ritual cutoff the server's "today" is still
+    # yesterday's calendar date, so seeding off ``date.today()`` misplaces
+    # every check-in by one day (#2332).
+    today = get_logical_today()
 
     create = client.post("/personal-streaks/", json={"name": "Stats Active"})
     assert create.status_code == 201
@@ -240,7 +244,9 @@ def test_get_history(client: TestClient):
     create = client.post("/personal-streaks/", json={"name": "History Streak"})
     streak_id = create.json()["id"]
 
-    today = date.today().isoformat()
+    # Logical day (#1818): history windows and check-in defaults are computed
+    # off get_logical_today(), so assert against the same clock (#2332).
+    today = get_logical_today().isoformat()
     client.post(f"/personal-streaks/{streak_id}/checkin", json={"check_date": today})
 
     response = client.get(f"/personal-streaks/{streak_id}/history?days=30")

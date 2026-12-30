@@ -90,7 +90,11 @@ joidy/
 │   ├── auth.py
 │   ├── task_status.py
 │   ├── logging_config.py
+│   ├── services/
+│   │   ├── git_conditions.py
+│   │   └── git_service.py
 │   ├── watchers/
+│   │   ├── git_sync_watcher.py
 │   │   └── vault_watcher.py
 │   ├── tasks/
 │   │   ├── joidy_daily_writer.py
@@ -152,7 +156,7 @@ Comandos más comunes. La lista completa y al día está en `make help`.
 | `make db-backup` | Dump de la base de datos (pg_dump) |
 | `make db-restore` | Restaurar un dump: `make db-restore FILE=...` |
 | `make backup-verify` | Verificar backup: dump → restore en DB desechable |
-| `make test` | Suite completa (API + AI service + frontend) |
+| `make test` | Suite completa (API + AI service + worker + CLI + frontend + svelte-check) |
 | `make test-api` | Tests de la API |
 | `make test-ai` | Tests del AI service |
 | `make test-frontend` | Tests unitarios del frontend (vitest) |
@@ -382,14 +386,19 @@ async def process_file(self, path: str):
 
 ### 6.2 Daily Writer
 
-Editar `worker/tasks/joidy_daily_writer.py`:
+`worker/tasks/joidy_daily_writer.py` solo dispara los endpoints de la API
+(scheduling/triggering) — no compone el contenido. Para personalizar el
+contenido del resumen, editar `api/services/joidy_vault_writer.py`:
 
 ```python
 # Personalizar contenido del resumen
-async def generate_summary():
+def write_daily(db: Session, target_date: date | None = None) -> bool:
     # Tu código aquí
     pass
 ```
+
+Para ajustar el scheduling o los endpoints disparados, editar
+`worker/tasks/joidy_daily_writer.py`.
 
 ---
 
@@ -402,7 +411,8 @@ async def generate_summary():
 make test-api
 
 # Test específico
-docker compose exec api python -m unittest tests.test_embedding_retry
+docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api \
+  pytest tests/test_embedding_retry.py
 
 # Tests disponibles:
 # - test_embedding_retry.py

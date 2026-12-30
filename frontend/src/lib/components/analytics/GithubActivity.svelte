@@ -9,6 +9,7 @@
   import type { AnalyticsOverview } from '$lib/api';
   import { parseLocalDate, localDayKey } from '$lib/utils/date';
   import { getLocale } from '$lib/stores/locale';
+  import { focusMark, isActivation, markPos } from './chartA11y';
   import { t } from 'svelte-i18n';
 
   // Weekly GitHub activity, stacked bars (pushes / PRs / issues / comments)
@@ -105,15 +106,45 @@
     value: number;
   } | null>(null);
 
+  // Roving tabindex (#2289): one segment of the latest week is the chart's
+  // only Tab stop; ←/→ move across weeks, ↑/↓ across event types.
+  let focusSeg = $state<{ key: (typeof KEYS)[number]; i: number } | null>(null);
+  const tabSeg = $derived(focusSeg ?? { key: KEYS[0], i: weeks.length - 1 });
+
   function onSeg(
-    e: MouseEvent,
+    e: MouseEvent | FocusEvent | KeyboardEvent,
     week: WeekRow,
     key: (typeof KEYS)[number],
     value: number
   ) {
     if (!wrapEl) return;
-    const r = wrapEl.getBoundingClientRect();
-    tip = { x: e.clientX - r.left, y: e.clientY - r.top, week, key, value };
+    const { x, y } = markPos(e, wrapEl);
+    tip = { x, y, week, key, value };
+  }
+
+  function onSegKey(
+    e: KeyboardEvent,
+    week: WeekRow,
+    key: (typeof KEYS)[number],
+    i: number,
+    value: number
+  ) {
+    if (isActivation(e)) {
+      e.preventDefault();
+      if (tip?.week === week && tip?.key === key) tip = null;
+      else onSeg(e, week, key, value);
+      return;
+    }
+    const ki = KEYS.indexOf(key);
+    let nk = key;
+    let ni = i;
+    if (e.key === 'ArrowRight') ni = Math.min(weeks.length - 1, i + 1);
+    else if (e.key === 'ArrowLeft') ni = Math.max(0, i - 1);
+    else if (e.key === 'ArrowDown') nk = KEYS[Math.min(KEYS.length - 1, ki + 1)];
+    else if (e.key === 'ArrowUp') nk = KEYS[Math.max(0, ki - 1)];
+    else return;
+    e.preventDefault();
+    focusMark(wrapEl, `.gh-seg[data-m="${nk}:${ni}"]`);
   }
 </script>
 
@@ -146,7 +177,7 @@
       <svg
         width={W}
         height={H}
-        role="img"
+        role="group"
         aria-label={$t('analyticsPage.slides.github')}
         class={{ ghost: showGhost }}
       >
@@ -161,7 +192,6 @@
           {#each s as seg (seg.data.week_start)}
             {const i = $derived(weeks.indexOf(seg.data))}
             {const p = $derived(seg as SeriesPoint<WeekRow>)}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <rect
               x={x(i)}
               y={y(p[1])}
@@ -170,9 +200,30 @@
               rx="2"
               fill={KEY_COLORS[key]}
               class="gh-seg"
+              data-m="{key}:{i}"
+              role="button"
+              tabindex={!showGhost && tabSeg.key === key && tabSeg.i === i ? 0 : -1}
+              aria-hidden={showGhost ? true : undefined}
+              aria-label={showGhost
+                ? undefined
+                : $t('analyticsPage.a11y.githubSegment', {
+                    values: {
+                      date: weekLabel(i),
+                      kind: $t(KEY_I18N[key]),
+                      value: p[1] - p[0],
+                    },
+                  })}
               onmouseenter={(e) => !showGhost && onSeg(e, seg.data, key, p[1] - p[0])}
               onmousemove={(e) => !showGhost && onSeg(e, seg.data, key, p[1] - p[0])}
               onmouseleave={() => (tip = null)}
+              onfocus={(e) => {
+                if (showGhost) return;
+                focusSeg = { key, i };
+                onSeg(e, seg.data, key, p[1] - p[0]);
+              }}
+              onblur={() => (tip = null)}
+              onkeydown={(e) =>
+                !showGhost && onSegKey(e, seg.data, key, i, p[1] - p[0])}
             />
           {/each}
         {/each}
@@ -309,17 +360,22 @@
     font-weight: 600;
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .gh-cta:hover {
     color: var(--xp);
     border-color: var(--xp);
   }
   .gh-seg {
-    transition: opacity 0.12s ease;
+    transition: opacity var(--t-fast);
   }
-  .gh-seg:hover {
+  .gh-seg:hover,
+  .gh-seg:focus-visible {
     opacity: 0.75;
+  }
+  .gh-seg:focus-visible {
+    outline: 1px solid var(--text-secondary);
+    outline-offset: 1px;
   }
   .gh-source {
     font-size: 10px;

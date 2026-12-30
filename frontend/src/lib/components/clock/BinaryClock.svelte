@@ -63,7 +63,7 @@
     height: 0.22em;
     border-radius: 50%;
     background: var(--border);
-    transition: background var(--t-fast, 120ms ease);
+    transition: background var(--t-fast);
   }
   .b-dot.lit {
     background: var(--xp);

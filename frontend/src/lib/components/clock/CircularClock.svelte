@@ -47,7 +47,7 @@
         stroke-dasharray={CIRC}
         stroke-dashoffset={dashOffset}
         transform="rotate(-90 50 50)"
-        style="transition: stroke-dashoffset 950ms linear;"
+        style="transition: stroke-dashoffset var(--t-grow);"
       />
     </svg>
     <span class="ct-text mono">{timerText}</span>
@@ -126,7 +126,7 @@
   }
   .hand {
     stroke-linecap: round;
-    transition: transform 200ms ease;
+    transition: transform var(--t-normal);
   }
   .hour-hand {
     stroke: var(--text-primary);

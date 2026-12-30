@@ -356,7 +356,8 @@ async def semantic_search(
             embedding = resp.json().get("embedding")
             if not embedding:
                 return {"results": []}
-    except Exception:
+    except Exception:  # noqa: BLE001 — transport/parse failures mean the ai-service is unavailable
+        logger.exception("Semantic search: ai-service embed request failed")
         raise HTTPException(status_code=503, detail="AI service unavailable for semantic search")
 
     # 2. Query pgvector for similar notes — sync DB work runs off the event

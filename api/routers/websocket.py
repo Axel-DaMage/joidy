@@ -3,8 +3,12 @@ WebSocket endpoints for real-time updates.
 """
 
 import asyncio
+import concurrent.futures
 import json
 import logging
+import threading
+from collections.abc import Coroutine
+from contextlib import suppress
 from typing import Any
 
 from config import settings
@@ -24,30 +28,101 @@ WS_AUTH_SUBPROTOCOL = "bearer"
 _main_loop: asyncio.AbstractEventLoop | None = None
 
 
-def set_main_loop(loop: asyncio.AbstractEventLoop) -> None:
+def set_main_loop(loop: asyncio.AbstractEventLoop | None) -> None:
     """Record the app's running event loop for cross-thread broadcasts."""
     global _main_loop
     _main_loop = loop
 
 
-def _schedule_broadcast(coro: Any) -> None:
+# Strong references to in-flight broadcast sends (#2353). A bare create_task
+# result can be garbage-collected before it completes, and an unawaited
+# run_coroutine_threadsafe future drops its exception — tracking both keeps
+# them alive until done callbacks release them and lets drain_broadcasts()
+# cancel + await them during lifespan shutdown. The lock guards the sets
+# because _schedule_broadcast() also runs on anyio threadpool threads.
+_broadcast_tasks: set[asyncio.Task[None]] = set()
+_broadcast_futures: set[concurrent.futures.Future[None]] = set()
+_broadcast_lock = threading.Lock()
+
+
+def _on_broadcast_task_done(task: asyncio.Task[None]) -> None:
+    """Release the completed task's strong ref and surface its exception."""
+    with _broadcast_lock:
+        _broadcast_tasks.discard(task)
+    try:
+        exc = task.exception()
+    except asyncio.CancelledError:
+        return
+    if exc is not None:
+        logger.error("Broadcast task failed", exc_info=(type(exc), exc, exc.__traceback__))
+
+
+def _on_broadcast_future_done(future: concurrent.futures.Future[None]) -> None:
+    """Release the completed future's strong ref and surface its exception."""
+    with _broadcast_lock:
+        _broadcast_futures.discard(future)
+    try:
+        exc = future.exception()
+    except concurrent.futures.CancelledError:
+        return
+    if exc is not None:
+        logger.error("Broadcast task failed", exc_info=(type(exc), exc, exc.__traceback__))
+
+
+def _schedule_broadcast(coro: Coroutine[Any, Any, None]) -> None:
     """Schedule a broadcast coroutine from sync or async contexts.
 
     Async endpoints get a normal create_task. Sync `def` endpoints run in the
     anyio threadpool with no running loop, so the coroutine is submitted to the
     main loop captured at startup via run_coroutine_threadsafe. Previously
     these calls silently no-op'd on RuntimeError.
+
+    Both paths keep a strong reference to the scheduled work (#2353); the
+    done callbacks drop it again once the send finishes and log any exception
+    so failures are never silently dropped.
     """
     try:
-        asyncio.get_running_loop().create_task(coro)
-        return
+        task = asyncio.get_running_loop().create_task(coro)
     except RuntimeError:
-        pass
+        task = None
+    if task is not None:
+        with _broadcast_lock:
+            _broadcast_tasks.add(task)
+        task.add_done_callback(_on_broadcast_task_done)
+        return
     if _main_loop is not None and _main_loop.is_running():
-        asyncio.run_coroutine_threadsafe(coro, _main_loop)
+        future = asyncio.run_coroutine_threadsafe(coro, _main_loop)
+        with _broadcast_lock:
+            _broadcast_futures.add(future)
+        future.add_done_callback(_on_broadcast_future_done)
     else:
         coro.close()
         logger.warning("Broadcast dropped: no running event loop available")
+
+
+async def drain_broadcasts(timeout: float = 5.0) -> None:
+    """Cancel and await in-flight broadcast sends during shutdown (#2353).
+
+    Called from the app lifespan teardown so a SIGTERM does not abandon a
+    broadcast mid-``send_text``: the tracked tasks/futures are cancelled and
+    awaited with a bound so a wedged send cannot stall shutdown either.
+    """
+    with _broadcast_lock:
+        tasks = [t for t in _broadcast_tasks if not t.done()]
+        futures = [f for f in _broadcast_futures if not f.done()]
+    for task in tasks:
+        task.cancel()
+    for future in futures:
+        future.cancel()
+    waiters: list[asyncio.Future[None]] = [*tasks, *(asyncio.wrap_future(f) for f in futures)]
+    if not waiters:
+        return
+    _, pending = await asyncio.wait(waiters, timeout=timeout)
+    if pending:
+        logger.warning(
+            "Broadcast shutdown drain timed out with %d send(s) still in flight",
+            len(pending),
+        )
 
 
 class ConnectionManager:
@@ -101,6 +176,13 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
+# Heartbeat/idle bounds on the receive loop (#2353). Every
+# ``_HEARTBEAT_INTERVAL`` seconds without inbound traffic the server probes
+# the socket with a heartbeat frame; a connection that produces no inbound
+# frame for ``_IDLE_TIMEOUT`` seconds is presumed dead and closed.
+_HEARTBEAT_INTERVAL = 30.0
+_IDLE_TIMEOUT = 90.0
+
 
 def _offered_subprotocols(websocket: WebSocket) -> list[str]:
     """Parse the client's ``Sec-WebSocket-Protocol`` offer into a list."""
@@ -152,10 +234,33 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     # browser's subprotocol negotiation completes cleanly.
     subprotocol = WS_AUTH_SUBPROTOCOL if WS_AUTH_SUBPROTOCOL in _offered_subprotocols(websocket) else None
     await manager.connect(websocket, subprotocol=subprotocol)
+    loop = asyncio.get_running_loop()
+    last_rx = loop.time()
     try:
         while True:
-            # Keep connection alive, handle incoming messages
-            data = await websocket.receive_text()
+            try:
+                # Bounded wait (#2353): an unbounded receive_text() lets a
+                # client that vanished without a TCP close (dead NAT,
+                # suspended laptop) hold its manager slot until some future
+                # broadcast happens to hit _SEND_TIMEOUT.
+                data = await asyncio.wait_for(websocket.receive_text(), timeout=_HEARTBEAT_INTERVAL)
+                last_rx = loop.time()
+            except TimeoutError:
+                if loop.time() - last_rx >= _IDLE_TIMEOUT:
+                    logger.info("WebSocket idle timeout — closing connection")
+                    break
+                try:
+                    # Heartbeat probe. The frame reuses the ``pong`` payload
+                    # the frontend already ignores, so no client-side handler
+                    # is required: a dead transport fails (or wedges) the
+                    # write, which drops the connection right here.
+                    await asyncio.wait_for(
+                        websocket.send_json({"type": "pong"}),
+                        timeout=manager._SEND_TIMEOUT,
+                    )
+                except Exception:
+                    break
+                continue
             try:
                 message = json.loads(data)
                 # Handle ping/pong or other client messages
@@ -164,10 +269,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             except json.JSONDecodeError:
                 pass
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
+        pass
     except Exception:
         logger.exception("WebSocket error")
+    finally:
         manager.disconnect(websocket)
+        with suppress(Exception):
+            await websocket.close(code=1001)
 
 
 async def notify_note_created(note_id: int, title: str) -> None:

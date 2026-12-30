@@ -6,7 +6,7 @@
 framework: Python asyncio
 port: 8001 (solo red interna de compose; sin puerto publicado al host, #1277)
 language: Python 3.12
-tasks: vault_watcher, daily_writer, calendar_sync
+tasks: vault_watcher, daily_writer, calendar_sync, git_sync
 deps: watchfiles, httpx, pydantic-settings, prometheus-client
 ```
 
@@ -14,7 +14,7 @@ deps: watchfiles, httpx, pydantic-settings, prometheus-client
 
 ## 1. Resumen
 
-El Worker es un servicio Python asíncrono que ejecuta tres tareas supervisadas en
+El Worker es un servicio Python asíncrono que ejecuta cuatro tareas supervisadas en
 background:
 
 1. **`vault_watcher`** — observa `/vault` con `watchfiles` y sincroniza las notas
@@ -23,10 +23,16 @@ background:
    (daily note, objectives, skills) al arrancar y en cada corte del día ritual.
 3. **`calendar_sync`** — dispara el sync de Google Calendar en la API cada
    `CALENDAR_SYNC_INTERVAL` segundos (#1134).
+4. **`git_sync`** — sincroniza el vault con un repositorio Git enlazado
+   (auto-commit/push/pull, #768); sale limpiamente cuando
+   `GIT_SYNC_ENABLED=false`.
 
-El worker **no toca la base de datos ni escribe en el vault**: toda persistencia
-pasa por la API vía HTTP (`API_URL`), y el vault se monta read-only (`:ro`,
-#1300).
+El worker **no toca la base de datos ni escribe contenido en el vault**: toda
+persistencia y toda escritura de archivos generados pasa por la API vía HTTP
+(`API_URL`, `joidy_vault_writer`, #1300). La única excepción es `git_sync`
+(#768): el vault se monta read-write (`:rw`) porque la sincronización Git
+escribe `.git`, checkouts y `.gitignore` dentro del propio vault. Con
+`GIT_SYNC_ENABLED=false` el worker no ejecuta ninguna escritura en el vault.
 Un HTTP server mínimo en el puerto 8001 expone `/metrics` y `/health` solo dentro
 de la red interna de compose.
 
@@ -43,11 +49,15 @@ worker/
 ├── task_status.py           # Registry thread-safe de liveness de tareas (#644)
 ├── logging_config.py        # JSON logs, correlation IDs, RotatingFileHandler
 ├── watchers/
-│   └── vault_watcher.py     # awatch + debounce + batching + PersistentEventLog
+│   ├── vault_watcher.py     # awatch + debounce + batching + PersistentEventLog
+│   └── git_sync_watcher.py  # Vault Git Sync: commit/push/pull automáticos (#768)
+├── services/
+│   ├── git_service.py       # Operaciones git sobre el vault (clone/pull/push/adopt)
+│   └── git_conditions.py    # Motor de condiciones por vault (/vault/git/conditions)
 ├── tasks/
 │   ├── joidy_daily_writer.py  # Disparador de archivos generados
 │   └── calendar_sync.py       # Disparador de Google Calendar sync (#1134)
-└── tests/                   # Suite pytest
+└── tests/                   # Suite unittest (pytest-compatible)
 ```
 
 ---
@@ -56,7 +66,7 @@ worker/
 
 ### 3.1 main.py
 
-`main()` ejecuta `setup_logging()`, arranca el metrics server y lanza las tres
+`main()` ejecuta `setup_logging()`, arranca el metrics server y lanza las cuatro
 tareas envueltas en `_supervise()` bajo un `asyncio.gather` **sin**
 `return_exceptions` — los crashes los captura el supervisor y los expone vía
 `/health` en lugar de tragarlos silenciosamente (#644):
@@ -66,6 +76,7 @@ tasks = [
     asyncio.create_task(_supervise("vault_watcher", watch_vault)),
     asyncio.create_task(_supervise("daily_writer", schedule_daily_writes)),
     asyncio.create_task(_supervise("calendar_sync", calendar_sync_loop)),
+    asyncio.create_task(_supervise("git_sync", watch_git_sync)),
 ]
 await asyncio.gather(*tasks)
 ```
@@ -94,7 +105,8 @@ SIGTERM/SIGINT (o `request_shutdown()` interno) ejecuta `shutdown()`:
 
 1. **Fase 1** — `shutdown_event.set()`: el watcher deja de aceptar eventos
    nuevos del `awatch` para drenar su cola. Las otras tareas (`daily_writer`,
-   `calendar_sync`) se cancelan directamente — no tienen cola que drenar.
+   `calendar_sync`, `git_sync`) se cancelan directamente — no tienen cola que
+   drenar.
 2. **Fase 2** — el consumer del watcher termina los writes en vuelo
    (`asyncio.shield` protege las llamadas a la API); si no acaba en
    `SHUTDOWN_TIMEOUT=15s` se cancela a la fuerza. Al final, `main()` espera a
@@ -282,10 +294,48 @@ local de eventos aunque el frontend esté cerrado. Las llamadas reales a Google
 
 ---
 
-## 7. Autenticación worker → API (#1275, #1302)
+## 7. Vault Git Sync (#768)
+
+`watch_git_sync()` en `watchers/git_sync_watcher.py` corre como cuarta tarea
+supervisada. Es **opt-in**: con `GIT_SYNC_ENABLED=false` la tarea sale
+limpiamente y el worker no ejecuta ninguna operación git. Cuando está activa y
+el vault está enlazado a un repo de GitHub (tabla `vault_git_link`, gestionada
+por los endpoints `/vault/git/*` de la API):
+
+- **Arranque** — `git pull` si el vault ya es un repo (`GIT_SYNC_PULL_ON_STARTUP`);
+  si no lo es, clona o adopta el repo enlazado (`GitService.adopt_existing` —
+  los vaults no vacíos conservan sus archivos).
+- **Auto-commit** — los eventos de archivos del vault (reenviados por
+  `vault_watcher`) disparan un commit tras el espaciado mínimo de
+  `GIT_SYNC_COMMIT_INTERVAL` más un debounce de asentamiento, honrando
+  `.gitignore`.
+- **Push** — inmediatamente tras cada commit si `GIT_SYNC_AUTO_PUSH=true`, o en
+  el timer de `GIT_SYNC_PUSH_INTERVAL` (ambos pueden coexistir).
+- **Pull periódico** — según `GIT_SYNC_PULL_INTERVAL` o el `autoPullInterval`
+  de obsidian-git, cuando está configurado.
+- **Conflictos** — pausa los auto-commits mientras haya un conflicto de pull
+  abierto y reporta cada cambio de estado a la API, que lo persiste y emite el
+  evento WebSocket `vault.git.status`.
+
+Todas las operaciones git se serializan tras un único lock compartido con los
+disparadores manuales de pull/push/commit por HTTP, de modo que nunca se
+entrelazan. La lógica vive en `services/git_service.py` (`GitService`,
+`GitError`) y `services/git_conditions.py` (`GitConditionEngine`,
+`resolve_conditions` — condiciones por vault vía `/vault/git/conditions`, #772).
+
+Variables de entorno `GIT_SYNC_*` (ver §10.1 y `docs/configuration.md`):
+`GIT_SYNC_ENABLED`, `GIT_SYNC_AUTO_PUSH`, `GIT_SYNC_PULL_ON_STARTUP`,
+`GIT_SYNC_COMMIT_INTERVAL`, `GIT_SYNC_PUSH_INTERVAL`, `GIT_SYNC_PULL_INTERVAL`,
+`GIT_SYNC_LINK_POLL_INTERVAL`, `GIT_SYNC_BRANCH`, `GIT_SYNC_MERGE_STRATEGY`,
+`GIT_SYNC_ALLOWED_HOSTS`, `GIT_SYNC_AUTHOR_NAME`, `GIT_SYNC_AUTHOR_EMAIL` —
+más `IGNORE_OBSIDIAN_GIT_CONFIG` para ignorar los overrides de obsidian-git.
+
+---
+
+## 8. Autenticación worker → API (#1275, #1302)
 
 `worker/auth.py` expone `get_auth_token(client, force=False)`, compartido por
-las tres tareas:
+las cuatro tareas:
 
 - La credencial es el `INTERNAL_API_TOKEN` estático (nunca `AUTH_PASSWORD`),
   auto-generado por `joidy up` / `make setup` cuando está vacío.
@@ -299,7 +349,7 @@ las tres tareas:
 
 ---
 
-## 8. HTTP server :8001 — `/metrics` + `/health` (#406, #644, #1277)
+## 9. HTTP server :8001 — `/metrics` + `/health` (#406, #644, #1277)
 
 `metrics_server.py` arranca un `http.server.HTTPServer` en un daemon thread —
 el worker no es FastAPI y no puede reutilizar el router de métricas de la API:
@@ -322,18 +372,19 @@ puerto no se publica al host pero debe ser alcanzable en la red interna
 
 ---
 
-## 9. Configuración
+## 10. Configuración
 
-### 9.1 Variables de entorno (`worker/config.py`)
+### 10.1 Variables de entorno (`worker/config.py`)
 
 | Variable | Default | Uso |
 |----------|---------|-----|
 | `API_URL` | `http://api:8000` | Base URL de la API |
 | `AI_SERVICE_URL` | `http://ai-service:8002` | Definida; ningún task la usa actualmente |
-| `VAULT_PATH` | `/vault` | Raíz del vault montado (read-only) |
+| `VAULT_PATH` | `/vault` | Raíz del vault montado (`:rw` desde #768) |
 | `APP_ENV` | `development` | `production` → JSON logs + `INTERNAL_API_TOKEN` obligatorio |
 | `LOG_DIR` | `/data/logs` | `worker.log` rotado (5 × 5 MB) |
 | `INTERNAL_API_TOKEN` | — | Credencial de servicio worker → API |
+| `INTERNAL_SECRET` | `""` | Secreto que la API presenta en llamadas API → worker (`X-Internal-Secret`); vacío = la red interna de compose es el límite de confianza (#1277) |
 | `EVENT_LOG_PATH` | `/data/db/vault_events.db` | SQLite del crash-recovery log |
 | `MAX_NOTE_FILE_SIZE` | `5242880` (5 MiB) | Cap de lectura por archivo |
 | `CALENDAR_SYNC_INTERVAL` | `900` | Segundos entre calendar syncs |
@@ -341,6 +392,18 @@ puerto no se publica al host pero debe ser alcanzable en la red interna
 | `WORKER_PORT` | `8001` | Puerto del HTTP server |
 | `USER_TIMEZONE` | `UTC` | Zona del cutoff ritual |
 | `RITUAL_DAY_CUTOFF_HOUR` | `4` | Hora local del corte del día ritual |
+| `GIT_SYNC_ENABLED` | `false` | Activa la tarea `git_sync` (vault ↔ repo Git enlazado, #768) |
+| `GIT_SYNC_AUTO_PUSH` | `false` | Push automático tras cada commit |
+| `GIT_SYNC_PULL_ON_STARTUP` | `true` | `git pull` al arrancar si el vault ya está enlazado |
+| `GIT_SYNC_COMMIT_INTERVAL` | `900` | Espaciado mínimo entre auto-commits (s) |
+| `GIT_SYNC_PUSH_INTERVAL` | `3600` | Espaciado mínimo entre pushes por timer (s) |
+| `GIT_SYNC_PULL_INTERVAL` | `0` | Pulls periódicos (s; `0` = desactivado) |
+| `IGNORE_OBSIDIAN_GIT_CONFIG` | `false` | Ignora los overrides de `.obsidian/plugins/obsidian-git/data.json` (#772) |
+| `GIT_SYNC_LINK_POLL_INTERVAL` | `60` | Espera entre consultas a la API por un vault git link mientras no hay repo enlazado (s) |
+| `GIT_SYNC_BRANCH` | `""` | Rama a sincronizar; vacío = rama por defecto del repo |
+| `GIT_SYNC_MERGE_STRATEGY` | `merge` | Estrategia de pull (`merge` o `rebase`) |
+| `GIT_SYNC_ALLOWED_HOSTS` | `github.com` | Hosts remotos permitidos (anti-exfiltración) |
+| `GIT_SYNC_AUTHOR_NAME` / `GIT_SYNC_AUTHOR_EMAIL` | `joidy-bot` / `bot@joidy.local` | Identidad de autor en commits de sync |
 
 `Settings` lee las env vars y el `.env` montado en `/app/.env` —
 `USER_TIMEZONE`/`RITUAL_DAY_CUTOFF_HOUR` llegan por ese archivo, no por la
@@ -349,7 +412,7 @@ sección `environment:` del compose.
 El worker no consume ninguna variable de base de datos: habla únicamente HTTP
 con la API (#1542).
 
-### 9.2 Docker Compose (`docker-compose.yml`)
+### 10.2 Docker Compose (`docker-compose.yml`)
 
 ```yaml
 worker:
@@ -358,7 +421,7 @@ worker:
     - ${JOIDY_DATA_DIR:-./data}/db:/data/db            # event log SQLite
     - ${JOIDY_DATA_DIR:-./data}/logs:/data/logs        # worker.log
     - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
-    - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:ro   # read-only
+    - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:rw   # rw desde #768 (git sync)
   environment:
     - API_URL=http://api:8000
     - VAULT_PATH=/vault
@@ -375,12 +438,14 @@ worker:
 - Sin `ports:` — 8001 solo existe en la red interna de compose (#1277).
 - `depends_on: postgres` se mantiene para no empujar eventos a una API cuya DB
   aún no está lista.
-- El vault es `:ro` — el worker solo lee; todas las escrituras al vault las
-  hace la API (`joidy_vault_writer`, #1300).
+- El vault es `:rw` desde #768 — `git_sync` escribe `.git`, checkouts y
+  `.gitignore` dentro del vault. Con `GIT_SYNC_ENABLED=false` el worker sigue
+  sin escribir nada: las escrituras de contenido las hace la API
+  (`joidy_vault_writer`, #1300).
 
 ---
 
-## 10. Logging y observabilidad
+## 11. Logging y observabilidad
 
 `logging_config.py`:
 
@@ -397,7 +462,7 @@ worker:
 
 ---
 
-## 11. Errores comunes
+## 12. Errores comunes
 
 | Error | Causa | Solución |
 |-------|-------|----------|
@@ -407,26 +472,35 @@ worker:
 | `Skipping oversized file` | `.md` > `MAX_NOTE_FILE_SIZE` | Reducir el archivo o subir el cap |
 | `INTERNAL_API_TOKEN is not configured` | Falta el token (solo aborta en production) | `joidy up` / `make setup` lo generan |
 | `Google no está conectado` | Sin OAuth de Google | Conectar en Settings → Integrations |
+| `[git-sync] Repo setup failed` | `GitError` al clonar/adoptar el repo enlazado (host fuera de `GIT_SYNC_ALLOWED_HOSTS`, auth, red) | `make logs-worker` — la tarea sigue viva y reintenta en el próximo ciclo |
+| `[git-sync] Pull stopped on conflicts` | Un pull dejó conflictos abiertos | Resolver el conflicto en el vault; auto-commit y push se pausan hasta resolverlo (estado vía WS `vault.git.status`) |
+| `[git-sync] Pull/Commit/Push failed` | `GitError` transitorio en la operación | Se loguea el detalle (`exc.detail`) y se reintenta según los timers de `GIT_SYNC_*` |
+| `[git-sync] obsidian-git data.json unreadable` | `.obsidian/plugins/obsidian-git/data.json` ilegible o corrupto | Se aplican los defaults `GIT_SYNC_*` del env; `IGNORE_OBSIDIAN_GIT_CONFIG=true` los ignora siempre |
+| `[git-sync] Link fetch failed` | API inalcanzable al consultar el vault git link | Transitorio: se reintenta cada `GIT_SYNC_LINK_POLL_INTERVAL` s |
 
 ---
 
-## 12. Desarrollo
+## 13. Desarrollo
 
 ```bash
 make logs-worker       # tail de logs del worker
 make shell-worker      # shell dentro del contenedor
 make dev-reset         # reset completo (volumes incluidos — borra el event log)
 
-# Tests (suite en worker/tests/):
+# Tests (suite unittest en worker/tests/; gate canónico = job `Worker Unit Tests` de CI):
+make test-worker     # coverage run -m unittest discover -s tests + --fail-under=60
+
+# Runner equivalente (sin el coverage floor):
 docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm worker pytest
 ```
 
 Tests relevantes: `test_vault_watcher.py`, `test_supervisor.py`,
-`test_calendar_sync.py`, `test_security.py`, `test_vault_sync_integration.py`.
+`test_calendar_sync.py`, `test_git_sync_watcher.py`, `test_git_service.py`,
+`test_git_conditions.py`, `test_security.py`, `test_vault_sync_integration.py`.
 
 ---
 
-## 13. Consideraciones
+## 14. Consideraciones
 
 - Solo procesa `.md`; archivos con `joidy_generated: true` se ignoran.
 - Los deletes sí se detectan (`Change.deleted`), y un par delete+add con el

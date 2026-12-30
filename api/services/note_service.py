@@ -49,6 +49,11 @@ _REVERSIBLE_XP_EVENT_TYPES = (
     "daily_activity",
 )
 
+# Bound on content-controlled fan-out (#2275): a note can carry an unbounded
+# number of ``[[wikilinks]]``; the extracted titles feed a single ``IN()``
+# predicate and the per-target link insert, so cap them at a generous value.
+MAX_WIKILINK_TARGETS = 500
+
 
 def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
     """Return each note's lifetime award as recorded in the XPEvent ledger
@@ -171,7 +176,8 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
         with open_confined_vault_file(full_path, "w", create_parents=True) as f:
             f.write(note.content)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 — vault write is best-effort; the note update already succeeded
+        logger.warning("write_to_vault failed for note %s (%s)", note.id, note.source_path, exc_info=True)
         return False
 
 
@@ -208,7 +214,12 @@ def get_or_create_tag(db: Session, name: str) -> Tag:
 
 
 def _extract_wikilink_titles(content: str) -> list[str]:
-    """Extract unique WikiLink target titles from ``[[Title]]`` / ``[[Title|Alias]]`` in O(n) time."""
+    """Extract unique WikiLink target titles from ``[[Title]]`` / ``[[Title|Alias]]`` in O(n) time.
+
+    Returns at most ``MAX_WIKILINK_TARGETS`` titles (#2275): the count is
+    content-controlled, so extraction stops early once the cap is reached
+    and downstream queries/writes stay bounded.
+    """
     if not content or "[[" not in content:
         return []
     titles: set[str] = set()
@@ -230,6 +241,8 @@ def _extract_wikilink_titles(content: str) -> list[str]:
                 target = inner.strip()
             if target:
                 titles.add(target)
+                if len(titles) >= MAX_WIKILINK_TARGETS:
+                    return list(titles)
             pos = close_bracket + 2
         else:
             pos = close_bracket + 1
@@ -245,12 +258,13 @@ def sync_note_links(db: Session, source_note_id: int, content: str) -> None:
         db.flush()
         return
 
-    # Batch-load all target notes in a single query instead of one per link.
-    # Use OR of ilike conditions to avoid N+1 queries.
-    from sqlalchemy import or_
-
-    conditions = [Note.title.ilike(t) for t in unique_titles]
-    targets = db.query(Note).filter(or_(*conditions)).all()
+    # Single bounded case-insensitive exact match (#2275): the previous
+    # OR-of-ILIKEs had a content-controlled clause count that seq-scanned
+    # the unindexed ``notes.title`` once per clause, and treated ``%``/``_``
+    # inside link titles as LIKE wildcards (over-linking). The title count
+    # is already capped by ``_extract_wikilink_titles``.
+    lowered_titles = [t.lower() for t in unique_titles]
+    targets = db.query(Note).filter(func.lower(Note.title).in_(lowered_titles)).all()
     for target in targets:
         db.add(NoteLink(source_note_id=source_note_id, target_note_id=target.id))
 

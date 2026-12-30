@@ -151,7 +151,7 @@
     height: 24px;
     border-radius: var(--r);
     margin: 8px 0 10px;
-    transition: background 300ms ease;
+    transition: background var(--t-normal);
     overflow-x: auto;
     overflow-y: hidden;
     white-space: nowrap;

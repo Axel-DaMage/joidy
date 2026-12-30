@@ -11,11 +11,11 @@ from unittest.mock import patch
 
 import pytest
 from database import get_db
-from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
 from main import app
 from services.auth_service import get_current_user_or_internal, hash_password
+from services.exceptions import AuthenticationError
 from starlette.requests import Request
 
 
@@ -38,7 +38,7 @@ def test_internal_token_dependency(persisted_env):
     assert get_current_user_or_internal(request, creds) == 1
 
     bad = HTTPAuthorizationCredentials(scheme="Bearer", credentials="nope")
-    with pytest.raises(HTTPException):
+    with pytest.raises(AuthenticationError):
         get_current_user_or_internal(request, bad)
 
 

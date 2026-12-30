@@ -11,7 +11,7 @@
   import { resolve } from '$app/paths';
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { rise } from '$lib/utils/motion';
+  import { rise, MOTION_DURATION } from '$lib/utils/motion';
   import { isOnline, wasOffline, initConnectionStore } from '$lib/stores/connection';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
@@ -20,6 +20,8 @@
   import UpdateToast from '$lib/components/UpdateToast.svelte';
   import StatusBarGitHub from '$lib/components/StatusBarGitHub.svelte';
   import StatusBarTimers from '$lib/components/StatusBarTimers.svelte';
+  import StickyNoteButton from '$lib/components/StickyNoteButton.svelte';
+  import StickyNotePanel from '$lib/components/StickyNotePanel.svelte';
   import Login from '$lib/components/Login.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
   import NotificationCenter from '$lib/components/NotificationCenter.svelte';
@@ -52,7 +54,16 @@
   import { initPushNotifications } from '$lib/push';
   import { logger } from '$lib/utils/logger';
   import { onboarding } from '$lib/stores/onboarding';
-  import { Share2 } from '$lib/icons';
+  import {
+    CloudDownload,
+    RefreshCw,
+    Settings,
+    Share2,
+    Sunrise,
+    Target,
+    TriangleAlert,
+    X,
+  } from '$lib/icons';
   import { initI18n } from '$lib/i18n';
   import { t } from 'svelte-i18n';
   import OnboardingTour from '$lib/components/OnboardingTour.svelte';
@@ -398,7 +409,7 @@
   </div>
 {:else if $setupCheckFailed}
   <div class="boot-screen">
-    <DynamicIcon name="TriangleAlert" size={28} color="var(--warning, #f59e0b)" />
+    <TriangleAlert size={28} color="var(--warning, #f59e0b)" />
     <span class="boot-text">{$t('layout.setupCheckFailed')}</span>
     <button class="btn btn-primary" onclick={checkSetupStatus}>{$t('common.retry')}</button>
   </div>
@@ -460,7 +471,7 @@
           class="btn btn-primary ritual-resume"
           onclick={() => requestStartup()}
         >
-          <DynamicIcon name="Sunrise" size={13} />
+          <Sunrise size={13} />
           {$t('ritual.doStartup')}
         </button>
       {/if}
@@ -505,8 +516,8 @@
       {/if}
 
       {#if $showInstallBanner}
-        <div class="pwa-banner" transition:fade={{ duration: 150 }}>
-          <DynamicIcon name="CloudDownload" size={13} />
+        <div class="pwa-banner" transition:fade={{ duration: MOTION_DURATION.fade }}>
+          <CloudDownload size={13} />
           <span>{$t('pwa.installPrompt')}</span>
           <div class="pwa-actions">
             <button
@@ -530,7 +541,7 @@
                 localStorage.setItem('joidy-pwa-dismissed', 'true');
               }}
             >
-              <DynamicIcon name="X" size={12} />
+              <X size={12} />
             </button>
           </div>
         </div>
@@ -577,11 +588,11 @@
       {#if $vaultSyncActive || $vaultSyncPulse}
         <div
           class={['vault-sync-indicator', { syncing: $vaultSyncActive, pulse: $vaultSyncPulse }]}
-          transition:fade={{ duration: 150 }}
+          transition:fade={{ duration: MOTION_DURATION.fade }}
           title={$t('sync.syncedFromVault', { values: { title: '' } }).trim() ||
             $t('sync.syncingVault')}
         >
-          <DynamicIcon name="RefreshCw" size={12} />
+          <RefreshCw size={12} />
           <span>{$vaultSyncActive ? $t('sync.syncingVault') : $t('sync.syncedVault')}</span>
         </div>
       {/if}
@@ -631,7 +642,7 @@
         style="color: var(--text-muted);"
         onclick={() => window.dispatchEvent(new CustomEvent('joidy:open-settings'))}
       >
-        <DynamicIcon name="Settings" size={14} />
+        <Settings size={14} />
       </button>
     </header>
 
@@ -674,7 +685,7 @@
         class="app-main"
         id="main-content"
         tabindex="-1"
-        in:rise={{ duration: 240, y: 6 }}
+        in:rise={{ y: 6 }}
       >
         {@render children?.()}
       </main>
@@ -778,6 +789,9 @@
       <!-- Live timers/stopwatch/alarm widget (#1661) -->
       <StatusBarTimers />
 
+      <!-- Sticky quick-capture note (#2468): toggles the floating scratch pad. -->
+      <StickyNoteButton />
+
       <!-- Focus Mode trigger -->
       <button
         class="mini-focus-btn"
@@ -785,7 +799,7 @@
         aria-label={$t('home.startFocusMode')}
         title={$t('home.focusMode')}
       >
-        <DynamicIcon name="Target" size={14} />
+        <Target size={14} />
       </button>
     </footer>
   </div>
@@ -793,6 +807,10 @@
   <CommandPalette />
   <FocusMode />
   <Toast />
+  <!-- Sticky quick-capture note panel (#2468): fixed above the statusbar,
+       mounted top-level so it stays usable when the footer is hidden on
+       narrow viewports. -->
+  <StickyNotePanel />
   <!-- Full-screen clock alert (#1663): the engine is session-global, so the
        overlay must render from any route, not only /timers. -->
   <AlertOverlay />

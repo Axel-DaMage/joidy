@@ -117,7 +117,7 @@
       class="nc-panel"
       role="dialog"
       aria-label={$t('notifications.title')}
-      in:dialogIn={{ duration: 160 }}
+      in:dialogIn
     >
       <div class="nc-header">
         <span class="nc-title">{$t('notifications.title')}</span>
@@ -302,7 +302,7 @@
     color: var(--text-primary);
     text-align: left;
     cursor: pointer;
-    transition: background var(--t-fast, 0.12s);
+    transition: background var(--t-fast);
   }
   .nc-item:hover {
     background: var(--surface-hover);

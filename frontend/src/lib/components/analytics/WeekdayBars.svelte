@@ -5,6 +5,7 @@
   import type { AnalyticsOverview } from '$lib/api';
   import { avgXpByWeekday } from '$lib/utils/insights';
   import { locale } from '$lib/stores/locale';
+  import { isActivation, markPos } from './chartA11y';
   import { t } from 'svelte-i18n';
 
   // Weekday profile (#1499): average XP per calendar day for each day of the
@@ -29,10 +30,17 @@
   let wrapEl = $state<HTMLDivElement | null>(null);
   let tip = $state<{ x: number; y: number; day: string; xp: number } | null>(null);
 
-  function onBar(e: MouseEvent, i: number) {
+  function onBar(e: MouseEvent | FocusEvent | KeyboardEvent, i: number) {
     if (!wrapEl) return;
-    const r = wrapEl.getBoundingClientRect();
-    tip = { x: e.clientX - r.left, y: e.clientY - r.top, day: dayNames[i], xp: avgs[i] };
+    const { x, y } = markPos(e, wrapEl);
+    tip = { x, y, day: dayNames[i], xp: avgs[i] };
+  }
+
+  function onKey(e: KeyboardEvent, i: number) {
+    if (!isActivation(e)) return;
+    e.preventDefault();
+    if (tip?.day === dayNames[i]) tip = null;
+    else onBar(e, i);
   }
 </script>
 
@@ -44,12 +52,19 @@
   {:else}
     <div class="wd-wrap" bind:this={wrapEl}>
       {#each avgs as v, i (i)}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class={['wd-col', { peak: i === best }]}
+          role="button"
+          tabindex="0"
+          aria-label={$t('analyticsPage.a11y.weekdayBar', {
+            values: { day: dayNames[i], xp: v },
+          })}
           onmouseenter={(e) => onBar(e, i)}
           onmousemove={(e) => onBar(e, i)}
           onmouseleave={() => (tip = null)}
+          onfocus={(e) => onBar(e, i)}
+          onblur={() => (tip = null)}
+          onkeydown={(e) => onKey(e, i)}
         >
           <span class="wd-val mono">{v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v}</span>
           <div class="wd-track">
@@ -89,7 +104,7 @@
   .wd-val {
     font-size: 10px;
     color: var(--text-muted);
-    transition: color 0.2s;
+    transition: color var(--t-normal);
   }
   .wd-track {
     flex: 1;
@@ -105,15 +120,22 @@
     border-radius: var(--r-sm);
     background: color-mix(in srgb, var(--xp) 45%, transparent);
     transform-origin: bottom;
-    animation: wd-grow 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: wd-grow var(--t-grow) both;
     animation-delay: calc(var(--i) * 45ms);
-    transition: filter 0.2s;
+    transition: filter var(--t-normal);
   }
-  .wd-col:hover .wd-bar {
+  .wd-col:hover .wd-bar,
+  .wd-col:focus-visible .wd-bar {
     background: color-mix(in srgb, var(--xp) 70%, transparent);
   }
-  .wd-col:hover .wd-val {
+  .wd-col:hover .wd-val,
+  .wd-col:focus-visible .wd-val {
     color: var(--text-primary);
+  }
+  .wd-col:focus-visible {
+    outline: 1px solid var(--text-secondary);
+    outline-offset: 1px;
+    border-radius: var(--r-sm);
   }
   .wd-col.peak .wd-bar {
     background: var(--xp);

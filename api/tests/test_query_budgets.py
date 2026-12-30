@@ -14,17 +14,25 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
+from config import settings
 from models.calendar_task import CalendarTask, CalendarTaskPriority
 from models.focus import FOCUS_COMPLETED, FocusSession
-from models.gamification import UserStats, XPEvent
+from models.gamification import StreakRecord, UserStats, XPEvent
 from models.goal import Goal, GoalState, GoalTemporality
 from models.mood_entry import MoodEntry
 from models.note import Note, NoteLink, NoteTag, Tag
 from models.personal_streaks import PersonalStreak, StreakCheckIn
+from models.skill import Skill
+from models.sync_state import SyncState
 from models.usage_event import UsageEvent
+from services import gamification_engine
+from services.inbox_service import DEFAULT_INBOX_FOLDER, INBOX_TAG
+from services.note_service import sync_note_links
 from services.response_cache import clear_api_caches
+from services.timezone_utils import get_logical_today
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -54,6 +62,24 @@ QUERY_BUDGETS: dict[str, int] = {
     "GET /notes/": 4,
     "GET /tags/graph": 6,
     "GET /sync/status": 3,
+    # #2275 — Inbox owner map, mood window scan, conflict LIMIT, vault batch
+    "GET /inbox": 9,
+    "GET /mood/stats": 2,
+    "GET /sync/conflicts": 1,
+    "POST /vault/write-objectives": 2,
+    "POST /vault/write-skills": 2,
+    # #2335 — hot write paths and reads the harness did not cover.
+    # Gamified writes are measured in the steady state seeded by
+    # ``_seed_warm_gamification`` (one ``SELECT system_config`` per run is
+    # included: ``gamification_engine._db_config_cache`` is reset before each
+    # measured call so the 30s TTL cache cannot hide it nondeterministically).
+    "POST /notes/": 35,
+    "PUT /notes/{id}": 32,
+    "GET /goals/": 1,
+    "POST /goals/": 8,
+    "POST /personal-streaks/{id}/checkin": 9,
+    "GET /mood/history": 1,
+    "POST /sync/resolve/{id}": 3,
 }
 
 
@@ -158,6 +184,139 @@ def _seed_analytics_rows(db: Session, *, count: int, offset: int = 0) -> None:
         db.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=(i % 5) + 1))
         db.add(UsageEvent(user_id=1, event_type="page_view", created_at=now - timedelta(hours=i)))
     db.commit()
+
+
+def _seed_inbox_vault_files(db: Session, vault_root: str, *, file_count: int, note_count: int, offset: int = 0) -> None:
+    """Drop stray ``.md`` files + inbox-tagged owner notes in the managed folder."""
+    inbox_dir = Path(vault_root) / DEFAULT_INBOX_FOLDER
+    inbox_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(offset, offset + file_count):
+        (inbox_dir / f"budget-file-{i}.md").write_text(f"# Budget file {i}\n", encoding="utf-8")
+    tag = db.query(Tag).filter(Tag.name == INBOX_TAG).first()
+    if tag is None:
+        tag = Tag(name=INBOX_TAG)
+        db.add(tag)
+        db.flush()
+    for i in range(offset, offset + note_count):
+        (inbox_dir / f"budget-owned-{i}.md").write_text(f"# Owned {i}\n", encoding="utf-8")
+        note = Note(
+            title=f"budget-owned-{i}",
+            content=f"owned {i}",
+            source="obsidian",
+            source_path=f"{vault_root}/{DEFAULT_INBOX_FOLDER}/budget-owned-{i}.md",
+        )
+        db.add(note)
+        db.flush()
+        db.add(NoteTag(note_id=note.id, tag_id=tag.id))
+    db.commit()
+
+
+def _seed_conflicts(db: Session, *, count: int, offset: int = 0) -> None:
+    for i in range(offset, offset + count):
+        note = Note(
+            title=f"budget-conflict-{i}",
+            content="x",
+            source="obsidian",
+            source_path=f"/vault/conflict-{i}.md",
+        )
+        db.add(note)
+        db.flush()
+        db.add(SyncState(note_id=note.id, conflict=True))
+    db.commit()
+
+
+def _seed_objective_goals(db: Session, *, count: int, offset: int = 0) -> None:
+    for i in range(offset, offset + count):
+        db.add(Goal(title=f"Budget Objective {i}", description="d", state=GoalState.ACTIVE))
+    db.commit()
+
+
+def _seed_skills_and_tags(db: Session, *, count: int, offset: int = 0) -> None:
+    for i in range(offset, offset + count):
+        tag = Tag(name=f"budget-skill-{i}")
+        db.add(tag)
+        db.flush()
+        db.add(Skill(tag_id=tag.id, note_count=i + 1, level="journeyman"))
+    db.commit()
+
+
+def _seed_goals(db: Session, *, count: int, offset: int = 0) -> list[Goal]:
+    goals = [Goal(title=f"Budget Goal {i}") for i in range(offset, offset + count)]
+    db.add_all(goals)
+    db.commit()
+    return goals
+
+
+def _seed_mood_entries(db: Session, *, count: int, offset: int = 0) -> None:
+    today = date.today()
+    for i in range(offset, offset + count):
+        db.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=(i % 5) + 1))
+    db.commit()
+
+
+def _seed_warm_gamification(db: Session) -> None:
+    """Steady-state gamification rows so measured writes take the warm path.
+
+    ``total_xp``/``level``/``plant_stage`` are consistent under the default XP
+    curve (level_for_xp(500) = 40, stage 2) so the first measured event does
+    not emit a one-time correcting ``UPDATE user_stats``; ``last_activity_date``
+    and today's ``StreakRecord`` keep the daily-streak branch on its
+    already-active shape. Resetting ``_db_config_cache`` forces exactly one
+    ``SELECT system_config`` per measured call — otherwise the 30s TTL cache
+    makes that statement appear or vanish depending on earlier tests' timing.
+    """
+    today = date.today()
+    db.add(
+        UserStats(
+            id=1,
+            total_xp=500,
+            level=40,
+            plant_stage=2,
+            current_streak=1,
+            longest_streak=1,
+            last_activity_date=today,
+        )
+    )
+    db.add(StreakRecord(activity_date=today, xp_earned=15))
+    db.commit()
+    gamification_engine._db_config_cache = None
+
+
+def _seed_streak_past_checkins(db: Session, *, name: str, count: int) -> PersonalStreak:
+    """Streak whose check-ins cover today-1 .. today-count (never today), so a
+    fresh check-in for today takes the INSERT path and extends the run."""
+    today = date.today()
+    streak = PersonalStreak(name=name, category="habito")
+    db.add(streak)
+    db.flush()
+    for i in range(1, count + 1):
+        db.add(
+            StreakCheckIn(
+                streak_id=streak.id,
+                check_date=today - timedelta(days=i),
+                note=f"day {i}",
+                mood=4,
+            )
+        )
+    db.commit()
+    return streak
+
+
+def _seed_conflicted_note(db: Session, *, title: str = "Conflicted Note") -> int:
+    """Note + ``SyncState(conflict=True)`` pair for the sync-resolve budget."""
+    note = Note(title=title, content="local content", source="obsidian", source_path="/vault/conflicted.md")
+    db.add(note)
+    db.flush()
+    db.add(
+        SyncState(
+            note_id=note.id,
+            conflict=True,
+            local_mtime=datetime.now(UTC),
+            remote_mtime=datetime.now(UTC),
+        )
+    )
+    db.commit()
+    return note.id
 
 
 # ---------------------------------------------------------------------------
@@ -593,3 +752,302 @@ class TestIssue2019QueryBudgets:
             resp = client.get("/sync/status")
         assert resp.status_code == 200
         assert large.count == small.count
+
+
+# ---------------------------------------------------------------------------
+# #2275 — Inbox resolved-path map, bounded wikilink IN(), mood/conflict
+#         bounds, vault writer batching
+# ---------------------------------------------------------------------------
+
+
+class TestIssue2275QueryBudgets:
+    def test_inbox_budget_constant_in_vault_file_count(self, client, db_session, assert_num_queries):
+        """GET /inbox must be O(1) in managed-folder file count: the owner
+        map is one query per request, not one scan per walked file."""
+        label = "GET /inbox"
+        budget = QUERY_BUDGETS[label]
+        vault = settings.obsidian_vault_path
+
+        _seed_inbox_vault_files(db_session, vault, file_count=4, note_count=2)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/inbox")
+        assert resp.status_code == 200
+
+        _seed_inbox_vault_files(db_session, vault, file_count=16, note_count=8, offset=4)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/inbox")
+        assert resp.status_code == 200
+        assert large.count == small.count, (
+            f"{label} query count grew with vault file count ({small.count} -> {large.count}):\n"
+            f"{large.format_statements()}"
+        )
+
+    def test_mood_stats_budget_bounded_streak_window(self, client, db_session, assert_num_queries):
+        """GET /mood/stats stays at agg + one window query: the streak scan
+        stops at the first gap instead of hydrating all entry_dates."""
+        label = "GET /mood/stats"
+        budget = QUERY_BUDGETS[label]
+        today = get_logical_today()
+
+        # 30-day active streak + sparse far-back history behind a gap.
+        for i in range(30):
+            db_session.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=3))
+        for i in range(60, 120, 3):
+            db_session.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=4))
+        db_session.commit()
+
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/mood/stats")
+        assert resp.status_code == 200
+        assert resp.json()["streak"] == 30
+
+        # More far-back history still costs one window: the gap stops the scan.
+        for i in range(400, 600, 7):
+            db_session.add(MoodEntry(user_id=1, entry_date=today - timedelta(days=i), score=2))
+        db_session.commit()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/mood/stats")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_sync_conflicts_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /sync/conflicts"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_conflicts(db_session, count=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/sync/conflicts")
+        assert resp.status_code == 200
+        assert resp.json()["count"] == 3
+
+        _seed_conflicts(db_session, count=17, offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/sync/conflicts")
+        assert resp.status_code == 200
+        assert resp.json()["count"] == 20
+        assert large.count == small.count
+
+    def test_write_objectives_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "POST /vault/write-objectives"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_objective_goals(db_session, count=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.post("/vault/write-objectives")
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "ok"
+
+        _seed_objective_goals(db_session, count=17, offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.post("/vault/write-objectives")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_write_skills_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "POST /vault/write-skills"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_skills_and_tags(db_session, count=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.post("/vault/write-skills")
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "ok"
+
+        _seed_skills_and_tags(db_session, count=17, offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.post("/vault/write-skills")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_sync_note_links_constant_in_wikilink_count(self, db_session, query_counter):
+        """A note stuffed with [[wikilinks]] issues the same bounded
+        DELETE + SELECT as a few links — the clause count is no longer
+        content-controlled."""
+        source = Note(title="link-source", content="", source="joidy")
+        db_session.add(source)
+        db_session.commit()
+
+        with query_counter() as small:
+            sync_note_links(db_session, source.id, " ".join(f"[[missing-{i}]]" for i in range(20)))
+        with query_counter() as large:
+            sync_note_links(db_session, source.id, " ".join(f"[[missing-{i}]]" for i in range(2000)))
+        # Bounded shape regardless of the wikilink count: bulk-delete sync
+        # SELECT + DELETE + one IN() SELECT at most (the sync SELECT drops
+        # away once the session already expired the link collection).
+        assert small.count <= 3
+        assert large.count <= 3, f"sync_note_links issued unbounded queries at 2000 wikilinks ({large.count})"
+
+
+# ---------------------------------------------------------------------------
+# #2335 — previously unbudgeted hot paths: note create/update, goal
+#         list/create, streak check-in, mood history, sync resolve
+# ---------------------------------------------------------------------------
+
+
+class TestIssue2335QueryBudgets:
+    def test_note_create_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "POST /notes/"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_warm_gamification(db_session)
+        _seed_notes_with_tags_and_links(db_session, count=3, prefix="create-small")
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.post(
+                "/notes/",
+                json={
+                    "title": "Budget Create",
+                    "content": "Substantial measured create content.",
+                    "tags": ["create-budget-small"],
+                },
+            )
+        assert resp.status_code == 201
+
+        # See _seed_warm_gamification: the TTL cache must be re-armed before
+        # each measured call or the second run would skip SELECT system_config.
+        gamification_engine._db_config_cache = None
+        _seed_notes_with_tags_and_links(db_session, count=17, prefix="create-large")
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.post(
+                "/notes/",
+                json={
+                    "title": "Budget Create 2",
+                    "content": "Substantial measured create content, again.",
+                    "tags": ["create-budget-large"],
+                },
+            )
+        assert resp.status_code == 201
+        assert large.count == small.count, (
+            f"{label} query count grew with rows ({small.count} -> {large.count}):\n{large.format_statements()}"
+        )
+
+    def test_note_update_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "PUT /notes/{id}"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_warm_gamification(db_session)
+        notes_small = _seed_notes_with_tags_and_links(db_session, count=3, prefix="update-small")
+        # Seeded objects are expired by the seeder's commit — resolve ids before
+        # the measured block so the refresh SELECT is not counted.
+        small_id = notes_small[0].id
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.put(
+                f"/notes/{small_id}",
+                json={
+                    "title": "Updated Small",
+                    "content": "A clearly different update body, well past the edit-delta floor.",
+                    "tags": ["update-budget-small"],
+                },
+            )
+        assert resp.status_code == 200
+
+        gamification_engine._db_config_cache = None
+        notes_large = _seed_notes_with_tags_and_links(db_session, count=17, prefix="update-large")
+        clear_api_caches()
+        large_id = notes_large[0].id
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.put(
+                f"/notes/{large_id}",
+                json={
+                    "title": "Updated Large",
+                    "content": "Another clearly different update body, also past the edit-delta floor.",
+                    "tags": ["update-budget-large"],
+                },
+            )
+        assert resp.status_code == 200
+        assert large.count == small.count, (
+            f"{label} query count grew with rows ({small.count} -> {large.count}):\n{large.format_statements()}"
+        )
+
+    def test_goals_list_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /goals/"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_goals(db_session, count=3, offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/goals/")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 3
+
+        _seed_goals(db_session, count=17, offset=3)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/goals/")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 20
+        assert large.count == small.count
+
+    def test_goal_create_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "POST /goals/"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_goals(db_session, count=3, offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.post(
+                "/goals/",
+                json={"title": "Budget Goal A", "temporality": "DAILY", "target_value": 1},
+            )
+        assert resp.status_code == 201
+
+        _seed_goals(db_session, count=17, offset=3)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.post(
+                "/goals/",
+                json={"title": "Budget Goal B", "temporality": "DAILY", "target_value": 1},
+            )
+        assert resp.status_code == 201
+        assert large.count == small.count
+
+    def test_streak_checkin_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "POST /personal-streaks/{id}/checkin"
+        budget = QUERY_BUDGETS[label]
+
+        streak_small = _seed_streak_past_checkins(db_session, name="Checkin Small", count=3)
+        small_id = streak_small.id
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.post(
+                f"/personal-streaks/{small_id}/checkin",
+                json={"note": "budget check-in", "mood": 4},
+            )
+        assert resp.status_code == 200
+
+        streak_large = _seed_streak_past_checkins(db_session, name="Checkin Large", count=30)
+        clear_api_caches()
+        large_id = streak_large.id
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.post(
+                f"/personal-streaks/{large_id}/checkin",
+                json={"note": "budget check-in", "mood": 4},
+            )
+        assert resp.status_code == 200
+        assert large.count == small.count, (
+            f"{label} query count grew with check-in rows "
+            f"({small.count} -> {large.count}):\n{large.format_statements()}"
+        )
+
+    def test_mood_history_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /mood/history"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_mood_entries(db_session, count=3, offset=0)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/mood/history?days=30")
+        assert resp.status_code == 200
+
+        _seed_mood_entries(db_session, count=27, offset=3)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/mood/history?days=30")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_sync_resolve_keep_local_budget(self, client, db_session, assert_num_queries):
+        label = "POST /sync/resolve/{id}"
+        budget = QUERY_BUDGETS[label]
+        note_id = _seed_conflicted_note(db_session)
+
+        with assert_num_queries(budget, label=label):
+            resp = client.post(f"/sync/resolve/{note_id}", json={"resolution": "keep_local"})
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "ok"

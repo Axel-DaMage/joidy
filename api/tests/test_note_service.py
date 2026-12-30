@@ -323,6 +323,57 @@ class TestSyncNoteLinks(NoteServiceTestBase):
             elapsed = time.perf_counter() - t0
             self.assertLess(elapsed, 0.5, f"WikiLink parser took too long ({elapsed:.3f}s)")
 
+    def test_wikilink_titles_capped(self) -> None:
+        """#2275 — content-controlled wikilinks stop at MAX_WIKILINK_TARGETS
+        so the link sync issues bounded queries and writes."""
+        from services.note_service import MAX_WIKILINK_TARGETS, _extract_wikilink_titles
+
+        total = MAX_WIKILINK_TARGETS + 50
+        content = " ".join(f"[[T{i}]]" for i in range(total))
+        self.assertEqual(len(_extract_wikilink_titles(content)), MAX_WIKILINK_TARGETS)
+
+        with self.Session() as db:
+            for i in range(total):
+                db.add(Note(title=f"T{i}", content="", source="joidy"))
+            source = Note(title="Source", content=content, source="joidy")
+            db.add(source)
+            db.flush()
+            sync_note_links(db, source.id, content)
+            db.commit()
+            # Every title has a matching note, but the link burst is capped.
+            link_count = db.query(NoteLink).filter(NoteLink.source_note_id == source.id).count()
+            self.assertEqual(link_count, MAX_WIKILINK_TARGETS)
+
+    def test_wikilink_wildcard_chars_match_literally(self) -> None:
+        """#2275 — ``%``/``_`` in a wikilink title are literal now that the
+        match is an exact ``lower() IN ()`` — the old OR-of-ILIKEs treated
+        them as LIKE wildcards and over-linked."""
+        with self.Session() as db:
+            exact = Note(title="100%", content="", source="joidy")
+            decoy = Note(title="10000 things", content="", source="joidy")
+            source = Note(title="Source", content="see [[100%]]", source="joidy")
+            db.add_all([exact, decoy, source])
+            db.flush()
+
+            sync_note_links(db, source.id, source.content)
+            db.commit()
+
+            links = db.query(NoteLink).filter(NoteLink.source_note_id == source.id).all()
+            self.assertEqual([link.target_note_id for link in links], [exact.id])
+
+    def test_wikilink_match_is_case_insensitive(self) -> None:
+        with self.Session() as db:
+            target = Note(title="Target Note", content="", source="joidy")
+            source = Note(title="Source", content="See [[target note]]", source="joidy")
+            db.add_all([target, source])
+            db.flush()
+
+            sync_note_links(db, source.id, source.content)
+            db.commit()
+
+            links = db.query(NoteLink).filter(NoteLink.source_note_id == source.id).all()
+            self.assertEqual([link.target_note_id for link in links], [target.id])
+
 
 class TestListBacklinks(NoteServiceTestBase):
     def test_returns_notes_linking_to_target(self) -> None:

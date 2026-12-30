@@ -72,7 +72,7 @@
 		border: 1px solid var(--border);
 		border-radius: var(--r);
 		padding: 0 12px;
-		transition: border-color var(--t-fast, 0.15s);
+		transition: border-color var(--t-fast);
 		box-sizing: border-box;
 	}
 
@@ -125,7 +125,7 @@
 		border-radius: var(--r);
 		color: var(--text-muted);
 		cursor: pointer;
-		transition: all var(--t-fast, 0.15s);
+		transition: all var(--t-fast);
 	}
 
 	.icon-btn:hover {

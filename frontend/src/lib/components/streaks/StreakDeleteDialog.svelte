@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fromAction } from 'svelte/attachments';
-  import { scale } from 'svelte/transition';
+  import { dialogIn } from '$lib/utils/motion';
   import { X } from '$lib/icons';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
@@ -30,7 +30,7 @@
       aria-labelledby="streak-delete-title"
       tabindex="-1"
       {@attach fromAction(focusTrap, () => ({ onEscape }))}
-      transition:scale={{ duration: 200 }}
+      transition:dialogIn
     >
       <div class="delete-modal-content">
         <div class="delete-modal-icon">
@@ -136,7 +136,7 @@
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .btn-cancel:hover {
     border-color: var(--text-muted);
@@ -153,7 +153,7 @@
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .btn-danger:hover {
     opacity: 0.9;

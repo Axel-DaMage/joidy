@@ -13,6 +13,8 @@ delegated to ``scripts/joidy.sh`` — see ``joidy_cli.stack``.
 
 from __future__ import annotations
 
+import sys
+
 import typer
 
 from . import __version__, interactive, output, stack
@@ -131,7 +133,12 @@ def _root(
     api_url: str | None = typer.Option(None, "--api-url", help="Joidy API base URL.", hidden=True),
     token: str | None = typer.Option(None, "--token", help="Bearer token.", hidden=True),
 ) -> None:
-    json_errors = json or (output_format is not None and output_format.strip().lower() == "json") or jq is not None
+    json_errors = (
+        json
+        or (output_format is not None and output_format.strip().lower() == "json")
+        or jq is not None
+        or not sys.stdout.isatty()
+    )
     output.configure(json_errors=json_errors, no_color=no_color)
     ctx.obj = {
         "json": json,
@@ -151,10 +158,14 @@ def _root(
 
 
 def _stack_cmd(name: str):
-    """Build a passthrough command forwarding `joidy <name>` to the stack CLI."""
+    """Build a passthrough command forwarding `joidy <name>` to the stack CLI.
+
+    Global flags are mapped to stack equivalents by ``stack.dispatch`` — never
+    forwarded verbatim, since joidy.sh would drop or misparse them (#2367).
+    """
 
     def _cmd(ctx: typer.Context) -> None:
-        raise typer.Exit(stack.run([name, *ctx.args]))
+        raise typer.Exit(stack.dispatch(name, ctx.args, ctx.obj or {}))
 
     _cmd.__doc__ = f"Forward `joidy {name}` to the stack CLI (scripts/joidy.sh)."
     return _cmd
@@ -180,12 +191,7 @@ for _name in (
 
 def _status_cmd(ctx: typer.Context) -> None:
     """Show stack status — JSON array with --json or when piped."""
-    forwarded = [a for a in ctx.args if a != "--json"]
-    json_flag = "--json" in ctx.args or (ctx.obj or {}).get("json", False)
-    if json_flag or not output.is_interactive():
-        stack.status_json()
-        return
-    raise typer.Exit(stack.run(["status", *forwarded]))
+    raise typer.Exit(stack.dispatch("status", ctx.args, ctx.obj or {}))
 
 
 app.command("status", context_settings=_PASSTHROUGH)(_status_cmd)
@@ -193,7 +199,12 @@ system_app.command("status", context_settings=_PASSTHROUGH)(_status_cmd)
 
 
 def main() -> None:
-    app()
+    try:
+        app()
+    except Exception as exc:
+        # Last-resort guard: bugs must surface as the documented structured
+        # error (JSON envelope when json_errors is active), not a traceback.
+        output.die(f"unexpected internal error: {exc}", output.EXIT_ERROR)
 
 
 if __name__ == "__main__":

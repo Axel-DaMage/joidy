@@ -6,11 +6,20 @@ PLATFORM := $(shell uname -s | tr '[:upper:]' '[:lower:]')
 # Portable sed in-place: GNU sed uses -i, BSD sed (macOS) needs -i ''
 SED_INPLACE := $(shell sed --version >/dev/null 2>&1 && echo "sed -i" || echo "sed -i ''")
 
-# Read a single KEY=value from .env WITHOUT sourcing the file (#1312).
-# `. .env` used to execute $(...) and backticks inside values — a poisoned
-# .env (e.g. written through the settings API) turned the next `make` run into
-# host command execution. grep|cut returns the raw text, never evaluated.
+# Read a single KEY=value from .env WITHOUT sourcing the file (#1312) and
+# WITHOUT splicing the raw text into a recipe (#2372). `dotenv` captures the
+# bytes at parse time; `target: export VAR := $(call dotenv,KEY)` then hands
+# them to the recipe through the environment — the same channel `restore`
+# uses for FILE — where $(...), backticks, quotes and glob characters stay
+# inert data. A poisoned .env (e.g. written through the settings API) can no
+# longer turn the next `make` run into host command execution.
 # tail -n1 mirrors services/env_file.read_env()'s last-wins semantics.
+dotenv = $(shell grep -E '^$(1)=' .env 2>/dev/null | tail -n1 | cut -d'=' -f2-)
+
+# env_key is the recipe-side twin of dotenv for the one case the environment
+# cannot cover: re-reading .env inside a recipe AFTER an earlier recipe line
+# rewrote it (`start` sed-updates OBSIDIAN_VAULT_PATH). ALWAYS expand it inside
+# double quotes — the substituted bytes are then data, never shell syntax.
 env_key = $$(grep -E '^$(1)=' .env 2>/dev/null | tail -n1 | cut -d'=' -f2-)
 
 # Host UID/GID passed to the dev compose overlay so dev containers run as the
@@ -74,30 +83,33 @@ setup: ## First-time setup: copy .env, create data directories
 	@echo "Or use 'make start' for a guided setup + start!"
 	@echo "────────────────────────────────────────────────────"
 
+dev: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
 dev: ## Start all services in development mode (with hot reload)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build
 
+dev-d: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
 dev-d: ## Start all services in development mode (detached)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build -d
 
+dev-reset: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
 dev-reset: ## Recreate all services in development mode from scratch (one command)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai down --remove-orphans --volumes
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	env UID=$(HOST_UID) GID=$(HOST_GID) $(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml --profile ai up --build -d --force-recreate --remove-orphans --wait
 	@echo "✓ Services recreated. Use 'make logs' to follow output."
@@ -106,15 +118,18 @@ dev-reset: ## Recreate all services in development mode from scratch (one comman
 # it also resolves free ports, exports JOIDY_ENV_FILE/JOIDY_DATA_DIR and
 # layers the power-management overlay. This target covers the common clone
 # case: project name + ai/backup profile flags read from .env.
+prod: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
+prod: export AI_SERVICE_ENABLED := $(call dotenv,AI_SERVICE_ENABLED)
+prod: export BACKUP_ENABLED := $(call dotenv,BACKUP_ENABLED)
 prod: ## Start all services in production mode (prefer `joidy up` for port fallback + power mgmt)
 	@if [ ! -f .env ]; then echo "Run 'make setup' first"; exit 1; fi
 	@bash scripts/check_dev_permissions.sh
 	@mkdir -p data/db data/uploads data/vault data/backups data/logs
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$$OBSIDIAN_VAULT_PATH" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	PROFILES=""; \
-	if [ "$(call env_key,AI_SERVICE_ENABLED)" = "true" ]; then PROFILES="$$PROFILES --profile ai"; fi; \
-	if [ "$(call env_key,BACKUP_ENABLED)" != "false" ]; then PROFILES="$$PROFILES --profile backup"; fi; \
+	if [ "$$AI_SERVICE_ENABLED" = "true" ]; then PROFILES="$$PROFILES --profile ai"; fi; \
+	if [ "$$BACKUP_ENABLED" != "false" ]; then PROFILES="$$PROFILES --profile backup"; fi; \
 	$(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) $$PROFILES up --build -d
 
 stop: ## Stop all services
@@ -192,8 +207,8 @@ migrate: ## Run Alembic migrations up to head in api container
 db-health: ## Verify migration head and required core tables
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm api sh -c "cd /app && alembic -c /app/alembic.ini current && PYTHONPATH=/app python scripts/verify_db_health.py"
 
-test-api: ## Run all API unit tests via pytest (parallel: one joidy_test_gwN DB per worker, #996)
-	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm api sh -c "cd /app && pytest -n auto --durations=20 --cov --cov-report=term-missing"
+test-api: ## Run all API unit tests via pytest (parallel: one joidy_test_gwN DB per worker, #996). Coverage flags mirror ci.yml api-tests, including the 85% floor (#2335).
+	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm api sh -c "cd /app && pytest -n auto --durations=20 --cov=. --cov-report=term-missing --cov-fail-under=85"
 
 test-ai: ## Run all AI service unit tests via pytest (parallel: -n auto, matches CI; suite is xdist-safe — no shared state/ports/files)
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm ai-service sh -c "cd /app && python -m pytest tests/ -v -n auto"
@@ -210,7 +225,7 @@ e2e-local: ## Reproduce the CI e2e stack locally (docker-compose.e2e-ci.yml + sa
 test-frontend-check: ## Run frontend typechecking (svelte-check) inside Docker
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm frontend npm run check
 
-test-worker: ## Run worker unit tests via coverage (mirrors worker-tests.yml: unittest discover + --fail-under=60)
+test-worker: ## Run worker unit tests via coverage (mirrors the `Worker Unit Tests` job in ci.yml: unittest discover + --fail-under=60)
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml run --rm worker sh -c "cd /app && python -m coverage run -m unittest discover -s tests -v && python -m coverage report -m --fail-under=60"
 
 test-cli: ## Run CLI unit tests on the host (isolated .venv-cli; mirrors the cli-tests CI job)
@@ -283,6 +298,8 @@ install-deps: ## Check and show Docker installation instructions
 	fi
 	@echo ""
 
+doctor: export GEMINI_API_KEY := $(call dotenv,GEMINI_API_KEY)
+doctor: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
 doctor: ## Verify all prerequisites are met
 	@echo "── $(BLUE)Joidy Doctor$(NC) ────────────────────────────────────"
 	@echo ""
@@ -334,8 +351,6 @@ doctor: ## Verify all prerequisites are met
 		echo "$(GREEN)✓$(NC) .env exists"; \
 	fi; \
 	echo ""; \
-	GEMINI_API_KEY=$(call env_key,GEMINI_API_KEY); \
-	OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
 	if [ -z "$$GEMINI_API_KEY" ] || [ "$$GEMINI_API_KEY" = "your_gemini_api_key_here" ]; then \
 		echo "$(YELLOW)⚠$(NC) GEMINI_API_KEY not configured"; \
 		echo "  Get free key at: https://aistudio.google.com/"; \
@@ -389,6 +404,8 @@ doctor: ## Verify all prerequisites are met
 	fi; \
 	exit $$EXIT_CODE
 
+start: export GEMINI_API_KEY := $(call dotenv,GEMINI_API_KEY)
+start: export OBSIDIAN_VAULT_PATH := $(call dotenv,OBSIDIAN_VAULT_PATH)
 start: ## 🚀 Quick start: setup + start all services
 	@echo ""
 	@echo "── $(BLUE)Joidy Quick Start$(NC) ────────────────────────────────"
@@ -417,8 +434,7 @@ start: ## 🚀 Quick start: setup + start all services
 		echo "$(RED)Failed to create .env$(NC)"; \
 		exit 1; \
 	fi
-	@GEMINI_API_KEY=$(call env_key,GEMINI_API_KEY); \
-	if [ -z "$$GEMINI_API_KEY" ] || [ "$$GEMINI_API_KEY" = "your_gemini_api_key_here" ]; then \
+	@if [ -z "$$GEMINI_API_KEY" ] || [ "$$GEMINI_API_KEY" = "your_gemini_api_key_here" ]; then \
 		echo ""; \
 		echo "$(YELLOW)⚠ GEMINI_API_KEY not set in .env$(NC)"; \
 		echo "  Get your free key at: https://aistudio.google.com/"; \
@@ -431,8 +447,7 @@ start: ## 🚀 Quick start: setup + start all services
 			exit 1; \
 		fi; \
 	fi
-	@OBSIDIAN_VAULT_PATH=$(call env_key,OBSIDIAN_VAULT_PATH); \
-	if [ -z "$$OBSIDIAN_VAULT_PATH" ] || [ "$$OBSIDIAN_VAULT_PATH" = "/path/to/your/obsidian/vault" ] || [ "$$OBSIDIAN_VAULT_PATH" = "~/Documentos/notas/mi-vault" ]; then \
+	@if [ -z "$$OBSIDIAN_VAULT_PATH" ] || [ "$$OBSIDIAN_VAULT_PATH" = "/path/to/your/obsidian/vault" ] || [ "$$OBSIDIAN_VAULT_PATH" = "~/Documentos/notas/mi-vault" ]; then \
 		echo ""; \
 		echo "$(YELLOW)⚠ OBSIDIAN_VAULT_PATH not set in .env$(NC)"; \
 		echo "  Enter the path to your Obsidian vault (supports ~):"; \
@@ -448,7 +463,7 @@ start: ## 🚀 Quick start: setup + start all services
 	@bash scripts/env_bootstrap.sh .env
 	@echo ""
 	@echo "Step 2: Starting services..."
-	@OBSIDIAN_VAULT_PATH=$$(bash scripts/env_bootstrap.sh --expand-vault "$(call env_key,OBSIDIAN_VAULT_PATH)"); \
+	@OBSIDIAN_VAULT_PATH=$$(bash scripts/vault_path_guard.sh "$(call env_key,OBSIDIAN_VAULT_PATH)" "$(CURDIR)/data/vault") || exit 1; \
 	export OBSIDIAN_VAULT_PATH; \
 	$(DOCKER_COMPOSE) -p $(COMPOSE_PROJECT) -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 	@echo ""

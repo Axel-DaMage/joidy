@@ -91,7 +91,7 @@
     {const metrics = $derived(metricsByDay.get(cell.key))}
     <button
       class={['day-cell', { out: !cell.inMonth, today: cell.key === todayKey, selected: selectedDay === cell.key, 'drop-target': dropTargetKey === cell.key, heat: heatmap }]}
-      in:popIn={{ delay: staggerDelay(i, { step: 8, max: 340 }), duration: 300 }}
+      in:popIn={{ delay: staggerDelay(i, { step: 8, max: 340 }) }}
       style={heatmap ? heatStyle(metrics) : ''}
       draggable={items.some((i) => i.kind === 'task')}
       ondragover={(e) => onCellDragOver(e, cell.key)}

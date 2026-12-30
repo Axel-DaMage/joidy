@@ -6,6 +6,7 @@
   import type { AnalyticsOverview } from '$lib/api';
   import { hoursFromCells } from '$lib/utils/insights';
   import { use24HourClock } from '$lib/stores/settings';
+  import { arrowDelta, focusMark, isActivation, markPos } from './chartA11y';
   import { t } from 'svelte-i18n';
 
   // Radial 24h activity clock (#1499): one bar per hour around a clock face,
@@ -68,11 +69,27 @@
   // ── Hover ──────────────────────────────────────────────────────────────────
   let wrapEl = $state<HTMLDivElement | null>(null);
   let tip = $state<{ x: number; y: number; hour: number; count: number } | null>(null);
+  // Roving tabindex (#2289): the peak hour is the dial's only Tab stop; arrow
+  // keys cycle through the 24 hour marks.
+  let focusHour = $state<number | null>(null);
 
-  function onBar(e: MouseEvent, hour: number) {
+  function onBar(e: MouseEvent | FocusEvent | KeyboardEvent, hour: number) {
     if (!wrapEl) return;
-    const r = wrapEl.getBoundingClientRect();
-    tip = { x: e.clientX - r.left, y: e.clientY - r.top, hour, count: hours[hour] };
+    const { x, y } = markPos(e, wrapEl);
+    tip = { x, y, hour, count: hours[hour] };
+  }
+
+  function onKey(e: KeyboardEvent, hour: number) {
+    if (isActivation(e)) {
+      e.preventDefault();
+      if (tip?.hour === hour) tip = null;
+      else onBar(e, hour);
+      return;
+    }
+    const delta = arrowDelta(e);
+    if (!delta) return;
+    e.preventDefault();
+    focusMark(wrapEl, `.clk-hit[data-h="${(hour + delta + 24) % 24}"]`);
   }
 </script>
 
@@ -100,7 +117,7 @@
       <svg
         width={SIZE}
         height={SIZE}
-        role="img"
+        role="group"
         aria-label={$t('analyticsPage.slides.seasonality')}
         style:--stroke="{STROKE}px"
       >
@@ -131,16 +148,27 @@
               class="clk-bar lv{levelOf(count)}"
             />
           {/if}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
           <line
             x1={barStart.x}
             y1={barStart.y}
             x2={trackEnd.x}
             y2={trackEnd.y}
             class="clk-hit"
+            data-h={h}
+            role="button"
+            tabindex={(focusHour ?? peakHour) === h ? 0 : -1}
+            aria-label={$t('analyticsPage.a11y.clockBar', {
+              values: { hour: fmtHour(h), xp: count.toLocaleString() },
+            })}
             onmouseenter={(e) => onBar(e, h)}
             onmousemove={(e) => onBar(e, h)}
             onmouseleave={() => (tip = null)}
+            onfocus={(e) => {
+              focusHour = h;
+              onBar(e, h);
+            }}
+            onblur={() => (tip = null)}
+            onkeydown={(e) => onKey(e, h)}
           />
         {/each}
 
@@ -195,12 +223,16 @@
   .clk-bar {
     stroke-width: var(--stroke);
     stroke-linecap: round;
-    transition: all 0.3s ease;
+    transition: all var(--t-normal);
   }
   .clk-hit {
     stroke: transparent;
     stroke-width: calc(var(--stroke) + 4px);
     stroke-linecap: round;
+  }
+  .clk-hit:focus-visible {
+    outline: 1px solid var(--text-secondary);
+    outline-offset: 1px;
   }
   .lv1 {
     stroke: color-mix(in srgb, var(--xp) 30%, transparent);
@@ -244,7 +276,7 @@
     font-weight: 700;
     font-family: var(--font-mono);
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .clk-scope-btn:hover {
     color: var(--text-secondary);

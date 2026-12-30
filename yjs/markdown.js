@@ -14,15 +14,47 @@
 
 import * as Y from 'yjs';
 
+// CommonMark: a backslash escapes any ASCII punctuation character.
+const ESCAPABLE_RE = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
+
+// Metacharacters that must be escaped when serializing plain inline text so
+// the emitted Markdown cannot be corrupted (and round-trips losslessly).
+const INLINE_ESCAPE_RE = /[\\`*_[\]~()]/g;
+
+// Only these URL schemes are allowed in link hrefs (XSS sink guard, #2314).
+const ALLOWED_LINK_SCHEME_RE = /^(https?:\/\/|mailto:)/i;
+
+function escapeMarkdownText(text) {
+  return text.replace(INLINE_ESCAPE_RE, '\\$&');
+}
+
+/**
+ * Validate a link href against the scheme allowlist and neutralize characters
+ * that would break out of the `[text](href)` syntax. Returns the safe href,
+ * or null when the href must be dropped entirely (e.g. `javascript:` URIs).
+ */
+function sanitizeLinkHref(href) {
+  const trimmed = String(href || '').trim();
+  if (!ALLOWED_LINK_SCHEME_RE.test(trimmed)) return null;
+  // encodeURIComponent leaves ()<>\ intact — percent-encode them explicitly so
+  // the href cannot break out of the `[text](href)` syntax.
+  return trimmed.replace(/[\s()<>\\]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
 function renderInlineDelta(yText) {
   const deltas = yText.toDelta();
   let out = '';
   for (const op of deltas) {
     if (typeof op.insert !== 'string') continue;
-    let chunk = op.insert;
     const attrs = op.attributes || {};
+    // Content inside inline code is literal — never backslash-escape it.
+    let chunk = attrs.code ? op.insert : escapeMarkdownText(op.insert);
     if (attrs.code) {
-      chunk = `\`${chunk}\``;
+      const runs = chunk.match(/`+/g);
+      const longest = runs ? Math.max(...runs.map((r) => r.length)) : 0;
+      const fence = '`'.repeat(longest + 1);
+      const pad = /^`|`$/.test(chunk) ? ' ' : '';
+      chunk = `${fence}${pad}${chunk}${pad}${fence}`;
     }
     if (attrs.bold) {
       chunk = `**${chunk}**`;
@@ -34,7 +66,10 @@ function renderInlineDelta(yText) {
       chunk = `~~${chunk}~~`;
     }
     if (attrs.link && attrs.link.href) {
-      chunk = `[${chunk}](${attrs.link.href})`;
+      const safeHref = sanitizeLinkHref(attrs.link.href);
+      if (safeHref) {
+        chunk = `[${chunk}](${safeHref})`;
+      }
     }
     out += chunk;
   }
@@ -160,12 +195,141 @@ export function xmlFragmentToMarkdown(fragment) {
   return blocks.join('\n\n').trimEnd();
 }
 
+/**
+ * Parse inline markdown spans into delta segments `{ insert, attributes? }`.
+ * Supports `` `code` ``, `**bold**`, `*italic*`, `~~strike~~`, `[text](href)`
+ * and backslash escapes; marks may nest (e.g. bold inside a link).
+ */
+function parseInline(text, marks = {}) {
+  const deltas = [];
+  let buf = '';
+  const flush = () => {
+    if (buf.length === 0) return;
+    const delta = { insert: buf };
+    if (Object.keys(marks).length > 0) {
+      delta.attributes = { ...marks };
+    }
+    deltas.push(delta);
+    buf = '';
+  };
+
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+
+    // Backslash escape: `\x` with ASCII punctuation emits the literal char.
+    if (ch === '\\' && i + 1 < text.length && ESCAPABLE_RE.test(text[i + 1])) {
+      buf += text[i + 1];
+      i += 2;
+      continue;
+    }
+
+    const rest = text.slice(i);
+    let m;
+
+    // Inline code (backtick fence may be longer than one char).
+    if (ch === '`' && (m = rest.match(/^(`+)([\s\S]+?)\1/))) {
+      flush();
+      deltas.push({ insert: m[2], attributes: { ...marks, code: true } });
+      i += m[0].length;
+      continue;
+    }
+
+    // Bold (must be tried before italic so `**` is not read as `*`).
+    if ((m = rest.match(/^\*\*([\s\S]+?)\*\*/))) {
+      flush();
+      deltas.push(...parseInline(m[1], { ...marks, bold: true }));
+      i += m[0].length;
+      continue;
+    }
+
+    // Strikethrough.
+    if ((m = rest.match(/^~~([\s\S]+?)~~/))) {
+      flush();
+      deltas.push(...parseInline(m[1], { ...marks, strike: true }));
+      i += m[0].length;
+      continue;
+    }
+
+    // Italic.
+    if ((m = rest.match(/^\*([^*]+)\*/))) {
+      flush();
+      deltas.push(...parseInline(m[1], { ...marks, italic: true }));
+      i += m[0].length;
+      continue;
+    }
+
+    // Link — href is sanitized; non-allowlisted schemes keep the label only.
+    // Scanned manually: the equivalent regex `(?:\\.|[^\]])*` is ambiguous
+    // (backslash matches both branches) and trips CodeQL js/redos.
+    if (ch === '[') {
+      const linkMatch = matchInlineLink(rest);
+      if (linkMatch) {
+        flush();
+        const href = sanitizeLinkHref(linkMatch.href);
+        const linkMarks = href ? { ...marks, link: { href } } : marks;
+        deltas.push(...parseInline(linkMatch.label, linkMarks));
+        i += linkMatch.length;
+        continue;
+      }
+    }
+
+    buf += ch;
+    i += 1;
+  }
+  flush();
+  return deltas;
+}
+
+/**
+ * Match `[label](href)` at the start of `rest` (which begins with `[`) without
+ * a regex — strictly linear, no backtracking. Mirrors the original pattern:
+ * label chars are `\x` escapes or anything but an unescaped `]`; href is
+ * `[^)\s]*` terminated by `)`. Returns `{ label, href, length }` or null.
+ */
+function matchInlineLink(rest) {
+  let j = 1;
+  while (j < rest.length) {
+    const c = rest[j];
+    if (c === '\\') {
+      j += 2;
+      continue;
+    }
+    if (c === ']') break;
+    j += 1;
+  }
+  if (j >= rest.length || rest[j + 1] !== '(') return null;
+  const label = rest.slice(1, j);
+  let k = j + 2;
+  while (k < rest.length && rest[k] !== ')') {
+    if (/\s/.test(rest[k])) return null;
+    k += 1;
+  }
+  if (k >= rest.length) return null;
+  return { label, href: rest.slice(j + 2, k), length: k + 1 };
+}
+
+function makeInlineXmlText(text) {
+  const deltas = parseInline(text);
+  const t = new Y.XmlText();
+  // Insert the plain text first, then apply each mark as a format range —
+  // inserting formatted chunks directly lets attributes bleed onto adjacent
+  // plain text at item boundaries.
+  t.insert(0, deltas.map((d) => d.insert).join(''));
+  let pos = 0;
+  for (const delta of deltas) {
+    if (delta.attributes) {
+      t.format(pos, delta.insert.length, delta.attributes);
+    }
+    pos += delta.insert.length;
+  }
+  return t;
+}
+
 function makeParagraph(text) {
   const p = new Y.XmlElement('paragraph');
   if (text) {
-    const t = new Y.XmlText();
-    t.insert(0, text);
-    p.insert(0, [t]);
+    p.insert(0, [makeInlineXmlText(text)]);
   }
   return p;
 }
@@ -221,9 +385,7 @@ export function applyMarkdownToXmlFragment(doc, markdown, origin = 'external-upd
     if (headingMatch) {
       const h = new Y.XmlElement('heading');
       h.setAttribute('level', headingMatch[1].length);
-      const t = new Y.XmlText();
-      t.insert(0, headingMatch[2]);
-      h.insert(0, [t]);
+      h.insert(0, [makeInlineXmlText(headingMatch[2])]);
       nodes.push(h);
       i += 1;
       continue;
@@ -242,18 +404,32 @@ export function applyMarkdownToXmlFragment(doc, markdown, origin = 'external-upd
       continue;
     }
 
-    // Unordered list
+    // Unordered list (`- [ ]`/`- [x]` items become task lists). Consecutive
+    // items of the same kind are grouped so mixed lists keep their order.
     if (/^[-*+]\s+/.test(line)) {
-      const ul = new Y.XmlElement('bulletList');
-      const items = [];
+      const runs = [];
       while (i < lines.length && /^[-*+]\s+/.test(lines[i])) {
-        const li = new Y.XmlElement('listItem');
-        li.insert(0, [makeParagraph(lines[i].replace(/^[-*+]\s+/, ''))]);
-        items.push(li);
+        const body = lines[i].replace(/^[-*+]\s+/, '');
+        const task = body.match(/^\[([ xX])\]\s+(.*)$/);
+        const kind = task ? 'taskList' : 'bulletList';
+        const li = new Y.XmlElement(task ? 'taskItem' : 'listItem');
+        if (task) {
+          li.setAttribute('checked', task[1].toLowerCase() === 'x');
+          li.insert(0, [makeParagraph(task[2])]);
+        } else {
+          li.insert(0, [makeParagraph(body)]);
+        }
+        if (runs.length === 0 || runs[runs.length - 1].kind !== kind) {
+          runs.push({ kind, items: [] });
+        }
+        runs[runs.length - 1].items.push(li);
         i += 1;
       }
-      ul.insert(0, items);
-      nodes.push(ul);
+      for (const run of runs) {
+        const list = new Y.XmlElement(run.kind);
+        list.insert(0, run.items);
+        nodes.push(list);
+      }
       continue;
     }
 

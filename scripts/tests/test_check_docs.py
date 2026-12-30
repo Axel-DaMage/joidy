@@ -87,6 +87,27 @@ class TestCheckDocs(unittest.TestCase):
         )
         self.assertEqual(findings["link docs/broken.md -> missing.md"], [1])
 
+    def test_root_level_markdown_scanned(self) -> None:
+        _write(self.root / "docs" / "ok.md", "# OK\n")
+        _write(self.root / "docs" / "sub" / "nested.md", "Fine\n")
+        _write(self.root / "README.md", "Broken: [Missing](missing.md)\n")
+        _write(self.root / "CONTRIBUTING.md", "Dead path: `api/nope.py`\n")
+
+        files = {p.relative_to(self.root).as_posix() for p in check_docs._doc_files(self.root)}
+        self.assertEqual(
+            files,
+            {"docs/ok.md", "docs/sub/nested.md", "README.md", "CONTRIBUTING.md"},
+        )
+
+        findings, _ = check_docs.check_doc_references(self.root)
+        self.assertEqual(
+            set(findings),
+            {
+                "link README.md -> missing.md",
+                "path CONTRIBUTING.md -> api/nope.py",
+            },
+        )
+
     def test_env_coverage_and_allowlist(self) -> None:
         _write(
             self.root / ".env.example",
@@ -138,6 +159,52 @@ class TestCheckDocs(unittest.TestCase):
         self.assertEqual(total, 2)
         self.assertEqual(missing, ["secret_items"])
         # Schema warnings never fail run_checks
+        self.assertEqual(check_docs.run_checks(self.root), 0)
+
+    def test_inventory_counts(self) -> None:
+        _write(self.root / "api" / "routers" / "__init__.py", "")
+        _write(self.root / "api" / "routers" / "a.py", "")
+        _write(self.root / "api" / "routers" / "integrations" / "__init__.py", "")
+        _write(self.root / "api" / "routers" / "integrations" / "b.py", "")
+        _write(self.root / "api" / "services" / "s.py", "")
+        _write(
+            self.root / "api" / "models" / "m.py",
+            '__tablename__ = "t1"\n__tablename__ = "t2"\n',
+        )
+        _write(self.root / "api" / "alembic" / "versions" / "r1.py", "")
+        _write(self.root / "api" / "tests" / "test_x.py", "")
+        _write(
+            self.root / "api" / "main.py",
+            "app.include_router(x)\napp.include_router(y)\n",
+        )
+        _write(
+            self.root / "AGENTS.md",
+            "1 HTTP routers plus 1 more under `routers/integrations/`\n"
+            "1 business logic + DB service modules\n"
+            "1 migration files\n"
+            "1 test files\n",
+        )
+        _write(
+            self.root / "docs" / "architecture.md",
+            "2 módulos de routers (1 en `api/routers/` + 1 en `api/routers/integrations/`)\n"
+            "2 sitios de llamada `app.include_router(...)`\n"
+            "```\n# 1 routers + 1 de integraciones\n```\n"
+            "1 módulos de lógica de negocio\n"
+            "1 módulos SQLAlchemy ORM (2 tablas)\n",
+        )
+        _write(self.root / "docs" / "database.md", "**2 tablas con modelo ORM**\n")
+
+        self.assertEqual(check_docs.check_inventory_counts(self.root), [])
+
+        # A stale documented count is a strict failure
+        _write(self.root / "AGENTS.md", "9 HTTP routers\n")
+        failures = check_docs.check_inventory_counts(self.root)
+        self.assertEqual(len(failures), 1)
+        self.assertIn("AGENTS.md:1", failures[0])
+
+        # Removing the volatile number entirely is an allowed resolution
+        _write(self.root / "AGENTS.md", "Routers live under api/routers/.\n")
+        self.assertEqual(check_docs.check_inventory_counts(self.root), [])
         self.assertEqual(check_docs.run_checks(self.root), 0)
 
     def test_ratchet_grow_shrink_and_update(self) -> None:

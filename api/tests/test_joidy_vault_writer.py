@@ -13,6 +13,7 @@ import types
 import unittest
 from datetime import UTC, date, datetime, time
 from pathlib import Path
+from unittest.mock import patch
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
@@ -45,6 +46,7 @@ from services.joidy_vault_writer import (
     slugify,
     update_goal_file,
     write_daily,
+    write_goal_file,
     write_objectives,
     write_skills,
 )
@@ -281,6 +283,22 @@ class WriteObjectivesTest(VaultWriterTestBase):
         with self.Session() as db:
             self.assertFalse(write_objectives(db))
 
+    def test_batch_is_bounded(self) -> None:
+        """#2275 — the write pass hydrates and writes at most
+        ``_VAULT_WRITE_BATCH_LIMIT`` goals per call."""
+        with self.Session() as db:
+            for i in range(5):
+                db.add(Goal(title=f"Goal {i}", description="d"))
+            db.commit()
+
+            with patch("services.joidy_vault_writer._VAULT_WRITE_BATCH_LIMIT", 2):
+                result = write_objectives(db)
+            self.assertTrue(result)
+
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        self.assertEqual(len(list(obj_dir.glob("*.md"))), 2)
+
     def test_persists_source_path_via_commit(self) -> None:
         """#1597 — write_objectives assigns ``source_path`` in-memory inside
         ``write_goal_file``; only its trailing ``db.commit()`` (#1583)
@@ -365,6 +383,41 @@ class WriteSkillsTest(VaultWriterTestBase):
         with self.Session() as db:
             self.assertFalse(write_skills(db))
 
+    def test_batch_is_bounded(self) -> None:
+        """#2275 — the skills tree renders at most ``_VAULT_WRITE_BATCH_LIMIT``
+        skills per call."""
+        with self.Session() as db:
+            for i in range(3):
+                tag = Tag(name=f"skill-{i}")
+                db.add(tag)
+                db.flush()
+                db.add(Skill(tag_id=tag.id, note_count=10 - i, level="journeyman"))
+            db.commit()
+
+            with patch("services.joidy_vault_writer._VAULT_WRITE_BATCH_LIMIT", 1):
+                result = write_skills(db)
+            self.assertTrue(result)
+
+        content = (Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
+        self.assertIn("skill-0", content)
+        self.assertNotIn("skill-1", content)
+
+    def test_only_referenced_tags_are_loaded(self) -> None:
+        """#2275 — unrelated tags must not appear in the rendered tree."""
+        with self.Session() as db:
+            used = Tag(name="used-tag")
+            unused = Tag(name="unused-tag")
+            db.add_all([used, unused])
+            db.flush()
+            db.add(Skill(tag_id=used.id, note_count=5, level="journeyman"))
+            db.commit()
+
+            self.assertTrue(write_skills(db))
+
+        content = (Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
+        self.assertIn("used-tag", content)
+        self.assertNotIn("unused-tag", content)
+
 
 class RestoreGoalsFromVaultTest(VaultWriterTestBase):
     def test_restores_missing_goals(self) -> None:
@@ -435,6 +488,72 @@ class RestoreGoalsFromVaultTest(VaultWriterTestBase):
         with self.Session() as db:
             result = restore_goals_from_vault(db)
             self.assertEqual(result["status"], "no_vault")
+
+    def test_unreadable_file_does_not_abort_restore(self) -> None:
+        """#2351 — a single non-UTF-8 .md in Objetivos/ is counted in
+        ``failed`` and must not abort the restore. It sorts first so the
+        good file only restores if iteration survives the failure."""
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        (obj_dir / "00_corrupt.md").write_bytes(b"\xff\xfe\x00 not utf-8 \x80\x81")
+        (obj_dir / "12_surviving-goal.md").write_text(
+            "---\ngoal_id: 12\njoidy_managed: true\ntitle: Surviving Goal\n---\n# Surviving Goal\n\nDesc",
+            encoding="utf-8",
+        )
+
+        with self.Session() as db:
+            result = restore_goals_from_vault(db)
+            self.assertEqual(result["status"], "ok")
+            self.assertEqual(result["restored"], 1)
+            self.assertEqual(result["failed"], 1)
+
+            goal = db.query(Goal).filter(Goal.id == 12).first()
+            assert goal is not None
+            self.assertEqual(goal.title, "Surviving Goal")
+
+
+class GoalFileAtomicWriteTest(VaultWriterTestBase):
+    """#2351 — goal files go through ``_atomic_write_text``: a mid-write
+    crash leaves either the old or the new complete file, never a torn
+    ``joidy_managed`` file that a later restore would read as corrupted."""
+
+    def test_update_goal_file_keeps_old_file_when_write_fails(self) -> None:
+        update_goal_file(30, "Atomic", "v1 body", {})
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        filepath = obj_dir / "30_atomic.md"
+        before = filepath.read_text(encoding="utf-8")
+
+        with (
+            patch("services.joidy_vault_writer.os.replace", side_effect=OSError("simulated crash")),
+            self.assertRaises(OSError),
+        ):
+            update_goal_file(30, "Atomic", "v2 body", {})
+
+        self.assertEqual(filepath.read_text(encoding="utf-8"), before)
+        self.assertEqual([p for p in obj_dir.iterdir() if ".tmp" in p.name], [])
+
+    def test_write_goal_file_keeps_old_file_when_write_fails(self) -> None:
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        with self.Session() as db:
+            db.add(Goal(id=31, title="Atomic", description="v1 body"))
+            db.commit()
+            goal = db.get(Goal, 31)
+            assert goal is not None
+            filepath = write_goal_file(db, goal, obj_dir)
+            assert filepath is not None
+            before = filepath.read_text(encoding="utf-8")
+
+            goal.description = "v2 body"
+            with (
+                patch("services.joidy_vault_writer.os.replace", side_effect=OSError("simulated crash")),
+                self.assertRaises(OSError),
+            ):
+                write_goal_file(db, goal, obj_dir)
+
+            self.assertEqual(filepath.read_text(encoding="utf-8"), before)
+            self.assertEqual([p for p in obj_dir.iterdir() if ".tmp" in p.name], [])
 
 
 class FilePathHandlingTest(VaultWriterTestBase):

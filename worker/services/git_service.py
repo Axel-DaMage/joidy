@@ -93,7 +93,36 @@ def ssh_to_https(url: str) -> str:
     return url.strip()
 
 
-_SCP_STYLE_RE = re.compile(r"^[^/\s]+@([^:/]+):")
+def _scp_style_host(url: str) -> str | None:
+    """Host of a ``user@host:path`` (scp-style SSH) remote URL, else ``None``.
+
+    Parsed manually — the equivalent ``^[^/\\s]+@([^:/]+):`` regex is
+    ambiguous (the user part may itself contain ``@`` and ``:``), which
+    CodeQL flags as polynomial ReDoS on hostile input (#2254). This walk is
+    O(n) and preserves the original match semantics exactly: the ``@`` must
+    sit inside the leading run of characters free of ``/`` and whitespace,
+    the host is the run after the *last* viable ``@`` up to the first ``:``
+    or ``/``, and it must be non-empty and terminated by ``:``.
+    """
+    n = len(url)
+    # head_end: first '/' or whitespace — the user part cannot cross it.
+    head_end = n
+    for i, ch in enumerate(url):
+        if ch == "/" or ch.isspace():
+            head_end = i
+            break
+    # next_sep[i]: first index >= i holding ':' or '/', or n.
+    next_sep = [n] * (n + 1)
+    for i in range(n - 1, -1, -1):
+        next_sep[i] = i if url[i] in ":/" else next_sep[i + 1]
+    # '@' candidates right-to-left (regex backtracking order), index > 0.
+    for at in range(head_end - 1, 0, -1):
+        if url[at] != "@":
+            continue
+        q = next_sep[at + 1]
+        if q < n and url[q] == ":" and q > at + 1:
+            return url[at + 1 : q]
+    return None
 
 
 def remote_url_host(url: str) -> str | None:
@@ -102,9 +131,9 @@ def remote_url_host(url: str) -> str | None:
     no network I/O, so they can never carry a credential off-host.
     """
     url = url.strip()
-    scp = _SCP_STYLE_RE.match(url)  # user@host:path (scp-style SSH)
-    if scp:
-        return scp.group(1).lower()
+    scp = _scp_style_host(url)  # user@host:path (scp-style SSH)
+    if scp is not None:
+        return scp.lower()
     parts = urlsplit(url)
     if parts.scheme in ("", "file"):
         return None
@@ -154,11 +183,11 @@ def _remote_identity(url: str) -> tuple[str, str, int | None, str]:
             cleaned = cleaned[:-4]
         return cleaned.lower() if host == "github.com" else cleaned
 
-    scp = _SCP_STYLE_RE.match(raw)
-    if scp:
-        # user@host:owner/repo.git — the host is in group 1; the path is
-        # everything after the first colon.
-        host = scp.group(1).lower()
+    scp = _scp_style_host(raw)
+    if scp is not None:
+        # user@host:owner/repo.git — the path is everything after the first
+        # colon (unchanged from the regex-era contract).
+        host = scp.lower()
         return ("net", host, None, clean_path(raw.split(":", 1)[1], host))
 
     normalized = ssh_to_https(raw)

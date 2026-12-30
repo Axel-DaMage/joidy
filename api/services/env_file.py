@@ -372,6 +372,12 @@ def validate_env_value(key: str, value: str) -> str:
 #     sibling ``.env.lock`` so every process serializes (threads AND the
 #     other uvicorn workers). The lock lives on its own file so deleting or
 #     recreating .env never strands the lock;
+#   * the .env inode itself is flocked too (#2350): ``./.env`` is a
+#     single-file bind mount to ``/app/.env`` in the api container, so the
+#     host's ``./.env.lock`` and the container's ``/app/.env.lock`` are
+#     different inodes — the env file is the ONLY lock target the CLI
+#     (scripts/joidy.sh) and this process share. Acquisition order is fixed
+#     (.env.lock first, then .env) to match the CLI and avoid deadlock;
 #   * the previous contents are copied to ``.env.bak`` for rollback before
 #     anything mutates (project rule: backup before touching critical
 #     files);
@@ -467,11 +473,20 @@ def _write_env_atomic(env_file: Path, env_vars: dict) -> None:
     bak_file = env_file.with_name(env_file.name + ".bak")
 
     lock_fd = os.open(lock_file, os.O_RDWR | os.O_CREAT, ENV_FILE_MODE)
-    with os.fdopen(lock_fd, "r+") as lock:
+    # Second lock target: the .env inode itself. .env reaches the api
+    # container as a single-file bind mount (``./.env:/app/.env``), so the
+    # host's ``./.env.lock`` is a different inode from ``/app/.env.lock`` and
+    # can never serialize host↔container writes. joidy.sh flocks the .env
+    # inode around every mutation (#2350); locking it here too makes the CLI
+    # and the API mutually exclusive. Order matches the CLI everywhere:
+    # ``.env.lock`` first, then ``.env`` — no lock-ordering deadlock.
+    env_lock_fd = os.open(env_file, os.O_RDWR | os.O_CREAT, ENV_FILE_MODE)
+    with os.fdopen(lock_fd, "r+") as lock, os.fdopen(env_lock_fd) as env_lock:
         # Held across the entire read-modify-write so a second writer (in
         # this or another uvicorn worker) re-reads the file only after our
         # update is fully in place (#2142).
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        fcntl.flock(env_lock.fileno(), fcntl.LOCK_EX)
 
         lines: list[str] = []
         if env_file.is_file():

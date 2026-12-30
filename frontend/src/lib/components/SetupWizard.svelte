@@ -1115,7 +1115,7 @@ import { refreshRitual } from '$lib/stores/ritual';
     cursor: pointer;
     padding: 4px;
     border-radius: var(--r);
-    transition: color var(--t-fast, 0.15s);
+    transition: color var(--t-fast);
   }
 
   .close-btn:hover {
@@ -1206,7 +1206,7 @@ import { refreshRitual } from '$lib/stores/ritual';
     flex: 1;
     border-radius: 2px;
     background: var(--border);
-    transition: background 0.2s;
+    transition: background var(--t-normal);
   }
 
   .segment.filled.weak {
@@ -1235,7 +1235,7 @@ import { refreshRitual } from '$lib/stores/ritual';
     border-radius: var(--r);
     font-size: 14px;
     outline: none;
-    transition: border-color 0.2s;
+    transition: border-color var(--t-normal);
     width: 100%;
     box-sizing: border-box;
   }
@@ -1279,8 +1279,8 @@ import { refreshRitual } from '$lib/stores/ritual';
     font-family: var(--font-sans);
     cursor: pointer;
     transition:
-      border-color var(--t-fast, 0.15s),
-      color var(--t-fast, 0.15s);
+      border-color var(--t-fast),
+      color var(--t-fast);
   }
 
   .seg.active {
@@ -1317,7 +1317,7 @@ import { refreshRitual } from '$lib/stores/ritual';
     padding: 2px;
     display: flex;
     align-items: center;
-    transition: background var(--t-fast, 0.15s);
+    transition: background var(--t-fast);
   }
 
   .toggle-switch .knob {
@@ -1326,8 +1326,8 @@ import { refreshRitual } from '$lib/stores/ritual';
     border-radius: 50%;
     background: var(--text-muted);
     transition:
-      transform var(--t-fast, 0.15s),
-      background var(--t-fast, 0.15s);
+      transform var(--t-fast),
+      background var(--t-fast);
   }
 
   .toggle-switch .knob.on {
@@ -1355,8 +1355,8 @@ import { refreshRitual } from '$lib/stores/ritual';
     font-family: var(--font-sans);
     cursor: pointer;
     transition:
-      border-color var(--t-fast, 0.15s),
-      color var(--t-fast, 0.15s);
+      border-color var(--t-fast),
+      color var(--t-fast);
   }
 
   .theme-option.active {
@@ -1377,7 +1377,7 @@ import { refreshRitual } from '$lib/stores/ritual';
     font-weight: 600;
     font-size: 13px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
     border: none;
     flex: 1;
   }

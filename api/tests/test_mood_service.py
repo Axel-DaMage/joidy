@@ -7,6 +7,7 @@ import sys
 import types
 import unittest
 from datetime import date, timedelta
+from unittest.mock import patch
 
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
@@ -242,6 +243,36 @@ class GetMoodStatsTest(MoodServiceTestBase):
         self.assertEqual(stats["average"], 3.0)
         self.assertEqual(stats["streak"], 120)
         self.assertEqual(stats["notes_correlation"], 0.5)
+        db.close()
+
+    def test_streak_continues_across_scan_windows(self):
+        """#2275 — an unbroken streak longer than one scan window must keep
+        counting: the walk fetches the next bounded window only while the
+        run is still open."""
+        db = self.Session()
+        today = self._today()
+        for i in range(400):
+            db.add(MoodEntry(user_id=1, score=4, entry_date=today - timedelta(days=i)))
+        db.commit()
+        stats = get_mood_stats(db, user_id=1)
+        self.assertEqual(stats["streak"], 400)
+        db.close()
+
+    def test_streak_reported_at_scan_cap(self):
+        """#2275 — a streak outliving every scan window is reported at the
+        bound instead of running an unbounded read."""
+        db = self.Session()
+        today = self._today()
+        for i in range(20):
+            db.add(MoodEntry(user_id=1, score=4, entry_date=today - timedelta(days=i)))
+        db.commit()
+        with (
+            patch("services.mood_service._STREAK_WINDOW_DAYS", 5),
+            patch("services.mood_service._STREAK_MAX_WINDOWS", 2),
+        ):
+            stats = get_mood_stats(db, user_id=1)
+        # Two windows of 5+1 inclusive days each → exact up to 12 days back.
+        self.assertEqual(stats["streak"], 12)
         db.close()
 
     def test_isolated_per_user(self):

@@ -17,4 +17,4 @@ Todos los nombres de producto, logos y marcas aquí mencionados son propiedad de
 | Telegram | Telegram Messenger Inc. / Telegram FZ-LLC | Integración con bot de Telegram |
 | Obsidian | Obsidian (Dynalist Inc.) | Integración con el vault de notas |
 
-Si eres titular de alguna de estas marcas y consideras que este uso no cumple las condiciones de referencia permitidas, abre un issue o escribe a [contacto@joidy.dev](mailto:contacto@joidy.dev) y lo revisaremos.
+Si eres titular de alguna de estas marcas y consideras que este uso no cumple las condiciones de referencia permitidas, abre un issue o escribe a [d4mag3@duck.com](mailto:d4mag3@duck.com) y lo revisaremos.

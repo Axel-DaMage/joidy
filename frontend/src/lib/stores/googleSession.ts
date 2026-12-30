@@ -46,7 +46,9 @@ export async function refreshGoogleSession(): Promise<void> {
   if (!browser || inFlight) return;
   inFlight = true;
   try {
-    const { connected } = await api.google.status();
+    // Silent: this runs on a 5-minute background poll — an API outage must
+    // not re-toast apiErrors.network on every tick (#2285, same as #1545).
+    const { connected } = await api.google.status({ silent: true });
     if (connected) {
       localStorage.setItem(WAS_CONNECTED_KEY, '1');
       localStorage.removeItem(DISMISSED_KEY);
@@ -78,6 +80,12 @@ export function markGoogleIntentionallyDisconnected(): void {
 /** Mount-time watch: immediate check + interval. Returns the cleanup. */
 export function initGoogleSessionWatch(): () => void {
   if (!browser) return () => {};
+  // Re-init (HMR remount, double mount) must not leak the previous
+  // interval — clear it before registering a new one (#2296).
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
   void refreshGoogleSession();
   timer = setInterval(() => void refreshGoogleSession(), POLL_MS);
   return () => {

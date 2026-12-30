@@ -96,13 +96,13 @@
     <button
       class="share-note-btn"
       type="button"
-      title="Share note"
-      aria-label="Share note"
+      title={$t('noteEditor.shareNote')}
+      aria-label={$t('noteEditor.shareNote')}
       data-testid="share-note-btn"
       onclick={onShareClick}
     >
       <Share2 size={14} />
-      <span>Share</span>
+      <span>{$t('noteEditor.share')}</span>
     </button>
   {/if}
 </div>
@@ -122,12 +122,21 @@
     justify-content: center;
     width: 28px;
     height: 28px;
+    position: relative;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--surface);
     color: var(--text-muted);
     cursor: pointer;
     flex-shrink: 0;
+  }
+
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 28px visual. */
+  .note-icon-btn::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 
   .note-icon-btn:hover {

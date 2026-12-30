@@ -178,6 +178,27 @@ const USER_DATA_KEYS = [
   // Google grant watch flags (#2237) — per-account connection state.
   'joidy-google-was-connected',
   'joidy-google-reconnect-dismissed',
+  // Alarms render cache (#2284) — per-user remote state mirrored to
+  // /user-settings/alarms; the in-memory store is reset on
+  // SESSION_RESET_EVENT in timers.ts.
+  'joidy-alarms-cache-v1',
+  // Focus-mode live-session record (#2284) — holds the client_session_id
+  // idempotency key; must never carry over to the next account.
+  'joidy-focus-session-v2',
+  // Focus-mode prefs (#2284 audit) — allowedNotifications is user-typed
+  // content (notification substrings), so the blob is per-user.
+  'joidy-focus-mode-config',
+  // Integration caches found by the #2284 audit — per-account payloads:
+  // Gmail message/status caches, the calendar events cache, the stored
+  // Spotify token, and the GitHub digest watermark + toast state.
+  'joidy_gmail_list_cache_v1',
+  'joidy_gmail_status_cache_v1',
+  'joidy_calendar_cache_v1',
+  'joidy_spotify_token',
+  'joidy-gh-activity-since',
+  'joidy-gh-digest',
+  // Daily-recap dismissal is per-user (#2284 audit).
+  'joidy-daily-recap-dismissed',
 ] as const;
 
 const USER_DATA_PREFIXES = [

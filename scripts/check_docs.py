@@ -6,8 +6,9 @@
 Mechanically verifies that repository documentation stays aligned with code:
 
 1. Doc-code reference & relative link validator — scans ``docs/**/*.md`` and
-   ``AGENTS.md`` (outside fenced code blocks) for broken relative Markdown
-   links and non-existent repo/component/route path references.
+   root-level ``*.md`` (``README.md``, ``AGENTS.md``, ``CONTRIBUTING.md``,
+   etc.) outside fenced code blocks for broken relative Markdown links and
+   non-existent repo/component/route path references.
 2. Env-var coverage — diffs ``.env.example`` variable names against
    ``docs/configuration.md`` (respecting ``scripts/docs_env_allowlist.txt``
    for intentionally-undocumented internals).
@@ -15,6 +16,11 @@ Mechanically verifies that repository documentation stays aligned with code:
    ``frontend/src/locales/en/common.json`` and ``es/common.json``.
 4. Schema-doc coverage (warn-only) — compares ``__tablename__`` definitions
    under ``api/models/`` against ``docs/database.md`` mentions.
+5. Inventory-count drift (strict) — recomputes module/file counts
+   (routers, services, migrations, test files, models, tables) mechanically
+   and fails when a documented count in ``AGENTS.md``/``docs/`` disagrees
+   (#2330; third drift of this class after #1988 and #2129). Claims that are
+   removed entirely are allowed — deleting volatile numbers is a valid fix.
 
 Checks 1 and 2 use the repository's ratchet pattern (see
 ``scripts/check_quality_baselines.py``): pre-existing debt is pinned in
@@ -138,14 +144,14 @@ def _strip_line_anchor(token: str) -> str:
 def _doc_files(repo_root: Path) -> list[Path]:
     docs_dir = repo_root / "docs"
     files = sorted(docs_dir.rglob("*.md")) if docs_dir.exists() else []
-    agents_md = repo_root / "AGENTS.md"
-    if agents_md.exists():
-        files.append(agents_md)
+    # Root-level markdown (#2346): README.md, AGENTS.md, CONTRIBUTING.md, etc.
+    files.extend(sorted(repo_root.glob("*.md")))
     return files
 
 
 def check_doc_references(repo_root: Path = REPO_ROOT) -> tuple[dict[str, list[int]], int]:
-    """Scan docs/**/*.md and AGENTS.md for broken relative links and path refs.
+    """Scan docs/**/*.md and root-level *.md for broken relative links and
+    path refs.
 
     Returns ``(findings_by_key, valid_count)`` where each key is a canonical
     baseline entry (``link <doc> -> <target>`` or ``path <doc> -> <ref>``) and
@@ -291,6 +297,98 @@ def check_schema_coverage(repo_root: Path = REPO_ROOT) -> tuple[list[str], int]:
     return missing, len(tables)
 
 
+def _py_modules(directory: Path) -> int:
+    """Count ``*.py`` modules in a directory, excluding ``__init__.py``."""
+    if not directory.exists():
+        return 0
+    return sum(1 for p in directory.glob("*.py") if p.name != "__init__.py")
+
+
+def _inventory_counts(repo_root: Path) -> dict[str, int]:
+    """Recompute the inventory counts documented in AGENTS.md/docs (#2330)."""
+    models_dir = repo_root / "api" / "models"
+    tables = 0
+    if models_dir.exists():
+        for py_file in models_dir.rglob("*.py"):
+            tables += len(TABLENAME_RE.findall(py_file.read_text(encoding="utf-8")))
+
+    main_py = repo_root / "api" / "main.py"
+    include_router_calls = (
+        len(re.findall(r"\bapp\.include_router\(", main_py.read_text(encoding="utf-8"))) if main_py.exists() else 0
+    )
+
+    tests_dir = repo_root / "api" / "tests"
+    routers = _py_modules(repo_root / "api" / "routers")
+    routers_integrations = _py_modules(repo_root / "api" / "routers" / "integrations")
+    return {
+        "routers": routers,
+        "routers_integrations": routers_integrations,
+        "router_modules": routers + routers_integrations,
+        "include_router_calls": include_router_calls,
+        "services": _py_modules(repo_root / "api" / "services"),
+        "model_modules": _py_modules(models_dir),
+        "tables": tables,
+        "migrations": _py_modules(repo_root / "api" / "alembic" / "versions"),
+        "test_files": (sum(1 for _ in tests_dir.glob("test_*.py")) if tests_dir.exists() else 0),
+    }
+
+
+# (doc path, regex with numeric capture group(s), expected count keys).
+# Scans the whole file including fenced blocks (the api/ tree lives in one).
+INVENTORY_CLAIMS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("AGENTS.md", r"(\d+) HTTP routers", ("routers",)),
+    ("AGENTS.md", r"(\d+) more under `routers/integrations/`", ("routers_integrations",)),
+    ("AGENTS.md", r"(\d+) business logic \+ DB service modules", ("services",)),
+    ("AGENTS.md", r"(\d+) migration files", ("migrations",)),
+    ("AGENTS.md", r"(\d+) test files", ("test_files",)),
+    ("docs/architecture.md", r"(\d+) módulos de routers", ("router_modules",)),
+    (
+        "docs/architecture.md",
+        r"(\d+) en `api/routers/` \+ (\d+) en `api/routers/integrations/`",
+        ("routers", "routers_integrations"),
+    ),
+    (
+        "docs/architecture.md",
+        r"(\d+) (?:llamadas|sitios de llamada) `app\.include_router",
+        ("include_router_calls",),
+    ),
+    (
+        "docs/architecture.md",
+        r"(\d+) routers \+ (\d+) de integraciones",
+        ("routers", "routers_integrations"),
+    ),
+    ("docs/architecture.md", r"(\d+) módulos de lógica de negocio", ("services",)),
+    (
+        "docs/architecture.md",
+        r"(\d+) módulos SQLAlchemy ORM \((\d+) tablas\)",
+        ("model_modules", "tables"),
+    ),
+    ("docs/database.md", r"(\d+) tablas con modelo ORM", ("tables",)),
+)
+
+
+def check_inventory_counts(repo_root: Path = REPO_ROOT) -> list[str]:
+    """Strict check: documented inventory counts must match recomputed values."""
+    counts = _inventory_counts(repo_root)
+    failures: list[str] = []
+    for rel_doc, pattern, keys in INVENTORY_CLAIMS:
+        doc_path = repo_root / rel_doc
+        if not doc_path.exists():
+            continue
+        text = doc_path.read_text(encoding="utf-8")
+        for m in re.finditer(pattern, text):
+            documented = tuple(int(g) for g in m.groups())
+            expected = tuple(counts[k] for k in keys)
+            if documented != expected:
+                lineno = text.count("\n", 0, m.start()) + 1
+                failures.append(
+                    f"inventory count drift ({rel_doc}:{lineno}): documented "
+                    f"{'/'.join(map(str, documented))} but actual "
+                    f"{'/'.join(map(str, expected))} [{', '.join(keys)}]"
+                )
+    return failures
+
+
 def collect_ratcheted_findings(
     repo_root: Path = REPO_ROOT,
     allowlist_file: Path | None = None,
@@ -380,6 +478,15 @@ def run_checks(
         )
     else:
         print(f"PASS  schema-doc coverage: all {total_tables} table(s) mentioned in docs/database.md")
+
+    # Check 5: Inventory-count drift (strict, zero debt, #2330)
+    count_failures = check_inventory_counts(repo_root)
+    failures.extend(count_failures)
+    if not count_failures:
+        print(
+            f"PASS  inventory counts: documented counts in AGENTS.md/docs match"
+            f" the recomputed inventory ({len(INVENTORY_CLAIMS)} claim pattern(s))"
+        )
 
     for failure in failures:
         print(f"FAIL  {failure}")

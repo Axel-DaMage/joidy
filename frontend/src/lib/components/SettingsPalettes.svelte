@@ -168,7 +168,7 @@
   <!-- Preview action bar — commits through selectPalettePreset or restores
        the committed palette -->
   {#if $palettePreview}
-    <div class="preview-bar" role="status" transition:enter={{ y: 4, duration: 140 }}>
+    <div class="preview-bar" role="status" transition:enter={{ y: 4 }}>
       <Eye size={12} />
       <span class="preview-label">
         {$t('settings.palettes.previewing', {

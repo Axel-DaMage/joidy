@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 // Mock $app/env so `browser` is true (jsdom provides sessionStorage).
 vi.mock('$app/env', () => ({ browser: true, dev: false }));
 
-const { apiMock } = vi.hoisted(() => ({
+const { apiMock, offlineMock } = vi.hoisted(() => ({
   apiMock: {
     notes: {
       list: vi.fn(),
@@ -17,13 +17,37 @@ const { apiMock } = vi.hoisted(() => ({
     },
     ai: { classify: vi.fn() },
   },
+  offlineMock: {
+    queueChange: vi.fn(async () => {}),
+    getAllNotes: vi.fn(async () => [] as import('$lib/api').Note[]),
+    putNote: vi.fn(async () => {}),
+    putNotes: vi.fn(async () => {}),
+    deleteNote: vi.fn(async () => {}),
+    onTempIdRemap: vi.fn(),
+  },
 }));
 
 vi.mock('$lib/api', () => ({ api: apiMock }));
 
+// The real offlineSync pulls in IndexedDB (absent in jsdom); mock the module
+// and drive connectivity through a real `isOnline` writable so the offline
+// code paths in notes.ts are exercisable (#2283).
+vi.mock('./offlineSync', async () => {
+  const { writable } = await import('svelte/store');
+  return { ...offlineMock, isOnline: writable(true) };
+});
+
 vi.mock('$lib/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), log: vi.fn(), debug: vi.fn() },
 }));
+
+// Keep the real notifications store but spy on showNotification — identical
+// messages are deduped for 3s, so asserting toast count can't tell repeated
+// calls apart (#2283 tests).
+vi.mock('./notifications', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./notifications')>();
+  return { ...actual, showNotification: vi.fn(actual.showNotification) };
+});
 
 vi.mock('./gamification', () => ({
   applyGamificationResult: vi.fn(),
@@ -39,7 +63,10 @@ import {
   notesLoadedOnce,
   selectedNoteIds,
   bulkMode,
+  hasMoreNotes,
+  loadingMore,
   loadNotes,
+  loadMore,
   createNote,
   updateNote,
   deleteNote,
@@ -53,6 +80,8 @@ import {
   findNoteByTitle,
 } from './notes';
 import { applyGamificationResult } from './gamification';
+import { isOnline } from './offlineSync';
+import { notifications, showNotification } from './notifications';
 import type { Note } from '$lib/api';
 
 function makeNote(overrides: Partial<Note> & Record<string, unknown> = {}): Note {
@@ -77,9 +106,15 @@ function resetState() {
   notesLoadedOnce.set(false);
   selectedNoteIds.set(new Set());
   bulkMode.set(false);
+  hasMoreNotes.set(false);
+  loadingMore.set(false);
+  notifications.set([]);
+  isOnline.set(true);
   sessionStorage.clear();
   vi.clearAllMocks();
   vi.mocked(applyGamificationResult).mockReset();
+  offlineMock.getAllNotes.mockResolvedValue([]);
+  offlineMock.queueChange.mockResolvedValue(undefined);
 }
 
 describe('loadNotes', () => {
@@ -332,5 +367,105 @@ describe('fetchAISuggestions', () => {
     apiMock.ai.classify.mockRejectedValue(new Error('boom'));
     await fetchAISuggestions(1, 'content', []);
     expect(get(aiSuggestions)).toEqual([]);
+  });
+});
+
+// #2283 — offline updateNote/deleteNote used to look up the note only in the
+// in-memory list, so edits to notes excluded by the active tag filter,
+// pagination, or opened via deep link were silently dropped.
+describe('offline edits to notes outside the loaded list (#2283)', () => {
+  beforeEach(() => {
+    resetState();
+    isOnline.set(false);
+  });
+
+  it('queues an update for a note only present in the IndexedDB cache', async () => {
+    const cached = makeNote({ id: 7, title: 'Cached' });
+    notes.set([makeNote({ id: 1, title: 'Listed' })]);
+    offlineMock.getAllNotes.mockResolvedValue([makeNote({ id: 1 }), cached]);
+
+    await updateNote(7, { title: 'Edited offline' });
+
+    expect(offlineMock.queueChange).toHaveBeenCalledWith(
+      'update',
+      expect.objectContaining({ id: 7, title: 'Edited offline' })
+    );
+    // The note was never in the visible list — nothing to map there.
+    expect(get(notes).map((n) => n.id)).toEqual([1]);
+  });
+
+  it('queues a delete for a note only present in the IndexedDB cache', async () => {
+    const cached = makeNote({ id: 7 });
+    notes.set([makeNote({ id: 1 })]);
+    offlineMock.getAllNotes.mockResolvedValue([cached]);
+
+    await deleteNote(7);
+
+    expect(offlineMock.queueChange).toHaveBeenCalledWith('delete', cached);
+    expect(get(notes).map((n) => n.id)).toEqual([1]);
+  });
+
+  it('surfaces a notification instead of silently dropping a truly unknown note', async () => {
+    notes.set([makeNote({ id: 1 })]);
+    offlineMock.getAllNotes.mockResolvedValue([]);
+
+    await updateNote(99, { title: 'x' });
+    await deleteNote(99);
+
+    expect(offlineMock.queueChange).not.toHaveBeenCalled();
+    expect(showNotification).toHaveBeenCalledTimes(2);
+    expect(get(notifications).some((n) => n.type === 'error')).toBe(true);
+  });
+});
+
+// #2283 — the IndexedDB fallback in loadNotes returned every cached note,
+// ignoring the requested tag, and marked the load complete so a later
+// same-tag reload was short-circuited by the lastTag guard.
+describe('loadNotes IndexedDB fallback (#2283)', () => {
+  beforeEach(() => resetState());
+
+  it('filters the fallback by the requested tag', async () => {
+    apiMock.notes.list.mockRejectedValue(new Error('network'));
+    offlineMock.getAllNotes.mockResolvedValue([
+      makeNote({ id: 1, tags: ['work'] }),
+      makeNote({ id: 2, tags: ['personal'] }),
+    ]);
+
+    await loadNotes('work', true);
+
+    expect(get(notes).map((n) => n.id)).toEqual([1]);
+    expect(get(hasMoreNotes)).toBe(false);
+  });
+
+  it('retries the API on the next same-tag load after serving the fallback', async () => {
+    apiMock.notes.list.mockRejectedValueOnce(new Error('network'));
+    offlineMock.getAllNotes.mockResolvedValue([makeNote({ id: 1, tags: ['work'] })]);
+    await loadNotes('work', true);
+    expect(get(notes).map((n) => n.id)).toEqual([1]);
+
+    apiMock.notes.list.mockResolvedValue([makeNote({ id: 9, tags: ['work'] })]);
+    await loadNotes('work'); // non-forced — must not be short-circuited
+
+    expect(apiMock.notes.list).toHaveBeenCalledTimes(2);
+    expect(get(notes).map((n) => n.id)).toEqual([9]);
+  });
+});
+
+// #2283 — loadMore's `skip` counted offline-created notes with negative temp
+// ids, over-shooting the server offset and dropping real notes.
+describe('loadMore offset (#2283)', () => {
+  beforeEach(() => resetState());
+
+  it('counts only server-persisted notes in the skip offset', async () => {
+    apiMock.notes.list.mockResolvedValue([makeNote({ id: 10 }), makeNote({ id: 11 })]);
+    await loadNotes(undefined, true);
+
+    notes.set([makeNote({ id: -5, title: 'Offline temp' }), ...get(notes)]);
+    hasMoreNotes.set(true);
+    apiMock.notes.list.mockResolvedValue([makeNote({ id: 12 })]);
+
+    await loadMore();
+
+    expect(apiMock.notes.list).toHaveBeenLastCalledWith(undefined, 200, 2);
   });
 });

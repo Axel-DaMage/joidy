@@ -32,7 +32,10 @@ const { apiMock, getTokenMock, remoteSyncedStoreMock } = vi.hoisted(() => {
 
 vi.mock('$lib/api', () => ({ api: apiMock }));
 
-vi.mock('$lib/stores/session', () => ({ getToken: getTokenMock }));
+vi.mock('$lib/stores/session', () => ({
+  getToken: getTokenMock,
+  SESSION_RESET_EVENT: 'joidy:session-reset',
+}));
 
 vi.mock('$lib/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), log: vi.fn(), debug: vi.fn() },

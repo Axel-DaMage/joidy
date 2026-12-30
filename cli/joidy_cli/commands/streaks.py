@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from typing import Annotated
 
 import typer
@@ -22,9 +21,9 @@ FREQUENCIES = ["daily", "weekly", "monthly", "every_n"]
 def _require_name(name: str | None) -> str:
     if name is not None:
         return name
-    if sys.stdin.isatty():
+    if output.is_interactive():
         return typer.prompt("Name")
-    output.die("--name is required when stdin is not a TTY", output.EXIT_USAGE)
+    output.die("--name is required in non-interactive mode", output.EXIT_USAGE)
     raise AssertionError("unreachable")
 
 
@@ -269,7 +268,8 @@ def uncheckin(
         api_url=api_url,
         token=token,
     )
-    flags.emit(client_mod.call(flags.client(), "DELETE", f"/personal-streaks/{streak_id}/checkin"))
+    result = client_mod.call(flags.client(), "DELETE", f"/personal-streaks/{streak_id}/checkin")
+    flags.emit(result if result is not None else {"status": "deleted", "id": streak_id})
 
 
 @streaks_app.command("freeze")

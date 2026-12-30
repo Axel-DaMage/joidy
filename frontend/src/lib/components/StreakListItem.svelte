@@ -170,7 +170,7 @@
     padding: var(--s2_5) var(--s3);
     background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--r); cursor: pointer;
-    transition: all 0.15s; text-align: left; width: 100%;
+    transition: all var(--t-fast); text-align: left; width: 100%;
     position: relative;
     overflow: hidden;
     isolation: isolate;
@@ -187,7 +187,7 @@
     inset: 0;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.15s ease;
+    transition: opacity var(--t-fast);
     z-index: 0;
   }
 
@@ -416,7 +416,7 @@
   .item-actions {
     display: flex; flex-direction: column; gap: 3px;
     position: absolute; top: 6px; right: 6px;
-    transition: opacity 0.15s;
+    transition: opacity var(--t-fast);
     z-index: 2;
   }
 
@@ -446,7 +446,7 @@
     border: 1px solid var(--border); border-radius: var(--r-md);
     background: var(--surface); color: var(--text-muted);
     padding: 0; cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
 
   .item-action-btn:hover {

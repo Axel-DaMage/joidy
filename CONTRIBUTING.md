@@ -410,4 +410,4 @@ Las plantillas de issue piden prioridad y urgencia al reportar. Los formularios 
 | Discusiones | [github.com/Axel-DaMage/Joidy/discussions](https://github.com/Axel-DaMage/Joidy/discussions) |
 | AGENTS.md | Comandos de desarrollo y notas de arquitectura |
 | API Docs | http://localhost:8000/docs (servicio corriendo) |
-| Email | contacto@joidy.dev |
+| Email | [d4mag3@duck.com](mailto:d4mag3@duck.com) |

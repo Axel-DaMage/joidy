@@ -103,6 +103,20 @@ class TestRemoteHostAllowlist(unittest.TestCase):
         assert remote_url_host("file:///tmp/repo.git") is None
         assert remote_url_host("relative/path/repo.git") is None
 
+    def test_scp_style_host_edge_cases(self):
+        # Multi-'@' inputs resolve like the original regex did: the host is
+        # whatever follows the LAST '@' that still terminates at ':'.
+        assert remote_url_host("a@b@c:d") == "c"
+        assert remote_url_host("a@b:c@d") == "b"
+        # No ':' after the host candidate → not scp-style.
+        assert remote_url_host("git@github.com") is None
+        assert remote_url_host("a@b@c") is None
+        # Adversarial input for the old regex (#2254): many '@' repetitions
+        # with no ':' must return promptly, not backtrack polynomially.
+        assert remote_url_host("!@" * 5000) is None
+        # Same walk stays linear when a ':' does terminate the host.
+        assert remote_url_host("a" + "@b" * 5000 + ":c") == "b"
+
     def test_assert_remote_allowed_default_allowlist(self):
         # github.com and its subdomains pass.
         assert_remote_allowed("https://github.com/o/r.git")

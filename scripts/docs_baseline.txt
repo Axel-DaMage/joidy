@@ -16,4 +16,11 @@
 #
 # After fixing documented debt, regenerate this file:
 #     python3 scripts/check_docs.py --update
+path CHANGELOG.md -> api/service
+path CHANGELOG.md -> frontend/backend
+path CHANGELOG.md -> worker/api
+path CONTRIBUTING.md -> docs/api-authentication
+path QUICKSTART.md -> api/ai-service/worker
+path README.en.md -> frontend/api/ai-service/worker
+path README.md -> frontend/api/ai-service/worker
 path docs/I18N.md -> frontend/src/lib/i18n/

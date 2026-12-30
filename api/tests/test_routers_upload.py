@@ -66,6 +66,22 @@ def test_upload_file_invalid_type_rejected(client: TestClient):
     assert response.status_code == 400
 
 
+def test_upload_dir_creation_failure_returns_503(client: TestClient, tmp_path, monkeypatch):
+    """#2352: an unwritable/misconfigured UPLOAD_DIR surfaces as 503, not a
+    bare 500 stack trace."""
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("a regular file occupies the upload parent path")
+    monkeypatch.setattr(settings, "upload_dir", str(blocker / "uploads"))
+
+    png_data = b"\x89PNG\r\n\x1a\n" + b"fake-png-data"
+    response = client.post(
+        "/upload/image",
+        files={"file": ("test.png", io.BytesIO(png_data), "image/png")},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "upload storage unavailable"
+
+
 def test_upload_file_size_limit_enforced(client: TestClient, monkeypatch):
     # Lower the limit to 10 bytes so we can exceed it trivially.
     from config import settings

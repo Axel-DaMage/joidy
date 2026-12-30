@@ -13,10 +13,10 @@ versiones anteriores.
 | Rama `development` (integración, sin publicar) | ⚠️ Recibe las correcciones primero, pero no es una versión soportada para despliegue |
 | Forks y builds modificados | ❌ No |
 
-A fecha de 2026-11-20 todas las
-[releases publicadas](https://github.com/Axel-DaMage/joidy/releases) son
-pre-releases (serie `1.1.0-beta`) y todavía no existe una release estable:
-«última release» significa hoy la pre-release más reciente. El esquema de
+«Última release» es la release marcada como `Latest` en
+[GitHub Releases](https://github.com/Axel-DaMage/joidy/releases): la serie
+`2.x` ya publica releases estables y solo las versiones con sufijo
+(`-alpha`, `-beta`, `-rc`) salen como pre-releases. El esquema de
 versiones y ramas está descrito en [RELEASE.md](RELEASE.md).
 
 ## Reportar una Vulnerabilidad
@@ -133,7 +133,7 @@ instala, que es responsable de la postura de seguridad de su despliegue.
   termina TLS en un proxy inverso o túnel.
 - **Secretos:** generar, custodiar y rotar `SECRET_KEY`, `INTERNAL_SECRET`,
   `POSTGRES_PASSWORD`, las claves de API y el archivo `.env`.
-- **Actualizaciones:** aplicar las releases de seguridad (`joidy pull`);
+- **Actualizaciones:** aplicar las releases de seguridad (`joidy update`);
   solo la última release recibe correcciones.
 - **Host y copias:** el endurecimiento del host y del motor de contenedores,
   y la protección de las copias de seguridad (ver las secciones siguientes;

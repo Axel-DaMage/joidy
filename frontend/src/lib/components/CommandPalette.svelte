@@ -417,11 +417,11 @@
     aria-label={$t('commandPalette.label')}
     tabindex="-1"
     onclick={handleBackdropClick}
-    transition:backdropIn={{ duration: 100 }}
+    transition:backdropIn
   >
     <div
       class="cp-modal"
-      transition:enter={{ y: -20, duration: 150 }}
+      transition:enter={{ y: -20 }}
       {@attach fromAction(focusTrap)}
     >
       <div class="cp-header">

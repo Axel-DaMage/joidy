@@ -9,6 +9,7 @@
   import TemporalityPicker from '$lib/components/goalDetail/TemporalityPicker.svelte';
   import FailPolicyPicker from '$lib/components/goalDetail/FailPolicyPicker.svelte';
   import { focusTrap } from '$lib/actions/focusTrap';
+  import { dialogIn } from '$lib/utils/motion';
   import { GOALS_SPECIFIC_COLOR_PRESETS, DEFAULT_GOAL_COLOR } from '$lib/utils/goalColors';
   import {
     GOAL_PRIORITY_OPTIONS,
@@ -142,7 +143,8 @@
 <div class="goal-settings-backdrop" onclick={onClose} role="presentation">
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
-    class="goal-settings-panel slide-down"
+    class="goal-settings-panel"
+    in:dialogIn
     role="dialog"
     aria-modal="true"
     aria-labelledby="goal-settings-heading"
@@ -340,15 +342,6 @@
     overflow: hidden;
   }
 
-  .slide-down {
-    animation: modalPopIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  }
-
-  @keyframes modalPopIn {
-    from { transform: scale(0.95) translateY(10px); opacity: 0; }
-    to { transform: scale(1) translateY(0); opacity: 1; }
-  }
-
   .goal-settings-header {
     display: flex;
     align-items: center;
@@ -362,6 +355,7 @@
   .history-close-btn {
     width: 28px;
     height: 28px;
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -372,6 +366,13 @@
     cursor: pointer;
     font-size: 18px;
     line-height: 1;
+  }
+
+  /* 40px tap target (#2288): the 28px visual is unchanged. */
+  .history-close-btn::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 
   .history-close-btn:hover {
@@ -451,7 +452,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s4);
-    animation: ngFadeIn 0.3s ease;
+    animation: m-fade var(--t-normal);
   }
 
   .ng-section-heading {
@@ -498,10 +499,6 @@
     margin-top: auto;
   }
 
-  @keyframes ngFadeIn {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
 
   .ng-large-grid {
     max-height: 280px;
@@ -521,13 +518,13 @@
     flex: 1; padding: 4px 12px; font-size: 11px; font-family: var(--font-mono);
     background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--r); color: var(--text-muted); cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
   .icon-type-btn.selected { border-color: var(--text-primary); color: var(--text-primary); }
   .icon-suggest-btn {
     padding: 4px 10px; font-size: 10px; font-family: var(--font-mono);
     background: transparent; border: 1px solid var(--border); border-radius: var(--r);
-    color: var(--text-muted); cursor: pointer; transition: all 0.15s;
+    color: var(--text-muted); cursor: pointer; transition: all var(--t-fast);
   }
   .icon-suggest-btn:hover { color: var(--text-primary); border-color: var(--text-primary); }
 
@@ -546,6 +543,7 @@
   .emoji-btn {
     width: 32px;
     height: 32px;
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -554,7 +552,15 @@
     border: 1px solid transparent;
     border-radius: var(--r);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all var(--t-normal);
+  }
+
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 32px visual. */
+  .emoji-btn::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
 
   .emoji-btn:hover { background: var(--elevated); }
@@ -571,11 +577,19 @@
   .color-dot {
     width: 24px;
     height: 24px;
+    position: relative;
     border-radius: 50%;
     border: 2px solid transparent;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
     flex-shrink: 0;
+  }
+
+  /* 40px tap target (#2288): the 24px dot keeps its size. */
+  .color-dot::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
   }
 
   .color-dot:hover { transform: scale(1.15); }
@@ -585,21 +599,21 @@
     width: 24px;
     height: 24px;
     border-radius: var(--r);
-    overflow: hidden;
     border: 1px solid var(--border);
     position: relative;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all var(--t-fast);
   }
 
   .color-custom:hover { transform: scale(1.1); border-color: var(--text-muted); }
 
+  /* 40px tap target (#2288): the invisible color input overflows the 24px
+     swatch so the whole 40px zone opens the picker. */
   .color-picker {
     position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
+    inset: -8px;
+    width: auto;
+    height: auto;
     opacity: 0;
     cursor: pointer;
     border: none;
@@ -744,9 +758,17 @@
       height: 20px;
     }
 
+    .color-dot::before {
+      inset: -10px;
+    }
+
     .color-custom {
       width: 20px;
       height: 20px;
+    }
+
+    .color-picker {
+      inset: -10px;
     }
   }
 </style>

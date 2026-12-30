@@ -1,9 +1,11 @@
 import { writable, get } from 'svelte/store';
 import { browser } from '$app/env';
+import { t } from 'svelte-i18n';
 import { api, type Note, type AISuggestion } from '$lib/api';
 import { applyGamificationResult } from './gamification';
 import { markNoteLocallySaved } from '$lib/utils/localNoteEcho';
 import { logger } from '$lib/utils/logger';
+import { showNotification } from './notifications';
 import { SESSION_RESET_EVENT } from './session';
 import {
   isOnline as offlineIsOnline,
@@ -119,14 +121,25 @@ export async function loadNotes(tag?: string, force = false): Promise<void> {
     }
   } catch (e) {
     logger.error('[notes] Failed to load:', e);
-    // Fallback to IndexedDB cache when the API is unreachable.
+    // The load did NOT produce authoritative data — leave `notesLoaded` false
+    // so a later non-forced loadNotes(sameTag) retries the API instead of
+    // being short-circuited by the lastTag guard (#2283).
+    notesLoaded = false;
+    // Fallback to IndexedDB cache when the API is unreachable. The requested
+    // tag filter must still apply — the server filters by Tag.name
+    // (lowercased) — otherwise a filtered view silently shows every cached
+    // note (#2283).
     if (browser) {
       try {
         const cached = await getAllNotes();
         if (cached.length > 0) {
-          notes.set(cached);
+          const filtered = tag
+            ? cached.filter((n) =>
+                n.tags.some((noteTag) => noteTag.toLowerCase() === tag.toLowerCase())
+              )
+            : cached;
+          notes.set(filtered);
           hasMoreNotes.set(false);
-          notesLoaded = true;
           cacheLoadDone = true;
           notesLoadedOnce.set(true);
         }
@@ -154,7 +167,10 @@ export async function loadMore(): Promise<void> {
   if (get(loadingMore) || !get(hasMoreNotes)) return;
   loadingMore.set(true);
   try {
-    const skip = get(notes).length;
+    // Offline-created notes carry negative temp ids that don't exist
+    // server-side — counting them in `skip` over-shoots the offset and drops
+    // real server notes until a full reload (#2283).
+    const skip = get(notes).filter((n) => n.id > 0).length;
     const data = await api.notes.list(lastTag, NOTES_PAGE_SIZE, skip);
     if (data.length > 0) {
       // Append, de-duplicating by id in case of overlap.
@@ -231,13 +247,27 @@ export async function createNote(title: string, content: string, tags: string[],
   }
 }
 
+// Offline edits/deletes looked up the note only in the in-memory list, so a
+// note open via `currentNote`/deep link or excluded by the active tag
+// filter / pagination silently dropped the change with 'unknown note' (#2283).
+// Fall back to the IndexedDB cache, which holds every note ever loaded.
+async function findOfflineNote(id: number): Promise<Note | null> {
+  const listed = get(notes).find((n) => n.id === id);
+  if (listed) return listed;
+  const open = get(currentNote);
+  if (open?.id === id) return open;
+  const cached = await getAllNotes();
+  return cached.find((n) => n.id === id) ?? null;
+}
+
 export async function updateNote(id: number, data: Partial<{ title: string; content: string; tags: string[]; source_path: string | null }>): Promise<void> {
   // When offline, queue the change instead of failing.
   if (browser && !get(offlineIsOnline)) {
     try {
-      const existing = get(notes).find((n) => n.id === id);
+      const existing = await findOfflineNote(id);
       if (!existing) {
         logger.error('[notes] Cannot update unknown note while offline:', id);
+        showNotification(get(t)('sync.offlineQueueError'), 'error');
         return;
       }
       const updated: Note = {
@@ -252,6 +282,7 @@ export async function updateNote(id: number, data: Partial<{ title: string; cont
       // leaves no phantom edit (#2147).
       await queueChange('update', updated);
       notes.update((ns) => ns.map((n) => (n.id === id ? updated : n)));
+      currentNote.update((n) => (n?.id === id ? updated : n));
     } catch (e) {
       logger.error('[notes] Failed to queue update while offline:', e);
     }
@@ -273,9 +304,10 @@ export async function deleteNote(id: number): Promise<void> {
   // When offline, queue the change instead of failing.
   if (browser && !get(offlineIsOnline)) {
     try {
-      const existing = get(notes).find((n) => n.id === id);
+      const existing = await findOfflineNote(id);
       if (!existing) {
         logger.error('[notes] Cannot delete unknown note while offline:', id);
+        showNotification(get(t)('sync.offlineQueueError'), 'error');
         return;
       }
       // Queue before mutating the visible store so a failed queueChange

@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/github/actions/workflow/status/Axel-DaMage/joidy/ci.yml?style=flat&labelColor=000000&color=10b981" alt="CI">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/releases">
-    <img src="https://img.shields.io/badge/JOIDY-v2.4.4-blue?style=flat&labelColor=000000" alt="JOIDY v2.4.4">
+    <img src="https://img.shields.io/badge/JOIDY-v2.5.1-blue?style=flat&labelColor=000000" alt="JOIDY v2.5.1">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/releases">
     <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?include_prereleases&sort=semver&style=flat&labelColor=000000&color=10b981" alt="Release">
@@ -25,13 +25,13 @@
 <p align="center">
   <a href="https://joidy-web.vercel.app/">Web App</a>
   &middot;
-  <a href="#docker">Docker</a>
+  <a href="#installation">Docker</a>
   &middot;
-  <a href="#curl">curl</a>
+  <a href="#linux--macos">curl</a>
   &middot;
-  <a href="#homebrew">Homebrew</a>
+  <a href="#other-methods">Homebrew</a>
   &middot;
-  <a href="#aur">AUR</a>
+  <a href="#other-methods">AUR</a>
 </p>
 
 Personal knowledge management system with gamification — notes, goals, planning and habits in one self-hosted dashboard with AI-powered features.
@@ -52,7 +52,7 @@ Personal knowledge management system with gamification — notes, goals, plannin
 ### Linux / macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.2.1/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.5.1/scripts/install.sh | bash
 ```
 
 Clones the repo, generates secrets automatically and installs the `joidy` command. Then:
@@ -64,18 +64,18 @@ joidy up        # Start all services
 
 ### Windows
 
-Docker Desktop en Windows requiere WSL2. El camino más simple:
+Docker Desktop on Windows requires WSL2. The simplest path:
 
 ```powershell
-# 1. Instala WSL2 con Ubuntu (como Administrador, una sola vez):
+# 1. Install WSL2 with Ubuntu (as Administrator, one time only):
 wsl --install
-# 2. Reinicia y abre Ubuntu desde el menú de inicio, luego pega:
-#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.2.1/scripts/install.sh | bash
+# 2. Reboot and open Ubuntu from the Start menu, then paste:
+#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.5.1/scripts/install.sh | bash
 ```
 
-> PowerShell nativo (sin WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.2.1/scripts/install.ps1 | iex`
+> Native PowerShell (no WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.5.1/scripts/install.ps1 | iex`
 
-### Otros métodos
+### Other methods
 
 ```bash
 # Homebrew
@@ -88,17 +88,17 @@ yay -S joidy
 git clone https://github.com/Axel-DaMage/joidy.git && cd joidy && cp .env.example .env && docker compose up -d
 ```
 
-### Actualizar
+### Updating
 
 ```bash
-joidy update    # Descarga las últimas imágenes y recrea los contenedores
+joidy update    # Pulls the latest images and recreates the containers
 ```
 
-Tras actualizar el paquete AUR (`yay -Syu joidy`), aplica la nueva release con
-`joidy update`. `joidy up` y `joidy restart` también comparan el digest local
-con el remoto: en una terminal interactiva preguntan antes de descargar las
-imágenes nuevas; sin TTY o sin red avisan y continúan con las imágenes locales.
-Usa `JOIDY_SKIP_UPDATE_CHECK=1 joidy up` para omitir la comprobación.
+After updating the AUR package (`yay -Syu joidy`), apply the new release with
+`joidy update`. `joidy up` and `joidy restart` also compare the local digest
+with the remote one: on an interactive terminal they ask before downloading
+the new images; without a TTY or without network they warn and continue with
+the local images. Use `JOIDY_SKIP_UPDATE_CHECK=1 joidy up` to skip the check.
 
 ### Desktop app (Linux / Windows)
 

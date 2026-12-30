@@ -446,6 +446,7 @@ class TestSimDrift:
         assert sim.WEIGHTING_EXEMPT <= ge.WEIGHTING_EXEMPT_EVENTS
 
 
+@pytest.mark.slow
 def test_simulator_pacing_check_exits_zero():
     """Full-run smoke: the pacing assertions baked into the sim must hold."""
     if not SIM_PATH.exists():

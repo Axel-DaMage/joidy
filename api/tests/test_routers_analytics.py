@@ -7,6 +7,7 @@ Covers:
 - GET /analytics/usage — aggregated summary over tracked events.
 """
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -16,6 +17,7 @@ from models.github import GitHubEvent, GitHubEventType, GitHubRepo
 from models.goal import Goal, GoalState, GoalTemporality
 from models.mood_entry import MoodEntry
 from models.note import Note
+from services.achievement_service import MAX_METADATA_BYTES
 
 
 def test_dashboard_shape_empty_db(client: TestClient):
@@ -108,6 +110,25 @@ def test_track_event_invalid_type(client: TestClient):
 def test_track_event_missing_type(client: TestClient):
     response = client.post("/analytics/track", json={})
     assert response.status_code == 422
+
+
+def test_track_event_oversized_event_data_rejected(client: TestClient):
+    """Oversized ``event_data`` is rejected at the schema (#2274)."""
+    response = client.post(
+        "/analytics/track",
+        json={"event_type": "page_view", "event_data": {"blob": "x" * (MAX_METADATA_BYTES + 1)}},
+    )
+    assert response.status_code == 422
+
+
+def test_track_event_event_data_boundary_accepted(client: TestClient):
+    """An ``event_data`` payload serialized to exactly the cap still tracks."""
+    event_data = {"blob": ""}
+    event_data["blob"] = "x" * (MAX_METADATA_BYTES - len(json.dumps(event_data)))
+    assert len(json.dumps(event_data)) == MAX_METADATA_BYTES
+    response = client.post("/analytics/track", json={"event_type": "page_view", "event_data": event_data})
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
 
 
 def test_usage_summary_aggregates(client: TestClient):
