@@ -2931,6 +2931,47 @@
         "label": "Launch",
         "title": "Launch your day",
         "hint": "All set. One last look and enter focus mode."
+      },
+      "goals_review": {
+        "label": "Goals review",
+        "title": "Review your goals",
+        "hint": "A quick pass over your active goals before the day starts."
+      },
+      "daily_note": {
+        "label": "Daily note",
+        "title": "Today's note",
+        "hint": "A scratchpad for the day — capture whatever you need."
+      },
+      "emails": {
+        "label": "Emails",
+        "title": "Morning mail",
+        "hint": "Triage what landed in your inbox overnight."
+      }
+    },
+    "routes": {
+      "label": "Startup mode",
+      "title": "How are you starting today?",
+      "hint": "Pick today's Startup route. You can change it anytime before finishing.",
+      "suggested": "Suggested",
+      "remember": "Remember my choice",
+      "change": "Change route",
+      "finishDay": "Start the day",
+      "finishEarly": "Finish startup",
+      "focus": {
+        "name": "Focus",
+        "desc": "The full pipeline: empty the inbox, choose goals, schedule and launch."
+      },
+      "admin": {
+        "name": "Admin",
+        "desc": "Orientation first: inbox, goals, note and mail — then plan if you want."
+      },
+      "light": {
+        "name": "Light",
+        "desc": "Just a check-in and your daily note."
+      },
+      "decide_later": {
+        "name": "Decide later",
+        "desc": "Clear the inbox and start the day; plan when you're ready."
       }
     },
     "choose": {

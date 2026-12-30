@@ -1353,14 +1353,21 @@ export type RitualStartupStatus = 'pending' | 'in_progress' | 'completed' | 'ski
  * commit later the same ritual day via `POST /ritual/startup/plan`. */
 export type RitualPlanMode = 'committed' | 'open';
 
-/** Canonical Startup step ids in pipeline order (`api/services/ritual_service.py`). */
+/** Canonical Startup step ids (`api/services/ritual_service.py`) plus the
+ * route-only ids registered in #2511 — the backend stores `startup_step`
+ * verbatim and never validates against the canonical list, so route steps
+ * are ids the API simply doesn't enumerate in `GET /ritual/today.steps`.
+ * `goals_review` lands with #2512; `daily_note` and `emails` with #2513. */
 export type RitualStepId =
   | 'close_yesterday'
   | 'checkin'
   | 'empty'
   | 'choose'
   | 'schedule'
-  | 'launch';
+  | 'launch'
+  | 'goals_review'
+  | 'daily_note'
+  | 'emails';
 
 /** The day's plan stored in `plan_json` (validated server-side on completion). */
 export interface RitualPlan {
@@ -1385,7 +1392,9 @@ export interface RitualSession {
   /** ISO date (YYYY-MM-DD) of the ritual day (post-cutoff). */
   day: string;
   startup_status: RitualStartupStatus;
-  /** Resume pointer the takeover reopens at — a step id string. */
+  /** Resume pointer the takeover reopens at — a step id string, or a
+   * `"<route>:<step>"` encoded pointer since #2511 (the backend stores it
+   * verbatim). */
   startup_step: string | null;
   startup_started_at: string | null;
   startup_completed_at: string | null;
@@ -3023,11 +3032,12 @@ export const api = {
   ritual: {
     /** Lazily creates/returns today's session — drives the app-wide lock. */
     today: () => req<RitualToday>('GET', '/ritual/today', undefined, { silent: true }),
-    /** Persist the resume pointer (step id) so a reload or a second device
-     * resumes in place — plus an optional `data` bag for step payloads
-     * (e.g. the check-in step's `{ energy }`). Idempotent; a completed
-     * Startup is terminal. */
-    startupStep: (step: RitualStepId, data?: Record<string, unknown>) =>
+    /** Persist the resume pointer so a reload or a second device resumes in
+     * place — a bare step id, or the `"<route>:<step>"` encoded pointer the
+     * route-driven wizard writes since #2511 (stored verbatim server-side) —
+     * plus an optional `data` bag for step payloads (e.g. the check-in
+     * step's `{ energy }`). Idempotent; a completed Startup is terminal. */
+    startupStep: (step: RitualStepId | string, data?: Record<string, unknown>) =>
       req<RitualSession>('POST', '/ritual/startup/step', { step, ...(data ? { data } : {}) }),
     /** Server-validated, idempotent completion of the Startup. `committed`
      * mode (default) requires a primary goal; `open` mode (#2510) completes

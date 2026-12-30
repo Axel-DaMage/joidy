@@ -6,12 +6,15 @@
    * sidebar link, header tab, status-bar action or command-palette entry can
    * be reached until the ritual completes or is explicitly skipped.
    *
-   * The surface is one large pre-filled structured "note" — a fixed
-   * step-by-step pipeline (`./pipeline.ts`). Step progress persists through
-   * `POST /ritual/startup/step`, so a reload or a second device resumes at
-   * the same step.
+   * The surface is one large pre-filled structured "note" — a route-driven
+   * step-by-step pipeline (`./pipeline.ts`, routes since #2511): the user
+   * picks (or accepts the suggested/remembered) route at takeover start and
+   * the wizard renders only that route's steps. Step progress persists
+   * through `POST /ritual/startup/step` as a `"<route>:<step>"` pointer, so
+   * a reload or a second device resumes inside the same route at the same
+   * step.
    */
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, type Component } from 'svelte';
   import { fromAction } from 'svelte/attachments';
 
   import { get } from 'svelte/store';
@@ -23,7 +26,7 @@
     type RitualInboxItem,
     type RitualShortlist,
   } from '$lib/api';
-  import { rise, backdropIn, dialogIn } from '$lib/utils/motion';
+  import { rise, backdropIn, dialogIn, staggerDelay } from '$lib/utils/motion';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { logger } from '$lib/utils/logger';
   import { locale } from '$lib/stores/locale';
@@ -39,23 +42,46 @@
     ritualSession,
   } from '$lib/stores/ritual';
   import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
-  import { loadUserSettings } from '$lib/utils/userSettings';
+  import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import StepCloseYesterday from './StepCloseYesterday.svelte';
+  import StepCheckin from './StepCheckin.svelte';
   import StepEmpty from './StepEmpty.svelte';
   import StepChoose from './StepChoose.svelte';
   import StepSchedule from './StepSchedule.svelte';
   import StepLaunch from './StepLaunch.svelte';
+  import { IMPLEMENTED_STEP_IDS } from './steps';
   import {
     applicableSteps,
     chosenGoalIds,
     effectiveSecondaryLimit,
+    FOCUS_ROUTE,
+    formatResumePointer,
+    optionalTailSteps,
+    parseResumePointer,
+    resolvePlanMode,
     resumeStepIndex,
+    RITUAL_ROUTES,
+    routeById,
+    suggestRoute,
     type RitualContext,
+    type RitualRouteDef,
+    type RitualRouteId,
     type RitualStepDef,
     type RitualStepId,
   } from './pipeline';
-  import { Sunrise, Rocket, ChevronRight, ChevronLeft, Check } from '$lib/icons';
+  import {
+    Sunrise,
+    Rocket,
+    ChevronRight,
+    ChevronLeft,
+    Check,
+    Target,
+    ClipboardList,
+    Feather,
+    CalendarClock,
+    Route,
+  } from '$lib/icons';
 
   // ── Wizard context (the pipeline's decision surface) ─────────────────────
   let ctx = $state<RitualContext>({
@@ -92,6 +118,11 @@
   let focusMins = $state(get(workMins));
 
   let loading = $state(true);
+  // Route phase (#2511): 'pick' shows the mode picker until a route is
+  // chosen; a persisted resume pointer or a remembered route skips it.
+  let phase = $state<'pick' | 'steps'>('pick');
+  let route = $state<RitualRouteDef | null>(null);
+  let rememberRoute = $state(false);
   let steps = $state<RitualStepDef[]>([]);
   let stepIdx = $state(0);
   let advancing = $state(false);
@@ -108,16 +139,46 @@
   // and screen-reader users land inside the new step. Tab from there reaches
   // the step's own controls in DOM order.
   let stepEl = $state<HTMLElement | null>(null);
+  // Same hand-off for the route picker (#2511) — it replaces the step stage.
+  let pickEl = $state<HTMLElement | null>(null);
 
   const currentStep = $derived(steps[stepIdx]);
   const canContinue = $derived(currentStep ? currentStep.canContinue(ctx) : false);
-  const isLastStep = $derived(currentStep?.id === 'launch');
+  const isLaunchStep = $derived(currentStep?.id === 'launch');
+  const isLastStep = $derived(steps.length > 0 && stepIdx === steps.length - 1);
+  // Optional tail (#2511): while the wizard sits on a tail step of the
+  // active route — and it isn't the last step — the footer offers a
+  // "finish early" escape instead of forcing the tail (admin's
+  // `choose → launch`).
+  const onOptionalTail = $derived(
+    route !== null &&
+      currentStep !== undefined &&
+      optionalTailSteps(route).has(currentStep.id) &&
+      !isLastStep
+  );
+  // Smart default (#2511): suggestion only, never forced.
+  const suggested = $derived(suggestRoute(ctx));
+
+  const ROUTE_ICONS: Record<RitualRouteId, Component> = {
+    focus: Target,
+    admin: ClipboardList,
+    light: Feather,
+    decide_later: CalendarClock,
+  };
 
   // Move focus into each freshly rendered step (#2086 keyboard flow).
   $effect(() => {
-    if (!currentStep) return;
+    if (!currentStep || phase !== 'steps') return;
     void currentStep.id; // dependency: rerun on every step change
+    void phase; // dependency: rerun when re-entering the steps phase
     void tick().then(() => stepEl?.focus({ preventScroll: true }));
+  });
+
+  // Focus hand-off into the picker when it (re)opens mid-flow.
+  $effect(() => {
+    if (loading || phase !== 'pick') return;
+    void phase;
+    void tick().then(() => pickEl?.focus({ preventScroll: true }));
   });
 
   const chosenGoals = $derived(
@@ -211,27 +272,66 @@
 
     ctx.inboxRemaining = inboxItems.length;
     ctx.orderedGoalIds = chosenGoalIds(ctx);
-    steps = applicableSteps(ctx);
-    stepIdx = resumeStepIndex(ctx);
+    // Route steps auto-skip while their component is unregistered (#2511).
+    ctx.implementedSteps = IMPLEMENTED_STEP_IDS;
+    loading = false;
+
+    // Route resolution (#2511): a persisted `"<route>:<step>"` pointer
+    // reopens inside its route (reload / second device); a legacy bare-step
+    // pointer belongs to the pre-route pipeline — always `focus`; a
+    // remembered route skips the picker; otherwise the user picks.
+    const saved = parseResumePointer(ctx.session?.session.startup_step);
+    const remembered = routeById(loadUserSettings().ritual?.startupRoute);
+    rememberRoute = remembered !== undefined;
+    if (saved.route !== null) {
+      void enterRoute(routeById(saved.route) ?? FOCUS_ROUTE);
+    } else if (saved.step !== null) {
+      void enterRoute(FOCUS_ROUTE);
+    } else if (remembered) {
+      void enterRoute(remembered);
+    }
+    // No pointer and nothing remembered → `phase` stays 'pick'.
+  }
+
+  // ── Route selection (#2511) ──────────────────────────────────────────────
+  function pickRoute(id: RitualRouteId): void {
+    // "Remember my choice" persists via user settings (`ui-preferences`,
+    // mirrored remotely since #1764) — an unchecked pick clears a stale
+    // remembered route so the picker keeps appearing.
+    const next = rememberRoute ? id : undefined;
+    if (loadUserSettings().ritual?.startupRoute !== next) {
+      patchUserSettings({ ritual: { startupRoute: next } });
+    }
+    void enterRoute(routeById(id) ?? FOCUS_ROUTE);
+  }
+
+  /** Enter a route: compute its applicable steps and the resume pointer,
+   * then persist the position so reloads / second devices reopen in place. */
+  async function enterRoute(r: RitualRouteDef): Promise<void> {
+    route = r;
+    steps = applicableSteps(ctx, r);
+    stepIdx = resumeStepIndex(ctx, r);
+    phase = 'steps';
     // Restore the check-in energy persisted earlier (reload / second device).
     const savedEnergy = ctx.session?.session.plan?.checkin?.energy;
     if (typeof savedEnergy === 'number') ctx.energy = savedEnergy;
-    loading = false;
-
     // Entering the takeover marks the session in_progress and persists the
     // resume pointer (#1809: reload / second device land on the same step).
     if (steps.length > 0) void persistStep(steps[stepIdx].id);
   }
 
   // ── Step persistence ─────────────────────────────────────────────────────
-  // `POST /ritual/startup/step` stores the step id resume pointer; the plan
-  // itself is validated and stored by `POST /ritual/startup/complete` (#1808).
+  // `POST /ritual/startup/step` stores the resume pointer — a
+  // `"<route>:<step>"` encoded string since #2511 (stored verbatim
+  // server-side); the plan itself is validated and stored by
+  // `POST /ritual/startup/complete` (#1808).
   // `data` rides along as the step's payload — the check-in energy pick is
   // the only producer today (#1809); the backend merges it into
   // `plan.checkin` whatever step id the write arrives with.
   async function persistStep(stepId: RitualStepId, data?: Record<string, unknown>): Promise<void> {
     try {
-      const session = await api.ritual.startupStep(stepId, data);
+      const pointer = route ? formatResumePointer(route, stepId) : stepId;
+      const session = await api.ritual.startupStep(pointer, data);
       applyRitualSession(session);
       if (ctx.session) ctx.session = { ...ctx.session, session };
     } catch (e) {
@@ -301,13 +401,15 @@
       }
       if (currentStep.id === 'choose') await materializeLightTasks();
 
-      // Leaving Choose ships the check-in payload — the mood pick already
-      // reached `/mood` through MoodPicker; the energy pick rides the step
-      // `data`, which the backend merges into `plan.checkin` whatever step
-      // id it arrives with (#1809), so reloads and second devices resume
-      // the values and the daily note renders them (#1814).
+      // Leaving a step hosting the check-in ships the check-in payload —
+      // the mood pick already reached `/mood` through MoodPicker; the
+      // energy pick rides the step `data`, which the backend merges into
+      // `plan.checkin` whatever step id it arrives with (#1809), so reloads
+      // and second devices resume the values and the daily note renders
+      // them (#1814). Choose hosts the strip on `focus`/`admin`; the
+      // standalone check-in step hosts it on `light` (#2511).
       const stepData =
-        currentStep.id === 'choose' && ctx.energy !== null
+        (currentStep.id === 'choose' || currentStep.id === 'checkin') && ctx.energy !== null
           ? { energy: ctx.energy }
           : undefined;
 
@@ -342,6 +444,7 @@
     try {
       await persistStep(currentStep?.id ?? 'launch');
       const session = await api.ritual.startupComplete({
+        plan_mode: 'committed',
         primary_goal_id: ctx.primaryGoalId,
         secondary_goal_ids: ctx.secondaryGoalIds,
         light_task_ids: lightTaskIds,
@@ -358,6 +461,41 @@
           : undefined,
         focusMins
       );
+    } catch (e) {
+      logger.error('[ritual] startup complete failed:', e);
+      showNotification($t('ritual.completeError'), 'error');
+    } finally {
+      advancing = false;
+    }
+  }
+
+  /** Complete the Startup without entering Focus Mode (#2511): how open
+   * routes end (and how `admin` finishes early on its optional planning
+   * tail). The plan mode resolves from the route — `auto` lands
+   * `committed` when a primary goal was picked, `open` otherwise (#2510). */
+  async function finish(): Promise<void> {
+    if (advancing || !route) return;
+    const planMode = resolvePlanMode(route, ctx);
+    // `auto` only resolves `committed` with a primary picked, so this guard
+    // can't trip through normal use — belt against a fixed `committed`
+    // route ever reaching here without one (the backend would reject).
+    if (planMode === 'committed' && ctx.primaryGoalId === null) return;
+    advancing = true;
+    try {
+      // Light tasks chosen on the tail materialize before finishing — the
+      // advance-time materialization only runs when leaving Choose.
+      if (lightTasks.length > 0) await materializeLightTasks();
+      await persistStep(currentStep?.id ?? route.steps[route.steps.length - 1]);
+      const session = await api.ritual.startupComplete({
+        plan_mode: planMode,
+        primary_goal_id: ctx.primaryGoalId,
+        secondary_goal_ids: ctx.secondaryGoalIds,
+        light_task_ids: lightTaskIds,
+      });
+      applyRitualSession(session);
+      if (ctx.session) ctx.session = { ...ctx.session, session };
+      dismissTakeover();
+      void refreshRitual();
     } catch (e) {
       logger.error('[ritual] startup complete failed:', e);
       showNotification($t('ritual.completeError'), 'error');
@@ -443,7 +581,8 @@
       return;
     }
     e.preventDefault();
-    if (isLastStep) void launch();
+    if (isLaunchStep) void launch();
+    else if (isLastStep) void finish();
     else void advance();
   }
 
@@ -453,6 +592,7 @@
     // counts too).
     const unsub = todayMood.subscribe((m) => {
       ctx.moodLogged = m !== null;
+      ctx.moodScore = m?.score ?? null;
     });
     const unsubSession = ritualSession.subscribe((s) => {
       ctx.session = s;
@@ -497,6 +637,18 @@
         <span class="ritual-day">{dayLabel}</span>
       </div>
       <div class="ritual-meta">
+        {#if phase === 'steps' && route}
+          {const ChipIcon = $derived(ROUTE_ICONS[route.id])}
+          <button
+            type="button"
+            class="ritual-route-chip"
+            title={$t('ritual.routes.change')}
+            onclick={() => (phase = 'pick')}
+          >
+            <ChipIcon size={12} />
+            <span class="mono">{$t(`ritual.routes.${route.id}.name`)}</span>
+          </button>
+        {/if}
         <span class="ritual-timer mono" title={$t('ritual.timerHint')}>
           {formatClock(stepSeconds)} · {formatClock(totalSeconds)}
         </span>
@@ -508,12 +660,66 @@
         <div class="ritual-spinner" aria-hidden="true"></div>
         <span class="caption">{$t('ritual.loading')}</span>
       </div>
+    {:else if phase === 'pick'}
+      <!-- Route picker (#2511): "¿Cómo empezás hoy?" — pick a route, or take
+           the suggested one. "Remember my choice" skips this screen from
+           the next Startup on. -->
+      <section class="ritual-body">
+        <!-- tabindex=-1 is a programmatic focus target for the phase-change
+             hand-off only — it never enters the tab cycle. -->
+        <div class="ritual-step ritual-pick" tabindex="-1" bind:this={pickEl} in:rise>
+          <header class="pick-head">
+            <Route size={14} strokeWidth={1.8} color="var(--xp)" />
+            <span class="label">{$t('ritual.routes.label')}</span>
+          </header>
+          <h2 class="pick-title">{$t('ritual.routes.title')}</h2>
+          <p class="pick-hint">{$t('ritual.routes.hint')}</p>
+
+          <div class="route-options" role="group" aria-label={$t('ritual.routes.title')}>
+            {#each RITUAL_ROUTES as r, i (r.id)}
+              {const RouteIcon = $derived(ROUTE_ICONS[r.id])}
+              <button
+                type="button"
+                class={['route-option', { suggested: r.id === suggested }]}
+                onclick={() => pickRoute(r.id)}
+                data-ritual-autofocus={r.id === suggested ? true : undefined}
+                in:rise={{ delay: staggerDelay(i, { step: 50 }) }}
+              >
+                <span class="route-option-icon"><RouteIcon size={16} /></span>
+                <span class="route-option-text">
+                  <strong>{$t(`ritual.routes.${r.id}.name`)}</strong>
+                  <span class="caption">{$t(`ritual.routes.${r.id}.desc`)}</span>
+                </span>
+                {#if r.id === suggested}
+                  <span class="route-badge label">{$t('ritual.routes.suggested')}</span>
+                {/if}
+              </button>
+            {/each}
+          </div>
+
+          <label class="route-remember">
+            <input type="checkbox" bind:checked={rememberRoute} />
+            <span class="caption">{$t('ritual.routes.remember')}</span>
+          </label>
+        </div>
+      </section>
     {:else if steps.length === 0}
       <div class="ritual-loading" role="status">
         <span class="caption">{$t('ritual.noSteps')}</span>
-        <button class="btn btn-primary" onclick={() => void launch()} disabled={advancing}>
-          {$t('ritual.launch.launchBtn')}
-        </button>
+        {#if route && resolvePlanMode(route, ctx) === 'committed'}
+          <button class="btn btn-primary" onclick={() => void launch()} disabled={advancing}>
+            {$t('ritual.launch.launchBtn')}
+          </button>
+        {:else}
+          <button
+            class="btn btn-primary"
+            onclick={() => void finish()}
+            disabled={advancing}
+            data-ritual-autofocus
+          >
+            {$t('ritual.routes.finishDay')}
+          </button>
+        {/if}
       </div>
     {:else}
       <!-- Step progress — segmented bar, one segment per applicable step. -->
@@ -553,6 +759,8 @@
                 pendingCount={yesterdayPendingCount}
                 bind:carryOver
               />
+            {:else if currentStep.id === 'checkin'}
+              <StepCheckin bind:ctx />
             {:else if currentStep.id === 'empty'}
               <StepEmpty
                 items={inboxItems.filter((i) => !triagedKeys.has(itemKey(i)))}
@@ -598,7 +806,17 @@
               {$t('ritual.back')}
             </button>
           {/if}
-          {#if isLastStep}
+          {#if onOptionalTail}
+            <button
+              type="button"
+              class="btn btn-ghost ritual-finish-early"
+              disabled={advancing}
+              onclick={() => void finish()}
+            >
+              {$t('ritual.routes.finishEarly')}
+            </button>
+          {/if}
+          {#if isLaunchStep}
             <button
               type="button"
               class="btn btn-primary ritual-continue"
@@ -608,6 +826,17 @@
             >
               <Rocket size={14} />
               {$t('ritual.launch.launchBtn')}
+            </button>
+          {:else if isLastStep}
+            <button
+              type="button"
+              class="btn btn-primary ritual-continue"
+              disabled={!canContinue || advancing}
+              data-ritual-autofocus
+              onclick={() => void finish()}
+            >
+              {$t('ritual.routes.finishDay')}
+              <ChevronRight size={14} />
             </button>
           {:else}
             <button
@@ -896,6 +1125,156 @@
   }
 
   .ritual-back:hover {
+    color: var(--text-primary);
+  }
+
+  /* Route chip in the header meta — reopens the picker mid-flow (#2511). */
+  .ritual-route-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 40px;
+    padding: 0 var(--s2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-full);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10px;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    transition:
+      border-color var(--t-fast),
+      color var(--t-fast);
+  }
+
+  .ritual-route-chip:hover {
+    border-color: var(--accent-border);
+    color: var(--text-primary);
+  }
+
+  /* Route picker (#2511) — same flat step-card treatment as the other steps;
+     option rows mirror the close-option radio-cards of StepCloseYesterday. */
+  .ritual-pick {
+    width: min(560px, 100%);
+    margin: auto;
+    gap: var(--s3);
+  }
+
+  .ritual-pick:focus {
+    outline: none;
+  }
+
+  .pick-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+
+  .pick-title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .pick-hint {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+    max-width: 60ch;
+    line-height: 1.55;
+  }
+
+  .route-options {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    width: 100%;
+    margin-top: var(--s2);
+  }
+
+  .route-option {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-height: 40px;
+    padding: var(--s3) var(--s4);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    cursor: pointer;
+    color: var(--text-secondary);
+    text-align: left;
+    transition:
+      border-color var(--t-fast),
+      background var(--t-fast),
+      color var(--t-fast);
+  }
+
+  .route-option:hover {
+    background: var(--hover);
+    color: var(--text-primary);
+  }
+
+  .route-option.suggested {
+    border-color: var(--accent-border);
+  }
+
+  .route-option-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--bg);
+    color: var(--text-muted);
+  }
+
+  .route-option.suggested .route-option-icon {
+    border-color: var(--accent-border);
+    color: var(--xp);
+  }
+
+  .route-option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+    font-size: 13px;
+  }
+
+  .route-badge {
+    flex-shrink: 0;
+    color: var(--xp);
+  }
+
+  .route-remember {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1_5);
+    min-height: 40px;
+    cursor: pointer;
+    color: var(--text-secondary);
+  }
+
+  /* No explicit size on the input — the 40px label is the tap target and
+     the native checkbox keeps its UA size (avoids the sub-40px tap-target
+     gate on interactive-element selectors, #2055/#2118). */
+  .route-remember input {
+    accent-color: var(--accent);
+  }
+
+  .ritual-finish-early {
+    color: var(--text-muted);
+  }
+
+  .ritual-finish-early:hover {
     color: var(--text-primary);
   }
 
