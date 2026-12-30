@@ -3052,6 +3052,22 @@
         "vault_note": "Vault note"
       }
     },
+    "goalsReview": {
+      "activeTitle": "Active goals",
+      "inboxLabel": "Goal inbox",
+      "createLabel": "Capture a new goal",
+      "createPlaceholder": "Goal title…",
+      "temporalityLabel": "Horizon",
+      "createAction": "Create",
+      "createError": "Couldn't create the goal.",
+      "activate": "Activate",
+      "snooze": "Snooze",
+      "dismiss": "Dismiss",
+      "openEditor": "Editor",
+      "openEditorHint": "Open the full editor in a new tab",
+      "allTriaged": "Goal inbox clear. Nice work!",
+      "triageError": "Couldn't update the goal."
+    },
     "launch": {
       "blocks": "Scheduled blocks",
       "lights": "Light tasks",

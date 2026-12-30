@@ -277,7 +277,7 @@ describe('chosenGoalIds', () => {
 // ── Routes (#2511) ─────────────────────────────────────────────────────────
 
 /** The takeover's real registry (`steps.ts`) — mirrored here so tests pin
- * which ids still lack a component (siblings #2512/#2513 fill them in). */
+ * which ids still lack a component (sibling #2513 fills the rest in). */
 const IMPLEMENTED: ReadonlySet<RitualStepId> = new Set([
   'close_yesterday',
   'checkin',
@@ -285,6 +285,7 @@ const IMPLEMENTED: ReadonlySet<RitualStepId> = new Set([
   'choose',
   'schedule',
   'launch',
+  'goals_review',
 ]);
 
 describe('routes', () => {
@@ -318,9 +319,9 @@ describe('routes', () => {
   it('admin auto-skips the sibling step ids until their components land', () => {
     const ctx = makeCtx({ implementedSteps: IMPLEMENTED });
     const ids = applicableSteps(ctx, routeById('admin')!).map((s) => s.id);
-    // goals_review / daily_note / emails have no component yet → skipped;
-    // the optional choose → launch tail remains.
-    expect(ids).toEqual(['choose', 'launch']);
+    // daily_note / emails have no component yet → skipped; goals_review
+    // (#2512) applies and the optional choose → launch tail remains.
+    expect(ids).toEqual(['goals_review', 'choose', 'launch']);
   });
 
   it('admin renders the full route once every step is implemented', () => {
@@ -398,6 +399,53 @@ describe('light step gates (#2513)', () => {
     expect(ids).toContain('choose');
     expect(ids).toContain('launch');
     expect(ids).not.toContain('emails');
+  });
+});
+
+// ── goals_review (#2512) ───────────────────────────────────────────────────
+
+describe('goals_review', () => {
+  const admin = () => routeById('admin')!;
+
+  it('applies when there are inbox goals to triage', () => {
+    const ctx = makeCtx({ implementedSteps: IMPLEMENTED, goalInboxCount: 2 });
+    expect(applicableSteps(ctx, admin()).map((s) => s.id)).toContain('goals_review');
+  });
+
+  it('applies with an empty inbox while creation is on the table', () => {
+    // goalsAvailable → the capture form still renders, so the step shows.
+    const ctx = makeCtx({ implementedSteps: IMPLEMENTED, goalInboxCount: 0, goalsAvailable: true });
+    expect(applicableSteps(ctx, admin()).map((s) => s.id)).toContain('goals_review');
+  });
+
+  it('auto-skips when nothing to review AND creation is declined', () => {
+    // GET /goals unreachable → no inbox work and no capture surface.
+    const ctx = makeCtx({ implementedSteps: IMPLEMENTED, goalInboxCount: 0, goalsAvailable: false });
+    expect(applicableSteps(ctx, admin()).map((s) => s.id)).not.toContain('goals_review');
+    // …but a known inbox backlog still applies even with a flaky probe.
+    const stale = makeCtx({ implementedSteps: IMPLEMENTED, goalInboxCount: 3, goalsAvailable: false });
+    expect(applicableSteps(stale, admin()).map((s) => s.id)).toContain('goals_review');
+  });
+
+  it('still auto-skips while its component is unregistered', () => {
+    const without = new Set([...IMPLEMENTED].filter((id) => id !== 'goals_review'));
+    const ctx = makeCtx({ implementedSteps: without, goalInboxCount: 4, goalsAvailable: true });
+    expect(applicableSteps(ctx, admin()).map((s) => s.id)).not.toContain('goals_review');
+  });
+
+  it('never hard-blocks — capture is optional and triage defers', () => {
+    expect(step('goals_review').canContinue(makeCtx())).toBe(true);
+    expect(step('goals_review').canContinue(makeCtx({ goalInboxCount: 9 }))).toBe(true);
+  });
+
+  it('works without any calendar integration — it is goal data', () => {
+    const ctx = makeCtx({
+      implementedSteps: IMPLEMENTED,
+      calendarAvailable: false,
+      goalInboxCount: 1,
+      goalsAvailable: true,
+    });
+    expect(applicableSteps(ctx, admin()).map((s) => s.id)).toContain('goals_review');
   });
 });
 

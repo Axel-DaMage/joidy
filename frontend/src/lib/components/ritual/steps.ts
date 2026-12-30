@@ -6,7 +6,7 @@
  * `implemented()` gate in pipeline.ts — so routes degrade gracefully while
  * sibling issues land their UI.
  *
- * Adding a new step component (sibling issue #2512 `goals_review`):
+ * Adding a new step component:
  *   1. Create `Step<Name>.svelte` in this directory.
  *   2. Register it in `STEP_COMPONENTS` below.
  *   3. Add its render branch inside RitualTakeover's `{#key currentStep.id}`
@@ -22,6 +22,7 @@ import StepEmpty from './StepEmpty.svelte';
 import StepChoose from './StepChoose.svelte';
 import StepSchedule from './StepSchedule.svelte';
 import StepLaunch from './StepLaunch.svelte';
+import StepGoalsReview from './StepGoalsReview.svelte';
 import StepDailyNote from './StepDailyNote.svelte';
 import StepEmails from './StepEmails.svelte';
 
@@ -37,7 +38,7 @@ export const STEP_COMPONENTS: Partial<Record<RitualStepId, StepComponent>> = {
   choose: StepChoose,
   schedule: StepSchedule,
   launch: StepLaunch,
-  // goals_review — #2512 registers its component here.
+  goals_review: StepGoalsReview,
   daily_note: StepDailyNote,
   emails: StepEmails,
 };

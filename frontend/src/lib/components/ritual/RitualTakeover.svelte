@@ -62,6 +62,7 @@
   import StepChoose from './StepChoose.svelte';
   import StepSchedule from './StepSchedule.svelte';
   import StepLaunch from './StepLaunch.svelte';
+  import StepGoalsReview from './StepGoalsReview.svelte';
   import StepDailyNote from './StepDailyNote.svelte';
   import StepEmails from './StepEmails.svelte';
   import { IMPLEMENTED_STEP_IDS } from './steps';
@@ -108,6 +109,8 @@
     secondaryGoalIds: [],
     secondaryLimit: 3,
     calendarAvailable: false,
+    goalInboxCount: 0,
+    goalsAvailable: false,
     scheduledGoalIds: new Set<number>(),
     orderedGoalIds: [],
     // `emails` auto-skips unless the probe below upgrades this to `true`
@@ -119,6 +122,9 @@
   let goals = $state<Goal[]>([]);
   let inboxItems = $state<RitualInboxItem[]>([]);
   let triagedKeys = $state(new Set<string>());
+  // Goal-inbox rows already handled this pass (#2512) — snoozed goals keep
+  // their INBOX state but leave the pending list, mirroring `triagedKeys`.
+  let triagedGoalIds = $state(new Set<number>());
   let shortlist = $state<RitualShortlist | null>(null);
   let shortlistFailed = $state(false);
   let templateNotes = $state<{ id: number; title: string }[]>([]);
@@ -213,6 +219,13 @@
   );
   const primaryGoal = $derived(goals.find((g) => g.id === ctx.primaryGoalId) ?? null);
 
+  // goals_review (#2512): pending goal-inbox captures (INBOX goals not yet
+  // handled this pass) and the active set feeding the review strip.
+  const pendingGoalInbox = $derived(
+    goals.filter((g) => g.state === 'INBOX' && !triagedGoalIds.has(g.id))
+  );
+  const activeGoals = $derived(goals.filter((g) => g.state === 'ACTIVE'));
+
   // Launch recap detail (#2086 review): the routine template picked while
   // scheduling, resolved from the copy the takeover keeps.
   const primaryTemplateTitle = $derived.by(() => {
@@ -272,6 +285,10 @@
     }
     if (goalsRes.status === 'fulfilled') {
       goals = goalsRes.value;
+      // goals_review (#2512): the goal surface is reachable — inbox triage
+      // and inline capture are both on the table.
+      ctx.goalsAvailable = true;
+      ctx.goalInboxCount = goalsRes.value.filter((g) => g.state === 'INBOX').length;
       if (shortlistFailed) {
         // #1810 contract fallback: top active goals by priority.
         ctx.secondaryLimit = Math.min(Math.max(Math.ceil(goalsRes.value.length / 5), 2), 6);
@@ -430,10 +447,34 @@
 
   const yesterdayPendingCount = $derived(yesterdayPlanGoalIds().length);
 
-  /** A goal created inline in Choose joins the entity cache immediately so
-   * scheduling and launch can resolve it without refetching the list. */
+  /** A goal created inline in Choose or goals_review joins the entity cache
+   * immediately so scheduling, launch and the goal-inbox triage list can
+   * resolve it without refetching the list. */
   function handleGoalCreated(goal: Goal): void {
     goals = [...goals.filter((g) => g.id !== goal.id), goal];
+    if (goal.state === 'INBOX') ctx.goalInboxCount = pendingGoalInbox.length;
+  }
+
+  // ── Goal inbox triage (goals_review, #2512) — same deferrable contract
+  // as the note inbox: snooze performs no mutation and untouched captures
+  // stay INBOX for a later pass; the step never hard-blocks.
+  async function goalReviewTriage(
+    goal: Goal,
+    action: 'activate' | 'dismiss' | 'snooze'
+  ): Promise<void> {
+    try {
+      if (action !== 'snooze') {
+        const updated = await api.goals.update(goal.id, {
+          state: action === 'activate' ? 'ACTIVE' : 'CANCELLED',
+        });
+        goals = goals.map((g) => (g.id === updated.id ? updated : g));
+      }
+      triagedGoalIds = new Set([...triagedGoalIds, goal.id]);
+      ctx.goalInboxCount = pendingGoalInbox.length;
+    } catch (e) {
+      logger.error('[ritual] goal triage failed:', e);
+      showNotification($t('ritual.goalsReview.triageError'), 'error');
+    }
   }
 
   // ── Step actions ─────────────────────────────────────────────────────────
@@ -875,6 +916,13 @@
                 items={inboxItems.filter((i) => !triagedKeys.has(itemKey(i)))}
                 onTriage={triage}
                 onDump={dump}
+              />
+            {:else if currentStep.id === 'goals_review'}
+              <StepGoalsReview
+                inboxGoals={pendingGoalInbox}
+                {activeGoals}
+                onTriage={goalReviewTriage}
+                onGoalCreated={handleGoalCreated}
               />
             {:else if currentStep.id === 'choose'}
               <StepChoose bind:ctx {shortlist} {goals} bind:lightTasks onGoalCreated={handleGoalCreated} />
