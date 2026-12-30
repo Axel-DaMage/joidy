@@ -9,6 +9,11 @@ Close semantics (#1813): closing the current ritual day is ``manual``; any
 past session still open is resolved with ``close_mode=auto`` — either
 eagerly in bulk (sessions older than yesterday) or lazily when the Startup
 step 0 resolves yesterday.
+
+Plan modes (#2510, epic #2514): completing the Startup stores
+``plan_json["plan_mode"]`` — ``"committed"`` (primary goal required, the
+original rule) or ``"open"`` (orientation-first: the primary may be ``None``
+and is committed later the same ritual day via ``commit_plan``).
 """
 
 import json
@@ -33,8 +38,11 @@ from services.exceptions import (
     RitualFutureDayCloseError,
     RitualPlanGoalNotFound,
     RitualPlanGoalNotPlannable,
+    RitualPlanModeInvalid,
+    RitualPlanPrimaryRequired,
     RitualPlanTaskNotFound,
     RitualSessionNotFound,
+    RitualStartupNotCompleted,
 )
 from services.gamification_engine import award_ritual_event
 from services.timezone_utils import get_ritual_cutoff_hour, get_ritual_day
@@ -76,6 +84,18 @@ RITUAL_STEPS: tuple[str, ...] = (
 # Goal states that may be planned for a ritual day. Terminal states
 # (completed/failed/cancelled) are rejected on Startup completion.
 _PLANNABLE_GOAL_STATES = (GoalState.INBOX, GoalState.ACTIVE, GoalState.PAUSED)
+
+# ``plan_json["plan_mode"]`` — whether the day's plan is settled yet (#2510,
+# epic #2514). ``committed`` is the pre-#2510 rule: the Startup only
+# completes with a primary goal. ``open`` is the orientation-first escape
+# valve: the Startup completes without a primary (secondaries/light tasks
+# still allowed) and the user commits one later the same ritual day via
+# ``commit_plan`` (``POST /ritual/startup/plan``). Sessions that predate
+# ``plan_mode`` behave as committed — they could only complete with a
+# primary goal.
+PLAN_MODE_COMMITTED = "committed"
+PLAN_MODE_OPEN = "open"
+PLAN_MODES = (PLAN_MODE_COMMITTED, PLAN_MODE_OPEN)
 
 # Stored via ``PUT /user-settings/ritual_startup_lock`` — the value column
 # holds ``json.dumps`` of the payload, i.e. a JSON boolean. The Startup lock
@@ -255,7 +275,7 @@ def _dedupe_ids(ids: list[int]) -> list[int]:
 
 def _validate_plan(
     db: Session,
-    primary_goal_id: int,
+    primary_goal_id: int | None,
     secondary_goal_ids: list[int],
     light_task_ids: list[int],
 ) -> dict:
@@ -263,10 +283,13 @@ def _validate_plan(
 
     Every referenced goal must exist and be in a plannable (non-terminal)
     state — the ritual cannot complete on goals that no longer exist.
+    ``primary_goal_id`` may be ``None`` (``plan_mode="open"``, #2510); the
+    caller decides whether a primary is required, this helper only checks
+    the references it is given.
     """
     secondary = [g for g in _dedupe_ids(secondary_goal_ids) if g != primary_goal_id]
     light = _dedupe_ids(light_task_ids)
-    goal_ids = {primary_goal_id, *secondary}
+    goal_ids = {*secondary, *([primary_goal_id] if primary_goal_id is not None else [])}
     goals = {g.id: g for g in db.query(Goal).filter(Goal.id.in_(goal_ids)).all()}
     for goal_id in goal_ids:
         goal = goals.get(goal_id)
@@ -291,19 +314,30 @@ def _validate_plan(
 def complete_startup(
     db: Session,
     user_id: int,
-    primary_goal_id: int,
+    primary_goal_id: int | None,
     secondary_goal_ids: list[int],
     light_task_ids: list[int],
+    plan_mode: str = PLAN_MODE_COMMITTED,
 ) -> DailySession:
     """Mark today's Startup completed (idempotent).
 
-    Server-side completion conditions: a primary goal is required and every
-    referenced goal must exist in a plannable state. ``skipped → completed``
-    is allowed within the same ritual day — never after, because this only
-    ever touches today's session.
+    Server-side completion conditions: ``plan_mode="committed"`` requires a
+    primary goal (the original rule); ``plan_mode="open"`` (#2510) accepts a
+    ``None`` primary so the user can complete the Startup while still
+    orienting and commit a plan later the same ritual day via
+    ``commit_plan``. In both modes every referenced goal must exist in a
+    plannable state. ``skipped → completed`` is allowed within the same
+    ritual day — never after, because this only ever touches today's
+    session.
     """
     session = _today_with_housekeeping(db, user_id)
     if session.startup_status != STARTUP_COMPLETED:
+        # Validated only on the completing call — once completed the session
+        # is terminal and replays are no-ops regardless of their payload.
+        if plan_mode not in PLAN_MODES:
+            raise RitualPlanModeInvalid(detail=f"Invalid plan_mode: {plan_mode!r}")
+        if plan_mode == PLAN_MODE_COMMITTED and primary_goal_id is None:
+            raise RitualPlanPrimaryRequired()
         plan = _validate_plan(db, primary_goal_id, secondary_goal_ids, light_task_ids)
         now = datetime.now(UTC)
         session.startup_status = STARTUP_COMPLETED
@@ -313,7 +347,7 @@ def complete_startup(
             session.startup_started_at = now
         # Merge over the existing document — ``record_step`` may have stored
         # the check-in payload under ``plan_json["checkin"]`` already (#1809).
-        session.plan_json = {**(session.plan_json or {}), **plan}
+        session.plan_json = {**(session.plan_json or {}), **plan, "plan_mode": plan_mode}
     db.commit()
     db.refresh(session)
     # XP wiring (#1816): ``ritual_startup_completed`` pays once per ritual
@@ -332,6 +366,62 @@ def complete_startup(
     return session
 
 
+def commit_plan(
+    db: Session,
+    user_id: int,
+    primary_goal_id: int | None,
+    secondary_goal_ids: list[int],
+    light_task_ids: list[int],
+) -> DailySession:
+    """Commit a primary goal on today's ``open`` Startup session (#2510).
+
+    The intraday "plan later" path: a day completed with ``plan_mode="open"``
+    transitions to ``committed`` by supplying a real plan — the same
+    ``_validate_plan`` rules apply, so the primary is required here and every
+    referenced goal must be plannable.
+
+    Guards: only today's session is ever touched (same ritual day), only
+    while ``startup_status == completed`` and ``plan_mode == "open"``. Once
+    committed the plan is terminal — further calls are no-ops, the same
+    idempotency contract ``complete_startup`` and ``record_step`` follow.
+
+    XP: committing pays nothing on its own. The #1816/#1828 economy
+    invariant (day's planning XP ≤ ``ritual_primary_completed``) is already
+    saturated — the reward for committing is unlocking the +40 primary
+    execution award via ``award_primary_completion``.
+    """
+    session = _today_with_housekeeping(db, user_id)
+    if session.startup_status != STARTUP_COMPLETED:
+        raise RitualStartupNotCompleted()
+    plan = dict(session.plan_json or {})
+    if plan.get("plan_mode") == PLAN_MODE_OPEN:
+        if primary_goal_id is None:
+            raise RitualPlanPrimaryRequired()
+        validated = _validate_plan(db, primary_goal_id, secondary_goal_ids, light_task_ids)
+        session.plan_json = {**plan, **validated, "plan_mode": PLAN_MODE_COMMITTED}
+    # Already committed (or a legacy pre-#2510 plan): terminal — the call is
+    # an idempotent no-op and the stored plan is left untouched.
+    db.commit()
+    db.refresh(session)
+    _refresh_daily_note(db, session.day)
+    return session
+
+
+def session_plan_mode(session: DailySession) -> str | None:
+    """Derived ``plan_mode`` for serialization (#2510).
+
+    Sessions completed after #2510 store ``plan_mode`` in ``plan_json``
+    explicitly. Older completed rows predate the key: they could only finish
+    with a primary goal, so they report ``committed``. A session with no
+    plan yet reports ``None``.
+    """
+    plan = session.plan_json or {}
+    mode = plan.get("plan_mode")
+    if mode in PLAN_MODES:
+        return str(mode)
+    return PLAN_MODE_COMMITTED if plan.get("primary_goal_id") is not None else None
+
+
 def award_primary_completion(db: Session, goal_id: int, user_id: int | None = None) -> None:
     """Award ``ritual_primary_completed`` when ``goal_id`` is today's planned primary (#1816).
 
@@ -339,6 +429,8 @@ def award_primary_completion(db: Session, goal_id: int, user_id: int | None = No
     session, not the wall clock, so a completion after midnight still counts
     for the day it was planned. Only a completed Startup pays; pending /
     in-progress / skipped sessions never do. Dedup-keyed per ritual day.
+    An ``open``-mode session with a ``None`` primary simply never matches —
+    the award starts firing once the user commits a real plan (#2510).
     """
     ritual_day = get_ritual_day()
     query = db.query(DailySession).filter(DailySession.day == ritual_day)

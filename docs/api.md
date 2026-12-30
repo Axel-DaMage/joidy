@@ -67,7 +67,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-289 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
+290 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -457,7 +457,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/ritual/today` | JWT | Current ritual day's session (created lazily), the applicable Startup steps, and whether the previous day's session is still open. | — | — | — |
 | POST | `/ritual/startup/step` | JWT | Persist step progress so a reload or a second device resumes in place. `data` (optional) stores the step's payload — e.g. the check-in energy. | — | `StartupStepPayload` | — |
-| POST | `/ritual/startup/complete` | JWT | Complete today's Startup. Idempotent; the plan is validated server-side (primary goal required, all goals must be plannable). | — | `CompletePayload` | — |
+| POST | `/ritual/startup/complete` | JWT | Complete today's Startup. Idempotent; the plan is validated server-side (`committed` mode requires a primary goal, `open` mode accepts none; all referenced goals must be plannable). | — | `CompletePayload` | — |
+| POST | `/ritual/startup/plan` | JWT | Commit a plan on today's `open`-mode session (#2510): `open → committed` by supplying a primary goal (`plan.plan_mode` is ignored — this endpoint always commits). Same-day only; a session whose Startup is not completed is rejected, and once committed the plan is terminal — later calls are idempotent no-ops. | — | `CompletePayload` | — |
 | POST | `/ritual/startup/skip` | JWT | Skip today — unlocks the app; the Startup can still be completed later the same ritual day. | — | — | — |
 | POST | `/ritual/close` | JWT | Close a ritual day. Today's close is `close_mode=manual`; passing a past `day` resolves that still-open session with `close_mode=auto` (the Startup step-0 path). Idempotent. | — | `ClosePayload \| None` | — |
 | GET | `/ritual/shortlist` | JWT | Ranked shortlist for the current ritual day. | `context` | — | — |

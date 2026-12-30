@@ -24,6 +24,7 @@ function makeSession(overrides: Partial<RitualSession> = {}): RitualSession {
     skipped_at: null,
     closed_at: null,
     close_mode: null,
+    plan_mode: null,
     plan: null,
     retro_line: null,
     created_at: null,

@@ -58,8 +58,8 @@ export interface TodayGoalsSelection {
 export function planGoalIds(plan: RitualPlan | null | undefined): number[] {
   if (!plan) return [];
   const ids: number[] = [];
-  const push = (id: number | undefined) => {
-    if (id !== undefined && !ids.includes(id)) ids.push(id);
+  const push = (id: number | null | undefined) => {
+    if (id != null && !ids.includes(id)) ids.push(id);
   };
   push(plan.primary_goal_id);
   plan.secondary_goal_ids?.forEach(push);

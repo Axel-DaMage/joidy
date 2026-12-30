@@ -248,7 +248,10 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
         if p == "/ritual/shortlist":
             return httpx.Response(200, json={"candidates": []})
         if p == "/ritual/startup/complete":
-            return httpx.Response(200, json={"status": "completed"})
+            body = json.loads(req.content)
+            return httpx.Response(200, json={"status": "completed", "plan_mode": body["plan"]["plan_mode"]})
+        if p == "/ritual/startup/plan":
+            return httpx.Response(200, json={"status": "completed", "plan_mode": "committed"})
         if p == "/ritual/startup/skip":
             return httpx.Response(200, json={"status": "skipped"})
         if p == "/ritual/close":
@@ -319,6 +322,11 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
     assert output_json(invoke("ritual", "today"))["status"] == "pending"
     assert output_json(invoke("ritual", "shortlist")) == {"candidates": []}
     assert output_json(invoke("ritual", "complete", "--primary", "1"))["status"] == "completed"
+    # #2510: open mode completes without a primary; `ritual plan` commits later.
+    assert output_json(invoke("ritual", "complete", "--plan-mode", "open"))["plan_mode"] == "open"
+    assert invoke("ritual", "complete").exit_code == 2  # committed mode still requires --primary
+    assert invoke("ritual", "complete", "--plan-mode", "later").exit_code == 2
+    assert output_json(invoke("ritual", "plan", "--primary", "1"))["plan_mode"] == "committed"
     assert output_json(invoke("ritual", "skip"))["status"] == "skipped"
     assert output_json(invoke("ritual", "close", "--retro", "Solid"))["closed"] is True
     assert output_json(invoke("focus", "ls"))[0]["id"] == 1
