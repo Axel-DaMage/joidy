@@ -217,6 +217,49 @@ def test_setup_success_200_and_persists(persisted_env):
     assert config_router.settings.auth_password == env["AUTH_PASSWORD"]
 
 
+def test_setup_seeds_admin_user_row(persisted_env, db_session):
+    """First boot binds the users-table admin (id=1) to the credential just
+    persisted (#2586) — the row the users-table migration seeds may exist
+    already (empty password_hash) or not, either way setup leaves id=1 as a
+    working ``admin`` account named ``user``."""
+    from models.user import User, UserRole
+    from services.auth_service import verify_password
+
+    with _client() as c:
+        resp = c.post("/config/setup", json={"auth_password": GOOD_PASSPHRASE})
+    assert resp.status_code == 200
+
+    env_hash = read_env()["AUTH_PASSWORD"]
+    user = db_session.get(User, 1)
+    assert user is not None
+    assert user.username == "user"  # default the login form/CLI already send
+    assert user.role == UserRole.ADMIN
+    assert user.must_set_password is False
+    assert user.password_hash == env_hash
+    assert verify_password(GOOD_PASSPHRASE, user.password_hash)
+
+
+@pytest.mark.real_commit
+def test_setup_updates_preseeded_admin_row(persisted_env, db_session):
+    """The migration seeds id=1 with an empty hash at API boot (AUTH_PASSWORD
+    unset yet); setup must update that row, not fail on it or insert a
+    duplicate (#2586). ``real_commit`` because the endpoint's own session runs
+    on a different connection and must see the pre-seeded row."""
+    from models.user import User
+
+    db_session.add(User(id=1, username="user", password_hash=""))
+    db_session.commit()
+
+    with _client() as c:
+        resp = c.post("/config/setup", json={"auth_password": GOOD_PASSPHRASE})
+    assert resp.status_code == 200
+
+    db_session.expire_all()
+    assert db_session.query(User).count() == 1
+    user = db_session.get(User, 1)
+    assert user.password_hash == read_env()["AUTH_PASSWORD"]
+
+
 def test_setup_rotates_placeholder_secret_key(persisted_env):
     """Rotation on success: tokens signed under the shipped placeholder (or any
     pre-setup secret) are invalidated by the fresh key."""
