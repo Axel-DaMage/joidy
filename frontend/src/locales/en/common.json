@@ -719,7 +719,13 @@
       "reauthTitle": "Reconnect GitHub",
       "reconnect": "Reconnect",
       "reconnecting": "Reconnecting…",
-      "reauthCodeHint": "Enter this code on the GitHub page that just opened:"
+      "reauthCodeHint": "Enter this code on the GitHub page that just opened:",
+      "connectTitle": "Connect GitHub",
+      "enterCode": "Enter this code on the GitHub page to authorize Joidy:",
+      "copyCode": "Copy code",
+      "copied": "Copied",
+      "openGithub": "Open GitHub",
+      "waitingAuth": "Waiting for authorization on GitHub…"
     },
     "google": {
       "connected": "Google connected successfully",

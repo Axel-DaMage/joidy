@@ -1,16 +1,17 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount } from 'svelte';
   import { SlidersHorizontal } from '$lib/icons';
   // Lucide dropped brand icons, so DynamicIcon name="Github" never resolved —
   // it pulled the full ~855 kB lucide chunk just to render a Circle fallback
   // (#1543). Phosphor ships the real GitHub mark; import it directly (#257).
   import { GithubLogoIcon } from 'phosphor-svelte';
+  import GithubDeviceAuthDialog from './GithubDeviceAuthDialog.svelte';
   import SettingsGithubAdvanced from './SettingsGithubAdvanced.svelte';
   import { api } from '$lib/api';
   import { getGithubStatus } from '$lib/stores/github';
   import { showNotification } from '$lib/stores/notifications';
-  import { openExternal } from '$lib/utils/openExternal';
+  import type { GithubDeviceAuthResult } from '$lib/utils/githubDeviceAuth';
   import type { SystemConfig } from '$lib/utils/settingsTypes';
 
   interface Props {
@@ -29,29 +30,17 @@
   let githubUsername = $state('');
   let githubAuthLoading = $state(false);
   let githubAuthError = $state('');
+  // Inline code display stays as the degraded fallback while the connect
+  // dialog is open — e.g. when the browser blocked the auto-opened
+  // verification tab (#2504).
   let githubUserCode = $state('');
-  let githubVerificationUri = $state('');
-  let githubPollToken = '';
-  let githubPollInterval = 5;
-  let githubExpiresAt = 0;
-  let githubPollTimer: ReturnType<typeof setTimeout> | null = null;
-  // Set in onDestroy so in-flight async poll callbacks stop rescheduling and
-  // stop mutating state after teardown (#1003).
-  let destroyed = false;
+  let showGithubConnectDialog = $state(false);
   let githubUsernameInput = $state('');
   let githubConnectingUsername = $state(false);
   let showAdvancedGithub = $state(false);
 
   onMount(async () => {
     await checkGithubStatus();
-  });
-
-  onDestroy(() => {
-    destroyed = true;
-    if (githubPollTimer) {
-      clearTimeout(githubPollTimer);
-      githubPollTimer = null;
-    }
   });
 
   async function checkGithubStatus() {
@@ -98,86 +87,39 @@
     }
   }
 
-  function clearGithubAuth() {
-    githubAuthLoading = false;
-    githubAuthError = '';
-    githubUserCode = '';
-    githubVerificationUri = '';
-    githubPollToken = '';
-    githubPollInterval = 5;
-    githubExpiresAt = 0;
-    if (githubPollTimer) {
-      clearTimeout(githubPollTimer);
-      githubPollTimer = null;
-    }
-  }
-
-  async function startGithubAuth() {
+  // The connect dialog owns the device-flow polling lifecycle
+  // (lib/utils/githubDeviceAuth.ts); the panel only mirrors its callbacks.
+  function startGithubAuth() {
     githubAuthLoading = true;
     githubAuthError = '';
-    try {
-      const data = await api.github.startDeviceAuth();
-      githubPollToken = data.poll_token;
-      githubUserCode = data.user_code;
-      githubVerificationUri = data.verification_uri;
-      githubPollInterval = data.interval || 5;
-      githubExpiresAt = Date.now() + (data.expires_in || 900) * 1000;
-      if (githubVerificationUri) {
-        await openExternal(githubVerificationUri);
-      }
-      await pollGithubDeviceCode();
-    } catch (e) {
-      githubAuthError = e instanceof Error ? e.message : $t('settings.github.authStartError');
-      githubAuthLoading = false;
-    }
+    githubUserCode = '';
+    showGithubConnectDialog = true;
   }
 
-  async function pollGithubDeviceCode() {
-    if (!githubPollToken) {
-      clearGithubAuth();
-      return;
-    }
-    if (Date.now() >= githubExpiresAt) {
-      githubAuthError = $t('settings.github.codeExpired');
-      githubAuthLoading = false;
-      return;
-    }
-    try {
-      const result = await api.github.pollDeviceCode(githubPollToken);
-      if (result.status === 'authorized') {
-        // Backend persists GITHUB_TOKEN server-side during the OAuth exchange (#2144 / #2189).
-        await checkGithubStatus();
-        clearGithubAuth();
-        showNotification($t('settings.github.connected'), 'success');
-        // Notify other components (e.g. the dashboard) to refresh GitHub data
-        // without requiring a manual page reload.
-        window.dispatchEvent(new CustomEvent('joidy:github-connected'));
-        return;
-      }
-      if (result.status === 'denied') {
-        githubAuthError = $t('settings.github.accessDenied');
-        githubAuthLoading = false;
-        return;
-      }
-      if (result.status === 'expired') {
-        githubAuthError = $t('settings.github.codeExpired');
-        githubAuthLoading = false;
-        return;
-      }
-      if (result.status === 'slowdown') {
-        githubPollInterval += 5;
-      }
-      // Don't reschedule if the panel was destroyed mid-poll (#1003).
-      if (destroyed || !githubPollToken) return;
-      githubPollTimer = setTimeout(pollGithubDeviceCode, githubPollInterval * 1000);
-    } catch (e) {
-      if (githubPollTimer) {
-        clearTimeout(githubPollTimer);
-        githubPollTimer = null;
-      }
-      githubAuthError = e instanceof Error ? e.message : $t('settings.github.authVerifyError');
-      githubAuthLoading = false;
-    }
+  function onGithubAuthCode(code: string) {
+    githubUserCode = code;
+  }
+
+  async function onGithubAuthResult(result: GithubDeviceAuthResult) {
+    if (result !== 'authorized') return;
+    // Backend persists GITHUB_TOKEN server-side during the OAuth exchange
+    // (#2144 / #2189) and the flow already force-refreshed the shared status
+    // cache past any stale in-flight poll (#2504) — re-read it so the badge
+    // flips without a manual refresh.
+    await checkGithubStatus();
+    // Flip the badge immediately — the dialog keeps its success state for
+    // ~1s before auto-closing, but the row must not wait on it (#2504).
+    githubAuthLoading = false;
+    showNotification($t('settings.github.connected'), 'success');
+    // Notify other components (e.g. the dashboard) to refresh GitHub data
+    // without requiring a manual page reload.
+    window.dispatchEvent(new CustomEvent('joidy:github-connected'));
+  }
+
+  function onGithubAuthClose() {
+    showGithubConnectDialog = false;
+    githubAuthLoading = false;
+    githubUserCode = '';
   }
 
   async function disconnectGithub() {
@@ -285,6 +227,13 @@
 {#if showAdvancedGithub}
   <SettingsGithubAdvanced bind:systemConfig {isConfigured} />
 {/if}
+
+<GithubDeviceAuthDialog
+  open={showGithubConnectDialog}
+  onClose={onGithubAuthClose}
+  onCode={onGithubAuthCode}
+  onResult={(result) => void onGithubAuthResult(result)}
+/>
 
 <style>
   .row {
