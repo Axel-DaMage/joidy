@@ -109,7 +109,7 @@ regeneran solos; los marcados `joidy_managed: true` son editables. Todo lo
 demás que crees aquí es tuyo — Joidy solo escribe dentro de las carpetas
 gestionadas de arriba.
 
-Para apuntar Joidy a otro directorio, cambia `OBSIDIAN_VAULT_PATH` en `.env`
+Para apuntar Joidy a otro directorio, cambia `JOIDY_VAULT_PATH` en `.env`
 (o en Ajustes → Vault) y reinicia con `joidy restart`.
 """
 

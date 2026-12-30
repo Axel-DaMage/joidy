@@ -1,6 +1,6 @@
 """
 Joidy Vault Writer — writes Joidy-owned files into configurable managed folders
-inside the real Obsidian vault.
+inside the vault.
 
 Generated machine-owned files are marked with ``joidy_generated: true`` so the
 vault watcher never re-imports them. User-editable managed files (notably goal
@@ -141,7 +141,7 @@ def _parse_frontmatter_int(value: Any) -> int | None:
 
 
 def get_vault_path() -> Path | None:
-    vault = settings.obsidian_vault_path
+    vault = settings.vault_path
     if not vault:
         return None
     p = Path(vault)

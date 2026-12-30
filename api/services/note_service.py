@@ -155,13 +155,13 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
         return False
     if not note.source_path:
         return False
-    if not settings.obsidian_vault_path:
+    if not settings.vault_path:
         return False
     try:
         # The vault root itself must already be a real directory — without
         # this guard a misconfigured path would let makedirs() fabricate a
         # vault subtree anywhere on the filesystem.
-        if not os.path.isdir(os.path.realpath(settings.obsidian_vault_path)):
+        if not os.path.isdir(os.path.realpath(settings.vault_path)):
             return False
         full_path = resolve_confined_source_path(note.source_path)
         if full_path is None:
@@ -350,7 +350,7 @@ def create_note(
         db.commit()
     invalidate_cache_groups("notes")
 
-    # Broadcast a vault_synced event when the note came from Obsidian so the
+    # Broadcast a vault_synced event when the note came from the vault so the
     # frontend can distinguish vault syncs from manual creations (#73). Its
     # payload is a strict superset of note_created (same note_id + title plus
     # source_path) and triggers the same frontend refetch + toast, so the
@@ -466,7 +466,7 @@ def update_note(
             logger.debug("Best-effort Yjs external update failed for note %s: %s", note.id, exc)
     invalidate_cache_groups("notes")
 
-    # Broadcast a vault_synced event when the update came from Obsidian so the
+    # Broadcast a vault_synced event when the update came from the vault so the
     # frontend can distinguish vault syncs from manual edits (#73). As in
     # create_note, its payload covers note_updated's and drives the same
     # refetch, so the generic frame is only sent for non-vault writes (#1525).

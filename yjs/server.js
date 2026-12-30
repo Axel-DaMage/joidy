@@ -10,6 +10,13 @@
  * - Enforces viewer (read-only) vs editor/owner permissions per connection
  * - Loads/persists binary `notes.crdt_state` + derived Markdown to the API (2s debounce + on disconnect)
  * - Exposes internal endpoints for collaborator presence and vault-watcher external updates
+ *
+ * Token transport (#2313): the JWT rides the `bearer` Sec-WebSocket-Protocol
+ * channel (primary); the `?token=` query param is DEPRECATED — credentials in
+ * URLs leak into proxy access logs and browser history — and stays accepted
+ * only as a transition fallback (reject it with YJS_ALLOW_QUERY_TOKEN=0).
+ * `?share_token=` remains a query param: share guests hold no JWT and share
+ * links mandate the query transport; a share token is scoped to one note.
  */
 
 import http from 'node:http';
@@ -42,23 +49,26 @@ function parseNoteIdFromPath(pathname) {
   return match ? Number(match[1]) : null;
 }
 
-// JWT extraction order: `?token=` query first, then the first non-'bearer'
-// Sec-WebSocket-Protocol offer. The frontend sends `['bearer', jwt]` as
-// subprotocols so the token never lands in request URLs or access logs
-// (#2488); the query-param fallback is retained for backward compatibility
-// with older clients and can be removed once none remain.
-function extractJwtFromRequest(req, urlObj) {
-  const queryToken = urlObj.searchParams.get('token');
-  if (queryToken) return queryToken;
+// JWT extraction order (#2313): the first non-'bearer'
+// Sec-WebSocket-Protocol offer is the primary channel — the frontend sends
+// `['bearer', jwt]` as subprotocols so the token never lands in request URLs
+// or access logs (#2488). The `?token=` query param is DEPRECATED and kept
+// only as a transition fallback for older clients (`allowQueryToken=false`
+// rejects it outright); once no query-param clients remain it can be removed.
+function extractJwtFromRequest(req, urlObj, { allowQueryToken = true } = {}) {
   const protoHeader = req.headers['sec-websocket-protocol'] || '';
   const offered = String(protoHeader)
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
   for (const item of offered.slice(0, 4)) {
-    if (item !== 'bearer') return item;
+    if (item !== 'bearer') return { token: item, via: 'subprotocol' };
   }
-  return null;
+  if (allowQueryToken) {
+    const queryToken = urlObj.searchParams.get('token');
+    if (queryToken) return { token: queryToken, via: 'query' };
+  }
+  return { token: null, via: null };
 }
 
 function readJsonBody(req) {
@@ -105,6 +115,33 @@ export function createYjsServer(options = {}) {
   const internalSecret = options.internalSecret ?? process.env.INTERNAL_SECRET ?? '';
   const persistDebounceMs = options.persistDebounceMs ?? Number(process.env.YJS_PERSIST_DEBOUNCE_MS || 2000);
 
+  // Hardening knobs (#2313). Env-overridable; options.* win for tests.
+  const maxPayloadBytes =
+    options.maxPayloadBytes ?? Number(process.env.YJS_MAX_PAYLOAD_BYTES || 4 * 1024 * 1024);
+  const maxMessagesPerSecond =
+    options.maxMessagesPerSecond ?? Number(process.env.YJS_MAX_MESSAGES_PER_SECOND || 50);
+  const maxRooms = options.maxRooms ?? Number(process.env.YJS_MAX_ROOMS || 1000);
+  const maxUpgradesPerMinute =
+    options.maxUpgradesPerMinute ?? Number(process.env.YJS_MAX_UPGRADES_PER_MINUTE || 60);
+  const authorizeTimeoutMs =
+    options.authorizeTimeoutMs ?? Number(process.env.YJS_AUTHORIZE_TIMEOUT_MS || 5000);
+  // `?token=` query JWTs are deprecated (see header comment). Default-on for
+  // backward compatibility during the transition; set YJS_ALLOW_QUERY_TOKEN=0
+  // to reject query-param JWTs.
+  const allowQueryToken =
+    options.allowQueryToken ??
+    !['0', 'false', 'no'].includes(
+      String(process.env.YJS_ALLOW_QUERY_TOKEN || '').toLowerCase()
+    );
+
+  if (!internalSecret) {
+    console.warn(
+      '[yjs] INTERNAL_SECRET is not configured — /internal/* endpoints are ' +
+        'disabled (401). Set INTERNAL_SECRET to enable collaborators, ' +
+        'external-update and share-event.'
+    );
+  }
+
   const internalHeaders = () => {
     const h = { 'Content-Type': 'application/json' };
     if (internalSecret) h['X-Internal-Secret'] = internalSecret;
@@ -117,6 +154,9 @@ export function createYjsServer(options = {}) {
       const res = await fetch(`${apiUrl}/internal/collab/notes/${noteId}/authorize`, {
         method: 'POST',
         headers: internalHeaders(),
+        // Bound the upgrade path (#2313): an unreachable/slow API must not
+        // let upgrade attempts pile up on sockets waiting on authorize().
+        signal: AbortSignal.timeout(authorizeTimeoutMs),
         body: JSON.stringify({
           jwt_token: jwtToken || null,
           share_token: shareToken || null,
@@ -196,6 +236,10 @@ export function createYjsServer(options = {}) {
   function getOrCreateRoom(noteId) {
     let room = rooms.get(noteId);
     if (room) return room;
+    // Room-count ceiling (#2313): bounds memory/CPU when authorized clients
+    // fan out across many noteIds — each room materializes a Y.Doc and only
+    // GCs on last disconnect.
+    if (rooms.size >= maxRooms) return null;
 
     const doc = new Y.Doc();
     const awareness = new awarenessProtocol.Awareness(doc);
@@ -291,7 +335,11 @@ export function createYjsServer(options = {}) {
   }
 
   function isInternalAuthorized(req) {
-    if (!internalSecret) return true;
+    // Fail closed (#2313): with no INTERNAL_SECRET configured the internal
+    // endpoints stay disabled rather than leaving arbitrary note-content
+    // overwrites and conn manipulation open. Compose injects the secret via
+    // ${INTERNAL_SECRET:?}; tests pass options.internalSecret explicitly.
+    if (!internalSecret) return false;
     const provided = String(req.headers['x-internal-secret'] || '');
     return timingSafeEqualStr(provided, internalSecret);
   }
@@ -417,13 +465,56 @@ export function createYjsServer(options = {}) {
 
   const wss = new WebSocketServer({
     noServer: true,
+    // Bound frame/message size (#2313); ws default is 100 MiB per message.
+    // Oversized payloads are rejected with close code 1009.
+    maxPayload: maxPayloadBytes,
     handleProtocols(protocols) {
       if (protocols.has('bearer')) return 'bearer';
       return false;
     },
   });
 
+  // ws throws when 'wsClientError' (handshake-phase failure, e.g. aborted
+  // upgrade or invalid headers) has no listener — same crash class as a bare
+  // 'error' event (#2313). With a listener registered ws delegates the
+  // response to us, so answer 400 before destroying the socket.
+  wss.on('wsClientError', (err, socket) => {
+    console.error('[yjs] ws client error:', err?.message || err);
+    if (socket.writable) {
+      socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+      socket.destroy();
+    }
+  });
+
+  // Per-source-IP budget on upgrade attempts (#2313): every upgrade triggers
+  // an authorize() call against the API, so an unbounded flood enables
+  // share-token brute force and API amplification.
+  const upgradeAttempts = new Map();
+  function allowUpgradeAttempt(peerKey) {
+    const now = Date.now();
+    let entry = upgradeAttempts.get(peerKey);
+    if (!entry || now - entry.windowStart >= 60_000) {
+      entry = { windowStart: now, count: 0 };
+      upgradeAttempts.set(peerKey, entry);
+    }
+    entry.count += 1;
+    // Opportunistic prune so the map cannot grow without bound.
+    if (upgradeAttempts.size > 10_000) {
+      for (const [key, e] of upgradeAttempts) {
+        if (now - e.windowStart >= 60_000) upgradeAttempts.delete(key);
+      }
+    }
+    return entry.count <= maxUpgradesPerMinute;
+  }
+
+  let warnedQueryToken = false;
+
   httpServer.on('upgrade', async (req, socket, head) => {
+    // A raw-socket 'error' with no listener is an uncaughtException (#2313).
+    socket.on('error', (err) => {
+      console.error('[yjs] upgrade socket error:', err?.message || err);
+      socket.destroy();
+    });
     let urlObj;
     try {
       urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -439,10 +530,26 @@ export function createYjsServer(options = {}) {
       return;
     }
 
-    const jwtToken = extractJwtFromRequest(req, urlObj);
+    const peerHost = req.socket?.remoteAddress || null;
+    if (!allowUpgradeAttempt(peerHost || 'unknown')) {
+      socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const { token: jwtToken, via: jwtVia } = extractJwtFromRequest(req, urlObj, {
+      allowQueryToken,
+    });
+    if (jwtVia === 'query' && !warnedQueryToken) {
+      warnedQueryToken = true;
+      console.warn(
+        '[yjs] accepted a JWT via the deprecated ?token= query param — it can ' +
+          'leak into access logs; clients should send it as a ' +
+          'Sec-WebSocket-Protocol offer. Set YJS_ALLOW_QUERY_TOKEN=0 to reject.'
+      );
+    }
     const shareToken = urlObj.searchParams.get('share_token');
     const displayName = urlObj.searchParams.get('name');
-    const peerHost = req.socket?.remoteAddress || null;
 
     let auth;
     try {
@@ -467,13 +574,30 @@ export function createYjsServer(options = {}) {
 
   wss.on('connection', async (ws, _req, { noteId, auth }) => {
     ws.binaryType = 'arraybuffer';
+    // Without an 'error' listener, EventEmitter rethrows it as an
+    // uncaughtException and a client abort/reset kills the whole
+    // process (#2313).
+    ws.on('error', (err) => {
+      console.error(`[yjs] websocket error in note ${noteId}:`, err?.message || err);
+      try {
+        ws.close();
+      } catch {
+        // already closing
+      }
+    });
     const room = getOrCreateRoom(noteId);
+    if (!room) {
+      ws.close(1013, 'Server at capacity');
+      return;
+    }
     const meta = {
       controlledIds: new Set(),
       role: auth.role || 'viewer',
       shareId: auth.share_id ?? null,
       expiresAtMs: auth.expires_at ? Date.parse(auth.expires_at) : null,
       user: auth.user || { id: 'anon', name: 'Guest', color: '#2f81f7' },
+      msgWindowStart: 0,
+      msgCount: 0,
     };
     room.conns.set(ws, meta);
 
@@ -505,7 +629,18 @@ export function createYjsServer(options = {}) {
 
     ws.on('message', (raw) => {
       try {
-        if (meta.expiresAtMs && Date.now() >= meta.expiresAtMs) {
+        // Per-connection message rate cap (#2313): sliding 1s window.
+        const now = Date.now();
+        if (now - meta.msgWindowStart >= 1000) {
+          meta.msgWindowStart = now;
+          meta.msgCount = 0;
+        }
+        meta.msgCount += 1;
+        if (meta.msgCount > maxMessagesPerSecond) {
+          ws.close(4429, 'Rate limit exceeded');
+          return;
+        }
+        if (meta.expiresAtMs && now >= meta.expiresAtMs) {
           ws.close(4003, 'Share expired');
           return;
         }

@@ -176,20 +176,29 @@ if ([string]::IsNullOrEmpty($geminiKey) -or $geminiKey -eq "your_gemini_api_key_
     Write-Success "GEMINI_API_KEY configured"
 }
 
-# Check OBSIDIAN_VAULT_PATH
-$vaultPath = $envVars["OBSIDIAN_VAULT_PATH"]
+# Check JOIDY_VAULT_PATH (OBSIDIAN_VAULT_PATH is the deprecated pre-#2492 name)
+$vaultPath = $envVars["JOIDY_VAULT_PATH"]
+if ([string]::IsNullOrEmpty($vaultPath)) { $vaultPath = $envVars["OBSIDIAN_VAULT_PATH"] }
 if ([string]::IsNullOrEmpty($vaultPath) -or $vaultPath -eq "/path/to/your/obsidian/vault" -or $vaultPath -eq "~/Documentos/notas/mi-vault") {
-    Write-Warn "OBSIDIAN_VAULT_PATH not set"
-    Write-Host "  Enter the path to your Obsidian vault (e.g., ~/Documents/notes/my-vault or C:\Users\You\Documents\Obsidian):"
+    Write-Warn "JOIDY_VAULT_PATH not set"
+    Write-Host "  Enter the path to your vault (e.g., ~/Documents/notes/my-vault or C:\Users\You\Documents\MyVault):"
     $newVaultPath = Read-Host "  Vault path (press Enter to skip)"
     if (-not [string]::IsNullOrEmpty($newVaultPath)) {
         $newVaultPath = $newVaultPath -replace '\\', '/'
-        (Get-Content ".env") -replace 'OBSIDIAN_VAULT_PATH=.*', "OBSIDIAN_VAULT_PATH=$newVaultPath" | Set-Content ".env"
-        Write-Success "Updated OBSIDIAN_VAULT_PATH in .env"
+        $envLines = [System.Collections.Generic.List[string]]((Get-Content ".env"))
+        if ($envLines -match '^JOIDY_VAULT_PATH=') {
+            $envLines = $envLines -replace '^JOIDY_VAULT_PATH=.*', "JOIDY_VAULT_PATH=$newVaultPath"
+        } elseif ($envLines -match '^OBSIDIAN_VAULT_PATH=') {
+            $envLines = $envLines -replace '^OBSIDIAN_VAULT_PATH=.*', "JOIDY_VAULT_PATH=$newVaultPath"
+        } else {
+            $envLines += "JOIDY_VAULT_PATH=$newVaultPath"
+        }
+        $envLines | Set-Content ".env"
+        Write-Success "Updated JOIDY_VAULT_PATH in .env"
         $vaultPath = $newVaultPath
     }
 } else {
-    Write-Success "OBSIDIAN_VAULT_PATH: $vaultPath"
+    Write-Success "JOIDY_VAULT_PATH: $vaultPath"
     # Expand ~ for the existence check
     $checkPath = $vaultPath
     if ($checkPath -eq '~') { $checkPath = $HOME }
@@ -273,45 +282,54 @@ if ([string]::IsNullOrEmpty($internalApiToken)) {
 $script:step++
 Write-Step "Starting services..."
 
-# Expand ~ in OBSIDIAN_VAULT_PATH - Docker bind mounts do not expand `~`.
+# Expand ~ in JOIDY_VAULT_PATH - Docker bind mounts do not expand `~`.
 # Export the expanded value so compose receives an absolute host path.
-if ($env:OBSIDIAN_VAULT_PATH) {
-    $vaultRaw = $env:OBSIDIAN_VAULT_PATH
+# OBSIDIAN_VAULT_PATH is the deprecated pre-#2492 fallback name; both env
+# names are exported so compose overrides referencing either keep working.
+if ($env:JOIDY_VAULT_PATH -or $env:OBSIDIAN_VAULT_PATH) {
+    $vaultRaw = $env:JOIDY_VAULT_PATH
+    if (-not $vaultRaw) { $vaultRaw = $env:OBSIDIAN_VAULT_PATH }
     if ($vaultRaw -eq '~') {
-        $env:OBSIDIAN_VAULT_PATH = $HOME
+        $vaultExpanded = $HOME
     } elseif ($vaultRaw -match '^~/(.*)') {
-        $env:OBSIDIAN_VAULT_PATH = Join-Path $HOME $Matches[1]
+        $vaultExpanded = Join-Path $HOME $Matches[1]
+    } else {
+        $vaultExpanded = $vaultRaw
     }
-    $env:OBSIDIAN_VAULT_PATH = $env:OBSIDIAN_VAULT_PATH -replace '\\', '/'
-    if ($env:OBSIDIAN_VAULT_PATH -ne $vaultRaw) {
-        Write-Ok "Expanded OBSIDIAN_VAULT_PATH: $vaultRaw -> $env:OBSIDIAN_VAULT_PATH"
+    $env:JOIDY_VAULT_PATH = $vaultExpanded -replace '\\', '/'
+    $env:OBSIDIAN_VAULT_PATH = $env:JOIDY_VAULT_PATH
+    if ($env:JOIDY_VAULT_PATH -ne $vaultRaw) {
+        Write-Ok "Expanded JOIDY_VAULT_PATH: $vaultRaw -> $env:JOIDY_VAULT_PATH"
     }
 } else {
     # Read from .env if not already in the environment
     $envContent = Get-Content ".env" -Raw
-    if ($envContent -match '(?m)^OBSIDIAN_VAULT_PATH=(.+)$') {
-        $vaultRaw = $Matches[1].Trim()
+    $vaultMatch = [regex]::Match($envContent, '(?m)^JOIDY_VAULT_PATH=(.+)$')
+    if (-not $vaultMatch.Success) { $vaultMatch = [regex]::Match($envContent, '(?m)^OBSIDIAN_VAULT_PATH=(.+)$') }
+    if ($vaultMatch.Success) {
+        $vaultRaw = $vaultMatch.Groups[1].Value.Trim()
         if ($vaultRaw -eq '~') {
-            $env:OBSIDIAN_VAULT_PATH = $HOME
+            $env:JOIDY_VAULT_PATH = $HOME
         } elseif ($vaultRaw -match '^~/(.*)') {
-            $env:OBSIDIAN_VAULT_PATH = Join-Path $HOME $Matches[1]
+            $env:JOIDY_VAULT_PATH = Join-Path $HOME $Matches[1]
         } else {
-            $env:OBSIDIAN_VAULT_PATH = $vaultRaw
+            $env:JOIDY_VAULT_PATH = $vaultRaw
         }
-        $env:OBSIDIAN_VAULT_PATH = $env:OBSIDIAN_VAULT_PATH -replace '\\', '/'
-        if ($env:OBSIDIAN_VAULT_PATH -ne $vaultRaw) {
-            Write-Ok "Expanded OBSIDIAN_VAULT_PATH: $vaultRaw -> $env:OBSIDIAN_VAULT_PATH"
+        $env:JOIDY_VAULT_PATH = $env:JOIDY_VAULT_PATH -replace '\\', '/'
+        $env:OBSIDIAN_VAULT_PATH = $env:JOIDY_VAULT_PATH
+        if ($env:JOIDY_VAULT_PATH -ne $vaultRaw) {
+            Write-Ok "Expanded JOIDY_VAULT_PATH: $vaultRaw -> $env:JOIDY_VAULT_PATH"
         }
     }
 }
 
 # Vault bind-mount guard (#2260): Docker auto-creates missing host paths as
-# directories on the host — a typo'd OBSIDIAN_VAULT_PATH would fabricate e.g.
+# directories on the host — a typo'd JOIDY_VAULT_PATH would fabricate e.g.
 # ~\Documentos\... instead of using the real vault. The .env.example placeholder
 # and the legacy "/path/to/your/obsidian/vault" fall back to the internal
 # vault; any other missing path aborts.
-if ($env:OBSIDIAN_VAULT_PATH) {
-    $vaultCheck = $env:OBSIDIAN_VAULT_PATH -replace '\\', '/'
+if ($env:JOIDY_VAULT_PATH) {
+    $vaultCheck = $env:JOIDY_VAULT_PATH -replace '\\', '/'
     $vaultRawNorm = $vaultRaw -replace '\\', '/'
     $isVaultPlaceholder = ($vaultRawNorm -eq '~/Documentos/notas/mi-vault' -or $vaultRawNorm -eq '/path/to/your/obsidian/vault')
     $vaultItem = Get-Item $vaultCheck -ErrorAction SilentlyContinue
@@ -325,17 +343,18 @@ if ($env:OBSIDIAN_VAULT_PATH) {
     if (-not $vaultIsDir -or $vaultIsEmpty) {
         if ($isVaultPlaceholder) {
             if ($vaultIsEmpty) {
-                Write-Warn "OBSIDIAN_VAULT_PATH is a placeholder pointing at an empty directory ($vaultCheck), likely auto-created by Docker — using the internal vault (data\vault)."
+                Write-Warn "JOIDY_VAULT_PATH is a placeholder pointing at an empty directory ($vaultCheck), likely auto-created by Docker — using the internal vault (data\vault)."
             } else {
-                Write-Warn "OBSIDIAN_VAULT_PATH is still a placeholder — using the internal vault (data\vault)."
+                Write-Warn "JOIDY_VAULT_PATH is still a placeholder — using the internal vault (data\vault)."
             }
-            Write-Host "  Set your real vault path in .env to enable Obsidian sync."
-            $env:OBSIDIAN_VAULT_PATH = (Join-Path (Get-Location).Path "data\vault") -replace '\\', '/'
+            Write-Host "  Set your real vault path in .env to enable vault sync."
+            $env:JOIDY_VAULT_PATH = (Join-Path (Get-Location).Path "data\vault") -replace '\\', '/'
+            $env:OBSIDIAN_VAULT_PATH = $env:JOIDY_VAULT_PATH
         } else {
-            Write-Error "OBSIDIAN_VAULT_PATH does not exist: $vaultCheck"
+            Write-Error "JOIDY_VAULT_PATH does not exist: $vaultCheck"
             Write-Host "  Docker would auto-create it as an empty directory on the host."
             Write-Host "  Create the directory first, fix the path in .env, or remove"
-            Write-Host "  OBSIDIAN_VAULT_PATH to use Joidy's internal vault (data\vault)."
+            Write-Host "  JOIDY_VAULT_PATH to use Joidy's internal vault (data\vault)."
             exit 1
         }
     }

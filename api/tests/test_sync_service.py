@@ -236,7 +236,7 @@ class TestResolveConflict(SyncServiceTestBase):
                 db.add(sync)
                 db.commit()
 
-                with patch("services.sync_service.settings.obsidian_vault_path", "/tmp"):
+                with patch("services.sync_service.settings.vault_path", "/tmp"):
                     result = resolve_conflict(db, note.id, "keep_remote")
 
                 self.assertEqual(result["status"], "ok")
