@@ -12,6 +12,7 @@ import logging
 import uuid
 
 import httpx
+import task_status
 from config import settings
 from logging_config import set_correlation_id
 
@@ -72,18 +73,20 @@ async def _run_sync_with_retry(
         try:
             return await trigger_calendar_sync()
         except Exception as exc:
+            # Exception type only — str(exc) on httpx.HTTPStatusError embeds
+            # the request URL, which can carry sensitive params (#1299, #2307).
             if not _is_transient_error(exc):
-                logger.error("[calendar] Sync failed (non-retryable): %s", exc)
+                logger.error("[calendar] Sync failed (non-retryable): %s", type(exc).__name__)
                 return False
             if attempt >= max_attempts:
-                logger.error("[calendar] Sync failed after %d attempts: %s", max_attempts, exc)
+                logger.error("[calendar] Sync failed after %d attempts: %s", max_attempts, type(exc).__name__)
                 return False
             backoff = initial_backoff * (2 ** (attempt - 1))
             logger.warning(
                 "[calendar] Sync attempt %d/%d failed: %s — retrying in %.1fs",
                 attempt,
                 max_attempts,
-                exc,
+                type(exc).__name__,
                 backoff,
             )
             await asyncio.sleep(backoff)
@@ -94,4 +97,5 @@ async def calendar_sync_loop() -> None:
     """Trigger a Google Calendar sync periodically (first run after one interval)."""
     while True:
         await asyncio.sleep(settings.calendar_sync_interval)
+        task_status.record_activity("calendar_sync")  # #2306 — loop progress
         await _run_sync_with_retry()

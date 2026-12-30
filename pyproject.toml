@@ -49,7 +49,7 @@ ignore = [
 # Test harnesses configure env/paths (DATABASE_URL, sys.path) before importing
 # the app modules under test.
 "api/tests/conftest.py" = ["E402"]
-"api/tests/test_obsidian_sync.py" = ["E402"]
+"api/tests/test_vault_webhook.py" = ["E402"]
 # Prompt prose must stay verbatim: these lines are LLM system prompts where a
 # reflow would alter the exact bytes sent to the model.
 "ai-service/clients/prompts.py" = ["E501"]

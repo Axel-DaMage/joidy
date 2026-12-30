@@ -5,7 +5,7 @@
 ``joidy_managed``/``joidy_generated`` markers and managed sections, and the
 watcher-importable file count under watcher rules (dot-dirs, symlinks,
 size cap, generated exclusion). The autouse ``_isolated_vault`` fixture
-points ``settings.obsidian_vault_path`` at a per-test tmp dir.
+points ``settings.vault_path`` at a per-test tmp dir.
 """
 
 import os
@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 
 def _vault_root() -> Path:
-    return Path(settings.obsidian_vault_path)
+    return Path(settings.vault_path)
 
 
 def _write_md(rel: str, content: str) -> Path:
@@ -54,7 +54,7 @@ title: Read
 
 
 def test_doctor_no_vault(db_session: Session, monkeypatch):
-    monkeypatch.setattr("config.settings.obsidian_vault_path", "/nonexistent-vault-dir")
+    monkeypatch.setattr("config.settings.vault_path", "/nonexistent-vault-dir")
     report = run_vault_doctor(db_session)
     assert report["status"] == "no_vault"
     assert report["files"]["markdown_total"] == 0
@@ -185,7 +185,7 @@ def test_doctor_endpoint_ok(client: TestClient):
 
 
 def test_doctor_endpoint_no_vault(client: TestClient, monkeypatch):
-    monkeypatch.setattr("config.settings.obsidian_vault_path", "/nonexistent-vault-dir")
+    monkeypatch.setattr("config.settings.vault_path", "/nonexistent-vault-dir")
     resp = client.get("/vault/doctor")
     assert resp.status_code == 200
     assert resp.json()["status"] == "no_vault"

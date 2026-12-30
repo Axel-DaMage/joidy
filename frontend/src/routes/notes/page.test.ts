@@ -83,7 +83,7 @@ beforeEach(async () => {
   apiMock.notes.similar.mockResolvedValue([]);
   apiMock.folders.list.mockResolvedValue({ folders: [] });
   apiMock.stats.system.mockResolvedValue({ notes: 3 });
-  apiMock.config.get.mockResolvedValue({ obsidian_vault_path: '', daily_notes_folder: '' });
+  apiMock.config.get.mockResolvedValue({ vault_path: '', daily_notes_folder: '' });
   // The store keeps its loaded flag for the module's lifetime.
   await loadNotes(undefined, true);
   localStorage.clear();

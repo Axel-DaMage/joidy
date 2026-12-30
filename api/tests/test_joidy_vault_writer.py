@@ -58,13 +58,13 @@ class VaultWriterTestBase(unittest.TestCase):
     """Base class with a temporary vault directory and in-memory SQLite DB."""
 
     def setUp(self) -> None:
-        self._orig_vault = settings.obsidian_vault_path
+        self._orig_vault = settings.vault_path
         self._orig_daily = settings.daily_notes_folder
         self._orig_objectives = settings.vault_objectives_folder
         self._orig_skills = settings.vault_skills_folder
         self._orig_date_format = settings.daily_notes_date_format
         self._tmpdir = tempfile.TemporaryDirectory()
-        settings.obsidian_vault_path = self._tmpdir.name
+        settings.vault_path = self._tmpdir.name
         settings.daily_notes_folder = "Diario"
         settings.vault_objectives_folder = OBJECTIVES_DIR
         settings.vault_skills_folder = "Habilidades"
@@ -86,7 +86,7 @@ class VaultWriterTestBase(unittest.TestCase):
         self.Session = sessionmaker(bind=self.engine)
 
     def tearDown(self) -> None:
-        settings.obsidian_vault_path = self._orig_vault
+        settings.vault_path = self._orig_vault
         settings.daily_notes_folder = self._orig_daily
         settings.vault_objectives_folder = self._orig_objectives
         settings.vault_skills_folder = self._orig_skills
@@ -102,11 +102,11 @@ class GetVaultPathTest(VaultWriterTestBase):
         self.assertTrue(path.exists())
 
     def test_returns_none_when_vault_not_set(self) -> None:
-        settings.obsidian_vault_path = ""
+        settings.vault_path = ""
         self.assertIsNone(get_vault_path())
 
     def test_returns_none_when_vault_does_not_exist(self) -> None:
-        settings.obsidian_vault_path = "/nonexistent/path/that/does/not/exist"
+        settings.vault_path = "/nonexistent/path/that/does/not/exist"
         self.assertIsNone(get_vault_path())
 
 
@@ -118,7 +118,7 @@ class GetObjectivesDirTest(VaultWriterTestBase):
         self.assertEqual(obj_dir.name, OBJECTIVES_DIR)
 
     def test_returns_none_when_no_vault(self) -> None:
-        settings.obsidian_vault_path = ""
+        settings.vault_path = ""
         self.assertIsNone(get_objectives_dir())
 
 
@@ -204,7 +204,7 @@ class UpdateGoalFileTest(VaultWriterTestBase):
         self.assertIn("tag_id: 5", content)
 
     def test_returns_false_when_no_vault(self) -> None:
-        settings.obsidian_vault_path = ""
+        settings.vault_path = ""
         result = update_goal_file(1, "Goal", "Body", {})
         self.assertFalse(result)
 
@@ -244,7 +244,7 @@ class ReadGoalFileTest(VaultWriterTestBase):
         self.assertIsNone(read_goal_file(999))
 
     def test_returns_none_when_no_vault(self) -> None:
-        settings.obsidian_vault_path = ""
+        settings.vault_path = ""
         self.assertIsNone(read_goal_file(1))
 
 
@@ -261,7 +261,7 @@ class DeleteGoalFileTest(VaultWriterTestBase):
         self.assertFalse(delete_goal_file(999))
 
     def test_returns_false_when_no_vault(self) -> None:
-        settings.obsidian_vault_path = ""
+        settings.vault_path = ""
         self.assertFalse(delete_goal_file(1))
 
 
@@ -284,7 +284,7 @@ class WriteObjectivesTest(VaultWriterTestBase):
         self.assertIn("# First Goal", content1)
 
     def test_returns_false_when_no_vault(self) -> None:
-        settings.obsidian_vault_path = ""
+        settings.vault_path = ""
         with self.Session() as db:
             self.assertFalse(write_objectives(db))
 
@@ -330,7 +330,7 @@ class WriteDailyTest(VaultWriterTestBase):
             result = write_daily(db, target_date=target)
             self.assertTrue(result)
 
-        daily_path = Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md"
+        daily_path = Path(settings.vault_path) / "Diario" / "2025-06-15.md"
         self.assertTrue(daily_path.exists())
         content = daily_path.read_text(encoding="utf-8")
         self.assertIn(GENERATED_HEADER, content)
@@ -347,12 +347,12 @@ class WriteDailyTest(VaultWriterTestBase):
             db.commit()
             write_daily(db, target_date=target)
 
-        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text("utf-8")
+        content = (Path(settings.vault_path) / "Diario" / "2025-06-15.md").read_text("utf-8")
         self.assertIn("xp_earned: 25", content)
         self.assertIn("XP ganado: **25**", content)
 
     def test_returns_false_when_no_vault(self) -> None:
-        settings.obsidian_vault_path = ""
+        settings.vault_path = ""
         with self.Session() as db:
             self.assertFalse(write_daily(db))
 
@@ -387,7 +387,7 @@ class DailyNoteDateFormatTest(VaultWriterTestBase):
 
     def test_default_preset_keeps_iso_filename_and_long_title(self) -> None:
         self._write()
-        path = Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md"
+        path = Path(settings.vault_path) / "Diario" / "2025-06-15.md"
         self.assertTrue(path.exists())
         content = path.read_text(encoding="utf-8")
         self.assertIn("# Daily Journal — June 15, 2025", content)
@@ -396,7 +396,7 @@ class DailyNoteDateFormatTest(VaultWriterTestBase):
     def test_dd_mm_yyyy_preset(self) -> None:
         settings.daily_notes_date_format = "DD-MM-YYYY"
         self._write()
-        path = Path(settings.obsidian_vault_path) / "Diario" / "15-06-2025.md"
+        path = Path(settings.vault_path) / "Diario" / "15-06-2025.md"
         self.assertTrue(path.exists())
         content = path.read_text(encoding="utf-8")
         self.assertIn("# Daily Journal — 15-06-2025", content)
@@ -405,14 +405,14 @@ class DailyNoteDateFormatTest(VaultWriterTestBase):
     def test_mm_dd_yyyy_preset(self) -> None:
         settings.daily_notes_date_format = "MM-DD-YYYY"
         self._write()
-        self.assertTrue((Path(settings.obsidian_vault_path) / "Diario" / "06-15-2025.md").exists())
+        self.assertTrue((Path(settings.vault_path) / "Diario" / "06-15-2025.md").exists())
 
     def test_dd_slash_mm_yyyy_preset_keeps_filename_safe(self) -> None:
         """``DD/MM/YYYY`` renders slashes only inside the H1 — the filename
         stays filesystem-safe."""
         settings.daily_notes_date_format = "DD/MM/YYYY"
         self._write()
-        daily = Path(settings.obsidian_vault_path) / "Diario"
+        daily = Path(settings.vault_path) / "Diario"
         path = daily / "15-06-2025.md"
         self.assertTrue(path.exists())
         # No nested date directories may be created by the preset.
@@ -423,7 +423,7 @@ class DailyNoteDateFormatTest(VaultWriterTestBase):
     def test_yyyymmdd_preset(self) -> None:
         settings.daily_notes_date_format = "YYYYMMDD"
         self._write()
-        path = Path(settings.obsidian_vault_path) / "Diario" / "20250615.md"
+        path = Path(settings.vault_path) / "Diario" / "20250615.md"
         self.assertTrue(path.exists())
         self.assertIn("# Daily Journal — 20250615", path.read_text(encoding="utf-8"))
 
@@ -434,7 +434,7 @@ class DailyNoteDateFormatTest(VaultWriterTestBase):
         self.assertEqual(filename_pattern, "%Y-%m-%d")
         self.assertTrue(any("Invalid daily_notes_date_format" in line for line in logs.output))
         self._write()
-        self.assertTrue((Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").exists())
+        self.assertTrue((Path(settings.vault_path) / "Diario" / "2025-06-15.md").exists())
 
 
 class WriteSkillsTest(VaultWriterTestBase):
@@ -449,7 +449,7 @@ class WriteSkillsTest(VaultWriterTestBase):
             result = write_skills(db)
             self.assertTrue(result)
 
-        skills_path = Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md"
+        skills_path = Path(settings.vault_path) / "Habilidades" / "skills.md"
         self.assertTrue(skills_path.exists())
         content = skills_path.read_text(encoding="utf-8")
         self.assertIn(GENERATED_HEADER, content)
@@ -460,11 +460,11 @@ class WriteSkillsTest(VaultWriterTestBase):
         with self.Session() as db:
             write_skills(db)
 
-        content = (Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
+        content = (Path(settings.vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
         self.assertIn("Sin habilidades aún", content)
 
     def test_returns_false_when_no_vault(self) -> None:
-        settings.obsidian_vault_path = ""
+        settings.vault_path = ""
         with self.Session() as db:
             self.assertFalse(write_skills(db))
 
@@ -483,7 +483,7 @@ class WriteSkillsTest(VaultWriterTestBase):
                 result = write_skills(db)
             self.assertTrue(result)
 
-        content = (Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
+        content = (Path(settings.vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
         self.assertIn("skill-0", content)
         self.assertNotIn("skill-1", content)
 
@@ -499,7 +499,7 @@ class WriteSkillsTest(VaultWriterTestBase):
 
             self.assertTrue(write_skills(db))
 
-        content = (Path(settings.obsidian_vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
+        content = (Path(settings.vault_path) / "Habilidades" / "skills.md").read_text("utf-8")
         self.assertIn("used-tag", content)
         self.assertNotIn("unused-tag", content)
 
@@ -569,7 +569,7 @@ class RestoreGoalsFromVaultTest(VaultWriterTestBase):
             self.assertEqual(result["restored"], 0)
 
     def test_returns_no_vault_when_path_unset(self) -> None:
-        settings.obsidian_vault_path = ""
+        settings.vault_path = ""
         with self.Session() as db:
             result = restore_goals_from_vault(db)
             self.assertEqual(result["status"], "no_vault")
@@ -653,13 +653,13 @@ class FilePathHandlingTest(VaultWriterTestBase):
     def test_daily_dir_created_on_daily_write(self) -> None:
         with self.Session() as db:
             write_daily(db, target_date=date(2025, 1, 1))
-        daily_dir = Path(settings.obsidian_vault_path) / "Diario"
+        daily_dir = Path(settings.vault_path) / "Diario"
         self.assertTrue(daily_dir.exists())
 
     def test_skills_dir_created_on_skills_write(self) -> None:
         with self.Session() as db:
             write_skills(db)
-        skills_dir = Path(settings.obsidian_vault_path) / "Habilidades"
+        skills_dir = Path(settings.vault_path) / "Habilidades"
         self.assertTrue(skills_dir.exists())
 
 
@@ -668,7 +668,7 @@ class GeneratedNoteSafetyTest(VaultWriterTestBase):
         target = date(2025, 6, 15)
         with self.Session() as db:
             write_daily(db, target_date=target)
-        path = Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md"
+        path = Path(settings.vault_path) / "Diario" / "2025-06-15.md"
         content = path.read_text(encoding="utf-8")
         path.write_text(content + "\nMi texto personal\n", encoding="utf-8")
         with self.Session() as db:
@@ -677,7 +677,7 @@ class GeneratedNoteSafetyTest(VaultWriterTestBase):
 
     def test_never_overwrites_user_note_collision(self) -> None:
         target = date(2025, 6, 15)
-        daily = Path(settings.obsidian_vault_path) / "Diario"
+        daily = Path(settings.vault_path) / "Diario"
         daily.mkdir(parents=True)
         path = daily / "2025-06-15.md"
         path.write_text("# My own note\n", encoding="utf-8")
@@ -723,7 +723,7 @@ class EventDrivenDailyTest(VaultWriterTestBase):
             db.commit()
             self.assertTrue(write_daily(db, target_date=target))
 
-        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        content = (Path(settings.vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
         self.assertIn("startup: completed", content)
         self.assertIn("closed: manual", content)
         self.assertIn("primary_goal: 1", content)
@@ -769,7 +769,7 @@ class EventDrivenDailyTest(VaultWriterTestBase):
             db.commit()
             self.assertTrue(write_daily(db, target_date=target))
 
-        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        content = (Path(settings.vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
         self.assertIn("Pomodoros completados: **2**", content)
         self.assertIn("Minutos de foco: **55**", content)
 
@@ -788,7 +788,7 @@ class EventDrivenDailyTest(VaultWriterTestBase):
             )
             db.commit()
             self.assertTrue(write_daily(db, target_date=target))
-        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        content = (Path(settings.vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
         self.assertIn("Energía: **3/5**", content)
 
     def test_daily_energy_defaults_to_unlogged(self) -> None:
@@ -805,7 +805,7 @@ class EventDrivenDailyTest(VaultWriterTestBase):
                 )
                 db.commit()
                 self.assertTrue(write_daily(db, target_date=target))
-            content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+            content = (Path(settings.vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
             self.assertIn("Energía: **sin registrar**", content, bad_checkin)
             with self.Session() as db:
                 db.query(DailySession).delete()
@@ -815,11 +815,11 @@ class EventDrivenDailyTest(VaultWriterTestBase):
         target = date(2025, 6, 15)
         with self.Session() as db:
             write_daily(db, target_date=target)
-            path = Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md"
+            path = Path(settings.vault_path) / "Diario" / "2025-06-15.md"
             first = path.read_text(encoding="utf-8")
             write_daily(db, target_date=target)
             self.assertEqual(first, path.read_text(encoding="utf-8"))
-        self.assertEqual(list((Path(settings.obsidian_vault_path) / "Diario").glob("*.tmp")), [])
+        self.assertEqual(list((Path(settings.vault_path) / "Diario").glob("*.tmp")), [])
 
     def test_frontmatter_newlines_are_escaped(self) -> None:
         target = date(2025, 6, 15)
@@ -836,7 +836,7 @@ class EventDrivenDailyTest(VaultWriterTestBase):
             )
             db.commit()
             write_daily(db, target_date=target)
-        content = (Path(settings.obsidian_vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        content = (Path(settings.vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
         frontmatter = content.split("---", 2)[1]
         self.assertNotIn("closed: forged", frontmatter)
 

@@ -11,10 +11,13 @@ from typing import Any
 import bcrypt
 import jwt
 from config import settings
+from database import get_db
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from models.user import User
 from services.env_file import get_effective_secret, get_persisted
 from services.exceptions import AuthenticationError
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +158,7 @@ def _create_token(
     lifetime: timedelta,
     jti: str | None = None,
     family_id: str | None = None,
+    role: str = "admin",
 ) -> str:
     """Sign a JWT with the registered claims enforced at verify time (#1285).
 
@@ -164,7 +168,11 @@ def _create_token(
     each refresh token so rotated credentials are never identical. For
     refresh tokens ``jti``/``family_id`` may be supplied by
     ``refresh_token_service`` so the same identifiers are persisted in the
-    ``refresh_tokens`` table for rotation tracking (#1457).
+    ``refresh_tokens`` table for rotation tracking (#1457). ``role`` carries
+    the account's users-table role (#2586); it defaults to ``admin`` — the
+    effective role of the legacy single-user credential — and is enforced at
+    the route layer by ``get_current_user_obj``-based checks (#2587), not at
+    verify time.
     """
     secret = _effective_secret_key()
     if not secret:
@@ -178,6 +186,7 @@ def _create_token(
         "iss": ISSUER,
         "aud": AUDIENCE,
         "typ": token_type,
+        "role": role,
     }
     if username:
         claims["username"] = username
@@ -188,13 +197,14 @@ def _create_token(
     return jwt.encode(claims, secret, algorithm=ALGORITHM)
 
 
-def create_access_token(user_id: int, username: str = "user") -> str:
+def create_access_token(user_id: int, username: str = "user", role: str = "admin") -> str:
     """Create a short-lived JWT access token (#1285)."""
     return _create_token(
         user_id,
         username,
         TOKEN_TYPE_ACCESS,
         timedelta(minutes=settings.access_token_expire_minutes),
+        role=role,
     )
 
 
@@ -203,6 +213,7 @@ def create_refresh_token(
     username: str = "user",
     jti: str | None = None,
     family_id: str | None = None,
+    role: str = "admin",
 ) -> str:
     """Create a long-lived JWT refresh token for ``POST /auth/refresh`` (#1285).
 
@@ -220,6 +231,7 @@ def create_refresh_token(
         timedelta(days=settings.refresh_token_expire_days),
         jti=jti,
         family_id=family_id,
+        role=role,
     )
 
 
@@ -348,3 +360,26 @@ def get_current_user_or_internal(
     if credentials and verify_internal_token(credentials.credentials):
         return 1
     return get_current_user(request, credentials)
+
+
+def get_current_user_obj(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Dependency returning the ORM ``User`` row for the authenticated request.
+
+    Same authentication semantics as :func:`get_current_user` — Bearer JWT or
+    the dev loopback bypass (#1282) — but additionally loads the ``users``
+    row so routes can do role/permission checks; it is the building block for
+    the ``require_admin`` dependency (#2587).
+
+    Returns ``None`` when the resolved ``user_id`` has no ``users`` row — e.g.
+    the dev bypass on a database whose users-table seed never ran, or a token
+    for a since-deleted account. Callers decide how to treat a missing row;
+    role checks must fail closed.
+    """
+    user_id = get_current_user(request, credentials)
+    if user_id is None:
+        return None
+    return db.get(User, user_id)

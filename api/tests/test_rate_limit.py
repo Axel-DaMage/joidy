@@ -44,7 +44,7 @@ class StrictRouteTests(unittest.TestCase):
         self.assertEqual(allowed, 5)
 
     def test_strict_paths_cover_setup_and_webhooks(self):
-        for path in ("/config/setup", "/webhook/obsidian"):
+        for path in ("/config/setup", "/webhook/vault"):
             limiter = UserRateLimiter(strict_requests_per_minute=2)
             results = [limiter.check_rate_limit(_request(path=path))[0] for _ in range(3)]
             self.assertEqual(results, [True, True, False], path)
@@ -217,7 +217,7 @@ class LoginLockoutTests(unittest.TestCase):
         self.assertGreater(self.limiter.login_lock_remaining(self.login), 0)
 
     def test_lockout_only_applies_to_login(self):
-        webhook = _request(path="/webhook/obsidian")
+        webhook = _request(path="/webhook/vault")
         for _ in range(5):
             self.limiter.record_login_result(webhook, 401)
         self.assertEqual(self.limiter.login_lock_remaining(webhook), 0.0)

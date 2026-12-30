@@ -1,12 +1,13 @@
 """
 Generic webhook sync service.
 
-Processes create/update/delete events from external sources (Obsidian,
-future integrations) and synchronizes them with the database.
+Processes create/update/delete events from external sources (vault
+editors, future integrations) and synchronizes them with the database.
 
 Designed to be source-agnostic: the caller passes a ``source`` label
-(e.g. "obsidian") and the service handles the DB operations using
-existing note_service functions.
+(the vault webhook passes "obsidian" for backward compatibility with
+existing rows) and the service handles the DB operations using existing
+note_service functions.
 """
 
 import logging
@@ -111,7 +112,7 @@ def process_webhook_event(
         source: The source label (e.g. "obsidian").
         allow_conflict_flag: Whether this event may write the conflict flag.
             HTTP callers pass False unless the request carried a configured
-            ``OBSIDIAN_WEBHOOK_SECRET`` — fail closed so an unauthenticated
+            ``VAULT_WEBHOOK_SECRET`` — fail closed so an unauthenticated
             or JWT-only caller cannot arm a ``keep_remote`` read (#1314).
 
     Returns:

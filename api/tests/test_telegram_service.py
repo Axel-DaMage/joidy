@@ -152,7 +152,7 @@ class TestAuthAndSecret:
 class TestNoteCommand:
     def test_note_creates_note_and_logs_event(self, db_session: Session, tmp_path: Path):
         update = _update("/note remember the milk telegramtest")
-        with mock.patch.object(settings, "obsidian_vault_path", str(tmp_path)):
+        with mock.patch.object(settings, "vault_path", str(tmp_path)):
             result = _handle(db_session, update)
 
         assert result["handled"] is True

@@ -33,11 +33,11 @@ def _clean_settings(monkeypatch):
     """
     monkeypatch.setattr(config_router.settings, "auth_password", "")
     monkeypatch.setattr(config_router.settings, "secret_key", "")
-    # perform_setup also mutates settings.obsidian_vault_path and
-    # os.environ["OBSIDIAN_VAULT_PATH"] — snapshot both so vault confinement
+    # perform_setup also mutates settings.vault_path and
+    # os.environ["JOIDY_VAULT_PATH"] — snapshot both so vault confinement
     # (#1314) keeps seeing the suite root for the rest of the worker.
-    monkeypatch.setattr(config_router.settings, "obsidian_vault_path", config_router.settings.obsidian_vault_path)
-    monkeypatch.setenv("OBSIDIAN_VAULT_PATH", os.environ.get("OBSIDIAN_VAULT_PATH", "/vault"))
+    monkeypatch.setattr(config_router.settings, "vault_path", config_router.settings.vault_path)
+    monkeypatch.setenv("JOIDY_VAULT_PATH", os.environ.get("JOIDY_VAULT_PATH", "/vault"))
 
 
 def _client(host: str = "127.0.0.1", port: int = 40000) -> TestClient:
@@ -204,17 +204,60 @@ def test_setup_success_200_and_persists(persisted_env):
     with _client() as c:
         resp = c.post(
             "/config/setup",
-            json={"auth_password": GOOD_PASSPHRASE, "obsidian_vault_path": "/tmp/vault"},
+            json={"auth_password": GOOD_PASSPHRASE, "vault_path": "/tmp/vault"},
         )
     assert resp.status_code == 200
     env = read_env()
     assert env["AUTH_PASSWORD"].startswith("$2b$")  # bcrypt hash, not plaintext
-    assert env["OBSIDIAN_VAULT_PATH"] == "/tmp/vault"
+    assert env["JOIDY_VAULT_PATH"] == "/tmp/vault"
     assert env["SECRET_KEY"] and env["SECRET_KEY"] != "change_this_to_a_random_secret_key"
     assert len(env["SECRET_KEY"]) >= 32
     # In-memory settings follow the persisted values.
     assert config_router.settings.secret_key == env["SECRET_KEY"]
     assert config_router.settings.auth_password == env["AUTH_PASSWORD"]
+
+
+def test_setup_seeds_admin_user_row(persisted_env, db_session):
+    """First boot binds the users-table admin (id=1) to the credential just
+    persisted (#2586) — the row the users-table migration seeds may exist
+    already (empty password_hash) or not, either way setup leaves id=1 as a
+    working ``admin`` account named ``user``."""
+    from models.user import User, UserRole
+    from services.auth_service import verify_password
+
+    with _client() as c:
+        resp = c.post("/config/setup", json={"auth_password": GOOD_PASSPHRASE})
+    assert resp.status_code == 200
+
+    env_hash = read_env()["AUTH_PASSWORD"]
+    user = db_session.get(User, 1)
+    assert user is not None
+    assert user.username == "user"  # default the login form/CLI already send
+    assert user.role == UserRole.ADMIN
+    assert user.must_set_password is False
+    assert user.password_hash == env_hash
+    assert verify_password(GOOD_PASSPHRASE, user.password_hash)
+
+
+@pytest.mark.real_commit
+def test_setup_updates_preseeded_admin_row(persisted_env, db_session):
+    """The migration seeds id=1 with an empty hash at API boot (AUTH_PASSWORD
+    unset yet); setup must update that row, not fail on it or insert a
+    duplicate (#2586). ``real_commit`` because the endpoint's own session runs
+    on a different connection and must see the pre-seeded row."""
+    from models.user import User
+
+    db_session.add(User(id=1, username="user", password_hash=""))
+    db_session.commit()
+
+    with _client() as c:
+        resp = c.post("/config/setup", json={"auth_password": GOOD_PASSPHRASE})
+    assert resp.status_code == 200
+
+    db_session.expire_all()
+    assert db_session.query(User).count() == 1
+    user = db_session.get(User, 1)
+    assert user.password_hash == read_env()["AUTH_PASSWORD"]
 
 
 def test_setup_rotates_placeholder_secret_key(persisted_env):
@@ -256,3 +299,14 @@ def test_setup_status_full_config(persisted_env):
         resp = c.get("/config/setup-status")
     assert resp.status_code == 200
     assert resp.json()["needs_setup"] is False
+
+
+def test_setup_accepts_deprecated_obsidian_vault_path_key(persisted_env):
+    """The deprecated setup body key still reaches JOIDY_VAULT_PATH (#2492)."""
+    with _client() as c:
+        resp = c.post(
+            "/config/setup",
+            json={"auth_password": GOOD_PASSPHRASE, "obsidian_vault_path": "/tmp/legacy-vault"},
+        )
+    assert resp.status_code == 200
+    assert read_env()["JOIDY_VAULT_PATH"] == "/tmp/legacy-vault"

@@ -6,11 +6,12 @@ Runs once at startup, then at the user-local ritual-day cutoff.
 import asyncio
 import logging
 import uuid
-from datetime import datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import auth as shared_auth
 import httpx
+import task_status
 from config import settings
 from logging_config import set_correlation_id
 
@@ -94,15 +95,34 @@ def _user_zone() -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
+def _localize_cutoff(day: date, hour: int, tz: ZoneInfo) -> datetime:
+    """Attach ``tz`` to a wall-clock cutoff, resolving DST gaps (#2307).
+
+    ``datetime.combine(day, time(hour), tzinfo=tz)`` happily builds local
+    times that do not exist — e.g. 02:00 on a spring-forward day in
+    America/* — silently interpreting them with the pre-gap offset and
+    shifting that day's write by an undefined amount. Round-tripping
+    through UTC maps a nonexistent wall time to the first real instant
+    after the gap, so the cutoff fires deterministically just after the
+    skipped hour; existing local times round-trip to themselves.
+    """
+    naive = datetime.combine(day, time(hour=hour))
+    return naive.replace(tzinfo=tz).astimezone(UTC).astimezone(tz)
+
+
 def _seconds_until_next_cutoff() -> float:
     """Seconds until the next user-local ritual-day rollover."""
     tz = _user_zone()
-    now = datetime.now(tz)
+    # Work in UTC so the result is real elapsed seconds — subtracting two
+    # aware datetimes that share one tzinfo ignores the offsets and yields
+    # a wall-clock difference, mismeasuring across a DST transition (#2307).
+    now_utc = datetime.now(UTC)
     hour = min(max(int(settings.ritual_day_cutoff_hour), 0), 23)
-    cutoff = datetime.combine(now.date(), time(hour=hour), tzinfo=tz)
-    if cutoff <= now:
-        cutoff += timedelta(days=1)
-    return (cutoff - now).total_seconds()
+    day = now_utc.astimezone(tz).date()
+    cutoff_utc = _localize_cutoff(day, hour, tz).astimezone(UTC)
+    if cutoff_utc <= now_utc:
+        cutoff_utc = _localize_cutoff(day + timedelta(days=1), hour, tz).astimezone(UTC)
+    return (cutoff_utc - now_utc).total_seconds()
 
 
 async def schedule_daily_writes() -> None:
@@ -115,6 +135,7 @@ async def schedule_daily_writes() -> None:
     consecutive_failures = 0
 
     while True:
+        task_status.record_activity("daily_writer")  # #2306 — loop progress
         succeeded = await write_generated_files()
         if succeeded:
             consecutive_failures = 0

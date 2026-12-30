@@ -21,32 +21,32 @@ def test_get_config_returns_200(client: TestClient):
 
 def test_post_config_returns_200_not_500(client: TestClient, monkeypatch):
     """POST /config must not raise NameError on the in-memory settings update."""
-    fake_env = {"OBSIDIAN_VAULT_PATH": "/tmp/vault"}
+    fake_env = {"JOIDY_VAULT_PATH": "/tmp/vault"}
 
     # POST /config mutates the process-wide ``settings`` (so hot paths see the
     # change without restart); monkeypatch restores the pre-test value on
-    # teardown — without this, ``settings.obsidian_vault_path`` stays poisoned
+    # teardown — without this, ``settings.vault_path`` stays poisoned
     # with the posted value and breaks later tests that rely on the default
     # vault domain (e.g. #1099's normalization tests).
     monkeypatch.setattr(
         config_router.settings,
-        "obsidian_vault_path",
-        config_router.settings.obsidian_vault_path,
+        "vault_path",
+        config_router.settings.vault_path,
     )
 
     with (
         patch.object(config_router, "read_env", return_value=dict(fake_env)),
         patch.object(config_router, "write_env") as mock_write,
     ):
-        resp = client.post("/config", json={"obsidian_vault_path": "/tmp/new_vault"})
+        resp = client.post("/config", json={"vault_path": "/tmp/new_vault"})
 
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
     mock_write.assert_called_once()
     # The new value must be persisted to the env dict passed to write_env
     written = mock_write.call_args.args[0]
-    assert written["OBSIDIAN_VAULT_PATH"] == "/tmp/new_vault"
-    # monkeypatch restores settings.obsidian_vault_path on teardown (checked
+    assert written["JOIDY_VAULT_PATH"] == "/tmp/new_vault"
+    # monkeypatch restores settings.vault_path on teardown (checked
     # by the vault-domain normalization tests running after this one).
 
 
@@ -208,3 +208,58 @@ def test_public_url_rejects_non_http_urls(client: TestClient):
     for bad in ("notaurl", "ftp://x.example", "javascript:alert(1)", "https://user:pw@x.example"):
         resp = client.post("/config", json={"public_url": bad})
         assert resp.status_code == 400, f"expected 400 for {bad!r}"
+
+
+# ── vault_path generic naming (#2492) ─────────────────────────────────────────
+# Canonical config key: vault_path → JOIDY_VAULT_PATH. The deprecated
+# obsidian_vault_path / OBSIDIAN_VAULT_PATH names keep working during the
+# transition: reads prefer the canonical name and mirror onto the alias,
+# writes always land on the canonical env var.
+
+
+def test_get_config_returns_vault_path_and_deprecated_mirror(client: TestClient, persisted_env):
+    persisted_env.write_text("JOIDY_VAULT_PATH=/home/user/vault\n")
+    resp = client.get("/config")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["vault_path"] == "/home/user/vault"
+    assert data["obsidian_vault_path"] == "/home/user/vault"
+    assert "vault_path" in data["configured_keys"]
+    assert "obsidian_vault_path" in data["configured_keys"]
+
+
+def test_get_config_falls_back_to_deprecated_env_name(client: TestClient, persisted_env):
+    """A .env carrying only OBSIDIAN_VAULT_PATH still reports its value."""
+    persisted_env.write_text("OBSIDIAN_VAULT_PATH=/home/user/legacy\n")
+    resp = client.get("/config")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["vault_path"] == "/home/user/legacy"
+    assert data["obsidian_vault_path"] == "/home/user/legacy"
+
+
+def test_post_config_deprecated_key_writes_canonical_env(client: TestClient, persisted_env):
+    """POST /config {obsidian_vault_path: …} lands in JOIDY_VAULT_PATH."""
+    resp = client.post("/config", json={"obsidian_vault_path": "/tmp/new_vault"})
+    assert resp.status_code == 200
+    env = read_env()
+    assert env["JOIDY_VAULT_PATH"] == "/tmp/new_vault"
+
+
+def test_post_config_canonical_key_wins_over_deprecated(client: TestClient, persisted_env):
+    """Sending both keys: vault_path wins over obsidian_vault_path."""
+    resp = client.post(
+        "/config",
+        json={"vault_path": "/tmp/canonical", "obsidian_vault_path": "/tmp/legacy"},
+    )
+    assert resp.status_code == 200
+    assert read_env()["JOIDY_VAULT_PATH"] == "/tmp/canonical"
+
+
+def test_config_keys_lists_deprecated_alias(client: TestClient):
+    resp = client.get("/config/keys")
+    assert resp.status_code == 200
+    keys = {entry["key"]: entry for entry in resp.json()["keys"]}
+    assert keys["vault_path"]["env_key"] == "JOIDY_VAULT_PATH"
+    assert keys["obsidian_vault_path"]["deprecated"] is True
+    assert keys["obsidian_vault_path"]["alias_of"] == "vault_path"

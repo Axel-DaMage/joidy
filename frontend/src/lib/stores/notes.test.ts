@@ -469,3 +469,54 @@ describe('loadMore offset (#2283)', () => {
     expect(apiMock.notes.list).toHaveBeenLastCalledWith(undefined, 200, 2);
   });
 });
+
+// loadMore was reachable only via list-mode scrolling, so vaults with more
+// than NOTES_PAGE_SIZE notes stayed truncated in the default tree view. The
+// store now drains the remaining pages in the background after page 1.
+describe('loadNotes page drain', () => {
+  beforeEach(() => resetState());
+
+  it('fetches the remaining pages so notes beyond the first 200 all load', async () => {
+    const page1 = Array.from({ length: 200 }, (_, i) => makeNote({ id: i + 1 }));
+    const page2 = Array.from({ length: 50 }, (_, i) => makeNote({ id: i + 201 }));
+    apiMock.notes.list
+      .mockResolvedValueOnce(page1)
+      .mockResolvedValueOnce(page2);
+
+    await loadNotes();
+
+    await vi.waitFor(() => {
+      expect(get(notes)).toHaveLength(250);
+    });
+    expect(apiMock.notes.list).toHaveBeenNthCalledWith(2, undefined, 200, 200);
+    expect(get(hasMoreNotes)).toBe(false);
+  });
+
+  it('stops draining when a page returns fewer than NOTES_PAGE_SIZE notes', async () => {
+    const page1 = Array.from({ length: 200 }, (_, i) => makeNote({ id: i + 1 }));
+    const page2 = Array.from({ length: 200 }, (_, i) => makeNote({ id: i + 201 }));
+    apiMock.notes.list
+      .mockResolvedValueOnce(page1)
+      .mockResolvedValueOnce(page2)
+      .mockResolvedValueOnce([makeNote({ id: 401 })]);
+
+    await loadNotes();
+
+    await vi.waitFor(() => {
+      expect(get(notes)).toHaveLength(401);
+    });
+    expect(apiMock.notes.list).toHaveBeenCalledTimes(3);
+    expect(get(hasMoreNotes)).toBe(false);
+  });
+
+  it('does not drain when the first page is the only page', async () => {
+    apiMock.notes.list.mockResolvedValue([makeNote({ id: 1 })]);
+
+    await loadNotes();
+    // Give any stray drain loop a chance to run before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(apiMock.notes.list).toHaveBeenCalledTimes(1);
+    expect(get(hasMoreNotes)).toBe(false);
+  });
+});

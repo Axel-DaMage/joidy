@@ -12,6 +12,7 @@
     reportGithubReauth,
     isGithubReauthError,
   } from '$lib/stores/github';
+  import { degradedIntegrations } from '$lib/stores/integrationHealth';
   import {
     startGithubDeviceAuth,
     type GithubDeviceAuthHandle,
@@ -385,6 +386,20 @@
         </div>
       {/if}
     </div>
+  {:else if $degradedIntegrations.includes('github')}
+    <!-- #2515 — the sweep saw GitHub degrade from a working connection:
+         a configured-but-dead integration must not vanish silently. Muted
+         pill deep-links to Settings → Integrations. A never-configured
+         GitHub still renders nothing (health state `not_configured`). -->
+    <a
+      class="sb-gh-pill sb-gh-offline"
+      href="{resolve('/settings')}#integrations"
+      title={$t('integrations.health.offlineTitle', { values: { name: 'GitHub' } })}
+      aria-label={$t('integrations.health.offlineTitle', { values: { name: 'GitHub' } })}
+    >
+      <TriangleAlert size={12} color="var(--text-muted)" />
+      <span class="sb-gh-label">{$t('integrations.health.offline')}</span>
+    </a>
   {:else}
     <!-- GitHub not connected: render nothing to keep the status bar clean -->
   {/if}
@@ -749,6 +764,17 @@
   }
   .sb-gh-error {
     color: var(--error);
+  }
+
+  /* Muted offline pill (#2515): the sweep saw GitHub degrade — keep a
+     quiet affordance instead of vanishing. */
+  .sb-gh-offline {
+    text-decoration: none;
+    border-style: dashed;
+    opacity: 0.75;
+  }
+  .sb-gh-offline:hover {
+    opacity: 1;
   }
 
   /* Re-auth prompt (#2489) */
