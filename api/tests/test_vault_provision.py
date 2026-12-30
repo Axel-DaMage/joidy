@@ -9,6 +9,7 @@ endpoint.
 
 from pathlib import Path
 
+import pytest
 from config import settings
 from repositories import ConfigRepository
 from services import vault_provision
@@ -23,7 +24,7 @@ def _daily_filename_pattern() -> str:
     return filename_pattern
 
 
-def _vault(tmp_path, monkeypatch) -> Path:
+def _vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     vault = tmp_path / "vault"
     vault.mkdir()
     monkeypatch.setattr(settings, "obsidian_vault_path", str(vault))

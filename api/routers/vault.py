@@ -91,9 +91,9 @@ def trigger_provision_vault(db: Session = Depends(get_db)) -> Any:
     """
     try:
         return provision_vault(db)
-    except Exception:
+    except Exception as exc:
         logger.exception("Failed to provision vault")
-        raise HTTPException(status_code=503, detail="Vault not ready")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
 
 
 @router.post("/restore-goals")
