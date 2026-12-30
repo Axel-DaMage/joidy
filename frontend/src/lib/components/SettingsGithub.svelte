@@ -24,6 +24,9 @@
   let { systemConfig = $bindable(), isConfigured }: Props = $props();
 
   let githubConnected = $state(false);
+  // #2489 — token predates read:org: the connect button doubles as the
+  // reconnect flow; the hint explains why it's needed.
+  let githubReauth = $state(false);
   let githubUsername = $state('');
   let githubAuthLoading = $state(false);
   let githubAuthError = $state('');
@@ -60,12 +63,14 @@
       // joidy:github-* events wake the other consumers (#1545).
       const status = await getGithubStatus(true);
       githubConnected = status.connected;
+      githubReauth = status.reauthRequired === true;
       githubUsername = status.username || '';
       if (githubUsername && !githubUsernameInput) {
         githubUsernameInput = githubUsername;
       }
     } catch {
       githubConnected = false;
+      githubReauth = false;
       githubUsername = '';
     }
   }
@@ -229,6 +234,12 @@
     >
   {/if}
 </div>
+
+{#if githubReauth}
+  <p class="hint" style="color: var(--warning, #f59e0b); margin-top: 4px;">
+    {$t('vaultGit.picker.reauthOrgsHint')}
+  </p>
+{/if}
 
 {#if !githubConnected}
   <!-- Conexión rápida por usuario -->

@@ -8,6 +8,7 @@
   import WeatherWidget from '$lib/components/WeatherWidget.svelte';
   import Widget from '$lib/components/Widget.svelte';
   import GithubWidget from '$lib/components/GithubWidget.svelte';
+  import GithubReconnectBanner from '$lib/components/GithubReconnectBanner.svelte';
   import SpotifyWidget from '$lib/components/spotify/DashboardWidget.svelte';
   import DailyRecap from '$lib/components/DailyRecap.svelte';
   import ModuleCarousel from '$lib/components/home/ModuleCarousel.svelte';
@@ -17,7 +18,11 @@
   import { dashboardLayout } from '$lib/stores/layout';
   import { accentColors, devMode } from '$lib/stores/settings';
   import { api } from '$lib/api';
-  import { getGithubStatus } from '$lib/stores/github';
+  import {
+    getGithubStatus,
+    isGithubReauthError,
+    reportGithubReauth,
+  } from '$lib/stores/github';
   import {
     loadUserSettings,
     patchUserSettings,
@@ -83,6 +88,22 @@
   // if a request stalls behind a busy API (#1512 follow-up).
   let ghReqSeq = 0;
 
+  // #2489 — a 428 re-auth is a known state (reconnect banner handles it),
+  // not an error: warn once per mount instead of logging the raw error on
+  // every failed call.
+  let githubReauthWarned = false;
+  function handleGithubCallError(e: unknown, label: string) {
+    if (isGithubReauthError(e)) {
+      reportGithubReauth();
+      if (!githubReauthWarned) {
+        githubReauthWarned = true;
+        logger.warn(`${label} GitHub re-auth required (missing read:org scope)`);
+      }
+      return;
+    }
+    logger.error(label, e);
+  }
+
   /** Returns true when fresh data was applied to the widget state — the
    * dashboard mount uses it to decide whether the cache timestamp may be
    * refreshed (#1949). */
@@ -116,7 +137,7 @@
       return true;
     } catch (e) {
       if (seq !== ghReqSeq) return false;
-      logger.error('GitHub error:', e);
+      handleGithubCallError(e, 'GitHub error:');
       // #1949 — keep the last known data on screen: a transient GitHub
       // outage or rate-limit must not blank the widget when cached data
       // (fresh or stale) is available. The stale dot stays lit until a
@@ -202,7 +223,7 @@
         activityTab = 'recent-notes';
       }
     } catch (e) {
-      logger.error('GitHub refresh error:', e);
+      handleGithubCallError(e, 'GitHub refresh error:');
     }
   }
 
@@ -323,7 +344,7 @@
           activityTab = 'recent-notes';
         }
       } catch (e) {
-        logger.error('GitHub error:', e);
+        handleGithubCallError(e, 'GitHub error:');
       } finally {
         githubStatusChecked = true;
       }
@@ -409,6 +430,8 @@
   {:else if wid === 'recent-notes'}
     <!-- Ignored if present in a persisted layout. -->
   {:else if wid === 'github-issues'}
+    <!-- #2489 — self-hides unless the status probe saw a 428 re-auth. -->
+    <GithubReconnectBanner />
     <GithubWidget
       accentColor={$accentColors[1]}
       {githubConnected}
