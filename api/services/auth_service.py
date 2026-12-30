@@ -14,9 +14,9 @@ from config import settings
 from database import get_db
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from models.user import User
+from models.user import User, UserRole
 from services.env_file import get_effective_secret, get_persisted
-from services.exceptions import AuthenticationError
+from services.exceptions import AuthenticationError, ForbiddenError
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -383,3 +383,33 @@ def get_current_user_obj(
     if user_id is None:
         return None
     return db.get(User, user_id)
+
+
+def require_user(user: User | None = Depends(get_current_user_obj)) -> User:
+    """Dependency resolving the authenticated request to an active ``User`` row.
+
+    Fails closed on every gap: no token / dev-bypass with no seeded row → 401
+    (``AuthenticationError``, ``WWW-Authenticate: Bearer``); a row the admin
+    deactivated → 403 — the account exists but may no longer act (#2587).
+    Role-gated routes layer :func:`require_admin` on top of this.
+    """
+    if user is None:
+        raise AuthenticationError(
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.is_active:
+        raise ForbiddenError(detail="Account disabled")
+    return user
+
+
+def require_admin(user: User = Depends(require_user)) -> User:
+    """Dependency gating a route to admin accounts (#2587).
+
+    The check runs against the database row — not the JWT ``role`` claim —
+    so a demotion takes effect immediately instead of lingering until the
+    access token expires. Non-admin authenticated callers get a uniform 403.
+    """
+    if user.role != UserRole.ADMIN:
+        raise ForbiddenError(detail="Admin role required")
+    return user

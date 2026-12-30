@@ -50,6 +50,7 @@ from routers import (
     telegram,
     upload,
     user_settings,
+    users,
     vault,
     vault_webhook,
     websocket,
@@ -621,6 +622,7 @@ app.include_router(stats.router, dependencies=[Depends(get_current_user)])
 app.include_router(analytics.router, dependencies=[Depends(get_current_user)])
 app.include_router(sync.router, dependencies=[Depends(get_current_user)])
 app.include_router(user_settings.router, dependencies=[Depends(get_current_user)])
+app.include_router(users.router, dependencies=[Depends(get_current_user)])
 app.include_router(upload.router, dependencies=[Depends(get_current_user)])
 # /vault/files/* serves vault attachments (#2495) and authenticates itself:
 # rendered <img>/<a> embeds cannot send Authorization headers, so the handler
