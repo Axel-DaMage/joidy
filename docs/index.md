@@ -62,12 +62,13 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 21 | [Rollback de Release](rollback.md) | Runbook de backup pre-release y rollback de un release |
 | 22 | [SBOM y Licencias](sbom.md) | SBOMs SPDX/CycloneDX y licencias de terceros publicados por release |
 | 23 | [Marcas Registradas](TRADEMARKS.md) | Marcas de terceros mencionadas en la interfaz y su uso |
+| 24 | [Canales de instalación](install-channels.md) | Docker/systemd, PWA y Desktop — modo residente, autostart, suspensión y cierre por canal |
 
 ### Architecture Decision Records
 
 | # | Documento | Descripción |
 |---|-----------|-------------|
-| 24 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
+| 25 | [ADRs](adr/README.md) | Índice de Architecture Decision Records |
 
 ---
 

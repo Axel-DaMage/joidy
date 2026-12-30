@@ -674,7 +674,8 @@
     },
     "app": {
       "hint": "Install Joidy on your device for quick, offline access.",
-      "install": "Install Joidy"
+      "install": "Install Joidy",
+      "installed": "Joidy is installed on this device."
     },
     "iconPackDefault": "Lucide (Default)",
     "iconPack": "Icon Set (Emoji Alternative)",
