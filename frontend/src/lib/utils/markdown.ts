@@ -527,14 +527,12 @@ const VAULT_FILES_URL_PATTERN = new RegExp(
 
 export function stripVaultFileUrls(html: string): string {
   return html.replace(VAULT_FILES_URL_PATTERN, (_match, attr: string, url: string) => {
+    // Keep the percent-encoded form: decoding would emit literal spaces
+    // into the markdown destination, which marked truncates at the space —
+    // the embed would die on the next render. vaultFileUrl() is idempotent
+    // on already-encoded input, so the round-trip stays stable.
     const path = url.split('?')[0];
-    let decoded = path;
-    try {
-      decoded = decodeURIComponent(path);
-    } catch {
-      // Malformed percent-encoding — keep the raw path.
-    }
-    return `${attr}="${decoded}"`;
+    return `${attr}="${path}"`;
   });
 }
 
