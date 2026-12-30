@@ -284,3 +284,54 @@ test('viewer role cannot mutate document and external updates propagate to clien
     await server.close();
   }
 });
+
+test('message rate cap tolerates an editing burst but closes on a sustained flood', async () => {
+  // Regression cover for the collab-editing e2e (#2597 fallout): the previous
+  // flat 50 msg/s window closed the connection mid-typing because each
+  // keystroke emits a doc update AND a caret awareness message (~2 msgs/char,
+  // ~25 chars/s is a normal burst). The token bucket must let a short burst
+  // through while still hard-closing a sustained flood (4429).
+  const server = createYjsServer({
+    internalSecret: 'test-secret',
+    maxMessagesPerSecond: 50,
+    maxMessageBurst: 100,
+    authorize: async ({ jwtToken }) =>
+      jwtToken === 'token-eve'
+        ? { allowed: true, role: 'owner', user: { id: '5', name: 'Eve', color: '#0969da' } }
+        : { allowed: false, reason: 'Unauthorized' },
+    loadState: async () => ({ note_id: 55, content: '', crdt_state_b64: null }),
+    saveState: async () => ({ status: 'persisted' }),
+  });
+
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+
+  try {
+    const doc = new Y.Doc();
+    const client = await connectYjsClient(port, '/yjs/55?token=token-eve', doc);
+    let closeCode = null;
+    client.ws.on('close', (code) => {
+      closeCode = code;
+    });
+    const text = doc.getText('t');
+
+    // Burst phase: 60 update messages inside <1s exceeds the old flat 50/s
+    // window but fits the 100-token burst budget — the conn must survive and
+    // every update must land on the room doc.
+    for (let i = 0; i < 60; i += 1) {
+      text.insert(0, 'x');
+    }
+    await waitFor(() => server.rooms.get(55)?.doc.getText('t').length === 60);
+    assert.equal(closeCode, null);
+    assert.equal(client.ws.readyState, WebSocket.OPEN);
+
+    // Flood phase: another 150 messages far exceeds the remaining tokens —
+    // the sustained-rate bound still applies and the conn closes 4429.
+    for (let i = 0; i < 150 && client.ws.readyState === WebSocket.OPEN; i += 1) {
+      text.insert(0, 'y');
+    }
+    await waitFor(() => closeCode === 4429);
+  } finally {
+    await server.close();
+  }
+});
