@@ -119,7 +119,7 @@ def _mock_http_client(post_return):
 async def test_create_repo_personal(token_mode):
     mock_client, cm = _mock_http_client(_resp(_created_repo("notes-vault", "alice")))
     with patch("services.github_service.http_client", return_value=cm):
-        repo = await gh_svc.create_repo("notes-vault", description="My notes", private=True)
+        repo = await gh_svc.create_repo("notes-vault", description="My notes", private=True, token="tok")
 
     assert repo["full_name"] == "alice/notes-vault"
     call = mock_client.post.call_args
@@ -139,7 +139,7 @@ async def test_create_repo_does_not_strand_on_missing_read_org_scope(token_mode)
         _resp(_created_repo("notes-vault", "alice"), headers={"x-oauth-scopes": "repo"})
     )
     with patch("services.github_service.http_client", return_value=cm):
-        repo = await gh_svc.create_repo("notes-vault", private=True)
+        repo = await gh_svc.create_repo("notes-vault", private=True, token="tok")
 
     assert repo["full_name"] == "alice/notes-vault"
 
@@ -148,7 +148,7 @@ async def test_create_repo_does_not_strand_on_missing_read_org_scope(token_mode)
 async def test_create_repo_org(token_mode):
     mock_client, cm = _mock_http_client(_resp(_created_repo("team-vault", "acme-org", owner_type="Organization")))
     with patch("services.github_service.http_client", return_value=cm):
-        repo = await gh_svc.create_repo("team-vault", private=False, org="acme-org")
+        repo = await gh_svc.create_repo("team-vault", private=False, org="acme-org", token="tok")
 
     assert repo["full_name"] == "acme-org/team-vault"
     call = mock_client.post.call_args
@@ -172,7 +172,7 @@ async def test_create_repo_already_exists_maps_to_409(token_mode):
     _, cm = _mock_http_client(err)
     with patch("services.github_service.http_client", return_value=cm):
         with pytest.raises(HTTPException) as exc_info:
-            await gh_svc.create_repo("existing-vault")
+            await gh_svc.create_repo("existing-vault", token="tok")
     assert exc_info.value.status_code == 409
     assert "already exists" in str(exc_info.value.detail).lower()
 
@@ -201,6 +201,7 @@ async def test_init_vault_repo_delegates_to_worker(token_mode, monkeypatch):
             "main",
             commit_message="Initial commit from Joidy",
             auto_push=True,
+            token="tok",
         )
 
     assert result["ok"] is True
@@ -211,6 +212,8 @@ async def test_init_vault_repo_delegates_to_worker(token_mode, monkeypatch):
     assert call.kwargs["headers"] == {"X-Internal-Secret": "sec123"}
     assert call.kwargs["json"]["repo_url"] == "https://github.com/alice/my-vault.git"
     assert call.kwargs["json"]["auto_push"] is True
+    # The caller's resolved credential is forwarded verbatim — no env re-injection (#2594).
+    assert call.kwargs["json"]["token"] == "tok"
 
 
 @pytest.mark.asyncio

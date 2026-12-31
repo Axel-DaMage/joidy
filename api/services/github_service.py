@@ -96,19 +96,28 @@ def process_webhook_event(
     return event
 
 
+# The deployment-level ``GITHUB_TOKEN`` env credential belongs to the
+# bootstrap user only — lending it to another tenant would let them act
+# with the bootstrap account's GitHub identity (#2594 security review).
+BOOTSTRAP_USER_ID = 1
+
+
 def resolve_github_token(db: Session, user_id: int = 1) -> str | None:
     """The effective GitHub credential for ``user_id`` (#2594).
 
     Per-user OAuth grants stored via ``POST /integrations/github/token``
     (or the connect flow) win; the deployment-level ``GITHUB_TOKEN`` env is
-    the fallback — mainly for the bootstrap user and dev installs.
+    the fallback — for the bootstrap user only. Other tenants get ``None``
+    and must connect their own account.
     """
     from services import integration_token_service as its
 
     row = its.get_stored_token(db, its.PROVIDER_GITHUB, user_id)
     if row and row.access_token:
         return row.access_token
-    return settings.github_token or None
+    if user_id == BOOTSTRAP_USER_ID:
+        return settings.github_token or None
+    return None
 
 
 # ── GitHub REST client — organization access (#766) ─────────────────────
@@ -152,7 +161,7 @@ def enforce_required_scopes(response: httpx.Response, token: str | None = None) 
     PATs and GitHub App tokens omit the header — the granted scopes cannot be
     determined there, so the check is skipped rather than guessing.
     """
-    if not (token or settings.github_token):
+    if not token:
         return
     granted = response.headers.get("x-oauth-scopes")
     if not isinstance(granted, str):
@@ -186,31 +195,33 @@ def map_upstream_error(exc: httpx.HTTPStatusError) -> HTTPException:
     return HTTPException(status_code=502, detail="GitHub API error")
 
 
-def check_response(response: httpx.Response) -> None:
+def check_response(response: httpx.Response, token: str | None = None) -> None:
     """Map a failed GitHub response, then enforce required token scopes."""
     try:
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         raise map_upstream_error(exc) from exc
-    enforce_required_scopes(response)
+    enforce_required_scopes(response, token)
 
 
 def _api_headers(token: str | None = None) -> dict[str, str]:
-    effective = token if token is not None else (settings.github_token or None)
-    if not effective:
+    # ``token`` is the caller's resolved per-user credential — falling back
+    # to the env token here would lend the bootstrap identity to any tenant
+    # (#2594 security review). Fail closed instead.
+    if not token:
         raise HTTPException(status_code=400, detail="GitHub token not configured")
     return {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "Joidy-App",
-        "Authorization": f"Bearer {effective}",
+        "Authorization": f"Bearer {token}",
     }
 
 
 async def _api_get(url: str, params: dict | None = None, token: str | None = None) -> Any:
     async with http_client(timeout=30.0) as client:
         r = await client.get(f"{GITHUB_API}{url}", headers=_api_headers(token), params=params or {})
-        check_response(r)
+        check_response(r, token)
         return r.json()
 
 
@@ -310,7 +321,7 @@ async def create_repo(
                 logger.debug("Could not parse 422 response from GitHub create_repo: %s", type(exc).__name__)
             raise HTTPException(status_code=422, detail=msg)
         if r.status_code >= 400:
-            check_response(r)
+            check_response(r, token)
         return dict(r.json())
 
 
@@ -338,7 +349,9 @@ async def init_vault_repo(
         "branch": branch,
         "commit_message": commit_message,
         "auto_push": auto_push,
-        "token": token if token is not None else (settings.github_token or None),
+        # Forward the caller's resolved credential verbatim — the env
+        # token must not leak into other tenants' git pushes (#2594).
+        "token": token,
     }
     try:
         async with httpx.AsyncClient(timeout=_WORKER_INIT_TIMEOUT) as client:

@@ -26,6 +26,7 @@ from typing import Any
 
 import httpx
 from config import settings
+from services.github_service import BOOTSTRAP_USER_ID
 from services.http_client import http_client
 
 logger = logging.getLogger(__name__)
@@ -76,14 +77,16 @@ def _headers(token: str | None = None) -> dict[str, str]:
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "Joidy-App",
     }
-    effective = token if token is not None else settings.github_token
-    if effective:
-        headers["Authorization"] = f"Bearer {effective}"
+    # ``token`` is the caller-resolved per-user credential (#2594) — never
+    # re-inject the env token here, or other tenants would ride on the
+    # bootstrap account's identity.
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
 def is_configured(token: str | None = None) -> bool:
-    return bool(token or settings.github_token or settings.github_username)
+    return bool(token or settings.github_username)
 
 
 async def _get(url: str, params: dict[str, Any] | None = None, token: str | None = None) -> Any:
@@ -295,7 +298,7 @@ async def fetch_graphql_weekly(today: date, now: datetime, token: str | None = N
 
 
 async def _resolve_login(token: str | None = None) -> str:
-    if token or settings.github_token:
+    if token:
         return str((await _get("/user", token=token))["login"])
     return settings.github_username
 
@@ -366,9 +369,13 @@ async def fetch_weekly_activity(today: date | None = None, token: str | None = N
     then falls back to webhook-recorded events.
 
     ``token`` is the caller-resolved per-user credential (#2594); the env
-    ``GITHUB_TOKEN`` remains the fallback. ``user_id`` scopes the in-process
-    cache and in-flight coalescing so users never share each other's data.
+    ``GITHUB_TOKEN`` applies to the bootstrap user only — normalized here
+    so direct callers cannot lend it to another tenant. ``user_id`` scopes
+    the in-process cache and in-flight coalescing so users never share
+    each other's data.
     """
+    if token is None and user_id == BOOTSTRAP_USER_ID:
+        token = settings.github_token or None
     if not is_configured(token):
         return None
     login_hint = f"{settings.github_username or 'token'}:{user_id}"
@@ -404,7 +411,7 @@ async def _refresh_weekly_activity(
     today = today or now_dt.date()
     result: dict | None = None
     failure: Exception | None = None
-    if token or settings.github_token:
+    if token:
         try:
             login, weekly = await fetch_graphql_weekly(today, now_dt, token)
             result = {

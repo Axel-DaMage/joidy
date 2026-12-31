@@ -167,11 +167,12 @@ def _headers(optional: bool = False, token: str | None = None) -> dict[str, str]
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "Joidy-App",
     }
-    # The per-user grant (#2594) wins; GITHUB_TOKEN remains the deployment
-    # bootstrap credential for callers with no stored row.
-    effective = token or settings.github_token
-    if effective:
-        headers["Authorization"] = f"Bearer {effective}"
+    # ``token`` is the caller's resolved per-user credential (#2594): the
+    # env-token fallback decision lives in resolve_github_token (bootstrap
+    # user only). Re-injecting GITHUB_TOKEN here would lend the bootstrap
+    # identity to any tenant with no grant — fail closed instead.
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     elif not optional:
         raise HTTPException(status_code=400, detail="GitHub token not configured")
     return headers
@@ -189,7 +190,7 @@ async def _fetch(
             headers=_headers(optional=optional_auth, token=token),
             params=params or {},
         )
-        gh_svc.check_response(r)
+        gh_svc.check_response(r, token)
         return r.json()
 
 
@@ -200,21 +201,21 @@ async def _post(
 ) -> dict[str, Any]:
     async with http_client(timeout=30.0) as client:
         r = await client.post(f"{GITHUB_API}{url}", headers=_headers(token=token), json=data)
-        gh_svc.check_response(r)
+        gh_svc.check_response(r, token)
         return dict(r.json())
 
 
 async def _patch(url: str, data: dict[str, Any], token: str | None = None) -> dict[str, Any]:
     async with http_client(timeout=30.0) as client:
         r = await client.patch(f"{GITHUB_API}{url}", headers=_headers(token=token), json=data)
-        gh_svc.check_response(r)
+        gh_svc.check_response(r, token)
         return dict(r.json())
 
 
 async def _delete(url: str, token: str | None = None) -> None:
     async with http_client(timeout=30.0) as client:
         r = await client.delete(f"{GITHUB_API}{url}", headers=_headers(token=token))
-        gh_svc.check_response(r)
+        gh_svc.check_response(r, token)
 
 
 async def _resolve_token(db: Session, user_id: int) -> str | None:
@@ -244,7 +245,7 @@ def _cache_ns(token: str | None) -> str:
     Responses are keyed by identity — a cached page fetched under one user's
     grant must never be served to another caller's request.
     """
-    effective = token or settings.github_token or "anon"
+    effective = token or "anon"
     return hashlib.sha256(effective.encode()).hexdigest()[:12]
 
 
@@ -303,7 +304,7 @@ async def _search_issues(
             f"search:{query}:{per_page}:{sort}",
             "/search/issues",
             {"q": query, "per_page": per_page, "sort": sort, "order": "desc"},
-            optional_auth=not (token or settings.github_token),
+            optional_auth=not token,
             token=token,
         )
     )
@@ -316,7 +317,7 @@ def _item_repo(item: dict) -> str:
 
 async def _github_login(token: str | None = None) -> str | None:
     """Resolve the login used for search qualifiers, cached for 5 min."""
-    if token or settings.github_token:
+    if token:
         user = await _cached_fetch("user", "/user", ttl=300.0, token=token)
         login = user.get("login")
         return str(login) if login is not None else None

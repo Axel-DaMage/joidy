@@ -119,7 +119,7 @@ async def _probe_github(db: Session) -> str:
             # check_response maps 401 → ReauthRequired (dead token) and
             # enforces the read:org scope check (#766) — same verdicts the
             # /status endpoint surfaces.
-            ghs.check_response(resp)
+            ghs.check_response(resp, token)
         return STATE_CONNECTED
     except ghs.ReauthRequired:
         return STATE_NEEDS_REAUTH

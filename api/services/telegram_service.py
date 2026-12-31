@@ -495,7 +495,7 @@ def _cmd_checkin(db: Session, args: str, user_id: int = TELEGRAM_USER_ID) -> str
     return f"Check-in saved: mood {score}/5 for today."
 
 
-async def _cmd_ask(db: Session, args: str) -> str:
+async def _cmd_ask(db: Session, args: str, user_id: int = TELEGRAM_USER_ID) -> str:
     if not args:
         return _usage("/ask <question>")
     if not await ai_module_available():
@@ -504,7 +504,10 @@ async def _cmd_ask(db: Session, args: str) -> str:
         async with http_client(timeout=60.0) as client:
             r = await client.post(
                 f"{settings.ai_service_url}/rag",
-                json={"question": args[:1000], "top_k": 5},
+                # ``user_id`` scopes retrieval to the sender's notes (#2594
+                # security review) — the ai-service /rag request model
+                # accepts it since the notes tenancy wave (#2591).
+                json={"question": args[:1000], "top_k": 5, "user_id": user_id},
                 headers=internal_headers(),
             )
             r.raise_for_status()
@@ -593,7 +596,7 @@ async def _dispatch(db: Session, command: str, args: str, user_id: int = TELEGRA
     if command == "checkin":
         return await asyncio.to_thread(_cmd_checkin, db, args, user_id)
     if command == "ask":
-        return await _cmd_ask(db, args)
+        return await _cmd_ask(db, args, user_id)
     if command == "status":
         return await asyncio.to_thread(_cmd_status, db, user_id)
     return f"Unknown command /{command}. Try /help."
