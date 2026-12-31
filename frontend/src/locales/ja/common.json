@@ -2387,7 +2387,43 @@
     "estimatedCost": "推定コスト:",
     "yes": "はい",
     "no": "いいえ",
-    "statusUnavailable": "状態を取得できませんでした。"
+    "statusUnavailable": "状態を取得できませんでした。",
+    "memory": {
+      "title": "エージェントメモリ",
+      "help": "エージェントが会話をまたいで記憶する事実。以下の内容はすべてあなたのインスタンスに保存され、いつでも削除できます。",
+      "loading": "メモリを読み込み中…",
+      "loadError": "メモリを読み込めませんでした。",
+      "enabled": "メモリ有効",
+      "extraction": "チャットからメモリを自動抽出",
+      "categories": "カテゴリ",
+      "kindLabel": "メモリカテゴリ",
+      "contentPlaceholder": "例: 簡潔な回答を好みます",
+      "expiresLabel": "有効期限 (任意)",
+      "expiresOn": "有効期限 {date}",
+      "add": "記憶",
+      "filterLabel": "カテゴリで絞り込み",
+      "filterAll": "すべてのカテゴリ",
+      "showExpired": "期限切れを表示",
+      "empty": "メモリはまだありません。",
+      "expired": "期限切れ",
+      "edit": "編集",
+      "forget": "忘れる",
+      "forgetAll": "すべて忘れる",
+      "forgetAllTitle": "すべてのメモリを忘れますか?",
+      "forgetAllMessage": "保存されているすべてのエージェントメモリが完全に削除されます。この操作は元に戻せません。",
+      "export": "エクスポート",
+      "kinds": {
+        "fact": "事実",
+        "preference": "好み",
+        "commitment": "約束",
+        "person": "人物"
+      },
+      "sources": {
+        "conversation": "チャット",
+        "note": "メモ",
+        "manual": "手動"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "AI生成 — 不正確な場合があります。データは設定されたAIプロバイダーに送信されます。",

@@ -2387,7 +2387,43 @@
     "estimatedCost": "Szacowany koszt:",
     "yes": "Tak",
     "no": "Nie",
-    "statusUnavailable": "Nie udało się pobrać statusu."
+    "statusUnavailable": "Nie udało się pobrać statusu.",
+    "memory": {
+      "title": "Pamięć agenta",
+      "help": "Fakty, które agent zapamiętuje między rozmowami. Wszystko poniżej pozostaje na Twojej instancji i może zostać usunięte w dowolnym momencie.",
+      "loading": "Ładowanie wspomnień...",
+      "loadError": "Nie udało się załadować wspomnień.",
+      "enabled": "Pamięć włączona",
+      "extraction": "Automatycznie wyodrębniaj wspomnienia z czatów",
+      "categories": "Kategorie",
+      "kindLabel": "Kategoria wspomnienia",
+      "contentPlaceholder": "np. Wolę zwięzłe odpowiedzi",
+      "expiresLabel": "Wygasa (opcjonalnie)",
+      "expiresOn": "wygasa {date}",
+      "add": "Zapamiętaj",
+      "filterLabel": "Filtruj według kategorii",
+      "filterAll": "Wszystkie kategorie",
+      "showExpired": "Pokaż wygasłe",
+      "empty": "Brak wspomnień.",
+      "expired": "wygasłe",
+      "edit": "Edytuj",
+      "forget": "Zapomnij",
+      "forgetAll": "Zapomnij wszystko",
+      "forgetAllTitle": "Zapomnieć wszystkie wspomnienia?",
+      "forgetAllMessage": "Ta operacja trwale usunie wszystkie zapisane wspomnienia agenta. Tej operacji nie można cofnąć.",
+      "export": "Eksportuj",
+      "kinds": {
+        "fact": "Fakt",
+        "preference": "Preferencja",
+        "commitment": "Zobowiązanie",
+        "person": "Osoba"
+      },
+      "sources": {
+        "conversation": "czat",
+        "note": "notatka",
+        "manual": "ręczne"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "Wygenerowane przez AI — może być niedokładne. Dane są wysyłane do skonfigurowanego dostawcy AI.",
