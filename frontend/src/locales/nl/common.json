@@ -2387,7 +2387,43 @@
     "estimatedCost": "Geschatte kosten:",
     "yes": "Ja",
     "no": "Nee",
-    "statusUnavailable": "De status kon niet worden opgehaald."
+    "statusUnavailable": "De status kon niet worden opgehaald.",
+    "memory": {
+      "title": "Agentgeheugen",
+      "help": "Feiten die de agent tussen gesprekken onthoudt. Alles hieronder blijft op je instantie en kan op elk moment worden verwijderd.",
+      "loading": "Herinneringen laden…",
+      "loadError": "Kon herinneringen niet laden.",
+      "enabled": "Geheugen ingeschakeld",
+      "extraction": "Herinneringen automatisch uit chats halen",
+      "categories": "Categorieën",
+      "kindLabel": "Herinneringscategorie",
+      "contentPlaceholder": "bijv. Ik geef de voorkeur aan beknopte antwoorden",
+      "expiresLabel": "Verloopt op (optioneel)",
+      "expiresOn": "verloopt {date}",
+      "add": "Onthouden",
+      "filterLabel": "Filter op categorie",
+      "filterAll": "Alle categorieën",
+      "showExpired": "Verlopen tonen",
+      "empty": "Nog geen herinneringen.",
+      "expired": "verlopen",
+      "edit": "Bewerken",
+      "forget": "Vergeten",
+      "forgetAll": "Alles vergeten",
+      "forgetAllTitle": "Alle herinneringen vergeten?",
+      "forgetAllMessage": "Dit verwijdert alle opgeslagen agentherinneringen definitief. Dit kan niet ongedaan worden gemaakt.",
+      "export": "Exporteren",
+      "kinds": {
+        "fact": "Feit",
+        "preference": "Voorkeur",
+        "commitment": "Toezegging",
+        "person": "Persoon"
+      },
+      "sources": {
+        "conversation": "chat",
+        "note": "notitie",
+        "manual": "handmatig"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "Door AI gegenereerd — kan onnauwkeurig zijn. Gegevens worden naar de geconfigureerde AI-provider gestuurd.",
