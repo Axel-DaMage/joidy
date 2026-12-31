@@ -15,6 +15,7 @@ import base64
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
+from config import settings
 from models.note import Note
 from routers.collaboration import MAX_CRDT_STATE_B64_LENGTH
 from services.auth_service import create_access_token
@@ -44,6 +45,22 @@ def _make_note(db_session, title: str = "Collab Note", content: str = "# Hello\n
     )
     assert isinstance(note, Note)
     return note
+
+
+def _seed_collab_user(db_session, *, username: str, is_active: bool = True, user_id: int | None = None):
+    """Insert a ``users`` row (id optional) and return it (#2679)."""
+    from models.user import User, UserRole
+
+    user = User(
+        **({"id": user_id} if user_id is not None else {}),
+        username=username,
+        password_hash="",
+        role=UserRole.EDITOR,
+        is_active=is_active,
+    )
+    db_session.add(user)
+    db_session.commit()
+    return user
 
 
 class TestCrdtPersistence:
@@ -222,6 +239,73 @@ class TestCollabAuthorizationAndPresence:
         assert auth["user"]["id"] == "7"
         assert auth["user"]["name"] == "axel"
         assert auth["user"]["color"] == deterministic_user_color("7")
+
+    # --- Deactivated / deleted account enforcement (#2679) --------------------
+    #
+    # Same rule as get_current_user and the /ws handshake (#2587, #2674): the
+    # JWT signature alone says nothing about admin actions, so authorization
+    # re-checks the resolved account's users row. A deactivated account is
+    # denied with "Account disabled"; a deleted one (missing row on a seeded
+    # table) collapses into the generic auth failure. The empty users table
+    # keeps the legacy single-user mode — covered above by
+    # test_authorize_with_jwt_returns_owner (user_id=7 with no users rows).
+
+    def test_authorize_jwt_active_seeded_user_allowed(self, db_session):
+        """A seeded, still-active account keeps owner access — no regression."""
+        note = _make_note(db_session)
+        user = _seed_collab_user(db_session, username="collab-active")
+        token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+        auth = authorize_collab_connection(db_session, note.id, jwt_token=token)
+        assert auth["allowed"] is True
+        assert auth["role"] == "owner"
+        assert auth["user"]["id"] == str(user.id)
+        assert auth["user"]["name"] == user.username
+
+    def test_authorize_jwt_deactivated_user_denied(self, db_session):
+        """A deactivated account's still-valid JWT must not keep collab access."""
+        note = _make_note(db_session)
+        user = _seed_collab_user(db_session, username="collab-inactive", is_active=False)
+        token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+        auth = authorize_collab_connection(db_session, note.id, jwt_token=token)
+        assert auth["allowed"] is False
+        assert auth["reason"] == "Account disabled"
+
+    def test_authorize_jwt_deleted_user_denied_when_table_seeded(self, db_session):
+        """A token for a deleted account (missing row on a seeded users table)
+        is denied like any other auth failure."""
+        note = _make_note(db_session)
+        user = _seed_collab_user(db_session, username="collab-ghost")
+        # A second row keeps the users table non-empty so the missing row is
+        # unambiguously a deletion, not the legacy unseeded mode.
+        _seed_collab_user(db_session, username="collab-survivor")
+        token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+
+        db_session.delete(user)
+        db_session.commit()
+
+        auth = authorize_collab_connection(db_session, note.id, jwt_token=token)
+        assert auth["allowed"] is False
+        assert auth["reason"] == "Missing or invalid authentication token"
+
+    def test_authorize_dev_bypass_allowed_on_empty_users_table(self, db_session, monkeypatch):
+        """Legacy unseeded mode: the loopback dev bypass still authorizes."""
+        monkeypatch.setattr(settings, "auth_password", "")
+        monkeypatch.setattr(settings, "app_env", "development")
+        note = _make_note(db_session)
+        auth = authorize_collab_connection(db_session, note.id, peer_host="127.0.0.1")
+        assert auth["allowed"] is True
+        assert auth["role"] == "owner"
+
+    def test_authorize_dev_bypass_denied_for_deactivated_bootstrap_user(self, db_session, monkeypatch):
+        """The loopback dev bypass resolves user 1 — a seeded, deactivated
+        bootstrap row is still rejected, mirroring get_current_user (#2679)."""
+        monkeypatch.setattr(settings, "auth_password", "")
+        monkeypatch.setattr(settings, "app_env", "development")
+        note = _make_note(db_session)
+        _seed_collab_user(db_session, user_id=1, username="bootstrap", is_active=False)
+        auth = authorize_collab_connection(db_session, note.id, peer_host="127.0.0.1")
+        assert auth["allowed"] is False
+        assert auth["reason"] == "Account disabled"
 
     def test_authorize_with_share_token_respects_role(self, db_session):
         note = _make_note(db_session)
