@@ -37,12 +37,12 @@ router = APIRouter(prefix="/calendar", tags=["calendar"])
 logger = logging.getLogger(__name__)
 
 
-def _refresh_daily_note(db: Session) -> None:
+def _refresh_daily_note(db: Session, user_id: int = 1) -> None:
     """Best-effort daily-note refresh after task completion changes (#1814)."""
     try:
         from services.joidy_vault_writer import write_daily
 
-        write_daily(db)
+        write_daily(db, user_id=user_id)
     except Exception:
         logger.warning("Failed to refresh daily note after calendar task completion", exc_info=True)
 
@@ -59,19 +59,26 @@ _PRIORITY_RANK = case(
 )
 
 
-def _xp_event_recorded(db: Session, event_types: tuple[str, ...], dedup_key: str) -> bool:
+def _xp_event_recorded(db: Session, event_types: tuple[str, ...], dedup_key: str, user_id: int = 1) -> bool:
     """True when an ``xp_events`` row already carries this idempotency key.
 
     Uses the indexed ``dedup_key`` column (#1320) instead of scanning and
-    reparsing ``metadata_json`` blobs.
+    reparsing ``metadata_json`` blobs. Dedup keys are per-owner since #2593:
+    the unique index is ``(user_id, event_type, dedup_key)``.
     """
     return (
-        db.query(XPEvent).filter(XPEvent.event_type.in_(event_types), XPEvent.dedup_key == dedup_key).first()
+        db.query(XPEvent)
+        .filter(
+            XPEvent.user_id == user_id,
+            XPEvent.event_type.in_(event_types),
+            XPEvent.dedup_key == dedup_key,
+        )
+        .first()
         is not None
     )
 
 
-def _award_task_xp(db: Session, task: CalendarTask) -> None:
+def _award_task_xp(db: Session, task: CalendarTask, user_id: int = 1) -> None:
     """Award XP for completing a planned task (#1235).
 
     Anti-double-count: a task linked to a goal only awards XP through one
@@ -91,7 +98,7 @@ def _award_task_xp(db: Session, task: CalendarTask) -> None:
     event = "calendar_task_completed" if task.start_time else "calendar_task_completed_no_time"
     dedup_key = f"calendar_task:{task.id}"
     already_completed = _xp_event_recorded(
-        db, ("calendar_task_completed", "calendar_task_completed_no_time"), dedup_key
+        db, ("calendar_task_completed", "calendar_task_completed_no_time"), dedup_key, user_id
     )
     if not already_completed:
         process_event(
@@ -99,6 +106,7 @@ def _award_task_xp(db: Session, task: CalendarTask) -> None:
             event,
             {"task_id": task.id, "title": task.title, "date": str(task.date)},
             dedup_key=dedup_key,
+            user_id=user_id,
         )
 
     if task.date is None:
@@ -117,10 +125,17 @@ def _award_task_xp(db: Session, task: CalendarTask) -> None:
     )
     # The dedup key carries the tenant (#2592): a global
     # ``day_fully_planned:<date>`` key starves every user after the first
-    # one who fully plans that date.
+    # one who fully plans that date. ``user_id`` additionally scopes the
+    # lookup through the composite dedup index (#2593).
     day_dedup_key = f"day_fully_planned:{task.user_id}:{task.date}"
-    if open_left == 0 and not _xp_event_recorded(db, ("day_fully_planned",), day_dedup_key):
-        process_event(db, "day_fully_planned", {"date": str(task.date)}, dedup_key=day_dedup_key)
+    if open_left == 0 and not _xp_event_recorded(db, ("day_fully_planned",), day_dedup_key, user_id):
+        process_event(
+            db,
+            "day_fully_planned",
+            {"date": str(task.date)},
+            dedup_key=day_dedup_key,
+            user_id=user_id,
+        )
 
 
 def _adjust_goal_progress(db: Session, task: CalendarTask, delta: float) -> None:
@@ -220,7 +235,7 @@ def _spawn_next_occurrence(db: Session, task: CalendarTask) -> None:
     )
 
 
-def _apply_done_transition(db: Session, task: CalendarTask, was_done: bool) -> None:
+def _apply_done_transition(db: Session, task: CalendarTask, was_done: bool, user_id: int = 1) -> None:
     """Done-edge side-effects inside the caller's transaction (#2356).
 
     No commit here: XP rows, goal progress and the spawned recurrence must
@@ -231,11 +246,11 @@ def _apply_done_transition(db: Session, task: CalendarTask, was_done: bool) -> N
     if not was_done and task.done:
         _adjust_goal_progress(db, task, 1)
         _spawn_next_occurrence(db, task)
-        _award_task_xp(db, task)
-        _refresh_daily_note(db)
+        _award_task_xp(db, task, user_id)
+        _refresh_daily_note(db, user_id)
     elif was_done and not task.done:
         _adjust_goal_progress(db, task, -1)
-        _refresh_daily_note(db)
+        _refresh_daily_note(db, user_id)
 
 
 class CalendarTaskCreate(BaseModel):
@@ -515,7 +530,7 @@ def update_task(
         # failure between them leaves either the old state or the new one
         # fully queued — never divergent half-commits.
         task_google_sync.queue_sync(db, task)
-    _apply_done_transition(db, task, was_done)
+    _apply_done_transition(db, task, was_done, user_id)
     db.commit()
     db.refresh(task)
     if needs_google_sync:
@@ -540,7 +555,7 @@ def toggle_done(task_id: int, user_id: int = Depends(get_current_user), db: Sess
     needs_google_sync = task.date is not None or bool(task.google_event_id)
     if needs_google_sync:
         task_google_sync.queue_sync(db, task)
-    _apply_done_transition(db, task, was_done)
+    _apply_done_transition(db, task, was_done, user_id)
     db.commit()
     db.refresh(task)
     if needs_google_sync:
@@ -615,7 +630,7 @@ class DayMetrics(BaseModel):
     streak_day: bool = False
 
 
-def _pomodoro_focus_minutes(db: Session, start: date_type, end: date_type) -> dict[str, int]:
+def _pomodoro_focus_minutes(db: Session, start: date_type, end: date_type, user_id: int = 1) -> dict[str, int]:
     """Sum pomodoro durations per UTC day from XP-event metadata.
 
     ``duration_minutes`` lives inside ``metadata_json`` (JSON text), which has
@@ -627,6 +642,7 @@ def _pomodoro_focus_minutes(db: Session, start: date_type, end: date_type) -> di
     rows = (
         db.query(func.date(XPEvent.created_at).label("d"), XPEvent.metadata_json)
         .filter(
+            XPEvent.user_id == user_id,
             XPEvent.event_type == "pomodoro_completed",
             XPEvent.created_at >= start_dt,
             XPEvent.created_at <= end_dt,
@@ -682,7 +698,11 @@ def day_metrics(
                 "goals_completed"
             ),
         )
-        .filter(XPEvent.created_at >= start_dt, XPEvent.created_at <= end_dt)
+        .filter(
+            XPEvent.user_id == user_id,
+            XPEvent.created_at >= start_dt,
+            XPEvent.created_at <= end_dt,
+        )
         .group_by(func.date(XPEvent.created_at))
         .all()
     )
@@ -690,7 +710,7 @@ def day_metrics(
 
     notes_rows = (
         db.query(func.date(Note.created_at).label("d"), func.count(Note.id).label("c"))
-        .filter(Note.created_at >= start_dt, Note.created_at <= end_dt)
+        .filter(Note.user_id == user_id, Note.created_at >= start_dt, Note.created_at <= end_dt)
         .group_by(func.date(Note.created_at))
         .all()
     )
@@ -709,12 +729,16 @@ def day_metrics(
 
     streak_rows = (
         db.query(StreakRecord.activity_date)
-        .filter(StreakRecord.activity_date >= start_day, StreakRecord.activity_date <= end_day)
+        .filter(
+            StreakRecord.user_id == user_id,
+            StreakRecord.activity_date >= start_day,
+            StreakRecord.activity_date <= end_day,
+        )
         .all()
     )
     streak_days = {r.activity_date.isoformat() for r in streak_rows}
 
-    focus_by_day = _pomodoro_focus_minutes(db, start_day, end_day)
+    focus_by_day = _pomodoro_focus_minutes(db, start_day, end_day, user_id)
 
     metrics: list[DayMetrics] = []
     cursor = start_day

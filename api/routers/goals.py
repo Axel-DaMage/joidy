@@ -1111,6 +1111,7 @@ def complete_goal(
     background_tasks: BackgroundTasks,
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
@@ -1119,7 +1120,7 @@ def complete_goal(
     # #1320 — completing is terminal and idempotent: replaying /complete on an
     # already-completed goal is a no-op, not another +50 XP mint.
     if goal.is_completed or goal.state == GoalState.COMPLETED:
-        gami = no_award_result(db, "Goal already completed")
+        gami = no_award_result(db, "Goal already completed", user_id=user_id)
         return {"goal": _serialize_goal(goal, db), "gamification": vars(gami), "already_completed": True}
 
     was_failed = goal.state == GoalState.FAILED
@@ -1154,6 +1155,7 @@ def complete_goal(
         "goal_completed",
         {"goal_id": goal_id, "title": goal.title},
         dedup_key=f"goal:{goal_id}",
+        user_id=user_id,
     )
     db.commit()
     # Ritual wiring (#1816): if this goal is the primary of today's completed
@@ -1162,7 +1164,7 @@ def complete_goal(
     try:
         from services.joidy_vault_writer import write_daily
 
-        write_daily(db)
+        write_daily(db, user_id=user_id)
     except Exception:
         logger.warning("Failed to refresh daily note after goal completion", exc_info=True)
     db.refresh(goal)

@@ -368,6 +368,7 @@ def finish_session(
             "focus_clean_session",
             {"session_id": session.id, "elapsed_seconds": session.elapsed_seconds},
             dedup_key=_focus_dedup_key(session.id),
+            user_id=session.user_id,
         )
     db.refresh(session)
     return session, gami

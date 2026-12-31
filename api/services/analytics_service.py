@@ -51,18 +51,18 @@ def get_overview(db: Session, user_id: int, days: int = 180) -> dict:
     # The daily series covers ``days`` calendar days ending today.
     window_start = today - timedelta(days=days - 1)
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
     daily_activity, xp_map = _daily_activity(db, days, now, since, user_id)
-    prev = _prev_window(db, since, days)
+    prev = _prev_window(db, since, days, user_id)
 
     return {
         "days": days,
         "daily_activity": daily_activity,
-        "xp_by_type": _xp_by_type(db, since),
-        "seasonality": _seasonality(db, since),
+        "xp_by_type": _xp_by_type(db, since, user_id),
+        "seasonality": _seasonality(db, since, user_id),
         "mood_activity": _mood_activity(db, user_id, window_start, xp_map),
         "goals": _goals(db, user_id),
-        "streaks": _streaks(db, stats),
+        "streaks": _streaks(db, stats, user_id),
         "github": _github(db, today),
         "summary": _summary(daily_activity, stats, days, prev),
     }
@@ -88,7 +88,7 @@ def _daily_activity(
                 0,
             ).label("pomodoros"),
         )
-        .filter(XPEvent.created_at >= since)
+        .filter(XPEvent.user_id == user_id, XPEvent.created_at >= since)
         .group_by(func.date(XPEvent.created_at))
         .all()
     )
@@ -120,7 +120,7 @@ def _daily_activity(
     return daily, xp_map
 
 
-def _xp_by_type(db: Session, since: datetime) -> list[dict]:
+def _xp_by_type(db: Session, since: datetime, user_id: int = 1) -> list[dict]:
     """XP totals per event type over the window, sorted by xp descending."""
     rows = (
         db.query(
@@ -128,7 +128,7 @@ def _xp_by_type(db: Session, since: datetime) -> list[dict]:
             func.coalesce(func.sum(XPEvent.xp), 0).label("xp"),
             func.count(XPEvent.id).label("c"),
         )
-        .filter(XPEvent.created_at >= since)
+        .filter(XPEvent.user_id == user_id, XPEvent.created_at >= since)
         .group_by(XPEvent.event_type)
         .all()
     )
@@ -136,7 +136,7 @@ def _xp_by_type(db: Session, since: datetime) -> list[dict]:
     return sorted(entries, key=lambda e: e["xp"], reverse=True)
 
 
-def _seasonality(db: Session, since: datetime) -> dict:
+def _seasonality(db: Session, since: datetime, user_id: int = 1) -> dict:
     """Weekday × hour density of XP events over the window.
 
     ``extract('dow', ...)`` is Sunday=0 on both PostgreSQL and SQLite (via
@@ -154,7 +154,7 @@ def _seasonality(db: Session, since: datetime) -> dict:
             func.count(XPEvent.id).label("c"),
             func.coalesce(func.sum(case((XPEvent.xp > 0, XPEvent.xp), else_=0)), 0).label("xp"),
         )
-        .filter(XPEvent.created_at >= since)
+        .filter(XPEvent.user_id == user_id, XPEvent.created_at >= since)
         .group_by(dow_col, hour_col)
         .all()
     )
@@ -286,16 +286,20 @@ def _goals(db: Session, user_id: int) -> dict:
     }
 
 
-def _streaks(db: Session, stats: UserStats | None) -> dict:
-    """Global XP streak (UserStats singleton) + personal-streak check-in stats.
+def _streaks(db: Session, stats: UserStats | None, user_id: int = 1) -> dict:
+    """Owner's XP streak (per-user UserStats row) + personal-streak check-in stats.
 
     ``checkin_rate_30d`` mirrors ``/personal-streaks/stats``: for each active
     streak, ``30 // frequency_days`` possible check-ins vs. actual check-ins in
     the last 30 days.
     """
-    freq_rows = db.query(PersonalStreak.frequency_days).filter(PersonalStreak.is_archived.is_(False)).all()
+    freq_rows = (
+        db.query(PersonalStreak.frequency_days)
+        .filter(PersonalStreak.user_id == user_id, PersonalStreak.is_archived.is_(False))
+        .all()
+    )
     active_freqs = [row[0] or 1 for row in freq_rows]
-    total_checkins = db.query(func.count(StreakCheckIn.id)).scalar() or 0
+    total_checkins = db.query(func.count(StreakCheckIn.id)).filter(StreakCheckIn.user_id == user_id).scalar() or 0
 
     # Local midnight is deliberate (#1818 audit): analytics windows are statistical lookbacks.
     thirty_ago = get_local_today() - timedelta(days=CHECKIN_RATE_WINDOW_DAYS)
@@ -304,6 +308,7 @@ def _streaks(db: Session, stats: UserStats | None) -> dict:
         db.query(func.count(StreakCheckIn.id))
         .join(PersonalStreak, StreakCheckIn.streak_id == PersonalStreak.id)
         .filter(
+            PersonalStreak.user_id == user_id,
             PersonalStreak.is_archived.is_(False),
             StreakCheckIn.check_date.op(">=")(thirty_ago),
         )
@@ -378,7 +383,7 @@ def webhook_github_activity(db: Session) -> dict:
     return {**_github(db, datetime.now(UTC).date()), "source": "webhook"}
 
 
-def _prev_window(db: Session, since: datetime, days: int) -> dict:
+def _prev_window(db: Session, since: datetime, days: int, user_id: int = 1) -> dict:
     """Totals for the window of the same length immediately before ``since``.
 
     Powers plain-language period-over-period insights in the dashboard
@@ -387,7 +392,7 @@ def _prev_window(db: Session, since: datetime, days: int) -> dict:
     prev_start = since - timedelta(days=days)
     rows = (
         db.query(func.date(XPEvent.created_at).label("d"), func.sum(XPEvent.xp).label("xp"))
-        .filter(XPEvent.created_at >= prev_start, XPEvent.created_at < since)
+        .filter(XPEvent.user_id == user_id, XPEvent.created_at >= prev_start, XPEvent.created_at < since)
         .group_by(func.date(XPEvent.created_at))
         .all()
     )

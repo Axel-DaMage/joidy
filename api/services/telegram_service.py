@@ -403,7 +403,7 @@ async def _cmd_ask(db: Session, args: str) -> str:
 
 
 def _cmd_status(db: Session) -> str:
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    stats = db.query(UserStats).filter(UserStats.user_id == TELEGRAM_USER_ID).first()
     xp = stats.total_xp if stats else 0
     current_streak = stats.current_streak if stats else 0
     longest_streak = stats.longest_streak if stats else 0

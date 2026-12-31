@@ -28,10 +28,10 @@ def get_system_stats(db: Session, user_id: int = 1) -> dict:
     notes_count = db.query(Note).filter(Note.user_id == user_id).count()
     tags_count = db.query(TagModel).filter(TagModel.user_id == user_id).count()
     goals_count = db.query(Goal).filter(Goal.user_id == user_id).count()
-    skills_count = db.query(Skill).count()
+    skills_count = db.query(Skill).filter(Skill.user_id == user_id).count()
 
-    stats = db.query(UserStats).first()
-    xp_events_week = db.query(XPEvent).filter(XPEvent.created_at >= week_ago).count()
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
+    xp_events_week = db.query(XPEvent).filter(XPEvent.user_id == user_id, XPEvent.created_at >= week_ago).count()
 
     return {
         "notes": notes_count,
@@ -69,7 +69,7 @@ def get_activity_stats(db: Session, days: int, user_id: int = 1) -> dict:
             func.date(XPEvent.created_at).label("d"),
             func.count(XPEvent.id).label("c"),
         )
-        .filter(XPEvent.created_at >= since)
+        .filter(XPEvent.user_id == user_id, XPEvent.created_at >= since)
         .group_by(func.date(XPEvent.created_at))
         .all()
     )

@@ -229,7 +229,7 @@ class TestStreakMilestones:
         monkeypatch.setattr(
             ritual_service,
             "record_system_checkin",
-            lambda db, key, day: _FakeStreak(),
+            lambda db, key, day, **_kw: _FakeStreak(),
         )
         monkeypatch.setattr(
             ritual_service,
@@ -303,7 +303,7 @@ class TestStreakMilestones:
         class _FakeStreak:
             checkins: list = []
 
-        def fake_checkin(db, system_key, day):
+        def fake_checkin(db, system_key, day, **_kw):
             calls.append((system_key, day))
             return _FakeStreak()
 
