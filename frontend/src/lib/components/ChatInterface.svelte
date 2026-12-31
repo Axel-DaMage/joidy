@@ -239,7 +239,7 @@
                 <!-- Agent audit trail (#2552): name + outcome per call, digests
                      only — raw args never cross the wire. -->
                 <div class="tool-calls">
-                  {#each msg.toolCalls as tc (tc.iteration)}
+                  {#each msg.toolCalls as tc, i (`${tc.iteration}-${i}`)}
                     <span
                       class="tool-chip"
                       data-status={tc.status}

@@ -3,7 +3,7 @@
 
 """add agent_actions table (#2552)
 
-Revision ID: z9a0b1c2d3e4
+Revision ID: b1c2d3e4f5a6
 Revises: y8z9a0b1c2d3
 Create Date: 2026-12-30 00:00:00.000000
 

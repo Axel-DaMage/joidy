@@ -53,7 +53,8 @@ from models.goal import Goal, GoalState, GoalTemporality
 from models.note import Note, NoteTag
 from models.personal_streaks import PersonalStreak
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import or_
+from sqlalchemy import or_, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -846,9 +847,12 @@ def _run_executor(fn: Callable, db: Session, args: BaseModel) -> dict[str, Any]:
             # (GmailReconsentRequired / *ReconsentRequired mapped upstream).
             payload["reconsent_required"] = True
         return payload
-    except Exception as exc:  # noqa: BLE001 — fail closed into a tool error
+    except Exception:  # noqa: BLE001 — fail closed into a tool error
+        # Log the details server-side but feed the model a generic message —
+        # arbitrary exception text could leak internals into the transcript
+        # (same posture as ai-service ``agent_loop``).
         logger.exception("[agent-tools] executor for args %s failed", type(args).__name__)
-        return {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+        return {"status": "error", "error": "tool execution failed"}
     return _jsonable(result) if isinstance(result, (BaseModel, dict)) else {"result": result}
 
 
@@ -1567,7 +1571,30 @@ def serialize_action(row: AgentAction) -> dict[str, Any]:
     }
 
 
+def _expire_stale_pending(db: Session) -> None:
+    """Resolve pending rows past their confirmation window to ``expired``.
+
+    Called lazily at read time so dead approvals never render as actionable
+    in the UI. Naive UTC cutoff matches the ``DateTime`` (tz-less) columns.
+    """
+    now = datetime.now(UTC).replace(tzinfo=None)
+    db.execute(
+        update(AgentAction)
+        .where(
+            AgentAction.status == AgentAction.STATUS_PENDING,
+            AgentAction.created_at < now - PENDING_ACTION_TTL,
+        )
+        .values(
+            status=AgentAction.STATUS_EXPIRED,
+            resolved_at=now,
+            error="confirmation window expired",
+        )
+    )
+    db.commit()
+
+
 def list_actions(db: Session, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    _expire_stale_pending(db)
     query = db.query(AgentAction).order_by(AgentAction.created_at.desc(), AgentAction.id.desc())
     if status:
         query = query.filter(AgentAction.status == status)
@@ -1643,6 +1670,28 @@ def confirm_actions(
         if row.status != AgentAction.STATUS_PENDING:
             results.append({"id": action_id, "status": "already_resolved", "resolved_as": row.status})
             continue
+
+        # Atomic claim: the conditional UPDATE is the real gate — two
+        # concurrent confirms cannot both observe ``pending``. The loser
+        # matches 0 rows and reports already_resolved instead of
+        # double-executing the write (e.g. gmail_send twice).
+        claimed = cast(
+            CursorResult,
+            db.execute(
+                update(AgentAction)
+                .where(
+                    AgentAction.id == action_id,
+                    AgentAction.status == AgentAction.STATUS_PENDING,
+                )
+                .values(status=AgentAction.STATUS_EXECUTING)
+            ),
+        )
+        db.commit()  # publish the claim before running the write
+        if claimed.rowcount != 1:
+            db.refresh(row)
+            results.append({"id": action_id, "status": "already_resolved", "resolved_as": row.status})
+            continue
+
         # Lazy expiry — a stale preview must not mutate current state.
         if row.created_at and datetime.now(UTC) - row.created_at.replace(tzinfo=UTC) > PENDING_ACTION_TTL:
             row.status = AgentAction.STATUS_EXPIRED
@@ -1686,7 +1735,18 @@ def confirm_actions(
             continue
 
         row.actor = actor
-        result = _execute_write(db, name, parsed)
+        try:
+            result = _execute_write(db, name, parsed)
+        except Exception:  # noqa: BLE001 — a claimed row must never dangle in ``executing``
+            logger.exception("[agent-tools] write executor for %s failed", name)
+            db.rollback()
+            row.actor = actor
+            row.status = AgentAction.STATUS_FAILED
+            row.error = "tool execution failed"
+            row.resolved_at = datetime.now(UTC)
+            db.commit()
+            results.append({"id": action_id, "status": "error", "error": "tool execution failed"})
+            continue
         if isinstance(result, dict) and result.get("status") == "error":
             row.status = AgentAction.STATUS_FAILED
             row.error = str(result.get("error") or "execution failed")[:2000]

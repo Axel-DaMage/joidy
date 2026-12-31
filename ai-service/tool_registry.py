@@ -1,10 +1,12 @@
 """Agent tool registry (#2549): name → JSON schema → executor.
 
-Every tool is a *read-only* callback into the api over the internal network —
+Every tool is a callback into the api over the internal network —
 ``POST {API_BASE_URL}/internal/agent-tools/{name}`` authenticated with
 ``X-Internal-Secret``. The ai-service never touches the DB or the vault
 directly for agent work; the api owns all data access and re-validates
-arguments on its side (defense in depth).
+arguments on its side (defense in depth). ``read`` tools return data
+immediately; ``write`` tools (#2552) only produce a pending confirmation —
+the api-side confirm gate executes the mutation after user approval.
 
 Schemas here must stay in sync with the api-side specs in
 ``api/services/agent_tools.py`` — the api is the source of truth for

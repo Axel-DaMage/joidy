@@ -20,7 +20,10 @@ class AgentAction(Base):
     into logs. ``preview`` carries the dry-run payload the confirmation card
     renders.
 
-    Status lifecycle: ``pending`` → ``executed`` | ``rejected`` | ``failed``.
+    Status lifecycle: ``pending`` → ``executing`` → ``executed`` | ``failed``;
+    ``pending`` may also resolve directly to ``rejected`` | ``expired``.
+    ``executing`` is the atomic claim marker — the confirm endpoint takes it
+    via a conditional UPDATE so two concurrent confirms cannot double-execute.
     ``auto_confirmed`` marks writes that bypassed the confirmation step via
     the per-tool allowlist in agent-tool settings.
     """
@@ -28,6 +31,7 @@ class AgentAction(Base):
     __tablename__ = "agent_actions"
 
     STATUS_PENDING = "pending"
+    STATUS_EXECUTING = "executing"
     STATUS_EXECUTED = "executed"
     STATUS_REJECTED = "rejected"
     STATUS_FAILED = "failed"

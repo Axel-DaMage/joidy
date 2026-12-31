@@ -5,8 +5,11 @@
 
 The ai-service agent loop executes registered tools by POSTing validated
 arguments here, authenticated with ``X-Internal-Secret`` (same posture as the
-Yjs ``/internal/collab`` routes). All tools are read-only queries — the agent
-layer can observe but never mutate.
+Yjs ``/internal/collab`` routes). ``read`` tools execute immediately;
+``write`` tools dry-run into a pending ``AgentAction`` that only the
+user-facing ``/agent-tools`` confirm endpoint can execute (or a per-tool
+``auto_confirm`` allowlist — still audited). The agent layer can never
+mutate state without passing that gate (#2552).
 """
 
 from __future__ import annotations
