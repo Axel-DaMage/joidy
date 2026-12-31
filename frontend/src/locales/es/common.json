@@ -818,7 +818,13 @@
       "shuttingDown": "Apagando…",
       "confirmShutdown": "Confirmar apagado",
       "dockerUnavailable": "Docker no está disponible. Usa la CLI (`joidy down`) para detener servicios.",
-      "hint": "Hibernar: detiene AI Service y Worker (la API y la base de datos siguen disponibles). Apagar: detiene todo excepto la API y la base de datos — usa `joidy up` para reiniciar."
+      "hint": "Hibernar: detiene AI Service y Worker (la API y la base de datos siguen disponibles). Apagar: detiene todo excepto la API y la base de datos — usa `joidy up` para reiniciar.",
+      "tunnelTitle": "Túnel de compartición (enlaces públicos)",
+      "tunnelStatusError": "No se pudo obtener el estado del túnel de compartición",
+      "tunnelDisabled": "El túnel está desactivado. Define `SHARE_TUNNEL_ENABLED=true` en .env y ejecuta `joidy up` para que los enlaces compartidos sean accesibles desde internet.",
+      "tunnelPending": "El túnel está activado pero aún no registró una URL pública — aparecerá aquí cuando cloudflared conecte (ver `joidy logs share-tunnel`).",
+      "tunnelCopy": "Copiar URL pública",
+      "tunnelHint": "Los enlaces se exponen mediante un túnel efímero `*.trycloudflare.com` que solo sirve páginas de notas compartidas — la URL cambia en cada reinicio y los enlaces de sesiones anteriores dejan de funcionar."
     }
   },
   "quickCapture": {
@@ -3394,7 +3400,6 @@
     "roleTitle": "{name} ({role})"
   },
   "sharedNote": {
-    "loading": "Cargando nota compartida…",
     "notFound": "No se encontró la nota compartida",
     "missingToken": "Falta el token de la nota compartida",
     "loadError": "No se pudo cargar la nota compartida",

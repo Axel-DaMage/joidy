@@ -83,6 +83,7 @@ export JOIDY_TOKEN=<jwt>
 | `metrics` | Prometheus exposition (`--output plain` for raw text; JSON mode wraps it as a string) |
 | `analytics` | `dashboard`, `overview`, `usage`, `stats`, `activity` |
 | `export` | `notes` (`--format markdown\|html\|zip`) |
+| `share-tunnel` | `status` (share-only public ingress state: enabled flag, live `*.trycloudflare.com` URL, active — #2572) |
 | `system` / top-level | `up`, `update`, `down`, `restart`, `sleep`, `wake`, `status`, `logs`, `pull`, `backup`, `restore`, `idle`, `doctor` + `system power` (`status`, `sleep`, `wake`, `shutdown` — the `/system/power` API, distinct from the `sleep`/`wake` stack passthroughs) |
 | meta | `commands`, `completion <bash\|zsh\|fish>`, `--commands-json` |
 

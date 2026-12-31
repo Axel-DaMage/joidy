@@ -38,6 +38,7 @@ from .commands.notes import notes_app
 from .commands.planning import planning_app
 from .commands.push import push_app
 from .commands.ritual import ritual_app
+from .commands.share_tunnel import share_tunnel_app
 from .commands.skills import skills_app
 from .commands.streaks import streaks_app
 from .commands.sync import sync_app
@@ -87,6 +88,9 @@ app.add_typer(analytics_app, name="analytics")
 app.add_typer(export_app, name="export")
 app.add_typer(import_app, name="import")
 app.command("metrics")(metrics_cmd)
+# Share-only public ingress (#2572): tunnel status from the API. Enabling is a
+# stack-level opt-in (SHARE_TUNNEL_ENABLED + `joidy up` overlay), not an API op.
+app.add_typer(share_tunnel_app, name="share-tunnel")
 
 system_app = typer.Typer(help="Manage the Docker stack (delegated to scripts/joidy.sh).", no_args_is_help=True)
 app.add_typer(system_app, name="system")

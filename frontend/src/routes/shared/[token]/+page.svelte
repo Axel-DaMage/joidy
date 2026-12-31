@@ -3,46 +3,33 @@ SPDX-FileCopyrightText: 2026 Axel-DaMage
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
-  import { page } from '$app/state';
-  import { api, type SharedNoteResponse } from '$lib/api';
+  import type { PageProps } from './$types';
   import WysiwygEditor from '$lib/components/WysiwygEditor.svelte';
   import CollabPresence from '$lib/components/CollabPresence.svelte';
   import { rise } from '$lib/utils/motion';
   import type { CollabStatus, CollabUser } from '$lib/utils/collab';
 
-  const token = $derived(page.params.token ?? '');
+  // Resolved server-side by +page.server.ts (#2572): the share token's note
+  // data comes through SSR so the public ingress never has to expose an API
+  // route — the browser only needs this page, its assets and the /yjs socket.
+  const { data }: PageProps = $props();
 
-  let shared = $state<SharedNoteResponse | null>(null);
-  let loading = $state(true);
-  let error = $state<string | null>(null);
-  let content = $state('');
+  const shared = $derived(data.shared);
+  // Share token still flows to WysiwygEditor → ?share_token= on the Yjs
+  // WebSocket handshake (it is the guest's edit credential).
+  const token = $derived(data.shared?.share_token ?? '');
+  const error = $derived(data.error ? $t(data.error) : null);
+  // Initial content seeds local editing state; `untrack` marks the one-time
+  // capture as intentional (the SSR payload is immutable for this page).
+  let content = $state(untrack(() => data.shared?.note.content ?? ''));
   let collaborators = $state<CollabUser[]>([]);
   let collabStatus = $state<CollabStatus>('disabled');
-
-  onMount(async () => {
-    if (!token) {
-      error = $t('sharedNote.missingToken');
-      loading = false;
-      return;
-    }
-    try {
-      const res = await api.notes.getShared(token);
-      shared = res;
-      content = res.note.content;
-    } catch (err) {
-      error = err instanceof Error ? err.message : $t('sharedNote.loadError');
-    } finally {
-      loading = false;
-    }
-  });
 </script>
 
 <div class="shared-shell">
-  {#if loading}
-    <div class="shared-state">{$t('sharedNote.loading')}</div>
-  {:else if error || !shared}
+  {#if error || !shared}
     <div class="shared-state error">{error || $t('sharedNote.notFound')}</div>
   {:else}
     <header class="shared-header" in:rise={{ y: 4 }}>
