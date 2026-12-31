@@ -23,10 +23,12 @@ from config import settings
 from models.note import Note, NoteShare
 from services.auth_service import (
     _effective_auth_password,
+    _enforce_active_user,
     _is_loopback,
     verify_token,
 )
 from services.env_file import get_effective_secret, read_env
+from services.exceptions import AuthenticationError, ForbiddenError
 from services.response_cache import invalidate_cache_groups
 from sqlalchemy.orm import Session
 
@@ -316,6 +318,26 @@ def resolve_share_token(db: Session, share_token: str) -> tuple[NoteShare, Note]
     return share, note
 
 
+def _collab_user_denial(db: Session, user_id: int) -> dict[str, Any] | None:
+    """Apply the #2587 users-row check to a resolved collab ``user_id`` (#2679).
+
+    Returns ``None`` when the account may connect, else the denial dict the
+    authorizer hands to the Yjs sidecar. Reason strings mirror the ``/ws``
+    handshake (#2674): a deactivated account is identifiable
+    (``"Account disabled"``) while a deleted one collapses into the generic
+    auth failure so account existence is not leaked. An empty users table
+    keeps the legacy single-user mode untouched — ``_enforce_active_user``
+    returns without raising there.
+    """
+    try:
+        _enforce_active_user(db, user_id)
+    except ForbiddenError:
+        return {"allowed": False, "reason": "Account disabled"}
+    except AuthenticationError:
+        return {"allowed": False, "reason": "Missing or invalid authentication token"}
+    return None
+
+
 def authorize_collab_connection(
     db: Session,
     note_id: int,
@@ -328,7 +350,10 @@ def authorize_collab_connection(
     """Authorize a Yjs WebSocket connection for ``note_id``.
 
     Precedence:
-    1. Valid Joidy user JWT → ``owner`` role (full read/write).
+    1. Valid Joidy user JWT → ``owner`` role (full read/write). The signature
+       alone says nothing about admin actions, so the resolved ``sub`` is
+       re-checked against the users row like ``get_current_user`` — a
+       deactivated or deleted account is denied before token expiry (#2679).
     2. Valid, unexpired ``share_token`` for ``note_id`` → ``editor`` or ``viewer``.
     3. Development loopback bypass when ``AUTH_PASSWORD`` is unset → ``owner``.
     """
@@ -340,7 +365,20 @@ def authorize_collab_connection(
     if jwt_token:
         payload = verify_token(jwt_token)
         if payload:
-            user_id = str(payload.get("sub", "1"))
+            # A verified token without a ``sub`` claim — or with one that is
+            # not an integer — has no account to enforce against: fail closed
+            # instead of silently mapping onto the legacy bootstrap user 1.
+            sub = payload.get("sub")
+            if sub is None:
+                return {"allowed": False, "reason": "Missing or invalid authentication token"}
+            try:
+                user_pk = int(str(sub))
+            except (TypeError, ValueError):
+                return {"allowed": False, "reason": "Missing or invalid authentication token"}
+            denial = _collab_user_denial(db, user_pk)
+            if denial is not None:
+                return denial
+            user_id = str(sub)
             username = (display_name or "").strip() or str(payload.get("username", "user"))
             return {
                 "allowed": True,
@@ -381,6 +419,13 @@ def authorize_collab_connection(
     # strictly better than a fallback nothing legitimate can use.
     auth_configured = bool(_effective_auth_password())
     if not auth_configured and settings.app_env not in ("production", "desktop") and _is_loopback(peer_host):
+        # The bypass resolves the same legacy user-1 row as get_current_user
+        # (#1282) and is subject to the same users-row check (#2679): a
+        # seeded, deactivated bootstrap account is still rejected while the
+        # empty-table legacy mode passes through.
+        denial = _collab_user_denial(db, 1)
+        if denial is not None:
+            return denial
         dev_name = (display_name or "").strip() or "dev"
         dev_id = f"dev-{dev_name}"
         return {
