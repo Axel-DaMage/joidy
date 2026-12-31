@@ -201,6 +201,15 @@ def get_skills_dir() -> Path | None:
 
 def _atomic_write_text(path: Path, content: str) -> None:
     """Write ``content`` atomically so a crash never leaves a partial note."""
+    # #2592 — note paths reaching here embed request data (goal ids from route
+    # params, goal titles via ``slugify``). Normalize and verify the resolved
+    # path stays under the effective vault root before any filesystem op —
+    # the ``realpath`` + root-prefix check the path-injection rule documents.
+    vault = get_vault_path()
+    resolved = os.path.realpath(str(path))
+    if vault is None or not resolved.startswith(os.path.realpath(vault) + os.sep):
+        raise PermissionError(f"Refusing vault write outside confinement: {path}")
+    path = Path(resolved)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as tmp:

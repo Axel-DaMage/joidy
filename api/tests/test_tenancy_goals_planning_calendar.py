@@ -48,7 +48,7 @@ def client_as(db_session: Session, user_id: int):
 def _create_goal(client: TestClient, title: str = "Tenant Goal") -> dict:
     resp = client.post("/goals/", json={"title": title, "temporality": "DAILY", "target_value": 1})
     assert resp.status_code == 201, resp.text
-    return resp.json()
+    return dict(resp.json())
 
 
 def _seed_goal(db_session: Session, *, user_id: int, state: GoalState = GoalState.ACTIVE, **kw) -> Goal:
@@ -181,7 +181,8 @@ def test_calendar_task_create_stamps_user_and_list_scopes(client: TestClient, db
 
     task = db_session.get(CalendarTask, mine["id"])
     assert task is not None and task.user_id == 1 and task.title == "Mine Task"
-    assert db_session.get(CalendarTask, theirs["id"]).user_id == 2
+    theirs_task = db_session.get(CalendarTask, theirs["id"])
+    assert theirs_task is not None and theirs_task.user_id == 2
 
 
 def test_calendar_task_goal_link_must_be_own_goal(client: TestClient, db_session: Session):
@@ -255,7 +256,8 @@ def test_inbox_triage_rejects_foreign_goal(client: TestClient, db_session: Sessi
         resp = other.post("/inbox/triage", json={"kind": "goal", "ref_id": mine.id, "action": "goal"})
         assert resp.status_code == 404
     # The goal stays in the inbox, untouched.
-    assert db_session.get(Goal, mine.id).state == GoalState.INBOX
+    goal = db_session.get(Goal, mine.id)
+    assert goal is not None and goal.state == GoalState.INBOX
 
 
 def test_inbox_triage_goal_create_stamps_caller(client: TestClient, db_session: Session):
@@ -267,7 +269,7 @@ def test_inbox_triage_goal_create_stamps_caller(client: TestClient, db_session: 
         )
         assert resp.status_code == 200, resp.text
     goal = db_session.get(Goal, theirs.id)
-    assert goal.state == GoalState.ACTIVE and goal.user_id == 2
+    assert goal is not None and goal.state == GoalState.ACTIVE and goal.user_id == 2
     # Today's planning assignment + mirror task carry the same tenant.
     pa = db_session.query(PlanningAssignment).filter(PlanningAssignment.goal_id == theirs.id).first()
     assert pa is not None and pa.user_id == 2
