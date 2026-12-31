@@ -84,7 +84,7 @@ def _award_task_xp(db: Session, task: CalendarTask) -> None:
     done → undone → done must not mint XP every cycle, so a task earns its
     completion XP once (checked across both completion event types, so
     adding/removing ``start_time`` between toggles cannot mint the other
-    variant either) and a day earns `day_fully_planned` once.
+    variant either) and a day earns `day_fully_planned` once per user.
     """
     if task.goal_id is not None:
         return
@@ -115,7 +115,10 @@ def _award_task_xp(db: Session, task: CalendarTask) -> None:
         )
         .count()
     )
-    day_dedup_key = f"day_fully_planned:{task.date}"
+    # The dedup key carries the tenant (#2592): a global
+    # ``day_fully_planned:<date>`` key starves every user after the first
+    # one who fully plans that date.
+    day_dedup_key = f"day_fully_planned:{task.user_id}:{task.date}"
     if open_left == 0 and not _xp_event_recorded(db, ("day_fully_planned",), day_dedup_key):
         process_event(db, "day_fully_planned", {"date": str(task.date)}, dedup_key=day_dedup_key)
 

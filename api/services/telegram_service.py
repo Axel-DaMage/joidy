@@ -52,8 +52,9 @@ logger = logging.getLogger(__name__)
 
 TELEGRAM_API = "https://api.telegram.org"
 
-# Single-user deployment: gamification stats and mood entries live under
-# the synthetic user id 1 everywhere else in the codebase.
+# Single-user deployment: gamification stats, mood entries and goals all
+# live under the synthetic user id 1 — the bootstrap tenant the linked
+# Telegram bot is pinned to (#2592).
 TELEGRAM_USER_ID = 1
 
 # Telegram sendMessage hard limit is 4096 chars; stay below it.
@@ -345,6 +346,7 @@ def _cmd_goal(db: Session, args: str) -> str:
     if not args:
         return _usage("/goal <text>")
     goal = Goal(
+        user_id=TELEGRAM_USER_ID,
         title=sanitize_title(args[:500]),
         temporality=GoalTemporality.ONEOFF,
         measurement_type=GoalMeasurement.BOOLEAN,
@@ -420,9 +422,15 @@ def _cmd_status(db: Session) -> str:
     mood = get_today_mood(db, TELEGRAM_USER_ID)
     lines.append(f"Mood today: {mood.score}/5" if mood else "Mood today: not recorded — /checkin <1-5>")
 
+    # Tenant-scoped (#2592): without the user filter the bot reported every
+    # tenant's ACTIVE DAILY goals.
     daily_goals = (
         db.query(Goal)
-        .filter(Goal.temporality == GoalTemporality.DAILY, Goal.state == GoalState.ACTIVE)
+        .filter(
+            Goal.user_id == TELEGRAM_USER_ID,
+            Goal.temporality == GoalTemporality.DAILY,
+            Goal.state == GoalState.ACTIVE,
+        )
         .order_by(Goal.created_at.asc())
         .limit(20)
         .all()

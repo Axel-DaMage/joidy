@@ -46,8 +46,10 @@ from services.exceptions import (
 )
 from services.gamification_engine import award_ritual_event
 from services.timezone_utils import get_ritual_cutoff_hour, get_ritual_day
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 logger = logging.getLogger(__name__)
 
@@ -118,25 +120,37 @@ def _refresh_daily_note(db: Session, ritual_day: date) -> None:
         logger.warning("Failed to refresh daily note for %s", ritual_day, exc_info=True)
 
 
-def _checkin_ritual_streak(db: Session, ritual_day: date) -> None:
+def _checkin_ritual_streak(db: Session, user_id: int, ritual_day: date) -> None:
     """Check in the ``daily_ritual`` system streak and award milestone XP.
 
     A completed Startup checks in the session's ritual day (deduped per
     (streak, day) inside the helper). A reached streak milestone pays
-    ``ritual_streak_milestone_<n>`` **once ever** — the xp_events ledger is
-    the source of truth: per-ritual-day dedup alone would re-pay the bonus
-    every day the streak stays at or above the milestone. The ledger check
-    also makes the award robust for deployments whose streak already crossed
-    a milestone before this logic ran (paid rows are never re-paid; a
-    milestone crossed but never paid is granted once on the next completion).
+    ``ritual_streak_milestone_<n>`` **once ever per user** — the xp_events
+    ledger is the source of truth: per-ritual-day dedup alone would re-pay
+    the bonus every day the streak stays at or above the milestone. The
+    ledger check also makes the award robust for deployments whose streak
+    already crossed a milestone before this logic ran (paid rows are never
+    re-paid; a milestone crossed but never paid is granted once on the next
+    completion).
     """
     if record_system_checkin is None or compute_system_streak is None:
         return
     streak = record_system_checkin(db, DAILY_RITUAL_SYSTEM_KEY, ritual_day)
     current, _longest = compute_system_streak([c.check_date for c in streak.checkins])
+    # Per-tenant (#2592): ``xp_events`` has no user_id column, so the paid
+    # milestones are matched through the dedup key — this tenant's scoped
+    # keys (``ritual:<uid>:<day>:<event>``) plus, for the bootstrap tenant,
+    # the legacy global keys (``ritual:<day>:<event>``) that predate user
+    # scoping. A global scan would starve every other user's milestone
+    # forever once the first tenant's row exists.
+    milestone_filter: ColumnElement[bool] = XPEvent.dedup_key.like(f"ritual:{user_id}:%")
+    if user_id == 1:
+        milestone_filter = or_(milestone_filter, XPEvent.dedup_key.like("ritual:____-__-__:ritual_streak_milestone_%"))
     awarded_milestones = {
         row.event_type
-        for row in db.query(XPEvent.event_type).filter(XPEvent.event_type.like("ritual_streak_milestone_%")).all()
+        for row in db.query(XPEvent.event_type)
+        .filter(XPEvent.event_type.like("ritual_streak_milestone_%"), milestone_filter)
+        .all()
     }
     for milestone in RITUAL_STREAK_MILESTONES:
         event_type = f"ritual_streak_milestone_{milestone}"
@@ -146,6 +160,7 @@ def _checkin_ritual_streak(db: Session, ritual_day: date) -> None:
                 event_type,
                 ritual_day,
                 metadata={"current_streak": current},
+                user_id=user_id,
             )
 
 
@@ -360,12 +375,12 @@ def complete_startup(
     # ``ritual_startup_fast`` bonus applies when the elapsed time from the
     # first recorded step (or completion, if none was persisted) is under
     # STARTUP_FAST_THRESHOLD.
-    award_ritual_event(db, "ritual_startup_completed", session.day)
+    award_ritual_event(db, "ritual_startup_completed", session.day, user_id=user_id)
     started = session.startup_started_at
     completed = session.startup_completed_at
     if started is not None and completed is not None and completed - started < STARTUP_FAST_THRESHOLD:
-        award_ritual_event(db, "ritual_startup_fast", session.day)
-    _checkin_ritual_streak(db, session.day)
+        award_ritual_event(db, "ritual_startup_fast", session.day, user_id=user_id)
+    _checkin_ritual_streak(db, user_id, session.day)
     _refresh_daily_note(db, session.day)
     return session
 
@@ -445,7 +460,7 @@ def award_primary_completion(db: Session, goal_id: int, user_id: int | None = No
         return
     plan = session.plan_json or {}
     if plan.get("primary_goal_id") == goal_id:
-        award_ritual_event(db, "ritual_primary_completed", session.day, metadata={"goal_id": goal_id})
+        award_ritual_event(db, "ritual_primary_completed", session.day, metadata={"goal_id": goal_id}, user_id=user_id)
 
 
 def skip_startup(db: Session, user_id: int) -> DailySession:
@@ -511,7 +526,7 @@ def close_session(
     # ``ritual_day_closed`` once per day (dedup-keyed); ``close_mode=auto``
     # (Startup step-0 resolution, bulk stale close) never pays.
     if session.close_mode == CLOSE_MODE_MANUAL:
-        award_ritual_event(db, "ritual_day_closed", session.day)
+        award_ritual_event(db, "ritual_day_closed", session.day, user_id=user_id)
     _refresh_daily_note(db, session.day)
     return session
 
